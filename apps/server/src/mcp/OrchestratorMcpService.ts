@@ -4,12 +4,15 @@ import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 import {
   isRuntimeModeAbove,
   CommandId,
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+  type IdentityRosterSnapshot,
   ProviderDriverKind,
   type ProviderInstanceId,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
   MessageId,
+  messageStanding,
   type ModelSelection,
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
@@ -24,6 +27,7 @@ import {
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
+  type Quote,
   isStoppedByBudget,
   pauseOf,
   type OrchestratorMcpCapabilitiesInput,
@@ -68,6 +72,7 @@ import {
   type ProviderOptionSelection,
   ProviderRequestKind,
   type RuntimeMode,
+  type RuntimeRequestId,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
   scheduledTaskEffectiveSendMode,
@@ -102,6 +107,13 @@ import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
+import {
+  approvalFeedbackRequestId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  checkRequestAnswerHash,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -127,6 +139,8 @@ import {
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
 import { GatewayKeys } from "../gatewayBudget/GatewayKeys.ts";
+import * as IdentityRoster from "../identity/IdentityRoster.ts";
+import * as QuoteResolver from "../identity/QuoteResolver.ts";
 import { providersOnKey } from "../provider/outagesOnKey.ts";
 import * as UsageLeft from "../usage/UsageLeft.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -1527,20 +1541,72 @@ function commandPage(
   };
 }
 
+function previewQuotes(
+  quotes: readonly Quote[],
+  itemId: TurnItemId,
+  remaining: number,
+): NonNullable<OrchestratorMcpThreadTimelineItem["quotes"]> {
+  let textBudget = Math.max(0, remaining);
+  return quotes.map((quote) => {
+    const opening =
+      quote.found === "not_found"
+        ? {
+            found: "preview" as const,
+            state: quote.found,
+            ...(quote.claimed === undefined ? {} : { source: quote.claimed }),
+            fullLength: quote.text.length,
+            fullQuoteWithItemId: itemId,
+          }
+        : {
+            found: "preview" as const,
+            state: quote.found,
+            source: quote.source,
+            author: quote.author,
+            ...(quote.signer === undefined ? {} : { signer: quote.signer }),
+            ...(quote.removedKey === undefined ? {} : { removedKey: quote.removedKey }),
+            sentAt: quote.sentAt,
+            ...(quote.signedAt === undefined ? {} : { signedAt: quote.signedAt }),
+            ...(quote.signature === undefined ? {} : { verdict: quote.signature.verdict }),
+            ...(quote.found === "original" && quote.attestedBy !== undefined
+              ? { attestedBy: quote.attestedBy }
+              : {}),
+            ...(quote.overridden === undefined ? {} : { overridden: quote.overridden.how }),
+            ...(quote.found === "original" && quote.carriedText !== undefined
+              ? { carriedTextDiffers: true as const }
+              : {}),
+            ...(quote.answers?.some((answer) => answer.hashMatches === false)
+              ? { answerHashMismatch: true as const }
+              : {}),
+            ...(quote.laterFromSigner.signed > 0 || quote.laterFromSigner.unsigned > 0
+              ? { laterFromSigner: quote.laterFromSigner }
+              : {}),
+            fullLength: quote.text.length,
+            fullQuoteWithItemId: itemId,
+          };
+    const overhead = JSON.stringify({ ...opening, text: "", textTruncated: false }).length;
+    const room = Math.max(0, textBudget - overhead);
+    const text = quote.text.slice(0, room).replace(/[\uD800-\uDBFF]$/, "");
+    textBudget = Math.max(0, room - text.length);
+    return { ...opening, text, textTruncated: text.length < quote.text.length };
+  });
+}
+
 function timelineItem(input: {
   readonly row: OrchestrationV2ThreadProjection["visibleTurnItems"][number];
   readonly maxChars: number;
+  readonly maxQuotes?: number;
   readonly textOffset?: number;
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
+  readonly runtimeRequestsByThreadId?: ReadonlyMap<
+    ThreadId,
+    OrchestrationV2ThreadProjection["runtimeRequests"]
+  >;
+  readonly roster?: IdentityRosterSnapshot;
+  readonly peerRead?: boolean;
+  readonly signedBlockByItemId?: ReadonlyMap<TurnItemId, string>;
 }): OrchestratorMcpThreadTimelineItem {
   const { item } = input.row;
-  const itemText = turnItemText(item);
-  const text = itemText === null ? null : withoutWebhookUrlToken(itemText);
-  const offset = textPageStart(text, input.textOffset ?? 0);
-  const end = textPageEnd(text, offset, input.maxChars);
-  const textTruncated = text !== null && text.length > end;
-  const operation =
-    input.row.item.type === "file_change" ? fileChangeOperation(input.row.item) : undefined;
+  const rawItemText = turnItemText(item);
   const messageId =
     input.row.item.type === "user_message" || input.row.item.type === "assistant_message"
       ? input.row.item.messageId
@@ -1551,13 +1617,133 @@ function timelineItem(input: {
       : input.messagesByThreadId
           .get(input.row.sourceThreadId)
           ?.find((candidate) => candidate.id === messageId);
+  const threadRuntimeRequests = input.runtimeRequestsByThreadId?.get(input.row.sourceThreadId);
+  const feedbackRequestId = messageId === null ? undefined : approvalFeedbackRequestId(messageId);
+  const approvalFeedbackRequest =
+    feedbackRequestId === undefined
+      ? undefined
+      : threadRuntimeRequests?.find((candidate) => candidate.id === feedbackRequestId);
+  const requestRuntimeRequest =
+    item.type === "user_input_request" || item.type === "approval_request"
+      ? threadRuntimeRequests?.find((candidate) => candidate.id === item.requestId)
+      : undefined;
+  const answerMessage =
+    item.type === "user_input_request"
+      ? input.messagesByThreadId
+          .get(input.row.sourceThreadId)
+          ?.find((candidate) => candidate.id === asyncAnswerMessageId(item.requestId))
+      : undefined;
+  const answerSignature =
+    item.type === "user_input_request"
+      ? (() => {
+          const candidate = answerMessage?.signature;
+          return candidate !== undefined &&
+            candidate.statement.kind === "answer" &&
+            candidate.statement.answers?.some((entry) => entry.id === item.requestId)
+            ? candidate
+            : undefined;
+        })()
+      : undefined;
+  const effectiveSignature =
+    message !== undefined
+      ? (message.signature ?? approvalFeedbackRequest?.signature)
+      : item.type === "user_input_request"
+        ? answerSignature
+        : item.type === "approval_request"
+          ? requestRuntimeRequest?.signature
+          : undefined;
+  const requestAnswerHashMismatch =
+    item.type === "user_input_request"
+      ? checkRequestAnswerHash(
+          effectiveSignature,
+          item.requestId,
+          userInputRequestAnswerValue(item.questions).sha256,
+        ) === "mismatch"
+      : item.type === "approval_request"
+        ? checkRequestAnswerHash(
+            effectiveSignature,
+            item.requestId,
+            approvalRequestAnswerValue(item).sha256,
+          ) === "mismatch"
+        : false;
+  const itemText =
+    requestAnswerHashMismatch && rawItemText !== null
+      ? `${rawItemText}\n[T3 Code: answered a different text than the one here.]`
+      : rawItemText;
+  const text = itemText === null ? null : withoutWebhookUrlToken(itemText);
+  const offset = textPageStart(text, input.textOffset ?? 0);
+  const end = textPageEnd(text, offset, input.maxChars);
+  const textTruncated = text !== null && text.length > end;
+  const operation =
+    input.row.item.type === "file_change" ? fileChangeOperation(input.row.item) : undefined;
   const activity = input.row.item;
   const description =
     offset === 0 && activity.type === "command_execution" && activity.description !== undefined
       ? withoutWebhookUrlToken(activity.description)
       : undefined;
   const descriptionEnd = textPageEnd(description ?? null, 0, input.maxChars);
+
+  const signers = effectiveSignature?.statement.signers;
+  const signedBlock = input.signedBlockByItemId?.get(input.row.sourceItemId);
+  const allQuotes =
+    message?.context?.records.flatMap((record) =>
+      record.kind === "quote" && "quote" in record && record.quote !== undefined
+        ? [record.quote]
+        : [],
+    ) ?? [];
+  const rosterKeysPresent = (input.roster?.keys.length ?? 0) > 0;
+  const answeredUserInput =
+    item.type === "user_input_request" &&
+    (item.questionAnswer !== undefined || requestRuntimeRequest?.status === "resolved");
+  const resolvedApproval =
+    item.type === "approval_request" &&
+    (requestRuntimeRequest?.status === "resolved" ||
+      item.status === "completed" ||
+      item.status === "cancelled");
+  const annotatedMessage =
+    message !== undefined &&
+    (effectiveSignature !== undefined || allQuotes.length > 0 || rosterKeysPresent);
+  const annotatedRequest =
+    (answeredUserInput || resolvedApproval) &&
+    (effectiveSignature !== undefined || rosterKeysPresent);
+  const annotated = annotatedMessage || annotatedRequest;
+  const standing = annotatedMessage
+    ? messageStanding(
+        {
+          createdBy: message.createdBy,
+          ...(effectiveSignature === undefined ? {} : { signature: effectiveSignature }),
+        },
+        input.roster ?? EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+      )
+    : annotatedRequest
+      ? messageStanding(
+          {
+            createdBy:
+              item.type === "user_input_request"
+                ? (item.questionAnswer?.answeredBy ?? answerMessage?.createdBy ?? "user")
+                : "user",
+            ...(effectiveSignature === undefined ? {} : { signature: effectiveSignature }),
+          },
+          input.roster ?? EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+        )
+      : undefined;
+  const cappedQuotes =
+    input.maxQuotes === undefined ? allQuotes : allQuotes.slice(0, input.maxQuotes);
+  const quotes =
+    offset > 0
+      ? []
+      : input.textOffset !== undefined
+        ? cappedQuotes
+        : previewQuotes(
+            cappedQuotes,
+            input.row.sourceItemId,
+            input.maxChars - (text?.slice(offset, end).length ?? 0),
+          );
   return {
+    ...(message && (annotated || input.peerRead)
+      ? { sentAt: DateTime.formatIso(message.createdAt) }
+      : {}),
+    ...(offset === 0 && quotes.length < allQuotes.length ? { quoteCount: allQuotes.length } : {}),
     position: input.row.position,
     visibility: input.row.visibility,
     sourceThreadId: input.row.sourceThreadId,
@@ -1585,6 +1771,10 @@ function timelineItem(input: {
       : {}),
     textTruncated,
     ...(textTruncated ? { nextTextOffset: end } : {}),
+    ...(standing === undefined ? {} : { standing }),
+    ...(signers === undefined || signers.length === 0 ? {} : { signers }),
+    ...(signedBlock === undefined ? {} : { signedBlock }),
+    ...(quotes.length === 0 ? {} : { quotes }),
     updatedAt: DateTime.formatIso(input.row.item.updatedAt),
   };
 }
@@ -1611,12 +1801,27 @@ function timelineItemWithin(
   input: Parameters<typeof timelineItem>[0],
   maxBytes: number,
 ): OrchestratorMcpThreadTimelineItem {
-  const longestText = (title: string | null) => {
-    const withText = (maxChars: number) => ({ ...timelineItem({ ...input, maxChars }), title });
+  const longestText = (title: string | null, maxQuotes?: number) => {
+    const withText = (maxChars: number) => ({
+      ...timelineItem({
+        ...input,
+        maxChars,
+        ...(maxQuotes === undefined ? {} : { maxQuotes }),
+      }),
+      title,
+    });
     const chars = longestFitting(2, input.maxChars - 1, (n) => jsonBytes(withText(n)) <= maxBytes);
     return withText(Math.max(chars, 1));
   };
-  const item = longestText(input.row.item.title);
+  let item = longestText(input.row.item.title);
+  if (jsonBytes(item) > maxBytes && item.quotes !== undefined && item.quotes.length > 1) {
+    const fittingQuotes = longestFitting(
+      1,
+      item.quotes.length - 1,
+      (count) => jsonBytes(longestText(input.row.item.title, count)) <= maxBytes,
+    );
+    item = longestText(input.row.item.title, Math.max(fittingQuotes, 1));
+  }
   const title = item.title;
   if (title === null || jsonBytes(item) <= maxBytes) return item;
   // Half the budget for the title keeps `textOffset` pages of the text useful.
@@ -1627,7 +1832,10 @@ function timelineItemWithin(
     title.length - 1,
     (n) => jsonBytes({ ...item, title: cutTitle(n) }) <= maxBytes / 2,
   );
-  return longestText(cutTitle(Math.max(titleChars, 0)));
+  return longestText(
+    cutTitle(Math.max(titleChars, 0)),
+    item.quotes === undefined ? undefined : item.quotes.length,
+  );
 }
 
 /**
@@ -1701,6 +1909,10 @@ const make = Effect.gen(function* () {
   const budgeting: BudgetServices = { budgets: yield* ThreadBudgets, clock: yield* UserClock };
   const gatewayKeys = yield* GatewayKeys;
   const usageLeft = yield* UsageLeft.UsageLeft;
+  const quoteResolver = yield* QuoteResolver.QuoteResolver;
+  const identityRoster = yield* IdentityRoster.IdentityRoster;
+
+  const resolveOutgoingQuotes = QuoteResolver.outgoing(quoteResolver);
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3322,7 +3534,7 @@ const make = Effect.gen(function* () {
           runtimeMode: start.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
-          creationSource: existing.creationSource,
+          creationSource: "mcp",
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)
@@ -3972,6 +4184,7 @@ const make = Effect.gen(function* () {
       if (input.newSandbox && workspaceStrategy?.type === "worktree")
         workspaceStrategy = { ...workspaceStrategy, newSandbox: true };
       const parentNodeId = parentRun.rootNodeId;
+      const quotedTask = yield* resolveOutgoingQuotes(scope, taskPrompt(input), input.quotes);
       const left = yield* usageLeft.ofModel(
         providers.find(({ instanceId }) => instanceId === child.modelSelection.instanceId),
         child.modelSelection,
@@ -3992,7 +4205,8 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task: taskPrompt(input),
+              task: quotedTask.text,
+              ...(quotedTask.context === undefined ? {} : { context: quotedTask.context }),
               ...(title === undefined ? {} : { title }),
               modelSelection: child.modelSelection,
               runtimeMode: child.runtimeMode,
@@ -4344,6 +4558,9 @@ const make = Effect.gen(function* () {
                   .getThreadShell(threadId)
                   .pipe(Effect.mapError(threadManagementFailure))
               : null;
+            const hasPromptOrQuotes =
+              request.prompt !== undefined ||
+              (request.quotes !== undefined && request.quotes.length > 0);
             const target = yield* resolveStartTarget(
               {
                 parent,
@@ -4354,8 +4571,11 @@ const make = Effect.gen(function* () {
                 skipProjectEnablementFilter: isRetryOfAcceptedCreation,
                 skipAgentModeRefusal: isRetryOfAcceptedCreation,
               },
-              request.prompt === undefined ? "nothing-starts" : "never",
+              hasPromptOrQuotes ? "never" : "nothing-starts",
             );
+            const quotedInitial = hasPromptOrQuotes
+              ? yield* resolveOutgoingQuotes(scope, request.prompt ?? "", request.quotes)
+              : undefined;
             return {
               request,
               index,
@@ -4363,13 +4583,23 @@ const make = Effect.gen(function* () {
               threadId,
               isRetryOfAcceptedCreation,
               target,
+              quotedInitial,
               budget,
             };
           }),
         );
         const created = yield* Effect.forEach(
           planned,
-          ({ request, index, commandId, threadId, isRetryOfAcceptedCreation, target, budget }) =>
+          ({
+            request,
+            index,
+            commandId,
+            threadId,
+            isRetryOfAcceptedCreation,
+            target,
+            quotedInitial,
+            budget,
+          }) =>
             Effect.gen(function* () {
               const runtimeMode = yield* resolveRuntimeMode(
                 parent.thread.runtimeMode,
@@ -4388,7 +4618,7 @@ const make = Effect.gen(function* () {
                 index,
               });
               const initialMessage =
-                request.prompt === undefined
+                quotedInitial === undefined
                   ? undefined
                   : {
                       senderThreadId: scope.thread.threadId,
@@ -4397,7 +4627,10 @@ const make = Effect.gen(function* () {
                         requestKey: key,
                         index,
                       }),
-                      text: request.prompt,
+                      text: quotedInitial.text,
+                      ...(quotedInitial.context === undefined
+                        ? {}
+                        : { context: quotedInitial.context }),
                       attachments: [],
                     };
               const start = isRetryOfAcceptedCreation
@@ -4690,6 +4923,9 @@ const make = Effect.gen(function* () {
       } satisfies OrchestratorMcpThreadListResult;
     }),
     readThread: Effect.fn("OrchestratorMcpService.readThread")(function* (scope, input) {
+      if (input.signed !== undefined && input.itemId === undefined) {
+        return yield* failure("invalid_request", "Pass itemId together with signed.");
+      }
       const requestedRunLimit =
         input.runLimit ??
         (input.itemId !== undefined || input.afterPosition !== undefined
@@ -4716,11 +4952,33 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError(threadManagementFailure));
       const messageIdsByThread = new Map<ThreadId, Array<MessageId>>();
+      const requestIdsByThread = new Map<ThreadId, Array<RuntimeRequestId>>();
+      const addRequestId = (threadId: ThreadId, requestId: RuntimeRequestId) => {
+        const ids = requestIdsByThread.get(threadId) ?? [];
+        if (!ids.includes(requestId)) ids.push(requestId);
+        requestIdsByThread.set(threadId, ids);
+      };
       for (const row of timeline.items) {
-        if (row.item.type !== "user_message" && row.item.type !== "assistant_message") continue;
-        const ids = messageIdsByThread.get(row.sourceThreadId) ?? [];
-        ids.push(row.item.messageId);
-        messageIdsByThread.set(row.sourceThreadId, ids);
+        if (row.item.type === "user_message" || row.item.type === "assistant_message") {
+          const ids = messageIdsByThread.get(row.sourceThreadId) ?? [];
+          ids.push(row.item.messageId);
+          messageIdsByThread.set(row.sourceThreadId, ids);
+          if (row.item.type === "user_message") {
+            const feedbackReqId = approvalFeedbackRequestId(row.item.messageId);
+            if (feedbackReqId !== undefined) {
+              addRequestId(row.sourceThreadId, feedbackReqId);
+            }
+          }
+          continue;
+        }
+        if (row.item.type === "user_input_request") {
+          const ids = messageIdsByThread.get(row.sourceThreadId) ?? [];
+          ids.push(asyncAnswerMessageId(row.item.requestId));
+          messageIdsByThread.set(row.sourceThreadId, ids);
+          addRequestId(row.sourceThreadId, row.item.requestId);
+        } else if (row.item.type === "approval_request") {
+          addRequestId(row.sourceThreadId, row.item.requestId);
+        }
       }
       const sourceMessages = yield* Effect.forEach(
         [...messageIdsByThread],
@@ -4732,6 +4990,43 @@ const make = Effect.gen(function* () {
         { concurrency: 1 },
       );
       const messagesByThreadId = new Map(sourceMessages);
+      const sourceRuntimeRequests = yield* Effect.forEach(
+        [...requestIdsByThread],
+        ([threadId, runtimeRequestIds]) =>
+          threadManagement
+            .getThreadRecords(threadId, ["runtimeRequests"], { runtimeRequestIds })
+            .pipe(
+              Effect.map((records) => [threadId, records.runtimeRequests] as const),
+              Effect.mapError(threadManagementFailure),
+            ),
+        { concurrency: 1 },
+      );
+      const runtimeRequestsByThreadId = new Map(sourceRuntimeRequests);
+      const roster = yield* identityRoster.current.pipe(
+        Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT),
+      );
+      let signedBlockByItemId: ReadonlyMap<TurnItemId, string> | undefined;
+      if (input.signed !== undefined && input.itemId !== undefined) {
+        const targetRow = timeline.items.find((row) => row.sourceItemId === input.itemId);
+        const targetMessageId =
+          targetRow !== undefined &&
+          (targetRow.item.type === "user_message" || targetRow.item.type === "assistant_message")
+            ? targetRow.item.messageId
+            : null;
+        if (targetRow === undefined || targetMessageId === null) {
+          return yield* failure("invalid_request", "The requested item is not a message.");
+        }
+        const targetMessage = messagesByThreadId
+          .get(targetRow.sourceThreadId)
+          ?.find((message) => message.id === targetMessageId);
+        if (targetMessage?.signature !== undefined) {
+          const rendered = yield* QuoteResolver.renderMessageBlock(
+            targetMessage,
+            input.signed,
+          ).pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+          signedBlockByItemId = new Map([[targetRow.sourceItemId, rendered.block]]);
+        }
+      }
       const firstPage =
         input.afterPosition === undefined &&
         input.itemId === undefined &&
@@ -4769,6 +5064,10 @@ const make = Effect.gen(function* () {
           row,
           maxChars,
           messagesByThreadId,
+          runtimeRequestsByThreadId,
+          peerRead: scope.client?.linked === true,
+          roster,
+          ...(signedBlockByItemId === undefined ? {} : { signedBlockByItemId }),
           ...(input.itemId === undefined ? {} : { textOffset: input.textOffset ?? 0 }),
         })),
         newestFirst,
@@ -4843,6 +5142,7 @@ const make = Effect.gen(function* () {
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
       yield* requireReachable(scope, input.threadId, "That thread", true);
+      const quoted = yield* resolveOutgoingQuotes(scope, input.message, input.quotes);
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
@@ -4866,7 +5166,8 @@ const make = Effect.gen(function* () {
             ? { linkedSender: scope.client.senderThread }
             : {}),
           messageId,
-          text: input.message,
+          text: quoted.text,
+          ...(quoted.context === undefined ? {} : { context: quoted.context }),
           attachments: [],
           mode,
           ...(input.freshContext ? { freshContext: true } : {}),
@@ -5111,6 +5412,8 @@ export const layer: Layer.Layer<
   never,
   | SecureRandom.SecureRandom
   | Digest.Digest
+  | IdentityRoster.IdentityRoster
+  | QuoteResolver.QuoteResolver
   | ThreadManagementService.ThreadManagementService
   | ThreadLaunchService.ThreadLaunchService
   | GitVcsDriver.GitVcsDriver

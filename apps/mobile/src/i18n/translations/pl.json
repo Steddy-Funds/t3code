@@ -2958,6 +2958,10 @@
   "b8a24f3edd6bceda": "Mieszane. Wpisz instrukcje dla wszystkich wybranych celów.",
   "44ee1be42114cad0": ["Użyj ", ["prefix"], ", po którym nastąpi ID zgłoszenia i krótki opis."],
   "4852645639b5285a": "Save instructions",
+  "748544ea27e89c12": "Klucze niedostępne",
+  "3fa8f2db539948b2": "Wczytywanie",
+  "050c2bdff0e2df26": "Najpierw przypnij tu klucz",
+  "4d31937626456359": "Brak uprawnień do zmiany ustawień",
   "2766377be360c044": "Nie udało się zapisać ustawień",
   "1a4a8e845b1c3a17": "Wybierz projekt z checkoutem na połączonym środowisku.",
   "fcfd9931dae568c4": "Connect an environment to change its settings.",
@@ -2979,6 +2983,7 @@
   "5930c9e40418961b": "Zadania agentów na komputerze",
   "fab797610f6e1fe3": "Zadania agentów w piaskownicach",
   "6e01051c277edcf0": "Strumieniowanie odpowiedzi",
+  "a2882a3d64b43fcd": "Tylko podpisane",
   "080216bcb7953282": "Przeglądarka podglądu",
   "cc274ca68179cb42": "Dostęp agenta do przeglądarki",
   "f10b70ce3d236ea6": "Pozwalaj agentom używać przeglądarki podglądu w aplikacji.",
@@ -3697,9 +3702,12 @@
   "071b8c1c6ac06f60": "Wyślij wiadomość, aby odrzucić i przekierować agenta",
   "38a21c63de1daf72": "Nie udało się dodać cytatu",
   "ec3d4812e6db0664": "Ten cytat sprawiłby, że wiadomość będzie za długa do wysłania. Skróć szkic lub zaznacz mniej tekstu.",
+  "9c90e0aea9fad328": "Nie udało się połączyć z drugą maszyną na czas, aby sprawdzić ten cytat.",
+  "ec39071d6e97325e": "Nie znaleziono cytatu.",
   "63fb55da2b0d1aa9": "Edytowanie wiadomości w kolejce",
   "13f7bdd4cffdd47c": "Model niedostępny. Otwórz ustawienia modelu.",
   "d718fdf33b5ef28a": "Twoja następna wiadomość rozpocznie nową sesję. Agent nie zobaczy wcześniejszych wiadomości w tym wątku.",
+  "4304f3ced19b36b9": "Ten serwer przyjmuje tylko podpisane wiadomości. Wyślij z aplikacji na Mac, aby podpisać.",
   "771962ef67527f6f": "Spacja, by użyć",
   "59d08d0655f9c685": "To połączenie nie może kontrolować tego zadania. Nadal możesz edytować szkic.",
   "0fd616f271df36e3": "otwarty",
@@ -3832,6 +3840,16 @@
   "a10f79215faceff5": [["preview"], ", wyłączony"],
   "9fe86c1eda93d28b": ["Obraz niedostępny. ", ["detail"]],
   "b0869ddd3f0cf8c2": "To połączenie nie może odczytać plików hosta. Sparuj ponownie z nowym linkiem, aby go wyświetlić.",
+  "357dba8861447ef5": "Tego klucza nie ma na liście tego serwera.",
+  "8d2fd603f7b69b7b": "Nieprawidłowy podpis",
+  "1d5239e7d4439d16": "Podpisano nieznanym kluczem",
+  "324260c9bbcb6714": "Podpisana wiadomość",
+  "609195eede9271fb": "Wiadomość agenta",
+  "125e23451a487f44": "Niepodpisano",
+  "998223e98edc1803": "Klucz usunięty",
+  "4480ed17d49271bf": "Zastąpiono",
+  "0626108ab74fb9ea": "Wycofano",
+  "9944111b23c3bb0f": "Dodaj tę osobę w ustawieniach tożsamości, aby rozpoznać jej klucz.",
   "bd07c6957afd1119": "Nie udało się wczytać pracy podagenta.",
   "8deda35b623b297e": "Tylko do odczytu. Te subagenty nie mogą odbierać wiadomości.",
   "660d4592c4e9501d": "Dostawca nie ma zapisu, które subagenty uruchomiło to wywołanie.",
@@ -3861,6 +3879,49 @@
       "plural",
       {
         "other": [["count"], " w kolejce"]
+      }
+    ]
+  ],
+  "1bd6cbce8aeaade3": "Niesprawdzono",
+  "40c519a1074b55b2": [
+    "Nie udało się połączyć z drugą maszyną na czas, aby sprawdzić wiadomość ",
+    ["id"]
+  ],
+  "c03213a004ba08db": ["Nie można znaleźć cytatu dla wiadomości ", ["id"]],
+  "08c6b334958f5fd1": ["Słowa: ", ["sender"]],
+  "eadf6d75e8303282": "Cytowane słowa",
+  "3502ea2e17641d7f": "Niepodpisano",
+  "f1ef826ffb8e0fc1": ["Według ", ["machine"]],
+  "7f3f00f5e06f37bf": "Oryginał",
+  "46ab4e26a6236726": "Oryginał niedostępny",
+  "8e6260f07ace2db6": "Zobacz zastąpienie",
+  "087b6d49dc1d88a4": "Odpowiedziano na inny tekst",
+  "b51b19f1bc5c04b5": "Tekst, na który odpowiedziano, nie jest podpisany",
+  "eed60eeb52660882": "Ukryj porównanie",
+  "ebe2fff8a6e26f9b": "Porównaj",
+  "5113e1ab4737cc38": "Przekazany tekst różni się od oryginału",
+  "cfbedd2df9a961e4": "Przekazany tekst był pusty.",
+  "5fce01ab64cc2fa7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " późniejsza wiadomość od tej osoby (niepodpisana)"],
+        "few": [["count"], " późniejsze wiadomości od tej osoby (żadna niepodpisana)"],
+        "many": [["count"], " późniejszych wiadomości od tej osoby (żadna niepodpisana)"],
+        "other": [["count"], " późniejszych wiadomości od tej osoby (żadna niepodpisana)"]
+      }
+    ]
+  ],
+  "75197b90401f38ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " późniejsza wiadomość od tej osoby"],
+        "few": [["count"], " późniejsze wiadomości od tej osoby"],
+        "many": [["count"], " późniejszych wiadomości od tej osoby"],
+        "other": [["count"], " późniejszych wiadomości od tej osoby"]
       }
     ]
   ],
@@ -4330,6 +4391,8 @@
   "46f608cd8fa95054": "Worktree gotowy, skrypt konfiguracji nie powiódł się",
   "817181fac980f349": "Anuluj konfigurację",
   "4566e8a4ab1dd088": "Pracuj lokalnie",
+  "ad8ddeedb4bd1f1c": "Przekroczono czas połączenia z drugą maszyną",
+  "7e42ba5a68cca2de": "Nie znaleziono",
   "730db67b8fa5c1ac": [["label"], " · niedostępne"],
   "04c97ae61f290b83": "Czaty boczne rozpoczynają się po pierwszej wiadomości.",
   "a3bf0c85c10be78d": "Czaty boczne nie mogą rozpoczynać czatów bocznych.",
@@ -5007,6 +5070,14 @@
   ],
   "a279312cbf1d834e": "Oczekiwanie w oryginalnym wątku",
   "ba8d5d38bac36bdf": "Wysłano",
+  "9af30506fb3e6f7c": "Czas",
+  "ce72141802188578": "Podpisano",
+  "02e8f2a8d8d69274": "Odcisk klucza",
+  "8add4081e25298b3": "Odpowiedziano",
+  "b2e0a881f0f5fc98": ["Powód: ", ["reason"]],
+  "c4bc4c81212aa54a": "Otwórz wiadomość zastępującą",
+  "a05453acbf72671d": "Zastępuje wcześniejszą wiadomość",
+  "d0beeb968023f758": "Szczegóły wiadomości",
   "d9fb5f81e4193e31": "Niewysłane",
   "f41c35d5ff8f3efe": "Zamknięto bez wysyłania",
   "d71f604a01deec35": "Błąd",
@@ -5396,6 +5467,32 @@
   "a5d0450a81e31cfa": "Wklej sekret",
   "5b9acf8a434c232e": "Zapisane bezpiecznie i prywatne",
   "383ec0d25615ca90": ["Użyj odnośnika 1Password, np. ", ["example"], "."],
+  "bd2380a09a89996f": "Nie można odczytać podpisu.",
+  "5a3199383b33a5d9": "Treść lub podpis zmieniły się po podpisaniu",
+  "76f495b505cb33de": "Podpisano dla innego wątku lub serwera.",
+  "c09dbc991ae4e506": "Ten podpis został już użyty w innej wiadomości.",
+  "75d3472bbe34c157": "Podpisano dla starszej wersji tej wiadomości.",
+  "952c4a1c3ffcb56a": "Załączony plik nie zgadza się z podpisaną treścią.",
+  "ae2f0944e9b7cd1d": "Załączony kontekst nie zgadza się z podpisaną treścią.",
+  "d1fa5eac69050714": [
+    "Podpisano kluczem użytkownika ",
+    ["person"],
+    " usuniętym ",
+    ["date"],
+    "; ta maszyna nie sprawdziła go wcześniej."
+  ],
+  "1acb0fa94526bb56": "Podpisano usuniętym kluczem; ta maszyna nie sprawdziła go wcześniej.",
+  "4c7e9a189fd1e093": "Klucz podpisujący nie pasuje do wskazanego podpisującego.",
+  "4155ba9575884394": "Wysłano z aplikacji desktopowej (według deklaracji)",
+  "24986dcfde6b463a": "Wysłano z przeglądarki (według deklaracji)",
+  "a48fa2277e0dec6f": "Wysłano z telefonu (według deklaracji)",
+  "eb548b869f6b3192": "Wysłano z CLI (według deklaracji)",
+  "1487e84c43224b5b": "Wysłano przez agenta (według deklaracji)",
+  "8229f20f53ade866": "Wysłano przez serwer (według deklaracji)",
+  "101e6795aaed2724": "Nieznane pochodzenie",
+  "58fa4651274543f5": "Ten serwer przyjmuje tylko podpisane wiadomości.",
+  "cdc35d2f14abaed2": "Twój klucz podpisujący nie jest przypięty na tym serwerze.",
+  "08d3a1bd16f4c921": "Cytat",
   "6e0ac92f285866e9": ["Niedostępne na tym serwerze: ", ["hint"]],
   "a033a865a7861bfe": ["Uwierzytelniono jako ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Uwierzytelniono jako ", ["account"]],
@@ -8593,6 +8690,11 @@
   "6fe2a1d2cdd2b639": "Może być przeciążony, uśpiony lub poza siecią.",
   "8926458a96d123cb": "To szybkie działanie nie jest już proponowane. Nic nie wysłano.",
   "94bf1f38fc8b649e": [["host"], " nie potwierdził wiadomości w ciągu 60 sekund."],
+  "2cc242e2cf66d78c": "Zastąpienie wiadomości wymaga podpisu.",
+  "80edb9efc84a088a": "Zastąpienie wiadomości wymaga klucza podpisywania na tym Macu.",
+  "29fabda8baca62d7": "Ten serwer nie obsługuje zastępowania podpisanych wiadomości.",
+  "66df99a91a0f3dc8": "Nie udało się obliczyć skrótu pliku do podpisania.",
+  "c07b5f46812340b4": "Nie udało się obliczyć skrótu kontekstu wiadomości do podpisania.",
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Podaj pełną nazwę właściciel/repozytorium.",
@@ -8607,6 +8709,7 @@
   "52e0f2acd8eefc92": "Załączony obraz",
   "a9406cb603a18154": "Załączone obrazy",
   "d18a37db2d462005": ["Plik: ", ["name"]],
+  "7970f626a3af2a8b": "Nie znaleziono żądanego klucza podpisu na tym Macu.",
   "9de35f14a75f98a8": "Masz kontrolę",
   "643c9b87c32198a6": "Agent ma kontrolę",
   "d7e20b83b8345d80": "Inny widz ma kontrolę",
@@ -12114,6 +12217,7 @@
   "2b4bba10fa47d233": "Ścieżka",
   "f9c26ab7f31b864b": "Wątek",
   "9387a8d2fa579d7d": "Maszyna",
+  "79fa293db881da1b": "Sygnatariusz",
   "4430660a0919afca": "Umiejętność",
   "0b63f56d3b1ca80b": "Dla tej umiejętności nie ma dostępnego opisu.",
   "d42a2b9261acefcf": "Wyświetl instrukcje",
@@ -14685,6 +14789,29 @@
   ],
   "22061afc7cad5f74": "Adres strony, którą otworzyła przeglądarka",
   "8aecbd38f1facf71": "Zatwierdź dostęp w przeglądarce. Następnie otworzy się strona, która może się nie wczytać: skopiuj adres tej strony i wklej go tutaj.",
+  "1bf90546f38b72ed": "Kopiuj odcisk klucza",
+  "423c216bb326e5db": ["Podpisano przez ", ["name"]],
+  "9217042367bb70ca": "Podpisano przez osobę",
+  "340e9ebae502ed50": "Wysłano przez agenta",
+  "75d4c94bec6b6d77": "Klucz usunięty",
+  "f3be6c3191bd25e8": "Zastąpiono",
+  "d5d2b6c41bfcb4d8": "Wycofano",
+  "791aaf8f83555f69": "Dodaj tę osobę w ustawieniach tożsamości, aby rozpoznać jej klucz.",
+  "13bf9789a6242ea3": "Wysłano",
+  "45fadeb3f2729fc2": "Czas",
+  "bbc376f14711c6fb": "Podpisano",
+  "8196a1ca289c7b30": "Odcisk klucza",
+  "868cf870dcb75675": "Odpowiedziano",
+  "1b05b20f77a4479c": [
+    "Powód: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "12728675ff789aa7": "Otwórz wiadomość zastępującą",
+  "a6327154f3c52c6d": "Zastępuje wcześniejszą wiadomość",
+  "c665c9c42929adc8": "Nieprawidłowy podpis",
   "4740c38b2edd194d": "Tylko do odczytu. Te subagenty nie mogą odbierać wiadomości.",
   "5a0125dd9241cdec": "Ładowanie…",
   "292cccd1075abd6e": "Dostawca nie ma zapisu, które subagenty uruchomiło to wywołanie.",
@@ -14805,6 +14932,51 @@
     ". Działa samodzielnie i nie może odbierać wiadomości."
   ],
   "3c7d6219554ab7dc": "Za dużo załączników.",
+  "db4c7b81bec277a0": ["Szczegóły dowodu cytatu dla ", ["author"]],
+  "8ced4b5746234df4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cytat"],
+        "few": [["count"], " cytaty"],
+        "many": [["count"], " cytatów"],
+        "other": [["count"], " cytatów"]
+      }
+    ]
+  ],
+  "920c5e84aca64d97": "Niesprawdzono",
+  "eedb711ecf37c7c8": [
+    "Nie udało się połączyć z drugą maszyną na czas, aby sprawdzić wiadomość ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd5cc2847a7f1fdc": [
+    "Nie można znaleźć cytatu dla wiadomości ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "702a3f52f4206cd8": [
+    "Według ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Oryginał",
+  "99fce061a9dbf708": "Oryginał niedostępny",
+  "b07e3314e6b16077": "Zobacz zastąpienie",
+  "c04a8d8f939da550": "Odpowiedziano na inny tekst",
+  "ad26a3e4e414c2c8": "Tekst, na który odpowiedziano, nie jest podpisany",
+  "58a56cb3f0905132": "Pokaż więcej",
+  "4cab1c7d9a41c2c0": "Ukryj porównanie",
+  "a42c3f8ae084f3f5": "Porównaj",
+  "9474c28eba68fc84": "Przekazany tekst różni się od oryginału",
+  "9205df90d294be5b": "Przekazany tekst był pusty.",
   "7a107d22578ec4fd": ["odwołanie do ", ["label"], " w ", ["source"]],
   "6de8e51516a62beb": ["Zatrzymywanie workflow ", ["label"]],
   "008cfd4cecc13fd4": ["Zatrzymaj workflow ", ["label"]],
@@ -14902,6 +15074,10 @@
   "c2cd1abeed1da46d": "Kompaktowanie kontekstu",
   "c37f986818531665": "Edytuj oczekującą wiadomość",
   "de5331276861cb54": "Kopiuj wiadomość",
+  "a56dca2ba7e88684": "Kopiuj podpisaną wiadomość",
+  "34aae43fced759e0": "Kopiuj tylko tekst",
+  "3cf47cdf06b81012": "Kopiuj dla gpg",
+  "57de144a7eacc295": "Nie udało się sformatować podpisu dla gpg.",
   "afe99176d9110617": "Forkuj z tej odpowiedzi",
   "5280dada1f877583": "Udostępnij odpowiedź",
   "da64789fe051c23a": "Plik",
@@ -18940,5 +19116,13 @@
   "b673dea00adb5b7d": [
     "Najpierw zatrzymaj te, tutaj lub na komputerze, który je utworzył: ",
     ["sandboxes"]
-  ]
+  ],
+  "a6595affbbfb0d68": ["Prompt podpisany przez ", ["signer"], " dnia ", ["date"]],
+  "2c82068ffc542815": ["Prompt podpisany przez ", ["signer"], "; klucz został usunięty"],
+  "a3df8c76afc75162": "Prompt podpisany kluczem spoza listy tego środowiska",
+  "4f361da09f2cf468": "Podpis promptu jest nieprawidłowy",
+  "19020a22474bf864": "Zapisanie tej edycji promptu z tego klienta usunie jego podpis.",
+  "b36288d860ec4625": "Edycja promptu z tego klienta usunie jego podpis.",
+  "8b84d863cb6ca347": "Zapisanie tej edycji promptu z tego klienta usunie jego podpis.",
+  "5a5dbebab9bb104c": "Edycja promptu z tego klienta usunie jego podpis."
 }

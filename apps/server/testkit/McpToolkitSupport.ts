@@ -26,6 +26,7 @@ import * as PendingUploadOwners from "../src/assets/PendingUploadOwners.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
+import * as Identity from "../src/identity/index.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../src/git/GitWorkflowService.ts";
 import * as ReviewNotes from "../src/mcp/ReviewNotes.ts";
@@ -175,6 +176,15 @@ const layerProjectOrchestration = Layer.mergeAll(
 const layerMcpToolkitSupportWith = (launch: typeof ThreadLaunch.layer) =>
   ScheduledTaskService.layer.pipe(
     Layer.provideMerge(launch.pipe(Layer.provideMerge(layerProjectOrchestration))),
+    Layer.provideMerge(Identity.layerWithQuotes.pipe(Layer.provide(FetchHttpClient.layer))),
+    Layer.provideMerge(
+      Layer.effect(
+        ServerEnvironment.ServerEnvironmentIdentity,
+        Effect.map(ServerEnvironment.ServerEnvironment, ({ getEnvironmentId }) => ({
+          getEnvironmentId,
+        })),
+      ),
+    ),
     Layer.provideMerge(layerUnbound),
   );
 

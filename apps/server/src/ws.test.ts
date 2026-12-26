@@ -2986,8 +2986,52 @@ it.effect("subscribeServerConfig passes on the gateway's logins to the client th
 it.effect("words in a message, an answer or a quick action mark their device as typed on", () =>
   Effect.gen(function* () {
     let typed = 0;
+    const now = DateTime.makeUnsafe("2026-11-05T00:00:00.000Z");
     const threadId = ThreadId.make("typed");
+    const requestId = RuntimeRequestId.make("request");
     const refused = MessageId.make("refused");
+    const providerInstanceId = ProviderInstanceId.make("codex");
+    const typedProjection: OrchestrationV2ThreadProjection = {
+      thread: makeTestAppThread({
+        id: threadId,
+        projectId: ProjectId.make("typed-project"),
+        title: "Typed",
+        providerInstanceId,
+        modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        createdAt: now,
+        updatedAt: now,
+      }),
+      runs: [],
+      attempts: [],
+      nodes: [],
+      subagents: [],
+      providerSessions: [],
+      providerThreads: [],
+      providerTurns: [],
+      runtimeRequests: [
+        {
+          id: requestId,
+          nodeId: NodeId.make("typed-node"),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
+          createdAt: now,
+          resolvedAt: null,
+        },
+      ],
+      messages: [],
+      plans: [],
+      turnItems: [],
+      checkpointScopes: [],
+      checkpoints: [],
+      contextHandoffs: [],
+      contextTransfers: [],
+      visibleTurnItems: [],
+      updatedAt: now,
+    };
     const client = yield* RpcTest.makeClient(Ws.OrchestrationDispatchWsRpcGroup).pipe(
       Effect.provide(
         Ws.layerOrchestrationDispatchWsRpc({
@@ -3013,6 +3057,7 @@ it.effect("words in a message, an answer or a quick action mark their device as 
                         }),
                       )
                     : Effect.succeed({ sequence: 1, storedEvents: [] }),
+                getThreadRecords: () => Effect.succeed(typedProjection),
               }),
               DocumentText.layer,
               layerNoTelemetry,
@@ -3054,7 +3099,7 @@ it.effect("words in a message, an answer or a quick action mark their device as 
         type: "runtime-request.respond",
         commandId: CommandId.make(Object.keys(response)[0]!),
         threadId,
-        requestId: RuntimeRequestId.make("request"),
+        requestId,
         ...response,
       });
     const click = (text: string) =>

@@ -69,6 +69,7 @@ import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { type AgentThreadPlace, agentThreadStart } from "../../ThreadPlace.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import * as QuoteResolver from "../../../identity/QuoteResolver.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import * as UsageLeft from "../../../usage/UsageLeft.ts";
 import {
@@ -744,9 +745,14 @@ const launchesThread = McpToolAccess.startsThreads(
           modelSelection,
           supportedRuntimeModes: provider?.supportedRuntimeModes,
         });
+      const resolver = yield* QuoteResolver.QuoteResolver;
+      const { text: resolvedMessageText, context: resolvedMessageContext } =
+        yield* QuoteResolver.outgoing(resolver)(scope, input.message ?? "", input.quotes);
       // A blank message is no message: clients that fill every optional field send "".
       const initialMessage =
-        !input.message?.trim() && attachments.length === 0
+        !resolvedMessageText.trim() &&
+        attachments.length === 0 &&
+        resolvedMessageContext === undefined
           ? undefined
           : {
               messageId,
@@ -755,7 +761,8 @@ const launchesThread = McpToolAccess.startsThreads(
               ...(caller === undefined && scope.client?.senderThread !== undefined
                 ? { linkedSender: scope.client.senderThread }
                 : {}),
-              text: input.message ?? "",
+              text: resolvedMessageText,
+              ...(resolvedMessageContext === undefined ? {} : { context: resolvedMessageContext }),
               attachments,
               ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
             };

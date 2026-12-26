@@ -117,6 +117,7 @@ import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
+import * as PeerIdentitySync from "./peer/PeerIdentitySync.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as ReviewNotes from "./mcp/ReviewNotes.ts";
 import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
@@ -142,6 +143,7 @@ import * as PortScanner from "./preview/PortScanner.ts";
 import * as HostedSiteComments from "./servedSites/HostedSiteComments.ts";
 import * as HostedSites from "./servedSites/HostedSites.ts";
 import * as ServedSites from "./servedSites/ServedSites.ts";
+import * as Identity from "./identity/index.ts";
 import * as MailboxServices from "./mailbox/MailboxServices.ts";
 import * as MailLinkHttp from "./mailbox/mailLinkHttp.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
@@ -326,6 +328,8 @@ import * as ReportedClock from "./userClock/ReportedClock.ts";
 import * as UserClock from "./userClock/UserClock.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
+import * as PromptIdentity from "./orchestration-v2/PromptIdentity.ts";
+import * as AcceptedReplacement from "./orchestration-v2/AcceptedReplacement.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -1059,6 +1063,14 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   Layer.effectDiscard(
     Effect.gen(function* () {
+      yield* PromptIdentity.bindOverrides;
+      yield* AcceptedReplacement.bindRechecks;
+      yield* Identity.watchRoster;
+      yield* AcceptedReplacement.watchImported;
+    }),
+  ),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
       const settings = yield* ServerSettings.ServerSettingsService;
       const sessions = yield* McpProviderSessions.McpProviderSessions;
       // A removed or disabled server won't start again to report recovery.
@@ -1083,7 +1095,16 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ),
 ).pipe(
-  Layer.provideMerge(layerOrchestrationApplication),
+  Layer.provideMerge(
+    Identity.layerOrchestration.pipe(
+      Layer.provideMerge(
+        layerOrchestrationApplication.pipe(
+          Layer.provideMerge(PromptIdentity.layer),
+          Layer.provideMerge(Identity.layerBase),
+        ),
+      ),
+    ),
+  ),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
   Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
@@ -1254,6 +1275,7 @@ const layerCommandReadiness = HttpRouter.middleware(
 );
 
 const layerMakeRoutes = Layer.mergeAll(
+  Layer.effectDiscard(AcceptedReplacement.recover.pipe(Effect.forkScoped)),
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
       Layer.provide(AuthHttp.layer),
@@ -1317,6 +1339,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
   ),
+  Layer.effectDiscard(PeerIdentitySync.PeerIdentitySync.pipe(Effect.flatMap((sync) => sync.start))),
   // Shares the WebSocket's ProviderMaintenanceRunner, so its updates queue behind manual ones.
   ProviderAutoUpdate.layer,
   GatewayBudgetKeyFile.layerWatch,
@@ -1362,7 +1385,12 @@ const layerMakeRoutes = Layer.mergeAll(
       PeerThreadRelay.layer,
       PeerMachineRelay.layer,
       PeerClientPairing.layer,
-    ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
+      PeerIdentitySync.layer,
+    ).pipe(
+      Layer.provideMerge(Identity.layerWithQuotes),
+      Layer.provideMerge(PeerMcpClient.layer),
+      Layer.provideMerge(PeerLinks.layer),
+    ),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.
   Layer.provide(

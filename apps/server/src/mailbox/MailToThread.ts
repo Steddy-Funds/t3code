@@ -12,6 +12,7 @@ import {
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -21,9 +22,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 
 import type * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import type * as IdentityRoster from "../identity/IdentityRoster.ts";
+import type * as Overrides from "../identity/Overrides.ts";
+import type * as SignatureCheck from "../identity/SignatureCheck.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
@@ -37,6 +42,7 @@ import * as ReplyAttachments from "./ReplyAttachments.ts";
 
 const HELD_CHECK = Duration.seconds(5);
 const LONGEST_PAUSE_MS = 5 * 60_000;
+const isSignedOnlyRejection = Schema.is(ThreadMessageIntake.SignedOnlyRejectionError);
 
 const growingPause = (failures: number) =>
   Duration.millis(Math.min(LONGEST_PAUSE_MS, 1_000 * 2 ** failures));
@@ -123,6 +129,11 @@ const make = Effect.gen(function* () {
     | FileSystem.FileSystem
     | DocumentText.DocumentText
     | ServerSettings.ServerSettingsService
+    | IdentityRoster.IdentityRoster
+    | SignatureCheck.SignatureCheck
+    | Overrides.Overrides
+    | Digest.Digest
+    | ServerEnvironment.ServerEnvironmentIdentity
   >();
   const scope = yield* Effect.scope;
 
@@ -277,27 +288,48 @@ const make = Effect.gen(function* () {
 
   const looks = yield* Queue.sliding<void>(1);
   const busy = new Set<MailId>();
-  const pauses = new Map<MailId, { readonly failures: number; readonly notBefore: number }>();
+  const pauses = new Map<
+    MailId,
+    {
+      readonly failures: number;
+      readonly notBefore: number;
+      readonly signedOnlyWarned: boolean;
+    }
+  >();
 
   const carry = Effect.fn("MailToThread.carry")(function* (mailId: MailId) {
-    const failures = pauses.get(mailId)?.failures ?? 0;
-    const pauseFor = (pause: Duration.Duration, failed: number) =>
+    const prior = pauses.get(mailId);
+    const failures = prior?.failures ?? 0;
+    const signedOnlyWarned = prior?.signedOnlyWarned ?? false;
+    const pauseFor = (pause: Duration.Duration, failed: number, warned = signedOnlyWarned) =>
       Effect.map(Clock.currentTimeMillis, (now) => {
-        pauses.set(mailId, { failures: failed, notBefore: now + Duration.toMillis(pause) });
+        pauses.set(mailId, {
+          failures: failed,
+          notBefore: now + Duration.toMillis(pause),
+          signedOnlyWarned: warned,
+        });
       });
     yield* deliverAll(mailId).pipe(
       Effect.flatMap((outcome) =>
         outcome === "held"
-          ? pauseFor(HELD_CHECK, 0)
+          ? pauseFor(HELD_CHECK, 0, false)
           : Effect.sync(() => {
               pauses.delete(mailId);
             }),
       ),
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
+        const failure = Cause.squash(cause);
+        if (isSignedOnlyRejection(failure)) {
+          const log = !signedOnlyWarned ? Effect.logWarning : Effect.logDebug;
+          return log("mail reply refused while Signed only is on; waiting to retry", {
+            mailId,
+            reason: failure.signedOnly.reason,
+          }).pipe(Effect.andThen(pauseFor(growingPause(failures), failures + 1, true)));
+        }
         const log = failures === 0 ? Effect.logWarning : Effect.logDebug;
         return log("the user's message didn't reach its thread yet", { mailId }, cause).pipe(
-          Effect.andThen(pauseFor(growingPause(failures), failures + 1)),
+          Effect.andThen(pauseFor(growingPause(failures), failures + 1, signedOnlyWarned)),
         );
       }),
       Effect.ensuring(

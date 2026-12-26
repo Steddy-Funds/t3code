@@ -52,6 +52,7 @@ const CONTEXT_CHIP_PRESENTATIONS = {
   environment: { accent: "#3f9a4f", icon: "server" },
   // An earlier response the message replies to. Mobile shows it as a plain labelled chip.
   response: { accent: "#7f8793", icon: null },
+  quote: { accent: "#7f8793", icon: null },
 } as const satisfies Record<string, ContextChipPresentation>;
 
 const CHIP_CONTRAST = 5;
@@ -109,10 +110,19 @@ export function contextChipLabel(
 }
 
 export function composerChipSizeSuffix(
-  record?: { readonly kind?: string; readonly sizeBytes?: number },
+  record?: {
+    readonly kind?: string;
+    readonly sizeBytes?: number;
+    readonly quote?: { readonly found?: string; readonly reason?: string };
+  },
   resolve: MessageResolver = mSource,
   locale?: string,
 ): string {
+  if (record?.kind === "quote" && record.quote?.found === "not_found") {
+    return record.quote.reason === "timeout"
+      ? resolve(msg("Other machine timed out"))
+      : resolve(msg("Not found"));
+  }
   if (record?.kind !== "file" && record?.kind !== "image") return "";
   return typeof record.sizeBytes === "number"
     ? formatAttachmentSize(record.sizeBytes, resolve, locale)

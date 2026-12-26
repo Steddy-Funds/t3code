@@ -13,6 +13,7 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import { uncheckedQuoteWords } from "@t3tools/client-runtime/signed-message-ui";
 import { useFormattingLocale } from "../i18n/formattingLocale";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
@@ -404,6 +405,31 @@ export function ComposerContextSheet(props: {
             ) : null}
             {record.kind === "environment" ? (
               <ContextField label={gt({ context: "computer" })`Machine`} value={record.label} />
+            ) : null}
+            {record.kind === "quote" ? (
+              <View className="gap-3">
+                {record.quote?.found === "not_found" ? (
+                  <ContextField
+                    label={gt`Status`}
+                    value={
+                      record.quote.reason === "timeout"
+                        ? gt`Could not reach the other machine in time to check this quote.`
+                        : gt`Quote cannot be found.`
+                    }
+                  />
+                ) : null}
+                {record.quote && record.quote.found !== "not_found" && record.quote.signer ? (
+                  <ContextField label={gt`Signer`} value={record.quote.signer.person} />
+                ) : null}
+                <ContextField
+                  label={gt`Quoted words`}
+                  value={
+                    record.quote && record.quote.text.length > 0
+                      ? record.quote.text
+                      : uncheckedQuoteWords(record)
+                  }
+                />
+              </View>
             ) : null}
             {record.kind === "skill" ? (
               <View className="gap-3">

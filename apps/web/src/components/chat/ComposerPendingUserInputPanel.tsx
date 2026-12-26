@@ -1,6 +1,6 @@
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
 import { markdownProseDirection, textDirection } from "~/textDirection";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import {
   memo,
   use,
@@ -17,7 +17,9 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { type PendingUserInput } from "../../session-logic";
 import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
+import { Button } from "../ui/button";
 import { CheckboxMark } from "../ui/checkbox";
+import type { PendingRequestSigningFailure } from "./usePendingThreadRequests";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
 import { cn, isMacPlatform } from "~/lib/utils";
@@ -33,6 +35,7 @@ interface PendingUserInputPanelProps {
   threadRef: ScopedThreadRef;
   disabled?: boolean;
   respondingRequestIds: RuntimeRequestId[];
+  signingFailure?: PendingRequestSigningFailure | undefined;
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
   /** False when the option could not be taken; the panel then neither selects nor advances. */
@@ -47,6 +50,7 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
   threadRef,
   disabled = false,
   respondingRequestIds,
+  signingFailure,
   answers,
   questionIndex,
   onToggleOption,
@@ -65,6 +69,9 @@ export const ComposerPendingUserInputPanel = memo(function ComposerPendingUserIn
       threadRef={threadRef}
       disabled={disabled}
       isResponding={respondingRequestIds.includes(activePrompt.requestId)}
+      signingFailure={
+        signingFailure?.requestId === activePrompt.requestId ? signingFailure : undefined
+      }
       answers={answers}
       questionIndex={questionIndex}
       onToggleOption={onToggleOption}
@@ -80,6 +87,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   threadRef,
   disabled,
   isResponding,
+  signingFailure,
   answers,
   questionIndex,
   onToggleOption,
@@ -91,6 +99,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
   threadRef: ScopedThreadRef;
   disabled: boolean;
   isResponding: boolean;
+  signingFailure?: PendingRequestSigningFailure | undefined;
   answers: Record<string, PendingUserInputDraftAnswer>;
   questionIndex: number;
   onToggleOption: (questionId: string, optionValue: string) => boolean;
@@ -398,6 +407,34 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 );
               })}
             </div>
+            {signingFailure !== undefined ? (
+              <div
+                role="alert"
+                className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs text-destructive"
+              >
+                <span className="min-w-0 flex-1 wrap-anywhere">{signingFailure.message}</span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={isResponding}
+                    onClick={signingFailure.onRetry}
+                  >
+                    <T>Try again</T>
+                  </Button>
+                  {signingFailure.canSendUnsigned ? (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={isResponding}
+                      onClick={signingFailure.onSendUnsigned}
+                    >
+                      <T>Send unsigned</T>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </ComposerBanner.Body>
         </ComposerBanner.Scroll>
       </CollapsiblePanel>

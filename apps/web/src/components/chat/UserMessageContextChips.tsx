@@ -24,6 +24,7 @@ import {
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
 import { ResponseReplyCard } from "./AssistantCitationChip";
+import { QuoteCard } from "./QuoteCard";
 import { MapPinIcon, MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
 
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
@@ -434,6 +435,16 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       render: (record, context) =>
         record.kind === "environment" ? (
           <EnvironmentContextChip record={record} copyMarkdown={context.copyMarkdown} />
+        ) : (
+          <UnavailableUserMessageContextChip {...context} />
+        ),
+    },
+    {
+      kind: "quote",
+      canRender: (record) => record.kind === "quote",
+      render: (record, context) =>
+        record.kind === "quote" ? (
+          <QuoteCard record={record} copyMarkdown={context.copyMarkdown} />
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),

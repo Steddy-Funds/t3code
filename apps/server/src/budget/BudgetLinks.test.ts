@@ -48,6 +48,8 @@ import * as LinkStops from "../auth/LinkStops.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as IdentityRoster from "../identity/IdentityRoster.ts";
+import * as SignatureCheck from "../identity/SignatureCheck.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -132,6 +134,12 @@ const layerMachine = (environmentId: EnvironmentId) =>
     ),
   ).pipe(
     (layer) => ThreadImportService.layer.pipe(Layer.provideMerge(layer)),
+    Layer.provideMerge(
+      SignatureCheck.layer.pipe(
+        Layer.provideMerge(SignatureCheck.layerAttachBridge),
+        Layer.provideMerge(IdentityRoster.layer),
+      ),
+    ),
     Layer.provideMerge(
       ProviderReplayHarness.layerWithRegistry(
         { name: `budget-links-${environmentId}` },

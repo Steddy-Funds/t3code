@@ -1,10 +1,17 @@
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { type ComposerContextClipboardFragment, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  type ComposerContextClipboardFragment,
+  EnvironmentId,
+  MessageId,
+  type Signer,
+  ThreadId,
+} from "@t3tools/contracts";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import { signedBlock } from "@t3tools/shared/signedText";
 import { describe, expect, it } from "vite-plus/test";
 
 import { importPastedComposerText, readPastedComposerClipboard } from "./composerInlineTokenPaste";
@@ -57,5 +64,33 @@ describe("importPastedComposerText", () => {
     expect(
       importPastedComposerText(clipboard({ "text/plain": "x\r\n\r\ny\rz" }), () => new Map()),
     ).toBe("x\n\ny\nz");
+  });
+
+  it("M10: does not create quote context records when allowQuotes is false", () => {
+    const block = signedBlock.render(
+      {
+        statement: {
+          version: 1,
+          signers: ["github:maravance" as Signer],
+          to: { environmentId: thread.environmentId, threadId: thread.threadId },
+          id: MessageId.make("msg-m10"),
+          date: "2026-12-26T00:00:00.000Z",
+          kind: "message",
+          files: [],
+        },
+        text: "Old server quote",
+        armored: "-----BEGIN PGP SIGNATURE-----\n\nQUJD\n-----END PGP SIGNATURE-----",
+      },
+      "sig",
+    );
+    const pasted = readPastedComposerClipboard(
+      {
+        getData: (type) => (type === "text/plain" ? block : ""),
+      },
+      false,
+      { allowQuotes: false },
+    );
+    expect(pasted.context).toBeNull();
+    expect(pasted.text).toBe(block);
   });
 });

@@ -24,6 +24,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { messageTextForProvider, typedLengthOf } from "./ContextHandoffDelivery.ts";
 import * as EventSink from "./EventSink.ts";
 import { openCompletionWakes, withMessageReferences } from "./NotificationMailbox.ts";
+import { ReadPromptIdentity } from "./PromptIdentity.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 
@@ -462,7 +463,11 @@ export const layer: Layer.Layer<
             );
           const reviewReplies = yield* ServerSettings.reviewRepliesEnabled(serverSettings);
           const message = withMessageReferences(storedMessage, loaded.session.value, false);
-          const text = messageTextForProvider(message, { reviewReplies });
+          const readIdentity = yield* ReadPromptIdentity;
+          const text = messageTextForProvider(message, {
+            reviewReplies,
+            identity: yield* readIdentity([message]),
+          });
           const typedLength = typedLengthOf(message, text);
           const appContext = yield* McpAppModelContext.forProvider(
             mcpAppModelContext,

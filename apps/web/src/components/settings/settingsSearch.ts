@@ -40,6 +40,7 @@ export type SettingsPath =
   | "/settings/worktrees"
   | "/settings/connections"
   | "/settings/access"
+  | "/settings/identity"
   | "/settings/secrets"
   | "/settings/maintenance"
   | "/settings/labs"
@@ -134,6 +135,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
+  "/settings/identity": msg("Identity"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -190,7 +192,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+    paths: ["/settings/connections", "/settings/access", "/settings/identity", "/settings/secrets"],
   },
   {
     heading: msg("More"),
@@ -1939,6 +1941,43 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "identity-keys",
+    title: msg("Your keys"),
+    to: "/settings/identity",
+    searchTerms: [
+      msg("identity signing key pgp gpg github fingerprint create remove default project key"),
+    ],
+  },
+  {
+    id: "identity-machines",
+    title: msg("Machines"),
+    to: "/settings/identity",
+    searchTerms: [msg("identity pin key machine environment roster sync recovery signed messages")],
+  },
+  {
+    id: "identity-signed-only",
+    targetId: "identity-machines",
+    title: msg("Signed only"),
+    to: "/settings/identity",
+    searchTerms: [
+      msg("identity require signed messages refuse unsigned phone browser enforcement"),
+    ],
+  },
+  {
+    id: "identity-people",
+    title: msg("People"),
+    to: "/settings/identity",
+    searchTerms: [
+      msg("identity trusted people roster add person github key fingerprint removed keys"),
+    ],
+  },
+  {
+    id: "identity-unsigned-messages",
+    title: msg("Your messages"),
+    to: "/settings/identity",
+    searchTerms: [msg("identity unsigned messages confirm sign thread history")],
+  },
+  {
     id: "linked-environments",
     peerLinksOnly: true,
     title: msg("Linked environments"),
@@ -2085,6 +2124,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
   "/settings/access": "connections",
+  "/settings/identity": "connections",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
   "/settings/tools": null,

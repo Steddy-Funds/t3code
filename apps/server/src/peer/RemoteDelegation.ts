@@ -61,6 +61,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import { remoteQuestionNotice } from "./remoteQuestion.ts";
 import * as PeerLinks from "./PeerLinks.ts";
+import * as QuoteResolver from "../identity/QuoteResolver.ts";
 
 /** How long one follow of a remote task waits on its thread there before checking again. */
 const FOLLOW_WAIT_MS = 10 * 60 * 1_000;
@@ -180,6 +181,7 @@ const make = Effect.gen(function* () {
   const followRetry = yield* FollowRetrySchedule;
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
+  const quoteResolver = yield* QuoteResolver.QuoteResolver;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -393,6 +395,16 @@ const make = Effect.gen(function* () {
         target.projectId,
       );
       const task = taskPrompt(input);
+      const localQuotedTask =
+        input.quotes !== undefined && input.quotes.length > 0
+          ? QuoteResolver.appendQuoteReferences(
+              task,
+              yield* quoteResolver.fromRequests(
+                QuoteResolver.quoteCallerFromScope(scope),
+                input.quotes,
+              ),
+            )
+          : undefined;
       const title = input.title ?? parent.thread.title;
       const autonomy = threadAutonomy(parent.thread);
       const launch = (place: typeof input.place) =>
@@ -408,6 +420,7 @@ const make = Effect.gen(function* () {
             : {}),
           ...(place && { place }),
           message: task,
+          ...(input.quotes === undefined ? {} : { quotes: input.quotes }),
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
           delegatedFrom: {
@@ -463,7 +476,8 @@ const make = Effect.gen(function* () {
           parentThreadId: scope.thread.threadId,
           parentRunId: parentRun.id,
           parentNodeId,
-          task,
+          task: localQuotedTask?.text ?? task,
+          ...(localQuotedTask?.context === undefined ? {} : { context: localQuotedTask.context }),
           ...(input.title === undefined ? {} : { title: input.title }),
           // The driver runs there; this side only labels the task with it.
           driver: ProviderDriverKind.make("remote"),

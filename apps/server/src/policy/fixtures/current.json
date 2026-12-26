@@ -154,6 +154,7 @@
     "sandboxSize": { "value": "standard", "locked": true },
     "secretProviders": { "value": {}, "locked": true },
     "servedSites": { "value": { "publicExposeCommand": [] }, "locked": true },
+    "signedMessagesOnly": { "value": false, "locked": true },
     "sidebarAutoSettleAfterDays": { "value": 7, "locked": true },
     "sidebarAutoSettleKeepPullRequests": { "value": false, "locked": true },
     "sidebarAutoSettleOnMerge": { "value": true, "locked": true },

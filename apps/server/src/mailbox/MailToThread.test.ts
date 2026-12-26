@@ -20,6 +20,7 @@ import {
   ProviderTurnId,
   RuntimeRequestId,
   ThreadId,
+  withMessageSenderNote,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -27,6 +28,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -46,6 +49,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import type * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { key as testSigningKey } from "../identity/signing.testkit.ts";
 import { agent, senderMachine } from "./LinkedMachines.testkit.ts";
 import { colour, says, setTime, untilMailIs, words } from "./Mailbox.testkit.ts";
 import type { MailCaller } from "./MailOutbox.ts";
@@ -176,6 +180,11 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider) {
     threads: {
       getThreadShell: (id) =>
         Effect.tap(orchestrator.getThreadShell(id), () => Queue.offer(looks, undefined)),
+      hasReceipt: (commandId) =>
+        receipts.getByCommandId(commandId).pipe(
+          Effect.orElseSucceed(() => Option.none()),
+          Effect.map(Option.isSome),
+        ),
       dispatch: (command) => {
         if (command.type !== "message.dispatch") return orchestrator.dispatch(command);
         sent.push(command.commandId);
@@ -687,5 +696,91 @@ describe("each message once and in order", () => {
         assert.strictEqual(opened, path);
       }),
     ),
+  );
+
+  it.effect(
+    "reads mail replies as unsigned when a key is pinned, holds and logs refusals under Signed only, and delivers once off",
+    () =>
+      Effect.gen(function* () {
+        const logged: Array<{ readonly message: unknown; readonly logLevel: string }> = [];
+        const captureLogger = Logger.make((options) => {
+          const message = Array.isArray(options.message)
+            ? options.message.join(" ")
+            : options.message;
+          logged.push({
+            message,
+            logLevel: String(options.logLevel),
+          });
+        });
+        yield* inAWorld(
+          Effect.fnUntraced(function* (world) {
+            const signer = yield* testSigningKey("jordan");
+            yield* world.laptop.roster.pinFirst(signer);
+            const rosterSnapshot = yield* world.laptop.roster.current;
+
+            const { send, reply, arrived, store } = yield* world.start;
+
+            const idUnsigned = yield* send();
+            yield* reply(idUnsigned, "answer-unsigned", blue("Unsigned reply arrives."));
+            yield* arrived(idUnsigned);
+            const [firstMessage] = yield* world.inThread;
+            assert.isDefined(firstMessage);
+            const promptWithPinnedKey = withMessageSenderNote(
+              {
+                createdBy: firstMessage!.by,
+                creationSource: firstMessage!.source,
+              },
+              firstMessage!.text,
+              { keys: rosterSnapshot.keys, overrides: [] },
+            );
+            assert.include(
+              promptWithPinnedKey,
+              "[T3 Code: unsigned, from a signed-in client of this environment.]",
+            );
+
+            yield* world.laptop.settings.updateSettings({ signedMessagesOnly: true });
+            const idHeld = yield* send();
+            yield* reply(idHeld, "answer-held", blue("Hold until signed-only is off."));
+
+            for (const pause of [
+              "1 second",
+              "2 seconds",
+              "4 seconds",
+              "8 seconds",
+              "16 seconds",
+              "32 seconds",
+              "64 seconds",
+              "128 seconds",
+              "256 seconds",
+              "5 minutes",
+              "5 minutes",
+            ] as const) {
+              yield* TestClock.adjust(pause);
+            }
+
+            assert.strictEqual((yield* world.inThread).length, 1);
+            assert.strictEqual(world.sent.length, 1);
+            const heldSaid = yield* store.said(idHeld).pipe(store.read("test"));
+            const heldUser = heldSaid.filter((each) => each.by === "user");
+            assert.strictEqual(heldUser.length, 1);
+            assert.isNull(heldUser[0]!.arrival);
+            assert.isTrue(
+              logged.some(
+                (entry) =>
+                  typeof entry.message === "string" && entry.message.includes("Signed only"),
+              ),
+              `expected explicit Signed only refusal log, got: ${JSON.stringify(logged.map((e) => e.message))}`,
+            );
+
+            yield* world.laptop.settings.updateSettings({ signedMessagesOnly: false });
+            yield* TestClock.adjust("5 minutes");
+            const deliveries = yield* arrived(idHeld);
+            assert.strictEqual(deliveries[0]?.reached, "thread");
+            const messagesInThread = yield* world.inThread;
+            assert.strictEqual(messagesInThread.length, 2);
+            assert.include(messagesInThread[1]!.text, "Hold until signed-only is off.");
+          }),
+        ).pipe(Effect.provide(Logger.layer([captureLogger])));
+      }),
   );
 });

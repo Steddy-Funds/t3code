@@ -221,7 +221,7 @@ describe("deduped snapshot bodies", () => {
 
   it("preserves filesOmitted on empty or partial checkpoint restores and strips markers only when complete", () => {
     const emptySource = {
-      messageText: () => undefined,
+      message: () => undefined,
       checkpointFiles: () => [],
       subagent: () => undefined,
     };
@@ -233,7 +233,7 @@ describe("deduped snapshot bodies", () => {
     expect(restoreTurnItemBodies(compacted, emptySource)).toBe(compacted);
 
     const completeSource = {
-      messageText: () => undefined,
+      message: () => undefined,
       checkpointFiles: () => [
         { path: "src/a.ts", kind: "modified", additions: 6, deletions: 2 },
         { path: "src/b.ts", kind: "modified", additions: 4, deletions: 1 },
@@ -248,7 +248,7 @@ describe("deduped snapshot bodies", () => {
     expect("filesTotal" in completeRestored).toBe(false);
 
     const cappedSource = {
-      messageText: () => undefined,
+      message: () => undefined,
       checkpointFiles: () => [{ path: "src/a.ts", kind: "modified", additions: 6, deletions: 2 }],
       subagent: () => undefined,
     };

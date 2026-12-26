@@ -4,9 +4,14 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
+  IsoDateTime,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
   ProviderDriverKind,
+  Signer,
+  type IdentityRosterSnapshot,
+  type MessageSignature,
   type ServerProvider,
   type UnifiedSettings,
   ScheduledTaskId,
@@ -83,6 +88,8 @@ const state = vi.hoisted(() => ({
   secondaryLoadSchedules: false,
   autoBuckets: false,
   autoBucketsSetting: null as boolean | null,
+  signedMessages: false,
+  roster: null as IdentityRosterSnapshot | null,
   canWriteSettings: true,
   settingsPatches: [] as unknown[],
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
@@ -112,6 +119,8 @@ function setup() {
   state.secondaryLoadSchedules = false;
   state.autoBuckets = false;
   state.autoBucketsSetting = null;
+  state.signedMessages = false;
+  state.roster = null;
   state.canWriteSettings = true;
   state.settingsPatches = [];
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([]);
@@ -156,7 +165,11 @@ function environment() {
       ? {
           environment: {
             platform: "linux",
-            capabilities: { oneTimeSchedules: true, loadSchedules: state.loadSchedules },
+            capabilities: {
+              oneTimeSchedules: true,
+              loadSchedules: state.loadSchedules,
+              signedMessages: state.signedMessages,
+            },
           },
         }
       : null,
@@ -194,7 +207,12 @@ vi.mock(import("../../state/server"), async (original) => {
       ...actual.serverEnvironment,
       configValueAtom: (() =>
         Atom.make({
-          environment: { capabilities: { machineAutoBuckets: state.autoBuckets } },
+          environment: {
+            capabilities: {
+              machineAutoBuckets: state.autoBuckets,
+              signedMessages: state.signedMessages,
+            },
+          },
         })) as never,
       settingsValueAtom: (() =>
         Atom.make(
@@ -213,6 +231,19 @@ vi.mock(import("../../state/server"), async (original) => {
         run: state.upsert,
         permissionAtom: (id: string | null) => permissions.get(id ?? "")!,
       },
+    },
+  };
+});
+vi.mock(import("../../state/identity"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    identityEnvironment: {
+      ...actual.identityEnvironment,
+      roster: (() =>
+        Atom.make(
+          state.roster === null ? AsyncResult.initial() : AsyncResult.success(state.roster),
+        )) as never,
     },
   };
 });
@@ -609,5 +640,114 @@ describe("ScheduledTasksSettings", () => {
 
     await expect.element(dialog).toHaveAttribute("data-open");
     await expect.element(name).toHaveValue("My draft");
+  });
+
+  it("shows signed, removed-key, and unsigned prompt marks and warns before dropping a signature in a non-signing editor", async () => {
+    setup();
+    state.signedMessages = true;
+    const activeFp = "A".repeat(40);
+    const removedFp = "B".repeat(40);
+    state.roster = {
+      keys: [
+        {
+          fingerprint: activeFp,
+          person: "Morgan Reed",
+          github: ["mreed-acme"],
+          role: "person",
+          publicKey: "pub",
+          pinnedAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+          manuallyPinned: true,
+        },
+        {
+          fingerprint: removedFp,
+          person: "Morgan Reed",
+          github: ["mreed-old"],
+          role: "person",
+          publicKey: "pub",
+          pinnedAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+          removedAt: IsoDateTime.make("2026-02-01T00:00:00.000Z"),
+          manuallyPinned: true,
+        },
+      ],
+      log: [],
+      hasRecoveryBreak: false,
+      updatedAt: IsoDateTime.make("2026-02-01T00:00:00.000Z"),
+    };
+
+    const validSig: MessageSignature = {
+      statement: {
+        version: 1,
+        signers: [Signer.make("github:mreed-acme")],
+        to: { environmentId, threadId: ThreadId.make(task.id) },
+        id: MessageId.make(task.id),
+        date: IsoDateTime.make("2026-01-05T12:00:00.000Z"),
+        kind: "schedule",
+        files: [],
+      },
+      armored: "-----BEGIN PGP SIGNATURE-----\nAAAA\n-----END PGP SIGNATURE-----",
+      fingerprint: activeFp,
+      checkedAt: IsoDateTime.make("2026-01-05T12:00:01.000Z"),
+      verdict: { is: "valid" },
+    };
+    const removedSig: MessageSignature = {
+      ...validSig,
+      fingerprint: removedFp,
+      verdict: { is: "bad", why: "key_removed" },
+    };
+
+    const signedTask: ScheduledTask = { ...task, title: "Signed task", signature: validSig };
+    const removedTask: ScheduledTask = {
+      ...task,
+      id: ScheduledTaskId.make("removed"),
+      title: "Removed key task",
+      signature: removedSig,
+    };
+    const unsignedTask: ScheduledTask = {
+      ...task,
+      id: ScheduledTaskId.make("unsigned"),
+      title: "Unsigned task",
+    };
+    state.tasks = [signedTask, removedTask, unsignedTask];
+
+    await using screen = await render(<ScheduledTasksSettings />);
+    await expect
+      .element(screen.getByLabelText(/Prompt signed by Morgan Reed \(@mreed-acme\)/))
+      .toBeVisible();
+    await expect
+      .element(
+        screen.getByLabelText(/Prompt signed by Morgan Reed \(@mreed-old\); key was removed/),
+      )
+      .toBeVisible();
+    await expect.element(screen.getByLabelText("Prompt is not signed")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Signed task" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Edit" }));
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(dialog.getByText("Editing the prompt from this client will drop its signature."))
+      .toBeVisible();
+    const promptInput = dialog.getByRole("textbox", { name: "Prompt" });
+    await userEvent.fill(promptInput, "Changed prompt text");
+    await expect
+      .element(
+        dialog.getByText("Saving this prompt edit from this client will drop its signature."),
+      )
+      .toBeVisible();
+  });
+
+  it("hides the unsigned prompt mark when the roster is empty", async () => {
+    setup();
+    state.signedMessages = true;
+    state.roster = {
+      keys: [],
+      log: [],
+      hasRecoveryBreak: false,
+      updatedAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+    };
+    state.tasks = [task];
+
+    await using screen = await render(<ScheduledTasksSettings />);
+    await expect.element(screen.getByText("Review issues")).toBeVisible();
+    expect(screen.getByLabelText("Prompt is not signed").query()).toBeNull();
   });
 });

@@ -39,6 +39,11 @@ export const makeFakeTalkTo = () => {
     readonly authorization: string | null;
     readonly redirect: RequestInit["redirect"];
   }> = [];
+  const readThrough = new Map<string, number>();
+  const readListeners = new Set<() => void>();
+  const notifyRead = () => {
+    for (const listener of readListeners) listener();
+  };
   let arrival = Promise.withResolvers<void>();
   let losesAnswer = false;
 
@@ -118,9 +123,15 @@ export const makeFakeTalkTo = () => {
       signal?.addEventListener("abort", () => aborted.reject(signal.reason), { once: true });
       await Promise.race([arrival.promise, aborted.promise]);
     }
+    const checkpoint = messages.length;
+    readThrough.set(
+      String(args.participantId),
+      Math.max(readThrough.get(String(args.participantId)) ?? 0, checkpoint),
+    );
+    notifyRead();
     return answered({
       messages: news(),
-      checkpoint: String(messages.length),
+      checkpoint: String(checkpoint),
       nextCursor: null,
     });
   };
@@ -221,6 +232,13 @@ export const makeFakeTalkTo = () => {
     /** The next write arrives, and its answer doesn't. */
     loseNextAnswer: () => {
       losesAnswer = true;
+    },
+    readCount: (participantId: string) => readThrough.get(participantId) ?? 0,
+    onRead: (listener: () => void) => {
+      readListeners.add(listener);
+      return () => {
+        readListeners.delete(listener);
+      };
     },
   };
 };

@@ -1,4 +1,5 @@
 import {
+  breakSenderImitations,
   isDeliveredProviderTurn,
   latestProviderTurnForAttempt,
   type MessageId,
@@ -163,7 +164,9 @@ export function restartCancelledBackgroundWorkNote(
       ? []
       : [
           why,
-          ...entries.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
+          ...entries
+            .slice(0, MAX_NOTE_ENTRIES)
+            .map((entry) => `- ${entry.kind}: ${breakSenderImitations(entry.label)}`),
           ...(omitted > 0 ? [`- and ${omitted} more`] : []),
         ];
   };
@@ -270,10 +273,12 @@ export function stoppedDelegatedTasksNote(tasks: ReadonlyArray<OrchestrationV2Su
       .slice(0, MAX_NOTE_ENTRIES)
       .map(
         (task) =>
-          `- ${labelWithId(
-            compactLabel(task.title) === undefined ? task.prompt : task.title,
-            "delegated task",
-            ` (task ${task.id})`,
+          `- ${breakSenderImitations(
+            labelWithId(
+              compactLabel(task.title) === undefined ? task.prompt : task.title,
+              "delegated task",
+              ` (task ${task.id})`,
+            ),
           )}`,
       ),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
@@ -371,7 +376,7 @@ export function elsewhereCommandsNote(items: ReadonlyArray<ElsewhereCommand>): s
       .slice(-MAX_NOTE_ENTRIES)
       .map(
         (item) =>
-          `- ${compactLabel(item.input) ?? "command"} (on ${item.elsewhere?.place}): ${elsewhereOutcome(item)}`,
+          `- ${breakSenderImitations(compactLabel(item.input) ?? "command")} (on ${item.elsewhere?.place}): ${elsewhereOutcome(item)}`,
       ),
     ...(omitted > 0 ? [`- and ${omitted} earlier`] : []),
   ].join("\n");

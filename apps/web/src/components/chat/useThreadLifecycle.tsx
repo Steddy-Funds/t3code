@@ -1,3 +1,5 @@
+import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
+import { captureSignedAnswers } from "@t3tools/client-runtime/operations";
 import { type M, msg, useGT, useMessages } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -22,6 +24,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   type EnvironmentId,
+  type MessageRef,
   type ProviderDriverKind,
   type ScopedThreadRef,
   type ThreadId,
@@ -91,7 +94,14 @@ import type { RunStopPresentation } from "@t3tools/client-runtime/state/thread-e
 import { Atom } from "effect/reactivity";
 import { environmentThreadDetails } from "../../state/threads";
 import { type SideThreadOpenIntent, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
-import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
+import {
+  openLinkedThreadRead,
+  openSideThread,
+  resolveThreadOpenRoute,
+} from "../../lib/sideChatPane";
+import { peerLinkEnvironment } from "../../state/peerLinks";
+import { environmentPresentations } from "../../state/presentation";
+import { requestThreadMessageJump } from "./threadMessageJump";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 const RELATED_THREAD_SHELL_WAIT_MS = 1_000;
 
@@ -550,6 +560,44 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     });
   };
   const onOpenRelatedThreadStable = useStableCallback(onOpenRelatedThread);
+  const onOpenMessageRef = (ref: MessageRef) => {
+    requestThreadMessageJump(
+      scopedThreadKey({ environmentId: ref.environmentId, threadId: ref.threadId }),
+      ref.messageId,
+    );
+    if (ref.environmentId !== environmentId && activeThreadRef) {
+      const own = appAtomRegistry.get(environmentPresentations.presentationAtom(ref.environmentId));
+      const ownConnected = own?.connection.phase === "connected";
+      const linksResult = appAtomRegistry.get(
+        peerLinkEnvironment.names({ environmentId, input: {} }),
+      );
+      const links = linksResult._tag === "Success" ? linksResult.value.links : [];
+      const linked = links.find((link) => link.environmentId === ref.environmentId);
+      const resolved = resolveLinkedThreadOpen({
+        environmentId: ref.environmentId,
+        viaEnvironmentId: environmentId,
+        own: own === undefined ? undefined : { connected: ownConnected },
+        linked: linked !== undefined,
+      });
+      if (resolved === "linked") {
+        openLinkedThreadRead({
+          panelRef: activeThreadRef,
+          target: {
+            viaEnvironmentId: environmentId,
+            environmentId: ref.environmentId,
+            threadId: ref.threadId,
+            label: own?.entry.target.label ?? linked?.label ?? ref.environmentId,
+            title: null,
+          },
+          intent: "primary",
+          navigate,
+        });
+        return;
+      }
+    }
+    void onOpenRelatedThread(ref.threadId, ref.environmentId);
+  };
+  const onOpenMessageRefStable = useStableCallback(onOpenMessageRef);
   const childThreadInputs = useChildThreadInputs(activeThreadRef);
   const childInputNow = childInputNowItem(
     {
@@ -568,6 +616,10 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     if (!context?.providerAvailable) return;
 
     const threadId = activeThread.id;
+    const answers = captureSignedAnswers(
+      appAtomRegistry.get(environmentThreadDetails.quietThreadAtom({ environmentId, threadId }))
+        ?.projection.messages,
+    );
     const messageId = newMessageId();
     const createdAt = new Date().toISOString();
     sendInFlightRef.current = true;
@@ -601,6 +653,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
             environmentId,
             input: {
               threadId,
+              projectId: activeThread.projectId,
+              answers,
               message: { messageId, role: "user", text, attachments: [] },
               modelSelection: context.selectedModelSelection,
               runtimeMode,
@@ -831,6 +885,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     isRestoringThreadBranch,
     onOpenRelatedThread,
     onOpenRelatedThreadStable,
+    onOpenMessageRefStable,
     sendStandaloneCommand,
     setBranchMismatchDismissTick,
     showBranchMismatchBanner,

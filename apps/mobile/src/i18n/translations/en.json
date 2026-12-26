@@ -2811,6 +2811,10 @@
   "b8a24f3edd6bceda": "Mixed. Enter instructions for all selected targets.",
   "44ee1be42114cad0": ["Use ", ["prefix"], " followed by the issue ID and a short description."],
   "4852645639b5285a": "Save instructions",
+  "748544ea27e89c12": "Keys unavailable",
+  "3fa8f2db539948b2": "Loading",
+  "050c2bdff0e2df26": "Pin a key here first",
+  "4d31937626456359": "No permission to change settings",
   "2766377be360c044": "Could not save settings",
   "1a4a8e845b1c3a17": "Select a project with a checkout on a connected environment.",
   "fcfd9931dae568c4": "Connect an environment to change its settings.",
@@ -2832,6 +2836,7 @@
   "5930c9e40418961b": "Agents’ tasks on the machine",
   "fab797610f6e1fe3": "Agents’ tasks in sandboxes",
   "6e01051c277edcf0": "Response streaming",
+  "a2882a3d64b43fcd": "Signed only",
   "080216bcb7953282": "Preview browser",
   "cc274ca68179cb42": "Agent browser access",
   "f10b70ce3d236ea6": "Allow agents to use the in-app preview browser.",
@@ -3514,9 +3519,12 @@
   "071b8c1c6ac06f60": "Send a message to decline and redirect the agent",
   "38a21c63de1daf72": "Could not add quote",
   "ec3d4812e6db0664": "This quote would make the message too long to send. Shorten the draft or select less text.",
+  "9c90e0aea9fad328": "Could not reach the other machine in time to check this quote.",
+  "ec39071d6e97325e": "Quote cannot be found.",
   "63fb55da2b0d1aa9": "Editing queued message",
   "13f7bdd4cffdd47c": "Model unavailable. Open model settings.",
   "d718fdf33b5ef28a": "Your next message starts a fresh session. The agent won't see earlier messages in this thread.",
+  "4304f3ced19b36b9": "This server only accepts signed messages. Send from the Mac app to sign.",
   "771962ef67527f6f": "Space to use",
   "59d08d0655f9c685": "This connection cannot control this task. You can still edit your draft.",
   "0fd616f271df36e3": "open",
@@ -3649,6 +3657,16 @@
   "a10f79215faceff5": [["preview"], ", turned off"],
   "9fe86c1eda93d28b": ["Image unavailable. ", ["detail"]],
   "b0869ddd3f0cf8c2": "This connection cannot read host files. Pair again with a new link to view it.",
+  "357dba8861447ef5": "This key is not on this server’s roster.",
+  "8d2fd603f7b69b7b": "Bad signature",
+  "1d5239e7d4439d16": "Signed by an unknown key",
+  "324260c9bbcb6714": "Signed message",
+  "609195eede9271fb": "Agent message",
+  "125e23451a487f44": "Not signed",
+  "998223e98edc1803": "Key removed",
+  "4480ed17d49271bf": "Replaced",
+  "0626108ab74fb9ea": "Withdrawn",
+  "9944111b23c3bb0f": "Add this person in Identity settings to recognize their key.",
   "bd07c6957afd1119": "Could not load subagent work.",
   "8deda35b623b297e": "Read only. These subagents cannot take messages.",
   "660d4592c4e9501d": "The provider has no record of which subagents this call started.",
@@ -3678,6 +3696,42 @@
       "plural",
       {
         "other": [["count"], " queued"]
+      }
+    ]
+  ],
+  "1bd6cbce8aeaade3": "Not checked",
+  "40c519a1074b55b2": ["Could not reach the other machine in time to check message ", ["id"]],
+  "c03213a004ba08db": ["Quote cannot be found for message ", ["id"]],
+  "08c6b334958f5fd1": [["sender"], "’s words"],
+  "eadf6d75e8303282": "Quoted words",
+  "3502ea2e17641d7f": "Unsigned",
+  "f1ef826ffb8e0fc1": ["According to ", ["machine"]],
+  "7f3f00f5e06f37bf": "Original",
+  "46ab4e26a6236726": "Original not reachable",
+  "8e6260f07ace2db6": "See replacement",
+  "087b6d49dc1d88a4": "Answered a different text",
+  "b51b19f1bc5c04b5": "Answered text not signed",
+  "eed60eeb52660882": "Hide comparison",
+  "ebe2fff8a6e26f9b": "Compare",
+  "5113e1ab4737cc38": "Carried text differs from original",
+  "cfbedd2df9a961e4": "Carried text was empty.",
+  "5fce01ab64cc2fa7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " later message from this person (none signed)"],
+        "other": [["count"], " later messages from this person (none signed)"]
+      }
+    ]
+  ],
+  "75197b90401f38ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " later message from this person"],
+        "other": [["count"], " later messages from this person"]
       }
     ]
   ],
@@ -4131,6 +4185,8 @@
   "46f608cd8fa95054": "Worktree ready, setup script failed",
   "817181fac980f349": "Cancel setup",
   "4566e8a4ab1dd088": "Work locally",
+  "ad8ddeedb4bd1f1c": "Other machine timed out",
+  "7e42ba5a68cca2de": "Not found",
   "730db67b8fa5c1ac": [["label"], " · unavailable"],
   "04c97ae61f290b83": "Side chats start after the first message.",
   "a3bf0c85c10be78d": "Side chats cannot start side chats.",
@@ -4772,6 +4828,14 @@
   ],
   "a279312cbf1d834e": "Waiting in the original thread",
   "ba8d5d38bac36bdf": "Sent",
+  "9af30506fb3e6f7c": "Time",
+  "ce72141802188578": "Signed",
+  "02e8f2a8d8d69274": "Key fingerprint",
+  "8add4081e25298b3": "Answered",
+  "b2e0a881f0f5fc98": ["Reason: ", ["reason"]],
+  "c4bc4c81212aa54a": "Open replacement message",
+  "a05453acbf72671d": "Replaces an earlier message",
+  "d0beeb968023f758": "Message details",
   "d9fb5f81e4193e31": "Not sent",
   "f41c35d5ff8f3efe": "Closed without sending",
   "d71f604a01deec35": "Bug",
@@ -5126,6 +5190,32 @@
   "a5d0450a81e31cfa": "Paste the secret",
   "5b9acf8a434c232e": "Saved securely and kept private",
   "383ec0d25615ca90": ["Use a 1Password reference like ", ["example"], "."],
+  "bd2380a09a89996f": "The signature could not be read.",
+  "5a3199383b33a5d9": "The words or the signature changed after signing",
+  "76f495b505cb33de": "Signed for a different thread or server.",
+  "c09dbc991ae4e506": "This signature was already used on another message.",
+  "75d3472bbe34c157": "Signed for an older version of this message.",
+  "952c4a1c3ffcb56a": "An attached file does not match what was signed.",
+  "ae2f0944e9b7cd1d": "Attached context does not match what was signed.",
+  "d1fa5eac69050714": [
+    "Signed with a key of ",
+    ["person"],
+    "'s that was removed on ",
+    ["date"],
+    "; this machine hadn't checked it before then."
+  ],
+  "1acb0fa94526bb56": "Signed with a key that was removed; this machine hadn't checked it before then.",
+  "4c7e9a189fd1e093": "The signing key does not match the claimed signer.",
+  "4155ba9575884394": "Sent from the desktop app, by its own account",
+  "24986dcfde6b463a": "Sent from a browser, by its own account",
+  "a48fa2277e0dec6f": "Sent from a phone, by its own account",
+  "eb548b869f6b3192": "Sent from the CLI, by its own account",
+  "1487e84c43224b5b": "Sent from an agent, by its own account",
+  "8229f20f53ade866": "Sent by the server, by its own account",
+  "101e6795aaed2724": "Origin unknown",
+  "58fa4651274543f5": "This server only accepts signed messages.",
+  "cdc35d2f14abaed2": "Your signing key is not pinned on this server.",
+  "08d3a1bd16f4c921": "Quote",
   "6e0ac92f285866e9": ["Not available on this server: ", ["hint"]],
   "a033a865a7861bfe": ["Authenticated as ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authenticated as ", ["account"]],
@@ -7690,6 +7780,11 @@
   "6fe2a1d2cdd2b639": "It may be overloaded, asleep, or off the network.",
   "8926458a96d123cb": "That quick action is no longer offered. Nothing was sent.",
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
+  "2cc242e2cf66d78c": "Replacing a message requires signing.",
+  "80edb9efc84a088a": "Replacing a message requires a signing key on this Mac.",
+  "29fabda8baca62d7": "This server does not support signed message replacement.",
+  "66df99a91a0f3dc8": "Could not compute file hash for signing.",
+  "c07b5f46812340b4": "Could not hash message context for signing.",
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Enter the full owner/repository name.",
@@ -7704,6 +7799,7 @@
   "52e0f2acd8eefc92": "Attached image",
   "a9406cb603a18154": "Attached images",
   "d18a37db2d462005": ["File: ", ["name"]],
+  "7970f626a3af2a8b": "The requested signing key was not found on this Mac.",
   "9de35f14a75f98a8": "You have control",
   "643c9b87c32198a6": "Agent has control",
   "d7e20b83b8345d80": "Another viewer has control",
@@ -11043,6 +11139,7 @@
   "2b4bba10fa47d233": "Path",
   "f9c26ab7f31b864b": "Thread",
   "9387a8d2fa579d7d": "Machine",
+  "79fa293db881da1b": "Signer",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "No description is available for this skill.",
   "d42a2b9261acefcf": "View instructions",
@@ -13318,6 +13415,29 @@
   ],
   "22061afc7cad5f74": "Address of the page your browser opened",
   "8aecbd38f1facf71": "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
+  "1bf90546f38b72ed": "Copy key fingerprint",
+  "423c216bb326e5db": ["Signed by ", ["name"]],
+  "9217042367bb70ca": "Signed by a person",
+  "340e9ebae502ed50": "Sent by an agent",
+  "75d4c94bec6b6d77": "Key removed",
+  "f3be6c3191bd25e8": "Replaced",
+  "d5d2b6c41bfcb4d8": "Withdrawn",
+  "791aaf8f83555f69": "Add this person in Identity settings to recognize their key.",
+  "13bf9789a6242ea3": "Sent",
+  "45fadeb3f2729fc2": "Time",
+  "bbc376f14711c6fb": "Signed",
+  "8196a1ca289c7b30": "Key fingerprint",
+  "868cf870dcb75675": "Answered",
+  "1b05b20f77a4479c": [
+    "Reason: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "12728675ff789aa7": "Open replacement message",
+  "a6327154f3c52c6d": "Replaces an earlier message",
+  "c665c9c42929adc8": "Bad signature",
   "4740c38b2edd194d": "Read only. These subagents cannot take messages.",
   "5a0125dd9241cdec": "Loading…",
   "292cccd1075abd6e": "The provider has no record of which subagents this call started.",
@@ -13436,6 +13556,49 @@
     ". It runs on its own and cannot take messages."
   ],
   "3c7d6219554ab7dc": "Too many attachments.",
+  "db4c7b81bec277a0": ["Quote proof details for ", ["author"]],
+  "8ced4b5746234df4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " quote"],
+        "other": [["count"], " quotes"]
+      }
+    ]
+  ],
+  "920c5e84aca64d97": "Not checked",
+  "eedb711ecf37c7c8": [
+    "Could not reach the other machine in time to check message ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd5cc2847a7f1fdc": [
+    "Quote cannot be found for message ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "702a3f52f4206cd8": [
+    "According to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Original",
+  "99fce061a9dbf708": "Original not reachable",
+  "b07e3314e6b16077": "See replacement",
+  "c04a8d8f939da550": "Answered a different text",
+  "ad26a3e4e414c2c8": "Answered text not signed",
+  "58a56cb3f0905132": "Show more",
+  "4cab1c7d9a41c2c0": "Hide comparison",
+  "a42c3f8ae084f3f5": "Compare",
+  "9474c28eba68fc84": "Carried text differs from original",
+  "9205df90d294be5b": "Carried text was empty.",
   "7a107d22578ec4fd": [["label"], " reference in ", ["source"]],
   "6de8e51516a62beb": ["Stopping workflow ", ["label"]],
   "008cfd4cecc13fd4": ["Stop workflow ", ["label"]],
@@ -13511,6 +13674,10 @@
   "c2cd1abeed1da46d": "Context compaction",
   "c37f986818531665": "Edit pending message",
   "de5331276861cb54": "Copy message",
+  "a56dca2ba7e88684": "Copy signed message",
+  "34aae43fced759e0": "Copy text only",
+  "3cf47cdf06b81012": "Copy for gpg",
+  "57de144a7eacc295": "Could not format signature for gpg.",
   "afe99176d9110617": "Fork from this response",
   "5280dada1f877583": "Share response",
   "da64789fe051c23a": "File",
@@ -17179,5 +17346,13 @@
   "98136af50f89d07a": "Nothing changed: the spending limits on that machine have ended.",
   "6c7acfe260732be7": "Update T3 Code on that machine first.",
   "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
-  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
+  "a6595affbbfb0d68": ["Prompt signed by ", ["signer"], " on ", ["date"]],
+  "2c82068ffc542815": ["Prompt signed by ", ["signer"], "; key was removed"],
+  "a3df8c76afc75162": "Prompt signed with a key not in this environment's roster",
+  "4f361da09f2cf468": "Prompt signature is invalid",
+  "19020a22474bf864": "Saving this prompt edit from this client will drop its signature.",
+  "b36288d860ec4625": "Editing the prompt from this client will drop its signature.",
+  "8b84d863cb6ca347": "Saving this prompt edit from this client will drop its signature.",
+  "5a5dbebab9bb104c": "Editing the prompt from this client will drop its signature."
 }

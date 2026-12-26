@@ -2874,6 +2874,10 @@
     " suivi de l’ID de l’issue et d’une courte description."
   ],
   "4852645639b5285a": "Save instructions",
+  "748544ea27e89c12": "Clés indisponibles",
+  "3fa8f2db539948b2": "Chargement",
+  "050c2bdff0e2df26": "Épinglez d’abord une clé ici",
+  "4d31937626456359": "Autorisation manquante pour modifier les paramètres",
   "2766377be360c044": "Impossible d’enregistrer les paramètres",
   "1a4a8e845b1c3a17": "Sélectionnez un projet qui a un checkout dans un environnement connecté.",
   "fcfd9931dae568c4": "Connectez un environnement pour modifier ses paramètres.",
@@ -2895,6 +2899,7 @@
   "5930c9e40418961b": "Tâches des agents sur la machine",
   "fab797610f6e1fe3": "Tâches des agents dans des bacs à sable",
   "6e01051c277edcf0": "Affichage progressif des réponses",
+  "a2882a3d64b43fcd": "Signés uniquement",
   "080216bcb7953282": "Navigateur d’aperçu",
   "cc274ca68179cb42": "Accès des agents au navigateur",
   "f10b70ce3d236ea6": "Autorise les agents à utiliser le navigateur d’aperçu intégré.",
@@ -3592,9 +3597,12 @@
   "071b8c1c6ac06f60": "Envoyez un message pour refuser et réorienter l’agent",
   "38a21c63de1daf72": "Impossible d’ajouter la citation",
   "ec3d4812e6db0664": "Avec cette citation, le message serait trop long pour être envoyé. Raccourcissez le brouillon ou sélectionnez moins de texte.",
+  "9c90e0aea9fad328": "Impossible de joindre l’autre machine à temps pour vérifier cette citation.",
+  "ec39071d6e97325e": "Citation introuvable.",
   "63fb55da2b0d1aa9": "Modification d’un message en file d’attente",
   "13f7bdd4cffdd47c": "Modèle indisponible. Ouvrez les paramètres du modèle.",
   "d718fdf33b5ef28a": "Votre prochain message démarre une nouvelle session. L’agent ne verra pas les messages précédents de ce fil.",
+  "4304f3ced19b36b9": "Ce serveur n’accepte que les messages signés. Envoyez depuis l’application Mac pour signer.",
   "771962ef67527f6f": "Espace pour utiliser",
   "59d08d0655f9c685": "Cette connexion ne peut pas contrôler cette tâche. Vous pouvez toujours modifier votre brouillon.",
   "0fd616f271df36e3": "ouverte",
@@ -3727,6 +3735,16 @@
   "a10f79215faceff5": [["preview"], ", désactivé"],
   "9fe86c1eda93d28b": ["Image indisponible. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Cette connexion ne peut pas lire les fichiers de l’hôte. Appairez à nouveau avec un nouveau lien pour les voir.",
+  "357dba8861447ef5": "Cette clé ne figure pas dans la liste de ce serveur.",
+  "8d2fd603f7b69b7b": "Signature invalide",
+  "1d5239e7d4439d16": "Signé par une clé inconnue",
+  "324260c9bbcb6714": "Message signé",
+  "609195eede9271fb": "Message de l’agent",
+  "125e23451a487f44": "Non signé",
+  "998223e98edc1803": "Clé supprimée",
+  "4480ed17d49271bf": "Remplacé",
+  "0626108ab74fb9ea": "Retiré",
+  "9944111b23c3bb0f": "Ajoutez cette personne dans les paramètres d’identité pour reconnaître sa clé.",
   "bd07c6957afd1119": "Impossible de charger le travail du sous-agent.",
   "8deda35b623b297e": "Lecture seule. Ces sous-agents ne peuvent pas recevoir de messages.",
   "660d4592c4e9501d": "Le fournisseur n’a aucune trace des sous-agents lancés par cet appel.",
@@ -3757,6 +3775,45 @@
       {
         "one": [["count"], " en attente"],
         "other": [["count"], " en attente"]
+      }
+    ]
+  ],
+  "1bd6cbce8aeaade3": "Non vérifié",
+  "40c519a1074b55b2": [
+    "Impossible de joindre l’autre machine à temps pour vérifier le message ",
+    ["id"]
+  ],
+  "c03213a004ba08db": ["Citation introuvable pour le message ", ["id"]],
+  "08c6b334958f5fd1": ["Mots de ", ["sender"]],
+  "eadf6d75e8303282": "Mots cités",
+  "3502ea2e17641d7f": "Non signé",
+  "f1ef826ffb8e0fc1": ["Selon ", ["machine"]],
+  "7f3f00f5e06f37bf": "Original",
+  "46ab4e26a6236726": "Original inaccessible",
+  "8e6260f07ace2db6": "Voir le remplacement",
+  "087b6d49dc1d88a4": "A répondu à un autre texte",
+  "b51b19f1bc5c04b5": "Texte auquel il est répondu non signé",
+  "eed60eeb52660882": "Masquer la comparaison",
+  "ebe2fff8a6e26f9b": "Comparer",
+  "5113e1ab4737cc38": "Le texte transmis diffère de l’original",
+  "cfbedd2df9a961e4": "Le texte transmis était vide.",
+  "5fce01ab64cc2fa7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " message ultérieur de cette personne (aucun signé)"],
+        "other": [["count"], " messages ultérieurs de cette personne (aucun signé)"]
+      }
+    ]
+  ],
+  "75197b90401f38ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " message ultérieur de cette personne"],
+        "other": [["count"], " messages ultérieurs de cette personne"]
       }
     ]
   ],
@@ -4212,6 +4269,8 @@
   "46f608cd8fa95054": "Worktree prêt, échec du script de configuration",
   "817181fac980f349": "Annuler la configuration",
   "4566e8a4ab1dd088": "Travailler en local",
+  "ad8ddeedb4bd1f1c": "Délai dépassé pour l’autre machine",
+  "7e42ba5a68cca2de": "Introuvable",
   "730db67b8fa5c1ac": [["label"], " · indisponible"],
   "04c97ae61f290b83": "Les discussions annexes sont disponibles après le premier message.",
   "a3bf0c85c10be78d": "Les discussions annexes ne peuvent pas lancer de discussions annexes.",
@@ -4879,6 +4938,14 @@
   ],
   "a279312cbf1d834e": "En attente dans le fil d'origine",
   "ba8d5d38bac36bdf": "Envoyé",
+  "9af30506fb3e6f7c": "Heure",
+  "ce72141802188578": "Signé",
+  "02e8f2a8d8d69274": "Empreinte de la clé",
+  "8add4081e25298b3": "A répondu à",
+  "b2e0a881f0f5fc98": ["Raison : ", ["reason"]],
+  "c4bc4c81212aa54a": "Ouvrir le message de remplacement",
+  "a05453acbf72671d": "Remplace un message précédent",
+  "d0beeb968023f758": "Détails du message",
   "d9fb5f81e4193e31": "Non envoyé",
   "f41c35d5ff8f3efe": "Fermé sans envoi",
   "d71f604a01deec35": "Bug",
@@ -5259,6 +5326,32 @@
   "a5d0450a81e31cfa": "Collez le secret",
   "5b9acf8a434c232e": "Enregistré de façon sécurisée et gardé privé",
   "383ec0d25615ca90": ["Utilisez une référence 1Password comme ", ["example"], "."],
+  "bd2380a09a89996f": "Impossible de lire la signature.",
+  "5a3199383b33a5d9": "Le texte ou la signature a changé après la signature",
+  "76f495b505cb33de": "Signé pour un autre fil ou un autre serveur.",
+  "c09dbc991ae4e506": "Cette signature a déjà été utilisée sur un autre message.",
+  "75d3472bbe34c157": "Signé pour une version antérieure de ce message.",
+  "952c4a1c3ffcb56a": "Un fichier joint ne correspond pas à ce qui a été signé.",
+  "ae2f0944e9b7cd1d": "Le contexte joint ne correspond pas à ce qui a été signé.",
+  "d1fa5eac69050714": [
+    "Signé avec une clé de ",
+    ["person"],
+    " supprimée le ",
+    ["date"],
+    " ; cette machine ne l’avait pas encore vérifié."
+  ],
+  "1acb0fa94526bb56": "Signé avec une clé supprimée ; cette machine ne l’avait pas encore vérifié.",
+  "4c7e9a189fd1e093": "La clé de signature ne correspond pas au signataire annoncé.",
+  "4155ba9575884394": "Envoyé depuis l’application de bureau, selon ses propres dires",
+  "24986dcfde6b463a": "Envoyé depuis un navigateur, selon ses propres dires",
+  "a48fa2277e0dec6f": "Envoyé depuis un téléphone, selon ses propres dires",
+  "eb548b869f6b3192": "Envoyé depuis la CLI, selon ses propres dires",
+  "1487e84c43224b5b": "Envoyé par un agent, selon ses propres dires",
+  "8229f20f53ade866": "Envoyé par le serveur, selon ses propres dires",
+  "101e6795aaed2724": "Origine inconnue",
+  "58fa4651274543f5": "Ce serveur n’accepte que les messages signés.",
+  "cdc35d2f14abaed2": "Votre clé de signature n’est pas épinglée sur ce serveur.",
+  "08d3a1bd16f4c921": "Citation",
   "6e0ac92f285866e9": ["Indisponible sur ce serveur : ", ["hint"]],
   "a033a865a7861bfe": ["Authentifié en tant que ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authentifié en tant que ", ["account"]],
@@ -7863,6 +7956,11 @@
   "6fe2a1d2cdd2b639": "Il est peut-être surchargé, en veille ou hors réseau.",
   "8926458a96d123cb": "Cette action rapide n’est plus proposée. Rien n’a été envoyé.",
   "94bf1f38fc8b649e": [["host"], " n’a pas confirmé le message dans les 60 secondes."],
+  "2cc242e2cf66d78c": "Le remplacement d’un message nécessite une signature.",
+  "80edb9efc84a088a": "Le remplacement d’un message nécessite une clé de signature sur ce Mac.",
+  "29fabda8baca62d7": "Ce serveur ne prend pas en charge le remplacement de messages signés.",
+  "66df99a91a0f3dc8": "Impossible de calculer le hachage du fichier pour la signature.",
+  "c07b5f46812340b4": "Impossible de hacher le contexte du message pour la signature.",
   "43f8b64a91308514": "URL Git",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Saisissez le nom complet propriétaire/dépôt.",
@@ -7877,6 +7975,7 @@
   "52e0f2acd8eefc92": "Image jointe",
   "a9406cb603a18154": "Images jointes",
   "d18a37db2d462005": ["Fichier : ", ["name"]],
+  "7970f626a3af2a8b": "La clé de signature demandée est introuvable sur ce Mac.",
   "9de35f14a75f98a8": "Vous avez le contrôle",
   "643c9b87c32198a6": "L’agent a le contrôle",
   "d7e20b83b8345d80": "Un autre spectateur a le contrôle",
@@ -11348,6 +11447,7 @@
   "2b4bba10fa47d233": "Chemin",
   "f9c26ab7f31b864b": "Fil",
   "9387a8d2fa579d7d": "Machine",
+  "79fa293db881da1b": "Signataire",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "Aucune description n’est disponible pour ce skill.",
   "d42a2b9261acefcf": "Voir les instructions",
@@ -13653,6 +13753,29 @@
   ],
   "22061afc7cad5f74": "Adresse de la page ouverte par votre navigateur",
   "8aecbd38f1facf71": "Autorisez l’accès dans votre navigateur. Il ouvre ensuite une page qui peut ne pas se charger : copiez l’adresse de cette page et collez-la ici.",
+  "1bf90546f38b72ed": "Copier l’empreinte de la clé",
+  "423c216bb326e5db": ["Signé par ", ["name"]],
+  "9217042367bb70ca": "Signé par une personne",
+  "340e9ebae502ed50": "Envoyé par un agent",
+  "75d4c94bec6b6d77": "Clé supprimée",
+  "f3be6c3191bd25e8": "Remplacé",
+  "d5d2b6c41bfcb4d8": "Retiré",
+  "791aaf8f83555f69": "Ajoutez cette personne dans les paramètres d’identité pour reconnaître sa clé.",
+  "13bf9789a6242ea3": "Envoyé",
+  "45fadeb3f2729fc2": "Heure",
+  "bbc376f14711c6fb": "Signé",
+  "8196a1ca289c7b30": "Empreinte de la clé",
+  "868cf870dcb75675": "A répondu à",
+  "1b05b20f77a4479c": [
+    "Raison : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "12728675ff789aa7": "Ouvrir le message de remplacement",
+  "a6327154f3c52c6d": "Remplace un message antérieur",
+  "c665c9c42929adc8": "Signature invalide",
   "4740c38b2edd194d": "Lecture seule. Ces sous-agents ne peuvent pas recevoir de messages.",
   "5a0125dd9241cdec": "Chargement…",
   "292cccd1075abd6e": "Le fournisseur n’a aucune trace des sous-agents lancés par cet appel.",
@@ -13774,6 +13897,49 @@
     ". Il travaille seul et ne peut pas recevoir de messages."
   ],
   "3c7d6219554ab7dc": "Trop de pièces jointes.",
+  "db4c7b81bec277a0": ["Détails de preuve de la citation de ", ["author"]],
+  "8ced4b5746234df4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " citation"],
+        "other": [["count"], " citations"]
+      }
+    ]
+  ],
+  "920c5e84aca64d97": "Non vérifié",
+  "eedb711ecf37c7c8": [
+    "Impossible de joindre l’autre machine à temps pour vérifier le message ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd5cc2847a7f1fdc": [
+    "Citation introuvable pour le message ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "702a3f52f4206cd8": [
+    "Selon ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Original",
+  "99fce061a9dbf708": "Original inaccessible",
+  "b07e3314e6b16077": "Voir le remplacement",
+  "c04a8d8f939da550": "A répondu à un autre texte",
+  "ad26a3e4e414c2c8": "Texte auquel il est répondu non signé",
+  "58a56cb3f0905132": "Afficher plus",
+  "4cab1c7d9a41c2c0": "Masquer la comparaison",
+  "a42c3f8ae084f3f5": "Comparer",
+  "9474c28eba68fc84": "Le texte transmis diffère de l’original",
+  "9205df90d294be5b": "Le texte transmis était vide.",
   "7a107d22578ec4fd": ["Référence de ", ["label"], " dans ", ["source"]],
   "6de8e51516a62beb": ["Arrêt du workflow ", ["label"]],
   "008cfd4cecc13fd4": ["Arrêter le workflow ", ["label"]],
@@ -13849,6 +14015,10 @@
   "c2cd1abeed1da46d": "Compactage du contexte",
   "c37f986818531665": "Modifier le message en attente",
   "de5331276861cb54": "Copier le message",
+  "a56dca2ba7e88684": "Copier le message signé",
+  "34aae43fced759e0": "Copier le texte uniquement",
+  "3cf47cdf06b81012": "Copier pour gpg",
+  "57de144a7eacc295": "Impossible de formater la signature pour gpg.",
   "afe99176d9110617": "Créer un fork depuis cette réponse",
   "5280dada1f877583": "Partager la réponse",
   "da64789fe051c23a": "Fichier",
@@ -17670,5 +17840,13 @@
   "b673dea00adb5b7d": [
     "Arrêtez d’abord ceux-ci, ici ou sur la machine qui les a créés : ",
     ["sandboxes"]
-  ]
+  ],
+  "a6595affbbfb0d68": ["Prompt signé par ", ["signer"], " le ", ["date"]],
+  "2c82068ffc542815": ["Prompt signé par ", ["signer"], " ; la clé a été retirée"],
+  "a3df8c76afc75162": "Prompt signé avec une clé absente du registre de cet environnement",
+  "4f361da09f2cf468": "La signature du prompt est invalide",
+  "19020a22474bf864": "Enregistrer cette modification du prompt depuis ce client supprimera sa signature.",
+  "b36288d860ec4625": "Modifier le prompt depuis ce client supprimera sa signature.",
+  "8b84d863cb6ca347": "Enregistrer cette modification du prompt depuis ce client supprimera sa signature.",
+  "5a5dbebab9bb104c": "Modifier le prompt depuis ce client supprimera sa signature."
 }

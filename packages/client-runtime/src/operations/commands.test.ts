@@ -4,6 +4,7 @@ import {
   CheckpointScopeId,
   CommandId,
   EnvironmentId,
+  GuestMessageId,
   MessageId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
@@ -12,17 +13,38 @@ import {
   ProviderDriverKind,
   ProviderSessionId,
   RunId,
+  RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
   WS_METHODS,
+  type ChatAttachment,
+  type MessageSignature,
   type OrchestrationV2Command,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2GetThreadProjectionInput,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2SendQuickActionInput,
   type OrchestrationV2SendQuickActionResult,
   type OrchestrationV2ThreadLaunchInput,
   type OrchestrationV2ThreadProjection,
   type ProjectMutation,
+  type ScheduledTaskUpsertInput,
+  ComposerContextId,
+  type SignedStatement,
+  type Signer,
 } from "@t3tools/contracts";
+import {
+  approvalFeedbackMessageId,
+  approvalMessageId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  composeUserInputAnswerText,
+  computeUserInputAnswerContextSha256,
+  formatApprovalSignedText,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
+import { canonicalAnswerSha256, computeContextSha256, sha256Hex } from "@t3tools/shared/signedText";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -44,25 +66,45 @@ import {
   type SupervisorConnectionState,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import * as MessageSigner from "../platform/messageSigner.ts";
 import { isLostTransportCause, RpcPermissionGuard } from "../rpc/client.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
+import { shouldRetryThreadOutboxDelivery } from "../state/threadOutbox.ts";
 import {
+  MessageSigningFailedError,
+  editQueuedRun,
   forkSideChat,
   interruptThreadTurn,
+  isMessageSigningFailedError,
   isQuickActionStale,
   pinThread,
   promoteQueuedRun,
+  resolveGuestMessage,
+  respondToThreadApproval,
+  respondToThreadUserInput,
   revertThreadCheckpoint,
   resumeThreadQueue,
+  signScheduledTaskUpsert,
   startThreadTurn,
   stopThreadSession,
 } from "./commands.ts";
+import {
+  captureSignedAnswers,
+  computeSignedAnswers,
+  isOverridableMessageId,
+  resolveMessageSignature,
+  resolveQuestionAnswerSignature,
+} from "./signedMessageHelpers.ts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 
-const layerTestRandom = Layer.succeed(
-  SecureRandom.SecureRandom,
-  SecureRandom.make((size) => new Uint8Array(size)),
+const layerTestRandom = Layer.merge(
+  MessageSigner.unavailableLayer,
+  Layer.succeed(
+    SecureRandom.SecureRandom,
+    SecureRandom.make((size) => new Uint8Array(size)),
+  ),
 );
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
@@ -87,14 +129,45 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
   readonly projection?: OrchestrationV2ThreadProjection;
   readonly projectionRequests?: ThreadId[];
   readonly projectionInputs?: OrchestrationV2GetThreadProjectionInput[];
+  readonly quickActions?: OrchestrationV2SendQuickActionInput[];
   readonly advertiseThreadStop?: boolean;
+  readonly advertiseSignedMessages?: boolean;
+  readonly recordedOverrides?: Array<Record<string, unknown>>;
 }) {
   const client = {
+    [WS_METHODS.identityRecordOverride]: (overrideInput: Record<string, unknown>) =>
+      Effect.sync(() => {
+        input.recordedOverrides?.push(overrideInput);
+        return overrideInput;
+      }),
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
       Effect.sync(() => {
         input.commands.push(command);
         return { sequence: input.commands.length };
       }),
+    [ORCHESTRATION_V2_WS_METHODS.sendQuickAction]: (
+      quickActionInput: OrchestrationV2SendQuickActionInput,
+    ) =>
+      Effect.sync((): OrchestrationV2SendQuickActionResult => {
+        input.quickActions?.push(quickActionInput);
+        return { type: "sent", sequence: 1 };
+      }),
+    [WS_METHODS.assetsPersistChatAttachments]: (uploadInput: {
+      readonly attachments: ReadonlyArray<{
+        readonly name: string;
+        readonly mimeType: string;
+        readonly sizeBytes: number;
+      }>;
+    }) =>
+      Effect.sync(() => ({
+        attachments: uploadInput.attachments.map((attachment): ChatAttachment => ({
+          type: "file",
+          id: `uploaded-${attachment.name}`,
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+        })),
+      })),
     [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: (
       requestInput: OrchestrationV2GetThreadProjectionInput,
     ) =>
@@ -137,6 +210,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
         capabilities: {
           repositoryIdentity: true,
           ...(input.advertiseThreadStop === true ? { threadStop: true } : {}),
+          ...(input.advertiseSignedMessages === true ? { signedMessages: true } : {}),
         },
       },
     } as never),
@@ -1379,6 +1453,993 @@ describe("V2 environment commands", () => {
         expect(launches).toHaveLength(2);
         expect(launches[0]?.reuseExistingThread).toBe(true);
         expect(launches[1]?.reuseExistingThread).toBe(true);
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+});
+
+describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
+  const FAKE_ARMORED = "-----BEGIN PGP SIGNATURE-----\nAAAA\n=AAAA\n-----END PGP SIGNATURE-----";
+
+  const makeMockSigner = (options?: {
+    readonly result?:
+      | { readonly is: "signed"; readonly armored: string }
+      | { readonly is: "unavailable"; readonly why: "client" | "no_key" }
+      | { readonly is: "failed"; readonly message: string };
+    readonly signedCalls?: Array<{ readonly statement: SignedStatement; readonly text: string }>;
+    readonly resolveCalls?: number[];
+  }) =>
+    Layer.succeed(
+      MessageSigner.MessageSigner,
+      MessageSigner.MessageSigner.of({
+        resolveKey: () =>
+          Effect.sync(() => {
+            options?.resolveCalls?.push(1);
+            if (options?.result?.is === "unavailable") {
+              return options.result;
+            }
+            return {
+              is: "available" as const,
+              fingerprint: "A".repeat(40),
+              signers: ["github:mira-example" as Signer],
+            };
+          }),
+        sign: (statement, text) =>
+          Effect.sync(() => {
+            options?.signedCalls?.push({ statement, text });
+            return options?.result ?? { is: "signed", armored: FAKE_ARMORED };
+          }),
+      }),
+    );
+
+  it("does not change the answer when another reply finishes during upload", () => {
+    const messages = [{ id: "seen", role: "assistant", text: "original" }];
+    const answers = captureSignedAnswers(messages);
+    messages.push({ id: "later", role: "assistant", text: "not seen" });
+    expect(answers()).toEqual([{ id: "seen", sha256: canonicalAnswerSha256("original") }]);
+  });
+
+  it("computes Answers for ordinary messages, swipe/Cite response records, and missing text (A5)", () => {
+    const ordinary = computeSignedAnswers({
+      messages: [
+        { id: "u1", role: "user", text: "hi" },
+        { id: "a1", role: "assistant", text: "first answer" },
+        { id: "a2", role: "assistant", text: "still streaming", streaming: true },
+      ],
+    });
+    expect(ordinary).toEqual([{ id: "a1", sha256: canonicalAnswerSha256("first answer") }]);
+
+    const cited = computeSignedAnswers({
+      messages: [
+        { id: "a1", role: "assistant", text: "full text one" },
+        { id: "a2", role: "assistant", text: "latest assistant", streaming: true },
+      ],
+      context: {
+        version: 1,
+        records: ["a1", "a1", "a2", "a-missing"].map((id, index) => ({
+          version: 1,
+          contextId: ComposerContextId.make(`ctx-${index}`),
+          kind: "response",
+          label: "Cite",
+          itemId: TurnItemId.make(`item-${index}`),
+          citation: {
+            version: 1,
+            environmentId: TARGET.environmentId,
+            threadId: v2ThreadId,
+            messageId: MessageId.make(id),
+            text: "snippet",
+            start: 0,
+            end: 7,
+            prefix: "",
+            suffix: "",
+          },
+        })),
+      },
+    });
+    expect(cited).toEqual([
+      { id: "a1", sha256: canonicalAnswerSha256("full text one") },
+      { id: "a2" },
+      { id: "a-missing" },
+    ]);
+  });
+
+  it.effect(
+    "signs sends, launches, quick actions, fallback continuations, and queued edits when signedMessages is enabled, leaving older servers and guests untouched (A4, A5)",
+    () =>
+      Effect.gen(function* () {
+        const legacyCommands: OrchestrationV2Command[] = [];
+        const legacySignedCalls: Array<{
+          readonly statement: SignedStatement;
+          readonly text: string;
+        }> = [];
+        const legacyResolveCalls: number[] = [];
+        const legacySupervisor = yield* makeSupervisor({
+          commands: legacyCommands,
+          projects: [],
+          advertiseSignedMessages: false,
+        });
+
+        yield* startThreadTurn({
+          commandId: CommandId.make("legacy-send"),
+          threadId: v2ThreadId,
+          message: {
+            messageId: MessageId.make("msg-legacy"),
+            role: "user",
+            text: "hello legacy",
+            attachments: [],
+          },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, legacySupervisor),
+          Effect.provide(
+            makeMockSigner({ signedCalls: legacySignedCalls, resolveCalls: legacyResolveCalls }),
+          ),
+        );
+
+        expect(legacyResolveCalls).toEqual([]);
+        expect(legacySignedCalls).toEqual([]);
+        expect(legacyCommands).toHaveLength(1);
+        expect("signature" in (legacyCommands[0] as Record<string, unknown>)).toBe(false);
+
+        const commands: OrchestrationV2Command[] = [];
+        const launches: OrchestrationV2ThreadLaunchInput[] = [];
+        const quickActions: OrchestrationV2SendQuickActionInput[] = [];
+        const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
+          [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          launches,
+          quickActions,
+          advertiseSignedMessages: true,
+        });
+
+        const handoffs: number[] = [];
+        const fileBytes = new TextEncoder().encode("hello attachment");
+        const fileSha = sha256Hex(fileBytes);
+        const fileDataUrl = `data:image/png;base64,${Buffer.from(fileBytes).toString("base64")}`;
+        const preUploadedSha = sha256Hex("pre-uploaded bytes");
+        const messageContext = {
+          version: 1 as const,
+          records: [
+            {
+              version: 1 as const,
+              contextId: ComposerContextId.make("ctx-file"),
+              kind: "file" as const,
+              label: "notes.txt",
+              attachmentId: "pre-1",
+              name: "notes.txt",
+              mimeType: "text/plain",
+              sizeBytes: 18,
+            },
+          ],
+        };
+
+        yield* startThreadTurn({
+          commandId: CommandId.make("signed-send"),
+          onDispatch: () => {
+            handoffs.push(signedCalls.length, commands.length);
+          },
+          threadId: v2ThreadId,
+          projectId: v2Projection.thread.projectId,
+          answers: [{ id: "a1", sha256: canonicalAnswerSha256("prev reply") }],
+          attachmentHashes: async () => ({ "pre-1": preUploadedSha }),
+          message: {
+            messageId: MessageId.make("msg-signed"),
+            role: "user",
+            text: "ship with files",
+            attachments: [
+              {
+                type: "file",
+                id: "pre-1",
+                name: "notes.txt",
+                mimeType: "text/plain",
+                sizeBytes: 18,
+              },
+              {
+                type: "image",
+                name: "inline.png",
+                mimeType: "image/png",
+                sizeBytes: fileBytes.byteLength,
+                dataUrl: fileDataUrl,
+              },
+            ],
+            context: messageContext,
+          },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+
+        expect(commands).toHaveLength(1);
+        const dispatchCmd = commands[0]!;
+        assert(dispatchCmd.type === "message.dispatch");
+        expect(dispatchCmd.signature).toBeDefined();
+        expect(dispatchCmd.signature?.statement.files).toEqual([
+          { sha256: preUploadedSha, name: "notes.txt" },
+          { sha256: fileSha, name: "inline.png" },
+        ]);
+        expect(dispatchCmd.signature?.statement.contextSha256).toBe(
+          computeContextSha256(messageContext.records, { "pre-1": preUploadedSha }),
+        );
+        expect(dispatchCmd.signature?.statement.answers).toEqual([
+          { id: "a1", sha256: canonicalAnswerSha256("prev reply") },
+        ]);
+        expect(handoffs).toEqual([1, 0]);
+        expect(signedCalls[0]?.text).toBe("ship with files");
+
+        yield* startThreadTurn({
+          commandId: CommandId.make("signed-launch"),
+          threadId: ThreadId.make("thread-new-signed"),
+          message: {
+            messageId: MessageId.make("msg-launch"),
+            role: "user",
+            text: "launch signed thread",
+            attachments: [],
+          },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          bootstrap: {
+            createThread: {
+              projectId: v2Projection.thread.projectId,
+              title: "New thread",
+              createdAt: "2026-01-01T00:00:00.000Z",
+              modelSelection: v2Projection.thread.modelSelection,
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+            },
+          },
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+
+        expect(launches).toHaveLength(1);
+        expect(launches[0]?.threadId).toBe(ThreadId.make("thread-new-signed"));
+        expect(launches[0]?.initialMessage?.signature?.statement.to.threadId).toBe(
+          ThreadId.make("thread-new-signed"),
+        );
+
+        yield* startThreadTurn({
+          commandId: CommandId.make("signed-quick-action"),
+          threadId: v2ThreadId,
+          message: {
+            messageId: MessageId.make("msg-qa"),
+            role: "user",
+            text: "1",
+            attachments: [],
+          },
+          quickAction: {
+            actionId: "qa-1",
+            offer: {
+              runId: RunId.make("run-qa"),
+              actions: [
+                {
+                  id: "qa-1",
+                  label: "Approve",
+                },
+              ],
+            },
+            typed: "1",
+            readAt: "2026-01-01T00:00:00.000Z",
+            timeZone: "UTC",
+          },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+
+        expect(quickActions).toHaveLength(1);
+        expect(quickActions[0]?.signature?.armored).toBe(FAKE_ARMORED);
+        expect(signedCalls[2]?.text).toBe("Approve\n\n1");
+
+        yield* startThreadTurn({
+          commandId: CommandId.make("signed-continuation"),
+          threadId: v2ThreadId,
+          dispatchMode: "start",
+          message: {
+            messageId: MessageId.make("msg-cont"),
+            role: "user",
+            text: "",
+            attachments: [],
+          },
+          manualContinuationOfRunId: RunId.make("run-prev"),
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+
+        const contCmd = commands[1]!;
+        assert(contCmd.type === "message.dispatch");
+        expect(contCmd.text).toBe("Continue where you left off.");
+        expect(signedCalls[3]?.text).toBe("");
+
+        const editMsgId = MessageId.make("msg-queued-edit");
+        yield* editQueuedRun({
+          commandId: CommandId.make("signed-edit"),
+          threadId: v2ThreadId,
+          runId: RunId.make("run-queued"),
+          edit: { messageId: editMsgId, attachments: [] },
+          text: "edited words",
+          createdAt: "2026-12-25T20:00:00.000Z",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+
+        const editCmd = commands.find((c) => c.type === "queued-run.edit");
+        assert.isDefined(editCmd);
+        if (editCmd?.type === "queued-run.edit") {
+          expect(editCmd.signature?.statement.kind).toBe("edit");
+          expect(editCmd.signature?.statement.id).toBe(editMsgId);
+          expect(editCmd.signature?.statement.date).toBe("2026-12-25T20:00:00.000Z");
+        }
+
+        const signedCountBeforeGuest = signedCalls.length;
+        yield* resolveGuestMessage({
+          commandId: CommandId.make("guest-approve"),
+          threadId: v2ThreadId,
+          guestMessageId: GuestMessageId.make("guest-1"),
+          decision: "send",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+        expect(signedCalls.length).toBe(signedCountBeforeGuest);
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect(
+    "handles unavailable, failed (MessageSigningFailedError), sendUnsigned, and outbox non-retry (A6)",
+    () =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          advertiseSignedMessages: true,
+        });
+
+        yield* startThreadTurn({
+          commandId: CommandId.make("unavail-send"),
+          threadId: v2ThreadId,
+          message: {
+            messageId: MessageId.make("msg-unavail"),
+            role: "user",
+            text: "no key yet",
+            attachments: [],
+          },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ result: { is: "unavailable", why: "no_key" } })),
+        );
+        expect(commands).toHaveLength(1);
+        expect("signature" in (commands[0] as Record<string, unknown>)).toBe(false);
+
+        const releases: number[] = [];
+        const failedExit = yield* Effect.exit(
+          startThreadTurn({
+            commandId: CommandId.make("failed-send"),
+            onDispatch: () => {
+              releases.push(1);
+            },
+            threadId: v2ThreadId,
+            message: {
+              messageId: MessageId.make("msg-failed"),
+              role: "user",
+              text: "keep me in composer",
+              attachments: [],
+            },
+            modelSelection: v2Projection.thread.modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          }).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(
+              makeMockSigner({ result: { is: "failed", message: "Keychain locked" } }),
+            ),
+          ),
+        );
+        assert(Exit.isFailure(failedExit));
+        const failureError = Cause.squash(failedExit.cause);
+        assert.isTrue(isMessageSigningFailedError(failureError));
+        expect((failureError as MessageSigningFailedError).message).toBe("Keychain locked");
+        expect(commands).toHaveLength(1);
+        expect(releases).toEqual([]);
+        expect(shouldRetryThreadOutboxDelivery(failureError)).toBe(false);
+
+        const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
+          [];
+        yield* startThreadTurn({
+          commandId: CommandId.make("send-unsigned"),
+          threadId: v2ThreadId,
+          sendUnsigned: true,
+          message: {
+            messageId: MessageId.make("msg-unsigned"),
+            role: "user",
+            text: "send anyway",
+            attachments: [],
+          },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(
+            makeMockSigner({
+              signedCalls,
+              result: { is: "failed", message: "Keychain locked" },
+            }),
+          ),
+        );
+        expect(signedCalls).toEqual([]);
+        expect(commands).toHaveLength(2);
+        expect("signature" in (commands[1] as Record<string, unknown>)).toBe(false);
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it("extracts Answers from serialized swipe and Cite assistant citations in outgoing prompt text (A5)", () => {
+    const citationA = serializeAssistantCitation({
+      version: 1,
+      environmentId: TARGET.environmentId,
+      threadId: v2ThreadId,
+      messageId: MessageId.make("a1"),
+      text: "alpha",
+      start: 0,
+      end: 5,
+      prefix: "",
+      suffix: "",
+    });
+    const citationC = serializeAssistantCitation({
+      version: 1,
+      environmentId: TARGET.environmentId,
+      threadId: v2ThreadId,
+      messageId: MessageId.make("a3"),
+      text: "gamma",
+      start: 0,
+      end: 5,
+      prefix: "",
+      suffix: "",
+    });
+    const messages = [
+      { id: "a1", role: "assistant", text: "alpha reply" },
+      { id: "a2", role: "assistant", text: "beta newer reply" },
+      { id: "a3", role: "assistant", text: "gamma reply" },
+    ];
+    const answers = captureSignedAnswers(messages);
+    expect(answers(undefined, `${citationA}\nyes`)).toEqual([
+      { id: "a1", sha256: canonicalAnswerSha256("alpha reply") },
+    ]);
+    expect(answers(undefined, `${citationA} and ${citationC}`)).toEqual([
+      { id: "a1", sha256: canonicalAnswerSha256("alpha reply") },
+      { id: "a3", sha256: canonicalAnswerSha256("gamma reply") },
+    ]);
+  });
+
+  it.effect(
+    "chooses a strictly later Date when editing a queued message whose prior signed Date is not behind the clock (A4)",
+    () =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          advertiseSignedMessages: true,
+        });
+        const futurePrev = "2099-12-31T23:59:59.000Z";
+        yield* editQueuedRun({
+          commandId: CommandId.make("monotonic-edit"),
+          threadId: v2ThreadId,
+          runId: RunId.make("run-monotonic"),
+          previousDate: futurePrev as never,
+          edit: { messageId: MessageId.make("msg-monotonic"), attachments: [] },
+          text: "edited after clock skew",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner()),
+        );
+        const editCmd = commands.find((c) => c.type === "queued-run.edit");
+        assert.isDefined(editCmd);
+        if (editCmd?.type === "queued-run.edit") {
+          expect(editCmd.signature?.statement.date).toBe("2099-12-31T23:59:59.001Z");
+        }
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect(
+    "signs approvals (with options hash and feedback), question answers (live, message, and attachments), and scheduled task upserts",
+    () =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          advertiseSignedMessages: true,
+        });
+        const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
+          [];
+        const requestId = RuntimeRequestId.make("req-approval-1");
+        const approvalOptions = [
+          { decision: "accept" as const, label: "Allow once" },
+          { decision: "acceptForSession" as const, label: "Allow for session" },
+          { decision: "decline" as const, label: "Deny" },
+        ];
+
+        yield* respondToThreadApproval({
+          commandId: CommandId.make("cmd-approve-feedback"),
+          threadId: v2ThreadId,
+          projectId: ProjectId.make("project-1"),
+          requestId,
+          decision: "accept",
+          feedback: "Only touch staging",
+          approval: {
+            requestKind: "command",
+            title: "Run migration",
+            prompt: "pnpm migrate:staging",
+            options: approvalOptions,
+          },
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+
+        const approveCmd = commands[0]!;
+        assert(approveCmd.type === "runtime-request.respond");
+        expect(approveCmd.signature?.armored).toBe(FAKE_ARMORED);
+        expect(approveCmd.signature?.statement.kind).toBe("approval");
+        expect(approveCmd.signature?.statement.id).toBe(approvalMessageId(requestId));
+        expect(approveCmd.signature?.statement.to).toEqual({
+          environmentId: TARGET.environmentId,
+          threadId: v2ThreadId,
+        });
+        const expectedApprovalText = formatApprovalSignedText({
+          decision: "accept",
+          options: approvalOptions,
+          feedback: "Only touch staging",
+        });
+        expect(signedCalls[0]?.text).toBe(expectedApprovalText);
+        expect(approveCmd.signature?.statement.answers).toEqual([
+          {
+            id: requestId,
+            sha256: approvalRequestAnswerValue({
+              requestKind: "command",
+              title: "Run migration",
+              prompt: "pnpm migrate:staging",
+              options: approvalOptions,
+            }).sha256,
+          },
+        ]);
+
+        const declineCmdId = CommandId.make("cmd-decline-plain");
+        yield* respondToThreadApproval({
+          commandId: declineCmdId,
+          threadId: v2ThreadId,
+          requestId: RuntimeRequestId.make("req-approval-2"),
+          decision: "decline",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+        const declineCmd = commands[1]!;
+        assert(declineCmd.type === "runtime-request.respond");
+        expect(declineCmd.signature?.statement.kind).toBe("approval");
+        expect(signedCalls[1]?.text).toBe("Decline");
+
+        const failedApproval = yield* Effect.exit(
+          respondToThreadApproval({
+            commandId: CommandId.make("cmd-approve-fail"),
+            threadId: v2ThreadId,
+            requestId: RuntimeRequestId.make("req-approval-3"),
+            decision: "accept",
+          }).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(
+              makeMockSigner({ result: { is: "failed", message: "Touch ID denied" } }),
+            ),
+          ),
+        );
+        assert(Exit.isFailure(failedApproval));
+        assert.isTrue(isMessageSigningFailedError(Cause.squash(failedApproval.cause)));
+
+        yield* respondToThreadApproval({
+          commandId: CommandId.make("cmd-approve-unsigned"),
+          threadId: v2ThreadId,
+          requestId: RuntimeRequestId.make("req-approval-3"),
+          decision: "accept",
+          sendUnsigned: true,
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ result: { is: "failed", message: "Touch ID denied" } })),
+        );
+        const unsignedApprove = commands[2]!;
+        assert(unsignedApprove.type === "runtime-request.respond");
+        expect(unsignedApprove.signature).toBeUndefined();
+
+        const questionReqId = RuntimeRequestId.make("req-question-1");
+        const questions = [
+          {
+            id: "env",
+            header: "Target",
+            question: "Which environment?",
+            options: [
+              { label: "Staging", description: "Safe" },
+              { label: "Production", description: "Live" },
+            ],
+          },
+        ];
+        const imageAttachment = {
+          type: "image" as const,
+          id: "att-1" as ChatAttachment["id"],
+          name: "shot.png",
+          mimeType: "image/png",
+          sizeBytes: 4,
+        };
+        const fileHash = sha256Hex("png-bytes");
+
+        const missingHashExit = yield* Effect.exit(
+          respondToThreadUserInput({
+            commandId: CommandId.make("cmd-question-missing-hash"),
+            threadId: v2ThreadId,
+            projectId: ProjectId.make("project-1"),
+            requestId: questionReqId,
+            answers: { env: "Staging" },
+            questions,
+            responseMode: "live",
+            attachmentsByQuestionId: { env: [imageAttachment] },
+            attachmentHashes: () => Promise.resolve({}),
+          }).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(makeMockSigner({ signedCalls })),
+          ),
+        );
+        assert(Exit.isFailure(missingHashExit));
+        const missingHashErr = Cause.squash(missingHashExit.cause);
+        assert.isTrue(isMessageSigningFailedError(missingHashErr));
+        expect((missingHashErr as { i18nMessage?: unknown }).i18nMessage).toBeDefined();
+
+        yield* respondToThreadUserInput({
+          commandId: CommandId.make("cmd-question-live"),
+          threadId: v2ThreadId,
+          projectId: ProjectId.make("project-1"),
+          requestId: questionReqId,
+          answers: { env: "Staging" },
+          questions,
+          responseMode: "live",
+          attachmentsByQuestionId: { env: [imageAttachment] },
+          attachmentHashes: () => Promise.resolve({ [imageAttachment.id]: fileHash }),
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+
+        const questionCmd = commands[3]!;
+        assert(questionCmd.type === "runtime-request.respond");
+        expect(questionCmd.signature?.statement.kind).toBe("answer");
+        expect(questionCmd.signature?.statement.id).toBe(asyncAnswerMessageId(questionReqId));
+        expect(questionCmd.signature?.statement.files).toEqual([
+          { name: "shot.png", sha256: fileHash },
+        ]);
+        expect(questionCmd.signature?.statement.answers).toEqual([
+          {
+            id: questionReqId,
+            sha256: userInputRequestAnswerValue(questions).sha256,
+          },
+        ]);
+        expect(questionCmd.signature?.statement.contextSha256).toBe(
+          computeUserInputAnswerContextSha256({
+            questions,
+            answers: { env: "Staging" },
+            attachmentsByQuestionId: { env: [imageAttachment] },
+            attachmentHashes: { [imageAttachment.id]: fileHash },
+          }),
+        );
+        const liveComposed = composeUserInputAnswerText({
+          answers: { env: "Staging" },
+          questions,
+          mode: "live",
+        });
+        assert(liveComposed.ok);
+        expect(signedCalls[2]?.text).toBe(liveComposed.text);
+
+        const msgReqId = RuntimeRequestId.make("req-question-msg");
+        yield* respondToThreadUserInput({
+          commandId: CommandId.make("cmd-question-msg"),
+          threadId: v2ThreadId,
+          requestId: msgReqId,
+          answers: { env: "Staging" },
+          questions,
+          responseMode: "message",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+        const msgComposed = composeUserInputAnswerText({
+          answers: { env: "Staging" },
+          questions,
+          mode: "message",
+        });
+        assert(msgComposed.ok);
+        expect(signedCalls[3]?.text).toBe(msgComposed.text);
+
+        const scheduleBase: ScheduledTaskUpsertInput = {
+          title: "Nightly audit",
+          prompt: "Check staging",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          projectId: ProjectId.make("project-1"),
+          workspaceStrategy: { type: "root" },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        };
+        const signedSchedule = yield* signScheduledTaskUpsert(scheduleBase).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+        expect(signedSchedule.id).toBeDefined();
+        expect(signedSchedule.signature?.statement.kind).toBe("schedule");
+        expect(signedSchedule.signature?.statement.id).toBe(MessageId.make(signedSchedule.id!));
+        expect(signedSchedule.signature?.statement.to).toEqual({
+          environmentId: TARGET.environmentId,
+          threadId: ThreadId.make(signedSchedule.id!),
+        });
+        expect(signedCalls[4]?.text).toBe("Check staging");
+
+        const keptSchedule = yield* signScheduledTaskUpsert({
+          ...scheduleBase,
+          id: ScheduledTaskId.make("task-existing"),
+          keepExistingSignature: true,
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+        expect(keptSchedule.signature).toBeUndefined();
+        expect(signedCalls).toHaveLength(5);
+
+        const unsignedSchedule = yield* signScheduledTaskUpsert({
+          ...scheduleBase,
+          id: ScheduledTaskId.make("task-unsigned"),
+          sendUnsigned: true,
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ result: { is: "failed", message: "Keychain locked" } })),
+        );
+        expect(unsignedSchedule.signature).toBeUndefined();
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it("resolves approval and question answer signatures from their single source of truth and blocks overrides on answered requests", () => {
+    const reqId = RuntimeRequestId.make("req-helper-1");
+    const sig: MessageSignature = {
+      statement: {
+        version: 1,
+        signers: ["github:mreed-acme" as Signer],
+        to: { environmentId: TARGET.environmentId, threadId: v2ThreadId },
+        id: approvalMessageId(reqId),
+        date: "2026-12-25T10:00:00.000Z" as never,
+        kind: "approval",
+        files: [],
+      },
+      armored: FAKE_ARMORED,
+      fingerprint: "A".repeat(40),
+      checkedAt: "2026-12-25T10:00:01.000Z" as never,
+      verdict: { is: "valid" },
+    };
+    const answerSig: MessageSignature = {
+      ...sig,
+      statement: {
+        ...sig.statement,
+        id: asyncAnswerMessageId(reqId),
+        kind: "answer",
+        answers: [{ id: reqId, sha256: "0".repeat(64) }],
+      },
+    };
+    const editedReqId = RuntimeRequestId.make("req-helper-edited");
+    const editedAnswerSig: MessageSignature = {
+      ...sig,
+      statement: {
+        ...sig.statement,
+        id: asyncAnswerMessageId(editedReqId),
+        kind: "edit",
+      },
+    };
+    const runtimeRequest: OrchestrationV2RuntimeRequest = {
+      id: reqId,
+      nodeId: NodeId.make("node-1"),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "command",
+      status: "resolved",
+      responseCapability: {
+        type: "live",
+        providerSessionId: ProviderSessionId.make("sess-1"),
+      },
+      signature: sig,
+      createdAt: v2Now,
+      resolvedAt: v2Now,
+    };
+    const feedbackMsg: OrchestrationV2ConversationMessage = {
+      id: approvalFeedbackMessageId(reqId),
+      threadId: v2ThreadId,
+      runId: null,
+      nodeId: null,
+      role: "user",
+      createdBy: "user",
+      creationSource: "web",
+      text: "Only staging",
+      attachments: [],
+      streaming: false,
+      createdAt: v2Now,
+      updatedAt: v2Now,
+    };
+    const answerMsg: OrchestrationV2ConversationMessage = {
+      ...feedbackMsg,
+      id: asyncAnswerMessageId(reqId),
+      text: "Staging",
+      signature: answerSig,
+    };
+    const editedAnswerMsg: OrchestrationV2ConversationMessage = {
+      ...feedbackMsg,
+      id: asyncAnswerMessageId(editedReqId),
+      text: "Edited queued text",
+      signature: editedAnswerSig,
+    };
+    const projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      runtimeRequests: [runtimeRequest],
+      messages: [feedbackMsg, answerMsg, editedAnswerMsg],
+    };
+
+    expect(resolveMessageSignature(feedbackMsg, projection.runtimeRequests)).toBe(sig);
+    expect(resolveMessageSignature(answerMsg, projection.runtimeRequests)).toBe(answerSig);
+    expect(resolveQuestionAnswerSignature(reqId, projection.messages)).toBe(answerSig);
+    expect(resolveQuestionAnswerSignature(editedReqId, projection.messages)).toBeUndefined();
+
+    expect(isOverridableMessageId(MessageId.make("msg-normal"))).toBe(true);
+    expect(isOverridableMessageId(asyncAnswerMessageId(reqId))).toBe(false);
+    expect(isOverridableMessageId(approvalMessageId(reqId))).toBe(false);
+    expect(isOverridableMessageId(approvalFeedbackMessageId(reqId))).toBe(false);
+  });
+
+  it.effect(
+    "Item 6: signs replacement overrides with requested fingerprint, relies on server recording (no client identityRecordOverride), and uses translatable signing errors",
+    () =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const recordedOverrides: Array<Record<string, unknown>> = [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          advertiseSignedMessages: true,
+          recordedOverrides,
+        });
+        const targetRef = {
+          environmentId: TARGET.environmentId,
+          threadId: v2ThreadId,
+          messageId: MessageId.make("msg-old"),
+        };
+
+        const unsignedExit = yield* Effect.exit(
+          startThreadTurn({
+            commandId: CommandId.make("replace-unsigned"),
+            threadId: v2ThreadId,
+            sendUnsigned: true,
+            overrides: targetRef,
+            message: {
+              messageId: MessageId.make("msg-replace-unsigned"),
+              role: "user",
+              text: "Cannot replace unsigned",
+              attachments: [],
+            },
+            modelSelection: v2Projection.thread.modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as never).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(makeMockSigner()),
+          ),
+        );
+        assert(Exit.isFailure(unsignedExit));
+        const unsignedErr = Cause.squash(unsignedExit.cause);
+        assert.isTrue(isMessageSigningFailedError(unsignedErr));
+        expect((unsignedErr as { i18nMessage?: unknown }).i18nMessage).toBeDefined();
+        expect(commands).toHaveLength(0);
+        expect(recordedOverrides).toHaveLength(0);
+
+        const unavailExit = yield* Effect.exit(
+          startThreadTurn({
+            commandId: CommandId.make("replace-unavail"),
+            threadId: v2ThreadId,
+            overrides: targetRef,
+            message: {
+              messageId: MessageId.make("msg-replace-unavail"),
+              role: "user",
+              text: "Cannot replace without key",
+              attachments: [],
+            },
+            modelSelection: v2Projection.thread.modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as never).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(makeMockSigner({ result: { is: "unavailable", why: "no_key" } })),
+          ),
+        );
+        assert(Exit.isFailure(unavailExit));
+        const unavailErr = Cause.squash(unavailExit.cause);
+        assert.isTrue(isMessageSigningFailedError(unavailErr));
+        expect((unavailErr as { i18nMessage?: unknown }).i18nMessage).toBeDefined();
+        expect(commands).toHaveLength(0);
+
+        const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
+          [];
+        const requestedFingerprints: Array<string | undefined> = [];
+        const customSigner = Layer.succeed(
+          MessageSigner.MessageSigner,
+          MessageSigner.MessageSigner.of({
+            resolveKey: (options) => {
+              requestedFingerprints.push(options?.fingerprint);
+              return Effect.succeed({
+                is: "available" as const,
+                signers: ["github:mara-vance" as never],
+                fingerprint: options?.fingerprint ?? "FP-DEFAULT",
+              });
+            },
+            sign: (statement, text, options) => {
+              requestedFingerprints.push(options?.fingerprint);
+              signedCalls.push({ statement, text });
+              return Effect.succeed({
+                is: "signed" as const,
+                armored: "-----BEGIN PGP SIGNATURE-----",
+              });
+            },
+          }),
+        );
+        yield* startThreadTurn({
+          commandId: CommandId.make("replace-signed"),
+          threadId: v2ThreadId,
+          overrides: targetRef,
+          signingFingerprint: "FP-MATCHING-PERSON",
+          message: {
+            messageId: MessageId.make("msg-replace-signed"),
+            role: "user",
+            text: "Use the new threshold instead",
+            attachments: [],
+          },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        } as never).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(customSigner),
+        );
+        expect(commands).toHaveLength(1);
+        expect(signedCalls).toHaveLength(1);
+        expect(signedCalls[0]?.statement.overrides).toEqual(targetRef);
+        expect(requestedFingerprints).toEqual(["FP-MATCHING-PERSON", "FP-MATCHING-PERSON"]);
+        expect(recordedOverrides).toHaveLength(0);
       }).pipe(Effect.provide(layerTestRandom)),
   );
 });

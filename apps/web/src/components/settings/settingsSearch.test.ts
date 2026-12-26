@@ -350,3 +350,14 @@ it("opens commit and pull request writing targets from project and checkout scop
     expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
   }
 });
+
+it("includes Identity in nav and search", () => {
+  const navPaths = settingsNavGroups(false, false).flatMap((group) => group.paths);
+  expect(navPaths).toContain("/settings/identity");
+  expect(searchSettings("identity").map((item) => item.to)).toContain("/settings/identity");
+  expect(searchSettings("signed only")[0]).toMatchObject({
+    id: "identity-signed-only",
+    to: "/settings/identity",
+    targetId: "identity-machines",
+  });
+});

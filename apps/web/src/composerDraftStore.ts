@@ -28,6 +28,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ProviderInteractionMode,
+  Sha256Hex,
   ProviderDriverKind,
   ProviderOptionSelection,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -40,6 +41,7 @@ import {
   ThreadGroup,
   sameThreadGroup,
   EnvironmentContextRecord,
+  QuoteContextRecord,
   type ServerProvider,
   type ScopedProjectRef,
   type ScopedThreadRef,
@@ -109,6 +111,7 @@ import {
   terminalContextReference,
   threadContextReference,
   environmentContextReference,
+  quoteContextReference,
 } from "./lib/composerContextRecords";
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
@@ -130,6 +133,7 @@ const isProviderDriverKind = Schema.is(ProviderDriverKind);
 const isReviewCommentContext = Schema.is(ReviewCommentContextSchema);
 const isThreadContextRecord = Schema.is(ThreadContextRecord);
 const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
+const isQuoteContextRecord = Schema.is(QuoteContextRecord);
 const isSnapShotSource = Schema.is(SnapShotSource);
 const isPreviewAnnotationPayload = Schema.is(PreviewAnnotationPayloadSchema);
 const isResponseContextRecord = Schema.is(ResponseContextRecord);
@@ -340,6 +344,7 @@ export interface ComposerFileAttachment extends Omit<ChatFileAttachment, "previe
   file: File | null;
   uploadedAttachmentId?: string;
   uploadEnvironmentId?: EnvironmentId;
+  uploadedSha256?: Sha256Hex;
 }
 
 export function composerFileNeedsReattach(file: ComposerFileAttachment): boolean {
@@ -364,6 +369,7 @@ function clearStaleFileUploadMetadata(
     const nextFile = { ...file };
     delete nextFile.uploadedAttachmentId;
     delete nextFile.uploadEnvironmentId;
+    delete nextFile.uploadedSha256;
     return nextFile;
   });
 
@@ -389,6 +395,7 @@ export const PersistedComposerDraftFileAttachment = Schema.Struct({
   sizeBytes: Schema.Number,
   attachmentId: Schema.optionalKey(Schema.String),
   environmentId: Schema.optionalKey(EnvironmentId),
+  sha256: Schema.optionalKey(Sha256Hex),
   source: Schema.optional(PastedTextAttachmentSource),
 });
 export type PersistedComposerDraftFileAttachment = typeof PersistedComposerDraftFileAttachment.Type;
@@ -415,6 +422,7 @@ const PersistedComposerThreadDraftState = Schema.Struct({
   reviewComments: Schema.optionalKey(Schema.Array(ReviewCommentContextSchema)),
   threadContexts: Schema.optionalKey(Schema.Array(ThreadContextRecord)),
   environmentContexts: Schema.optionalKey(Schema.Array(EnvironmentContextRecord)),
+  quoteContexts: Schema.optionalKey(Schema.Array(QuoteContextRecord)),
   replyTo: Schema.optionalKey(ResponseContextRecord),
   modelSelectionByProvider: Schema.optionalKey(Schema.Record(ProviderInstanceId, ModelSelection)),
   activeProvider: Schema.optionalKey(Schema.NullOr(ProviderInstanceId)),
@@ -556,6 +564,7 @@ export interface ComposerThreadDraftState {
   reviewComments: ReviewCommentContext[];
   threadContexts: ThreadContextRecord[];
   environmentContexts: EnvironmentContextRecord[];
+  quoteContexts: QuoteContextRecord[];
   /** The response this message replies to. It becomes a context record when the message is sent. */
   replyTo: ResponseContextRecord | null;
   modelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>>;
@@ -563,6 +572,11 @@ export interface ComposerThreadDraftState {
   modelSelectionExplicit?: boolean;
   runtimeMode: RuntimeMode | null;
   interactionMode: ProviderInteractionMode | null;
+}
+
+export function holdDraftForDispatch() {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  return { promise, resolve, [Symbol.dispose]: resolve };
 }
 
 export function composerDraftHasNonPromptContent(
@@ -580,6 +594,7 @@ export function composerDraftHasNonPromptContent(
     draft.reviewComments.length > 0 ||
     draft.threadContexts.length > 0 ||
     draft.environmentContexts.length > 0 ||
+    draft.quoteContexts.length > 0 ||
     draft.replyTo !== null
   );
 }
@@ -822,6 +837,7 @@ interface ComposerDraftStoreState {
     fileId: string,
     environmentId: EnvironmentId,
     attachmentId: string,
+    sha256?: Sha256Hex,
   ) => void;
   markFileUploadMissing: (
     threadRef: ComposerThreadTarget,
@@ -885,6 +901,15 @@ interface ComposerDraftStoreState {
   setEnvironmentContexts: (
     threadRef: ComposerThreadTarget,
     records: ReadonlyArray<EnvironmentContextRecord>,
+  ) => void;
+  addQuoteContexts: (
+    threadRef: ComposerThreadTarget,
+    records: ReadonlyArray<QuoteContextRecord>,
+    options?: ComposerContextAddOptions,
+  ) => void;
+  setQuoteContexts: (
+    threadRef: ComposerThreadTarget,
+    records: ReadonlyArray<QuoteContextRecord>,
   ) => void;
   clearPersistedAttachments: (threadRef: ComposerThreadTarget) => void;
   /** Resolves false when the write was deferred, so storage could not confirm the records yet. */
@@ -1006,6 +1031,7 @@ const EMPTY_PREVIEW_ANNOTATIONS: PreviewAnnotationPayload[] = [];
 const EMPTY_REVIEW_COMMENTS: ReviewCommentContext[] = [];
 const EMPTY_THREAD_CONTEXTS: ThreadContextRecord[] = [];
 const EMPTY_ENVIRONMENT_CONTEXTS: EnvironmentContextRecord[] = [];
+const EMPTY_QUOTE_CONTEXTS: QuoteContextRecord[] = [];
 Object.freeze(EMPTY_IMAGES);
 Object.freeze(EMPTY_FILES);
 Object.freeze(EMPTY_IDS);
@@ -1014,6 +1040,7 @@ Object.freeze(EMPTY_PREVIEW_ANNOTATIONS);
 Object.freeze(EMPTY_REVIEW_COMMENTS);
 Object.freeze(EMPTY_THREAD_CONTEXTS);
 Object.freeze(EMPTY_ENVIRONMENT_CONTEXTS);
+Object.freeze(EMPTY_QUOTE_CONTEXTS);
 const EMPTY_MODEL_SELECTION_BY_PROVIDER: Partial<Record<ProviderDriverKind, ModelSelection>> =
   Object.freeze({});
 const EMPTY_COMPOSER_DRAFT_MODEL_STATE = Object.freeze<ComposerDraftModelState>({
@@ -1033,6 +1060,7 @@ const EMPTY_THREAD_DRAFT = Object.freeze<ComposerThreadDraftState>({
   reviewComments: EMPTY_REVIEW_COMMENTS,
   threadContexts: EMPTY_THREAD_CONTEXTS,
   environmentContexts: EMPTY_ENVIRONMENT_CONTEXTS,
+  quoteContexts: EMPTY_QUOTE_CONTEXTS,
   replyTo: null,
   modelSelectionByProvider: EMPTY_MODEL_SELECTION_BY_PROVIDER,
   activeProvider: null,
@@ -1052,6 +1080,7 @@ function createEmptyThreadDraft(): ComposerThreadDraftState {
     reviewComments: EMPTY_REVIEW_COMMENTS,
     threadContexts: EMPTY_THREAD_CONTEXTS,
     environmentContexts: EMPTY_ENVIRONMENT_CONTEXTS,
+    quoteContexts: EMPTY_QUOTE_CONTEXTS,
     replyTo: null,
     modelSelectionByProvider: EMPTY_MODEL_SELECTION_BY_PROVIDER,
     activeProvider: null,
@@ -1166,6 +1195,7 @@ function shouldRemoveDraft(draft: ComposerThreadDraftState): boolean {
     draft.reviewComments.length === 0 &&
     draft.threadContexts.length === 0 &&
     draft.environmentContexts.length === 0 &&
+    draft.quoteContexts.length === 0 &&
     draft.replyTo === null &&
     Object.keys(draft.modelSelectionByProvider).length === 0 &&
     draft.activeProvider === null &&
@@ -2406,6 +2436,9 @@ function normalizePersistedDraftsByThreadId(
     const environmentContexts = Array.isArray(draftCandidate.environmentContexts)
       ? draftCandidate.environmentContexts.filter(isEnvironmentContextRecord)
       : [];
+    const quoteContexts = Array.isArray(draftCandidate.quoteContexts)
+      ? draftCandidate.quoteContexts.filter(isQuoteContextRecord)
+      : [];
     const previewAnnotations = Array.isArray(draftCandidate.previewAnnotations)
       ? draftCandidate.previewAnnotations.filter(isPreviewAnnotationPayload)
       : [];
@@ -2524,6 +2557,7 @@ function normalizePersistedDraftsByThreadId(
       reviewComments.length === 0 &&
       threadContexts.length === 0 &&
       environmentContexts.length === 0 &&
+      quoteContexts.length === 0 &&
       replyTo === null &&
       !hasModelData &&
       !runtimeMode &&
@@ -2552,6 +2586,9 @@ function normalizePersistedDraftsByThreadId(
       ...(reviewComments.length > 0 ? { reviewComments } : {}),
       ...(threadContexts.length > 0 ? { threadContexts } : {}),
       ...(environmentContexts.length > 0 ? { environmentContexts } : {}),
+      ...(quoteContexts.length > 0
+        ? { quoteContexts: quoteContexts as DeepMutable<QuoteContextRecord>[] }
+        : {}),
       ...(replyTo ? { replyTo: replyTo as DeepMutable<ResponseContextRecord> } : {}),
       ...(hasModelData
         ? {
@@ -2578,6 +2615,7 @@ function persistedComposerDraftHasUserContent(draft: PersistedComposerThreadDraf
     (draft.reviewComments?.length ?? 0) > 0 ||
     (draft.threadContexts?.length ?? 0) > 0 ||
     (draft.environmentContexts?.length ?? 0) > 0 ||
+    (draft.quoteContexts?.length ?? 0) > 0 ||
     draft.replyTo !== undefined
   );
 }
@@ -2692,6 +2730,7 @@ export function partializeComposerDraftStoreState(
       draft.reviewComments.length === 0 &&
       draft.threadContexts.length === 0 &&
       draft.environmentContexts.length === 0 &&
+      draft.quoteContexts.length === 0 &&
       draft.replyTo === null &&
       !hasModelData &&
       draft.runtimeMode === null &&
@@ -2714,6 +2753,7 @@ export function partializeComposerDraftStoreState(
                 ? {
                     attachmentId: file.uploadedAttachmentId,
                     environmentId: file.uploadEnvironmentId,
+                    ...(file.uploadedSha256 ? { sha256: file.uploadedSha256 } : {}),
                   }
                 : {}),
             })),
@@ -2750,6 +2790,13 @@ export function partializeComposerDraftStoreState(
         : {}),
       ...(draft.environmentContexts.length > 0
         ? { environmentContexts: draft.environmentContexts.map((record) => ({ ...record })) }
+        : {}),
+      ...(draft.quoteContexts.length > 0
+        ? {
+            quoteContexts: draft.quoteContexts.map(
+              (record) => ({ ...record }) as DeepMutable<QuoteContextRecord>,
+            ),
+          }
         : {}),
       ...(draft.replyTo
         ? { replyTo: { ...draft.replyTo } as DeepMutable<ResponseContextRecord> }
@@ -3042,7 +3089,11 @@ function toHydratedThreadDraft(
       file: null,
       ...(file.source ? { source: file.source } : {}),
       ...(file.attachmentId !== undefined && file.environmentId !== undefined
-        ? { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: file.environmentId }
+        ? {
+            uploadedAttachmentId: file.attachmentId,
+            uploadEnvironmentId: file.environmentId,
+            ...(file.sha256 !== undefined ? { uploadedSha256: file.sha256 } : {}),
+          }
         : {}),
     })) ?? [];
 
@@ -3055,6 +3106,7 @@ function toHydratedThreadDraft(
       ...(persistedDraft.previewAnnotations ?? []).map(previewAnnotationContextReference),
       ...(persistedDraft.threadContexts ?? []).map(threadContextReference),
       ...(persistedDraft.environmentContexts ?? []).map(environmentContextReference),
+      ...(persistedDraft.quoteContexts ?? []).map(quoteContextReference),
       ...files.map(fileContextReference),
     ]),
     images,
@@ -3073,6 +3125,7 @@ function toHydratedThreadDraft(
     reviewComments: persistedDraft.reviewComments?.map((comment) => ({ ...comment })) ?? [],
     threadContexts: persistedDraft.threadContexts?.map((record) => ({ ...record })) ?? [],
     environmentContexts: persistedDraft.environmentContexts?.map((record) => ({ ...record })) ?? [],
+    quoteContexts: persistedDraft.quoteContexts?.map((record) => ({ ...record })) ?? [],
     replyTo: persistedDraft.replyTo ?? null,
     modelSelectionByProvider,
     activeProvider,
@@ -4227,7 +4280,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
-        setFileUpload: (threadRef, fileId, environmentId, attachmentId) => {
+        setFileUpload: (threadRef, fileId, environmentId, attachmentId, sha256) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
           if (threadKey.length === 0) {
             return;
@@ -4235,11 +4288,18 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const current = state.draftsByThreadKey[threadKey];
             const file = current?.files.find((entry) => entry.id === fileId);
+            const nextSha256 =
+              sha256 ??
+              (file?.uploadEnvironmentId === environmentId &&
+              file?.uploadedAttachmentId === attachmentId
+                ? file.uploadedSha256
+                : undefined);
             if (
               !current ||
               !file ||
               (file.uploadEnvironmentId === environmentId &&
-                file.uploadedAttachmentId === attachmentId)
+                file.uploadedAttachmentId === attachmentId &&
+                file.uploadedSha256 === nextSha256)
             ) {
               return state;
             }
@@ -4248,15 +4308,20 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 ...state.draftsByThreadKey,
                 [threadKey]: {
                   ...current,
-                  files: current.files.map((entry) =>
-                    entry.id === fileId
-                      ? {
-                          ...entry,
-                          uploadedAttachmentId: attachmentId,
-                          uploadEnvironmentId: environmentId,
-                        }
-                      : entry,
-                  ),
+                  files: current.files.map((entry) => {
+                    if (entry.id !== fileId) return entry;
+                    const updated: ComposerFileAttachment = {
+                      ...entry,
+                      uploadedAttachmentId: attachmentId,
+                      uploadEnvironmentId: environmentId,
+                    };
+                    if (nextSha256 !== undefined) {
+                      updated.uploadedSha256 = nextSha256;
+                    } else {
+                      delete updated.uploadedSha256;
+                    }
+                    return updated;
+                  }),
                 },
               },
             };
@@ -4293,6 +4358,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                     const marker = { ...entry };
                     delete marker.uploadedAttachmentId;
                     delete marker.uploadEnvironmentId;
+                    delete marker.uploadedSha256;
                     return marker;
                   }),
                 },
@@ -4768,6 +4834,73 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
+        addQuoteContexts: (threadRef, records, options) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef);
+          if (!threadKey) return;
+          const existingIds = new Set(
+            (get().draftsByThreadKey[threadKey]?.quoteContexts ?? []).map(
+              (record) => record.contextId,
+            ),
+          );
+          const incoming = records.filter((record) => {
+            if (existingIds.has(record.contextId)) return false;
+            existingIds.add(record.contextId);
+            return true;
+          });
+          if (incoming.length === 0) return;
+          const references = incoming.map(quoteContextReference);
+          const placedAtCaret =
+            options?.appendReference !== false &&
+            options?.insertAtCaret !== false &&
+            (contextInsertionHandlers.get(threadKey)?.(references) ?? false);
+          set((state) => {
+            const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
+            const known = new Set(existing.quoteContexts.map((record) => record.contextId));
+            const accepted = incoming.filter((record) => !known.has(record.contextId));
+            if (accepted.length === 0) return state;
+            return {
+              draftsByThreadKey: {
+                ...state.draftsByThreadKey,
+                [threadKey]: {
+                  ...existing,
+                  prompt:
+                    placedAtCaret || options?.appendReference === false
+                      ? existing.prompt
+                      : ensureInlineContextReferences(
+                          existing.prompt,
+                          accepted.map(quoteContextReference),
+                        ),
+                  quoteContexts: [...existing.quoteContexts, ...accepted],
+                },
+              },
+            };
+          });
+        },
+        setQuoteContexts: (threadRef, records) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef);
+          if (!threadKey) return;
+          const quoteContexts = records
+            .filter(isQuoteContextRecord)
+            .map((record) => ({ ...record }));
+          set((state) => {
+            const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
+            const retainedIds = new Set(quoteContexts.map((record) => record.contextId));
+            let prompt = existing.prompt;
+            for (const previous of existing.quoteContexts) {
+              if (retainedIds.has(previous.contextId)) continue;
+              prompt = removeInlineContextReference(prompt, previous.contextId).prompt;
+            }
+            prompt = ensureInlineContextReferences(
+              prompt,
+              quoteContexts.map(quoteContextReference),
+            );
+            const nextDraft = { ...existing, prompt, quoteContexts };
+            const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
+            if (shouldRemoveDraft(nextDraft)) delete nextDraftsByThreadKey[threadKey];
+            else nextDraftsByThreadKey[threadKey] = nextDraft;
+            return { draftsByThreadKey: nextDraftsByThreadKey };
+          });
+        },
         removeReviewComment: (threadRef, commentId) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           if (!threadKey || !commentId) return;
@@ -4927,6 +5060,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 ...current.reviewComments.map(reviewCommentContextReference),
                 ...current.threadContexts.map(threadContextReference),
                 ...current.environmentContexts.map(environmentContextReference),
+                ...current.quoteContexts.map(quoteContextReference),
                 ...current.previewAnnotations.map(previewAnnotationContextReference),
               ]),
               images: [],

@@ -250,6 +250,24 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.identityGetRoster]: AuthOrchestrationReadScope,
+  [WS_METHODS.identitySubscribeRoster]: AuthOrchestrationReadScope,
+  [WS_METHODS.identityPinFirst]: AuthAccessWriteScope,
+  [WS_METHODS.identityAppendRosterEntry]: AuthOrchestrationOperateScope,
+  [WS_METHODS.identitySyncRoster]: AuthOrchestrationOperateScope,
+  [WS_METHODS.identityFetchGitHubKeys]: AuthOrchestrationReadScope,
+  [WS_METHODS.identityCheckGitHubKey]: AuthOrchestrationReadScope,
+  [WS_METHODS.identityResolveQuote]: AuthOrchestrationReadScope,
+  [WS_METHODS.identityGetSignedBlock]: AuthOrchestrationReadScope,
+  [WS_METHODS.identityRecordOverride]: AuthOrchestrationOperateScope,
+  [WS_METHODS.identityGetOverrides]: AuthOrchestrationReadScope,
+  [WS_METHODS.identityOverrideHolders]: AuthOrchestrationReadScope,
+  [WS_METHODS.identityNotifyOverride]: AuthOrchestrationOperateScope,
+  [WS_METHODS.identitySyncOverrides]: AuthOrchestrationOperateScope,
+  [WS_METHODS.identitySubscribeOverrides]: AuthOrchestrationReadScope,
+  [WS_METHODS.identityListUnsignedMessages]: AuthOrchestrationReadScope,
+  [WS_METHODS.identityGetConfirmPayload]: AuthOrchestrationReadScope,
+  [WS_METHODS.identityConfirmMessage]: AuthOrchestrationOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

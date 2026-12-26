@@ -116,10 +116,6 @@ const holdTimers = new Map<HeldMail, ReturnType<typeof setTimeout>>();
 const delayTracks = new WeakMap<Extract<HeldMail, { kind: "delay" }>, { seenDelayed: boolean }>();
 const delayWatchers = new Map<EnvironmentId, () => void>();
 
-const useBundleUndoRevisions = create<{ readonly byKey: Readonly<Record<string, number>> }>(() => ({
-  byKey: {},
-}));
-
 export const useNewestHeldMail = (openMailId: string | null = null): HeldMail | null =>
   useHeldMails(
     ({ held }) =>
@@ -141,9 +137,6 @@ export const useHeldMailIds = (): ReadonlySet<string> => {
 
 export const getHeldMailIds = (): ReadonlySet<string> =>
   new Set(useHeldMails.getState().held.flatMap(heldMailIdsOf));
-
-export const useBundleUndoRevision = (environmentId: EnvironmentId, bundleId: string): number =>
-  useBundleUndoRevisions(({ byKey }) => byKey[bundleStorageKey(environmentId, bundleId)] ?? 0);
 
 function dropHeld(predicate: (entry: HeldMail) => boolean) {
   let droppedDelay = false;
@@ -287,13 +280,44 @@ const TypedMail = Schema.Struct({
   reply: MailReply,
 });
 
-const unclearSends = keptPerMail(
+const UnclearBatchSend = Schema.Struct({
+  typed: Schema.Array(TypedMail),
+  mails: Schema.Array(OneMail),
+});
+type UnclearBatchSend = typeof UnclearBatchSend.Type;
+
+const unclearSendsV2 = keptPerMail("t3code:mail-unclear-sends:v2", UnclearBatchSend);
+
+const unclearSendsV1 = keptPerMail(
   "t3code:mail-unclear-sends:v1",
   Schema.Struct({
-    typed: Schema.Array(TypedMail),
-    mails: Schema.Array(OneMail),
+    typed: MailReply,
+    message: OneMail,
   }),
 );
+
+function readUnclearSend(key: string, isSingleMail: boolean): UnclearBatchSend | undefined {
+  const current = unclearSendsV2.read()[key];
+  if (current !== undefined) return current;
+  if (!isSingleMail) return undefined;
+  const legacy = unclearSendsV1.read()[key];
+  if (legacy === undefined) return undefined;
+  return {
+    typed: [
+      {
+        mailId: legacy.message.mailId,
+        lastSeen: legacy.message.lastSeen,
+        reply: legacy.typed,
+      },
+    ],
+    mails: [legacy.message],
+  };
+}
+
+function clearUnclearSend(key: string, isSingleMail: boolean): void {
+  unclearSendsV2.write(key, null);
+  if (isSingleMail) unclearSendsV1.write(key, null);
+}
 
 const useSendingMails = create<{ readonly mails: ReadonlySet<string> }>(() => ({
   mails: new Set(),
@@ -435,6 +459,7 @@ export function sendMailBatch({
       why: msg("There is nothing to send."),
     });
   }
+  const isSingleMail = bundleId === undefined && entries.length === 1;
   const key =
     bundleId === undefined ? mailKey(firstRef) : bundleStorageKey(environmentId, bundleId);
   return oneAtATime<MailSendResult>(refs, { state: "sending" }, async () => {
@@ -448,7 +473,7 @@ export function sendMailBatch({
       if (result.state === "undecided") {
         return { state: "refused", mailId: result.mailId, why: result.why };
       }
-      unclearSends.write(key, null);
+      clearUnclearSend(key, isSingleMail);
       if (result.state !== "taken") return result;
       for (const { mail } of entries) {
         clearSentMailDraft({ environmentId, mailId: mail.id }, mail);
@@ -479,7 +504,7 @@ export function sendMailBatch({
       return { state: "sent" };
     };
 
-    const before = unclearSends.read()[key];
+    const before = readUnclearSend(key, isSingleMail);
     const isSameAgain =
       before !== undefined &&
       before.mails.length === entries.length &&
@@ -524,9 +549,10 @@ export function sendMailBatch({
     }
 
     for (const { messageId } of mails) sendsHere(messageId);
-    unclearSends.write(key, { typed, mails });
+    unclearSendsV2.write(key, { typed, mails });
+    if (isSingleMail) unclearSendsV1.write(key, null);
     const result = await postBatch(environmentId, mails);
-    if (result.state === "undecided") unclearSends.write(key, null);
+    if (result.state === "undecided") clearUnclearSend(key, isSingleMail);
     return settle(mails, result);
   });
 }
@@ -712,12 +738,6 @@ export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
         putBackUndoneMail({ environmentId: held.environmentId, mailId }, { messageId, reply });
       }
     }
-    if (held.bundleId !== undefined) {
-      const key = bundleStorageKey(held.environmentId, held.bundleId);
-      useBundleUndoRevisions.setState(({ byKey }) => ({
-        byKey: { ...byKey, [key]: (byKey[key] ?? 0) + 1 },
-      }));
-    }
     return { state: "undone" };
   });
 }
@@ -761,8 +781,31 @@ const PROBLEMS: Readonly<Record<string, Marked>> = {
   MailboxNotAvailableError: msg("This mailbox machine needs a newer T3 Code for that."),
 };
 
+const REFUSED_PROBLEMS: Readonly<Record<string, Marked>> = {
+  "one reply goes to several mails only when they are in one bundle": msg(
+    "These mails are no longer in the same bundle.",
+  ),
+  "a money mail, or one of T3's own, is answered alone": msg(
+    "This mail can only be answered on its own.",
+  ),
+  "one reply goes to several mails only while each of them is open": msg(
+    "One of these mails is no longer open.",
+  ),
+};
+
 function mailProblem(error: unknown): Marked {
-  const known = PROBLEMS[tagOf(error) ?? ""];
+  const tag = tagOf(error);
+  if (
+    tag === "MailReplyRefusedError" &&
+    typeof error === "object" &&
+    error !== null &&
+    "problem" in error &&
+    typeof error.problem === "string"
+  ) {
+    const specific = REFUSED_PROBLEMS[error.problem];
+    if (specific !== undefined) return specific;
+  }
+  const known = PROBLEMS[tag ?? ""];
   return known ?? errorI18nMessage(error)?.[0] ?? msg("That didn't work. Try again.");
 }
 

@@ -51,6 +51,11 @@ export function OpenMailBundle({
   const goOn = useGoOnBundle(bundle, queue);
   const control = useMailBundle(environmentId, bundle, { onSent: goOn });
   const allUsersTurn = control.rows.every((row) => row.usersTurn);
+  const blockerMailId = control.blocker?.mailId ?? null;
+  const blockerRowIndex =
+    blockerMailId === null
+      ? -1
+      : control.rows.findIndex(({ summary }) => summary.id === blockerMailId);
 
   const jumpToRow = (mailId: MailId) => {
     control.setExpanded(mailId, true);
@@ -144,13 +149,9 @@ export function OpenMailBundle({
                   <AlertTitle>{control.blocker.title}</AlertTitle>
                   <AlertDescription>{control.blocker.description}</AlertDescription>
                   <AlertAction>
-                    {control.blocker.mailId !== null && control.blocker.rowIndex !== null ? (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => jumpToRow(control.blocker!.mailId!)}
-                      >
-                        {gt`View row ${{ row: control.blocker.rowIndex + 1 }}`}
+                    {blockerMailId !== null && blockerRowIndex >= 0 ? (
+                      <Button size="xs" variant="outline" onClick={() => jumpToRow(blockerMailId)}>
+                        {gt`View row ${{ row: blockerRowIndex + 1 }}`}
                       </Button>
                     ) : null}
                     <Button

@@ -101,7 +101,6 @@ export interface BundleUploadEntry {
 export interface BundleBlocker {
   readonly kind: "moved_on" | "refused" | "empty_row";
   readonly mailId: MailId | null;
-  readonly rowIndex: number | null;
   readonly title: string;
   readonly description: string;
 }
@@ -573,7 +572,6 @@ export function useMailBundle(
     setBlocker({
       kind: "moved_on",
       mailId,
-      rowIndex: row?.index ?? null,
       title:
         row === undefined
           ? gt`Nothing was sent: a mail in this bundle has a new message`
@@ -606,7 +604,6 @@ export function useMailBundle(
       setBlocker({
         kind: "refused",
         mailId: result.mailId,
-        rowIndex: row?.index ?? null,
         title:
           mailTitle === undefined
             ? gt`Nothing was sent`
@@ -624,12 +621,10 @@ export function useMailBundle(
       return;
     }
     if (drift.kind === "joined") {
-      const row = rowInfoOf(drift.mailId);
       setExpanded(drift.mailId, true);
       setBlocker({
         kind: "refused",
         mailId: drift.mailId,
-        rowIndex: row?.index ?? null,
         title: gt`Nothing was sent: "${{ mail: drift.title }}" joined this bundle`,
         description: gt`Review the new row before sending.`,
       });
@@ -639,18 +634,15 @@ export function useMailBundle(
       setBlocker({
         kind: "refused",
         mailId: null,
-        rowIndex: null,
         title: gt`Nothing was sent: this bundle changed`,
         description: gt`A mail left this bundle before sending. Review the remaining rows, then send again.`,
       });
       return;
     }
-    const row = rowInfoOf(drift.mailId);
     setExpanded(drift.mailId, true);
     setBlocker({
       kind: "refused",
       mailId: drift.mailId,
-      rowIndex: row?.index ?? null,
       title: gt`Nothing was sent: "${{ mail: drift.title }}" changed`,
       description: gt`Review the updated row, then send again.`,
     });
@@ -703,7 +695,6 @@ export function useMailBundle(
         setBlocker({
           kind: built.reason === "empty_row" ? "empty_row" : "refused",
           mailId: built.mailId,
-          rowIndex: built.rowIndex,
           title:
             built.reason === "empty_row"
               ? gt`Row ${{ row: built.rowIndex + 1 }} ("${{ mail: mailTitle }}") has nothing to send`

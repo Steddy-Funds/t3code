@@ -1,3 +1,5 @@
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import {
   EnvironmentId,
   MessageId,
@@ -287,8 +289,12 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
             [key1.fingerprint, key2.fingerprint].sort(),
           );
 
+          expect(touchIdCalls.slice(touchIdBeforeSend)).toEqual([
+            expect.stringContaining(`Akiva (${key1.fingerprint.slice(-12)})`),
+            expect.stringContaining(`Akiva (${key2.fingerprint.slice(-12)})`),
+          ]);
           const afterDelete = yield* signingKeys.deleteKey(key2.fingerprint);
-          expect(touchIdCalls.length).toBe(touchIdBeforeSend + 2);
+          expect(touchIdCalls.length).toBe(touchIdBeforeSend + 3);
           expect(afterDelete.keys.map((k) => k.fingerprint)).toEqual([key1.fingerprint]);
           expect(afterDelete.keys[0]?.isDefault).toBe(true);
           expect(afterDelete.keys[0]?.projectIds).toEqual([]);
@@ -384,6 +390,46 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           }
         }).pipe(Effect.provide(leakLayer));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("sends with the existing key while Touch ID is open for a new account", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped();
+      const prompt = yield* Deferred.make<void>();
+      const unlock = yield* Deferred.make<void>();
+      const layer = SigningKeys.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            makeDesktopEnvLayer({ stateDir, path, platform: "darwin" }),
+            makeFakeSafeStorage(true),
+            OpenPgpDriver.layer,
+            Layer.succeed(TouchId.TouchId, {
+              authorize: (reason) =>
+                reason.includes("other-account")
+                  ? Deferred.succeed(prompt, undefined).pipe(Effect.andThen(Deferred.await(unlock)))
+                  : Effect.void,
+            }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const keys = yield* SigningKeys.SigningKeys;
+        yield* keys.createKey({ person: "Akiva", github: "akiva-quickvett" });
+        const pending = yield* keys
+          .createKey({ person: "Other", github: "other-account" })
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(prompt);
+        const message = yield* keys.signMessage({
+          statement: makeStatement(),
+          text: "while waiting",
+        });
+        expect(message.is).toBe("signed");
+        yield* Deferred.succeed(unlock, undefined);
+        yield* Fiber.join(pending);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect(

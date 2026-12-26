@@ -19,7 +19,7 @@ export class TouchId extends Context.Service<
   }
 >()("@t3tools/desktop/identity/TouchId") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
 
   return TouchId.of({

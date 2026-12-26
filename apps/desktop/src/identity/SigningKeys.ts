@@ -17,6 +17,7 @@ import {
   SIGNER_PATTERN,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import { inspectPublicKey } from "@t3tools/shared/signatureVerify";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import {
   armorSignature,
@@ -202,7 +203,7 @@ export class SigningKeys extends Context.Service<
   }
 >()("@t3tools/desktop/identity/SigningKeys") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const touchId = yield* TouchId.TouchId;
@@ -277,14 +278,11 @@ export const make = Effect.gen(function* () {
   const sign = Effect.fn("SigningKeys.sign")(function* (
     key: StoredSigningKey,
     build: () => Uint8Array,
-    reason?: string,
   ) {
     const text = yield* Effect.try({
       try: () => utf8Decoder.decode(build()),
       catch: () => "Invalid signing request.",
     });
-    if (reason !== undefined)
-      yield* touchId.authorize(reason).pipe(Effect.mapError((error) => error.message));
     const decoded = Base64.decode(key.encryptedPrivateKey);
     if (Result.isFailure(decoded))
       return yield* Effect.fail("The stored signing key is unreadable.");
@@ -317,43 +315,60 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const authorize = (reason: string) =>
+    touchId.authorize(reason).pipe(
+      Effect.mapError(
+        (error) =>
+          new IdentityError({
+            code: "permission_denied",
+            message: sanitizePublicMessage(error.message),
+          }),
+      ),
+    );
+  const authorizeRosterChange = Effect.fn("SigningKeys.authorizeRosterChange")(function* (
+    action: string,
+    entry: { readonly person: string; readonly publicKey: string },
+  ) {
+    const invalid = () =>
+      new IdentityError({ code: "invalid_input", message: "Invalid roster public key." });
+    const key = yield* Effect.tryPromise({
+      try: () => inspectPublicKey(entry.publicKey),
+      catch: invalid,
+    });
+    if (key === null) return yield* invalid();
+    yield* authorize(`${action} ${entry.person.trim()} (${key.fingerprint.slice(-12)})`);
+  });
+
   const createKey = Effect.fn("SigningKeys.createKey")(function* (
     input: DesktopCreateSigningKeyInput,
   ) {
+    yield* requireSupported;
+    const person = input.person.trim();
+    const github = input.github.trim();
+    if (person.length === 0 || github.length === 0 || !SIGNER_PATTERN.test(`github:${github}`)) {
+      return yield* new IdentityError({
+        code: "invalid_input",
+        message: "Enter a valid name and GitHub username.",
+      });
+    }
+    const checkAvailable = Effect.gen(function* () {
+      const store = yield* readStore;
+      const normalizedGithub = normalizeGithubHandle(github);
+      if (store.keys.some((key) => normalizeGithubHandle(key.github) === normalizedGithub)) {
+        return yield* new IdentityError({
+          code: "invalid_input",
+          message: "A signing key already exists for this GitHub account.",
+        });
+      }
+
+      return store;
+    });
+    yield* checkAvailable;
+    yield* authorize(`Create a T3 Code signing key for ${person} (@${github})`);
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
         yield* requireSupported;
-        const person = input.person.trim();
-        const github = input.github.trim();
-        if (
-          person.length === 0 ||
-          github.length === 0 ||
-          !SIGNER_PATTERN.test(`github:${github}`)
-        ) {
-          return yield* new IdentityError({
-            code: "invalid_input",
-            message: "Enter a valid name and GitHub username.",
-          });
-        }
-        const store = yield* readStore;
-        const normalizedGithub = normalizeGithubHandle(github);
-        if (store.keys.some((key) => normalizeGithubHandle(key.github) === normalizedGithub)) {
-          return yield* new IdentityError({
-            code: "invalid_input",
-            message: "A signing key already exists for this GitHub account.",
-          });
-        }
-
-        yield* touchId.authorize("Create a T3 Code signing key").pipe(
-          Effect.mapError(
-            (error) =>
-              new IdentityError({
-                code: "permission_denied",
-                message: sanitizePublicMessage(error.message),
-              }),
-          ),
-        );
-
+        const store = yield* checkAvailable;
         const generated = yield* openPgp.generateKey({ person, github }).pipe(
           Effect.mapError(
             (error) =>
@@ -456,29 +471,27 @@ export const make = Effect.gen(function* () {
   });
 
   const deleteKey = Effect.fn("SigningKeys.deleteKey")(function* (fingerprint: string) {
+    const findKey = Effect.gen(function* () {
+      yield* requireSupported;
+      const store = yield* readStore;
+      const target = normalizeFingerprint(fingerprint);
+      const match = store.keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
+      if (match === undefined) {
+        return yield* new IdentityError({
+          code: "not_found",
+          message: "Signing key not found.",
+        });
+      }
+
+      return { store, target, match };
+    });
+    const { match } = yield* findKey;
+    yield* authorize(
+      `Delete the signing key for ${match.person} (${match.fingerprint.slice(-12)})`,
+    );
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
-        yield* requireSupported;
-        const store = yield* readStore;
-        const target = normalizeFingerprint(fingerprint);
-        const match = store.keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
-        if (match === undefined) {
-          return yield* new IdentityError({
-            code: "not_found",
-            message: "Signing key not found.",
-          });
-        }
-
-        yield* touchId.authorize("Delete a T3 Code signing key").pipe(
-          Effect.mapError(
-            (error) =>
-              new IdentityError({
-                code: "permission_denied",
-                message: sanitizePublicMessage(error.message),
-              }),
-          ),
-        );
-
+        const { store, target } = yield* findKey;
         const remainingKeys = store.keys.filter(
           (key) => normalizeFingerprint(key.fingerprint) !== target,
         );
@@ -556,31 +569,46 @@ export const make = Effect.gen(function* () {
   const signRosterEntry = Effect.fn("SigningKeys.signRosterEntry")(function* (
     input: DesktopSignRosterEntryInput,
   ): Effect.fn.Return<DesktopSignRosterEntryResult> {
+    if (!(yield* isSupported)) {
+      return { is: "unavailable", why: "client" } satisfies DesktopSignRosterEntryResult;
+    }
+    const storeResult = yield* Effect.result(readStore);
+    if (Result.isFailure(storeResult)) {
+      return {
+        is: "failed",
+        message: sanitizePublicMessage(storeResult.failure.message),
+      } satisfies DesktopSignRosterEntryResult;
+    }
+    const resolved = resolveKeyForMessage(
+      storeResult.success,
+      input.signingFingerprint === undefined ? {} : { fingerprint: input.signingFingerprint },
+    );
+    if ("error" in resolved) {
+      return resolved.error === "no_key"
+        ? ({ is: "unavailable", why: "no_key" } satisfies DesktopSignRosterEntryResult)
+        : ({
+            is: "failed",
+            message: "The requested signing key was not found on this Mac.",
+          } satisfies DesktopSignRosterEntryResult);
+    }
+    const authorization = yield* Effect.result(
+      authorizeRosterChange(
+        input.kind === "key-add" ? "Add roster key for" : "Remove roster key for",
+        input,
+      ),
+    );
+    if (Result.isFailure(authorization))
+      return { is: "failed", message: authorization.failure.message };
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
-        if (!(yield* isSupported)) {
-          return { is: "unavailable", why: "client" } satisfies DesktopSignRosterEntryResult;
-        }
-        const storeResult = yield* Effect.result(readStore);
-        if (Result.isFailure(storeResult)) {
-          return {
-            is: "failed",
-            message: sanitizePublicMessage(storeResult.failure.message),
-          } satisfies DesktopSignRosterEntryResult;
-        }
-        const resolved = resolveKeyForMessage(
-          storeResult.success,
-          input.signingFingerprint === undefined ? {} : { fingerprint: input.signingFingerprint },
+        const latest = yield* Effect.result(readStore);
+        if (Result.isFailure(latest))
+          return { is: "failed", message: latest.failure.message } as const;
+        const signingKey = latest.success.keys.find(
+          (key) => key.fingerprint === resolved.found.fingerprint,
         );
-        if ("error" in resolved) {
-          return resolved.error === "no_key"
-            ? ({ is: "unavailable", why: "no_key" } satisfies DesktopSignRosterEntryResult)
-            : ({
-                is: "failed",
-                message: "The requested signing key was not found on this Mac.",
-              } satisfies DesktopSignRosterEntryResult);
-        }
-        const signingKey = resolved.found;
+        if (!signingKey || !(yield* isSupported))
+          return { is: "failed", message: "Signing key no longer available." } as const;
         const createdAt = input.createdAt ?? DateTime.formatIso(yield* DateTime.now);
         const normalizedPublicKey = input.publicKey.replace(/\r\n/g, "\n").trim();
 
@@ -594,13 +622,7 @@ export const make = Effect.gen(function* () {
           createdAt,
         };
         const result = yield* Effect.result(
-          sign(
-            signingKey,
-            () => buildRosterEntrySignedBytes(entry),
-            input.kind === "key-add"
-              ? "Add a key to the T3 Code roster"
-              : "Remove a key from the T3 Code roster",
-          ),
+          sign(signingKey, () => buildRosterEntrySignedBytes(entry)),
         );
         if (Result.isFailure(result)) return { is: "failed", message: result.failure } as const;
         return {
@@ -614,11 +636,13 @@ export const make = Effect.gen(function* () {
   const syncLocalRoster = Effect.fn("SigningKeys.syncLocalRoster")(function* (
     entries: ReadonlyArray<RosterEntry>,
   ) {
+    if (!(yield* isSupported)) return EMPTY_IDENTITY_ROSTER_SNAPSHOT;
+    for (const entry of entries) {
+      if (entry.pinned) yield* authorizeRosterChange("Pin roster key for", entry);
+    }
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
-        if (!(yield* isSupported)) {
-          return EMPTY_IDENTITY_ROSTER_SNAPSHOT;
-        }
+        yield* requireSupported;
         const existing = yield* readLocalRoster;
         const merged = [...existing.log, ...entries];
         const replayed = yield* openPgp.replayRoster(merged).pipe(

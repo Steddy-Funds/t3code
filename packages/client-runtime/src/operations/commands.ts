@@ -279,17 +279,23 @@ export const isQuickActionStale = Schema.is(QuickActionStaleError);
 export class MessageSigningFailedError extends Schema.TaggedError<MessageSigningFailedError>()(
   "MessageSigningFailedError",
   {
+    cause: Schema.optional(Schema.String),
     message: Schema.String,
   },
 ) {}
 
 export const isMessageSigningFailedError = Schema.is(MessageSigningFailedError);
 
+type AttachmentHashes = () => Promise<Readonly<Record<string, Sha256Hex>>>;
+type SubmissionAnswers =
+  | ReadonlyArray<SignedAnswerRef>
+  | ReturnType<typeof import("./signedMessageHelpers.ts").captureSignedAnswers>;
 export interface StartThreadTurnInput extends ThreadCommandInput {
+  readonly onDispatch?: () => void;
   readonly manualContinuationOfRunId?: RunId;
   readonly projectId?: ProjectId;
-  readonly answers?: ReadonlyArray<SignedAnswerRef>;
-  readonly attachmentHashes?: Readonly<Record<string, Sha256Hex>>;
+  readonly answers?: SubmissionAnswers;
+  readonly attachmentHashes?: AttachmentHashes;
   readonly sendUnsigned?: boolean;
   readonly message: {
     readonly messageId: MessageId;
@@ -398,9 +404,8 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly runId: RunId;
   readonly text: string;
   readonly projectId?: ProjectId;
-  readonly messageId?: MessageId;
-  readonly answers?: ReadonlyArray<SignedAnswerRef>;
-  readonly attachmentHashes?: Readonly<Record<string, Sha256Hex>>;
+  readonly answers?: SubmissionAnswers;
+  readonly attachmentHashes?: AttachmentHashes;
   readonly sendUnsigned?: boolean;
   /**
    * Full replacement attachment list for the queued message. Omitted =
@@ -1068,32 +1073,32 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     readonly text: string;
     readonly date: string;
     readonly projectId?: ProjectId | undefined;
-    readonly answers?: ReadonlyArray<SignedAnswerRef> | undefined;
+    readonly answers?: SubmissionAnswers | undefined;
     readonly originalAttachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
     readonly persistedAttachments: ReadonlyArray<ChatAttachment>;
-    readonly attachmentHashes?: Readonly<Record<string, Sha256Hex>> | undefined;
+    readonly attachmentHashes?: AttachmentHashes | undefined;
     readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
     readonly sendUnsigned?: boolean | undefined;
   }): Effect.fn.Return<
     SignedMessageSubmission | undefined,
     MessageSigningFailedError,
-    EnvironmentSupervisor.EnvironmentSupervisor
+    EnvironmentSupervisor.EnvironmentSupervisor | MessageSigner.MessageSigner
   > {
     if (input.sendUnsigned === true) {
       return undefined;
     }
-    const signerOption = yield* Effect.serviceOption(MessageSigner.MessageSigner);
-    if (Option.isNone(signerOption)) {
-      return undefined;
-    }
-    const configOption = yield* getInitialServerConfig().pipe(Effect.option);
-    if (
-      Option.isNone(configOption) ||
-      configOption.value.environment.capabilities.signedMessages !== true
-    ) {
-      return undefined;
-    }
-    const signer = signerOption.value;
+    const signer = yield* MessageSigner.MessageSigner;
+    if (signer === MessageSigner.unavailable) return undefined;
+    const config = yield* getInitialServerConfig().pipe(
+      Effect.mapError(
+        (cause) =>
+          new MessageSigningFailedError({
+            cause: cause._tag,
+            message: "Could not check whether this environment supports signing.",
+          }),
+      ),
+    );
+    if (config.environment.capabilities.signedMessages !== true) return undefined;
     const keyOptions = input.projectId !== undefined ? { projectId: input.projectId } : undefined;
     const activeKey = yield* signer.resolveKey(keyOptions);
     if (activeKey.is === "unavailable") {
@@ -1102,10 +1107,17 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     if (activeKey.is === "failed") {
       return yield* new MessageSigningFailedError({ message: activeKey.message });
     }
-    const hashMap = buildAttachmentHashesMap({
-      originalAttachments: input.originalAttachments,
-      persistedAttachments: input.persistedAttachments,
-      attachmentHashes: input.attachmentHashes,
+    const answers =
+      typeof input.answers === "function" ? input.answers(input.context) : input.answers;
+    const hashMap = yield* Effect.tryPromise({
+      try: async () =>
+        buildAttachmentHashesMap({
+          originalAttachments: input.originalAttachments,
+          persistedAttachments: input.persistedAttachments,
+          attachmentHashes: await input.attachmentHashes?.(),
+        }),
+      catch: () =>
+        new MessageSigningFailedError({ message: "Could not compute file hash for signing." }),
     });
     const signedFiles = buildSignedFiles(input.persistedAttachments, hashMap);
     if (!signedFiles.ok) {
@@ -1133,9 +1145,7 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       id: input.messageId,
       date: input.date,
       kind: input.kind,
-      ...(input.answers !== undefined && input.answers.length > 0
-        ? { answers: [...input.answers] }
-        : {}),
+      ...(answers !== undefined && answers.length > 0 ? { answers: [...answers] } : {}),
       files: [...signedFiles.files],
       ...(contextSha256 !== undefined ? { contextSha256 } : {}),
     };
@@ -1254,6 +1264,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         ...(launchSignature !== undefined ? { signature: launchSignature } : {}),
       },
     });
+    input.onDispatch?.();
     return yield* resend ? resendAfterSocketLoss(launch, maxResends) : launch;
   }
 
@@ -1283,6 +1294,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
             sendUnsigned: input.sendUnsigned,
           })
         : undefined;
+    input.onDispatch?.();
     return yield* sendQuickAction(
       {
         ...input.quickAction,
@@ -1317,7 +1329,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       kind: "message",
       threadId: input.threadId,
       messageId: input.message.messageId,
-      text: startText,
+      text: input.manualContinuationOfRunId === undefined ? startText : "",
       date: messageDate,
       projectId: input.projectId,
       answers: input.answers,
@@ -1327,6 +1339,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       context,
       sendUnsigned: input.sendUnsigned,
     });
+    input.onDispatch?.();
     return yield* dispatchMessage(
       {
         type: "message.dispatch",
@@ -1376,6 +1389,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     context,
     sendUnsigned: input.sendUnsigned,
   });
+  input.onDispatch?.();
   return yield* dispatchMessage(
     {
       type: "message.dispatch",
@@ -1735,7 +1749,7 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
     input.edit?.context && attachments
       ? remapComposerContextAttachments(input.edit.context, input.edit.attachments, attachments)
       : undefined;
-  const editMessageId = input.edit?.messageId ?? input.messageId;
+  const editMessageId = input.edit?.messageId;
   const signature =
     editMessageId !== undefined
       ? yield* maybeSignUserSubmission({

@@ -71,11 +71,14 @@ import {
   startThreadTurn,
   stopThreadSession,
 } from "./commands.ts";
-import { computeSignedAnswers } from "./signedMessageHelpers.ts";
+import { captureSignedAnswers, computeSignedAnswers } from "./signedMessageHelpers.ts";
 
-const layerTestRandom = Layer.succeed(
-  SecureRandom.SecureRandom,
-  SecureRandom.make((size) => new Uint8Array(size)),
+const layerTestRandom = Layer.merge(
+  MessageSigner.unavailableLayer,
+  Layer.succeed(
+    SecureRandom.SecureRandom,
+    SecureRandom.make((size) => new Uint8Array(size)),
+  ),
 );
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
@@ -1454,6 +1457,13 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
       }),
     );
 
+  it("does not change the answer when another reply finishes during upload", () => {
+    const messages = [{ id: "seen", role: "assistant", text: "original" }];
+    const answers = captureSignedAnswers(messages);
+    messages.push({ id: "later", role: "assistant", text: "not seen" });
+    expect(answers()).toEqual([{ id: "seen", sha256: canonicalAnswerSha256("original") }]);
+  });
+
   it("computes Answers for ordinary messages, swipe/Cite response records, and missing text (A5)", () => {
     const ordinary = computeSignedAnswers({
       messages: [
@@ -1467,11 +1477,11 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
     const cited = computeSignedAnswers({
       messages: [
         { id: "a1", role: "assistant", text: "full text one" },
-        { id: "a2", role: "assistant", text: "latest assistant" },
+        { id: "a2", role: "assistant", text: "latest assistant", streaming: true },
       ],
       context: {
         version: 1,
-        records: ["a1", "a1", "a-missing"].map((id, index) => ({
+        records: ["a1", "a1", "a2", "a-missing"].map((id, index) => ({
           version: 1,
           contextId: ComposerContextId.make(`ctx-${index}`),
           kind: "response",
@@ -1493,6 +1503,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
     });
     expect(cited).toEqual([
       { id: "a1", sha256: canonicalAnswerSha256("full text one") },
+      { id: "a2" },
       { id: "a-missing" },
     ]);
   });
@@ -1550,6 +1561,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           advertiseSignedMessages: true,
         });
 
+        const handoffs: number[] = [];
         const fileBytes = new TextEncoder().encode("hello attachment");
         const fileSha = sha256Hex(fileBytes);
         const fileDataUrl = `data:image/png;base64,${Buffer.from(fileBytes).toString("base64")}`;
@@ -1572,10 +1584,13 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
 
         yield* startThreadTurn({
           commandId: CommandId.make("signed-send"),
+          onDispatch: () => {
+            handoffs.push(signedCalls.length, commands.length);
+          },
           threadId: v2ThreadId,
           projectId: v2Projection.thread.projectId,
           answers: [{ id: "a1", sha256: canonicalAnswerSha256("prev reply") }],
-          attachmentHashes: { "pre-1": preUploadedSha },
+          attachmentHashes: async () => ({ "pre-1": preUploadedSha }),
           message: {
             messageId: MessageId.make("msg-signed"),
             role: "user",
@@ -1620,6 +1635,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         expect(dispatchCmd.signature?.statement.answers).toEqual([
           { id: "a1", sha256: canonicalAnswerSha256("prev reply") },
         ]);
+        expect(handoffs).toEqual([1, 0]);
         expect(signedCalls[0]?.text).toBe("ship with files");
 
         yield* startThreadTurn({
@@ -1715,8 +1731,8 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
 
         const contCmd = commands[1]!;
         assert(contCmd.type === "message.dispatch");
-        expect(contCmd.text.length).toBeGreaterThan(0);
-        expect(signedCalls[3]?.text).toBe(contCmd.text);
+        expect(contCmd.text).toBe("Continue where you left off.");
+        expect(signedCalls[3]?.text).toBe("");
 
         const editMsgId = MessageId.make("msg-queued-edit");
         yield* editQueuedRun({
@@ -1783,9 +1799,13 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         expect(commands).toHaveLength(1);
         expect("signature" in (commands[0] as Record<string, unknown>)).toBe(false);
 
+        const releases: number[] = [];
         const failedExit = yield* Effect.exit(
           startThreadTurn({
             commandId: CommandId.make("failed-send"),
+            onDispatch: () => {
+              releases.push(1);
+            },
             threadId: v2ThreadId,
             message: {
               messageId: MessageId.make("msg-failed"),
@@ -1808,6 +1828,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         assert.isTrue(isMessageSigningFailedError(failureError));
         expect((failureError as MessageSigningFailedError).message).toBe("Keychain locked");
         expect(commands).toHaveLength(1);
+        expect(releases).toEqual([]);
         expect(shouldRetryThreadOutboxDelivery(failureError)).toBe(false);
 
         const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =

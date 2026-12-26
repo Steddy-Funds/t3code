@@ -1,4 +1,5 @@
 import {
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   EnvironmentId,
   IDENTITY_WS_METHODS,
   MessageId,
@@ -273,6 +274,7 @@ describe("IdentityRelay (A8)", () => {
         syncLocalRoster: (entries) =>
           Effect.sync(() => {
             localSynced.push(entries);
+            return EMPTY_IDENTITY_ROSTER_SNAPSHOT;
           }),
       }).pipe(Layer.provide(makeRegistryLayer([envA, envB])));
 
@@ -286,6 +288,37 @@ describe("IdentityRelay (A8)", () => {
       expect(envB.receivedOverrideSyncs).toEqual([]);
       expect(localSynced).toEqual([]);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("offers rejected entries again after a local pin without another remote update", () =>
+    Effect.gen(function* () {
+      const env = yield* makeFakeEnv({
+        environmentId: ENV_A,
+        signedMessages: true,
+        initialRoster: { ...EMPTY_IDENTITY_ROSTER_SNAPSHOT, log: [PINNED_ENTRY, SIGNED_ENTRY_1] },
+        initialOverrides: { overrides: [] },
+      });
+      const changes = yield* Queue.unbounded<void>();
+      const offers = yield* Queue.unbounded<ReadonlyArray<SignedRosterEntry>>();
+      let pinned = false;
+      const layer = IdentityRelay.layer({
+        isActive: Effect.succeed(true),
+        localRosterChanges: Stream.fromQueue(changes),
+        syncLocalRoster: (entries) =>
+          Effect.gen(function* () {
+            const log = pinned ? [PINNED_ENTRY, ...entries] : [];
+            yield* Queue.offer(offers, entries);
+            return { ...EMPTY_IDENTITY_ROSTER_SNAPSHOT, log };
+          }),
+      }).pipe(Layer.provide(makeRegistryLayer([env])));
+      yield* Effect.gen(function* () {
+        yield* IdentityRelay.IdentityRelay;
+        expect(yield* Queue.take(offers)).toEqual([SIGNED_ENTRY_1]);
+        pinned = true;
+        yield* Queue.offer(changes, undefined);
+        expect(yield* Queue.take(offers)).toEqual([SIGNED_ENTRY_1]);
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect(
@@ -324,6 +357,7 @@ describe("IdentityRelay (A8)", () => {
             Effect.gen(function* () {
               localSynced.push(entries);
               yield* Queue.offer(localSyncQueue, entries);
+              return { ...EMPTY_IDENTITY_ROSTER_SNAPSHOT, log: localSynced.flat() };
             }),
         }).pipe(Layer.provide(makeRegistryLayer([envA, envB, envLegacy])));
 

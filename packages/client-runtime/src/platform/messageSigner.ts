@@ -135,7 +135,3 @@ export function makeDesktopMessageSigner(bridge: DesktopIdentityBridge): Message
     }),
   });
 }
-
-export function desktopLayer(bridge: DesktopIdentityBridge): Layer.Layer<MessageSigner> {
-  return Layer.succeed(MessageSigner, makeDesktopMessageSigner(bridge));
-}

@@ -313,8 +313,15 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     signRosterEntry: (input) =>
       ipcRenderer.invoke(IpcChannels.IDENTITY_SIGN_ROSTER_ENTRY_CHANNEL, input),
     checkMessage: (input) => ipcRenderer.invoke(IpcChannels.IDENTITY_CHECK_MESSAGE_CHANNEL, input),
-    syncLocalRoster: (entries) =>
-      ipcRenderer.invoke(IpcChannels.IDENTITY_SYNC_LOCAL_ROSTER_CHANNEL, entries),
+    syncLocalRoster: async (entries) => {
+      const snapshot = await ipcRenderer.invoke(
+        IpcChannels.IDENTITY_SYNC_LOCAL_ROSTER_CHANNEL,
+        entries,
+      );
+      if (entries.some((entry) => entry.pinned))
+        window.dispatchEvent(new Event("t3:local-roster-pinned"));
+      return snapshot;
+    },
     getLocalRoster: () =>
       ipcRenderer.invoke(IpcChannels.IDENTITY_GET_LOCAL_ROSTER_CHANNEL, undefined),
   },

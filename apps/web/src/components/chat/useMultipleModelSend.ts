@@ -1,3 +1,4 @@
+import type { captureSignedAnswers } from "@t3tools/client-runtime/operations";
 import { useMessages, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -17,6 +18,7 @@ import { collapseExpandedComposerCursor } from "../../composer-logic";
 import {
   type ComposerThreadTarget,
   composerDraftHasUserContent,
+  holdDraftForDispatch,
   type DraftId,
   useComposerDraftStore,
 } from "../../composerDraftStore";
@@ -107,6 +109,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     targets,
     sendSnapshot,
     createdAt,
+    answers,
     attachmentsPromise,
     usesAttachmentUploads,
     readFileBlockReason,
@@ -121,6 +124,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly targets: ReadonlyArray<MultipleModelTarget>;
     readonly sendSnapshot: ComposerSendSnapshot;
     readonly createdAt: string;
+    readonly answers: ReturnType<typeof captureSignedAnswers>;
     readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
     readonly usesAttachmentUploads: boolean;
     readonly readFileBlockReason: () => string | null;
@@ -139,12 +143,16 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     let startedCount = 0;
     // Anything thrown here (an attachment the server can no longer take)
     // fails every selection; the draft restore below still runs.
+    using hold = holdDraftForDispatch();
     const sendResult = await settlePromise(async () => {
       const attachments = await attachmentsPromise;
-      const attachmentHashes = await computeComposerAttachmentHashes(
-        attachments,
-        attachmentsSnapshot,
-      );
+      let hashes: ReturnType<typeof computeComposerAttachmentHashes> | undefined;
+      const attachmentHashes = () =>
+        (hashes ??= computeComposerAttachmentHashes(
+          attachments,
+          attachmentsSnapshot,
+          environmentId,
+        ));
       if (draftChangedDuringPreparation())
         throw new Error(
           m(msg("Draft changed while preparing this message. Review it and send again.")),
@@ -155,7 +163,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         boundAttachmentIds(attachments, attachmentsSnapshot),
       );
       const title = deriveComposerSendTitle(sendSnapshot, m);
-      clearComposerDraftContent(composerDraftTarget);
+      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: hold.promise });
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
         promptRef.current = "";
         composerRef.current?.resetCursorState();
@@ -209,7 +217,9 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                   runtimeMode,
                   interactionMode: DEFAULT_INTERACTION_MODE,
                   projectId: project.id,
-                  ...(Object.keys(attachmentHashes).length > 0 ? { attachmentHashes } : {}),
+                  answers,
+                  attachmentHashes,
+                  onDispatch: hold.resolve,
                   bootstrap: {
                     createThread: {
                       projectId: project.id,
@@ -336,6 +346,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         );
       }
     }
+
     if (!releasedComposer) {
       sendInFlightRef.current = false;
       resetLocalDispatch();

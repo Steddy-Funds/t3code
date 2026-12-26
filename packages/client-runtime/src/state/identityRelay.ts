@@ -32,7 +32,7 @@ export function extractSignedRosterEntries(
   );
 }
 
-export function signedRosterEntryKey(entry: SignedRosterEntry): string {
+function signedRosterEntryKey(entry: SignedRosterEntry): string {
   return JSON.stringify([
     entry.kind,
     entry.person,
@@ -45,7 +45,7 @@ export function signedRosterEntryKey(entry: SignedRosterEntry): string {
   ]);
 }
 
-export function overrideRecordKey(record: OverrideRecord): string {
+function overrideRecordKey(record: OverrideRecord): string {
   return JSON.stringify([
     record.target.environmentId,
     record.target.threadId,
@@ -80,9 +80,10 @@ interface ActiveEnvironmentRelayState {
 
 export interface IdentityRelayOptions {
   readonly isActive: Effect.Effect<boolean>;
+  readonly localRosterChanges?: Stream.Stream<unknown>;
   readonly syncLocalRoster?: (
     entries: ReadonlyArray<SignedRosterEntry>,
-  ) => Effect.Effect<void, string>;
+  ) => Effect.Effect<IdentityRosterSnapshot, string>;
 }
 
 export class IdentityRelay extends Context.Service<
@@ -92,7 +93,7 @@ export class IdentityRelay extends Context.Service<
   }
 >()("@t3tools/client-runtime/state/identityRelay") {}
 
-export const make = Effect.fn("IdentityRelay.make")(function* (options: IdentityRelayOptions) {
+const make = Effect.fn("IdentityRelay.make")(function* (options: IdentityRelayOptions) {
   const active = yield* options.isActive;
   if (!active) {
     return IdentityRelay.of({ active: false });
@@ -108,34 +109,28 @@ export const make = Effect.fn("IdentityRelay.make")(function* (options: Identity
   const syncedLocalRosterKeys = new Set<string>();
   const envWatchers = new Map<EnvironmentId, Fiber.Fiber<void, never>>();
 
-  const syncLocalRosterIfNeeded = Effect.fn("IdentityRelay.syncLocalRosterIfNeeded")(function* () {
-    const syncLocal = options.syncLocalRoster;
-    if (syncLocal === undefined) return;
-    const toSync = yield* stateLock.withPermits(1)(
-      Effect.sync(() => {
-        const missing: Array<{ readonly key: string; readonly entry: SignedRosterEntry }> = [];
-        for (const [key, entry] of knownRosterEntries) {
-          if (!syncedLocalRosterKeys.has(key)) {
-            syncedLocalRosterKeys.add(key);
-            missing.push({ key, entry });
-          }
-        }
-        return missing;
-      }),
+  const localSyncLock = yield* Semaphore.make(1);
+  const syncLocalRosterIfNeeded = localSyncLock.withPermits(1)(
+    Effect.gen(function* () {
+      const syncLocal = options.syncLocalRoster;
+      if (!syncLocal) return;
+      const missing = Array.from(knownRosterEntries)
+        .filter(([key]) => !syncedLocalRosterKeys.has(key))
+        .map(([, entry]) => entry);
+      if (missing.length === 0) return;
+      const snapshot = yield* syncLocal(missing).pipe(Effect.retry({ times: 1 }), Effect.option);
+      if (Option.isNone(snapshot)) return;
+      syncedLocalRosterKeys.clear();
+      for (const entry of extractSignedRosterEntries(snapshot.value.log))
+        syncedLocalRosterKeys.add(signedRosterEntryKey(entry));
+    }),
+  );
+  if (options.localRosterChanges) {
+    yield* options.localRosterChanges.pipe(
+      Stream.runForEach(() => syncLocalRosterIfNeeded),
+      Effect.forkIn(scope),
     );
-    if (toSync.length === 0) return;
-    yield* syncLocal(toSync.map((item) => item.entry)).pipe(
-      Effect.catch(() =>
-        stateLock.withPermits(1)(
-          Effect.sync(() => {
-            for (const item of toSync) {
-              syncedLocalRosterKeys.delete(item.key);
-            }
-          }),
-        ),
-      ),
-    );
-  });
+  }
 
   const dispatchPendingSyncs = Effect.fn("IdentityRelay.dispatchPendingSyncs")(function* () {
     const plan = yield* stateLock.withPermits(1)(
@@ -269,7 +264,7 @@ export const make = Effect.fn("IdentityRelay.make")(function* (options: Identity
         }
       }),
     );
-    yield* syncLocalRosterIfNeeded();
+    yield* syncLocalRosterIfNeeded;
     yield* dispatchPendingSyncs();
   });
 

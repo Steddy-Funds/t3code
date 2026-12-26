@@ -17,6 +17,12 @@ export interface AnswerableMessage {
   readonly streaming?: boolean | undefined;
 }
 
+export function captureSignedAnswers(messages: ReadonlyArray<AnswerableMessage> = []) {
+  const snapshot = messages.slice();
+  return (context?: OrchestrationMessageContext) =>
+    computeSignedAnswers({ messages: snapshot, context });
+}
+
 export function computeSignedAnswers(input: {
   readonly context?: OrchestrationMessageContext | undefined;
   readonly messages?: ReadonlyArray<AnswerableMessage> | undefined;
@@ -38,7 +44,7 @@ export function computeSignedAnswers(input: {
       if (seen.has(targetId)) continue;
       seen.add(targetId);
       const targetMessage = byId.get(targetId);
-      if (targetMessage !== undefined) {
+      if (targetMessage !== undefined && !targetMessage.streaming) {
         answers.push({
           id: targetId,
           sha256: canonicalAnswerSha256(targetMessage.text),
@@ -65,7 +71,7 @@ export function computeSignedAnswers(input: {
   return undefined;
 }
 
-export function decodeDataUrlBytes(dataUrl: string): Uint8Array | null {
+function decodeDataUrlBytes(dataUrl: string): Uint8Array | null {
   if (!dataUrl.startsWith("data:")) return null;
   const comma = dataUrl.indexOf(",");
   if (comma === -1) return null;
@@ -81,11 +87,26 @@ export function decodeDataUrlBytes(dataUrl: string): Uint8Array | null {
   }
 }
 
-export function buildAttachmentHashesMap(input: {
+export async function hashAttachmentBytes(bytes: Uint8Array): Promise<Sha256Hex> {
+  if (!globalThis.crypto?.subtle) return sha256Hex(bytes);
+  const digest = await globalThis.crypto.subtle.digest(
+    "SHA-256",
+    bytes.buffer instanceof ArrayBuffer &&
+      bytes.byteOffset === 0 &&
+      bytes.byteLength === bytes.buffer.byteLength
+      ? bytes.buffer
+      : bytes.slice(),
+  );
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  ) as Sha256Hex;
+}
+
+export async function buildAttachmentHashesMap(input: {
   readonly originalAttachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
   readonly persistedAttachments: ReadonlyArray<ChatAttachment>;
   readonly attachmentHashes?: Readonly<Record<string, Sha256Hex>> | undefined;
-}): Map<string, Sha256Hex> {
+}): Promise<Map<string, Sha256Hex>> {
   const hashMap = new Map<string, Sha256Hex>();
   if (input.attachmentHashes !== undefined) {
     for (const [id, hash] of Object.entries(input.attachmentHashes)) {
@@ -99,7 +120,7 @@ export function buildAttachmentHashesMap(input: {
     if ("dataUrl" in original) {
       const bytes = decodeDataUrlBytes(original.dataUrl);
       if (bytes !== null) {
-        const hash = sha256Hex(bytes);
+        const hash = await hashAttachmentBytes(bytes);
         if (persisted !== undefined) {
           hashMap.set(persisted.id, hash);
         }

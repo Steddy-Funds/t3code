@@ -11,6 +11,7 @@ import {
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import { Atom } from "effect/reactivity";
 
 import { isGuestPage } from "../guestPage";
@@ -88,12 +89,15 @@ const layerIdentityRelay = IdentityRelay.layer({
     },
     catch: () => false,
   }).pipe(Effect.orElseSucceed(() => false)),
+  localRosterChanges: Stream.suspend(() =>
+    Stream.fromEventListener(window, "t3:local-roster-pinned"),
+  ),
   syncLocalRoster: (entries) =>
     Effect.tryPromise({
       try: async () => {
         const identity = window.desktopBridge?.identity;
-        if (identity === undefined) return;
-        await identity.syncLocalRoster(entries);
+        if (identity === undefined) throw new Error("Missing desktop identity bridge.");
+        return identity.syncLocalRoster(entries);
       },
       catch: () => "Could not sync local roster.",
     }),

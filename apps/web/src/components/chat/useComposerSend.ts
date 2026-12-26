@@ -92,6 +92,7 @@ import {
   restoreFailedDraftThread,
   checkoutPullRequestUrlToLink,
   composerDraftHasUserContent,
+  holdDraftForDispatch,
   composerTargetKey,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
@@ -143,7 +144,7 @@ import {
 import { useReviewCommentSends, useReviewSendNotices } from "./reviewCommentSend";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
-import { computeSignedAnswers, isQuickActionStale } from "@t3tools/client-runtime/operations";
+import { captureSignedAnswers, isQuickActionStale } from "@t3tools/client-runtime/operations";
 import { quickActionMessage } from "@t3tools/shared/quickActions";
 import {
   FORK_UNAVAILABLE,
@@ -507,6 +508,14 @@ export function useComposerSend(input: ComposerSendInput) {
 
   const reviewSendNotices = useReviewSendNotices(routeThreadKey);
   /** Resolves to how a review send ended, and to nothing for every other send. */
+  const captureAnswers = () =>
+    captureSignedAnswers(
+      activeThread
+        ? appAtomRegistry.get(
+            environmentThreadDetails.quietThreadAtom({ environmentId, threadId: activeThread.id }),
+          )?.projection.messages
+        : undefined,
+    );
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -516,6 +525,7 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
+    answers = captureAnswers(),
   ): Promise<ReviewSendOutcome | undefined> => {
     e?.preventDefault();
     const directAnnotation = direct?.kind === "preview-annotation" ? direct : undefined;
@@ -827,8 +837,9 @@ export function useComposerSend(input: ComposerSendInput) {
       sendInFlightRef.current = true;
       if (capabilities.supportsAttachmentUploads) startDraftAttachmentUploads(snapshot.attachments);
       // Cleared at send, like a regular message, so nothing in it can change or vanish mid-start.
+      using sideHold = holdDraftForDispatch();
       if (sendsDraft) {
-        clearComposerDraftContent(composerDraftTarget);
+        clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: sideHold.promise });
         if (currentRouteThreadKeyRef.current === routeThreadKey) {
           promptRef.current = "";
           composerRef.current?.resetCursorState();
@@ -846,6 +857,12 @@ export function useComposerSend(input: ComposerSendInput) {
         if (currentRouteThreadKeyRef.current !== routeThreadKey) return false;
         const attachmentIds = boundAttachmentIds(attachments, snapshot.attachments);
         const message: SideChatMessage = {
+          signing: {
+            answers,
+            onDispatch: sideHold.resolve,
+            attachmentHashes: () =>
+              computeComposerAttachmentHashes(attachments, snapshot.attachments, environmentId),
+          },
           attachments,
           ...withMessageContext({
             text: snapshot.messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -1030,7 +1047,7 @@ export function useComposerSend(input: ComposerSendInput) {
           replyTo,
         },
         setThreadError,
-        { dispatchMode, submissionIntent },
+        { dispatchMode, submissionIntent, answers },
       );
       return;
     }
@@ -1659,6 +1676,7 @@ export function useComposerSend(input: ComposerSendInput) {
         targets: multipleTargets,
         sendSnapshot,
         createdAt: messageCreatedAt,
+        answers,
         attachmentsPromise: turnAttachmentsPromise,
         usesAttachmentUploads: turnUsesAttachmentUploads,
         readFileBlockReason: () => readLiveAttachmentCapabilities().fileBlockReason,
@@ -1720,12 +1738,9 @@ export function useComposerSend(input: ComposerSendInput) {
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
     // A review send leaves the draft alone: its comments go only once the turn has started.
-    let settleSendDraftHold: (() => void) | undefined;
-    const sendDraftHoldPromise = new Promise<void>((resolve) => {
-      settleSendDraftHold = resolve;
-    });
+    using hold = holdDraftForDispatch();
     if (!reviewSend) {
-      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: sendDraftHoldPromise });
+      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: hold.promise });
       // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
         promptRef.current = "";
@@ -1780,6 +1795,8 @@ export function useComposerSend(input: ComposerSendInput) {
         environmentId,
         input: {
           threadId: threadIdForSend,
+          projectId: activeProject.id,
+          answers,
           message: {
             messageId: newMessageId(),
             role: "user",
@@ -1868,24 +1885,19 @@ export function useComposerSend(input: ComposerSendInput) {
       const outgoingContextForSend = buildOutgoingMessageContext(
         boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
       );
-      const projectionMessages = appAtomRegistry.get(
-        environmentThreadDetails.quietThreadAtom({ environmentId, threadId: threadIdForSend }),
-      )?.projection.messages;
-      const signedAnswers = computeSignedAnswers({
-        context: outgoingContextForSend,
-        messages: projectionMessages,
-      });
-      const attachmentHashes = await computeComposerAttachmentHashes(
-        turnAttachmentsResult.value,
-        composerAttachmentsSnapshot,
-      );
       const launch = startThreadTurn({
         environmentId,
         input: {
           threadId: threadIdForSend,
           projectId: activeProject.id,
-          ...(signedAnswers !== undefined ? { answers: signedAnswers } : {}),
-          ...(Object.keys(attachmentHashes).length > 0 ? { attachmentHashes } : {}),
+          answers,
+          onDispatch: hold.resolve,
+          attachmentHashes: () =>
+            computeComposerAttachmentHashes(
+              turnAttachmentsResult.value,
+              composerAttachmentsSnapshot,
+              environmentId,
+            ),
           message: {
             messageId: messageIdForSend,
             role: "user",
@@ -2193,7 +2205,7 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
     }
-    settleSendDraftHold?.();
+
     sendInFlightRef.current = false;
     setSetupQueueSendThreadKey((current) => (current === activeThreadKey ? null : current));
     if (!turnStartSucceeded) {
@@ -2257,6 +2269,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
+    args[5] = captureAnswers();
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);

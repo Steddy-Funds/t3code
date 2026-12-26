@@ -568,6 +568,11 @@ export interface ComposerThreadDraftState {
   interactionMode: ProviderInteractionMode | null;
 }
 
+export function holdDraftForDispatch() {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  return { promise, resolve, [Symbol.dispose]: resolve };
+}
+
 export function composerDraftHasNonPromptContent(
   draft: ComposerThreadDraftState | null | undefined,
 ): boolean {

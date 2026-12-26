@@ -882,9 +882,7 @@ describe("mailbox bundles", () => {
     await rowOf(opened.screen, m1).getByRole("button", { name: "Yes", exact: true }).click();
     await rowOf(opened.screen, m2).getByRole("button", { name: "No", exact: true }).click();
 
-    await rowOf(opened.screen, m2)
-      .getByRole("button", { name: "Comment for CI watcher" })
-      .click();
+    await rowOf(opened.screen, m2).getByRole("button", { name: "Comment for CI watcher" }).click();
     await rowOf(opened.screen, m2)
       .getByRole("textbox", { name: "Note for CI watcher" })
       .fill("Wait for staging smoke");
@@ -893,14 +891,14 @@ describe("mailbox bundles", () => {
     await userEvent.upload(rowFileInput(opened.screen, m2), logFile);
     await expect.element(opened.screen.getByText("logs.txt")).toBeVisible();
 
-    await rowOf(opened.screen, m3).getByRole("button", { name: /Schema check/u }).click();
+    await rowOf(opened.screen, m3)
+      .getByRole("button", { name: /Schema check/u })
+      .click();
     await expect
       .element(rowOf(opened.screen, m3).getByText("Apply index migration to orders table."))
       .toBeVisible();
 
-    await rowOf(opened.screen, m3)
-      .getByRole("button", { name: "Comment for Schema bot" })
-      .click();
+    await rowOf(opened.screen, m3).getByRole("button", { name: "Comment for Schema bot" }).click();
     await rowOf(opened.screen, m3)
       .getByRole("textbox", { name: "Note for Schema bot" })
       .fill("Run concurrently");
@@ -973,9 +971,7 @@ describe("mailbox bundles", () => {
 
     await rowOf(opened.screen, m1).getByRole("button", { name: "Yes", exact: true }).click();
     await rowOf(opened.screen, m2).getByRole("button", { name: "No", exact: true }).click();
-    await rowOf(opened.screen, m1)
-      .getByRole("button", { name: "Comment for Deploy bot" })
-      .click();
+    await rowOf(opened.screen, m1).getByRole("button", { name: "Comment for Deploy bot" }).click();
     await rowOf(opened.screen, m1)
       .getByRole("textbox", { name: "Note for Deploy bot" })
       .fill("Keep canary small");
@@ -992,7 +988,12 @@ describe("mailbox bundles", () => {
       .toBeVisible();
 
     await expect.element(composer).toHaveValue("Ship once green");
-    await expect.element(opened.screen.getByText("Keep canary small")).toBeVisible();
+    await expect
+      .element(opened.screen.getByRole("complementary").getByText("Keep canary small"))
+      .toBeVisible();
+    await expect
+      .element(rowOf(opened.screen, m1).getByRole("textbox", { name: "Note for Deploy bot" }))
+      .toHaveValue("Keep canary small");
 
     await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
     await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(2));

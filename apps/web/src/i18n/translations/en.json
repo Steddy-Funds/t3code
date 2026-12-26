@@ -23506,6 +23506,14 @@
   "8a87fc86137536a5": "Sheets",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Preview limited to 1,000 pages.",
+  "7cc4f7bad77f0a3f": "Contents",
+  "c6861240108ac6e2": "Loading document",
+  "0308991226fe08fa": "Contents",
+  "4e6c567c255f6701": "This document didn't arrive.",
+  "3eaf38d94535fd6d": "This document is still arriving.",
+  "0b22ae1a228f0ad3": "This document couldn't be loaded.",
+  "956528642a762444": "Showing the first part of a long document.",
+  "405bccce26475b79": "Show the rest",
   "54be3592ceac7c09": [
     [
       "total",
@@ -27862,6 +27870,50 @@
   "ada4511cb935fa89": "Add T3 Code to your Home Screen, then open it from there.",
   "07ee43e174cda6dd": "Notifications are blocked. Allow them in your browser or system settings.",
   "59e0af057f2849c8": "This browser doesn't support push notifications.",
+  "359ff224b44b0637": ["Row: ", ["row"]],
+  "b1e5351adc95a635": ["Comment on ", ["label"]],
+  "d5d93ddde8c5c21a": "Selection is too long to comment on",
+  "153421f623c848b2": "Comment",
+  "eaf015ff5fdf4932": "Comment on table row",
+  "8f836df9bf16df0b": "Comment on section",
+  "75c60f9bec8d5b56": "Comment on a section or table row",
+  "9deafbf3c01aebeb": [
+    "Row ",
+    ["current"],
+    " of ",
+    ["total"],
+    ": arrows to move, Enter to comment"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Section ",
+    ["current"],
+    " of ",
+    ["total"],
+    ": arrows to move, Enter to comment"
+  ],
+  "f44703237d1a452d": [
+    "Table row (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ move · Enter to comment · Esc cancel"
+  ],
+  "4484f44ea2e44d9d": [
+    "Section (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ move · Enter to comment · Esc cancel"
+  ],
+  "5b24a3932518c9e9": ["Remove comment on ", ["label"]],
+  "b7beed1b816a67ee": [
+    "You can attach up to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comments per reply."
+  ],
   "a32eae7d0c61c82d": "Put off until",
   "7fa8f0b7ebc57296": "Put off until",
   "7a1b563637e91f13": "Put off for",

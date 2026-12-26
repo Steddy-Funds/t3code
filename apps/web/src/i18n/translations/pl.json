@@ -25600,6 +25600,14 @@
   "8a87fc86137536a5": "Arkusze",
   "397d7cee615a9376": [["count"], "+ stron"],
   "36e79f10e316305e": "Podgląd ograniczony do 1000 stron.",
+  "7cc4f7bad77f0a3f": "Spis treści",
+  "c6861240108ac6e2": "Wczytywanie dokumentu",
+  "0308991226fe08fa": "Spis treści",
+  "4e6c567c255f6701": "Ten dokument nie dotarł.",
+  "3eaf38d94535fd6d": "Ten dokument jest jeszcze w drodze.",
+  "0b22ae1a228f0ad3": "Nie udało się wczytać tego dokumentu.",
+  "956528642a762444": "Wyświetlono początek długiego dokumentu.",
+  "405bccce26475b79": "Pokaż resztę",
   "54be3592ceac7c09": [
     [
       "total",
@@ -30336,6 +30344,50 @@
   "ada4511cb935fa89": "Dodaj T3 Code do ekranu głównego, a następnie otwórz go stamtąd.",
   "07ee43e174cda6dd": "Powiadomienia są zablokowane. Zezwól na nie w ustawieniach przeglądarki lub systemu.",
   "59e0af057f2849c8": "Ta przeglądarka nie obsługuje powiadomień push.",
+  "359ff224b44b0637": ["Wiersz: ", ["row"]],
+  "b1e5351adc95a635": ["Skomentuj ", ["label"]],
+  "d5d93ddde8c5c21a": "Zaznaczenie jest za długie, aby dodać komentarz",
+  "153421f623c848b2": "Skomentuj",
+  "eaf015ff5fdf4932": "Skomentuj wiersz tabeli",
+  "8f836df9bf16df0b": "Skomentuj sekcję",
+  "75c60f9bec8d5b56": "Skomentuj sekcję lub wiersz tabeli",
+  "9deafbf3c01aebeb": [
+    "Wiersz ",
+    ["current"],
+    " z ",
+    ["total"],
+    ": strzałki, aby przejść, Enter, aby skomentować"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Sekcja ",
+    ["current"],
+    " z ",
+    ["total"],
+    ": strzałki, aby przejść, Enter, aby skomentować"
+  ],
+  "f44703237d1a452d": [
+    "Wiersz tabeli (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"
+  ],
+  "4484f44ea2e44d9d": [
+    "Sekcja (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"
+  ],
+  "5b24a3932518c9e9": ["Usuń komentarz do ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Możesz dołączyć maksymalnie ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " komentarzy na odpowiedź."
+  ],
   "a32eae7d0c61c82d": "Odłóż do",
   "7fa8f0b7ebc57296": "Odłóż do",
   "7a1b563637e91f13": "Odłóż na",

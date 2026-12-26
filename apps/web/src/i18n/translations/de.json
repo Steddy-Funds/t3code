@@ -23936,6 +23936,14 @@
   "8a87fc86137536a5": "Tabellenblätter",
   "397d7cee615a9376": [["count"], "+ Seiten"],
   "36e79f10e316305e": "Vorschau auf 1.000 Seiten begrenzt.",
+  "7cc4f7bad77f0a3f": "Inhalt",
+  "c6861240108ac6e2": "Dokument wird geladen",
+  "0308991226fe08fa": "Inhalt",
+  "4e6c567c255f6701": "Dieses Dokument ist nicht angekommen.",
+  "3eaf38d94535fd6d": "Dieses Dokument kommt noch an.",
+  "0b22ae1a228f0ad3": "Dieses Dokument konnte nicht geladen werden.",
+  "956528642a762444": "Der erste Teil eines langen Dokuments wird angezeigt.",
+  "405bccce26475b79": "Rest anzeigen",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28457,6 +28465,50 @@
   "ada4511cb935fa89": "Füge T3 Code zum Home-Bildschirm hinzu und öffne es von dort.",
   "07ee43e174cda6dd": "Benachrichtigungen sind blockiert. Erlaube sie in deinen Browser- oder Systemeinstellungen.",
   "59e0af057f2849c8": "Dieser Browser unterstützt keine Push-Benachrichtigungen.",
+  "359ff224b44b0637": ["Zeile: ", ["row"]],
+  "b1e5351adc95a635": ["Kommentar zu ", ["label"]],
+  "d5d93ddde8c5c21a": "Auswahl ist zu lang für einen Kommentar",
+  "153421f623c848b2": "Kommentieren",
+  "eaf015ff5fdf4932": "Tabellenzeile kommentieren",
+  "8f836df9bf16df0b": "Abschnitt kommentieren",
+  "75c60f9bec8d5b56": "Abschnitt oder Tabellenzeile kommentieren",
+  "9deafbf3c01aebeb": [
+    "Zeile ",
+    ["current"],
+    " von ",
+    ["total"],
+    ": Pfeiltasten zum Bewegen, Eingabetaste zum Kommentieren"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Abschnitt ",
+    ["current"],
+    " von ",
+    ["total"],
+    ": Pfeiltasten zum Bewegen, Eingabetaste zum Kommentieren"
+  ],
+  "f44703237d1a452d": [
+    "Tabellenzeile (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ bewegen · Eingabe kommentieren · Esc abbrechen"
+  ],
+  "4484f44ea2e44d9d": [
+    "Abschnitt (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ bewegen · Eingabe kommentieren · Esc abbrechen"
+  ],
+  "5b24a3932518c9e9": ["Kommentar zu ", ["label"], " entfernen"],
+  "b7beed1b816a67ee": [
+    "Du kannst bis zu ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Kommentare pro Antwort anhängen."
+  ],
   "a32eae7d0c61c82d": "Zurückstellen bis",
   "7fa8f0b7ebc57296": "Zurückstellen bis",
   "7a1b563637e91f13": "Zurückstellen für",

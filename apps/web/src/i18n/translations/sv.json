@@ -23666,6 +23666,14 @@
   "8a87fc86137536a5": "Blad",
   "397d7cee615a9376": [["count"], "+ sidor"],
   "36e79f10e316305e": "Förhandsvisningen är begränsad till 1 000 sidor.",
+  "7cc4f7bad77f0a3f": "Innehåll",
+  "c6861240108ac6e2": "Läser in dokument",
+  "0308991226fe08fa": "Innehåll",
+  "4e6c567c255f6701": "Det här dokumentet kom inte fram.",
+  "3eaf38d94535fd6d": "Det här dokumentet är fortfarande på väg.",
+  "0b22ae1a228f0ad3": "Det här dokumentet kunde inte läsas in.",
+  "956528642a762444": "Visar den första delen av ett långt dokument.",
+  "405bccce26475b79": "Visa resten",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28092,6 +28100,50 @@
   "ada4511cb935fa89": "Lägg till T3 Code på hemskärmen och öppna den därifrån.",
   "07ee43e174cda6dd": "Aviseringar är blockerade. Tillåt dem i webbläsarens eller systemets inställningar.",
   "59e0af057f2849c8": "Den här webbläsaren stöder inte push-aviseringar.",
+  "359ff224b44b0637": ["Rad: ", ["row"]],
+  "b1e5351adc95a635": ["Kommentera ", ["label"]],
+  "d5d93ddde8c5c21a": "Markeringen är för lång för att kommentera",
+  "153421f623c848b2": "Kommentera",
+  "eaf015ff5fdf4932": "Kommentera tabellrad",
+  "8f836df9bf16df0b": "Kommentera avsnitt",
+  "75c60f9bec8d5b56": "Kommentera ett avsnitt eller en tabellrad",
+  "9deafbf3c01aebeb": [
+    "Rad ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Avsnitt ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "f44703237d1a452d": [
+    "Tabellrad (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "4484f44ea2e44d9d": [
+    "Avsnitt (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "5b24a3932518c9e9": ["Ta bort kommentar på ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Du kan bifoga upp till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kommentarer per svar."
+  ],
   "a32eae7d0c61c82d": "Skjut upp till",
   "7fa8f0b7ebc57296": "Skjut upp till",
   "7a1b563637e91f13": "Skjut upp i",

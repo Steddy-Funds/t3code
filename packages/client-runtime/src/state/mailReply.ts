@@ -12,6 +12,8 @@ import {
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 
+import { isMailWaiting } from "./mailbox.ts";
+
 export type MailMessage = MailDetail["messages"][number];
 export type MailMessages = ReadonlyArray<MailMessage>;
 export type AgentMailMessage = Extract<MailMessage, { by: "agent" }>;
@@ -110,8 +112,8 @@ export function withMailAnswer(
   return { ...reply, answers: answer === null ? others : { ...others, [questionId]: answer } };
 }
 
-export const isUsersTurn = ({ status }: Pick<MailDetail, "status">): boolean =>
-  status.state === "open" || status.state === "incoming" || status.state === "delayed";
+export const isUsersTurn = (mail: Pick<MailDetail, "status">): boolean =>
+  isMailWaiting(mail) || mail.status.state === "delayed";
 
 export function mailTakesDone({
   status,

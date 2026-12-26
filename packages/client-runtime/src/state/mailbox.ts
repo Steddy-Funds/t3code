@@ -156,7 +156,7 @@ export const mailDelayed = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<De
 export const mailDelayedCount = (mails: ReadonlyArray<MailSummary>): number =>
   mails.reduce((count, mail) => count + (isMailDelayed(mail) ? 1 : 0), 0);
 
-export const isMailWaiting = ({ status }: MailSummary): boolean =>
+export const isMailWaiting = ({ status }: Pick<MailSummary, "status">): boolean =>
   status.state === "open" || status.state === "incoming";
 
 export const mailQueue = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<MailSummary> =>

@@ -3797,6 +3797,8 @@
   "b1214a64d0cb4cde": ["Arrêté à l’échéance : ", ["time"]],
   "48e23fa68262519e": "Arrêté avec le fil au-dessus.",
   "477f02c1490be56c": ["Arrêté avec ", ["thread"], "."],
+  "9d1793e9b72e852a": "Posez une question ou dites-lui de continuer",
+  "ed3a3a1d8afc1858": "Posez-lui une question",
   "d603ebcea143e3a6": ["Arrêté : ", ["used"], " dépensés sur un budget de ", ["limit"]],
   "e885333e4a220d54": [
     "Arrêté : ",
@@ -18672,7 +18674,7 @@
       "c": "En savoir plus"
     }
   ],
-  "b98758fde5f1896b": "Alertes système quand un fil se termine, échoue ou attend une réponse ou une approbation. S’applique à cet appareil tant que T3 Code est ouvert.",
+  "688506ecf5d05c39": "Alertes système quand un fil se termine, échoue ou attend une réponse ou une approbation, ou quand un courrier arrive. S’applique à cet appareil tant que T3 Code est ouvert.",
   "8f3543ce0f2efc8f": "Les notifications nécessitent un navigateur compatible via HTTPS, ou l’app de bureau. Le son seul reste disponible.",
   "ef17f1556922239b": "Les notifications ne sont pas disponibles dans ce navigateur. Le son seul reste disponible.",
   "9ee6f063bf6f5ed6": "Autorisez les notifications dans les paramètres de votre navigateur ou de votre système, puis choisissez à nouveau cette option. Le son seul reste disponible.",
@@ -20206,7 +20208,7 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Dernière",
-  "cbf6a6bbc17e75e1": "Affiche une notification quand un autre fil se termine, échoue ou attend une réponse ou une approbation pendant que l’app est active.",
+  "60485bced4071bcf": "Affiche une notification quand un autre fil se termine, échoue ou attend une réponse ou une approbation, ou quand un courrier arrive, pendant que l’app est active.",
   "83ca942c7163904f": "Regroupe les dépôts identiques de tous les environnements.",
   "609da998ca13521e": "Ordre des projets dans le sélecteur de la barre latérale et dans la palette de commandes.",
   "b4c541137a76b351": "Regroupe les fils en cours et en surveillance dans une section En cours. Ils reviennent en haut de la boîte de réception quand ils ont besoin de vous. La barre latérale classique de Labs n’a pas de section En cours.",
@@ -22267,8 +22269,8 @@
   "3792d438dd71b999": "pull request fusion fermée automatiquement barre latérale",
   "6481013eafb34fdb": "pull request inactivité clôture automatique fusion fermeture barre latérale",
   "f1c5283ef348ebb4": "fil délai activité barre latérale",
-  "06fc34ffaa476b64": "notification son alerte fin saisie approbation bureau",
-  "e53926e46882fb86": "notification toast popup fin saisie approbation échec",
+  "77267df83ff67671": "notification son alerte fin saisie approbation bureau courrier mail",
+  "67f31bc2878ca4b5": "notification toast popup fin saisie approbation échec courrier mail",
   "5ac8ffe5a0115823": "langue traduction locale english anglais deutsch allemand español espagnol français french português portugais brasil brésilien chinois 中文 japonais 日本語 coréen 한국어 russe русский suédois swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "horodatage horloge locale système navigateur os 12 heures 24 heures",
   "91e5a5c66217e7d0": "sortie jeton paragraphe mis en tampon attendre tour ancien",
@@ -23965,6 +23967,14 @@
   "8a87fc86137536a5": "Feuilles",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Aperçu limité à 1 000 pages.",
+  "7cc4f7bad77f0a3f": "Sommaire",
+  "c6861240108ac6e2": "Chargement du document",
+  "0308991226fe08fa": "Sommaire",
+  "4e6c567c255f6701": "Ce document n'est pas arrivé.",
+  "3eaf38d94535fd6d": "Ce document est encore en cours d’arrivée.",
+  "0b22ae1a228f0ad3": "Impossible de charger ce document.",
+  "956528642a762444": "Affichage du début d'un long document.",
+  "405bccce26475b79": "Afficher la suite",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28496,5 +28506,57 @@
   "a77a0bb59800869a": "Une seule",
   "f69f2ecee1f8801b": "Côte à côte",
   "3b5027192f9a223a": "Ordinateur",
-  "8d9ff8d11ae284b7": "Mobile"
+  "8d9ff8d11ae284b7": "Mobile",
+  "9e801c5f82e44a35": "Impossible d'activer les notifications.",
+  "825fdb2eb6a54a4b": "Impossible de désactiver les notifications.",
+  "e0dc36d8a28d0ef3": "Cette connexion ne peut pas modifier les notifications sur cette machine.",
+  "0c59ed9d7549eefc": "M'avertir",
+  "264d9717048d29e1": "Ouvrez T3 Code en HTTPS pour activer les notifications.",
+  "ada4511cb935fa89": "Ajoutez T3 Code à votre écran d'accueil, puis ouvrez-le depuis celui-ci.",
+  "07ee43e174cda6dd": "Les notifications sont bloquées. Autorisez-les dans les paramètres de votre navigateur ou de votre système.",
+  "59e0af057f2849c8": "Ce navigateur ne prend pas en charge les notifications push.",
+  "359ff224b44b0637": ["Ligne : ", ["row"]],
+  "b1e5351adc95a635": ["Commenter ", ["label"]],
+  "d5d93ddde8c5c21a": "La sélection est trop longue pour être commentée",
+  "153421f623c848b2": "Commenter",
+  "eaf015ff5fdf4932": "Commenter la ligne du tableau",
+  "8f836df9bf16df0b": "Commenter la section",
+  "75c60f9bec8d5b56": "Commenter une section ou une ligne de tableau",
+  "9deafbf3c01aebeb": [
+    "Ligne ",
+    ["current"],
+    " sur ",
+    ["total"],
+    " : flèches pour se déplacer, Entrée pour commenter"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Section ",
+    ["current"],
+    " sur ",
+    ["total"],
+    " : flèches pour se déplacer, Entrée pour commenter"
+  ],
+  "f44703237d1a452d": [
+    "Ligne de tableau (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ déplacer · Entrée commenter · Échap annuler"
+  ],
+  "4484f44ea2e44d9d": [
+    "Section (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ déplacer · Entrée commenter · Échap annuler"
+  ],
+  "5b24a3932518c9e9": ["Supprimer le commentaire sur ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Vous pouvez joindre jusqu'à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " commentaires par réponse."
+  ]
 }

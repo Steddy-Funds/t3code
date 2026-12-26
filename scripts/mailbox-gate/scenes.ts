@@ -387,12 +387,70 @@ const settledSender = Effect.fn("mailboxGate.settledSender")(function* (pair: Pa
   yield* check("the thread is no longer settled", !(yield* isSettled(laptop, threadId)));
 });
 
+const putOff = Effect.fn("mailboxGate.putOff")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const title = "The user puts this one off";
+  const { threadId, sent } = yield* sendFromThread(laptop, {
+    title,
+    body: "It can wait a minute.",
+    kind: "today",
+    ...oneQuestion,
+  });
+  const { mailId } = sent;
+  yield* inQueue(desk, title);
+  const backAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { seconds: 45 }));
+  yield* Effect.scoped(
+    Effect.flatMap(desk.client, (rpc) =>
+      rpc["mailbox.delay"]({ mailIds: [mailId], until: backAt }),
+    ),
+  );
+  yield* callFrom(
+    laptop,
+    threadId,
+    "t3_mail",
+    { action: "reply", mailId, body: "One more thing about it." },
+    SentMail,
+  );
+  yield* until(
+    "the agent's message joins the mail",
+    read(desk, mailId).pipe(Effect.map(({ messages }) => (messages.length === 2 ? true : null))),
+  );
+  yield* desk.stop;
+  yield* desk.start;
+  const { status } = yield* read(desk, mailId);
+  yield* check(
+    "after the message and a restart it is still put off, to the same time",
+    status.state === "delayed" && status.until === backAt,
+    status,
+  );
+  const { queuedAt } = yield* inQueue(desk, title, Duration.seconds(60));
+  yield* check(
+    "it comes back at its time, not before",
+    queuedAt === backAt && (yield* Clock.currentTimeMillis) >= Date.parse(backAt),
+    queuedAt,
+  );
+  yield* desk.stop;
+  yield* desk.start;
+  yield* inQueue(desk, title);
+  const queued = yield* desk.database(
+    (sql) => sql`
+      SELECT event_id FROM mailbox_event WHERE mail_id = ${mailId} AND type = 'queued'
+    `,
+  );
+  yield* check("it came in once and came back once", queued.length === 2, queued);
+  const saying = "Now I have time for it.";
+  const messageId = yield* reply(desk, mailId, { text: saying });
+  yield* untilUndoIsOver(desk, mailId);
+  yield* reachesThreadOnce(pair, { mailId, messageId, threadId, saying });
+});
+
 export const scenes = {
   "scheduled-run": { about: "A scheduled run's mail, with files", play: scheduledRun },
   "mailbox-off": { about: "A mail sent while the mailbox is off", play: mailboxOff },
   killed: { about: "The sender killed right after the dispatch", play: killedAfterDispatch },
   "written-back": { about: "The agent writes back, the user answers", play: writtenBack },
   later: { about: "A mail for a later time", play: forLater },
+  "put-off": { about: "A mail the user puts off, over a restart", play: putOff },
   "who-sent-it": { about: "Money, risk, and another thread's mail", play: whoSentIt },
   settled: { about: "A mail whose thread is settled when it is answered", play: settledSender },
 } as const;

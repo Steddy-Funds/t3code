@@ -59,6 +59,7 @@ import {
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -84,7 +85,9 @@ import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { envelopeOf, keyOf, mailIdOf } from "../mailbox/Mailbox.testkit.ts";
 import { isMailReply } from "../mailbox/mailReplyMessage.ts";
+import * as OutboxStore from "../mailbox/OutboxStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
@@ -3287,6 +3290,73 @@ const writeHtmlRenderRun = Effect.fn("test.writeHtmlRenderRun")(function* (input
 });
 
 it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
+  it.effect("knows a click in a mail that T3 sent from this server", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = Context.get(yield* Layer.build(OutboxStore.layer), OutboxStore.OutboxStore);
+      const threadId = ThreadId.make("runtime-mail-click");
+      const goOn = { id: "go-on", label: "Go on" };
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("runtime-mail-click-create"),
+        createdBy: "user",
+        creationSource: "web",
+        threadId,
+        projectId: ProjectId.make("runtime-mail-click-project"),
+        title: "Paint the door",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      const say = (id: string) =>
+        ({
+          type: "message.dispatch",
+          commandId: CommandId.make(`runtime-mail-click-${id}`),
+          threadId,
+          messageId: MessageId.make(`runtime-mail-click-${id}`),
+          text: goOn.label,
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        }) as const;
+      yield* orchestrator.dispatch(say("first"));
+      const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      assert.isDefined(run);
+      yield* orchestrator.dispatch({
+        type: "thread.quick-actions.set",
+        commandId: CommandId.make("runtime-mail-click-offer"),
+        threadId,
+        runId: run.id,
+        actions: [goOn],
+      });
+      const envelope = envelopeOf(mailIdOf("stopped"), { actions: [goOn] });
+      yield* outbox
+        .addMail({
+          caller: { origin: "internal", threadId },
+          mailbox: { environmentId: EnvironmentId.make("environment-desk"), name: "Desk" },
+          envelope: { ...envelope, from: { ...envelope.from, origin: "t3" } },
+          key: keyOf("c"),
+          paths: new Map(),
+          request: null,
+        })
+        .pipe(outbox.change("test.addMail"));
+
+      yield* orchestrator.dispatch({
+        ...say("click"),
+        quickActionClick: {
+          actionId: goOn.id,
+          text: "",
+          from: { type: "mail", mailId: envelope.id, key: keyOf("c") },
+        },
+      });
+      const { messages } = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(messages.at(-1)?.context?.quickAction, { ...goOn, mailId: envelope.id });
+    }),
+  );
+
   it.effect("deleting a thread deletes nested and archived subagent threads", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

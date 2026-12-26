@@ -3811,6 +3811,8 @@
   "b1214a64d0cb4cde": ["Bei Fristende gestoppt: ", ["time"]],
   "48e23fa68262519e": "Mit dem Thread darüber gestoppt.",
   "477f02c1490be56c": ["Gestoppt mit ", ["thread"], "."],
+  "9d1793e9b72e852a": "Frag etwas oder sag, dass er weitermachen soll",
+  "ed3a3a1d8afc1858": "Frag ihn etwas",
   "d603ebcea143e3a6": ["Gestoppt: ", ["used"], " vom Budget von ", ["limit"], " ausgegeben"],
   "e885333e4a220d54": [
     "Gestoppt: ",
@@ -18664,7 +18666,7 @@
       "c": "Mehr Infos"
     }
   ],
-  "b98758fde5f1896b": "Systembenachrichtigungen, wenn ein Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet. Gilt für dieses Gerät, solange T3 Code geöffnet ist.",
+  "688506ecf5d05c39": "Systembenachrichtigungen, wenn ein Thread fertig ist, fehlschlägt, auf Eingabe oder Genehmigung wartet oder eine Mail eintrifft. Gilt für dieses Gerät, solange T3 Code geöffnet ist.",
   "8f3543ce0f2efc8f": "Benachrichtigungen erfordern einen unterstützten Browser über HTTPS oder die Desktop-App. Nur Ton ist weiterhin verfügbar.",
   "ef17f1556922239b": "Benachrichtigungen sind in diesem Browser nicht verfügbar. Nur Ton ist weiterhin verfügbar.",
   "9ee6f063bf6f5ed6": "Erlaube Benachrichtigungen in deinen Browser- oder Systemeinstellungen und wähle diese Option dann erneut. Nur Ton ist weiterhin verfügbar.",
@@ -20170,7 +20172,7 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Neueste",
-  "cbf6a6bbc17e75e1": "Einen Hinweis anzeigen, wenn ein anderer Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet, während die App aktiv ist.",
+  "60485bced4071bcf": "Einen Hinweis anzeigen, wenn ein anderer Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet, oder wenn eine Mail eintrifft, während die App aktiv ist.",
   "83ca942c7163904f": "Gleiche Repositorys aus verschiedenen Umgebungen zusammenfassen.",
   "609da998ca13521e": "Reihenfolge der Projekte in der Projektauswahl der Seitenleiste und in der Befehlspalette.",
   "b4c541137a76b351": "Laufende und überwachende Threads im Bereich „In Arbeit“ bündeln. Sie rücken im Posteingang wieder nach oben, sobald sie dich brauchen. Die schlichte Seitenleiste unter Labs hat keinen Bereich „In Arbeit“.",
@@ -22222,8 +22224,8 @@
   "3792d438dd71b999": "pull request merge geschlossen automatisch seitenleiste",
   "6481013eafb34fdb": "pull request inaktivität automatisch erledigen merge schließen seitenleiste",
   "f1c5283ef348ebb4": "thread zeitlimit aktivität seitenleiste",
-  "06fc34ffaa476b64": "benachrichtigung ton hinweis abschluss eingabe genehmigung desktop",
-  "e53926e46882fb86": "benachrichtigung toast popup abschluss eingabe genehmigung fehler",
+  "77267df83ff67671": "benachrichtigung ton hinweis abschluss eingabe genehmigung desktop mail",
+  "67f31bc2878ca4b5": "benachrichtigung toast popup abschluss eingabe genehmigung fehler mail",
   "5ac8ffe5a0115823": "locale translation english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 japanese 日本語 korean 한국어 russian русский schwedisch swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "zeitstempel uhr gebietsschema system browser betriebssystem 12 stunden 24 stunden",
   "91e5a5c66217e7d0": "ausgabe token absatz gepuffert warten turn runde legacy",
@@ -23927,6 +23929,14 @@
   "8a87fc86137536a5": "Tabellenblätter",
   "397d7cee615a9376": [["count"], "+ Seiten"],
   "36e79f10e316305e": "Vorschau auf 1.000 Seiten begrenzt.",
+  "7cc4f7bad77f0a3f": "Inhalt",
+  "c6861240108ac6e2": "Dokument wird geladen",
+  "0308991226fe08fa": "Inhalt",
+  "4e6c567c255f6701": "Dieses Dokument ist nicht angekommen.",
+  "3eaf38d94535fd6d": "Dieses Dokument kommt noch an.",
+  "0b22ae1a228f0ad3": "Dieses Dokument konnte nicht geladen werden.",
+  "956528642a762444": "Der erste Teil eines langen Dokuments wird angezeigt.",
+  "405bccce26475b79": "Rest anzeigen",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28447,5 +28457,57 @@
   "a77a0bb59800869a": "Einzeln",
   "f69f2ecee1f8801b": "Nebeneinander",
   "3b5027192f9a223a": "Desktop",
-  "8d9ff8d11ae284b7": "Mobil"
+  "8d9ff8d11ae284b7": "Mobil",
+  "9e801c5f82e44a35": "Benachrichtigungen konnten nicht aktiviert werden.",
+  "825fdb2eb6a54a4b": "Benachrichtigungen konnten nicht deaktiviert werden.",
+  "e0dc36d8a28d0ef3": "Diese Verbindung kann Benachrichtigungen auf diesem Gerät nicht ändern.",
+  "0c59ed9d7549eefc": "Mich benachrichtigen",
+  "264d9717048d29e1": "Öffne T3 Code über HTTPS, um Benachrichtigungen zu aktivieren.",
+  "ada4511cb935fa89": "Füge T3 Code zum Home-Bildschirm hinzu und öffne es von dort.",
+  "07ee43e174cda6dd": "Benachrichtigungen sind blockiert. Erlaube sie in deinen Browser- oder Systemeinstellungen.",
+  "59e0af057f2849c8": "Dieser Browser unterstützt keine Push-Benachrichtigungen.",
+  "359ff224b44b0637": ["Zeile: ", ["row"]],
+  "b1e5351adc95a635": ["Kommentar zu ", ["label"]],
+  "d5d93ddde8c5c21a": "Auswahl ist zu lang für einen Kommentar",
+  "153421f623c848b2": "Kommentieren",
+  "eaf015ff5fdf4932": "Tabellenzeile kommentieren",
+  "8f836df9bf16df0b": "Abschnitt kommentieren",
+  "75c60f9bec8d5b56": "Abschnitt oder Tabellenzeile kommentieren",
+  "9deafbf3c01aebeb": [
+    "Zeile ",
+    ["current"],
+    " von ",
+    ["total"],
+    ": Pfeiltasten zum Bewegen, Eingabetaste zum Kommentieren"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Abschnitt ",
+    ["current"],
+    " von ",
+    ["total"],
+    ": Pfeiltasten zum Bewegen, Eingabetaste zum Kommentieren"
+  ],
+  "f44703237d1a452d": [
+    "Tabellenzeile (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ bewegen · Eingabe kommentieren · Esc abbrechen"
+  ],
+  "4484f44ea2e44d9d": [
+    "Abschnitt (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ bewegen · Eingabe kommentieren · Esc abbrechen"
+  ],
+  "5b24a3932518c9e9": ["Kommentar zu ", ["label"], " entfernen"],
+  "b7beed1b816a67ee": [
+    "Du kannst bis zu ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Kommentare pro Antwort anhängen."
+  ]
 }

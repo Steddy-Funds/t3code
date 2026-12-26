@@ -3,10 +3,13 @@ import { minuteTick, toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
+  budgetRowWords,
+  budgetToWatch,
   createThreadBudgetAtoms,
   nearWords,
   type ThreadBudgetView,
   threadBudgetView,
+  whereItStopsWords,
 } from "@t3tools/client-runtime/state/threadBudget";
 import { budgetStopCause, threadBudgetDueAt } from "@t3tools/client-runtime/state/threadBudgetStop";
 import type {
@@ -15,6 +18,7 @@ import type {
   ThreadBudget,
   ThreadBudgetAmounts,
 } from "@t3tools/contracts";
+import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 
@@ -66,6 +70,9 @@ export function useThreadBudgetView(
   return shown && wanted !== null ? threadBudgetView(wanted.budget, amounts, nowMs, options) : null;
 }
 
+const useWatchedBudgetView = (thread: EnvironmentThreadShell) =>
+  useThreadBudgetView(scopeThreadRef(thread.environmentId, thread.id), budgetToWatch(thread));
+
 export type ThreadBudgetMark =
   | { readonly kind: "stoppedAbove" }
   | { readonly kind: "near"; readonly words: string };
@@ -74,14 +81,18 @@ const STOPPED_ABOVE: ThreadBudgetMark = { kind: "stoppedAbove" };
 
 export function useThreadBudgetMark(thread: EnvironmentThreadShell): ThreadBudgetMark | null {
   const m = useMessages();
-  const { source } = thread;
-  const stop = budgetStopCause(source);
-  const showsNear = source.budget != null && stop === null && thread.settledOverride !== "settled";
-  const view = useThreadBudgetView(
-    showsNear ? scopeThreadRef(thread.environmentId, thread.id) : null,
-    source.budget,
-  );
-  if (stop?.by === "above") return STOPPED_ABOVE;
+  const view = useWatchedBudgetView(thread);
+  if (budgetStopCause(thread.source)?.by === "above") return STOPPED_ABOVE;
   const words = view === null ? null : nearWords(view, m);
   return words === null ? null : { kind: "near", words };
+}
+
+export function useThreadBudgetRow(thread: EnvironmentThreadShell) {
+  const m = useMessages();
+  const view = useWatchedBudgetView(thread);
+  if (view === null || view.near === null) return null;
+  const words = budgetRowWords(view, formatMessageTimestamp, m);
+  return words === null
+    ? null
+    : { ...words, spoken: whereItStopsWords(view, view.near, formatMessageTimestamp, m) };
 }

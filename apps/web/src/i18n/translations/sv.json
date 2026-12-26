@@ -3733,6 +3733,8 @@
   "b1214a64d0cb4cde": ["Stoppad vid förfallotiden: ", ["time"]],
   "48e23fa68262519e": "Stoppad tillsammans med tråden ovanför.",
   "477f02c1490be56c": ["Stoppad tillsammans med ", ["thread"], "."],
+  "9d1793e9b72e852a": "Fråga något eller säg åt den att fortsätta",
+  "ed3a3a1d8afc1858": "Fråga den något",
   "d603ebcea143e3a6": ["Stoppad: ", ["used"], " använt av budgeten på ", ["limit"]],
   "e885333e4a220d54": [
     "Stoppad: ",
@@ -18445,7 +18447,7 @@
       "c": "Mer info"
     }
   ],
-  "b98758fde5f1896b": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan T3 Code är öppen.",
+  "688506ecf5d05c39": "Systemaviseringar när en tråd blir klar, misslyckas, behöver indata eller godkännande eller när ny post kommer. Gäller den här enheten medan T3 Code är öppen.",
   "8f3543ce0f2efc8f": "Aviseringar kräver en webbläsare som stöds via HTTPS, eller skrivbordsappen. Endast ljud är fortfarande tillgängligt.",
   "ef17f1556922239b": "Aviseringar är inte tillgängliga i den här webbläsaren. Endast ljud är fortfarande tillgängligt.",
   "9ee6f063bf6f5ed6": "Tillåt aviseringar i webbläsarens eller systemets inställningar och välj sedan det här alternativet igen. Endast ljud är fortfarande tillgängligt.",
@@ -19960,7 +19962,7 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Senaste",
-  "cbf6a6bbc17e75e1": "Visa ett popup-meddelande när en annan tråd blir klar, misslyckas eller behöver indata eller godkännande medan appen har fokus.",
+  "60485bced4071bcf": "Visa ett popup-meddelande när en annan tråd blir klar, misslyckas, behöver indata eller godkännande eller när ny post kommer medan appen har fokus.",
   "83ca942c7163904f": "Slå ihop matchande repon från olika miljöer.",
   "609da998ca13521e": "Ordningen på projekt i sidofältets projektväljare och kommandopaletten.",
   "b4c541137a76b351": "Fäll in arbetande och övervakande trådar i avsnittet Arbetar. De återvänder överst i inkorgen när de behöver dig. Det enkla sidofältet i Labs har inget avsnitt Arbetar.",
@@ -21995,8 +21997,8 @@
   "3792d438dd71b999": "pull request merge stängd automatiskt sidofält",
   "6481013eafb34fdb": "pull request inaktivitet markera som klar automatiskt merge stäng sidofält",
   "f1c5283ef348ebb4": "tråd tidsgräns aktivitet sidofält",
-  "06fc34ffaa476b64": "avisering ljud varning slutförd indata godkännande skrivbord",
-  "e53926e46882fb86": "avisering toast popup slutförd indata godkännande fel",
+  "77267df83ff67671": "avisering ljud varning slutförd indata godkännande skrivbord post mejl",
+  "67f31bc2878ca4b5": "avisering toast popup slutförd indata godkännande fel post mejl",
   "5ac8ffe5a0115823": "språk lokal översättning svenska swedish english engelska deutsch tyska español spanska français franska português portugisiska brasil brasiliansk kinesiska 中文 japanska 日本語 koreanska 한국어 ryska русский sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "tidsstämpel klocka språk system webbläsare os 12 timmar 24 timmar",
   "91e5a5c66217e7d0": "utdata token stycke buffrad vänta omgång äldre",
@@ -23657,6 +23659,14 @@
   "8a87fc86137536a5": "Blad",
   "397d7cee615a9376": [["count"], "+ sidor"],
   "36e79f10e316305e": "Förhandsvisningen är begränsad till 1 000 sidor.",
+  "7cc4f7bad77f0a3f": "Innehåll",
+  "c6861240108ac6e2": "Läser in dokument",
+  "0308991226fe08fa": "Innehåll",
+  "4e6c567c255f6701": "Det här dokumentet kom inte fram.",
+  "3eaf38d94535fd6d": "Det här dokumentet är fortfarande på väg.",
+  "0b22ae1a228f0ad3": "Det här dokumentet kunde inte läsas in.",
+  "956528642a762444": "Visar den första delen av ett långt dokument.",
+  "405bccce26475b79": "Visa resten",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28082,5 +28092,57 @@
   "a77a0bb59800869a": "En i taget",
   "f69f2ecee1f8801b": "Sida vid sida",
   "3b5027192f9a223a": "Dator",
-  "8d9ff8d11ae284b7": "Mobil"
+  "8d9ff8d11ae284b7": "Mobil",
+  "9e801c5f82e44a35": "Det gick inte att aktivera aviseringar.",
+  "825fdb2eb6a54a4b": "Det gick inte att stänga av aviseringar.",
+  "e0dc36d8a28d0ef3": "Den här anslutningen kan inte ändra aviseringar på den här datorn.",
+  "0c59ed9d7549eefc": "Meddela mig",
+  "264d9717048d29e1": "Öppna T3 Code via HTTPS för att aktivera aviseringar.",
+  "ada4511cb935fa89": "Lägg till T3 Code på hemskärmen och öppna den därifrån.",
+  "07ee43e174cda6dd": "Aviseringar är blockerade. Tillåt dem i webbläsarens eller systemets inställningar.",
+  "59e0af057f2849c8": "Den här webbläsaren stöder inte push-aviseringar.",
+  "359ff224b44b0637": ["Rad: ", ["row"]],
+  "b1e5351adc95a635": ["Kommentera ", ["label"]],
+  "d5d93ddde8c5c21a": "Markeringen är för lång för att kommentera",
+  "153421f623c848b2": "Kommentera",
+  "eaf015ff5fdf4932": "Kommentera tabellrad",
+  "8f836df9bf16df0b": "Kommentera avsnitt",
+  "75c60f9bec8d5b56": "Kommentera ett avsnitt eller en tabellrad",
+  "9deafbf3c01aebeb": [
+    "Rad ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Avsnitt ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "f44703237d1a452d": [
+    "Tabellrad (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "4484f44ea2e44d9d": [
+    "Avsnitt (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "5b24a3932518c9e9": ["Ta bort kommentar på ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Du kan bifoga upp till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kommentarer per svar."
+  ]
 }

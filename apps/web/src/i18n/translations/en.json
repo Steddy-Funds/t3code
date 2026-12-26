@@ -3677,6 +3677,8 @@
   "b1214a64d0cb4cde": ["Stopped at its due date, ", ["time"]],
   "48e23fa68262519e": "Stopped with the thread above.",
   "477f02c1490be56c": ["Stopped with ", ["thread"], "."],
+  "9d1793e9b72e852a": "Ask something, or tell it to go on",
+  "ed3a3a1d8afc1858": "Ask it something",
   "d603ebcea143e3a6": ["Stopped with ", ["used"], " spent of its ", ["limit"], " budget"],
   "e885333e4a220d54": [
     "Stopped with ",
@@ -18314,7 +18316,7 @@
       "c": "More info"
     }
   ],
-  "b98758fde5f1896b": "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.",
+  "688506ecf5d05c39": "System alerts when a thread finishes, fails, or needs input or approval, or when a mail arrives. Applies to this device while T3 Code is open.",
   "8f3543ce0f2efc8f": "Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.",
   "ef17f1556922239b": "Notifications are unavailable in this browser. Sound only is still available.",
   "9ee6f063bf6f5ed6": "Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.",
@@ -19826,7 +19828,7 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Latest",
-  "cbf6a6bbc17e75e1": "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.",
+  "60485bced4071bcf": "Show a toast when another thread finishes, fails, or needs input or approval, or when a mail arrives, while this app has focus.",
   "83ca942c7163904f": "Combine matching repositories across environments.",
   "609da998ca13521e": "Order of projects in the sidebar project picker and command palette.",
   "b4c541137a76b351": "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.",
@@ -21825,8 +21827,8 @@
   "3792d438dd71b999": "pull request merge closed automatically sidebar",
   "6481013eafb34fdb": "pull request inactivity auto-settle merge close sidebar",
   "f1c5283ef348ebb4": "thread timeout activity sidebar",
-  "06fc34ffaa476b64": "notification sound alert completion input approval desktop",
-  "e53926e46882fb86": "notification toast popup completion input approval failure",
+  "77267df83ff67671": "notification sound alert completion input approval desktop mail",
+  "67f31bc2878ca4b5": "notification toast popup completion input approval failure mail",
   "5ac8ffe5a0115823": "locale translation english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 japanese 日本語 korean 한국어 russian русский swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "timestamp clock locale system browser os 12 hour 24 hour",
   "91e5a5c66217e7d0": "output token paragraph buffered wait turn legacy",
@@ -23497,6 +23499,14 @@
   "8a87fc86137536a5": "Sheets",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Preview limited to 1,000 pages.",
+  "7cc4f7bad77f0a3f": "Contents",
+  "c6861240108ac6e2": "Loading document",
+  "0308991226fe08fa": "Contents",
+  "4e6c567c255f6701": "This document didn't arrive.",
+  "3eaf38d94535fd6d": "This document is still arriving.",
+  "0b22ae1a228f0ad3": "This document couldn't be loaded.",
+  "956528642a762444": "Showing the first part of a long document.",
+  "405bccce26475b79": "Show the rest",
   "54be3592ceac7c09": [
     [
       "total",
@@ -27852,5 +27862,57 @@
   "a77a0bb59800869a": "Single",
   "f69f2ecee1f8801b": "Side by side",
   "3b5027192f9a223a": "Desktop",
-  "8d9ff8d11ae284b7": "Mobile"
+  "8d9ff8d11ae284b7": "Mobile",
+  "9e801c5f82e44a35": "Couldn't turn on notifications.",
+  "825fdb2eb6a54a4b": "Couldn't turn off notifications.",
+  "e0dc36d8a28d0ef3": "This connection can't change notifications on this machine.",
+  "0c59ed9d7549eefc": "Notify me",
+  "264d9717048d29e1": "Open T3 Code over HTTPS to turn on notifications.",
+  "ada4511cb935fa89": "Add T3 Code to your Home Screen, then open it from there.",
+  "07ee43e174cda6dd": "Notifications are blocked. Allow them in your browser or system settings.",
+  "59e0af057f2849c8": "This browser doesn't support push notifications.",
+  "359ff224b44b0637": ["Row: ", ["row"]],
+  "b1e5351adc95a635": ["Comment on ", ["label"]],
+  "d5d93ddde8c5c21a": "Selection is too long to comment on",
+  "153421f623c848b2": "Comment",
+  "eaf015ff5fdf4932": "Comment on table row",
+  "8f836df9bf16df0b": "Comment on section",
+  "75c60f9bec8d5b56": "Comment on a section or table row",
+  "9deafbf3c01aebeb": [
+    "Row ",
+    ["current"],
+    " of ",
+    ["total"],
+    ": arrows to move, Enter to comment"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Section ",
+    ["current"],
+    " of ",
+    ["total"],
+    ": arrows to move, Enter to comment"
+  ],
+  "f44703237d1a452d": [
+    "Table row (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ move · Enter to comment · Esc cancel"
+  ],
+  "4484f44ea2e44d9d": [
+    "Section (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ move · Enter to comment · Esc cancel"
+  ],
+  "5b24a3932518c9e9": ["Remove comment on ", ["label"]],
+  "b7beed1b816a67ee": [
+    "You can attach up to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comments per reply."
+  ]
 }

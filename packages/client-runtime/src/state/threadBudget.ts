@@ -25,6 +25,7 @@ import { type M, mSource, msg, part, plural } from "gt-i18n";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
@@ -102,6 +103,24 @@ export function createThreadBudgetAtoms<R, E>(
     ).pipe(Atom.withEquality(sameOwners), Atom.withLabel(`thread-budgets:owners:${environmentId}`)),
   );
 
+  const read = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "thread-budgets:read",
+    tag: WS_METHODS.threadBudgetRead,
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 60_000,
+    refreshTrigger: ({ environmentId, input: { threadId } }) =>
+      amountsAtomFamily(threadKey({ environmentId, threadId })),
+  });
+
+  const hasOthersAtomFamily = Atom.family((key: string) => {
+    const { environmentId, threadId } = parseThreadKey(key);
+    return Atom.make((get): boolean => {
+      if (Option.contains(get.self<boolean>(), true)) return true;
+      const result = get(read({ environmentId, input: { threadId } }));
+      return Option.exists(AsyncResult.value(result), hasOthersToShow);
+    }).pipe(Atom.withLabel(`thread-budget:has-others:${key}`));
+  });
+
   const scheduler = createAtomCommandScheduler();
   const oneAtATimePerThread = {
     mode: "serial" as const,
@@ -115,14 +134,8 @@ export function createThreadBudgetAtoms<R, E>(
     shownAtom: (environmentId: EnvironmentId) => shownAtom(environmentId),
     amountsAtom: (ref: ScopedThreadRef) => amountsAtomFamily(threadKey(ref)),
     ownersAtom: (environmentId: EnvironmentId) => ownersAtom(environmentId),
-    read: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "thread-budgets:read",
-      tag: WS_METHODS.threadBudgetRead,
-      staleTimeMs: 5_000,
-      refreshIntervalMs: 60_000,
-      refreshTrigger: ({ environmentId, input: { threadId } }) =>
-        amountsAtomFamily(threadKey({ environmentId, threadId })),
-    }),
+    hasOthersAtom: (ref: ScopedThreadRef) => hasOthersAtomFamily(threadKey(ref)),
+    read,
     set: createEnvironmentRpcCommand(runtime, {
       label: "thread-budgets:set",
       tag: WS_METHODS.threadBudgetSet,
@@ -335,6 +348,40 @@ export function nearWords(view: ThreadBudgetView, resolve: M = mSource): string 
   return null;
 }
 
+export function budgetToWatch(
+  thread: Pick<EnvironmentThreadShell, "settledOverride"> & { readonly source: BudgetedThread },
+): ThreadBudget | null {
+  return thread.settledOverride === "settled" || budgetStopCause(thread.source) !== null
+    ? null
+    : (thread.source.budget ?? null);
+}
+
+export function budgetRowWords(
+  view: ThreadBudgetView,
+  format: FormatMoment,
+  resolve: M = mSource,
+): { readonly left: string; readonly about: string } | null {
+  const left = nearWords(view, resolve);
+  if (left === null) return null;
+  if (view.near === "due" && view.due !== null)
+    return { left, about: momentOf(view.due.at, format) };
+  return view.money === null ? null : { left, about: formatBudgetUsd(view.money.limitUsd) };
+}
+
+export function stoppedComposerPlaceholder(
+  thread: BudgetedThread,
+  resolve: M = mSource,
+): string | null {
+  switch (budgetStopCause(thread)?.by) {
+    case "own":
+      return resolve(msg("Ask something, or tell it to go on"));
+    case "above":
+      return resolve(msg("Ask it something"));
+    case undefined:
+      return null;
+  }
+}
+
 export function whereItStopsWords(
   view: ThreadBudgetView,
   about: "money" | "due",
@@ -444,6 +491,9 @@ export interface ThreadBudgetBreakdown {
   } | null;
   readonly apps: { readonly usedUsd: number; readonly calls: number } | null;
 }
+
+export const hasOthersToShow = (read: Pick<ThreadBudgetRead, "agents" | "rest" | "apps">) =>
+  read.agents.length + read.rest.agents + read.apps.length > 0;
 
 export const isAgentLate = (agent: ThreadBudgetAgent, nowMs: number) =>
   !agent.isSettled && agent.dueAt !== null && DateTime.toEpochMillis(agent.dueAt) <= nowMs;

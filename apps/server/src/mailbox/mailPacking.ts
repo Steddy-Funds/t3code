@@ -1,4 +1,5 @@
 import {
+  MAIL_DOCUMENT_MAX_BYTES,
   type MailDraft,
   type MailDraftFile,
   mailDraftFileName,
@@ -136,6 +137,14 @@ export const packDraft = Effect.fn("mailPacking.packDraft")(function* <
     if (name === undefined) continue;
     files.push(yield* packFile(messageId, file, name));
     if ("path" in file) paths.set(name, file.path);
+  }
+  for (const document of said.documents ?? []) {
+    const packed = files.find(({ name }) => name === document.file);
+    if (packed !== undefined && packed.bytes > MAIL_DOCUMENT_MAX_BYTES) {
+      return yield* new MailDraftRefusedError({
+        problem: `The document "${document.title}" (${document.file}) is larger than 2 MB and can't open as a document.`,
+      });
+    }
   }
   if (page) {
     const file = names[drafted.length]!;

@@ -16,6 +16,100 @@ const FIXTURE_DB = NodePath.join(import.meta.dirname, "fixtures/desktop-launch/s
 const THREAD_TITLE = "Release launch check";
 const THREAD_MESSAGE = "The release opens and shows this thread.";
 const STEP_TIMEOUT_MS = 60_000;
+const SMOKE_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAHElEQVR4nGM0qrjDQA3ARBVTRg0aNWjUoBFsEAA9owGmYkd5nwAAAABJRU5ErkJggg==";
+
+const resolveDesktopServerEntry = (executablePath: string, appDir?: string): string => {
+  if (appDir) {
+    const resolvedApp = NodePath.resolve(appDir);
+    for (const candidate of [
+      NodePath.join(resolvedApp, "apps/server/dist/bin.mjs"),
+      NodePath.resolve(resolvedApp, "../server/dist/bin.mjs"),
+    ]) {
+      if (NodeFS.existsSync(candidate)) return candidate;
+    }
+    throw new Error(`Could not locate apps/server/dist/bin.mjs for --app ${resolvedApp}.`);
+  }
+  const executableDir = NodePath.dirname(NodePath.resolve(executablePath));
+  // Plain Node lacks Electron's ASAR fs patch, so check the archive file itself.
+  for (const archive of [
+    NodePath.join(executableDir, "resources/server.asar"),
+    NodePath.join(executableDir, "resources/app.asar"),
+    NodePath.resolve(executableDir, "../Resources/app.asar"),
+  ]) {
+    if (NodeFS.existsSync(archive)) return NodePath.join(archive, "apps/server/dist/bin.mjs");
+  }
+  throw new Error(`Could not locate app.asar or server.asar beside ${executablePath}.`);
+};
+
+const runMailThumbnailSmoke = (executablePath: string, serverEntry: string, scratchDir: string) =>
+  new Promise<void>((resolve, reject) => {
+    const inputPath = NodePath.join(scratchDir, "smoke-thumb.png");
+    const outputPath = NodePath.join(scratchDir, "smoke-thumb.webp");
+    NodeFS.writeFileSync(inputPath, Buffer.from(SMOKE_PNG_BASE64, "base64"));
+    const worker = NodeChildProcess.spawn(executablePath, [serverEntry, "__mail-thumbnail"], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => {
+      worker.kill("SIGKILL");
+      reject(new Error(`__mail-thumbnail timed out after ${STEP_TIMEOUT_MS}ms.`));
+    }, STEP_TIMEOUT_MS);
+    worker.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    worker.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    worker.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    worker.once("close", (code) => {
+      clearTimeout(timer);
+      const replyOk = stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0)
+        .some((line) => {
+          try {
+            const parsed = JSON.parse(line) as { readonly id?: unknown; readonly status?: unknown };
+            return parsed.id === 1 && parsed.status === "ok";
+          } catch {
+            return false;
+          }
+        });
+      if (code !== 0 || !replyOk) {
+        reject(new Error(`__mail-thumbnail exited ${code}:\n${stdout}${stderr}`));
+        return;
+      }
+      const output = NodeFS.existsSync(outputPath)
+        ? NodeFS.readFileSync(outputPath)
+        : Buffer.alloc(0);
+      if (
+        output.byteLength < 12 ||
+        output.subarray(0, 4).toString("ascii") !== "RIFF" ||
+        output.subarray(8, 12).toString("ascii") !== "WEBP"
+      ) {
+        reject(
+          new Error(`Expected a WebP thumbnail at ${outputPath} (got ${output.byteLength} bytes).`),
+        );
+        return;
+      }
+      resolve();
+    });
+    worker.stdin.on("error", () => {});
+    worker.stdin.end(
+      `${JSON.stringify({
+        id: 1,
+        inputPath,
+        outputPath,
+        maxResidentBytes: 512 * 1024 * 1024,
+      })}\n`,
+    );
+  });
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -121,7 +215,11 @@ try {
     }
     throw error;
   }
-  console.log("Desktop launch check passed: the app opened and showed the seeded thread.");
+  step = "running __mail-thumbnail";
+  await runMailThumbnailSmoke(executable, resolveDesktopServerEntry(executable, values.app), home);
+  console.log(
+    "Desktop launch check passed: the app opened, showed the seeded thread, and encoded a mail thumbnail.",
+  );
 } catch (error) {
   console.error(`Desktop launch check failed while ${step}.`);
   console.error(error instanceof Error ? error.message : error);

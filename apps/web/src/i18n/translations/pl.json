@@ -4460,6 +4460,8 @@
   "b1214a64d0cb4cde": ["Zatrzymano w terminie: ", ["time"]],
   "48e23fa68262519e": "Zatrzymano razem z wątkiem nadrzędnym.",
   "477f02c1490be56c": ["Zatrzymano razem z wątkiem ", ["thread"], "."],
+  "9d1793e9b72e852a": "Zapytaj o coś albo powiedz, by kontynuował",
+  "ed3a3a1d8afc1858": "Zapytaj go o coś",
   "d603ebcea143e3a6": ["Zatrzymano: wydano ", ["used"], " z budżetu ", ["limit"]],
   "e885333e4a220d54": [
     "Zatrzymano: wydano ",
@@ -20106,7 +20108,7 @@
       "c": "Więcej informacji"
     }
   ],
-  "b98758fde5f1896b": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem albo wymaga danych lub zatwierdzenia. Dotyczy tego urządzenia, gdy T3 Code jest otwarty.",
+  "688506ecf5d05c39": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem, wymaga danych lub zatwierdzenia albo gdy przyjdzie nowa poczta. Dotyczy tego urządzenia, gdy T3 Code jest otwarty.",
   "8f3543ce0f2efc8f": "Powiadomienia wymagają obsługiwanej przeglądarki przez HTTPS lub aplikacji pulpitowej. Sam dźwięk nadal jest dostępny.",
   "ef17f1556922239b": "Powiadomienia są niedostępne w tej przeglądarce. Sam dźwięk nadal jest dostępny.",
   "9ee6f063bf6f5ed6": "Zezwól na powiadomienia w ustawieniach przeglądarki lub systemu, a potem wybierz tę opcję ponownie. Sam dźwięk nadal jest dostępny.",
@@ -21646,7 +21648,7 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Najnowsza",
-  "cbf6a6bbc17e75e1": "Pokazuj powiadomienie, gdy inny wątek kończy się, kończy się niepowodzeniem lub wymaga danych wejściowych lub zatwierdzenia, gdy ta aplikacja ma fokus.",
+  "60485bced4071bcf": "Pokazuj powiadomienie, gdy inny wątek kończy się, kończy się niepowodzeniem, wymaga danych wejściowych lub zatwierdzenia albo gdy przyjdzie nowa poczta, gdy ta aplikacja ma fokus.",
   "83ca942c7163904f": "Łącz pasujące repozytoria między środowiskami.",
   "609da998ca13521e": "Kolejność projektów w selektorze projektów na pasku bocznym i palecie poleceń.",
   "b4c541137a76b351": "Zwiń wątki robocze i monitorowane do sekcji roboczej. Wracają na górę skrzynki odbiorczej, gdy potrzebują Cię. Nudny pasek boczny w Laboratorium nie ma sekcji roboczej.",
@@ -23748,8 +23750,8 @@
   "3792d438dd71b999": "pull request scalenie zamknięty automatycznie panel boczny",
   "6481013eafb34fdb": "pull request bezczynność automatyczne dokończenie scal zamknij panel boczny",
   "f1c5283ef348ebb4": "wątek limit czasu aktywność panel boczny",
-  "06fc34ffaa476b64": "powiadomienie dźwięk alert zakończenie wejście zatwierdzenie pulpit",
-  "e53926e46882fb86": "powiadomienie toast wyskakujące zakończenie wejście zatwierdzenie niepowodzenie",
+  "77267df83ff67671": "powiadomienie dźwięk alert zakończenie wejście zatwierdzenie pulpit poczta mail",
+  "67f31bc2878ca4b5": "powiadomienie toast wyskakujące zakończenie wejście zatwierdzenie niepowodzenie poczta mail",
   "5ac8ffe5a0115823": "locale translation english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 japanese 日本語 korean 한국어 russian русский swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "znacznik czasu zegar ustawienia regionalne system przeglądarka system operacyjny 12 godzinny 24 godzinny",
   "91e5a5c66217e7d0": "wyjście token akapit buforowany czekaj tura starszy tryb",
@@ -25591,6 +25593,14 @@
   "8a87fc86137536a5": "Arkusze",
   "397d7cee615a9376": [["count"], "+ stron"],
   "36e79f10e316305e": "Podgląd ograniczony do 1000 stron.",
+  "7cc4f7bad77f0a3f": "Spis treści",
+  "c6861240108ac6e2": "Wczytywanie dokumentu",
+  "0308991226fe08fa": "Spis treści",
+  "4e6c567c255f6701": "Ten dokument nie dotarł.",
+  "3eaf38d94535fd6d": "Ten dokument jest jeszcze w drodze.",
+  "0b22ae1a228f0ad3": "Nie udało się wczytać tego dokumentu.",
+  "956528642a762444": "Wyświetlono początek długiego dokumentu.",
+  "405bccce26475b79": "Pokaż resztę",
   "54be3592ceac7c09": [
     [
       "total",
@@ -30326,5 +30336,57 @@
   "a77a0bb59800869a": "Pojedynczo",
   "f69f2ecee1f8801b": "Obok siebie",
   "3b5027192f9a223a": "Komputer",
-  "8d9ff8d11ae284b7": "Telefon"
+  "8d9ff8d11ae284b7": "Telefon",
+  "9e801c5f82e44a35": "Nie udało się włączyć powiadomień.",
+  "825fdb2eb6a54a4b": "Nie udało się wyłączyć powiadomień.",
+  "e0dc36d8a28d0ef3": "To połączenie nie może zmieniać powiadomień na tej maszynie.",
+  "0c59ed9d7549eefc": "Powiadamiaj mnie",
+  "264d9717048d29e1": "Otwórz T3 Code przez HTTPS, aby włączyć powiadomienia.",
+  "ada4511cb935fa89": "Dodaj T3 Code do ekranu głównego, a następnie otwórz go stamtąd.",
+  "07ee43e174cda6dd": "Powiadomienia są zablokowane. Zezwól na nie w ustawieniach przeglądarki lub systemu.",
+  "59e0af057f2849c8": "Ta przeglądarka nie obsługuje powiadomień push.",
+  "359ff224b44b0637": ["Wiersz: ", ["row"]],
+  "b1e5351adc95a635": ["Skomentuj ", ["label"]],
+  "d5d93ddde8c5c21a": "Zaznaczenie jest za długie, aby dodać komentarz",
+  "153421f623c848b2": "Skomentuj",
+  "eaf015ff5fdf4932": "Skomentuj wiersz tabeli",
+  "8f836df9bf16df0b": "Skomentuj sekcję",
+  "75c60f9bec8d5b56": "Skomentuj sekcję lub wiersz tabeli",
+  "9deafbf3c01aebeb": [
+    "Wiersz ",
+    ["current"],
+    " z ",
+    ["total"],
+    ": strzałki, aby przejść, Enter, aby skomentować"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Sekcja ",
+    ["current"],
+    " z ",
+    ["total"],
+    ": strzałki, aby przejść, Enter, aby skomentować"
+  ],
+  "f44703237d1a452d": [
+    "Wiersz tabeli (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"
+  ],
+  "4484f44ea2e44d9d": [
+    "Sekcja (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"
+  ],
+  "5b24a3932518c9e9": ["Usuń komentarz do ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Możesz dołączyć maksymalnie ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " komentarzy na odpowiedź."
+  ]
 }

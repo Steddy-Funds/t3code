@@ -9,6 +9,7 @@ import {
   CommandId,
   EventId,
   MailFileHash,
+  MailFileName,
   MailId,
   ProjectId,
   ProviderDriverKind,
@@ -24,7 +25,9 @@ import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -34,9 +37,29 @@ import * as TestClock from "effect/testing/TestClock";
 import { HttpClientRequest, HttpClientResponse, HttpRouter, HttpServerResponse } from "effect/http";
 
 import * as AssetSigner from "./AssetSigner.ts";
+import { FreeDiskBytes } from "./AttachmentUpload.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as MailArrivals from "../mailbox/MailArrivals.ts";
+import * as Mailbox from "../mailbox/Mailbox.ts";
+import * as MailFiles from "../mailbox/MailFiles.ts";
+import * as MailThumbnails from "../mailbox/MailThumbnails.ts";
+import * as MailPush from "../mailbox/MailPush.ts";
+import * as MailScreener from "../mailbox/MailScreener.ts";
+import * as MailStore from "../mailbox/MailStore.ts";
+import * as MailWriter from "../mailbox/MailWriter.ts";
+import * as OutboxStore from "../mailbox/OutboxStore.ts";
+import {
+  envelopeOf,
+  key,
+  layerMachine,
+  mailId,
+  mailIdOf,
+  overLink,
+  setTime,
+  untilMailIs,
+} from "../mailbox/Mailbox.testkit.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -211,6 +234,7 @@ const layerNoRepositoryIdentities = Layer.succeed(
 const layerTest = Layer.mergeAll(
   TestClock.layer(),
   NodeHttpPlatform.layer,
+  Layer.succeed(FreeDiskBytes, () => Effect.succeed(100 * 1024 ** 3)),
   gitHubMediaDriver(() => new Response(null, { status: 404 })),
   layerNoRepositoryIdentities,
   layerConfig,
@@ -299,7 +323,207 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       expect(page["content-security-policy"]).toContain("sandbox");
       const drawing = yield* served("drawing.svg", "image/svg+xml");
       expect(drawing["content-disposition"]).toMatch(/^attachment/);
+      const thumbFallback = yield* issueAssetUrl({
+        resource: { ...resource, variant: "thumbnail" as const },
+        mailFile: { path: file, fileName: "drawing.svg", mimeType: "image/svg+xml" },
+      });
+      const [, , , thumbToken = "", thumbName = ""] = thumbFallback.relativeUrl.split("/");
+      const thumbAsset = yield* resolveAsset(thumbToken, thumbName);
+      if (thumbAsset?.kind !== "file") return expect.fail("expected a file");
+      expect(thumbAsset).toMatchObject({ path: file, download: true });
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    {
+      disabled: true,
+      scenario: "starts the mailbox and serves the original when sharp fails to load",
+    },
+    {
+      disabled: false,
+      scenario: "serves a copy only for grid requests under the original mail's access rules",
+    },
+  ])("$scenario", ({ disabled }) =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const env = yield* HostProcess.Environment;
+      const thumbnails = disabled
+        ? MailThumbnails.layer.pipe(
+            Layer.provide(
+              Layer.succeed(HostProcess.Environment, { ...env, NODE_OPTIONS: "--no-addons" }),
+            ),
+          )
+        : MailThumbnails.layer;
+      const layerMailbox = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
+        Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
+        Layer.provideMerge(
+          Layer.mergeAll(
+            Layer.succeed(MailWriter.MailWriter, { write: () => Effect.succeed(null) }),
+            MailScreener.layer,
+            MailPush.layer,
+            thumbnails,
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const source = path.join(stateDir, "shot.png");
+        const png = Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAHElEQVR4nGM0qrjDQA3ARBVTRg0aNWjUoBFsEAA9owGmYkd5nwAAAABJRU5ErkJggg==",
+          "base64",
+        );
+        const sha256 = MailFileHash.make(
+          "9a8f42a1709ba24a218a9de0565b3f90799c5a710e43ac64f1108e0c4c3e1a3b",
+        );
+        yield* fs.writeFile(source, png);
+        const mailbox = yield* Mailbox.Mailbox;
+        const arrivals = yield* MailArrivals.MailArrivals;
+        yield* arrivals.deliver({
+          envelope: envelopeOf(mailId, {}, [
+            {
+              sha256,
+              bytes: png.byteLength,
+              name: MailFileName.make("shot.png"),
+              mimeType: "image/png",
+            },
+          ]),
+          key,
+          arrivedOver: overLink,
+        });
+        yield* arrivals.adoptFile({ mailId, key, sha256, path: source });
+        yield* untilMailIs(mailbox, "open");
+        const other = mailIdOf("without pictures");
+        yield* arrivals.deliver({ envelope: envelopeOf(other), key, arrivedOver: overLink });
+        yield* untilMailIs(mailbox, "open", other);
+        const resource = { _tag: "mail-file", mailId, sha256 } as const;
+        const grid = { ...resource, variant: "thumbnail" } as const;
+        const refused = yield* mailbox.file({ ...grid, mailId: other }).pipe(Effect.flip);
+        expect(refused._tag).toBe("MailNotFoundError");
+        const mailFile = yield* mailbox.file(grid);
+        const resolve = (relativeUrl: string) => {
+          const [, , , token = "", name = ""] = relativeUrl.split("/");
+          return resolveAsset(token, name);
+        };
+        const thumbnail = yield* issueAssetUrl({ resource: grid, mailFile });
+        const original = yield* issueAssetUrl({ resource, mailFile });
+        const download = yield* issueAssetUrl({
+          resource: { ...grid, disposition: "attachment" },
+          mailFile,
+        });
+        const resolvedThumbnail = yield* resolve(thumbnail.relativeUrl);
+        expect(resolvedThumbnail).toMatchObject({
+          kind: "file",
+          path: disabled ? mailFile.path : `${mailFile.path}.thumb.webp`,
+          fileName: disabled ? "shot.png" : "shot.webp",
+          mimeType: disabled ? "image/png" : "image/webp",
+          download: false,
+          ...(disabled ? {} : { inlineFileName: true }),
+        });
+        if (resolvedThumbnail?.kind !== "file") return expect.fail("expected a file");
+        const thumbnailHeaders = (yield* assetFileResponse(resolvedThumbnail)).headers;
+        expect(thumbnailHeaders["content-type"]).toBe(disabled ? "image/png" : "image/webp");
+        expect(thumbnailHeaders["content-disposition"]).toBe(
+          disabled ? undefined : 'inline; filename="shot.webp"',
+        );
+        expect(yield* resolve(original.relativeUrl)).toMatchObject({
+          path: mailFile.path,
+          mimeType: "image/png",
+          download: false,
+        });
+        expect(yield* resolve(download.relativeUrl)).toMatchObject({
+          path: mailFile.path,
+          download: true,
+        });
+        yield* fs.remove(mailFile.path);
+        expect(yield* resolve(thumbnail.relativeUrl)).toBeNull();
+      }).pipe(Effect.provide(layerMailbox));
+    }).pipe(Effect.provide(layerMachine.pipe(Layer.provideMerge(layerTest)))),
+  );
+
+  it.effect(
+    "serves originals with no-store when seven grid requests wait on a hung encoder, while the viewer original still loads",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const liveClock = yield* Clock.Clock;
+          const liveTest = Layer.merge(layerTest, Layer.succeed(Clock.Clock, liveClock));
+          const encoderStarted = yield* Deferred.make<void>();
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              liveTest,
+              Layer.succeed(Orchestrator.OrchestratorV2, orchestrator),
+              MailThumbnails.layerWithEncoder(
+                () =>
+                  Deferred.succeed(encoderStarted, undefined).pipe(Effect.andThen(Effect.never)),
+                { requestWaitMs: 50 },
+              ).pipe(Layer.provide(liveTest)),
+            ),
+          );
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mail-hung-grid-" });
+          const png = Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAHElEQVR4nGM0qrjDQA3ARBVTRg0aNWjUoBFsEAA9owGmYkd5nwAAAABJRU5ErkJggg==",
+            "base64",
+          );
+          const gridUrls: Array<string> = [];
+          let viewerUrl = "";
+          for (let index = 0; index < 7; index += 1) {
+            const sha256 = MailFileHash.make(String(index).repeat(64));
+            const filePath = path.join(root, sha256);
+            yield* fs.writeFile(filePath, png);
+            const mailFile = {
+              path: filePath,
+              fileName: `shot-${index}.png`,
+              mimeType: "image/png",
+            };
+            const resource = { _tag: "mail-file", mailId, sha256 } as const;
+            const grid = yield* issueAssetUrl({
+              resource: { ...resource, variant: "thumbnail" },
+              mailFile,
+            }).pipe(Effect.provide(shared));
+            gridUrls.push(`http://localhost${grid.relativeUrl}`);
+            if (index === 0) {
+              const original = yield* issueAssetUrl({ resource, mailFile }).pipe(
+                Effect.provide(shared),
+              );
+              viewerUrl = `http://localhost${original.relativeUrl}`;
+            }
+          }
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          const gridFiber = yield* Effect.forEach(
+            gridUrls,
+            (url) => Effect.promise(() => handler(new Request(url))),
+            { concurrency: "unbounded" },
+          ).pipe(Effect.forkChild({ startImmediately: true }));
+          yield* Deferred.await(encoderStarted);
+          const viewerResponse = yield* Effect.promise(() => handler(new Request(viewerUrl)));
+          expect(viewerResponse.status).toBe(200);
+          expect(viewerResponse.headers.get("content-type")).toBe("image/png");
+          expect(viewerResponse.headers.get("cache-control")).toBe("private, max-age=3600");
+          const viewerBytes = yield* Effect.promise(() => viewerResponse.arrayBuffer());
+          expect(new Uint8Array(viewerBytes)).toEqual(new Uint8Array(png));
+          const gridResponses = yield* Fiber.join(gridFiber);
+          for (const response of gridResponses) {
+            expect(response.status).toBe(200);
+            expect(response.headers.get("content-type")).toBe("image/png");
+            expect(response.headers.get("cache-control")).toBe("no-store");
+            expect(response.headers.get("etag")).toBeNull();
+            expect(new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()))).toEqual(
+              new Uint8Array(png),
+            );
+          }
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("gives a sandbox run's log only as a download, and for an hour", () =>

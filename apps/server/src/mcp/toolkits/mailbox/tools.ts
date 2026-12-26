@@ -6,6 +6,7 @@ import {
   MailClosing,
   MailCombinedAnswer,
   MailDelivery,
+  MailDocument,
   MailDraft,
   MailFile,
   MailId,
@@ -85,6 +86,9 @@ const saidParameters = {
       }),
     ),
   ).annotate({ description: "One-click replies beside the questions, such as `Ship it`." }),
+  documents: Schema.optional(Schema.Array(MailDocument)).annotate({
+    description: "Contents list: Markdown `file` names in `files`.",
+  }),
   files: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -156,6 +160,7 @@ const SentMailMessage = Schema.Union([
     questions: Schema.optionalKey(Schema.Array(MailQuestion)),
     combined: Schema.optionalKey(Schema.Array(MailCombinedAnswer)),
     actions: Schema.optionalKey(Schema.Array(ComposerAction)),
+    documents: Schema.optionalKey(Schema.Array(MailDocument)),
     files: Schema.Array(
       Schema.Struct({ name: MailFile.fields.name, caption: MailFile.fields.caption }),
     ),

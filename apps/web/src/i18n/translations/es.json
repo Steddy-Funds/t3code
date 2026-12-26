@@ -3763,6 +3763,8 @@
   "b1214a64d0cb4cde": ["Detenido al vencer el plazo: ", ["time"]],
   "48e23fa68262519e": "Detenido junto con el hilo superior.",
   "477f02c1490be56c": ["Detenido junto con ", ["thread"], "."],
+  "9d1793e9b72e852a": "Pregunta algo o dile que continúe",
+  "ed3a3a1d8afc1858": "Pregúntale algo",
   "d603ebcea143e3a6": ["Detenido con ", ["used"], " gastados de su presupuesto de ", ["limit"]],
   "e885333e4a220d54": [
     "Detenido con ",
@@ -18570,7 +18572,7 @@
       "c": "Más información"
     }
   ],
-  "b98758fde5f1896b": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación. Se aplica a este dispositivo mientras T3 Code está abierto.",
+  "688506ecf5d05c39": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación, o cuando llega un correo. Se aplica a este dispositivo mientras T3 Code está abierto.",
   "8f3543ce0f2efc8f": "Las notificaciones requieren un navegador compatible con HTTPS, o la app de escritorio. Solo sonido sigue disponible.",
   "ef17f1556922239b": "Las notificaciones no están disponibles en este navegador. Solo sonido sigue disponible.",
   "9ee6f063bf6f5ed6": "Permite las notificaciones en los ajustes del navegador o del sistema y vuelve a elegir esta opción. Solo sonido sigue disponible.",
@@ -20094,7 +20096,7 @@
   "7c0512387c3a42ea": "Estable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Última",
-  "cbf6a6bbc17e75e1": "Muestra un aviso cuando otro hilo termina, falla o necesita una respuesta o aprobación mientras la app está en primer plano.",
+  "60485bced4071bcf": "Muestra un aviso cuando otro hilo termina, falla o necesita una respuesta o aprobación, o cuando llega un correo, mientras la app está en primer plano.",
   "83ca942c7163904f": "Combina los repositorios coincidentes de distintos entornos.",
   "609da998ca13521e": "Orden de los proyectos en el selector de la barra lateral y en la paleta de comandos.",
   "b4c541137a76b351": "Agrupa los hilos activos y en seguimiento en la sección En curso. Vuelven arriba de la bandeja de entrada cuando te necesitan. La barra lateral simple (en Experimentos) no tiene sección En curso.",
@@ -22119,8 +22121,8 @@
   "3792d438dd71b999": "pull request fusionar cerrada automáticamente barra lateral",
   "6481013eafb34fdb": "pull request inactividad resolución automática fusionar cerrar barra lateral",
   "f1c5283ef348ebb4": "hilo tiempo de espera actividad barra lateral",
-  "06fc34ffaa476b64": "notificación sonido alerta finalización respuesta aprobación escritorio",
-  "e53926e46882fb86": "notificación aviso emergente finalización respuesta aprobación error",
+  "77267df83ff67671": "notificación sonido alerta finalización respuesta aprobación escritorio correo",
+  "67f31bc2878ca4b5": "notificación aviso emergente finalización respuesta aprobación error correo",
   "5ac8ffe5a0115823": "locale traducción english inglés deutsch alemán español spanish français francés português portugués brasil brasileño chino 中文 japonés 日本語 coreano 한국어 ruso русский sueco swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "marca de tiempo reloj configuración regional sistema navegador so 12 horas 24 horas",
   "91e5a5c66217e7d0": "salida token párrafo en búfer esperar turno heredado",
@@ -23830,6 +23832,14 @@
   "8a87fc86137536a5": "Hojas",
   "397d7cee615a9376": ["Más de ", ["count"], " páginas"],
   "36e79f10e316305e": "La vista previa se limita a 1000 páginas.",
+  "7cc4f7bad77f0a3f": "Contenido",
+  "c6861240108ac6e2": "Cargando documento",
+  "0308991226fe08fa": "Contenido",
+  "4e6c567c255f6701": "Este documento no llegó.",
+  "3eaf38d94535fd6d": "Este documento aún está llegando.",
+  "0b22ae1a228f0ad3": "No se pudo cargar este documento.",
+  "956528642a762444": "Mostrando la primera parte de un documento largo.",
+  "405bccce26475b79": "Mostrar el resto",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28350,5 +28360,57 @@
   "a77a0bb59800869a": "Individual",
   "f69f2ecee1f8801b": "En paralelo",
   "3b5027192f9a223a": "Escritorio",
-  "8d9ff8d11ae284b7": "Móvil"
+  "8d9ff8d11ae284b7": "Móvil",
+  "9e801c5f82e44a35": "No se pudieron activar las notificaciones.",
+  "825fdb2eb6a54a4b": "No se pudieron desactivar las notificaciones.",
+  "e0dc36d8a28d0ef3": "Esta conexión no puede cambiar las notificaciones en esta máquina.",
+  "0c59ed9d7549eefc": "Notificarme",
+  "264d9717048d29e1": "Abre T3 Code a través de HTTPS para activar las notificaciones.",
+  "ada4511cb935fa89": "Añade T3 Code a tu pantalla de inicio y ábrelo desde ahí.",
+  "07ee43e174cda6dd": "Las notificaciones están bloqueadas. Permítelas en los ajustes del navegador o del sistema.",
+  "59e0af057f2849c8": "Este navegador no admite notificaciones push.",
+  "359ff224b44b0637": ["Fila: ", ["row"]],
+  "b1e5351adc95a635": ["Comentar en ", ["label"]],
+  "d5d93ddde8c5c21a": "La selección es demasiado larga para comentar",
+  "153421f623c848b2": "Comentar",
+  "eaf015ff5fdf4932": "Comentar en la fila de la tabla",
+  "8f836df9bf16df0b": "Comentar en la sección",
+  "75c60f9bec8d5b56": "Comentar en una sección o fila de tabla",
+  "9deafbf3c01aebeb": [
+    "Fila ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": flechas para mover, Intro para comentar"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Sección ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": flechas para mover, Intro para comentar"
+  ],
+  "f44703237d1a452d": [
+    "Fila de tabla (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Intro comentar · Esc cancelar"
+  ],
+  "4484f44ea2e44d9d": [
+    "Sección (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Intro comentar · Esc cancelar"
+  ],
+  "5b24a3932518c9e9": ["Eliminar comentario en ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Puedes adjuntar hasta ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comentarios por respuesta."
+  ]
 }

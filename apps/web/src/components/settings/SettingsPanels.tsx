@@ -948,8 +948,8 @@ export function GeneralSettingsPanel() {
           {...setting("in-app-notifications")}
           description={
             <T>
-              Show a toast when another thread finishes, fails, or needs input or approval while
-              this app has focus.
+              Show a toast when another thread finishes, fails, or needs input or approval, or when
+              a mail arrives, while this app has focus.
             </T>
           }
           control={

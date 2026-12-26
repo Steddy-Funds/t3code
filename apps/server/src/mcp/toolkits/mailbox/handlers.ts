@@ -160,13 +160,13 @@ const messageOf = (message: MailOutbox.SentMailMessage) => {
     const { by, at, reply, delivery } = message;
     return { by, at, reply: { ...reply, files: reply.files.map(({ name }) => name) }, delivery };
   }
-  const { by, seq, at, body, questions, combined, actions, files } = message;
+  const { by, seq, at, body, questions, combined, actions, documents, files } = message;
   return {
     by,
     seq,
     at,
     body,
-    ...given({ questions, combined, actions }),
+    ...given({ questions, combined, actions, documents }),
     files: files.map(({ name, caption }) => ({ name, ...given({ caption }) })),
   };
 };
@@ -196,7 +196,7 @@ const make = Effect.gen(function* () {
 
   const partsOf = Effect.fnUntraced(function* (
     caller: Caller,
-    { questions, combined, actions, panel, files }: SaidParameters,
+    { questions, combined, actions, documents, panel, files }: SaidParameters,
   ) {
     const sandbox = sandboxOf(caller.scope);
     const checkout = files || (panel && "path" in panel) ? yield* checkoutOf(caller) : null;
@@ -214,7 +214,7 @@ const make = Effect.gen(function* () {
         ...given({ name: name ?? file.name, caption, group, mobile }),
       })),
     );
-    const parts = given({ questions, combined, actions, files: files && attached });
+    const parts = given({ questions, combined, actions, documents, files: files && attached });
     if (!panel || "html" in panel) return { ...parts, ...given({ panel }) };
     const file = yield* here(panel.path);
     if (!isHtmlFile(sandbox === undefined ? file.path : panel.path)) {

@@ -34,6 +34,7 @@ import { Spinner } from "../ui/spinner";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { readMailDraft, type MailRef } from "./mailDraft";
 import { MailQuestionCount } from "./MailQuestionCount";
+import { useMailTextCommentsSettlement } from "./MailTextComments";
 import type { MailReplyControl } from "./useMailReply";
 
 export function MailComposer({ control }: { control: MailReplyControl }) {
@@ -49,6 +50,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const { text } = reply;
   const files = filesWithoutMarkedCopies(reply);
   const { seen, send, awayReason } = control;
+  const textComments = useMailTextCommentsSettlement();
   const locked = sending || !canReply;
   const questionCount = <MailQuestionCount control={control} />;
   const speech = useTextFieldSpeech({
@@ -79,9 +81,15 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const act = (action: ComposerAction) => {
     if (action === done) return void control.finish();
     const chip = chips.find((each) => each.action === action);
-    if (chip) speech.submitAfterDictation((said) => void send(said, seen, chip));
+    if (chip) {
+      if (!textComments.settleBeforeSend()) return;
+      speech.submitAfterDictation((said) => void send(said, seen, chip));
+    }
   };
-  const submit = () => speech.submitAfterDictation((said) => void send(said, seen));
+  const submit = () => {
+    if (!textComments.settleBeforeSend()) return;
+    speech.submitAfterDictation((said) => void send(said, seen));
+  };
   const actionsDisabledReason = canReply
     ? (awayReason ??
       (sending ? gt`Sending` : uploads.length > 0 ? gt`Files are still uploading` : null))
@@ -91,7 +99,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     awayReason !== null ||
     speech.preparing ||
     uploads.length > 0 ||
-    (control.isEmpty && !speech.blocksSubmission);
+    (control.isEmpty && !speech.blocksSubmission && !textComments.hasPendingComment);
 
   const sendOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const intent = composerSubmissionIntentForKey({

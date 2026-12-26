@@ -14,6 +14,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
@@ -21,6 +22,7 @@ import * as Stream from "effect/Stream";
 
 import { FreeDiskBytes } from "../assets/AttachmentUpload.ts";
 import * as ServerConfig from "../config.ts";
+import * as MailThumbnails from "./MailThumbnails.ts";
 
 const KEPT_FREE_BYTES = 10 * 1024 ** 3;
 
@@ -92,6 +94,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
+  const thumbnails = yield* Effect.serviceOption(MailThumbnails.MailThumbnails);
   const hashOf = (file: string) =>
     hashOfFile(file).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
   const folder = path.join(stateDir, "mailbox", "files");
@@ -99,6 +102,9 @@ const make = Effect.gen(function* () {
   const locks = yield* KeyedLock.make<string>();
 
   const pathOf = (sha256: MailFileHash) => path.join(folder, sha256);
+
+  const enqueueThumbnail = (sha256: MailFileHash) =>
+    Option.isSome(thumbnails) ? thumbnails.value.enqueue(pathOf(sha256)) : Effect.void;
 
   const isHere = (sha256: MailFileHash) =>
     fileSystem.exists(pathOf(sha256)).pipe(Effect.orElseSucceed(() => false));
@@ -141,6 +147,7 @@ const make = Effect.gen(function* () {
       });
       const kept = yield* hashOf(copy);
       yield* fileSystem.rename(copy, pathOf(kept.sha256));
+      yield* enqueueThumbnail(kept.sha256);
       return kept;
     }).pipe(Effect.ensuring(fileSystem.remove(copy, { force: true }).pipe(Effect.ignore)));
   }, asStorageError("files.keepCopyOf"));
@@ -155,6 +162,7 @@ const make = Effect.gen(function* () {
     yield* fileSystem.link(source, link).pipe(
       Effect.catch(() => fileSystem.copyFile(source, link)),
       Effect.andThen(fileSystem.rename(link, pathOf(sha256))),
+      Effect.andThen(enqueueThumbnail(sha256)),
       Effect.ensuring(fileSystem.remove(link, { force: true }).pipe(Effect.ignore)),
     );
   }, asStorageError("files.adopt"));
@@ -210,6 +218,7 @@ const make = Effect.gen(function* () {
         return yield* new MailFileSpoiltError({ sha256 });
       }
       yield* fileSystem.rename(part, pathOf(sha256));
+      yield* enqueueThumbnail(sha256);
       return { sha256, state: "here" as const, receivedBytes: bytes };
     }).pipe((receiving) => locks.withLock(part, receiving));
   }, asStorageError("files.receive"));

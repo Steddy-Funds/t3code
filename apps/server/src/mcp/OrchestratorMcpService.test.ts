@@ -4057,6 +4057,34 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         });
 
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* orchestrator.dispatch({
+          type: "thread.pause.add",
+          commandId: CommandId.make("child:pause"),
+          threadId: childThreadId!,
+          cause: { type: "budget", id: "budget:above", at: "1970-01-01T00:00:00.000Z" },
+        });
+        const readChild = service.readThread(scope, { threadId: childThreadId! });
+        const sendToChild = (createdBy: "agent" | "user") =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "mcp",
+            commandId: CommandId.make(`child:${createdBy}`),
+            threadId: childThreadId!,
+            messageId: MessageId.make(`child:${createdBy}`),
+            text: "Go on.",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+        const { thread: stopped } = yield* readChild;
+        assert.include(stopped.pausedByBudget, "paused because a budget above it is used up");
+        yield* sendToChild("agent");
+        const { thread: held } = yield* readChild;
+        assert.include(held.pausedByBudget, "It goes on when the budget is raised");
+        yield* sendToChild("user");
+        const { thread: atWork } = yield* readChild;
+        assert.isNotNull(atWork.activeRunId);
+        assert.isUndefined(atWork.pausedByBudget);
         yield* TestClock.adjust("1 minute");
         yield* orchestrator.dispatch({
           type: "message.dispatch",

@@ -59,6 +59,9 @@ export async function runCliCommand() {
   } else if (command === "__peer-name-lookup") {
     const { runPeerNameLookupWorker } = await import("./peer/peerNameLookupWorker.ts");
     runPeerNameLookupWorker();
+  } else if (command === "__mail-thumbnail") {
+    const { runMailThumbnailWorker } = await import("./mailbox/mailThumbnailWorker.ts");
+    process.exitCode = await runMailThumbnailWorker();
   } else if (command === "__speech-worker") {
     const mode = process.argv[3];
     if (mode === "synthesis") {

@@ -90,6 +90,7 @@ import {
   presentProviderGoal,
   providerGoalControls,
 } from "@t3tools/client-runtime/state/thread-execution";
+import { stoppedComposerPlaceholder } from "@t3tools/client-runtime/state/threadBudget";
 import { resolveSubagentPillSegment } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   formatModelSelectionEffort,
@@ -563,6 +564,7 @@ function ThreadDetailBody(
 ) {
   const gt = useGT();
   const messages = useMessages();
+  const stoppedPlaceholder = stoppedComposerPlaceholder(props.selectedThread.source, messages);
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const deviceType = useDeviceType();
   const workspace = useWorkspaceTabs();
@@ -2342,6 +2344,7 @@ function ThreadDetailBody(
                         promptSuggestion={
                           props.draftMode ||
                           !props.canOperateThread ||
+                          stoppedPlaceholder !== null ||
                           props.activePendingApproval !== null ||
                           props.activePendingUserInput !== null
                             ? null
@@ -2354,7 +2357,7 @@ function ThreadDetailBody(
                             ? props.activePendingApproval.supportsFeedback
                               ? gt`Send feedback to decline this request`
                               : gt`Send a message to decline and redirect the agent`
-                            : gt`Ask anything`
+                            : (stoppedPlaceholder ?? gt`Ask anything`)
                         }
                         contentMaxWidth={contentMaxWidth}
                         draftControls={props.draftMode?.controls(draftViewportHeight)}

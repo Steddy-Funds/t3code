@@ -587,6 +587,7 @@
   "4304f3ced19b36b9": "Este servidor aceita apenas mensagens assinadas. Envie pelo app do Mac para assinar.",
   "58fa4651274543f5": "Este servidor aceita apenas mensagens assinadas.",
   "cdc35d2f14abaed2": "Sua chave de assinatura não está fixada neste servidor.",
+  "08d3a1bd16f4c921": "Citação",
   "6e0ac92f285866e9": ["Indisponível neste servidor: ", ["hint"]],
   "a033a865a7861bfe": ["Autenticado como ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Autenticado como ", ["account"]],
@@ -10377,6 +10378,7 @@
   "6f642c54c3a064a3": "Falha ao copiar o texto da mensagem.",
   "6a15ab9d4cc9d3ec": "Texto copiado",
   "c6897ec42f74d0ff": "Não foi possível preparar a mensagem para assinatura.",
+  "78b1d51a9ff5c383": "O servidor retornou uma mensagem diferente da exibida na tela. A assinatura foi cancelada.",
   "edd7b87a2f992c82": "Não foi possível assinar esta mensagem.",
   "bf9777ec72358bba": "Não foi possível salvar a assinatura neste servidor.",
   "6ce23518d5bae6ea": "Mensagem assinada",
@@ -10695,7 +10697,7 @@
     ]
   ],
   "7e42ba5a68cca2de": "Não encontrado",
-  "08d3a1bd16f4c921": "Citação",
+  "920c5e84aca64d97": "Não verificado",
   "fd5cc2847a7f1fdc": [
     "Não foi possível encontrar a citação da mensagem ",
     {
@@ -11858,6 +11860,8 @@
   "1bd98f59414358a4": "Atualize este servidor antes de iniciar vários modelos.",
   "98ff6ffef110f33d": "Escolha os modelos e um branch base",
   "7c4076aaba473d60": "Vários modelos exigem uma nova thread em um projeto Git. Cada um ganha o próprio worktree.",
+  "2cc242e2cf66d78c": "Substituir uma mensagem exige assinatura.",
+  "1f6731162ae828aa": "Substituir uma mensagem exige assinatura pelo app do Mac.",
   "84c79b5ed7054100": "Mensagem na fila não atualizada",
   "e18c29458a24c692": "Uma mensagem na fila não pode ir para um chat paralelo. Remova /side ou /btw para salvá-la.",
   "592397da9be96acd": "Inicie uma thread no Codex primeiro",
@@ -18520,6 +18524,7 @@
   "99f9f0c33c60325e": "Não foi possível assinar a retirada.",
   "1f27b8e5513403e9": "Não foi possível registrar a retirada neste servidor.",
   "e1aee31d58311cd3": "Por que isto não vale mais",
+  "b8ccf39c273ed873": "Não foi possível carregar os tópicos que citam esta mensagem.",
   "053d33446d44b43c": "Não foi possível notificar os tópicos selecionados.",
   "c116553719216b67": [
     [
@@ -18547,9 +18552,10 @@
   "e1daf497bc725d8e": "Notificar tópicos sobre a retirada",
   "e675740e85fc5119": "Nenhum outro tópico cita esta mensagem.",
   "41ba1b5e8d4c73d6": "Verá se executar novamente",
+  "e74a14ffc15ecb32": "Notificado",
   "622a159ad0eabdcb": "Em execução",
   "946196e49bad6204": "Concluído",
-  "ee2e4562ff3c6874": "Aguardando",
+  "26ebf66d1cef18d6": "Ocioso",
   "dbb7cfcafb948ebf": "Assinar com",
   "4c86020ced5afd21": [
     "Em ",
@@ -22402,9 +22408,6 @@
   "f82f8b6c8ffba4a2": "Fixe uma chave em uma máquina primeiro",
   "5809edc8b4e7a01e": "Nenhuma chave de assinatura disponível neste Mac",
   "949e0bf3c39b7cbe": "Não foi possível adicionar a pessoa",
-  "1ba4f53544d83671": "Não foi possível carregar a mensagem para assinar",
-  "9c9705e15009a138": "Não foi possível assinar a mensagem",
-  "60b1761eb21f0178": "Não foi possível salvar a assinatura",
   "7f879e9053679146": "Nome (opcional)",
   "46061fcd12852e15": "Copiar chave pública",
   "27d6ed6171b8954e": "Abrir chaves do GitHub",

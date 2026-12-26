@@ -609,6 +609,7 @@
   "4304f3ced19b36b9": "Ten serwer przyjmuje tylko podpisane wiadomości. Wyślij z aplikacji na Mac, aby podpisać.",
   "58fa4651274543f5": "Ten serwer przyjmuje tylko podpisane wiadomości.",
   "cdc35d2f14abaed2": "Twój klucz podpisujący nie jest przypięty na tym serwerze.",
+  "08d3a1bd16f4c921": "Cytat",
   "6e0ac92f285866e9": ["Niedostępne na tym serwerze: ", ["hint"]],
   "a033a865a7861bfe": ["Uwierzytelniono jako ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Uwierzytelniono jako ", ["account"]],
@@ -11363,6 +11364,7 @@
   "6f642c54c3a064a3": "Nie udało się skopiować treści wiadomości.",
   "6a15ab9d4cc9d3ec": "Skopiowano tekst",
   "c6897ec42f74d0ff": "Nie udało się przygotować wiadomości do podpisania.",
+  "78b1d51a9ff5c383": "Serwer zwrócił inną wiadomość niż ta na ekranie. Podpisywanie zostało anulowane.",
   "edd7b87a2f992c82": "Nie udało się podpisać tej wiadomości.",
   "bf9777ec72358bba": "Nie udało się zapisać podpisu na tym serwerze.",
   "6ce23518d5bae6ea": "Podpisano wiadomość",
@@ -11695,7 +11697,7 @@
     ]
   ],
   "7e42ba5a68cca2de": "Nie znaleziono",
-  "08d3a1bd16f4c921": "Cytat",
+  "920c5e84aca64d97": "Niesprawdzono",
   "fd5cc2847a7f1fdc": [
     "Nie można znaleźć cytatu dla wiadomości ",
     {
@@ -12901,6 +12903,8 @@
   "1bd98f59414358a4": "Zaktualizuj ten serwer przed uruchomieniem wielu modeli.",
   "98ff6ffef110f33d": "Wybierz modele i gałąź bazową",
   "7c4076aaba473d60": "Wiele modeli wymaga nowego wątku w projekcie Git. Każdy dostanie własny worktree.",
+  "2cc242e2cf66d78c": "Zastąpienie wiadomości wymaga podpisu.",
+  "1f6731162ae828aa": "Zastąpienie wiadomości wymaga podpisu z aplikacji na Macu.",
   "84c79b5ed7054100": "Wiadomość w kolejce nie została zaktualizowana",
   "e18c29458a24c692": "Wiadomość w kolejce nie może przejść do czatu bocznego. Usuń /side lub /btw, aby ją zapisać.",
   "592397da9be96acd": "Najpierw uruchom wątek Codex",
@@ -18318,7 +18322,7 @@
   ],
   "220872060b083701": "Żadne urządzenie nie połączyło się jeszcze przez T3 Connect.",
   "4de11659532e840c": "Niepowodzenie",
-  "1bd6cbce8aeaade3": "Nie sprawdzono",
+  "1bd6cbce8aeaade3": "Niesprawdzono",
   "7c40c7c6662797ee": "API schowka jest niedostępne podczas kopiowania diagnostyki połączenia.",
   "933e1fd1e99baa07": "Nie udało się skopiować diagnostyki połączenia do schowka.",
   "60c0e3f0470094ed": "ponawianie",
@@ -19966,6 +19970,7 @@
   "99f9f0c33c60325e": "Nie udało się podpisać wycofania.",
   "1f27b8e5513403e9": "Nie udało się zapisać wycofania na tym serwerze.",
   "e1aee31d58311cd3": "Dlaczego to już nie obowiązuje",
+  "b8ccf39c273ed873": "Nie udało się wczytać wątków cytujących tę wiadomość.",
   "053d33446d44b43c": "Nie udało się powiadomić wybranych wątków.",
   "c116553719216b67": [
     [
@@ -19997,9 +20002,10 @@
   "e1daf497bc725d8e": "Powiadom wątki o wycofaniu",
   "e675740e85fc5119": "Żadne inne wątki nie cytują tej wiadomości.",
   "41ba1b5e8d4c73d6": "Zobaczy to, jeśli uruchomi się ponownie",
+  "e74a14ffc15ecb32": "Powiadomiono",
   "622a159ad0eabdcb": "Działa",
   "946196e49bad6204": "Zakończono",
-  "ee2e4562ff3c6874": "Oczekuje",
+  "26ebf66d1cef18d6": "Bezczynny",
   "dbb7cfcafb948ebf": "Podpisuj kluczem",
   "4c86020ced5afd21": [
     "W ",
@@ -24019,9 +24025,6 @@
   "f82f8b6c8ffba4a2": "Najpierw przypnij klucz na maszynie",
   "5809edc8b4e7a01e": "Na tym Macu nie ma dostępnego klucza podpisu",
   "949e0bf3c39b7cbe": "Nie udało się dodać osoby",
-  "1ba4f53544d83671": "Nie udało się wczytać wiadomości do podpisania",
-  "9c9705e15009a138": "Nie udało się podpisać wiadomości",
-  "60b1761eb21f0178": "Nie udało się zapisać podpisu",
   "7f879e9053679146": "Imię i nazwisko (opcjonalnie)",
   "46061fcd12852e15": "Kopiuj klucz publiczny",
   "27d6ed6171b8954e": "Otwórz klucze GitHub",

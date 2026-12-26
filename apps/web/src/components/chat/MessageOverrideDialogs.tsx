@@ -164,6 +164,7 @@ export function OverrideNotifyDialog() {
 function OverrideNotifyDialogInner({ pending }: { readonly pending: PendingOverrideNotify }) {
   const gt = useGT();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [holders, setHolders] = useState<ReadonlyArray<OverrideHolder>>([]);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<ThreadId>>(new Set());
@@ -189,12 +190,31 @@ function OverrideNotifyDialogInner({ pending }: { readonly pending: PendingOverr
       } else {
         setHolders([]);
         setSelectedIds(new Set());
+        setLoadError(gt`Could not load threads that quote this message.`);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [pending, loadHolders]);
+  }, [pending, loadHolders, gt]);
+
+  const handleRetry = async () => {
+    setLoading(true);
+    setLoadError(null);
+    const result = await loadHolders({
+      environmentId: pending.environmentId,
+      input: { ref: pending.target },
+    });
+    setLoading(false);
+    if (result._tag === "Success") {
+      setHolders(result.value.holders);
+      setSelectedIds(defaultSelectedHolderIds(result.value.holders));
+    } else {
+      setHolders([]);
+      setSelectedIds(new Set());
+      setLoadError(gt`Could not load threads that quote this message.`);
+    }
+  };
 
   const toggleHolder = (threadId: ThreadId, checked: boolean) => {
     setSelectedIds((current) => {
@@ -267,6 +287,13 @@ function OverrideNotifyDialogInner({ pending }: { readonly pending: PendingOverr
             <div className="flex items-center justify-center py-6">
               <Spinner size="md" />
             </div>
+          ) : loadError ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2.5 text-sm">
+              <p className="text-destructive">{loadError}</p>
+              <Button type="button" size="xs" variant="outline" onClick={() => void handleRetry()}>
+                <T>Retry</T>
+              </Button>
+            </div>
           ) : holders.length === 0 ? (
             <p className="text-muted-foreground text-sm">
               <T>No other threads quote this message.</T>
@@ -296,18 +323,25 @@ function OverrideNotifyDialogInner({ pending }: { readonly pending: PendingOverr
                         </span>
                       ) : null}
                     </span>
-                    <Badge
-                      size="sm"
-                      variant={holder.active ? "info" : holder.settled ? "secondary" : "warning"}
-                    >
-                      {holder.active ? (
-                        <T>Running</T>
-                      ) : holder.settled ? (
-                        <T>Settled</T>
-                      ) : (
-                        <T>Waiting</T>
-                      )}
-                    </Badge>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {holder.alreadyNotified ? (
+                        <Badge size="sm" variant="secondary">
+                          <T>Notified</T>
+                        </Badge>
+                      ) : null}
+                      <Badge
+                        size="sm"
+                        variant={holder.active ? "info" : holder.settled ? "secondary" : "outline"}
+                      >
+                        {holder.active ? (
+                          <T>Running</T>
+                        ) : holder.settled ? (
+                          <T>Settled</T>
+                        ) : (
+                          <T>Idle</T>
+                        )}
+                      </Badge>
+                    </span>
                   </label>
                 );
               })}

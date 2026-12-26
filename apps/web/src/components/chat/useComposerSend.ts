@@ -119,11 +119,16 @@ import {
   isMessageSigningFailedError,
 } from "@t3tools/client-runtime/signed-message-ui";
 import {
+  activeDesktopSigningKey,
+  getDesktopIdentityBridge,
+  offersSignedMessagesAtom,
   openOverrideNotifyModal,
   readComposerReplacingMessage,
+  seededDesktopKeysStateAtom,
   setComposerReplacingMessage,
   setComposerSigningNotice,
   signedMessagesOnlyAtom,
+  waitForRecordedOverride,
   withStartTurnSigningOptions,
 } from "../../state/signedMessages";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
@@ -1032,6 +1037,34 @@ export function useComposerSend(input: ComposerSendInput) {
       ? null
       : (useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null);
     const replacingMessage = reviewSend ? null : readComposerReplacingMessage(composerDraftTarget);
+    if (replacingMessage) {
+      if (signingOptions?.sendUnsigned) {
+        setComposerSigningNotice(routeThreadKey, {
+          kind: "signing_failed",
+          message: m(msg("Replacing a message requires signing.")),
+          canSendUnsigned: false,
+        });
+        return refuse(m(msg("Replacing a message requires signing.")));
+      }
+      const bridge = getDesktopIdentityBridge();
+      const offersSigned = appAtomRegistry.get(offersSignedMessagesAtom(environmentId));
+      const seededKeys = appAtomRegistry.get(seededDesktopKeysStateAtom);
+      const hasReplacementKey =
+        bridge !== null &&
+        offersSigned &&
+        (seededKeys !== null
+          ? activeDesktopSigningKey(seededKeys, activeProject?.id) !== null
+          : true);
+      if (!hasReplacementKey) {
+        const reason = m(msg("Replacing a message requires signing from the Mac app."));
+        setComposerSigningNotice(routeThreadKey, {
+          kind: "signing_failed",
+          message: reason,
+          canSendUnsigned: false,
+        });
+        return refuse(reason);
+      }
+    }
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing && !detachedReview) {
@@ -1988,11 +2021,24 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
-        if (replacingMessage) {
-          openOverrideNotifyModal({
+        if (replacingMessage && !signingOptions?.sendUnsigned) {
+          const replacementTarget = replacingMessage.target;
+          const replacementBy = {
             environmentId,
-            target: replacingMessage.target,
-            kind: "replace",
+            threadId: threadIdForSend,
+            messageId: messageIdForSend,
+          };
+          void waitForRecordedOverride({
+            environmentId,
+            target: replacementTarget,
+            by: replacementBy,
+          }).then((recorded) => {
+            if (!recorded) return;
+            openOverrideNotifyModal({
+              environmentId,
+              target: replacementTarget,
+              kind: "replace",
+            });
           });
         }
         if (reviewSend && !reviewSend.keepOutOfDraft) {
@@ -2217,7 +2263,7 @@ export function useComposerSend(input: ComposerSendInput) {
           setComposerSigningNotice(routeThreadKey, {
             kind: "signing_failed",
             message: thrownErrorMessage(error, m) ?? m(msg("Could not sign this message.")),
-            canSendUnsigned: !signedOnly,
+            canSendUnsigned: !signedOnly && !replacingMessage,
           });
         } else if (signedOnlyRejection) {
           setComposerSigningNotice(routeThreadKey, {

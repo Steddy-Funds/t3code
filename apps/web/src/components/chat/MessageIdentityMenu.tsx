@@ -1,6 +1,8 @@
 import {
   buildGpgBlock,
   buildSignedMessageClipboard,
+  canMacKeyPersonSignTarget,
+  findOverrideForMessage,
 } from "@t3tools/client-runtime/signed-message-ui";
 import type {
   ComposerContextRecord,
@@ -26,10 +28,13 @@ import { useState } from "react";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { identityEnvironment } from "~/state/identity";
 import {
+  activeDesktopSigningKey,
+  confirmAndSignMessage,
   isMacDesktopSigningAvailable,
   setComposerReplacingMessage,
-  signDesktopStatement,
-  useOffersSignedMessages,
+  useDesktopSigningKeys,
+  useEnvironmentOverrides,
+  useEnvironmentRoster,
 } from "~/state/signedMessages";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
@@ -44,6 +49,7 @@ export function MessageIdentityMenu({
   messageId,
   rawText,
   plainText,
+  sentAt,
   records,
   signature,
   isUserMessage,
@@ -55,6 +61,7 @@ export function MessageIdentityMenu({
   readonly messageId: MessageId;
   readonly rawText: string;
   readonly plainText: string;
+  readonly sentAt?: string | undefined;
   readonly records: ReadonlyArray<ComposerContextRecord>;
   readonly signature?: MessageSignature | undefined;
   readonly isUserMessage: boolean;
@@ -62,7 +69,9 @@ export function MessageIdentityMenu({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const offersSignedMessages = useOffersSignedMessages(environmentId);
+  const roster = useEnvironmentRoster(environmentId);
+  const overridesSnapshot = useEnvironmentOverrides(environmentId);
+  const desktopKeys = useDesktopSigningKeys();
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const getConfirmPayload = useAtomCommand(identityEnvironment.getConfirmPayload, {
     reportFailure: false,
@@ -74,13 +83,25 @@ export function MessageIdentityMenu({
     reportFailure: false,
   });
 
-  const canMacAct = isUserMessage && isMacDesktopSigningAvailable() && threadId !== undefined;
-  const canSignThis = canMacAct && signature === undefined && (hasRoster || offersSignedMessages);
-  const canShowMenu = signature !== undefined || canMacAct;
-
-  if (!canShowMenu) return null;
+  const hasActiveRoster = hasRoster && roster !== null && roster.keys.length > 0;
+  if (!hasActiveRoster) return null;
 
   const target = threadId !== undefined ? { environmentId, threadId, messageId } : null;
+  const isOverridden =
+    target !== null && overridesSnapshot !== null
+      ? findOverrideForMessage(overridesSnapshot.overrides, target) !== null
+      : false;
+  const canMacAct = isUserMessage && isMacDesktopSigningAvailable() && threadId !== undefined;
+  const hasLocalKey = activeDesktopSigningKey(desktopKeys) !== null;
+  const canSignThis = canMacAct && hasLocalKey && signature === undefined && sentAt !== undefined;
+  const canOverride =
+    canMacAct &&
+    signature !== undefined &&
+    !isOverridden &&
+    canMacKeyPersonSignTarget({ roster, desktopKeys, signature });
+  const canShowMenu = signature !== undefined || canSignThis || canOverride;
+
+  if (!canShowMenu) return null;
 
   const handleCopy = () => {
     const signedClip = buildSignedMessageClipboard({
@@ -178,46 +199,20 @@ export function MessageIdentityMenu({
   };
 
   const handleSignThis = async () => {
-    if (!threadId) return;
-    const payloadResult = await getConfirmPayload({
+    if (!threadId || sentAt === undefined) return;
+    const result = await confirmAndSignMessage({
       environmentId,
-      input: { threadId, messageId },
+      threadId,
+      messageId,
+      text: rawText,
+      sentAt,
+      getConfirmPayload,
+      confirmMessage,
     });
-    if (payloadResult._tag === "Failure") {
-      toastManager.add({ type: "error", title: m(msg("Could not prepare message for signing.")) });
-      return;
-    }
-    const payload = payloadResult.value;
-    const signed = await signDesktopStatement({
-      environmentId: payload.environmentId,
-      threadId: payload.threadId,
-      messageId: payload.messageId,
-      kind: "confirm",
-      text: payload.text,
-      sent: payload.sentAt,
-      files: payload.files,
-      ...(payload.contextSha256 ? { contextSha256: payload.contextSha256 } : {}),
-    }).catch((error: unknown) => ({
-      ok: false as const,
-      message: error instanceof Error ? error.message : m(msg("Could not sign this message.")),
-    }));
-    if (!signed.ok) {
-      toastManager.add({ type: "error", title: signed.message });
-      return;
-    }
-    const confirmed = await confirmMessage({
-      environmentId,
-      input: {
-        statement: signed.statement,
-        armored: signed.armored,
-        text: payload.text,
-      },
-    });
-    if (confirmed._tag === "Failure") {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Could not save signature on this server.")),
-      });
+    if (!result.ok) {
+      if (!result.interrupted) {
+        toastManager.add({ type: "error", title: result.message });
+      }
       return;
     }
     toastManager.add({ type: "success", title: m(msg("Message signed")) });
@@ -253,7 +248,7 @@ export function MessageIdentityMenu({
               <T>Copy for gpg</T>
             </MenuItem>
           ) : null}
-          {canMacAct ? (
+          {canSignThis || canOverride ? (
             <>
               <MenuSeparator />
               {canSignThis ? (
@@ -262,14 +257,18 @@ export function MessageIdentityMenu({
                   <T>Sign this</T>
                 </MenuItem>
               ) : null}
-              <MenuItem onClick={handleReplace}>
-                <PencilIcon />
-                <T>Replace</T>
-              </MenuItem>
-              <MenuItem onClick={() => setWithdrawOpen(true)}>
-                <BanIcon />
-                <T>Withdraw</T>
-              </MenuItem>
+              {canOverride ? (
+                <>
+                  <MenuItem onClick={handleReplace}>
+                    <PencilIcon />
+                    <T>Replace</T>
+                  </MenuItem>
+                  <MenuItem onClick={() => setWithdrawOpen(true)}>
+                    <BanIcon />
+                    <T>Withdraw</T>
+                  </MenuItem>
+                </>
+              ) : null}
             </>
           ) : null}
         </MenuPopup>

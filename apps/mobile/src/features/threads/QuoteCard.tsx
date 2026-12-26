@@ -1,20 +1,13 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   findRosterKey,
-  parseQuoteRequestPreview,
   quoteCardStanding,
   resolveMessageStandingDisplay,
   signatureProblemMessage,
+  uncheckedQuoteWords,
   type MessageStandingDisplay,
 } from "@t3tools/client-runtime/signed-message-ui";
-import type {
-  EnvironmentId,
-  MessageId,
-  MessageStanding,
-  Quote,
-  QuoteContextRecord,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, MessageStanding, Quote, QuoteContextRecord } from "@t3tools/contracts";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, Text as RNText, View } from "react-native";
@@ -35,38 +28,6 @@ const LONG_ANSWERS_LINES = 3;
 function isLongText(text: string, maxChars: number, maxLines: number): boolean {
   if (text.length > maxChars) return true;
   return text.split(/\r?\n/).length > maxLines;
-}
-
-function buildFallbackQuote(
-  record: QuoteContextRecord,
-  fallbackEnvironmentId: EnvironmentId,
-): Quote | null {
-  const preview = parseQuoteRequestPreview(record.request);
-  if (!preview.words) return null;
-  const signerName = preview.signers[0]?.replace(/^[^:]+:/, "").trim();
-  const source = {
-    environmentId: (preview.environmentId ?? fallbackEnvironmentId) as EnvironmentId,
-    threadId: (preview.threadId ?? "") as ThreadId,
-    messageId: (preview.messageId ?? "") as MessageId,
-  };
-  return {
-    found: "original",
-    source,
-    text: preview.words,
-    author: { createdBy: "user" },
-    ...(signerName
-      ? {
-          signer: {
-            person: signerName,
-            github: [signerName],
-            role: "person" as const,
-          },
-        }
-      : {}),
-    sentAt: preview.date ?? "",
-    ...(preview.focus ? { focus: preview.focus } : {}),
-    laterFromSigner: { signed: 0, unsigned: 0 },
-  };
 }
 
 function FocusedQuoteText({
@@ -131,20 +92,25 @@ export function QuoteCard({
       : null,
   );
 
-  const quote: Quote | null =
-    record.quote ?? resolvedQuery.data ?? buildFallbackQuote(record, environmentId);
+  const quote: Quote | null = record.quote ?? resolvedQuery.data ?? null;
 
   if (!quote) {
+    const words = uncheckedQuoteWords(record);
     return (
-      <View className="mt-2 flex-row items-center gap-1.5 rounded-xl bg-user-bubble-foreground/10 px-2.5 py-2">
-        <SymbolView
-          name="quote.bubble"
-          size={13}
-          tintColorClassName="accent-user-bubble-foreground-muted"
-        />
-        <Text className="flex-1 text-xs text-user-bubble-foreground-muted" numberOfLines={1}>
-          {record.label}
-        </Text>
+      <View className="mt-2 gap-1 rounded-xl bg-user-bubble-foreground/10 px-2.5 py-2">
+        <View className="flex-row items-center gap-1.5">
+          <SymbolView
+            name="quote.bubble"
+            size={13}
+            tintColorClassName="accent-user-bubble-foreground-muted"
+          />
+          <Text className="text-[11px] text-user-bubble-foreground-muted">
+            <T>Not checked</T>
+          </Text>
+        </View>
+        {words ? (
+          <Text className="text-xs leading-[17px] text-user-bubble-foreground">{words}</Text>
+        ) : null}
       </View>
     );
   }

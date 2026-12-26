@@ -3880,6 +3880,7 @@
       }
     ]
   ],
+  "1bd6cbce8aeaade3": "Niesprawdzono",
   "c03213a004ba08db": ["Nie można znaleźć cytatu dla wiadomości ", ["id"]],
   "08c6b334958f5fd1": ["Słowa: ", ["sender"]],
   "eadf6d75e8303282": "Cytowane słowa",
@@ -5459,6 +5460,7 @@
   "101e6795aaed2724": "Nieznane pochodzenie",
   "58fa4651274543f5": "Ten serwer przyjmuje tylko podpisane wiadomości.",
   "cdc35d2f14abaed2": "Twój klucz podpisujący nie jest przypięty na tym serwerze.",
+  "08d3a1bd16f4c921": "Cytat",
   "6e0ac92f285866e9": ["Niedostępne na tym serwerze: ", ["hint"]],
   "a033a865a7861bfe": ["Uwierzytelniono jako ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Uwierzytelniono jako ", ["account"]],
@@ -14636,6 +14638,7 @@
       }
     ]
   ],
+  "920c5e84aca64d97": "Niesprawdzono",
   "fd5cc2847a7f1fdc": [
     "Nie można znaleźć cytatu dla wiadomości ",
     {

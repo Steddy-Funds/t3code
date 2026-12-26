@@ -577,6 +577,7 @@
   "4304f3ced19b36b9": "Den här servern tar bara emot signerade meddelanden. Skicka från Mac-appen för att signera.",
   "58fa4651274543f5": "Den här servern tar bara emot signerade meddelanden.",
   "cdc35d2f14abaed2": "Din signeringsnyckel är inte fäst på den här servern.",
+  "08d3a1bd16f4c921": "Citat",
   "6e0ac92f285866e9": ["Inte tillgängligt på den här servern: ", ["hint"]],
   "a033a865a7861bfe": ["Autentiserad som ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Autentiserad som ", ["account"]],
@@ -10292,6 +10293,7 @@
   "6f642c54c3a064a3": "Det gick inte att kopiera meddelandetexten.",
   "6a15ab9d4cc9d3ec": "Text kopierad",
   "c6897ec42f74d0ff": "Det gick inte att förbereda meddelandet för signering.",
+  "78b1d51a9ff5c383": "Servern returnerade ett annat meddelande än det på skärmen. Signeringen avbröts.",
   "edd7b87a2f992c82": "Det gick inte att signera det här meddelandet.",
   "bf9777ec72358bba": "Det gick inte att spara signaturen på den här servern.",
   "6ce23518d5bae6ea": "Meddelande signerat",
@@ -10614,7 +10616,7 @@
     ]
   ],
   "7e42ba5a68cca2de": "Hittades inte",
-  "08d3a1bd16f4c921": "Citat",
+  "920c5e84aca64d97": "Inte kontrollerad",
   "fd5cc2847a7f1fdc": [
     "Citatet kunde inte hittas för meddelande ",
     {
@@ -11777,6 +11779,8 @@
   "1bd98f59414358a4": "Uppdatera den här servern innan du startar flera modeller.",
   "98ff6ffef110f33d": "Välj modeller och en basgren",
   "7c4076aaba473d60": "Flera modeller kräver en ny tråd i ett Git-projekt. Var och en får sin egen worktree.",
+  "2cc242e2cf66d78c": "Att ersätta ett meddelande kräver signering.",
+  "1f6731162ae828aa": "Att ersätta ett meddelande kräver signering från Mac-appen.",
   "84c79b5ed7054100": "Det köade meddelandet uppdaterades inte",
   "e18c29458a24c692": "Ett köat meddelande kan inte flyttas till en sidochatt. Ta bort /side eller /btw för att spara det.",
   "592397da9be96acd": "Starta en Codex-tråd först",
@@ -18366,6 +18370,7 @@
   "99f9f0c33c60325e": "Kunde inte signera tillbakadragandet.",
   "1f27b8e5513403e9": "Kunde inte registrera tillbakadragandet på den här servern.",
   "e1aee31d58311cd3": "Varför detta inte längre gäller",
+  "b8ccf39c273ed873": "Kunde inte läsa in trådar som citerar det här meddelandet.",
   "053d33446d44b43c": "Kunde inte meddela valda trådar.",
   "c116553719216b67": [
     [
@@ -18393,9 +18398,10 @@
   "e1daf497bc725d8e": "Meddela trådar om tillbakadragande",
   "e675740e85fc5119": "Inga andra trådar citerar det här meddelandet.",
   "41ba1b5e8d4c73d6": "Ser det om den körs igen",
+  "e74a14ffc15ecb32": "Meddelad",
   "622a159ad0eabdcb": "Körs",
   "946196e49bad6204": "Avslutad",
-  "ee2e4562ff3c6874": "Väntar",
+  "26ebf66d1cef18d6": "Inaktiv",
   "dbb7cfcafb948ebf": "Signera med",
   "4c86020ced5afd21": [
     "I ",
@@ -22254,9 +22260,6 @@
   "f82f8b6c8ffba4a2": "Fäst en nyckel på en dator först",
   "5809edc8b4e7a01e": "Ingen signeringsnyckel tillgänglig på den här Macen",
   "949e0bf3c39b7cbe": "Kunde inte lägga till personen",
-  "1ba4f53544d83671": "Kunde inte läsa in meddelandet för signering",
-  "9c9705e15009a138": "Kunde inte signera meddelandet",
-  "60b1761eb21f0178": "Kunde inte spara signaturen",
   "7f879e9053679146": "Namn (valfritt)",
   "46061fcd12852e15": "Kopiera publik nyckel",
   "27d6ed6171b8954e": "Öppna GitHub-nycklar",

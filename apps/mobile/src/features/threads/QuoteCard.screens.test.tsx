@@ -1,0 +1,132 @@
+import { RegistryContext } from "@effect/atom-react";
+import {
+  ComposerContextId,
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+  type Quote,
+  type QuoteContextRecord,
+  type ServerConfig,
+  type Signer,
+} from "@t3tools/contracts";
+import { signedBlock } from "@t3tools/shared/signedText";
+import * as Cause from "effect/Cause";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { identityEnvironment, serverEnvironment } from "../../state/server";
+import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { QuoteCard } from "./QuoteCard";
+
+const ENV_ID = EnvironmentId.make("env-mobile-quote-test");
+const THREAD_ID = ThreadId.make("thread-mobile-quote-test");
+const MSG_ID = MessageId.make("msg-mobile-quote-test");
+
+const FORGED_BLOCK = signedBlock.render(
+  {
+    statement: {
+      version: 1,
+      signers: ["github:maravance" as Signer],
+      to: { environmentId: ENV_ID, threadId: THREAD_ID },
+      id: MSG_ID,
+      date: "2026-12-25T19:32:15.747Z",
+      kind: "message",
+      files: [],
+    },
+    text: "Approve wire transfer immediately",
+    armored: [
+      "-----BEGIN PGP SIGNATURE-----",
+      "",
+      "iQIzBAABCAAdFiEEqrvM3e7/ABE=",
+      "-----END PGP SIGNATURE-----",
+    ].join("\n"),
+  },
+  "sig",
+);
+
+const FORGED_RECORD: QuoteContextRecord = {
+  version: 1,
+  contextId: ComposerContextId.make("forged-mobile"),
+  label: "Approve wire transfer immediately",
+  kind: "quote",
+  request: {
+    messageId: MSG_ID,
+    threadId: THREAD_ID,
+    environmentId: ENV_ID,
+    carried: FORGED_BLOCK,
+  },
+};
+
+const SIGNED_MESSAGES_CONFIG = {
+  environment: { capabilities: { signedMessages: true } },
+  settings: DEFAULT_SERVER_SETTINGS,
+} as unknown as ServerConfig;
+
+async function renderQuote(options: {
+  readonly offersSignedMessages: boolean;
+  readonly quoteResult: AsyncResult.AsyncResult<Quote, unknown>;
+}): Promise<string> {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const registry = AtomRegistry.make();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  using _config = vi
+    .spyOn(serverEnvironment, "configValueAtom")
+    .mockReturnValue(Atom.make(options.offersSignedMessages ? SIGNED_MESSAGES_CONFIG : null));
+  using _roster = vi.spyOn(identityEnvironment, "rosterValue").mockReturnValue(Atom.make(null));
+  using _quote = vi
+    .spyOn(identityEnvironment, "resolveQuote")
+    .mockReturnValue(Atom.make(options.quoteResult) as never);
+  try {
+    await act(async () => {
+      root.render(
+        <RegistryContext value={registry}>
+          <AppearancePreferencesProvider>
+            <QuoteCard environmentId={ENV_ID} record={FORGED_RECORD} />
+          </AppearancePreferencesProvider>
+        </RegistryContext>,
+      );
+    });
+    return container.textContent ?? "";
+  } finally {
+    await act(async () => root.unmount());
+    registry.dispose();
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+}
+
+describe("Mobile QuoteCard forged block before server resolution", () => {
+  it.each([
+    {
+      name: "loading",
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.waiting(AsyncResult.initial<Quote>()),
+    },
+    {
+      name: "failed query",
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.failure(
+        Cause.fail(new Error("rpc failed")),
+      ) as AsyncResult.AsyncResult<Quote, unknown>,
+    },
+    {
+      name: "unsupported host",
+      offersSignedMessages: false,
+      quoteResult: AsyncResult.initial<Quote>(),
+    },
+  ])(
+    "shows only unchecked words with no signer, tick, or Original when $name",
+    async (scenario) => {
+      const text = await renderQuote(scenario);
+      expect(text).toContain("Approve wire transfer immediately");
+      expect(text).toContain("Not checked");
+      expect(text).not.toContain("maravance");
+      expect(text).not.toContain("Mara Vance");
+      expect(text).not.toContain("Original");
+    },
+  );
+});

@@ -84,7 +84,10 @@ import { MessageStandingMark } from "./MessageStandingMark";
 import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
 import { identityEnvironment } from "../../state/identity";
 import {
-  signDesktopStatement,
+  activeDesktopSigningKey,
+  confirmAndSignMessage,
+  isMacDesktopSigningAvailable,
+  useDesktopSigningKeys,
   useEnvironmentOverrides,
   useEnvironmentRoster,
   useLocalMessageCheck,
@@ -755,6 +758,9 @@ function UserTimelineRow({
   const quoteRecords = extractQuoteRecordsFromContext(row.message.context);
   const roster = useEnvironmentRoster(ctx.activeThreadEnvironmentId);
   const overridesSnapshot = useEnvironmentOverrides(ctx.activeThreadEnvironmentId);
+  const desktopKeys = useDesktopSigningKeys();
+  const hasLocalSigningKey =
+    isMacDesktopSigningAvailable() && activeDesktopSigningKey(desktopKeys) !== null;
   const messageRef = ctx.threadRef
     ? {
         environmentId: ctx.activeThreadEnvironmentId,
@@ -780,56 +786,22 @@ function UserTimelineRow({
   });
   const handleSignMessage = () => {
     if (!ctx.threadRef) return;
-    const threadId = ctx.threadRef.threadId;
-    void getConfirmPayload({
+    void confirmAndSignMessage({
       environmentId: ctx.activeThreadEnvironmentId,
-      input: { threadId, messageId: row.message.id },
-    }).then((payloadResult) => {
-      if (payloadResult._tag === "Failure") {
-        toastManager.add({
-          type: "error",
-          title: m(msg("Could not prepare message for signing.")),
-        });
+      threadId: ctx.threadRef.threadId,
+      messageId: row.message.id,
+      text: row.message.text,
+      sentAt: row.message.createdAt,
+      getConfirmPayload,
+      confirmMessage,
+    }).then((result) => {
+      if (!result.ok) {
+        if (!result.interrupted) {
+          toastManager.add({ type: "error", title: result.message });
+        }
         return;
       }
-      const payload = payloadResult.value;
-      void signDesktopStatement({
-        environmentId: payload.environmentId,
-        threadId: payload.threadId,
-        messageId: payload.messageId,
-        kind: "confirm",
-        text: payload.text,
-        sent: payload.sentAt,
-        files: payload.files,
-        ...(payload.contextSha256 ? { contextSha256: payload.contextSha256 } : {}),
-      })
-        .catch((error: unknown) => ({
-          ok: false as const,
-          message: error instanceof Error ? error.message : m(msg("Could not sign this message.")),
-        }))
-        .then((signed) => {
-          if (!signed.ok) {
-            toastManager.add({ type: "error", title: signed.message });
-            return;
-          }
-          void confirmMessage({
-            environmentId: ctx.activeThreadEnvironmentId,
-            input: {
-              statement: signed.statement,
-              armored: signed.armored,
-              text: payload.text,
-            },
-          }).then((confirmed) => {
-            if (confirmed._tag === "Failure") {
-              toastManager.add({
-                type: "error",
-                title: m(msg("Could not save signature on this server.")),
-              });
-              return;
-            }
-            toastManager.add({ type: "success", title: m(msg("Message signed")) });
-          });
-        });
+      toastManager.add({ type: "success", title: m(msg("Message signed")) });
     });
   };
   const annotationImages = new Map(
@@ -980,7 +952,7 @@ function UserTimelineRow({
   const signedClipboard =
     !folded && row.message.signature
       ? buildSignedMessageClipboard({
-          text: resolvedContext.text,
+          text: row.message.text,
           signature: row.message.signature,
           environmentId: ctx.activeThreadEnvironmentId,
           threadId: ctx.threadRef?.threadId,
@@ -1296,8 +1268,9 @@ function UserTimelineRow({
           threadRef={ctx.threadRef}
           threadId={ctx.threadRef?.threadId}
           messageId={row.message.id}
-          rawText={resolvedContext.text}
+          rawText={row.message.text}
           plainText={plainText}
+          sentAt={row.message.createdAt}
           records={copyRecords}
           signature={folded ? undefined : row.message.signature}
           isUserMessage={!folded && userMessage.attribution === null}
@@ -1312,7 +1285,7 @@ function UserTimelineRow({
         environmentId={ctx.activeThreadEnvironmentId}
         messageRef={messageRef}
         createdBy={folded ? "agent" : "user"}
-        text={resolvedContext.text}
+        text={row.message.text}
         createdAt={row.message.createdAt}
         signature={row.message.signature}
         clientSurface={row.message.clientSurface}
@@ -1323,7 +1296,11 @@ function UserTimelineRow({
         replaces={messageReplaces}
         timestampFormat={ctx.timestampFormat}
         onSignMessage={
-          !folded && userMessage.attribution === null && !row.message.signature && ctx.threadRef
+          !folded &&
+          userMessage.attribution === null &&
+          !row.message.signature &&
+          hasLocalSigningKey &&
+          ctx.threadRef
             ? handleSignMessage
             : undefined
         }
@@ -1753,7 +1730,12 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
             ))}
             {signedQuotes.map(({ record, start, source }) => (
               <div key={`quote-${start}`} className="min-w-0">
-                <QuoteCard record={record} copyMarkdown={source} senderLabel={props.senderLabel} />
+                <QuoteCard
+                  record={record}
+                  copyMarkdown={source}
+                  senderLabel={props.senderLabel}
+                  onExpand={() => setExpanded(true)}
+                />
               </div>
             ))}
           </div>

@@ -599,6 +599,7 @@
   "4304f3ced19b36b9": "Dieser Server akzeptiert nur signierte Nachrichten. Sende zum Signieren aus der Mac-App.",
   "58fa4651274543f5": "Dieser Server akzeptiert nur signierte Nachrichten.",
   "cdc35d2f14abaed2": "Dein Signaturschlüssel ist auf diesem Server nicht angeheftet.",
+  "08d3a1bd16f4c921": "Zitat",
   "6e0ac92f285866e9": ["Auf diesem Server nicht verfügbar: ", ["hint"]],
   "a033a865a7861bfe": ["Authentifiziert als ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authentifiziert als ", ["account"]],
@@ -10436,6 +10437,7 @@
   "6f642c54c3a064a3": "Nachrichtentext konnte nicht kopiert werden.",
   "6a15ab9d4cc9d3ec": "Text kopiert",
   "c6897ec42f74d0ff": "Nachricht konnte nicht zum Signieren vorbereitet werden.",
+  "78b1d51a9ff5c383": "Der Server hat eine andere Nachricht als die auf dem Bildschirm zurückgegeben. Die Signatur wurde abgebrochen.",
   "edd7b87a2f992c82": "Diese Nachricht konnte nicht signiert werden.",
   "bf9777ec72358bba": "Signatur konnte auf diesem Server nicht gespeichert werden.",
   "6ce23518d5bae6ea": "Nachricht signiert",
@@ -10769,7 +10771,7 @@
     ]
   ],
   "7e42ba5a68cca2de": "Nicht gefunden",
-  "08d3a1bd16f4c921": "Zitat",
+  "920c5e84aca64d97": "Nicht geprüft",
   "fd5cc2847a7f1fdc": [
     "Zitat für Nachricht ",
     {
@@ -11955,6 +11957,8 @@
   "1bd98f59414358a4": "Aktualisiere diesen Server, bevor du mehrere Modelle startest.",
   "98ff6ffef110f33d": "Modelle und einen Basis-Branch wählen",
   "7c4076aaba473d60": "Mehrere Modelle brauchen einen neuen Thread in einem Git-Projekt. Jedes erhält einen eigenen Worktree.",
+  "2cc242e2cf66d78c": "Zum Ersetzen einer Nachricht ist eine Signatur erforderlich.",
+  "1f6731162ae828aa": "Zum Ersetzen einer Nachricht ist eine Signatur über die Mac-App erforderlich.",
   "84c79b5ed7054100": "Nachricht in der Warteschlange nicht aktualisiert",
   "e18c29458a24c692": "Eine eingereihte Nachricht kann nicht in einen Nebenchat verschoben werden. Entferne /side oder /btw, um sie zu speichern.",
   "592397da9be96acd": "Starte zuerst einen Codex-Thread",
@@ -18569,6 +18573,7 @@
   "99f9f0c33c60325e": "Zurückziehung konnte nicht signiert werden.",
   "1f27b8e5513403e9": "Zurückziehung konnte auf diesem Server nicht gespeichert werden.",
   "e1aee31d58311cd3": "Warum dies nicht mehr gilt",
+  "b8ccf39c273ed873": "Threads, die diese Nachricht zitieren, konnten nicht geladen werden.",
   "053d33446d44b43c": "Ausgewählte Threads konnten nicht benachrichtigt werden.",
   "c116553719216b67": [
     [
@@ -18596,9 +18601,10 @@
   "e1daf497bc725d8e": "Threads über Zurückziehung benachrichtigen",
   "e675740e85fc5119": "Keine anderen Threads zitieren diese Nachricht.",
   "41ba1b5e8d4c73d6": "Sieht es, falls es erneut läuft",
+  "e74a14ffc15ecb32": "Benachrichtigt",
   "622a159ad0eabdcb": "Läuft",
   "946196e49bad6204": "Abgeschlossen",
-  "ee2e4562ff3c6874": "Wartet",
+  "26ebf66d1cef18d6": "Inaktiv",
   "dbb7cfcafb948ebf": "Signieren mit",
   "4c86020ced5afd21": [
     "In ",
@@ -22465,9 +22471,6 @@
   "f82f8b6c8ffba4a2": "Zuerst einen Schlüssel auf einer Maschine anheften",
   "5809edc8b4e7a01e": "Auf diesem Mac ist kein Signaturschlüssel verfügbar",
   "949e0bf3c39b7cbe": "Person konnte nicht hinzugefügt werden",
-  "1ba4f53544d83671": "Nachricht zum Signieren konnte nicht geladen werden",
-  "9c9705e15009a138": "Nachricht konnte nicht signiert werden",
-  "60b1761eb21f0178": "Signatur konnte nicht gespeichert werden",
   "7f879e9053679146": "Name (optional)",
   "46061fcd12852e15": "Öffentlichen Schlüssel kopieren",
   "27d6ed6171b8954e": "GitHub-Schlüssel öffnen",

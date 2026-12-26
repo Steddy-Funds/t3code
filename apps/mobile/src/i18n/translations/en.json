@@ -3697,6 +3697,7 @@
       }
     ]
   ],
+  "1bd6cbce8aeaade3": "Not checked",
   "c03213a004ba08db": ["Quote cannot be found for message ", ["id"]],
   "08c6b334958f5fd1": [["sender"], "’s words"],
   "eadf6d75e8303282": "Quoted words",
@@ -5187,6 +5188,7 @@
   "101e6795aaed2724": "Origin unknown",
   "58fa4651274543f5": "This server only accepts signed messages.",
   "cdc35d2f14abaed2": "Your signing key is not pinned on this server.",
+  "08d3a1bd16f4c921": "Quote",
   "6e0ac92f285866e9": ["Not available on this server: ", ["hint"]],
   "a033a865a7861bfe": ["Authenticated as ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authenticated as ", ["account"]],
@@ -13325,6 +13327,7 @@
       }
     ]
   ],
+  "920c5e84aca64d97": "Not checked",
   "fd5cc2847a7f1fdc": [
     "Quote cannot be found for message ",
     {

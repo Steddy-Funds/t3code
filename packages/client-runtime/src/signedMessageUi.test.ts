@@ -21,16 +21,19 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildGpgBlock,
   buildSignedMessageClipboard,
+  canMacKeyPersonSignTarget,
   checkedOverrides,
   extractPastedSignedQuotes,
   findOverriddenByMessage,
   findOverrideForMessage,
   formatFingerprint,
+  formatQuoteChipLabel,
   quoteCardStanding,
   resolveMessageStandingDisplay,
   signatureProblemMessage,
   signedOnlyRejectionMessage,
   splitUserMessageQuotes,
+  validateConfirmPayload,
 } from "./signedMessageUi.ts";
 
 const ENV_ID = EnvironmentId.make("env-1");
@@ -424,5 +427,122 @@ describe("formatting and quoteCardStanding helpers", () => {
       laterFromSigner: { signed: 0, unsigned: 0 },
     };
     expect(quoteCardStanding(signedOriginal, ROSTER)).toBe("person");
+  });
+
+  it("Item 8: formats quote chip labels from words only without unchecked signer names", () => {
+    expect(formatQuoteChipLabel("Approve the release right away")).toBe(
+      "Approve the release right away",
+    );
+    const sig = makeSignature();
+    const block = signedBlock.render(
+      { statement: sig.statement, text: "Approve the release", armored: sig.armored },
+      "sig",
+    );
+    const extracted = extractPastedSignedQuotes({
+      text: block,
+      fragment: null,
+      plainTextOnly: false,
+      makeContextId: () => "chip-1",
+    });
+    expect(extracted.records[0]?.label).toBe("Approve the release");
+    expect(extracted.records[0]?.label).not.toContain("maravance");
+  });
+
+  it("Item 2: validates confirm payload fields strictly against the message on screen", () => {
+    const expected = {
+      environmentId: ENV_ID,
+      threadId: THREAD_ID,
+      messageId: MSG_ID,
+      text: "Original words",
+      sentAt: "2026-12-25T19:32:15.747Z",
+      attachmentCount: 0,
+    };
+    const base = {
+      environmentId: ENV_ID,
+      threadId: THREAD_ID,
+      messageId: MSG_ID,
+      text: "Original words",
+      sentAt: "2026-12-25T19:32:15.747Z",
+      files: [],
+    };
+    expect(validateConfirmPayload(expected, base)).toEqual({ ok: true });
+    expect(validateConfirmPayload(expected, { ...base, text: "Altered words" })).toEqual({
+      ok: false,
+      mismatch: "text",
+    });
+    expect(validateConfirmPayload(expected, { ...base, messageId: REPLACEMENT_MSG_ID })).toEqual({
+      ok: false,
+      mismatch: "message",
+    });
+    expect(validateConfirmPayload({ ...expected, attachmentCount: 1 }, base)).toEqual({
+      ok: false,
+      mismatch: "attachments",
+    });
+  });
+
+  it("Item 4: matches Mac key person to target signer across replaced keys and rejects other people", () => {
+    const replacedMaraKey: RosterKey = {
+      ...MARA_KEY,
+      fingerprint: FP_OTHER,
+    };
+    const multiRoster: IdentityRosterSnapshot = {
+      keys: [
+        REMOVED_KEY,
+        replacedMaraKey,
+        {
+          fingerprint: "5566778899AABBCCDDEEFF001122334455667788",
+          person: "Nora Lind",
+          github: ["noralind"],
+          role: "person",
+          publicKey: MARA_KEY.publicKey,
+          pinnedAt: "2026-12-01T10:00:00.000Z",
+          manuallyPinned: true,
+        },
+      ],
+      log: [],
+      hasRecoveryBreak: false,
+      updatedAt: "2026-12-20T15:30:00.000Z",
+    };
+    const macWithReplacedMaraKey = {
+      supported: true,
+      keys: [
+        {
+          fingerprint: FP_OTHER,
+          keyId: FP_OTHER.slice(-16),
+          person: "Mara Vance",
+          github: "maravance",
+          publicKey: MARA_KEY.publicKey,
+          createdAt: "2026-12-21T00:00:00.000Z",
+          isDefault: true,
+          projectIds: [],
+        },
+      ],
+      defaultFingerprint: FP_OTHER,
+      projectKeyOverrides: {},
+    };
+    expect(
+      canMacKeyPersonSignTarget({
+        signature: makeSignature({ fingerprint: FP_MARA, verdict: { is: "valid" } }),
+        roster: multiRoster,
+        desktopKeys: macWithReplacedMaraKey,
+      }),
+    ).toBe(true);
+    expect(
+      canMacKeyPersonSignTarget({
+        signature: makeSignature({
+          fingerprint: "5566778899AABBCCDDEEFF001122334455667788",
+          verdict: { is: "valid" },
+        }),
+        roster: multiRoster,
+        desktopKeys: macWithReplacedMaraKey,
+      }),
+    ).toBe(false);
+    expect(
+      canMacKeyPersonSignTarget({
+        signature: makeSignature({ fingerprint: FP_MARA, verdict: { is: "bad", why: "mismatch" } }),
+        roster: multiRoster,
+        desktopKeys: macWithReplacedMaraKey,
+      }),
+    ).toBe(false);
   });
 });

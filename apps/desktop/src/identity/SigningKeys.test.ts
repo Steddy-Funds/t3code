@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";
 import { verifyMessageSignature } from "@t3tools/shared/signatureVerify";
 import { signedBlock } from "@t3tools/shared/signedText";
 import * as DateTime from "effect/DateTime";
@@ -588,22 +589,6 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
             statement,
             armored: signed.armored,
             text: "Approve release 42",
-            roster: {
-              keys: [
-                {
-                  fingerprint: key.fingerprint,
-                  person: "Untrusted Remote Claim",
-                  github: ["mira-example"],
-                  role: "person",
-                  publicKey: key.publicKey,
-                  pinnedAt: "2026-12-25T10:00:00.000Z",
-                  manuallyPinned: true,
-                },
-              ],
-              log: [],
-              hasRecoveryBreak: false,
-              updatedAt: null,
-            },
           });
           expect(beforePin.verdict).toEqual({ is: "unknown_key" });
 
@@ -1206,6 +1191,114 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           expect(recovered.keys[0]?.fingerprint).not.toBe(secondSetup.oldKey.fingerprint);
           expect(recovered.projectKeyOverrides[PROJECT_1]).toBe(recovered.keys[0]?.fingerprint);
         }).pipe(Effect.provide(makeLayer(retryReplaceTouchId, false)));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "Item 9: copied blocks and Mac check stay valid on raw text for inline chips, file quotes, and legacy upgraded text",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const stateDir = yield* fs.makeTempDirectoryScoped();
+        const layer = SigningKeys.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              makeDesktopEnvLayer({ stateDir, path, platform: "darwin" }),
+              makeFakeSafeStorage(true),
+              makeTouchIdLayer(),
+              OpenPgpDriver.layer,
+            ),
+          ),
+        );
+
+        const inlineChipText =
+          "Check [Terminal 1 lines 1-3](t3-context://v1/terminal/term-1) before merging";
+        const fileQuoteText =
+          "Review [src/app.ts:1-2](t3-context://v1/review-comment/rc-1) and approve";
+        const legacyRawText = [
+          "Look at \uFFFC please",
+          "",
+          "<terminal_context>",
+          "- Terminal 1 lines 509-510:",
+          "  509 | error: boom",
+          "</terminal_context>",
+        ].join("\n");
+        const upgradedLegacy = upgradeLegacyContextMessage(legacyRawText);
+        expect(upgradedLegacy.text).not.toBe(legacyRawText);
+
+        yield* Effect.gen(function* () {
+          const signingKeys = yield* SigningKeys.SigningKeys;
+          const key = yield* signingKeys.createKey({ person: "Mara Vance", github: "maravance" });
+          const pinEntry: PinnedRosterEntry = {
+            kind: "key-add",
+            pinned: true,
+            person: "Mara Vance",
+            github: ["maravance"],
+            role: "person",
+            publicKey: key.publicKey,
+            signedBy: null,
+            armored: null,
+            createdAt: "2026-12-01T00:00:00.000Z",
+          };
+          const roster = yield* signingKeys.syncLocalRoster([pinEntry]);
+
+          for (const rawText of [inlineChipText, fileQuoteText, legacyRawText]) {
+            const statement = makeStatement({
+              signers: ["github:maravance" as Signer],
+            });
+            const signed = yield* signingKeys.signMessage({ statement, text: rawText });
+            assert(signed.is === "signed");
+
+            const sigBlock = signedBlock.render(
+              { statement, text: rawText, armored: signed.armored },
+              "sig",
+            );
+            const gpgBlock = signedBlock.render(
+              { statement, text: rawText, armored: signed.armored },
+              "gpg",
+            );
+            const parsedSig = signedBlock.find(sigBlock);
+            const parsedGpg = signedBlock.find(gpgBlock);
+            expect(parsedSig).toHaveLength(1);
+            expect(parsedGpg).toHaveLength(1);
+
+            const sigVerify = yield* Effect.promise(() =>
+              verifyMessageSignature(
+                { statement: parsedSig[0]!.statement, armored: parsedSig[0]!.armored },
+                parsedSig[0]!.words,
+                roster,
+              ),
+            );
+            expect(sigVerify.verdict).toEqual({ is: "valid" });
+
+            const gpgVerify = yield* Effect.promise(() =>
+              verifyMessageSignature(
+                { statement: parsedGpg[0]!.statement, armored: parsedGpg[0]!.armored },
+                parsedGpg[0]!.words,
+                roster,
+              ),
+            );
+            expect(gpgVerify.verdict).toEqual({ is: "valid" });
+
+            const macCheck = yield* signingKeys.checkMessage({
+              statement,
+              armored: signed.armored,
+              text: rawText,
+            });
+            expect(macCheck.verdict).toEqual({ is: "valid" });
+            expect(macCheck.signerName).toBe("Mara Vance");
+
+            if (rawText === legacyRawText) {
+              const alteredCheck = yield* signingKeys.checkMessage({
+                statement,
+                armored: signed.armored,
+                text: upgradedLegacy.text,
+              });
+              expect(alteredCheck.verdict).toEqual({ is: "bad", why: "mismatch" });
+            }
+          }
+        }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

@@ -107,8 +107,14 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
   readonly quickActions?: OrchestrationV2SendQuickActionInput[];
   readonly advertiseThreadStop?: boolean;
   readonly advertiseSignedMessages?: boolean;
+  readonly recordedOverrides?: Array<Record<string, unknown>>;
 }) {
   const client = {
+    [WS_METHODS.identityRecordOverride]: (overrideInput: Record<string, unknown>) =>
+      Effect.sync(() => {
+        input.recordedOverrides?.push(overrideInput);
+        return overrideInput;
+      }),
     [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
       Effect.sync(() => {
         input.commands.push(command);
@@ -1619,6 +1625,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           interactionMode: "default",
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
           Effect.provide(makeMockSigner({ signedCalls })),
         );
 
@@ -1665,6 +1672,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           },
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
           Effect.provide(makeMockSigner({ signedCalls })),
         );
 
@@ -1727,6 +1735,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           interactionMode: "default",
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
           Effect.provide(makeMockSigner({ signedCalls })),
         );
 
@@ -1745,6 +1754,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           createdAt: "2026-12-25T20:00:00.000Z",
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
           Effect.provide(makeMockSigner({ signedCalls })),
         );
 
@@ -1764,6 +1774,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           decision: "send",
         }).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
           Effect.provide(makeMockSigner({ signedCalls })),
         );
         expect(signedCalls.length).toBe(signedCountBeforeGuest);
@@ -1927,6 +1938,99 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         if (editCmd?.type === "queued-run.edit") {
           expect(editCmd.signature?.statement.date).toBe("2099-12-31T23:59:59.001Z");
         }
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect(
+    "Item 6: signs replacement overrides and records override on server, refusing unsigned or unavailable signing",
+    () =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const recordedOverrides: Array<Record<string, unknown>> = [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          advertiseSignedMessages: true,
+          recordedOverrides,
+        });
+        const targetRef = {
+          environmentId: TARGET.environmentId,
+          threadId: v2ThreadId,
+          messageId: MessageId.make("msg-old"),
+        };
+
+        const unsignedExit = yield* Effect.exit(
+          startThreadTurn({
+            commandId: CommandId.make("replace-unsigned"),
+            threadId: v2ThreadId,
+            sendUnsigned: true,
+            overrides: targetRef,
+            message: {
+              messageId: MessageId.make("msg-replace-unsigned"),
+              role: "user",
+              text: "Cannot replace unsigned",
+              attachments: [],
+            },
+            modelSelection: v2Projection.thread.modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as never).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(makeMockSigner()),
+          ),
+        );
+        assert(Exit.isFailure(unsignedExit));
+        assert.isTrue(isMessageSigningFailedError(Cause.squash(unsignedExit.cause)));
+        expect(commands).toHaveLength(0);
+        expect(recordedOverrides).toHaveLength(0);
+
+        const unavailExit = yield* Effect.exit(
+          startThreadTurn({
+            commandId: CommandId.make("replace-unavail"),
+            threadId: v2ThreadId,
+            overrides: targetRef,
+            message: {
+              messageId: MessageId.make("msg-replace-unavail"),
+              role: "user",
+              text: "Cannot replace without key",
+              attachments: [],
+            },
+            modelSelection: v2Projection.thread.modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as never).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(makeMockSigner({ result: { is: "unavailable", why: "no_key" } })),
+          ),
+        );
+        assert(Exit.isFailure(unavailExit));
+        assert.isTrue(isMessageSigningFailedError(Cause.squash(unavailExit.cause)));
+        expect(commands).toHaveLength(0);
+
+        const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
+          [];
+        yield* startThreadTurn({
+          commandId: CommandId.make("replace-signed"),
+          threadId: v2ThreadId,
+          overrides: targetRef,
+          message: {
+            messageId: MessageId.make("msg-replace-signed"),
+            role: "user",
+            text: "Use the new threshold instead",
+            attachments: [],
+          },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        } as never).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+        expect(commands).toHaveLength(1);
+        expect(signedCalls).toHaveLength(1);
+        expect(signedCalls[0]?.statement.overrides).toEqual(targetRef);
+        expect(recordedOverrides).toHaveLength(1);
       }).pipe(Effect.provide(layerTestRandom)),
   );
 });

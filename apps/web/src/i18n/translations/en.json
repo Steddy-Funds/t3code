@@ -552,6 +552,7 @@
   "4304f3ced19b36b9": "This server only accepts signed messages. Send from the Mac app to sign.",
   "58fa4651274543f5": "This server only accepts signed messages.",
   "cdc35d2f14abaed2": "Your signing key is not pinned on this server.",
+  "08d3a1bd16f4c921": "Quote",
   "6e0ac92f285866e9": ["Not available on this server: ", ["hint"]],
   "a033a865a7861bfe": ["Authenticated as ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authenticated as ", ["account"]],
@@ -10173,6 +10174,7 @@
   "6f642c54c3a064a3": "Failed to copy message text.",
   "6a15ab9d4cc9d3ec": "Copied text",
   "c6897ec42f74d0ff": "Could not prepare message for signing.",
+  "78b1d51a9ff5c383": "The server returned a different message than the one on screen. Signing was cancelled.",
   "edd7b87a2f992c82": "Could not sign this message.",
   "bf9777ec72358bba": "Could not save signature on this server.",
   "6ce23518d5bae6ea": "Message signed",
@@ -10487,7 +10489,7 @@
     ]
   ],
   "7e42ba5a68cca2de": "Not found",
-  "08d3a1bd16f4c921": "Quote",
+  "920c5e84aca64d97": "Not checked",
   "fd5cc2847a7f1fdc": [
     "Quote cannot be found for message ",
     {
@@ -11641,6 +11643,8 @@
   "1bd98f59414358a4": "Update this server before starting multiple models.",
   "98ff6ffef110f33d": "Choose models and a base branch",
   "7c4076aaba473d60": "Multiple models need a new thread in a Git project. Each gets its own worktree.",
+  "2cc242e2cf66d78c": "Replacing a message requires signing.",
+  "1f6731162ae828aa": "Replacing a message requires signing from the Mac app.",
   "84c79b5ed7054100": "Queued message not updated",
   "e18c29458a24c692": "A queued message can't move to a side chat. Remove /side or /btw to save it.",
   "592397da9be96acd": "Start a Codex thread first",
@@ -18240,6 +18244,7 @@
   "99f9f0c33c60325e": "Could not sign withdrawal.",
   "1f27b8e5513403e9": "Could not record withdrawal on this server.",
   "e1aee31d58311cd3": "Why this no longer holds",
+  "b8ccf39c273ed873": "Could not load threads that quote this message.",
   "053d33446d44b43c": "Could not notify selected threads.",
   "c116553719216b67": [
     [
@@ -18267,9 +18272,10 @@
   "e1daf497bc725d8e": "Notify threads of withdrawal",
   "e675740e85fc5119": "No other threads quote this message.",
   "41ba1b5e8d4c73d6": "Sees it if it runs again",
+  "e74a14ffc15ecb32": "Notified",
   "622a159ad0eabdcb": "Running",
   "946196e49bad6204": "Settled",
-  "ee2e4562ff3c6874": "Waiting",
+  "26ebf66d1cef18d6": "Idle",
   "dbb7cfcafb948ebf": "Sign with",
   "4c86020ced5afd21": [
     "In ",
@@ -22083,9 +22089,6 @@
   "f82f8b6c8ffba4a2": "Pin a key on a machine first",
   "5809edc8b4e7a01e": "No signing key available on this Mac",
   "949e0bf3c39b7cbe": "Could not add person",
-  "1ba4f53544d83671": "Could not load message for signing",
-  "9c9705e15009a138": "Could not sign message",
-  "60b1761eb21f0178": "Could not save signature",
   "7f879e9053679146": "Name (optional)",
   "46061fcd12852e15": "Copy public key",
   "27d6ed6171b8954e": "Open GitHub keys",

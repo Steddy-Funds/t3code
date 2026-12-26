@@ -1,9 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  findOverrideForMessage,
+  sameMessageRef,
+  validateConfirmPayload,
+} from "@t3tools/client-runtime/signed-message-ui";
+import {
+  isAtomCommandInterrupted,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   DesktopIdentityBridge,
   DesktopLocalCheckResult,
   DesktopSigningKeysState,
   EnvironmentId,
+  IdentityConfirmPayloadResult,
   IdentityOverridesSnapshot,
   IdentityRosterSnapshot,
   MessageId,
@@ -16,7 +26,7 @@ import type {
   Signer,
   ThreadId,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { getMessages, msg } from "gt-react";
 import { useEffect } from "react";
 import type { useNavigate } from "@tanstack/react-router";
@@ -30,12 +40,19 @@ const NO_OVERRIDES_FOR_UNSUPPORTED_HOST: IdentityOverridesSnapshot = {
   overrides: [],
 };
 
+export const seededOffersSignedMessagesAtom = Atom.make<ReadonlyMap<EnvironmentId, boolean>>(
+  new Map(),
+).pipe(Atom.keepAlive, Atom.withLabel("signed-messages:seeded-offered"));
+
 export const offersSignedMessagesAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(
-    (get) =>
+  Atom.make((get) => {
+    const seeded = get(seededOffersSignedMessagesAtom).get(environmentId);
+    if (seeded !== undefined) return seeded;
+    return (
       get(environmentPresentations.serverConfigsAtom).get(environmentId)?.environment.capabilities
-        .signedMessages === true,
-  ).pipe(Atom.withLabel(`signed-messages:offered:${environmentId}`)),
+        .signedMessages === true
+    );
+  }).pipe(Atom.withLabel(`signed-messages:offered:${environmentId}`)),
 );
 
 export const signedMessagesOnlyAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -184,7 +201,6 @@ export async function runLocalMessageCheck(input: {
   readonly statement: SignedStatement;
   readonly text: string;
   readonly armored: string;
-  readonly roster?: IdentityRosterSnapshot | null;
 }): Promise<DesktopLocalCheckResult | null> {
   const bridge = getDesktopIdentityBridge();
   if (!bridge) return null;
@@ -192,7 +208,6 @@ export async function runLocalMessageCheck(input: {
     statement: input.statement,
     text: input.text,
     armored: input.armored,
-    ...(input.roster ? { roster: input.roster } : {}),
   });
   setLocalMessageCheck(input.ref, input.armored, result);
   return result;
@@ -225,6 +240,7 @@ export async function signDesktopStatement(input: {
   readonly files?: ReadonlyArray<SignedFileRef>;
   readonly contextSha256?: string;
   readonly projectId?: ProjectId | null;
+  readonly fingerprint?: string | undefined;
 }): Promise<
   | { readonly ok: true; readonly statement: SignedStatement; readonly armored: string }
   | { readonly ok: false; readonly message: string }
@@ -236,7 +252,11 @@ export async function signDesktopStatement(input: {
   }
   const seeded = appAtomRegistry.get(seededDesktopKeysStateAtom);
   const keysState = seeded ?? (await bridge.getKeysState());
-  const activeKey = activeDesktopSigningKey(keysState, input.projectId);
+  const requestedFp = input.fingerprint?.toUpperCase();
+  const activeKey = requestedFp
+    ? (keysState?.keys.find((candidate) => candidate.fingerprint.toUpperCase() === requestedFp) ??
+      null)
+    : activeDesktopSigningKey(keysState, input.projectId);
   if (!activeKey) {
     return { ok: false, message: m(msg("No signing key is set up on this Mac.")) };
   }
@@ -275,6 +295,101 @@ export async function signDesktopStatement(input: {
         ? m(msg("No signing key is set up on this Mac."))
         : m(msg("Signing requires the Mac desktop app.")),
   };
+}
+
+export async function confirmAndSignMessage(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly messageId: MessageId;
+  readonly text: string;
+  readonly sentAt: string;
+  readonly attachmentCount?: number | undefined;
+  readonly projectId?: ProjectId | null | undefined;
+  readonly fingerprint?: string | undefined;
+  readonly getConfirmPayload: (args: {
+    readonly environmentId: EnvironmentId;
+    readonly input: { readonly threadId: ThreadId; readonly messageId: MessageId };
+  }) => Promise<AtomCommandResult<IdentityConfirmPayloadResult, unknown>>;
+  readonly confirmMessage: (args: {
+    readonly environmentId: EnvironmentId;
+    readonly input: {
+      readonly statement: SignedStatement;
+      readonly armored: string;
+      readonly text: string;
+    };
+  }) => Promise<AtomCommandResult<unknown, unknown>>;
+}): Promise<
+  | { readonly ok: true }
+  | { readonly ok: false; readonly message: string; readonly interrupted?: boolean }
+> {
+  const m = await getMessages();
+  const payloadResult = await input.getConfirmPayload({
+    environmentId: input.environmentId,
+    input: { threadId: input.threadId, messageId: input.messageId },
+  });
+  if (payloadResult._tag === "Failure") {
+    return {
+      ok: false,
+      message: m(msg("Could not prepare message for signing.")),
+      interrupted: isAtomCommandInterrupted(payloadResult),
+    };
+  }
+  const payload = payloadResult.value;
+  const check = validateConfirmPayload(
+    {
+      environmentId: input.environmentId,
+      threadId: input.threadId,
+      messageId: input.messageId,
+      text: input.text,
+      sentAt: input.sentAt,
+      ...(input.attachmentCount !== undefined ? { attachmentCount: input.attachmentCount } : {}),
+    },
+    payload,
+  );
+  if (!check.ok) {
+    return {
+      ok: false,
+      message: m(
+        msg(
+          "The server returned a different message than the one on screen. Signing was cancelled.",
+        ),
+      ),
+    };
+  }
+  const signed = await signDesktopStatement({
+    environmentId: payload.environmentId,
+    threadId: payload.threadId,
+    messageId: payload.messageId,
+    kind: "confirm",
+    text: payload.text,
+    sent: payload.sentAt,
+    files: payload.files,
+    ...(payload.contextSha256 ? { contextSha256: payload.contextSha256 } : {}),
+    ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+    ...(input.fingerprint !== undefined ? { fingerprint: input.fingerprint } : {}),
+  }).catch((error: unknown) => ({
+    ok: false as const,
+    message: error instanceof Error ? error.message : m(msg("Could not sign this message.")),
+  }));
+  if (!signed.ok) {
+    return { ok: false, message: signed.message };
+  }
+  const confirmed = await input.confirmMessage({
+    environmentId: input.environmentId,
+    input: {
+      statement: signed.statement,
+      armored: signed.armored,
+      text: payload.text,
+    },
+  });
+  if (confirmed._tag === "Failure") {
+    return {
+      ok: false,
+      message: m(msg("Could not save signature on this server.")),
+      interrupted: isAtomCommandInterrupted(confirmed),
+    };
+  }
+  return { ok: true };
 }
 
 export interface ComposerReplacingMessage {
@@ -378,12 +493,62 @@ export function withStartTurnSigningOptions<T extends Record<string, unknown>>(
   input: T,
   options: StartTurnSigningOptions,
 ): T {
-  if (!options.sendUnsigned && !options.overrides) return input;
+  if (options.sendUnsigned) {
+    return { ...input, sendUnsigned: true };
+  }
+  if (!options.overrides) return input;
   return {
     ...input,
-    ...(options.sendUnsigned ? { sendUnsigned: true } : {}),
-    ...(options.overrides ? { overrides: options.overrides } : {}),
+    overrides: options.overrides,
   };
+}
+
+export function hasRecordedOverrideForReplacement(input: {
+  readonly environmentId: EnvironmentId;
+  readonly target: MessageRef;
+  readonly by: MessageRef;
+}): boolean {
+  const snapshot = appAtomRegistry.get(environmentOverridesAtom(input.environmentId));
+  if (!snapshot) return false;
+  const override = findOverrideForMessage(snapshot.overrides, input.target);
+  return override !== null && sameMessageRef(override.by, input.by);
+}
+
+export async function waitForRecordedOverride(input: {
+  readonly environmentId: EnvironmentId;
+  readonly target: MessageRef;
+  readonly by: MessageRef;
+}): Promise<boolean> {
+  if (hasRecordedOverrideForReplacement(input)) return true;
+  if (appAtomRegistry.get(seededIdentityOverridesAtom).has(input.environmentId)) {
+    return false;
+  }
+  const queryAtom = identityEnvironment.getOverrides({
+    environmentId: input.environmentId,
+    input: { refs: [input.target] },
+  });
+  appAtomRegistry.refresh(queryAtom);
+  return await new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const check = (result: AsyncResult.AsyncResult<IdentityOverridesSnapshot, unknown>) => {
+      if (AsyncResult.isSuccess(result)) {
+        const override = findOverrideForMessage(result.value.overrides, input.target);
+        finish(override !== null && sameMessageRef(override.by, input.by));
+      } else if (AsyncResult.isFailure(result)) {
+        finish(false);
+      }
+    };
+    const unsubscribe = appAtomRegistry.subscribe(queryAtom, check);
+    const timer = setTimeout(() => finish(hasRecordedOverrideForReplacement(input)), 3_000);
+    check(appAtomRegistry.get(queryAtom));
+  });
 }
 
 export function navigateToIdentitySettings(navigate: ReturnType<typeof useNavigate>): void {

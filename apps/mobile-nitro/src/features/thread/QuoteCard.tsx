@@ -1,20 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   findRosterKey,
-  parseQuoteRequestPreview,
   quoteCardStanding,
   resolveMessageStandingDisplay,
   signatureProblemMessage,
+  uncheckedQuoteWords,
   type MessageStandingDisplay,
 } from "@t3tools/client-runtime/signed-message-ui";
 import type {
   EnvironmentId,
-  MessageId,
   MessageRef,
   MessageStanding,
   Quote,
   QuoteContextRecord,
-  ThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
@@ -43,38 +41,6 @@ function isLongText(text: string, maxChars: number, maxLines: number): boolean {
   return text.split(/\r?\n/).length > maxLines;
 }
 
-function buildFallbackQuote(
-  record: QuoteContextRecord,
-  fallbackEnvironmentId: EnvironmentId,
-): Quote | null {
-  const preview = parseQuoteRequestPreview(record.request);
-  if (!preview.words) return null;
-  const signerName = preview.signers[0]?.replace(/^[^:]+:/, "").trim();
-  const source = {
-    environmentId: (preview.environmentId ?? fallbackEnvironmentId) as EnvironmentId,
-    threadId: (preview.threadId ?? "") as ThreadId,
-    messageId: (preview.messageId ?? "") as MessageId,
-  };
-  return {
-    found: "original",
-    source,
-    text: preview.words,
-    author: { createdBy: "user" },
-    ...(signerName
-      ? {
-          signer: {
-            person: signerName,
-            github: [signerName],
-            role: "person" as const,
-          },
-        }
-      : {}),
-    sentAt: preview.date ?? "",
-    ...(preview.focus ? { focus: preview.focus } : {}),
-    laterFromSigner: { signed: 0, unsigned: 0 },
-  };
-}
-
 export function QuoteCard(props: {
   readonly environmentId: EnvironmentId;
   readonly record: QuoteContextRecord;
@@ -100,19 +66,26 @@ export function QuoteCard(props: {
       : noQuoteResultAtom,
   );
   const resolvedQuote = AsyncResult.getOrElse(resolvedResult, () => null);
-  const quote =
-    props.record.quote ?? resolvedQuote ?? buildFallbackQuote(props.record, props.environmentId);
+  const quote = props.record.quote ?? resolvedQuote;
 
   if (!quote) {
+    const words = uncheckedQuoteWords(props.record);
     return (
       <View
-        layout={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 8 }}
-        style={{ background: `${theme.userBubbleForeground}18`, cornerRadius: 10 }}
+        layout={{ padding: 10, gap: 4 }}
+        style={{ background: `${theme.userBubbleForeground}16`, cornerRadius: 10 }}
       >
-        <Icon name="quote.bubble" size={13} color={theme.userBubbleForeground} />
-        <Text fontSize={12} color={theme.userBubbleForeground} numberOfLines={1}>
-          {props.record.label}
-        </Text>
+        <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Icon name="quote.bubble" size={13} color={theme.secondary} />
+          <Text fontSize={11} color={theme.secondary}>
+            {m(msg("Not checked"))}
+          </Text>
+        </View>
+        {words ? (
+          <Text fontSize={13} lineHeight={18} color={theme.userBubbleForeground}>
+            {words}
+          </Text>
+        ) : null}
       </View>
     );
   }

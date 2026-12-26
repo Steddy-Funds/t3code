@@ -1,5 +1,4 @@
 import {
-  findRosterKey,
   formatFingerprint,
   resolveMessageStandingDisplay,
   signatureProblemMessage,
@@ -166,7 +165,6 @@ export function ProofDetailsContent({
   signature,
   clientSurface,
   creationSource,
-  roster,
   timestampFormat,
   answersPreview,
   onSignMessage,
@@ -180,7 +178,6 @@ export function ProofDetailsContent({
   readonly signature?: MessageSignature | undefined;
   readonly clientSurface?: ClientSurface | undefined;
   readonly creationSource?: OrchestrationV2CreationSource | undefined;
-  readonly roster: IdentityRosterSnapshot | null;
   readonly timestampFormat: TimestampFormat;
   readonly answersPreview?: string | undefined;
   readonly onSignMessage?: (() => void) | undefined;
@@ -214,7 +211,6 @@ export function ProofDetailsContent({
       statement: signature.statement,
       text,
       armored: signature.armored,
-      roster,
     }).then(
       () => {
         setChecking(false);
@@ -239,10 +235,9 @@ export function ProofDetailsContent({
     signature?.statement.signers
       .map((entry) => entry.replace(/^github:/, ""))
       .filter((entry) => entry.length > 0 && !entry.includes(":")) ?? [];
-  const personName =
-    display.rosterKey?.person ?? display.localCheck?.signerName ?? claimedHandles[0] ?? undefined;
+  const personName = display.rosterKey?.person ?? display.localCheck?.signerName ?? undefined;
   const githubHandles: ReadonlyArray<string> =
-    display.rosterKey?.github ?? display.localCheck?.signerGithub ?? claimedHandles;
+    display.rosterKey?.github ?? display.localCheck?.signerGithub ?? [];
 
   const heading =
     display.effectiveStanding === "bad_signature"
@@ -264,21 +259,10 @@ export function ProofDetailsContent({
       : null;
   const macProblem =
     display.localCheck?.verdict.is === "bad"
-      ? m(
-          signatureProblemMessage(
-            display.localCheck.verdict.why,
-            findRosterKey(roster, display.localCheck.fingerprint),
-            locale,
-          ),
-        )
+      ? m(signatureProblemMessage(display.localCheck.verdict.why, null, locale))
       : null;
 
-  const localPerson =
-    display.localCheck?.verdict.is === "valid"
-      ? (findRosterKey(roster, display.localCheck.fingerprint)?.person ??
-        display.localCheck.signerName ??
-        personName)
-      : personName;
+  const localPerson = display.localCheck?.signerName ?? undefined;
 
   const showTwoDeviceIcons = display.localCheck !== null && signature !== undefined;
   const showMismatchRows =
@@ -684,7 +668,6 @@ export function MessageStandingMark({
           signature={signature}
           clientSurface={clientSurface}
           creationSource={creationSource}
-          roster={roster}
           timestampFormat={timestampFormat}
           answersPreview={answersPreview}
           onSignMessage={onSignMessage}

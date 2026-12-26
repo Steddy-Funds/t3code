@@ -3737,6 +3737,7 @@
       }
     ]
   ],
+  "1bd6cbce8aeaade3": "Nicht geprüft",
   "c03213a004ba08db": ["Zitat für Nachricht ", ["id"], " nicht gefunden"],
   "08c6b334958f5fd1": ["Worte von ", ["sender"]],
   "eadf6d75e8303282": "Zitierter Text",
@@ -5281,6 +5282,7 @@
   "101e6795aaed2724": "Herkunft unbekannt",
   "58fa4651274543f5": "Dieser Server akzeptiert nur signierte Nachrichten.",
   "cdc35d2f14abaed2": "Dein Signaturschlüssel ist auf diesem Server nicht angeheftet.",
+  "08d3a1bd16f4c921": "Zitat",
   "6e0ac92f285866e9": ["Auf diesem Server nicht verfügbar: ", ["hint"]],
   "a033a865a7861bfe": ["Authentifiziert als ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authentifiziert als ", ["account"]],
@@ -13601,6 +13603,7 @@
       }
     ]
   ],
+  "920c5e84aca64d97": "Nicht geprüft",
   "fd5cc2847a7f1fdc": [
     "Zitat für Nachricht ",
     {

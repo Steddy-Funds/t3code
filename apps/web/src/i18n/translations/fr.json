@@ -597,6 +597,7 @@
   "4304f3ced19b36b9": "Ce serveur n’accepte que les messages signés. Envoyez depuis l’application Mac pour signer.",
   "58fa4651274543f5": "Ce serveur n’accepte que les messages signés.",
   "cdc35d2f14abaed2": "Votre clé de signature n’est pas épinglée sur ce serveur.",
+  "08d3a1bd16f4c921": "Citation",
   "6e0ac92f285866e9": ["Indisponible sur ce serveur : ", ["hint"]],
   "a033a865a7861bfe": ["Authentifié en tant que ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authentifié en tant que ", ["account"]],
@@ -10412,6 +10413,7 @@
   "6f642c54c3a064a3": "Impossible de copier le texte du message.",
   "6a15ab9d4cc9d3ec": "Texte copié",
   "c6897ec42f74d0ff": "Impossible de préparer le message pour la signature.",
+  "78b1d51a9ff5c383": "Le serveur a renvoyé un message différent de celui affiché à l'écran. La signature a été annulée.",
   "edd7b87a2f992c82": "Impossible de signer ce message.",
   "bf9777ec72358bba": "Impossible d’enregistrer la signature sur ce serveur.",
   "6ce23518d5bae6ea": "Message signé",
@@ -10736,7 +10738,7 @@
     ]
   ],
   "7e42ba5a68cca2de": "Introuvable",
-  "08d3a1bd16f4c921": "Citation",
+  "920c5e84aca64d97": "Non vérifié",
   "fd5cc2847a7f1fdc": [
     "Citation introuvable pour le message ",
     {
@@ -11903,6 +11905,8 @@
   "1bd98f59414358a4": "Mettez à jour ce serveur avant de lancer plusieurs modèles.",
   "98ff6ffef110f33d": "Choisissez des modèles et une branche de base",
   "7c4076aaba473d60": "Plusieurs modèles nécessitent un nouveau fil dans un projet Git. Chacun a son propre worktree.",
+  "2cc242e2cf66d78c": "Le remplacement d'un message nécessite une signature.",
+  "1f6731162ae828aa": "Le remplacement d'un message nécessite une signature depuis l'app Mac.",
   "84c79b5ed7054100": "Message en file d’attente non mis à jour",
   "e18c29458a24c692": "Un message en file d’attente ne peut pas passer dans une discussion annexe. Retirez /side ou /btw pour l’enregistrer.",
   "592397da9be96acd": "Démarrez d’abord un fil Codex",
@@ -18577,6 +18581,7 @@
   "99f9f0c33c60325e": "Impossible de signer le retrait.",
   "1f27b8e5513403e9": "Impossible d’enregistrer le retrait sur ce serveur.",
   "e1aee31d58311cd3": "Pourquoi cela ne s’applique plus",
+  "b8ccf39c273ed873": "Impossible de charger les fils qui citent ce message.",
   "053d33446d44b43c": "Impossible d’avertir les fils sélectionnés.",
   "c116553719216b67": [
     [
@@ -18604,9 +18609,10 @@
   "e1daf497bc725d8e": "Avertir les fils du retrait",
   "e675740e85fc5119": "Aucun autre fil ne cite ce message.",
   "41ba1b5e8d4c73d6": "Le verra s’il s’exécute à nouveau",
+  "e74a14ffc15ecb32": "Notifié",
   "622a159ad0eabdcb": "En cours",
   "946196e49bad6204": "Terminé",
-  "ee2e4562ff3c6874": "En attente",
+  "26ebf66d1cef18d6": "Inactif",
   "dbb7cfcafb948ebf": "Signer avec",
   "4c86020ced5afd21": [
     "Dans ",
@@ -22499,9 +22505,6 @@
   "f82f8b6c8ffba4a2": "Épinglez d’abord une clé sur une machine",
   "5809edc8b4e7a01e": "Aucune clé de signature disponible sur ce Mac",
   "949e0bf3c39b7cbe": "Impossible d’ajouter la personne",
-  "1ba4f53544d83671": "Impossible de charger le message à signer",
-  "9c9705e15009a138": "Impossible de signer le message",
-  "60b1761eb21f0178": "Impossible d’enregistrer la signature",
   "7f879e9053679146": "Nom (facultatif)",
   "46061fcd12852e15": "Copier la clé publique",
   "27d6ed6171b8954e": "Ouvrir les clés GitHub",

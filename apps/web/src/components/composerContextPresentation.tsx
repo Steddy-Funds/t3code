@@ -16,7 +16,7 @@ import type {
   QuoteContextRecord,
   ThreadContextRecord,
 } from "@t3tools/contracts";
-import { parseQuoteRequestPreview } from "@t3tools/client-runtime/signed-message-ui";
+import { uncheckedQuoteWords } from "@t3tools/client-runtime/signed-message-ui";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { videoMimeType } from "@t3tools/shared/video";
@@ -585,8 +585,10 @@ function ComposerQuoteContextChip(props: {
   record: QuoteContextRecord;
   detailsMode: ContextPresentationCapability["details"];
 }) {
-  const preview = parseQuoteRequestPreview(props.record.request);
-  const signer = preview.signers[0]?.replace(/^[^:]+:/, "");
+  const verifiedQuote =
+    props.record.quote && props.record.quote.found !== "not_found" ? props.record.quote : null;
+  const words = verifiedQuote ? verifiedQuote.text : uncheckedQuoteWords(props.record);
+  const signer = verifiedQuote?.signer?.person;
   return (
     <ContextChip
       icon={<QuoteIcon />}
@@ -596,7 +598,7 @@ function ComposerQuoteContextChip(props: {
         <div className="space-y-1.5 rounded-lg border border-border/70 bg-background/70 p-3">
           {signer ? <div className="text-xs font-medium text-foreground">{signer}</div> : null}
           <div className="max-h-48 overflow-y-auto whitespace-pre-wrap wrap-break-word text-sm text-foreground">
-            {preview.words || props.record.label}
+            {words}
           </div>
         </div>
       }

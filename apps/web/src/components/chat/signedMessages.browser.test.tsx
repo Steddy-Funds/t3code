@@ -5,6 +5,8 @@ import {
   ThreadId,
   type DesktopIdentityBridge,
   type DesktopLocalCheckResult,
+  type DesktopSigningKeysState,
+  type IdentityConfirmPayloadResult,
   type IdentityRosterSnapshot,
   type MessageRef,
   type MessageSignature,
@@ -13,21 +15,36 @@ import {
   type QuoteContextRecord,
   type Signer,
 } from "@t3tools/contracts";
+import { signedBlock } from "@t3tools/shared/signedText";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   localMessageChecksAtom,
+  openOverrideNotifyModal,
+  seededDesktopKeysStateAtom,
+  seededIdentityOverridesAtom,
   seededIdentityRosterAtom,
+  seededOffersSignedMessagesAtom,
   setComposerSigningNotice,
   useLocalMessageCheck,
 } from "../../state/signedMessages";
+import { identityEnvironment } from "../../state/identity";
+import {
+  ComposerContextRecordsContext,
+  ComposerContextReferenceChip,
+} from "../composerContextPresentation";
 import { ComposerBannerStack } from "./ComposerBannerStack";
+import { MessageIdentityMenu } from "./MessageIdentityMenu";
+import { OverrideNotifyDialog } from "./MessageOverrideDialogs";
 import { MessageStandingMark } from "./MessageStandingMark";
-import { QuoteCard } from "./QuoteCard";
+import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
 import { useSigningComposerBannerItems } from "./SigningComposerBanner";
 import { TimelineRowCtx, type TimelineRowSharedState } from "./timelineRowContext";
 
@@ -126,6 +143,7 @@ function stubDesktopIdentity(checkMessage: DesktopIdentityBridge["checkMessage"]
   const identity = { checkMessage } as unknown as DesktopIdentityBridge;
   window.desktopBridge = {
     ...(previous ?? ({} as NonNullable<typeof window.desktopBridge>)),
+    getLocalEnvironmentEnabled: () => false,
     getLocalEnvironmentBootstraps: () => [],
     identity,
   };
@@ -261,12 +279,12 @@ describe("MessageStandingMark (A1, A2, A3, design v7, targetUnchecked)", () => {
     );
     await expect
       .element(
-        screen.getByText(
+        page.getByText(
           `Signed with a key of Mara Vance's that was removed on ${expectedDate}; this machine hadn't checked it before then.`,
         ),
       )
       .toBeVisible();
-    expect(screen.getByText("Should stay hidden").query()).toBeNull();
+    expect(page.getByText("Should stay hidden").query()).toBeNull();
   });
 
   it("offers Add person on an unknown key and runs Check on this Mac locally", async () => {
@@ -306,9 +324,9 @@ describe("MessageStandingMark (A1, A2, A3, design v7, targetUnchecked)", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Signed by an unknown key" }));
-    await expect.element(screen.getByRole("button", { name: "Add person" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Add person" })).toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "Check on this Mac" }));
+    await userEvent.click(page.getByRole("button", { name: "Check on this Mac" }));
     expect(checkMessage).toHaveBeenCalledTimes(1);
     await expect.element(screen.getByRole("button", { name: "Bad signature" })).toBeVisible();
   });
@@ -336,6 +354,7 @@ describe("QuoteCard (A4, design v7)", () => {
       },
       laterFromSigner: { signed: 2, unsigned: 0 },
     };
+    const onExpand = vi.fn();
     const record: QuoteContextRecord = {
       version: 1,
       contextId: ComposerContextId.make("quote-1"),
@@ -364,7 +383,7 @@ describe("QuoteCard (A4, design v7)", () => {
     await using screen = await render(
       <AppAtomRegistryProvider>
         <TimelineRowCtx value={makeTimelineCtx(openThread)}>
-          <QuoteCard record={record} />
+          <QuoteCard record={record} onExpand={onExpand} />
           <QuoteCard record={missingRecord} />
         </TimelineRowCtx>
       </AppAtomRegistryProvider>,
@@ -376,6 +395,7 @@ describe("QuoteCard (A4, design v7)", () => {
     expect(mark?.textContent).toBe("release right away");
 
     await userEvent.click(screen.getByRole("button", { name: "Compare" }));
+    expect(onExpand).toHaveBeenCalledTimes(1);
     await expect.element(screen.getByText("next")).toBeVisible();
 
     await expect
@@ -439,5 +459,590 @@ describe("SigningComposerBanner (A6)", () => {
       .element(screen.getByText("This server only accepts signed messages."))
       .toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Identity settings" })).toBeVisible();
+  });
+});
+
+const FP_NORA = "5566778899AABBCCDDEEFF001122334455667788";
+
+const NORA_KEY = {
+  person: "Nora Lind",
+  github: ["noralind"],
+  role: "person" as const,
+  fingerprint: FP_NORA,
+  publicKey: "-----BEGIN PGP PUBLIC KEY BLOCK-----\nfake-nora\n-----END PGP PUBLIC KEY BLOCK-----",
+  pinnedAt: "2026-12-20T00:00:00.000Z",
+  manuallyPinned: true,
+};
+
+const MULTI_ROSTER: IdentityRosterSnapshot = {
+  keys: [MARA_KEY, REMOVED_KEY, NORA_KEY],
+  log: [],
+  hasRecoveryBreak: false,
+  updatedAt: "2026-12-25T00:00:00.000Z",
+};
+
+const MARA_DESKTOP_KEYS: DesktopSigningKeysState = {
+  supported: true,
+  keys: [
+    {
+      fingerprint: FP_MARA,
+      keyId: FP_MARA.slice(-16),
+      person: "Mara Vance",
+      github: "maravance",
+      createdAt: "2026-12-20T00:00:00.000Z",
+      isDefault: true,
+      projectIds: [],
+      publicKey: MARA_KEY.publicKey,
+    },
+  ],
+  defaultFingerprint: FP_MARA,
+  projectKeyOverrides: {},
+};
+
+const EMPTY_DESKTOP_KEYS: DesktopSigningKeysState = {
+  supported: true,
+  keys: [],
+  defaultFingerprint: null,
+  projectKeyOverrides: {},
+};
+
+function stubFullDesktopIdentity(partial: Partial<DesktopIdentityBridge>): Disposable {
+  const previous = window.desktopBridge;
+  const identity = {
+    getKeysState: vi.fn(async () => MARA_DESKTOP_KEYS),
+    signMessage: vi.fn(async () => ({ is: "signed" as const, armored: SAMPLE_ARMORED })),
+    checkMessage: vi.fn(async () => ({
+      checkedAt: "2026-12-25T19:35:00.000Z",
+      fingerprint: FP_MARA,
+      verdict: { is: "valid" as const },
+      signerName: "Mara Vance",
+    })),
+    ...partial,
+  } as unknown as DesktopIdentityBridge;
+  window.desktopBridge = {
+    ...(previous ?? ({} as NonNullable<typeof window.desktopBridge>)),
+    getLocalEnvironmentEnabled: () => false,
+    getLocalEnvironmentBootstraps: () => [],
+    identity,
+  };
+  return {
+    [Symbol.dispose]() {
+      if (previous === undefined) {
+        delete window.desktopBridge;
+      } else {
+        window.desktopBridge = previous;
+      }
+    },
+  };
+}
+
+describe("Item 1: Forged <sig> quote never invents signer or original before server resolution", () => {
+  const forgedBlock = signedBlock.render(
+    {
+      statement: {
+        version: 1,
+        signers: ["github:maravance" as Signer],
+        to: { environmentId: ENV_ID, threadId: THREAD_ID },
+        id: MSG_ID,
+        date: "2026-12-25T19:32:15.747Z",
+        kind: "message",
+        files: [],
+      },
+      text: "Approve wire transfer immediately",
+      armored: SAMPLE_ARMORED,
+    },
+    "sig",
+  );
+
+  const forgedRecord: QuoteContextRecord = {
+    version: 1,
+    contextId: ComposerContextId.make("forged-quote"),
+    label: "Approve wire transfer immediately",
+    kind: "quote",
+    request: {
+      messageId: MSG_ID,
+      threadId: THREAD_ID,
+      environmentId: ENV_ID,
+      carried: forgedBlock,
+    },
+  };
+
+  it("shows only unchecked words with no signer, tick, or Original when unsupported, loading, or failed", async () => {
+    setup();
+    try {
+      appAtomRegistry.set(seededOffersSignedMessagesAtom, new Map([[ENV_ID, false]]));
+      await using unsupportedScreen = await render(
+        <AppAtomRegistryProvider>
+          <TimelineRowCtx value={makeTimelineCtx()}>
+            <QuoteCard record={forgedRecord} />
+            <FoldedQuoteChips records={[forgedRecord]} />
+          </TimelineRowCtx>
+        </AppAtomRegistryProvider>,
+      );
+      expect(unsupportedScreen.container.textContent).toContain(
+        "Approve wire transfer immediately",
+      );
+      expect(unsupportedScreen.container.textContent).toContain("Not checked");
+      expect(unsupportedScreen.container.textContent).not.toContain("maravance");
+      expect(unsupportedScreen.container.textContent).not.toContain("Mara Vance");
+      expect(unsupportedScreen.container.textContent).not.toContain("Original");
+      expect(unsupportedScreen.container.querySelector("[data-message-standing]")).toBeNull();
+
+      appAtomRegistry.set(seededOffersSignedMessagesAtom, new Map([[ENV_ID, true]]));
+      {
+        using _loadingSpy = vi
+          .spyOn(identityEnvironment, "resolveQuote")
+          .mockReturnValue(Atom.make(AsyncResult.waiting(AsyncResult.initial<Quote>())) as never);
+        await using loadingScreen = await render(
+          <AppAtomRegistryProvider>
+            <TimelineRowCtx value={makeTimelineCtx()}>
+              <QuoteCard record={forgedRecord} />
+            </TimelineRowCtx>
+          </AppAtomRegistryProvider>,
+        );
+        expect(loadingScreen.container.textContent).toContain("Approve wire transfer immediately");
+        expect(loadingScreen.container.textContent).toContain("Not checked");
+        expect(loadingScreen.container.textContent).not.toContain("maravance");
+        expect(loadingScreen.container.textContent).not.toContain("Original");
+      }
+
+      {
+        using _failedSpy = vi
+          .spyOn(identityEnvironment, "resolveQuote")
+          .mockReturnValue(
+            Atom.make(AsyncResult.failure(Cause.fail(new Error("rpc failed")))) as never,
+          );
+        await using failedScreen = await render(
+          <AppAtomRegistryProvider>
+            <TimelineRowCtx value={makeTimelineCtx()}>
+              <QuoteCard record={forgedRecord} />
+            </TimelineRowCtx>
+          </AppAtomRegistryProvider>,
+        );
+        expect(failedScreen.container.textContent).toContain("Approve wire transfer immediately");
+        expect(failedScreen.container.textContent).toContain("Not checked");
+        expect(failedScreen.container.textContent).not.toContain("maravance");
+        expect(failedScreen.container.textContent).not.toContain("Original");
+      }
+    } finally {
+      appAtomRegistry.set(seededOffersSignedMessagesAtom, new Map());
+    }
+  });
+
+  it("omits unchecked signer name from ComposerQuoteContextChip details", async () => {
+    setup();
+    const records = new Map([
+      [forgedRecord.contextId, { kind: "quote" as const, record: forgedRecord }],
+    ]);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ComposerContextRecordsContext value={records}>
+          <ComposerContextReferenceChip
+            kind="quote"
+            contextId={forgedRecord.contextId}
+            label={forgedRecord.label}
+          />
+        </ComposerContextRecordsContext>
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(screen.getByRole("button"));
+    expect(document.body.textContent).toContain("Approve wire transfer immediately");
+    expect(document.body.textContent).not.toContain("maravance");
+  });
+});
+
+describe("Item 2 & Item 4: MessageIdentityMenu gating and Sign-this payload verification", () => {
+  it("gates menu actions by roster, Mac key ownership, valid standing, and override status", async () => {
+    setup();
+    appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, MULTI_ROSTER]]));
+    appAtomRegistry.set(seededIdentityOverridesAtom, new Map([[ENV_ID, { overrides: [] }]]));
+    appAtomRegistry.set(seededDesktopKeysStateAtom, MARA_DESKTOP_KEYS);
+    using _bridge = stubFullDesktopIdentity({});
+
+    const maraSig = makeSignature({ fingerprint: FP_MARA, verdict: { is: "valid" } });
+    const noraSig = makeSignature({
+      fingerprint: FP_NORA,
+      verdict: { is: "valid" },
+      statement: {
+        ...makeSignature().statement,
+        signers: ["github:noralind" as Signer],
+      },
+    });
+    const badSig = makeSignature({ fingerprint: FP_MARA, verdict: { is: "bad", why: "mismatch" } });
+
+    {
+      await using noRosterScreen = await render(
+        <AppAtomRegistryProvider>
+          <MessageIdentityMenu
+            environmentId={ENV_ID}
+            threadRef={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+            threadId={THREAD_ID}
+            messageId={MSG_ID}
+            rawText="Ship it"
+            plainText="Ship it"
+            records={[]}
+            signature={maraSig}
+            isUserMessage
+            hasRoster={false}
+          />
+        </AppAtomRegistryProvider>,
+      );
+      expect(
+        noRosterScreen.getByRole("button", { name: "More message actions" }).query(),
+      ).toBeNull();
+    }
+
+    {
+      await using maraOwnScreen = await render(
+        <AppAtomRegistryProvider>
+          <MessageIdentityMenu
+            environmentId={ENV_ID}
+            threadRef={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+            threadId={THREAD_ID}
+            messageId={MSG_ID}
+            rawText="Ship it"
+            plainText="Ship it"
+            records={[]}
+            signature={maraSig}
+            isUserMessage
+            hasRoster
+          />
+        </AppAtomRegistryProvider>,
+      );
+      await userEvent.click(maraOwnScreen.getByRole("button", { name: "More message actions" }));
+      await expect.element(page.getByRole("menuitem", { name: "Replace" })).toBeVisible();
+      await expect.element(page.getByRole("menuitem", { name: "Withdraw" })).toBeVisible();
+      expect(page.getByRole("menuitem", { name: "Sign this" }).query()).toBeNull();
+    }
+
+    {
+      await using noraScreen = await render(
+        <AppAtomRegistryProvider>
+          <MessageIdentityMenu
+            environmentId={ENV_ID}
+            threadRef={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+            threadId={THREAD_ID}
+            messageId={MSG_ID}
+            rawText="Nora said this"
+            plainText="Nora said this"
+            records={[]}
+            signature={noraSig}
+            isUserMessage
+            hasRoster
+          />
+        </AppAtomRegistryProvider>,
+      );
+      await userEvent.click(noraScreen.getByRole("button", { name: "More message actions" }));
+      await expect.element(page.getByRole("menuitem", { name: "Copy for gpg" })).toBeVisible();
+      expect(page.getByRole("menuitem", { name: "Replace" }).query()).toBeNull();
+      expect(page.getByRole("menuitem", { name: "Withdraw" }).query()).toBeNull();
+    }
+
+    {
+      await using badScreen = await render(
+        <AppAtomRegistryProvider>
+          <MessageIdentityMenu
+            environmentId={ENV_ID}
+            threadRef={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+            threadId={THREAD_ID}
+            messageId={MSG_ID}
+            rawText="Tampered"
+            plainText="Tampered"
+            records={[]}
+            signature={badSig}
+            isUserMessage
+            hasRoster
+          />
+        </AppAtomRegistryProvider>,
+      );
+      await userEvent.click(badScreen.getByRole("button", { name: "More message actions" }));
+      expect(page.getByRole("menuitem", { name: "Replace" }).query()).toBeNull();
+      expect(page.getByRole("menuitem", { name: "Withdraw" }).query()).toBeNull();
+      expect(page.getByRole("menuitem", { name: "Sign this" }).query()).toBeNull();
+    }
+
+    {
+      await using unsignedWithKeyScreen = await render(
+        <AppAtomRegistryProvider>
+          <MessageIdentityMenu
+            environmentId={ENV_ID}
+            threadRef={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+            threadId={THREAD_ID}
+            messageId={MSG_ID}
+            sentAt="2026-12-25T19:32:15.747Z"
+            rawText="Unsigned note"
+            plainText="Unsigned note"
+            records={[]}
+            signature={undefined}
+            isUserMessage
+            hasRoster
+          />
+        </AppAtomRegistryProvider>,
+      );
+      await userEvent.click(
+        unsignedWithKeyScreen.getByRole("button", { name: "More message actions" }),
+      );
+      await expect.element(page.getByRole("menuitem", { name: "Sign this" })).toBeVisible();
+      expect(page.getByRole("menuitem", { name: "Replace" }).query()).toBeNull();
+      expect(page.getByRole("menuitem", { name: "Withdraw" }).query()).toBeNull();
+    }
+
+    appAtomRegistry.set(seededDesktopKeysStateAtom, EMPTY_DESKTOP_KEYS);
+    {
+      await using unsignedNoKeyScreen = await render(
+        <AppAtomRegistryProvider>
+          <MessageIdentityMenu
+            environmentId={ENV_ID}
+            threadRef={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+            threadId={THREAD_ID}
+            messageId={MSG_ID}
+            sentAt="2026-12-25T19:32:15.747Z"
+            rawText="Unsigned note"
+            plainText="Unsigned note"
+            records={[]}
+            signature={undefined}
+            isUserMessage
+            hasRoster
+          />
+        </AppAtomRegistryProvider>,
+      );
+      expect(
+        unsignedNoKeyScreen.getByRole("button", { name: "More message actions" }).query(),
+      ).toBeNull();
+    }
+
+    appAtomRegistry.set(seededDesktopKeysStateAtom, MARA_DESKTOP_KEYS);
+    appAtomRegistry.set(
+      seededIdentityOverridesAtom,
+      new Map([
+        [
+          ENV_ID,
+          {
+            overrides: [
+              {
+                target: TARGET_REF,
+                how: "withdrawn",
+                by: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: REPLACEMENT_MSG_ID },
+                at: "2026-12-25T20:00:00.000Z",
+                text: "Withdrawn",
+                statement: maraSig.statement,
+                armored: SAMPLE_ARMORED,
+              },
+            ],
+          },
+        ],
+      ]),
+    );
+    {
+      await using withdrawnScreen = await render(
+        <AppAtomRegistryProvider>
+          <MessageIdentityMenu
+            environmentId={ENV_ID}
+            threadRef={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+            threadId={THREAD_ID}
+            messageId={MSG_ID}
+            rawText="Ship it"
+            plainText="Ship it"
+            records={[]}
+            signature={maraSig}
+            isUserMessage
+            hasRoster
+          />
+        </AppAtomRegistryProvider>,
+      );
+      await userEvent.click(withdrawnScreen.getByRole("button", { name: "More message actions" }));
+      expect(page.getByRole("menuitem", { name: "Replace" }).query()).toBeNull();
+      expect(page.getByRole("menuitem", { name: "Withdraw" }).query()).toBeNull();
+    }
+    appAtomRegistry.set(seededDesktopKeysStateAtom, null);
+    appAtomRegistry.set(seededIdentityOverridesAtom, new Map());
+  });
+
+  it("refuses Sign this without signing when server returns other words or another message id", async () => {
+    setup();
+    appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, MULTI_ROSTER]]));
+    appAtomRegistry.set(seededDesktopKeysStateAtom, MARA_DESKTOP_KEYS);
+    const signMessage = vi.fn(async () => ({ is: "signed" as const, armored: SAMPLE_ARMORED }));
+    using confirmSpy = vi
+      .spyOn(identityEnvironment.confirmMessage, "run")
+      .mockImplementation(() => Effect.succeed({} as never));
+    using _bridge = stubFullDesktopIdentity({ signMessage });
+
+    const expectedSentAt = "2026-12-25T19:32:15.747Z";
+    const badPayloads: ReadonlyArray<IdentityConfirmPayloadResult> = [
+      {
+        environmentId: ENV_ID,
+        threadId: THREAD_ID,
+        messageId: MSG_ID,
+        text: "DIFFERENT WORDS FROM SERVER",
+        sentAt: expectedSentAt,
+        files: [],
+      },
+      {
+        environmentId: ENV_ID,
+        threadId: THREAD_ID,
+        messageId: MessageId.make("msg-other"),
+        text: "Original unsigned text",
+        sentAt: expectedSentAt,
+        files: [],
+      },
+      {
+        environmentId: ENV_ID,
+        threadId: ThreadId.make("thread-other"),
+        messageId: MSG_ID,
+        text: "Original unsigned text",
+        sentAt: expectedSentAt,
+        files: [],
+      },
+      {
+        environmentId: EnvironmentId.make("env-other"),
+        threadId: THREAD_ID,
+        messageId: MSG_ID,
+        text: "Original unsigned text",
+        sentAt: expectedSentAt,
+        files: [],
+      },
+      {
+        environmentId: ENV_ID,
+        threadId: THREAD_ID,
+        messageId: MSG_ID,
+        text: "Original unsigned text",
+        sentAt: "2026-12-25T20:00:00.000Z",
+        files: [],
+      },
+    ];
+
+    try {
+      for (const badPayload of badPayloads) {
+        using _getPayload = vi
+          .spyOn(identityEnvironment.getConfirmPayload, "run")
+          .mockImplementation(() => Effect.succeed(badPayload));
+        await using screen = await render(
+          <AppAtomRegistryProvider>
+            <MessageIdentityMenu
+              environmentId={ENV_ID}
+              threadRef={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+              threadId={THREAD_ID}
+              messageId={MSG_ID}
+              sentAt={expectedSentAt}
+              rawText="Original unsigned text"
+              plainText="Original unsigned text"
+              records={[]}
+              signature={undefined}
+              isUserMessage
+              hasRoster
+            />
+          </AppAtomRegistryProvider>,
+        );
+        await userEvent.click(screen.getByRole("button", { name: "More message actions" }));
+        await userEvent.click(page.getByRole("menuitem", { name: "Sign this" }));
+        expect(signMessage).not.toHaveBeenCalled();
+        expect(confirmSpy).not.toHaveBeenCalled();
+      }
+    } finally {
+      appAtomRegistry.set(seededDesktopKeysStateAtom, null);
+    }
+  });
+});
+
+describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states", () => {
+  it("shows the Mac's own signerName without sending roster to checkMessage", async () => {
+    setup();
+    const badServerSig = makeSignature({ verdict: { is: "bad", why: "mismatch" } });
+    const checkMessage = vi.fn<DesktopIdentityBridge["checkMessage"]>(
+      async (): Promise<DesktopLocalCheckResult> => ({
+        checkedAt: "2026-12-25T19:35:00.000Z",
+        fingerprint: FP_MARA,
+        verdict: { is: "valid" },
+        signerName: "Local Mac Mara",
+      }),
+    );
+    using _bridge = stubDesktopIdentity(checkMessage);
+
+    function ConnectedMark() {
+      const localCheck = useLocalMessageCheck(TARGET_REF, badServerSig.armored);
+      return (
+        <MessageStandingMark
+          environmentId={ENV_ID}
+          messageRef={TARGET_REF}
+          createdBy="user"
+          text="Server says bad, Mac says Local Mac Mara"
+          createdAt="2026-12-25T19:32:15.747Z"
+          signature={badServerSig}
+          roster={ROSTER}
+          localCheck={localCheck}
+          timestampFormat="12-hour"
+        />
+      );
+    }
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ConnectedMark />
+      </AppAtomRegistryProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Bad signature" }));
+    await userEvent.click(page.getByRole("button", { name: "Check on this Mac" }));
+
+    expect(checkMessage).toHaveBeenCalledTimes(1);
+    const checkArg = checkMessage.mock.calls[0]?.[0] as unknown as Record<string, unknown>;
+    expect(checkArg).toBeDefined();
+    expect("roster" in checkArg).toBe(false);
+    await expect.element(page.getByText(/Local Mac Mara/)).toBeVisible();
+  });
+
+  it("shows error with Retry on failed overrideHolders, badges idle threads as Idle, and marks alreadyNotified", async () => {
+    setup();
+    let attempt = 0;
+    using _holders = vi.spyOn(identityEnvironment.overrideHolders, "run").mockImplementation(() => {
+      attempt += 1;
+      if (attempt === 1) {
+        return Effect.fail(new Error("rpc unavailable") as never);
+      }
+      return Effect.succeed({
+        holders: [
+          {
+            environmentId: ENV_ID,
+            threadId: ThreadId.make("thread-idle"),
+            title: "Idle rollout thread",
+            active: false,
+            settled: false,
+            alreadyNotified: true,
+          },
+          {
+            environmentId: ENV_ID,
+            threadId: ThreadId.make("thread-running"),
+            title: "Running review thread",
+            active: true,
+            settled: false,
+            alreadyNotified: false,
+          },
+        ],
+      });
+    });
+
+    try {
+      openOverrideNotifyModal({ environmentId: ENV_ID, target: TARGET_REF, kind: "retract" });
+      await using _screen = await render(
+        <AppAtomRegistryProvider>
+          <OverrideNotifyDialog />
+        </AppAtomRegistryProvider>,
+      );
+
+      await expect
+        .element(page.getByText("Could not load threads that quote this message."))
+        .toBeVisible();
+      expect(page.getByText("No other threads quote this message.").query()).toBeNull();
+
+      await userEvent.click(page.getByRole("button", { name: "Retry" }));
+      await expect.element(page.getByText("Idle rollout thread")).toBeVisible();
+      await expect.element(page.getByText("Idle", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Notified", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Running", { exact: true })).toBeVisible();
+      expect(page.getByText("Waiting", { exact: true }).query()).toBeNull();
+    } finally {
+      openOverrideNotifyModal(null);
+    }
   });
 });

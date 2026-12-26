@@ -3776,6 +3776,7 @@
       }
     ]
   ],
+  "1bd6cbce8aeaade3": "Non vérifié",
   "c03213a004ba08db": ["Citation introuvable pour le message ", ["id"]],
   "08c6b334958f5fd1": ["Mots de ", ["sender"]],
   "eadf6d75e8303282": "Mots cités",
@@ -5320,6 +5321,7 @@
   "101e6795aaed2724": "Origine inconnue",
   "58fa4651274543f5": "Ce serveur n’accepte que les messages signés.",
   "cdc35d2f14abaed2": "Votre clé de signature n’est pas épinglée sur ce serveur.",
+  "08d3a1bd16f4c921": "Citation",
   "6e0ac92f285866e9": ["Indisponible sur ce serveur : ", ["hint"]],
   "a033a865a7861bfe": ["Authentifié en tant que ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authentifié en tant que ", ["account"]],
@@ -13631,6 +13633,7 @@
       }
     ]
   ],
+  "920c5e84aca64d97": "Non vérifié",
   "fd5cc2847a7f1fdc": [
     "Citation introuvable pour le message ",
     {

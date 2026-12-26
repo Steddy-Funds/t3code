@@ -3757,6 +3757,7 @@
       }
     ]
   ],
+  "1bd6cbce8aeaade3": "Não verificado",
   "c03213a004ba08db": ["Não foi possível encontrar a citação da mensagem ", ["id"]],
   "08c6b334958f5fd1": ["Palavras de ", ["sender"]],
   "eadf6d75e8303282": "Palavras citadas",
@@ -5286,6 +5287,7 @@
   "101e6795aaed2724": "Origem desconhecida",
   "58fa4651274543f5": "Este servidor aceita apenas mensagens assinadas.",
   "cdc35d2f14abaed2": "Sua chave de assinatura não está fixada neste servidor.",
+  "08d3a1bd16f4c921": "Citação",
   "6e0ac92f285866e9": ["Indisponível neste servidor: ", ["hint"]],
   "a033a865a7861bfe": ["Autenticado como ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Autenticado como ", ["account"]],
@@ -13553,6 +13555,7 @@
       }
     ]
   ],
+  "920c5e84aca64d97": "Não verificado",
   "fd5cc2847a7f1fdc": [
     "Não foi possível encontrar a citação da mensagem ",
     {

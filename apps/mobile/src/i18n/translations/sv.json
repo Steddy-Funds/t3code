@@ -3732,6 +3732,7 @@
       }
     ]
   ],
+  "1bd6cbce8aeaade3": "Inte kontrollerad",
   "c03213a004ba08db": ["Citatet kunde inte hittas för meddelande ", ["id"]],
   "08c6b334958f5fd1": [["sender"], "s ord"],
   "eadf6d75e8303282": "Citerade ord",
@@ -5240,6 +5241,7 @@
   "101e6795aaed2724": "Okänt ursprung",
   "58fa4651274543f5": "Den här servern tar bara emot signerade meddelanden.",
   "cdc35d2f14abaed2": "Din signeringsnyckel är inte fäst på den här servern.",
+  "08d3a1bd16f4c921": "Citat",
   "6e0ac92f285866e9": ["Inte tillgängligt på den här servern: ", ["hint"]],
   "a033a865a7861bfe": ["Autentiserad som ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Autentiserad som ", ["account"]],
@@ -13438,6 +13440,7 @@
       }
     ]
   ],
+  "920c5e84aca64d97": "Inte kontrollerad",
   "fd5cc2847a7f1fdc": [
     "Citatet kunde inte hittas för meddelande ",
     {

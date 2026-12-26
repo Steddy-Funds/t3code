@@ -4,7 +4,9 @@ import {
   type ComposerContextClipboardFragment,
   type ComposerContextRecord,
   type DesktopLocalCheckResult,
+  type DesktopSigningKeysState,
   type EnvironmentId,
+  type IdentityConfirmPayloadResult,
   type IdentityRosterSnapshot,
   type MessageAuthorActor,
   type MessageId,
@@ -354,23 +356,86 @@ export function buildGpgBlock(input: {
   }
 }
 
-export function formatQuoteChipLabel(words: string, signer?: string): string {
+export function canMacKeyPersonSignTarget(input: {
+  readonly roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined;
+  readonly desktopKeys: Pick<DesktopSigningKeysState, "keys"> | null | undefined;
+  readonly signature: MessageSignature | undefined;
+}): boolean {
+  if (!input.roster || input.roster.keys.length === 0) return false;
+  if (!input.desktopKeys || input.desktopKeys.keys.length === 0) return false;
+  if (!input.signature || input.signature.verdict.is !== "valid") return false;
+  const targetKey = findRosterKey(input.roster, input.signature.fingerprint);
+  if (!targetKey || targetKey.role !== "person") return false;
+  const targetFp = normalizeFingerprint(input.signature.fingerprint);
+  for (const localKey of input.desktopKeys.keys) {
+    if (normalizeFingerprint(localKey.fingerprint) === targetFp) {
+      return true;
+    }
+    const localRosterKey = findRosterKey(input.roster, localKey.fingerprint);
+    if (
+      localRosterKey &&
+      localRosterKey.role === "person" &&
+      localRosterKey.person === targetKey.person
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export type ConfirmPayloadMismatch =
+  | "environment"
+  | "thread"
+  | "message"
+  | "text"
+  | "sentAt"
+  | "attachments";
+
+export function validateConfirmPayload(
+  expected: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly text: string;
+    readonly sentAt: string;
+    readonly attachmentCount?: number | undefined;
+  },
+  payload: IdentityConfirmPayloadResult,
+): { readonly ok: true } | { readonly ok: false; readonly mismatch: ConfirmPayloadMismatch } {
+  if (payload.environmentId !== expected.environmentId) {
+    return { ok: false, mismatch: "environment" };
+  }
+  if (payload.threadId !== expected.threadId) {
+    return { ok: false, mismatch: "thread" };
+  }
+  if (payload.messageId !== expected.messageId) {
+    return { ok: false, mismatch: "message" };
+  }
+  if (payload.text !== expected.text) {
+    return { ok: false, mismatch: "text" };
+  }
+  if (payload.sentAt !== expected.sentAt) {
+    return { ok: false, mismatch: "sentAt" };
+  }
+  if (expected.attachmentCount !== undefined && payload.files.length !== expected.attachmentCount) {
+    return { ok: false, mismatch: "attachments" };
+  }
+  return { ok: true };
+}
+
+export function formatQuoteChipLabel(words: string): string {
   const firstLine = words
     .trim()
     .split(/\r?\n/)
     .map((line) => line.trim())
     .find((line) => line.length > 0);
-  const snippet = firstLine
-    ? firstLine.length > 48
-      ? `${firstLine.slice(0, 47).trimEnd()}…`
-      : firstLine
-    : "Quote";
-  const cleanedSigner = signer?.replace(/^[^:]+:/, "").trim();
-  if (cleanedSigner && cleanedSigner.length > 0) {
-    const joined = `${cleanedSigner}: ${snippet}`;
-    return joined.length > 64 ? `${joined.slice(0, 63).trimEnd()}…` : joined;
-  }
-  return snippet;
+  if (!firstLine) return msg("Quote");
+  return firstLine.length > 48 ? `${firstLine.slice(0, 47).trimEnd()}…` : firstLine;
+}
+
+export function uncheckedQuoteWords(record: QuoteContextRecord): string {
+  const preview = parseQuoteRequestPreview(record.request);
+  return preview.words || record.label;
 }
 
 export interface ParsedQuoteRequestPreview {
@@ -459,7 +524,7 @@ export function extractPastedSignedQuotes(input: {
     const parsed = carried ? signedBlock.parse(carried) : null;
     if (!carried || text.trim() === carried.trim()) {
       const contextId = ComposerContextId.make(makeContextId());
-      const label = formatQuoteChipLabel(parsed?.words ?? text, parsed?.statement.signers[0]);
+      const label = formatQuoteChipLabel(parsed?.words ?? text);
       const record: QuoteContextRecord = {
         version: 1,
         contextId,
@@ -487,7 +552,7 @@ export function extractPastedSignedQuotes(input: {
     out += text.slice(cursor, block.start);
     const carried = text.slice(block.start, block.end);
     const contextId = ComposerContextId.make(makeContextId());
-    const label = formatQuoteChipLabel(block.words, block.statement.signers[0]);
+    const label = formatQuoteChipLabel(block.words);
     const request: QuoteRequest = {
       messageId: block.statement.id,
       threadId: block.statement.to.threadId,

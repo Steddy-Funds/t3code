@@ -1,18 +1,15 @@
 import {
-  parseQuoteRequestPreview,
   quoteCardStanding,
   resolveMessageStandingDisplay,
   signatureProblemMessage,
+  uncheckedQuoteWords,
   type MessageStandingDisplay,
 } from "@t3tools/client-runtime/signed-message-ui";
 import type {
-  EnvironmentId,
-  MessageId,
   MessageSignature,
   MessageStanding,
   Quote,
   QuoteContextRecord,
-  ThreadId,
 } from "@t3tools/contracts";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
@@ -80,38 +77,6 @@ function renderSimpleDiff(original: string, carried: string): ReactNode {
   });
 }
 
-function buildFallbackQuote(
-  record: QuoteContextRecord,
-  fallbackEnvironmentId: EnvironmentId,
-): Quote | null {
-  const preview = parseQuoteRequestPreview(record.request);
-  if (!preview.words) return null;
-  const signerName = preview.signers[0]?.replace(/^[^:]+:/, "").trim();
-  const source = {
-    environmentId: (preview.environmentId ?? fallbackEnvironmentId) as EnvironmentId,
-    threadId: (preview.threadId ?? "") as ThreadId,
-    messageId: (preview.messageId ?? "") as MessageId,
-  };
-  return {
-    found: "original",
-    source,
-    text: preview.words,
-    author: { createdBy: "user" },
-    ...(signerName
-      ? {
-          signer: {
-            person: signerName,
-            github: [],
-            role: "person",
-          },
-        }
-      : {}),
-    sentAt: preview.date ?? new Date().toISOString(),
-    ...(preview.focus ? { focus: preview.focus } : {}),
-    laterFromSigner: { signed: 0, unsigned: 0 },
-  };
-}
-
 function buildQuoteProofDisplay(
   quote: Extract<Quote, { found: "original" | "carried" }>,
   roster: ReturnType<typeof useEnvironmentRoster>,
@@ -158,10 +123,12 @@ export function QuoteCard({
   record,
   copyMarkdown,
   senderLabel,
+  onExpand,
 }: {
   readonly record: QuoteContextRecord;
   readonly copyMarkdown?: string | undefined;
   readonly senderLabel?: string | undefined;
+  readonly onExpand?: (() => void) | undefined;
 }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
@@ -182,8 +149,7 @@ export function QuoteCard({
       : null,
   );
 
-  const quote =
-    record.quote ?? query.data ?? buildFallbackQuote(record, ctx.activeThreadEnvironmentId);
+  const quote = record.quote ?? query.data ?? null;
   const attestedEnvironment = useEnvironment(
     quote && quote.found === "original" && quote.attestedBy ? quote.attestedBy : null,
   );
@@ -192,16 +158,22 @@ export function QuoteCard({
   );
 
   if (!quote) {
+    const words = uncheckedQuoteWords(record);
     return (
       <div
         data-markdown-copy={copyMarkdown}
-        data-quote-card="loading"
-        className="rounded-xl border border-border/70 bg-background/60 px-3 py-2 text-xs text-muted-foreground"
+        data-quote-card="unchecked"
+        className="space-y-1.5 rounded-xl border border-border/70 bg-background/60 px-3 py-2 text-xs"
       >
-        <span className="inline-flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 text-muted-foreground">
           <QuoteIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">{record.label}</span>
-        </span>
+          <span>
+            <T>Not checked</T>
+          </span>
+        </div>
+        {words ? (
+          <div className="whitespace-pre-wrap wrap-break-word text-foreground">{words}</div>
+        ) : null}
       </div>
     );
   }
@@ -387,7 +359,6 @@ export function QuoteCard({
               text={quote.text}
               createdAt={quote.sentAt}
               signature={proofSignature}
-              roster={roster}
               timestampFormat={ctx.timestampFormat}
               answersPreview={primaryAnswer?.text}
               onOpenMessageRef={(ref) => ctx.onOpenThread(ref.threadId, ref.environmentId)}
@@ -435,7 +406,10 @@ export function QuoteCard({
           {answersLong ? (
             <button
               type="button"
-              onClick={() => setAnswersExpanded((value) => !value)}
+              onClick={() => {
+                if (!answersExpanded) onExpand?.();
+                setAnswersExpanded((value) => !value);
+              }}
               className="inline-flex cursor-pointer items-center gap-1 ps-4.5 text-muted-foreground hover:text-foreground hover:underline"
             >
               {answersExpanded ? <T>Show less</T> : <T>Show whole message</T>}
@@ -461,7 +435,10 @@ export function QuoteCard({
       {wordsLong ? (
         <button
           type="button"
-          onClick={() => setWordsExpanded((value) => !value)}
+          onClick={() => {
+            if (!wordsExpanded) onExpand?.();
+            setWordsExpanded((value) => !value);
+          }}
           className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
         >
           {wordsExpanded ? <T>Show less</T> : <T>Show whole message</T>}
@@ -516,7 +493,10 @@ export function QuoteCard({
           ) : null}
           <button
             type="button"
-            onClick={() => setCompareOpen((value) => !value)}
+            onClick={() => {
+              if (!compareOpen) onExpand?.();
+              setCompareOpen((value) => !value);
+            }}
             className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
           >
             {compareOpen ? <T>Hide</T> : <T>Compare</T>}
@@ -573,16 +553,27 @@ export function FoldedQuoteChips({
     <span className="flex shrink-0 items-center gap-1">
       {records.slice(0, 3).map((record) => {
         const quote = record.quote;
-        const rawStanding = quote ? quoteCardStanding(quote, roster) : "unsigned";
+        if (!quote) {
+          return (
+            <span
+              key={record.contextId}
+              className="inline-flex max-w-32 items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 text-2xs text-muted-foreground"
+            >
+              <QuoteIcon aria-hidden="true" className="size-2.5 shrink-0 text-muted-foreground" />
+              <span className="hidden truncate sm:inline">
+                <T>Not checked</T>
+              </span>
+            </span>
+          );
+        }
+        const rawStanding = quoteCardStanding(quote, roster);
         const standing: MessageStanding =
           rawStanding === "not_found" ? "bad_signature" : rawStanding;
-        const chipName = quote
-          ? quote.found === "not_found"
+        const chipName =
+          quote.found === "not_found"
             ? gt`Not found`
             : (quote.signer?.person ??
-              (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`))
-          : (parseQuoteRequestPreview(record.request).signers[0]?.replace(/^[^:]+:/, "") ??
-            gt`Quote`);
+              (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`));
         return (
           <span
             key={record.contextId}

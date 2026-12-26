@@ -298,6 +298,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly answers?: SubmissionAnswers;
   readonly attachmentHashes?: AttachmentHashes;
   readonly sendUnsigned?: boolean;
+  readonly overrides?: import("@t3tools/contracts").MessageRef;
   readonly message: {
     readonly messageId: MessageId;
     readonly role: "user";
@@ -1092,17 +1093,42 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     readonly attachmentHashes?: AttachmentHashes | undefined;
     readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
     readonly sendUnsigned?: boolean | undefined;
+    readonly overrides?: import("@t3tools/contracts").MessageRef | undefined;
   }) {
     if (input.sendUnsigned === true) {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError({
+          message: "Replacing a message requires signing.",
+        });
+      }
       return undefined;
     }
     const signer = yield* MessageSigner.MessageSigner;
-    if (signer === MessageSigner.unavailable) return undefined;
+    if (signer === MessageSigner.unavailable) {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError({
+          message: "Replacing a message requires a signing key on this Mac.",
+        });
+      }
+      return undefined;
+    }
     const config = yield* getInitialServerConfig();
-    if (config.environment.capabilities.signedMessages !== true) return undefined;
+    if (config.environment.capabilities.signedMessages !== true) {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError({
+          message: "This server does not support signed message replacement.",
+        });
+      }
+      return undefined;
+    }
     const keyOptions = input.projectId !== undefined ? { projectId: input.projectId } : undefined;
     const activeKey = yield* signer.resolveKey(keyOptions);
     if (activeKey.is === "unavailable") {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError({
+          message: "Replacing a message requires a signing key on this Mac.",
+        });
+      }
       return undefined;
     }
     if (activeKey.is === "failed") {
@@ -1148,6 +1174,7 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       id: input.messageId,
       date: input.date,
       kind: input.kind,
+      ...(input.overrides !== undefined ? { overrides: input.overrides } : {}),
       ...(answers !== undefined && answers.length > 0 ? { answers: [...answers] } : {}),
       files: [...signedFiles.files],
       ...(contextSha256 !== undefined ? { contextSha256 } : {}),
@@ -1157,6 +1184,11 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       fingerprint: activeKey.fingerprint,
     });
     if (signed.is === "unavailable") {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError({
+          message: "Replacing a message requires a signing key on this Mac.",
+        });
+      }
       return undefined;
     }
     if (signed.is === "failed") {
@@ -1209,6 +1241,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       attachmentHashes: input.attachmentHashes,
       context,
       sendUnsigned: input.sendUnsigned,
+      overrides: input.overrides,
     });
     const workspaceStrategy =
       prepareWorktree !== undefined
@@ -1268,7 +1301,15 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       },
     });
     input.onDispatch?.();
-    return yield* resend ? resendAfterSocketLoss(launch, maxResends) : launch;
+    const launchResult = yield* resend ? resendAfterSocketLoss(launch, maxResends) : launch;
+    if (input.overrides !== undefined && launchSignature !== undefined) {
+      yield* requestGuarded(WS_METHODS.identityRecordOverride, {
+        statement: launchSignature.statement,
+        armored: launchSignature.armored,
+        text: input.message.text,
+      });
+    }
+    return launchResult;
   }
 
   const requestedMode = input.dispatchMode ?? "auto";
@@ -1295,10 +1336,11 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
             attachmentHashes: input.attachmentHashes,
             context: resolvedQuickAction.context,
             sendUnsigned: input.sendUnsigned,
+            overrides: input.overrides,
           })
         : undefined;
     input.onDispatch?.();
-    return yield* sendQuickAction(
+    const quickActionResult = yield* sendQuickAction(
       {
         ...input.quickAction,
         commandId,
@@ -1320,6 +1362,18 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       resend,
       maxResends,
     );
+    if (
+      input.overrides !== undefined &&
+      quickActionSignature !== undefined &&
+      resolvedQuickAction !== null
+    ) {
+      yield* requestGuarded(WS_METHODS.identityRecordOverride, {
+        statement: quickActionSignature.statement,
+        armored: quickActionSignature.armored,
+        text: resolvedQuickAction.text,
+      });
+    }
+    return quickActionResult;
   }
   if (requestedMode === "start") {
     const startText =
@@ -1341,9 +1395,10 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       attachmentHashes: input.attachmentHashes,
       context,
       sendUnsigned: input.sendUnsigned,
+      overrides: input.overrides,
     });
     input.onDispatch?.();
-    return yield* dispatchMessage(
+    const startResult = yield* dispatchMessage(
       {
         type: "message.dispatch",
         commandId,
@@ -1372,6 +1427,14 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       resend,
       maxResends,
     );
+    if (input.overrides !== undefined && startSignature !== undefined) {
+      yield* requestGuarded(WS_METHODS.identityRecordOverride, {
+        statement: startSignature.statement,
+        armored: startSignature.armored,
+        text: input.manualContinuationOfRunId === undefined ? startText : "",
+      });
+    }
+    return startResult;
   }
 
   const dispatchMode =
@@ -1391,9 +1454,10 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     attachmentHashes: input.attachmentHashes,
     context,
     sendUnsigned: input.sendUnsigned,
+    overrides: input.overrides,
   });
   input.onDispatch?.();
-  return yield* dispatchMessage(
+  const dispatched = yield* dispatchMessage(
     {
       type: "message.dispatch",
       commandId,
@@ -1420,6 +1484,14 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     resend,
     maxResends,
   );
+  if (input.overrides !== undefined && messageSignature !== undefined) {
+    yield* requestGuarded(WS_METHODS.identityRecordOverride, {
+      statement: messageSignature.statement,
+      armored: messageSignature.armored,
+      text: input.message.text,
+    });
+  }
+  return dispatched;
 });
 
 export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThreadTurn")(function* (

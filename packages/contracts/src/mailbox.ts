@@ -885,7 +885,7 @@ export const MailDetail = Schema.Struct({
   about: Schema.Array(MailThreadRef),
   userAskedIn: Schema.optionalKey(MailThreadRef),
   closing: Schema.NullOr(MailClosing),
-  returnedWith: Schema.optionalKey(MailReturnedWith),
+  returnedWith: ForwardCompatibleOptional(MailReturnedWith),
 });
 export type MailDetail = typeof MailDetail.Type;
 

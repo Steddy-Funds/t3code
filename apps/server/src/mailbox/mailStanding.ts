@@ -1,4 +1,5 @@
 import {
+  ForwardCompatibleOptional,
   IsoDateTime,
   type MailClosing,
   MailMessageId,
@@ -52,7 +53,7 @@ const Closed = Schema.Union([
     ...closedAs,
     outcome: Schema.Literal("returned"),
     policyAgentWords: Schema.NonEmptyString,
-    returnedWith: Schema.optionalKey(MailReturnedWith),
+    returnedWith: ForwardCompatibleOptional(MailReturnedWith),
   }),
 ]);
 

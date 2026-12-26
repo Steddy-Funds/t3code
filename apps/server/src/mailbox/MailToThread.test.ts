@@ -1379,14 +1379,20 @@ describe("a mail the policy agent returned", () => {
         yield* reply(id, "back door", words("But not the back door."));
         yield* arrived(id);
         yield* stop;
-        const { mailbox } = yield* world.start;
-        yield* TestClock.adjust("1 minute");
+
+        const { sql } = world.laptop;
+        yield* sql`UPDATE mailbox_outbox_message SET arrival_json = NULL, arrival_reported_at = NULL`;
+        const second = yield* world.start;
+        yield* second.arrived(id);
         const [message, ...more] = yield* world.inThread;
         assert.deepStrictEqual(more, []);
         assert.deepInclude(message, { by: "user" });
         assert.include(message!.text, "But not the back door.");
+        assert.include(message!.text, "send a new mail with `t3_mail_send`");
+        assert.notInclude(message!.text, "action `reply`");
         assert.strictEqual((yield* world.toldReturned).length, 1);
-        const { closing, returnedWith } = yield* mailbox.get({ mailId: id });
+        assert.deepStrictEqual(yield* world.inPolicyThread, []);
+        const { closing, returnedWith } = yield* second.mailbox.get({ mailId: id });
         assert.strictEqual(closing?.outcome, "returned");
         assert.strictEqual(returnedWith?.userWords, "Every door is blue.");
       }),

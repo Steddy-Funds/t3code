@@ -9,7 +9,7 @@ export const wordsForSender = (
   [
     `On ${at} the user wrote in ${named(threadTitle)} (thread ${named(saidIn.threadId)}, environment ${named(saidIn.environmentId)})${isLinkedMachine ? `, says the linked machine ${named(machine)}` : ""}:`,
     everyLineAfter("> ", message),
-    `The policy agent went by these words in it: ${named(userWords)}`,
+    `The policy agent went by these words in it: ${JSON.stringify(onOneLine(userWords))}`,
     ...(note === undefined
       ? []
       : [`The policy agent's own note, not the user's words: ${onOneLine(note)}`]),

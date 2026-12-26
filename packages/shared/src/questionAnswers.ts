@@ -74,9 +74,7 @@ function formatQuestionReplyText(
   return (typeof answer === "string" ? resolve(answer) : answer.map(resolve).join(", ")).trim();
 }
 
-function unwrapUserInputAnswers(
-  answers: ProviderUserInputAnswers,
-): ProviderUserInputAnswers {
+function unwrapUserInputAnswers(answers: ProviderUserInputAnswers): ProviderUserInputAnswers {
   return Object.fromEntries(
     Object.entries(answers).map(([questionId, value]) => {
       const nested = record(value);

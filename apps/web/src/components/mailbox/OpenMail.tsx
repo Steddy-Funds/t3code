@@ -252,7 +252,9 @@ function MailPage({
                   className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
                 >
                   <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
-                    {closed ? <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} /> : null}
+                    {closed ? (
+                      <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
+                    ) : null}
                     <div
                       className={cn(
                         "transition-opacity duration-150 motion-reduce:transition-none",

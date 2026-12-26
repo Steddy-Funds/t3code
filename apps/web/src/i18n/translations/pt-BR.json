@@ -23710,6 +23710,66 @@
   "8a87fc86137536a5": "Planilhas",
   "397d7cee615a9376": [["count"], "+ páginas"],
   "36e79f10e316305e": "Pré-visualização limitada a 1.000 páginas.",
+  "3cc486f46aa4c995": "Par anterior",
+  "87f7df408602b76f": "Próximo par",
+  "76849f77dcd74b79": "Antes",
+  "8f34004b1bd34932": "Depois",
+  "f71fd99b0e06812a": "Arquivo ausente",
+  "c5e13446e748dc4f": "Antes",
+  "2e17b58cd5d1a3c0": "Depois",
+  "87e747fea9651743": "Este cartão não está nesta mensagem",
+  "8e9e93a555140b85": "Voltar à mensagem",
+  "c9f869e37d393b07": [
+    "Aberto de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "Esta página ainda está a caminho.",
+  "39d374ee18932b01": "Esta página não chegou.",
+  "e4849d5de7664d78": ["Ainda em ", ["machine"], ": sem espaço aqui."],
+  "dde724e8a7e3b4fd": "Comentar esta visualização…",
+  "80de6f99898c13d5": "Comentar esta parte…",
+  "3b708be5e41a8172": "Não foi possível carregar esta página.",
+  "b5239536b138880e": "Comentar esta visualização",
+  "bc210a35d42bf760": [["count"], " aprovados"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aviso"],
+        "other": [["count"], " avisos"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " informativos"],
+  "dd6d779438f6debc": "Aprovados",
+  "e7eb18d98f6569b0": "Falharam",
+  "1ba53d1617fc977a": "Aviso",
+  "93aa2e9e7d100505": "Informações",
+  "d0ce484f794ecea0": ["Todos (", ["count"], ")"],
+  "b50b8da87d02a041": "Filtrar por grupo",
+  "30ff4bdce0b555f6": "Todos os grupos",
+  "6a85643bbf8085e6": "Comentar esta linha…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentário na resposta"],
+        "other": [["count"], " comentários na resposta"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "Nenhuma linha correspondente.",
+  "32ad6b9868508897": "Comentar",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28120,17 +28180,43 @@
   "eaf015ff5fdf4932": "Comentar na linha da tabela",
   "8f836df9bf16df0b": "Comentar na seção",
   "75c60f9bec8d5b56": "Comentar em uma seção ou linha da tabela",
-  "9deafbf3c01aebeb": ["Linha ", ["current"], " de ", ["total"], ": setas para mover, Enter para comentar"],
-  "7cc378eaad2e9f0f": ["Seção ", ["current"], " de ", ["total"], ": setas para mover, Enter para comentar"],
-  "f44703237d1a452d": ["Linha da tabela (", ["current"], "/", ["total"], ") · ↑↓ mover · Enter comentar · Esc cancelar"],
-  "4484f44ea2e44d9d": ["Seção (", ["current"], "/", ["total"], ") · ↑↓ mover · Enter comentar · Esc cancelar"],
+  "9deafbf3c01aebeb": [
+    "Linha ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": setas para mover, Enter para comentar"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Seção ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": setas para mover, Enter para comentar"
+  ],
+  "f44703237d1a452d": [
+    "Linha da tabela (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Enter comentar · Esc cancelar"
+  ],
+  "4484f44ea2e44d9d": [
+    "Seção (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Enter comentar · Esc cancelar"
+  ],
   "5b24a3932518c9e9": ["Remover comentário em ", ["label"]],
-  "b7beed1b816a67ee": ["Você pode anexar até ", {"i": 1, "v": "v"}, " comentários por resposta."],
-  "83e9890e28774019": "Pílula de versão",
-  "9d870d19f23c6721": "Só os temas integrados mostram arte, então este tema mostra a pílula de versão.",
-  "2fbd421139ce3c29": "Voltar",
-  "c4828c33d09ed09c": "Avançar",
-  "18600b36873c0a35": "Início do T3 Code",
+  "b7beed1b816a67ee": [
+    "Você pode anexar até ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comentários por resposta."
+  ],
   "7cc4f7bad77f0a3f": "Sumário",
   "c6861240108ac6e2": "Carregando documento",
   "0308991226fe08fa": "Sumário",

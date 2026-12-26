@@ -25418,6 +25418,70 @@
   "8a87fc86137536a5": "Arkusze",
   "397d7cee615a9376": [["count"], "+ stron"],
   "36e79f10e316305e": "Podgląd ograniczony do 1000 stron.",
+  "3cc486f46aa4c995": "Poprzednia para",
+  "87f7df408602b76f": "Następna para",
+  "76849f77dcd74b79": "Przed",
+  "8f34004b1bd34932": "Po",
+  "f71fd99b0e06812a": "Brak pliku",
+  "c5e13446e748dc4f": "Przed",
+  "2e17b58cd5d1a3c0": "Po",
+  "87e747fea9651743": "Tej karty nie ma w tej wiadomości",
+  "8e9e93a555140b85": "Wróć do wiadomości",
+  "c9f869e37d393b07": [
+    "Otwarto z wiadomości ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "Ta strona jest jeszcze przesyłana.",
+  "39d374ee18932b01": "Ta strona nie dotarła.",
+  "e4849d5de7664d78": ["Nadal na ", ["machine"], ": tutaj brakuje miejsca."],
+  "dde724e8a7e3b4fd": "Skomentuj ten widok…",
+  "80de6f99898c13d5": "Skomentuj ten fragment…",
+  "3b708be5e41a8172": "Nie udało się wczytać tej strony.",
+  "b5239536b138880e": "Skomentuj ten widok",
+  "bc210a35d42bf760": ["Zaliczone: ", ["count"]],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ostrzeżenie"],
+        "few": [["count"], " ostrzeżenia"],
+        "many": [["count"], " ostrzeżeń"],
+        "other": [["count"], " ostrzeżenia"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": ["Informacje: ", ["count"]],
+  "dd6d779438f6debc": "Zaliczone",
+  "e7eb18d98f6569b0": "Niezaliczone",
+  "1ba53d1617fc977a": "Ostrzeżenie",
+  "93aa2e9e7d100505": "Informacja",
+  "d0ce484f794ecea0": ["Wszystkie (", ["count"], ")"],
+  "b50b8da87d02a041": "Filtruj według grupy",
+  "30ff4bdce0b555f6": "Wszystkie grupy",
+  "6a85643bbf8085e6": "Skomentuj ten wiersz…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " komentarz w odpowiedzi"],
+        "few": [["count"], " komentarze w odpowiedzi"],
+        "many": [["count"], " komentarzy w odpowiedzi"],
+        "other": [["count"], " komentarza w odpowiedzi"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "Brak pasujących wierszy.",
+  "32ad6b9868508897": "Skomentuj",
   "54be3592ceac7c09": [
     [
       "total",
@@ -30067,17 +30131,43 @@
   "eaf015ff5fdf4932": "Skomentuj wiersz tabeli",
   "8f836df9bf16df0b": "Skomentuj sekcję",
   "75c60f9bec8d5b56": "Skomentuj sekcję lub wiersz tabeli",
-  "9deafbf3c01aebeb": ["Wiersz ", ["current"], " z ", ["total"], ": strzałki, aby przejść, Enter, aby skomentować"],
-  "7cc378eaad2e9f0f": ["Sekcja ", ["current"], " z ", ["total"], ": strzałki, aby przejść, Enter, aby skomentować"],
-  "f44703237d1a452d": ["Wiersz tabeli (", ["current"], "/", ["total"], ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"],
-  "4484f44ea2e44d9d": ["Sekcja (", ["current"], "/", ["total"], ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"],
+  "9deafbf3c01aebeb": [
+    "Wiersz ",
+    ["current"],
+    " z ",
+    ["total"],
+    ": strzałki, aby przejść, Enter, aby skomentować"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Sekcja ",
+    ["current"],
+    " z ",
+    ["total"],
+    ": strzałki, aby przejść, Enter, aby skomentować"
+  ],
+  "f44703237d1a452d": [
+    "Wiersz tabeli (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"
+  ],
+  "4484f44ea2e44d9d": [
+    "Sekcja (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"
+  ],
   "5b24a3932518c9e9": ["Usuń komentarz do ", ["label"]],
-  "b7beed1b816a67ee": ["Możesz dołączyć maksymalnie ", {"i": 1, "v": "v"}, " komentarzy na odpowiedź."],
-  "83e9890e28774019": "Plakietka wersji",
-  "9d870d19f23c6721": "Tylko wbudowane motywy wyświetlają grafikę, więc ten motyw pokazuje plakietkę wersji.",
-  "2fbd421139ce3c29": "Wstecz",
-  "c4828c33d09ed09c": "Do przodu",
-  "18600b36873c0a35": "Strona główna T3 Code",
+  "b7beed1b816a67ee": [
+    "Możesz dołączyć maksymalnie ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " komentarzy na odpowiedź."
+  ],
   "7cc4f7bad77f0a3f": "Spis treści",
   "c6861240108ac6e2": "Wczytywanie dokumentu",
   "0308991226fe08fa": "Spis treści",

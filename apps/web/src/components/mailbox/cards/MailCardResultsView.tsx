@@ -46,7 +46,7 @@ export function MailCardResultsSummaryBadge({
       case "failed":
         return gt`${{ count }} failed`;
       case "warning":
-        return gt`${{ count }} warning`;
+        return gt`${plural({ count }, { one: part`${{ count }} warning`, other: part`${{ count }} warnings` })}`;
       case "info":
         return gt`${{ count }} info`;
     }

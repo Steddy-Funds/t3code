@@ -23789,6 +23789,66 @@
   "8a87fc86137536a5": "Tabellenblätter",
   "397d7cee615a9376": [["count"], "+ Seiten"],
   "36e79f10e316305e": "Vorschau auf 1.000 Seiten begrenzt.",
+  "3cc486f46aa4c995": "Vorheriges Paar",
+  "87f7df408602b76f": "Nächstes Paar",
+  "76849f77dcd74b79": "Vorher",
+  "8f34004b1bd34932": "Nachher",
+  "f71fd99b0e06812a": "Datei fehlt",
+  "c5e13446e748dc4f": "Vorher",
+  "2e17b58cd5d1a3c0": "Nachher",
+  "87e747fea9651743": "Diese Karte ist nicht in dieser Nachricht",
+  "8e9e93a555140b85": "Zurück zur Nachricht",
+  "c9f869e37d393b07": [
+    "Geöffnet aus ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "Diese Seite ist noch unterwegs.",
+  "39d374ee18932b01": "Diese Seite ist nicht angekommen.",
+  "e4849d5de7664d78": ["Noch auf ", ["machine"], ": hier ist kein Platz."],
+  "dde724e8a7e3b4fd": "Diese Ansicht kommentieren…",
+  "80de6f99898c13d5": "Diesen Teil kommentieren…",
+  "3b708be5e41a8172": "Diese Seite konnte nicht geladen werden.",
+  "b5239536b138880e": "Diese Ansicht kommentieren",
+  "bc210a35d42bf760": [["count"], " bestanden"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Warnung"],
+        "other": [["count"], " Warnungen"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " Hinweise"],
+  "dd6d779438f6debc": "Bestanden",
+  "e7eb18d98f6569b0": "Fehlgeschlagen",
+  "1ba53d1617fc977a": "Warnung",
+  "93aa2e9e7d100505": "Hinweis",
+  "d0ce484f794ecea0": ["Alle ", ["count"]],
+  "b50b8da87d02a041": "Nach Gruppe filtern",
+  "30ff4bdce0b555f6": "Alle Gruppen",
+  "6a85643bbf8085e6": "Diese Zeile kommentieren…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Kommentar für die Antwort vorgemerkt"],
+        "other": [["count"], " Kommentare für die Antwort vorgemerkt"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "Keine passenden Zeilen.",
+  "32ad6b9868508897": "Kommentieren",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28231,17 +28291,43 @@
   "eaf015ff5fdf4932": "Tabellenzeile kommentieren",
   "8f836df9bf16df0b": "Abschnitt kommentieren",
   "75c60f9bec8d5b56": "Abschnitt oder Tabellenzeile kommentieren",
-  "9deafbf3c01aebeb": ["Zeile ", ["current"], " von ", ["total"], ": Pfeiltasten zum Bewegen, Eingabetaste zum Kommentieren"],
-  "7cc378eaad2e9f0f": ["Abschnitt ", ["current"], " von ", ["total"], ": Pfeiltasten zum Bewegen, Eingabetaste zum Kommentieren"],
-  "f44703237d1a452d": ["Tabellenzeile (", ["current"], "/", ["total"], ") · ↑↓ bewegen · Eingabe kommentieren · Esc abbrechen"],
-  "4484f44ea2e44d9d": ["Abschnitt (", ["current"], "/", ["total"], ") · ↑↓ bewegen · Eingabe kommentieren · Esc abbrechen"],
+  "9deafbf3c01aebeb": [
+    "Zeile ",
+    ["current"],
+    " von ",
+    ["total"],
+    ": Pfeiltasten zum Bewegen, Eingabetaste zum Kommentieren"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Abschnitt ",
+    ["current"],
+    " von ",
+    ["total"],
+    ": Pfeiltasten zum Bewegen, Eingabetaste zum Kommentieren"
+  ],
+  "f44703237d1a452d": [
+    "Tabellenzeile (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ bewegen · Eingabe kommentieren · Esc abbrechen"
+  ],
+  "4484f44ea2e44d9d": [
+    "Abschnitt (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ bewegen · Eingabe kommentieren · Esc abbrechen"
+  ],
   "5b24a3932518c9e9": ["Kommentar zu ", ["label"], " entfernen"],
-  "b7beed1b816a67ee": ["Du kannst bis zu ", {"i": 1, "v": "v"}, " Kommentare pro Antwort anhängen."],
-  "83e9890e28774019": "Versions-Badge",
-  "9d870d19f23c6721": "Nur integrierte Designs zeigen Artwork, daher zeigt dieses Design das Versions-Badge.",
-  "2fbd421139ce3c29": "Zurück",
-  "c4828c33d09ed09c": "Vorwärts",
-  "18600b36873c0a35": "T3-Code-Startseite",
+  "b7beed1b816a67ee": [
+    "Du kannst bis zu ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Kommentare pro Antwort anhängen."
+  ],
   "7cc4f7bad77f0a3f": "Inhalt",
   "c6861240108ac6e2": "Dokument wird geladen",
   "0308991226fe08fa": "Inhalt",

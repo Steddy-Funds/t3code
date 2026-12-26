@@ -23816,6 +23816,66 @@
   "8a87fc86137536a5": "Feuilles",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Aperçu limité à 1 000 pages.",
+  "3cc486f46aa4c995": "Paire précédente",
+  "87f7df408602b76f": "Paire suivante",
+  "76849f77dcd74b79": "Avant",
+  "8f34004b1bd34932": "Après",
+  "f71fd99b0e06812a": "Fichier manquant",
+  "c5e13446e748dc4f": "Avant",
+  "2e17b58cd5d1a3c0": "Après",
+  "87e747fea9651743": "Cette carte ne figure pas dans ce message",
+  "8e9e93a555140b85": "Retour au message",
+  "c9f869e37d393b07": [
+    "Ouverte depuis ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "Cette page est encore en cours de transfert.",
+  "39d374ee18932b01": "Cette page n’est pas arrivée.",
+  "e4849d5de7664d78": ["Toujours sur ", ["machine"], " : plus de place ici."],
+  "dde724e8a7e3b4fd": "Commenter cette vue…",
+  "80de6f99898c13d5": "Commenter cette partie…",
+  "3b708be5e41a8172": "Impossible de charger cette page.",
+  "b5239536b138880e": "Commenter cette vue",
+  "bc210a35d42bf760": [["count"], " réussis"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " avertissement"],
+        "other": [["count"], " avertissements"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " infos"],
+  "dd6d779438f6debc": "Réussis",
+  "e7eb18d98f6569b0": "Échecs",
+  "1ba53d1617fc977a": "Avertissement",
+  "93aa2e9e7d100505": "Info",
+  "d0ce484f794ecea0": ["Tous (", ["count"], ")"],
+  "b50b8da87d02a041": "Filtrer par groupe",
+  "30ff4bdce0b555f6": "Tous les groupes",
+  "6a85643bbf8085e6": "Commenter cette ligne…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commentaire en attente d’envoi"],
+        "other": [["count"], " commentaires en attente d’envoi"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "Aucune ligne correspondante.",
+  "32ad6b9868508897": "Commenter",
   "54be3592ceac7c09": [
     [
       "total",
@@ -28269,17 +28329,43 @@
   "eaf015ff5fdf4932": "Commenter la ligne du tableau",
   "8f836df9bf16df0b": "Commenter la section",
   "75c60f9bec8d5b56": "Commenter une section ou une ligne de tableau",
-  "9deafbf3c01aebeb": ["Ligne ", ["current"], " sur ", ["total"], " : flèches pour se déplacer, Entrée pour commenter"],
-  "7cc378eaad2e9f0f": ["Section ", ["current"], " sur ", ["total"], " : flèches pour se déplacer, Entrée pour commenter"],
-  "f44703237d1a452d": ["Ligne de tableau (", ["current"], "/", ["total"], ") · ↑↓ déplacer · Entrée commenter · Échap annuler"],
-  "4484f44ea2e44d9d": ["Section (", ["current"], "/", ["total"], ") · ↑↓ déplacer · Entrée commenter · Échap annuler"],
+  "9deafbf3c01aebeb": [
+    "Ligne ",
+    ["current"],
+    " sur ",
+    ["total"],
+    " : flèches pour se déplacer, Entrée pour commenter"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Section ",
+    ["current"],
+    " sur ",
+    ["total"],
+    " : flèches pour se déplacer, Entrée pour commenter"
+  ],
+  "f44703237d1a452d": [
+    "Ligne de tableau (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ déplacer · Entrée commenter · Échap annuler"
+  ],
+  "4484f44ea2e44d9d": [
+    "Section (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ déplacer · Entrée commenter · Échap annuler"
+  ],
   "5b24a3932518c9e9": ["Supprimer le commentaire sur ", ["label"]],
-  "b7beed1b816a67ee": ["Vous pouvez joindre jusqu'à ", {"i": 1, "v": "v"}, " commentaires par réponse."],
-  "83e9890e28774019": "Pastille de version",
-  "9d870d19f23c6721": "Seuls les thèmes intégrés affichent une illustration ; ce thème affiche donc la pastille de version.",
-  "2fbd421139ce3c29": "Revenir en arrière",
-  "c4828c33d09ed09c": "Avancer",
-  "18600b36873c0a35": "Accueil T3 Code",
+  "b7beed1b816a67ee": [
+    "Vous pouvez joindre jusqu'à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " commentaires par réponse."
+  ],
   "7cc4f7bad77f0a3f": "Sommaire",
   "c6861240108ac6e2": "Chargement du document",
   "0308991226fe08fa": "Sommaire",

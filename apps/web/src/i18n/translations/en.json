@@ -23364,6 +23364,66 @@
   "8a87fc86137536a5": "Sheets",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Preview limited to 1,000 pages.",
+  "3cc486f46aa4c995": "Previous pair",
+  "87f7df408602b76f": "Next pair",
+  "76849f77dcd74b79": "Before",
+  "8f34004b1bd34932": "After",
+  "f71fd99b0e06812a": "Missing file",
+  "c5e13446e748dc4f": "Before",
+  "2e17b58cd5d1a3c0": "After",
+  "87e747fea9651743": "This card isn't in this mail",
+  "8e9e93a555140b85": "Back to mail",
+  "c9f869e37d393b07": [
+    "Opened from ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "This page is still on its way.",
+  "39d374ee18932b01": "This page didn't arrive.",
+  "e4849d5de7664d78": ["Still on ", ["machine"], ": no room here."],
+  "dde724e8a7e3b4fd": "Comment on this view…",
+  "80de6f99898c13d5": "Comment on this part…",
+  "3b708be5e41a8172": "This page couldn't be loaded.",
+  "b5239536b138880e": "Comment on this view",
+  "bc210a35d42bf760": [["count"], " passed"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " warning"],
+        "other": [["count"], " warnings"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " info"],
+  "dd6d779438f6debc": "Passed",
+  "e7eb18d98f6569b0": "Failed",
+  "1ba53d1617fc977a": "Warning",
+  "93aa2e9e7d100505": "Info",
+  "d0ce484f794ecea0": ["All ", ["count"]],
+  "b50b8da87d02a041": "Filter by group",
+  "30ff4bdce0b555f6": "All groups",
+  "6a85643bbf8085e6": "Comment on this row…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment queued for reply"],
+        "other": [["count"], " comments queued for reply"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "No matching rows.",
+  "32ad6b9868508897": "Comment",
   "54be3592ceac7c09": [
     [
       "total",
@@ -27639,17 +27699,43 @@
   "eaf015ff5fdf4932": "Comment on table row",
   "8f836df9bf16df0b": "Comment on section",
   "75c60f9bec8d5b56": "Comment on a section or table row",
-  "9deafbf3c01aebeb": ["Row ", ["current"], " of ", ["total"], ": arrows to move, Enter to comment"],
-  "7cc378eaad2e9f0f": ["Section ", ["current"], " of ", ["total"], ": arrows to move, Enter to comment"],
-  "f44703237d1a452d": ["Table row (", ["current"], "/", ["total"], ") · ↑↓ move · Enter to comment · Esc cancel"],
-  "4484f44ea2e44d9d": ["Section (", ["current"], "/", ["total"], ") · ↑↓ move · Enter to comment · Esc cancel"],
+  "9deafbf3c01aebeb": [
+    "Row ",
+    ["current"],
+    " of ",
+    ["total"],
+    ": arrows to move, Enter to comment"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Section ",
+    ["current"],
+    " of ",
+    ["total"],
+    ": arrows to move, Enter to comment"
+  ],
+  "f44703237d1a452d": [
+    "Table row (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ move · Enter to comment · Esc cancel"
+  ],
+  "4484f44ea2e44d9d": [
+    "Section (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ move · Enter to comment · Esc cancel"
+  ],
   "5b24a3932518c9e9": ["Remove comment on ", ["label"]],
-  "b7beed1b816a67ee": ["You can attach up to ", {"i": 1, "v": "v"}, " comments per reply."],
-  "83e9890e28774019": "Version pill",
-  "9d870d19f23c6721": "Only built-in themes show artwork, so this theme shows the version pill.",
-  "2fbd421139ce3c29": "Go back",
-  "c4828c33d09ed09c": "Go forward",
-  "18600b36873c0a35": "T3 Code home",
+  "b7beed1b816a67ee": [
+    "You can attach up to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comments per reply."
+  ],
   "7cc4f7bad77f0a3f": "Contents",
   "c6861240108ac6e2": "Loading document",
   "0308991226fe08fa": "Contents",

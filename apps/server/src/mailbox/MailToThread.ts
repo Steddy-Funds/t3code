@@ -52,6 +52,9 @@ const saidBefore = (said: ReadonlyArray<OutboxStore.OutboxSaid>, { seq }: MailUs
 
 const isFromT3 = ({ envelope }: OutboxStore.OutgoingMail) => envelope.from.origin === "t3";
 
+const closedForGood = ({ closing }: OutboxStore.OutgoingMail) =>
+  closing?.outcome === "returned" || closing?.outcome === "withdrawn" ? closing.outcome : null;
+
 const messageFrom = (
   mail: OutboxStore.OutgoingMail,
   said: ReadonlyArray<OutboxStore.OutboxSaid>,
@@ -64,7 +67,7 @@ const messageFrom = (
     writtenBy: isFromT3(mail) ? "t3" : "agent",
     mailId: mail.id,
     title: mail.envelope.draft.title,
-    isReturned: mail.closing?.outcome === "returned",
+    takesNoAnswer: closedForGood(mail),
     firstMessageSummarized: mail.summarized,
     earlier,
     message,

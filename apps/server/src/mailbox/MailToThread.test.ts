@@ -1314,6 +1314,39 @@ describe("the user's message in the thread that sent the mail", () => {
   );
 });
 
+describe("a mail its agent withdrew", () => {
+  it.effect("still takes what the user writes in it to its thread, once and as theirs", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const first = yield* world.start;
+        const id = yield* first.send();
+        yield* first.outbox.withdraw({ caller: agent, mailId: id });
+        yield* first.mailbox.changes.pipe(
+          Stream.mapEffect(() => first.mailbox.get({ mailId: id })),
+          Stream.filter(({ closing }) => closing?.outcome === "withdrawn"),
+          Stream.runHead,
+        );
+        yield* first.reply(id, "all the same", words("Paint it blue all the same."));
+        yield* first.arrived(id);
+        yield* first.stop;
+
+        const { sql } = world.laptop;
+        yield* sql`UPDATE mailbox_outbox_message SET arrival_json = NULL, arrival_reported_at = NULL`;
+        const second = yield* world.start;
+        yield* second.arrived(id);
+        const [message, ...more] = yield* world.inThread;
+        assert.deepStrictEqual(more, []);
+        assert.deepInclude(message, { by: "user" });
+        assert.include(message!.text, "Paint it blue all the same.");
+        assert.include(message!.text, "send a new mail with `t3_mail_send`");
+        assert.notInclude(message!.text, "action `reply`");
+        const { closing } = yield* second.mailbox.get({ mailId: id });
+        assert.strictEqual(closing?.outcome, "withdrawn");
+      }),
+    ),
+  );
+});
+
 describe("a mail the policy agent returned", () => {
   const returning = (world: Effect.Success<ReturnType<typeof makeWorld>>) =>
     Effect.gen(function* () {

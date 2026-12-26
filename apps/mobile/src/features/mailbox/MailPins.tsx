@@ -11,12 +11,14 @@ import {
 } from "@t3tools/client-runtime/mail-pins";
 import type { MailComment, MailId, MailMessageView, MailReply } from "@t3tools/contracts";
 import { part, plural, useGT } from "gt-react-native";
-import { createContext, use, useState, type ReactNode } from "react";
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
+import type { MailCardOverlayActions } from "./cards/MailCardsContext";
+import { isMailCommentSent, type CommentSaveOptions } from "./mailCommentEditor";
 import type { MailRef } from "./mailDraft";
 import { MailPictureViewer } from "./MailPictureViewer";
 
@@ -26,12 +28,14 @@ export interface MailPins {
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
+  readonly sending: boolean;
   readonly open: (seq: number, file: string, pinId?: string) => void;
   readonly countOf: (place: MailPicturePlace) => MailPinCounts;
-  readonly save: (pin: MailPicturePlace & Omit<MailPin, "pin">) => boolean;
+  readonly save: (
+    pin: MailPicturePlace & Omit<MailPin, "pin">,
+    options?: CommentSaveOptions,
+  ) => boolean;
   readonly remove: (ids: ReadonlyArray<string>) => boolean;
-  readonly saveDraft: (pin: MailPicturePlace & Omit<MailPin, "pin">) => boolean;
-  readonly removeDraft: (ids: ReadonlyArray<string>) => boolean;
   readonly putBack: (comments: ReadonlyArray<MailComment>) => boolean;
   readonly flushDraft?: (() => void) | undefined;
   readonly registerEditor?: ((flush: () => void) => () => void) | undefined;
@@ -53,6 +57,7 @@ export function useMailPins(): MailPins {
 
 export function MailPinsProvider(
   props: Pick<MailPins, "mailRef" | "machine" | "messages" | "comments" | "canComment"> & {
+    readonly sending?: boolean | undefined;
     readonly onChange: (update: (reply: MailReply) => MailReply) => boolean;
     readonly onFlushDraft?: (() => void) | undefined;
     readonly onRegisterEditor?: ((flush: () => void) => () => void) | undefined;
@@ -65,6 +70,7 @@ export function MailPinsProvider(
     messages,
     comments,
     canComment,
+    sending = false,
     onChange,
     onFlushDraft,
     onRegisterEditor,
@@ -73,8 +79,17 @@ export function MailPinsProvider(
   const tabActivity = use(NativeWorkspaceTabActivityContext);
   const screenActive = useIsFocused() && (tabActivity?.active ?? true);
   const [opened, setOpened] = useState<OpenedMailPicture | null>(null);
+  const viewerActionsRef = useRef<MailCardOverlayActions | null>(null);
   const { mailId } = mailRef;
-  if (opened !== null && (opened.mailId !== mailId || !screenActive)) setOpened(null);
+  if (opened !== null && opened.mailId !== mailId) setOpened(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the picture viewer on tab blur only after its active pin editor settles
+  useEffect(() => {
+    if (screenActive || opened === null) return;
+    if (viewerActionsRef.current !== null && !viewerActionsRef.current.flush()) return;
+    onFlushDraft?.();
+    setOpened(null);
+  }, [onFlushDraft, opened, screenActive]);
 
   const pins: MailPins = {
     mailRef,
@@ -82,17 +97,24 @@ export function MailPinsProvider(
     messages,
     comments,
     canComment,
+    sending,
     open: (seq, file, pinId) => {
       if (!screenActive) return;
       setOpened((last) => ({ mailId, seq, file, pinId, opening: (last?.opening ?? 0) + 1 }));
     },
     countOf: mailPinCounts(messages, comments),
-    save: (pin) => canComment && onChange((reply) => withMailPin(messages, reply, pin)),
-    remove: (ids) => canComment && onChange((reply) => withoutMailComments(messages, reply, ids)),
-    saveDraft: (pin) => onChange((reply) => withMailPin(messages, reply, pin)),
-    removeDraft: (ids) => onChange((reply) => withoutMailComments(messages, reply, ids)),
+    save: (pin, options) =>
+      !sending &&
+      onChange((reply) => {
+        if (isMailCommentSent(messages, pin.id)) return reply;
+        if (options?.updateOnly && !reply.comments.some((comment) => comment.id === pin.id)) {
+          return reply;
+        }
+        return withMailPin(messages, reply, pin);
+      }),
+    remove: (ids) => !sending && onChange((reply) => withoutMailComments(messages, reply, ids)),
     putBack: (removed) =>
-      canComment && onChange((reply) => withMailCommentsBack(messages, reply, removed)),
+      canComment && !sending && onChange((reply) => withMailCommentsBack(messages, reply, removed)),
     flushDraft: onFlushDraft,
     registerEditor: onRegisterEditor,
   };
@@ -100,11 +122,12 @@ export function MailPinsProvider(
   return (
     <MailPinsContext value={pins}>
       {children}
-      {screenActive && opened?.mailId === mailId ? (
+      {opened?.mailId === mailId ? (
         <MailPictureViewer
           key={opened.opening}
           pins={pins}
           at={opened}
+          actionsRef={viewerActionsRef}
           onClosed={() => setOpened(null)}
         />
       ) : null}

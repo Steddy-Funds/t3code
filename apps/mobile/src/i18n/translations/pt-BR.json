@@ -21868,7 +21868,7 @@
     ],
     " pontos de largura"
   ],
-  "7b0aa21dde485b57": "Open",
+  "7b0aa21dde485b57": "Abrir",
   "bd9f449016e9688c": [
     "Retirada por ",
     [
@@ -22079,8 +22079,8 @@
     " comentários"
   ],
   "9475bfea9b21ca0f": "Envie estes primeiro e depois continue.",
-  "f399c91dbd9f1739": "Delete pin",
-  "d334a053db470e0e": "Comment on this spot…",
+  "f399c91dbd9f1739": "Excluir marcador",
+  "d334a053db470e0e": "Comentar neste ponto…",
   "6acdf49705564f2e": "Imagem anterior",
   "07106e0790c68a7b": "Próxima imagem",
   "e38bf1a225138b47": "Esta imagem ainda está a caminho.",
@@ -22104,7 +22104,7 @@
     ]
   ],
   "032930709b34ba5e": [
-    "New pin ",
+    "Novo marcador ",
     [
       "number"
     ]
@@ -25098,6 +25098,16 @@
     ]
   ],
   "9b43b9fab70c1694": "Abrir ambientes",
+  "f42f2ef7515df375": "Aguarde a resposta terminar de ser enviada.",
+  "ef897ee4dad633e6": [
+    "Os comentários podem ter até ",
+    [
+      "max"
+    ],
+    " caracteres."
+  ],
+  "68760e8faf534614": "Este comentário foi removido em outro lugar. Seu texto ainda está aqui.",
+  "e046e2fda9697e28": "Não foi possível salvar este comentário.",
   "532d0b25e77cdaf6": [
     "Escolha pelo menos ",
     [
@@ -32833,7 +32843,7 @@
   ],
   "b50b8da87d02a041": "Filtrar por grupo",
   "30ff4bdce0b555f6": "Todos os grupos",
-  "30f6db03422ec848": "Comment",
+  "30f6db03422ec848": "Comentar",
   "a4af78cf8b23a43a": [
     [
       "count",
@@ -32935,24 +32945,6 @@
       "row"
     ]
   ],
-  "f4238bce6dd83f34": [
-    "Comentários podem ter até",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " caracteres."
-  ],
-  "b7beed1b816a67ee": [
-    "Você pode anexar até ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " comentários por resposta."
-  ],
   "7cc4f7bad77f0a3f": "Sumário",
-  "c33e2667518bac9c": "Seção",
-  "0a26f628f488f1ff": "Este comentário foi removido em outro lugar. Seu texto ainda está aqui."
+  "c33e2667518bac9c": "Seção"
 }

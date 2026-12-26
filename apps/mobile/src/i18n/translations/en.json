@@ -25057,6 +25057,16 @@
     ]
   ],
   "9b43b9fab70c1694": "Open environments",
+  "f42f2ef7515df375": "Wait for the reply to finish sending.",
+  "ef897ee4dad633e6": [
+    "Comments can contain up to ",
+    [
+      "max"
+    ],
+    " characters."
+  ],
+  "68760e8faf534614": "This comment was removed elsewhere. Your text is still here.",
+  "e046e2fda9697e28": "This comment couldn't be saved.",
   "532d0b25e77cdaf6": [
     "Pick at least ",
     [
@@ -32898,24 +32908,6 @@
       "row"
     ]
   ],
-  "f4238bce6dd83f34": [
-    "Comments can contain up to",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " characters."
-  ],
-  "b7beed1b816a67ee": [
-    "You can attach up to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " comments per reply."
-  ],
   "7cc4f7bad77f0a3f": "Contents",
-  "c33e2667518bac9c": "Section",
-  "0a26f628f488f1ff": "This comment was removed elsewhere. Your text is still here."
+  "c33e2667518bac9c": "Section"
 }

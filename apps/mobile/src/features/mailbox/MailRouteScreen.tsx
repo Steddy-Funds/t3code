@@ -40,6 +40,7 @@ import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { MailboxErrorCard } from "./MailboxScreen";
 import { mailboxEnvironment, useMailboxEnvironmentId, useMailboxState } from "./mailboxState";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
+import { MailCommentEditorsProvider } from "./mailCommentEditor";
 import { MailComposer } from "./MailComposer";
 import { MailConversation } from "./MailConversation";
 import { MailDelayedNotice, useMailDelayMenu } from "./MailDelay";
@@ -265,6 +266,7 @@ function MailPage(props: {
       () => undefined,
     );
   };
+
   return (
     <View className="flex-1 bg-screen">
       <AppBar
@@ -299,139 +301,144 @@ function MailPage(props: {
           ],
         }}
       />
-      <MailPinsProvider
-        mailRef={mailRef}
-        machine={machine}
-        messages={mail.messages}
-        comments={control.reply.comments}
-        canComment={control.canReply && !control.sending}
-        onChange={updateDraft}
-        onFlushDraft={flushDraft}
-        onRegisterEditor={registerDraftEditor}
-      >
-        <MailCardsProvider
-          mail={mail}
+      <MailCommentEditorsProvider mailId={mail.id} sending={control.sending}>
+        <MailPinsProvider
           mailRef={mailRef}
           machine={machine}
           messages={mail.messages}
           comments={control.reply.comments}
           canComment={control.canReply && !control.sending}
+          sending={control.sending}
           onChange={updateDraft}
           onFlushDraft={flushDraft}
           onRegisterEditor={registerDraftEditor}
         >
-          <MailTextCommentsProvider
-            mailId={mail.id}
+          <MailCardsProvider
+            mail={mail}
+            mailRef={mailRef}
+            machine={machine}
             messages={mail.messages}
             comments={control.reply.comments}
             canComment={control.canReply && !control.sending}
+            sending={control.sending}
             onChange={updateDraft}
             onFlushDraft={flushDraft}
             onRegisterEditor={registerDraftEditor}
-            scrollToElement={scrollToElement}
           >
-            <ScreenContent surface="screen">
-              <MailViewportProvider viewport={viewport}>
-                <ScrollComponent
-                  ref={scrollRef}
-                  className="flex-1"
-                  contentInsetAdjustmentBehavior="never"
-                  contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
-                  keyboardShouldPersistTaps="handled"
-                  keyboardDismissMode="interactive"
-                  scrollEventThrottle={120}
-                  onLayout={(event) => {
-                    const nextHeight = event.nativeEvent.layout.height;
-                    if (nextHeight > 0 && Math.abs(nextHeight - viewportHeight) >= 1) {
-                      setViewportHeight(nextHeight);
+            <MailTextCommentsProvider
+              mailId={mail.id}
+              messages={mail.messages}
+              comments={control.reply.comments}
+              canComment={control.canReply && !control.sending}
+              sending={control.sending}
+              onChange={updateDraft}
+              onFlushDraft={flushDraft}
+              onRegisterEditor={registerDraftEditor}
+              scrollToElement={scrollToElement}
+            >
+              <ScreenContent surface="screen">
+                <MailViewportProvider viewport={viewport}>
+                  <ScrollComponent
+                    ref={scrollRef}
+                    className="flex-1"
+                    contentInsetAdjustmentBehavior="never"
+                    contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+                    keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode="interactive"
+                    scrollEventThrottle={120}
+                    onLayout={(event) => {
+                      const nextHeight = event.nativeEvent.layout.height;
+                      if (nextHeight > 0 && Math.abs(nextHeight - viewportHeight) >= 1) {
+                        setViewportHeight(nextHeight);
+                      }
+                    }}
+                    onContentSizeChange={() => setLayoutVersion((version) => version + 1)}
+                    onScroll={(event) => {
+                      const nextBand =
+                        Math.floor(
+                          Math.max(0, event.nativeEvent.contentOffset.y) / MAIL_SCROLL_BAND_PX,
+                        ) * MAIL_SCROLL_BAND_PX;
+                      if (nextBand !== scrollBand) setScrollBand(nextBand);
+                    }}
+                    refreshControl={
+                      <RefreshControl
+                        refreshing={pullRefreshing && isRefreshing}
+                        onRefresh={handleRefresh}
+                        progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
+                      />
                     }
-                  }}
-                  onContentSizeChange={() => setLayoutVersion((version) => version + 1)}
-                  onScroll={(event) => {
-                    const nextBand =
-                      Math.floor(
-                        Math.max(0, event.nativeEvent.contentOffset.y) / MAIL_SCROLL_BAND_PX,
-                      ) * MAIL_SCROLL_BAND_PX;
-                    if (nextBand !== scrollBand) setScrollBand(nextBand);
-                  }}
-                  refreshControl={
-                    <RefreshControl
-                      refreshing={pullRefreshing && isRefreshing}
-                      onRefresh={handleRefresh}
-                      progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
-                    />
-                  }
-                  contentContainerStyle={{
-                    paddingHorizontal: 16,
-                    paddingTop: 12,
-                    paddingBottom: composerHeight + 28,
-                  }}
-                >
-                  <View
-                    ref={contentRef}
-                    collapsable={false}
-                    className="w-full self-center"
-                    style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+                    contentContainerStyle={{
+                      paddingHorizontal: 16,
+                      paddingTop: 12,
+                      paddingBottom: composerHeight + 28,
+                    }}
                   >
-                    {mail.status.state === "delayed" ? (
-                      <MailDelayedNotice
-                        mailRef={mailRef}
-                        title={mail.title}
-                        until={mail.status.until}
-                      />
-                    ) : null}
-                    {closed ? (
-                      <View className="mb-4">
-                        <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
+                    <View
+                      ref={contentRef}
+                      collapsable={false}
+                      className="w-full self-center"
+                      style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+                    >
+                      {mail.status.state === "delayed" ? (
+                        <MailDelayedNotice
+                          mailRef={mailRef}
+                          title={mail.title}
+                          until={mail.status.until}
+                        />
+                      ) : null}
+                      {closed ? (
+                        <View className="mb-4">
+                          <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
+                        </View>
+                      ) : null}
+                      <View className={cn(closed !== null && "opacity-60")}>
+                        <MailBody
+                          mail={mail}
+                          control={control}
+                          machine={machine}
+                          showOriginal={showOriginal}
+                          onShowSummary={() => setShowOriginal(false)}
+                        />
                       </View>
-                    ) : null}
-                    <View className={cn(closed !== null && "opacity-60")}>
-                      <MailBody
-                        mail={mail}
-                        control={control}
-                        machine={machine}
-                        showOriginal={showOriginal}
-                        onShowSummary={() => setShowOriginal(false)}
-                      />
+                      <MailConversation control={control} machine={machine} />
                     </View>
-                    <MailConversation control={control} machine={machine} />
-                  </View>
-                </ScrollComponent>
-              </MailViewportProvider>
+                  </ScrollComponent>
+                </MailViewportProvider>
 
-              <KeyboardStickyView
-                enabled={deviceType !== "duo-unfolded" || composerFocused}
-                pointerEvents="box-none"
-                style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
-                offset={{ closed: 0, opened: composerBottomInset }}
-              >
-                <View
+                <KeyboardStickyView
+                  enabled={deviceType !== "duo-unfolded" || composerFocused}
                   pointerEvents="box-none"
-                  style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
-                  onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
+                  style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+                  offset={{ closed: 0, opened: composerBottomInset }}
                 >
                   <View
                     pointerEvents="box-none"
-                    className="w-full gap-1.5 self-center px-3 pb-1"
-                    style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+                    style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
+                    onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
                   >
-                    <MailboxAwayNotice />
-                    {layout.usesSplitView ? null : (
-                      <MailUndoNotice openMailKey={`${environmentId}:${mail.id}`} />
-                    )}
+                    <View
+                      pointerEvents="box-none"
+                      className="w-full gap-1.5 self-center px-3 pb-1"
+                      style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+                    >
+                      <MailboxAwayNotice />
+                      {layout.usesSplitView ? null : (
+                        <MailUndoNotice openMailKey={`${environmentId}:${mail.id}`} />
+                      )}
+                    </View>
+                    <MailComposer
+                      control={control}
+                      bottomInset={composerBottomInset}
+                      contentMaxWidth={contentMaxWidth}
+                      onFocusChange={setComposerFocused}
+                    />
                   </View>
-                  <MailComposer
-                    control={control}
-                    bottomInset={composerBottomInset}
-                    contentMaxWidth={contentMaxWidth}
-                    onFocusChange={setComposerFocused}
-                  />
-                </View>
-              </KeyboardStickyView>
-            </ScreenContent>
-          </MailTextCommentsProvider>
-        </MailCardsProvider>
-      </MailPinsProvider>
+                </KeyboardStickyView>
+              </ScreenContent>
+            </MailTextCommentsProvider>
+          </MailCardsProvider>
+        </MailPinsProvider>
+      </MailCommentEditorsProvider>
     </View>
   );
 }

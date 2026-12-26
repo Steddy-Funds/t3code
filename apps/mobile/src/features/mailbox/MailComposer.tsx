@@ -36,9 +36,9 @@ import { useEnvironmentPresentation } from "../../state/presentation";
 import { ComposerActionRow } from "../threads/ComposerActionRow";
 import { ComposerAttachmentButton } from "../threads/ComposerAttachmentButton";
 import { useReaderClock } from "../threads/useMessageTimeFormatter";
+import { useMailCommentSettlement } from "./mailCommentEditor";
 import { MailCommentStrip } from "./MailCommentStrip";
 import type { MailRef } from "./mailDraft";
-import { useMailTextCommentsSettlement } from "./MailTextComments";
 import type { LocalMailUploadFile } from "./mailUpload";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -70,12 +70,12 @@ export function MailComposer(props: {
   const gt = useGT();
   const chrome = useComposerChrome();
   const clock = useReaderClock();
+  const { hasPendingComment, settleBeforeSend } = useMailCommentSettlement();
   const { control } = props;
   const { mailRef, agent, reply, uploads, chips, sending, canReply, awayReason, seen, send } =
     control;
   const { text } = reply;
   const files = filesWithoutMarkedCopies(reply);
-  const textComments = useMailTextCommentsSettlement();
   const locked = sending || !canReply;
   const sendLocked = locked || awayReason !== null;
   const { presentation } = useEnvironmentPresentation(mailRef.environmentId);
@@ -91,30 +91,24 @@ export function MailComposer(props: {
     id: doneId,
     label: gt({ context: "closes a mail" })`Done`,
   };
+  const takesDone = control.takesDone && !hasPendingComment;
   const actions: ReadonlyArray<ComposerAction> = [
     ...chips.map(({ action }) => action),
-    ...(control.takesDone ? [doneAction] : []),
+    ...(takesDone ? [doneAction] : []),
   ];
 
   const handleAction = (action: ComposerAction) => {
+    if (!settleBeforeSend()) return;
     if (action === doneAction) {
       void control.finish();
       return;
     }
     const chip = chips.find((each) => each.action === action);
-    if (chip) {
-      if (!textComments.settleBeforeSend()) return;
-      void send(text, seen, chip);
-    }
-  };
-
-  const handleSubmit = () => {
-    if (!textComments.settleBeforeSend()) return;
-    void send(text, seen);
+    if (chip) void send(text, seen, chip);
   };
 
   const submitDisabled =
-    sendLocked || uploads.length > 0 || (control.isEmpty && !textComments.hasPendingComment);
+    sendLocked || uploads.length > 0 || (control.isEmpty && !hasPendingComment);
 
   const handlePickMedia = async (source: ComposerMediaSource) => {
     const picked = await pickComposerMedia({
@@ -278,7 +272,10 @@ export function MailComposer(props: {
                 icon="arrow.up"
                 variant="primary"
                 disabled={submitDisabled}
-                onPress={handleSubmit}
+                onPress={() => {
+                  if (!settleBeforeSend()) return;
+                  void send(text, seen);
+                }}
               />
             )}
           </View>

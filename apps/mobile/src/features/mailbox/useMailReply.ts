@@ -136,8 +136,8 @@ export function useMailReply(
   };
 
   const send = useStableCallback(async (text: string, atSeen: number, chip?: MailChip) => {
-    const latest = openMailReply(readMailDraft(ref, mail), usersTurn ? questions : []);
-    const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
+    const latestReply = openMailReply(readMailDraft(ref, mail), usersTurn ? questions : []);
+    const typed = chip ? replyWithChip({ ...latestReply, text }, chip) : { ...latestReply, text };
     if (
       !canReply ||
       awayReason !== null ||

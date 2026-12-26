@@ -43,6 +43,7 @@ import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { MailCommentEditorsProvider } from "./mailCommentEditor";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailComposer } from "./MailComposer";
 import { createMailDraftStore, StoredMailDraftSchema } from "./mailDraftCore";
@@ -189,6 +190,7 @@ function InteractiveMailHarness(props: {
   readonly controlledComments?: ReadonlyArray<MailComment>;
   readonly canComment?: boolean;
   readonly sending?: boolean;
+  readonly refuseWrite?: boolean;
   readonly onReplyChange?: (reply: MailReply) => void;
   readonly onFlushDraft?: () => void;
   readonly onRegisterEditor?: (flush: () => void) => () => void;
@@ -214,7 +216,7 @@ function InteractiveMailHarness(props: {
     latestReplyRef.current = effectiveReply;
   }, [effectiveReply]);
   const updateReply = (change: (current: MailReply) => MailReply) => {
-    if (sending) return false;
+    if (sending || props.refuseWrite) return false;
     const next = change(latestReplyRef.current);
     latestReplyRef.current = next;
     setReply(next);
@@ -266,7 +268,7 @@ function InteractiveMailHarness(props: {
     usersTurn: true,
     canReply: canComment,
     awayReason: null,
-    sending: false,
+    sending,
     reply: effectiveReply,
     isEmpty: effectiveReply.text.trim() === "" && effectiveReply.comments.length === 0,
     uploads: [],
@@ -287,34 +289,42 @@ function InteractiveMailHarness(props: {
   } as unknown as MailReplyControl;
 
   return (
-    <MailPinsProvider
-      mailRef={{ environmentId: ENV, mailId }}
-      machine="desk"
-      messages={props.messages}
-      comments={effectiveReply.comments}
-      canComment={canComment}
-      onChange={updateReply}
-    >
-      <MailTextCommentsProvider
-        mailId={mailId}
+    <MailCommentEditorsProvider mailId={mailId} sending={sending}>
+      <MailPinsProvider
+        mailRef={{ environmentId: ENV, mailId }}
+        machine="desk"
         messages={props.messages}
         comments={effectiveReply.comments}
         canComment={canComment}
+        sending={sending}
         onChange={updateReply}
-        onFlushDraft={props.onFlushDraft}
-        onRegisterEditor={props.onRegisterEditor}
       >
-        {agentMessages.map((msg) => (
-          <MailText key={msg.id} message={msg} />
-        ))}
-        {props.messages
-          .filter((m) => m.by === "user")
-          .map((msg) => (
-            <SentMailComments key={msg.id} comments={msg.reply.comments} />
+        <MailTextCommentsProvider
+          mailId={mailId}
+          messages={props.messages}
+          comments={effectiveReply.comments}
+          canComment={canComment}
+          sending={sending}
+          onChange={updateReply}
+          onFlushDraft={props.onFlushDraft}
+          onRegisterEditor={props.onRegisterEditor}
+        >
+          {agentMessages.map((msg) => (
+            <MailText key={msg.id} message={msg} />
           ))}
-        {props.composer ? <MailComposer control={control} bottomInset={0} /> : <MailCommentStrip />}
-      </MailTextCommentsProvider>
-    </MailPinsProvider>
+          {props.messages
+            .filter((m) => m.by === "user")
+            .map((msg) => (
+              <SentMailComments key={msg.id} comments={msg.reply.comments} />
+            ))}
+          {props.composer ? (
+            <MailComposer control={control} bottomInset={0} />
+          ) : (
+            <MailCommentStrip />
+          )}
+        </MailTextCommentsProvider>
+      </MailPinsProvider>
+    </MailCommentEditorsProvider>
   );
 }
 
@@ -975,7 +985,7 @@ describe("MailTextComments on phone", () => {
       />,
     );
 
-    // 1. Failed session read (canComment flips false): editor stays open, text kept, Save disabled
+    // 1. Failed session read (canComment flips false, not sending): editor stays open, text kept, Save stays available for local draft; sending disables Save with inline reason
     await act(async () => {
       dom
         .querySelector<HTMLElement>('[role="header"]')!
@@ -997,7 +1007,22 @@ describe("MailTextComments on phone", () => {
     expect(reconnectInput?.value).toBe("Keep during reconnect");
     expect(
       dom.querySelector<HTMLElement>('[aria-label="Save"]')?.getAttribute("aria-disabled"),
+    ).toBeNull();
+
+    // While sending, Save is disabled with an inline reason and text stays
+    await renderNode(
+      <InteractiveMailHarness
+        mailId={MAIL_A}
+        messages={[baseMessage]}
+        canComment={false}
+        sending
+        onReplyChange={(reply) => repliesA.push(reply)}
+      />,
+    );
+    expect(
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')?.getAttribute("aria-disabled"),
     ).toBe("true");
+    expect(dom.querySelector('[role="alert"]')?.textContent).toContain("finish sending");
 
     // Reconnect restores Save, and Cancel discards cleanly
     await renderNode(
@@ -1529,12 +1554,8 @@ describe("MailTextComments on phone", () => {
       for (const listener of appStateListeners.slice()) listener("background");
     });
     expect(replies.at(-1)?.comments.map((c) => c.text)).toEqual(["Saved while locked"]);
-    // Swipe dismiss stays disabled while !canComment && wasAutosaved (no hidden open editor)
-    expect(dom.querySelector("[data-form-sheet]")?.getAttribute("data-dismiss-disabled")).toBe(
-      "true",
-    );
 
-    // 2. While sending=true, Cancel refuses to close and keeps comment intact (and shows no "removed elsewhere" alert)
+    // 2. While sending=true, Cancel refuses to close, keeps comment intact, and shows sending reason (not "removed elsewhere")
     await renderNode(
       <InteractiveMailHarness
         messages={[baseMessage]}
@@ -1547,7 +1568,8 @@ describe("MailTextComments on phone", () => {
       dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
     });
     expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
-    expect(dom.querySelector('[role="alert"]')).toBeNull();
+    expect(dom.querySelector('[role="alert"]')?.textContent).toContain("finish sending");
+    expect(dom.querySelector('[role="alert"]')?.textContent).not.toContain("removed elsewhere");
     expect(replies.at(-1)?.comments.map((c) => c.text)).toEqual(["Saved while locked"]);
 
     // 3. Once sending ends (still canComment=false), Cancel removes the autosaved comment and closes
@@ -1563,6 +1585,47 @@ describe("MailTextComments on phone", () => {
     });
     expect(dom.querySelector("[data-form-sheet]")).toBeNull();
     expect(replies.at(-1)?.comments).toEqual([]);
+
+    // 3b. Refused write on an existing comment shows "couldn't be saved", never "removed elsewhere", and blocks swipe dismiss
+    const keptExisting: MailComment = {
+      id: "c-refused",
+      seq: 1,
+      on: {
+        what: "text",
+        file: null,
+        heading: "Rollout plan",
+        quote: "Rollout plan",
+        start: 0,
+        end: 12,
+        prefix: "",
+        suffix: "",
+      },
+      text: "Still here",
+    };
+    await renderNode(
+      <InteractiveMailHarness
+        key="refused-write"
+        messages={[baseMessage]}
+        controlledComments={[keptExisting]}
+        refuseWrite
+      />,
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Edit comment: Still here"]')!.click();
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Write refused",
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
+    });
+    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
+    expect(dom.querySelector("[data-form-sheet]")?.getAttribute("data-dismiss-disabled")).toBe(
+      "true",
+    );
+    expect(dom.querySelector('[role="alert"]')?.textContent).toContain("couldn't be saved");
+    expect(dom.querySelector('[role="alert"]')?.textContent).not.toContain("removed elsewhere");
 
     // 4. Autosaved new comment removed on desktop -> alerts "removed elsewhere"; once sent -> auto-closes
     let latestDraft: MailReply = EMPTY_MAIL_REPLY;

@@ -326,16 +326,21 @@ const formatAnswerText = (
   rawText: string,
   source: MessageRef,
   localEnvId: EnvironmentId,
+  messageId: string,
   itemId?: string,
 ): string => {
   if (rawText.length <= ANSWER_MAX_CHARS) return rawText;
-  const remaining = rawText.length - ANSWER_MAX_CHARS;
+  const opening = rawText.slice(0, ANSWER_MAX_CHARS).replace(/[\uD800-\uDBFF]$/, "");
+  const remaining = rawText.length - opening.length;
   const envArg =
     source.environmentId === localEnvId
       ? ""
       : ` environmentId="${stripControls(source.environmentId)}"`;
-  const itemArg = itemId === undefined ? "" : ` itemId="${stripControls(itemId)}"`;
-  return `${rawText.slice(0, ANSWER_MAX_CHARS)}\n... (${remaining} more characters; read the rest with t3_thread_read threadId="${stripControls(source.threadId)}"${envArg}${itemArg} textOffset=${ANSWER_MAX_CHARS})`;
+  const itemArg =
+    itemId === undefined
+      ? `, find messageId="${stripControls(messageId)}", then read again with its itemId and`
+      : ` itemId="${stripControls(itemId)}"`;
+  return `${opening}\n... (${remaining} more characters; read the rest with t3_thread_read threadId="${stripControls(source.threadId)}"${envArg}${itemArg} textOffset=${opening.length})`;
 };
 
 const chipContentFromRecord = (record: ComposerContextRecord): string | undefined => {
@@ -483,6 +488,7 @@ const resolveAnswersForMessage = (input: {
             answeredMessage.text,
             source,
             localEnvId,
+            answer.id,
             itemIdByMessageId.get(answer.id),
           ),
           covered,
@@ -499,7 +505,7 @@ const resolveAnswersForMessage = (input: {
           : undefined;
         return {
           messageId: MessageId.make(answer.id),
-          text: formatAnswerText(text, source, localEnvId, answeredRequest.id),
+          text: formatAnswerText(text, source, localEnvId, answer.id, answeredRequest.id),
           covered,
           ...(hashMatches === undefined ? {} : { hashMatches }),
         };
@@ -510,7 +516,7 @@ const resolveAnswersForMessage = (input: {
         const hashMatches = covered ? canonicalAnswerSha256(peerText) === answer.sha256 : undefined;
         return {
           messageId: MessageId.make(answer.id),
-          text: formatAnswerText(peerText, source, localEnvId),
+          text: formatAnswerText(peerText, source, localEnvId, answer.id),
           covered,
           ...(hashMatches === undefined ? {} : { hashMatches }),
         };
@@ -533,7 +539,13 @@ const resolveAnswersForMessage = (input: {
     const rawText = linkedMessage?.text ?? record.citation.text;
     responseAnswers.push({
       messageId: linkedMessage?.id ?? MessageId.make(record.itemId),
-      text: formatAnswerText(rawText, source, localEnvId, record.itemId),
+      text: formatAnswerText(
+        rawText,
+        source,
+        localEnvId,
+        linkedMessage?.id ?? record.itemId,
+        record.itemId,
+      ),
       covered: false,
     });
   }
@@ -568,7 +580,7 @@ const resolveAnswersFromBlock = (
     const hashMatches = covered ? canonicalAnswerSha256(rawText) === answer.sha256 : undefined;
     return {
       messageId: MessageId.make(answer.id),
-      text: formatAnswerText(rawText, source, localEnvId),
+      text: formatAnswerText(rawText, source, localEnvId, answer.id),
       covered,
       ...(hashMatches === undefined ? {} : { hashMatches }),
     };
@@ -1050,6 +1062,17 @@ const make = Effect.gen(function* () {
           text: block.words,
           author: { createdBy: "user" },
           attestedBy: options.attestedBy,
+          ...(answers.length > 0
+            ? {
+                answers: answers.map(({ messageId, text }) => ({
+                  messageId,
+                  text,
+                  covered: false,
+                })),
+              }
+            : {}),
+          ...(chips.length > 0 ? { chips } : {}),
+          ...(overridden === undefined ? {} : { overridden }),
           sentAt: block.statement.sent ?? block.statement.date,
           laterFromSigner: { signed: 0, unsigned: 0 },
           ...(options.focus === undefined ? {} : { focus: options.focus }),
@@ -1482,7 +1505,7 @@ const make = Effect.gen(function* () {
           ? {
               answers: item.answers.map((ans) => ({
                 messageId: ans.messageId,
-                text: formatAnswerText(ans.text, item.source, localEnvId),
+                text: formatAnswerText(ans.text, item.source, localEnvId, ans.messageId),
                 covered: false,
               })),
             }

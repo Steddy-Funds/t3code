@@ -179,7 +179,12 @@ it.effect(
       expect(first).toMatchObject({
         text: original.text,
         focus: "prove",
-        answers: [{ hashMatches: true, text: expect.stringContaining("textOffset=8000") }],
+        answers: [
+          {
+            hashMatches: true,
+            text: expect.stringMatching(/messageId="answer".*itemId.*textOffset=8000/),
+          },
+        ],
       });
       answer.text += "!";
       expect((yield* read("prove"))[0]?.quote).toMatchObject({ answers: [{ hashMatches: false }] });

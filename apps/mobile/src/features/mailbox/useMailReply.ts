@@ -1,0 +1,181 @@
+import { useAtomValue } from "@effect/atom-react";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
+import {
+  isMailReplyEmpty,
+  isUsersTurn,
+  type MailChip,
+  mailChips,
+  mailTakesDone,
+  newestAgentSeq,
+  nextShownSeq,
+  openMailReply,
+  replyWithChip,
+  shownMailMessages,
+  waitingAgentMessages,
+  withMailAnswer,
+} from "@t3tools/client-runtime/state/mailReply";
+import {
+  MAIL_REPLY_MAX_FILES,
+  type MailAnswer,
+  type MailDetail,
+  mailOpenAsks,
+  type MailReply,
+} from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
+import { useEffect, useState } from "react";
+
+import { useStableCallback } from "../../lib/useStableCallback";
+import { mailboxEnvironment } from "./mailboxState";
+import { changeMailDraft, resumeMailDraft, useMailDraft } from "./mailDraft";
+import { finishMail, type MailSendResult, sendMailReply, useIsMailSending } from "./mailSend";
+import type { MailRef } from "./mailStorage";
+import type { LocalMailUploadFile } from "./mailUpload";
+import { addMailFiles, stopMailUpload, useMailUploads } from "./mailUploads";
+
+export interface MailReplyNotice {
+  readonly tone: "default" | "danger";
+  readonly message: string;
+}
+
+export type MailReplyControl = ReturnType<typeof useMailReply>;
+
+export function useMailReply(
+  ref: MailRef,
+  mail: MailDetail,
+  { refresh, onSent }: { readonly refresh: () => void; readonly onSent: () => void },
+) {
+  const gt = useGT();
+  const m = useMessages();
+  const draft = useMailDraft(ref, mail);
+  const resume = useStableCallback(() => resumeMailDraft(ref));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a draft kept on this device goes to the mailbox once its mail is read
+  useEffect(resume, [resume]);
+  const uploads = useMailUploads(ref);
+  const sending = useIsMailSending(ref);
+  const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(ref.environmentId));
+  const [notice, setNotice] = useState<MailReplyNotice | null>(null);
+  const [shownBefore, setShownSeq] = useState(() => newestAgentSeq(mail.messages));
+  const shownSeq = nextShownSeq(
+    mail.messages,
+    shownBefore,
+    isMailReplyEmpty(draft) && uploads.length === 0,
+  );
+  if (shownSeq !== shownBefore) setShownSeq(shownSeq);
+
+  const messages = shownMailMessages(mail.messages, shownSeq);
+  const seen = newestAgentSeq(messages);
+  const waiting = waitingAgentMessages(mail.messages, shownSeq);
+  const usersTurn = isUsersTurn(mail);
+  const { questions } = mailOpenAsks(messages);
+  const reply = openMailReply(draft, usersTurn ? questions : []);
+  const isEmpty = isMailReplyEmpty(reply);
+  const agent = mailAgentName(mail.origin);
+  const change = (update: (reply: MailReply) => MailReply) => changeMailDraft(ref, update);
+
+  const showWaiting = () => {
+    setNotice(null);
+    setShownSeq(newestAgentSeq(mail.messages));
+  };
+
+  const tellMovedOn = (newest: number) => {
+    setShownSeq((seq) => Math.max(seq, newest));
+    refresh();
+    setNotice({
+      tone: "default",
+      message: `${gt`${{ agent }} wrote first`}. ${gt`Nothing was sent. Read the new message, then send again.`}`,
+    });
+  };
+
+  const settle = (result: MailSendResult) => {
+    if (result.state === "sent") {
+      setNotice(null);
+      onSent();
+      return;
+    }
+    if (result.state === "moved_on") {
+      tellMovedOn(result.newest);
+      return;
+    }
+    if (result.state === "unclear") {
+      setNotice({
+        tone: "default",
+        message:
+          result.what === "done"
+            ? `${gt`Lost the connection while sending`}. ${gt`This mail may be closed already.`}`
+            : `${gt`Lost the connection while sending`}. ${gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`}`,
+      });
+      return;
+    }
+    if (result.state === "refused") {
+      setNotice({
+        tone: "danger",
+        message: `${gt`"${{ mail: mail.title }}": not sent`}. ${m(result.why)}`,
+      });
+    }
+  };
+
+  const send = useStableCallback(async (text: string, atSeen: number, chip?: MailChip) => {
+    const typed = chip ? replyWithChip({ ...reply, text }, chip) : { ...reply, text };
+    if (!canReply || uploads.length > 0 || isMailReplyEmpty(typed)) return;
+    const newest = newestAgentSeq(mail.messages);
+    if (atSeen < newest) return tellMovedOn(newest);
+    setNotice(null);
+    settle(await sendMailReply(ref, mail, atSeen, typed));
+  });
+
+  return {
+    mailRef: ref,
+    mail,
+    agent,
+    messages,
+    seen,
+    waiting,
+    showWaiting,
+    questions,
+    usersTurn,
+    canReply,
+    sending,
+    reply,
+    isEmpty,
+    uploads,
+    notice,
+    dismissNotice: () => setNotice(null),
+    setNoticeError: (message: string) => setNotice({ tone: "danger", message }),
+    chips: usersTurn ? mailChips(messages) : [],
+    takesDone: isEmpty && uploads.length === 0 && mailTakesDone({ status: mail.status, messages }),
+    setText: (text: string) => change((before) => ({ ...before, text })),
+    setAnswer: (questionId: string, answer: MailAnswer | null) =>
+      change((before) => withMailAnswer(before, questionId, answer)),
+    removeFile: (name: string) =>
+      change((before) => ({
+        ...before,
+        files: before.files.filter((file) => file.name !== name),
+      })),
+    addFiles: (files: ReadonlyArray<LocalMailUploadFile>) => {
+      if (!canReply || sending || files.length === 0) return;
+      if (reply.files.length + uploads.length + files.length > MAIL_REPLY_MAX_FILES) {
+        setNotice({
+          tone: "danger",
+          message: gt`${{ count: MAIL_REPLY_MAX_FILES }} files is the most for one message. Send it in two.`,
+        });
+        return;
+      }
+      addMailFiles(ref, mail.messages, files, (file, error) => {
+        const detail = errorDisplayMessage(error, m);
+        setNotice({
+          tone: "danger",
+          message: detail
+            ? `${gt`"${{ name: file.name }}" couldn't be attached`}: ${detail}`
+            : gt`"${{ name: file.name }}" couldn't be attached`,
+        });
+      });
+    },
+    stopUpload: (upload: (typeof uploads)[number]) => stopMailUpload(ref, upload),
+    send,
+    finish: async () => {
+      setNotice(null);
+      settle(await finishMail(ref, seen));
+    },
+  };
+}

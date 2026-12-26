@@ -42,6 +42,7 @@ public final class T3NativeControlsModule: Module {
       ViewName("SidebarTabBar")
       Events("onSelectionChange", "onCompose")
       Prop("tabs") { (view: T3SidebarTabBarView, value: [String]) in view.tabs = value }
+      Prop("tabBadges") { (view: T3SidebarTabBarView, value: [String: String]) in view.tabBadges = value }
       Prop("selectedTab") { (view: T3SidebarTabBarView, value: String) in view.selectedTab = value }
       Prop("selectedColor") { (view: T3SidebarTabBarView, value: UIColor) in view.selectedColor = value }
       Prop("showsCompose") { (view: T3SidebarTabBarView, value: Bool) in view.showsCompose = value }
@@ -161,6 +162,14 @@ public final class T3NativeControlsModule: Module {
     // Photos names the asset itself, so iOS ignores the Android display name.
     AsyncFunction("saveToMediaLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
       Self.saveToMediaLibrary(url: url, mimeType: mimeType, name: name, promise: promise)
+    }
+
+    AsyncFunction("drawMarkedCopy") { (sourceUri: String, pins: [[String: Double]], maxEdge: Double, maxBytes: Int, promise: Promise) in
+      DispatchQueue.global(qos: .userInitiated).async {
+        promise.resolve(
+          Self.drawMarkedCopy(sourceUri: sourceUri, pins: pins, maxEdge: CGFloat(maxEdge), maxBytes: maxBytes)
+        )
+      }
     }
 
     AsyncFunction("hasInstalledWidget") { (kind: String, promise: Promise) in
@@ -384,6 +393,76 @@ public final class T3NativeControlsModule: Module {
         }
       })
     }
+  }
+
+  private static func drawMarkedCopy(sourceUri: String, pins: [[String: Double]], maxEdge: CGFloat, maxBytes: Int) -> [String: Any]? {
+    guard let url = URL(string: sourceUri), url.isFileURL,
+      let image = UIImage(contentsOfFile: url.path)
+    else { return nil }
+    let srcWidth = image.size.width * image.scale
+    let srcHeight = image.size.height * image.scale
+    guard srcWidth > 0, srcHeight > 0 else { return nil }
+    let scale = min(1.0, maxEdge / max(srcWidth, srcHeight, 1.0))
+    let width = max(1.0, (srcWidth * scale).rounded())
+    let height = max(1.0, (srcHeight * scale).rounded())
+    let size = CGSize(width: width, height: height)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1.0
+    let rendered = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+      image.draw(in: CGRect(origin: .zero, size: size))
+      let radius = max(12.0, (min(width, height) * 0.018).rounded())
+      let strokeWidth = max(2.0, radius / 6.0)
+      let fillColor = UIColor(red: 225.0 / 255.0, green: 29.0 / 255.0, blue: 72.0 / 255.0, alpha: 1.0)
+      let font = UIFont.boldSystemFont(ofSize: (radius * 1.1).rounded())
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.alignment = .center
+      let attrs: [NSAttributedString.Key: Any] = [
+        .font: font,
+        .foregroundColor: UIColor.white,
+        .paragraphStyle: paragraph,
+      ]
+      for pin in pins {
+        guard let px = pin["x"], let py = pin["y"], let num = pin["number"] else { continue }
+        let cx = CGFloat(px) * width
+        let cy = CGFloat(py) * height
+        let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2.0, height: radius * 2.0)
+        ctx.cgContext.setFillColor(fillColor.cgColor)
+        ctx.cgContext.fillEllipse(in: rect)
+        ctx.cgContext.setStrokeColor(UIColor.white.cgColor)
+        ctx.cgContext.setLineWidth(strokeWidth)
+        ctx.cgContext.strokeEllipse(in: rect)
+        let label = String(Int(num.rounded())) as NSString
+        let textSize = label.size(withAttributes: attrs)
+        let textRect = CGRect(
+          x: cx - textSize.width / 2.0,
+          y: cy - textSize.height / 2.0,
+          width: textSize.width,
+          height: textSize.height
+        )
+        label.draw(in: textRect, withAttributes: attrs)
+      }
+    }
+    var data = rendered.pngData()
+    var mimeType = "image/png"
+    var ext = "png"
+    if let png = data, png.count > maxBytes {
+      data = rendered.jpegData(compressionQuality: 0.85)
+      mimeType = "image/jpeg"
+      ext = "jpg"
+    }
+    guard let finalData = data, finalData.count <= maxBytes else { return nil }
+    let outUrl = FileManager.default.temporaryDirectory
+      .appendingPathComponent("t3-marked-\(UUID().uuidString).\(ext)")
+    do {
+      try finalData.write(to: outUrl, options: .atomic)
+    } catch {
+      return nil
+    }
+    return [
+      "uri": outUrl.absoluteString,
+      "mimeType": mimeType,
+      "bytes": finalData.count,
+    ]
   }
 
   private func shareFile(url: URL, title: String, sourceIdentifier: String, promise: Promise) throws {

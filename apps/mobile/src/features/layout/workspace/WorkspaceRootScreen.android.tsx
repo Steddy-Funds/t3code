@@ -17,6 +17,7 @@ import { HomeRouteScreen } from "../../home/HomeRouteScreen";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { ListSearchToolbar } from "./ListSearchToolbar.android";
 import { IssuesScreen } from "../../issues/IssuesScreen";
+import { MailboxScreen } from "../../mailbox/MailboxScreen";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
 import { WorkspaceSettledContentWidthContext } from "../workspace-content-width";
 import { AndroidWorkspaceNavigation, FloatingWorkspaceTabs } from "./AndroidWorkspaceNavigation";
@@ -77,7 +78,22 @@ function WorkspaceRoot() {
   );
 
   const renderPane = (tab: WorkspaceTab) =>
-    tab === "threads" ? (
+    tab === "mail" ? (
+      layout.usesSplitView ? (
+        <>
+          <NativeStackScreenOptions options={{ headerShown: false }} />
+          <AppBar embedded title={gt({ context: "navigation tab, human mailbox" })`Mail`} />
+          <WorkspaceEmptyDetail tab={tab} />
+        </>
+      ) : (
+        <>
+          <AppBar embedded title={gt({ context: "navigation tab, human mailbox" })`Mail`} />
+          <ScreenContent>
+            <MailboxScreen />
+          </ScreenContent>
+        </>
+      )
+    ) : tab === "threads" ? (
       <HomeRouteScreen />
     ) : tab === "usage" || tab === "workflows" ? (
       <WorkspacePageFrame width={workspacePageWidth ?? null}>
@@ -135,7 +151,7 @@ function WorkspaceRoot() {
                 renderTab={(tab) => (
                   <WorkspaceTabsContext value={paneContext}>
                     <AndroidHomeFabLayout
-                      disabled={layout.usesSplitView}
+                      disabled={layout.usesSplitView || tab === "mail"}
                       reserveSafeAreaBottom={!workspaceUsesColumns(tab)}
                       onStartNewTask={startNewTask}
                     >

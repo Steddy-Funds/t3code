@@ -76,7 +76,12 @@ export function androidWorkspaceDestinationAnimation(
   usesSplitView: boolean,
 ) {
   if (!usesSplitView) return undefined;
-  if (route.name === "Thread" || route.name === "PullRequest" || route.name === "Issue")
+  if (
+    route.name === "Mail" ||
+    route.name === "Thread" ||
+    route.name === "PullRequest" ||
+    route.name === "Issue"
+  )
     return "none" as const;
   if (route.name === "Settings" || !isSettingsRoute(route.name)) return undefined;
   const below = routes[routes.findIndex((candidate) => candidate.key === route.key) - 1];

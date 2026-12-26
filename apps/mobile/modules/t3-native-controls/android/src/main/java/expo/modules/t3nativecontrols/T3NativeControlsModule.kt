@@ -24,7 +24,6 @@ import kotlinx.coroutines.withContext
 class T3NativeControlsModule : Module() {
   private var filePreviewPromise: Promise? = null
 
-  @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
   override fun definition() = ModuleDefinition {
     Name("T3NativeControls")
 
@@ -52,28 +51,7 @@ class T3NativeControlsModule : Module() {
 
     AsyncFunction("signDpop") { key: ByteArray, input: ByteArray -> T3DpopKeys.sign(key, input) }
 
-    AsyncFunction("openFile") { uri: String, mimeType: String, promise: Promise ->
-      check(filePreviewPromise == null) { "A document viewer is already open." }
-      val activity = appContext.currentActivity ?: error("The app is not active.")
-      val file = File(URI(uri)).canonicalFile
-      require(file.isFile) { "The file is no longer available." }
-      val contentUri = FileProvider.getUriForFile(
-        activity,
-        "${activity.packageName}.FileSystemFileProvider",
-        file
-      )
-      val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(contentUri, mimeType)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      }
-      filePreviewPromise = promise
-      try {
-        activity.startActivityForResult(intent, 7343)
-      } catch (error: Exception) {
-        filePreviewPromise = null
-        throw error
-      }
-    }
+    AsyncFunction("openFile", ::openFile)
 
     // Off the shared module queue: copying a long video must not hold up other native calls.
     AsyncFunction("saveToMediaLibrary").Coroutine { uri: String, mimeType: String, name: String ->
@@ -84,6 +62,8 @@ class T3NativeControlsModule : Module() {
         error("Saving to the gallery needs Android 10 or later.")
       }
     }
+
+    AsyncFunction("drawMarkedCopy").Coroutine(::drawMarkedCopyAsync)
 
     OnActivityResult { _, (requestCode) ->
       if (requestCode == 7343) {
@@ -127,6 +107,42 @@ class T3NativeControlsModule : Module() {
 
   // Clears a consumed cold-start navigation intent so an in-process JS reload
   // (such as an expo-updates background restart) or activity recreation cannot reopen the same thread.
+  @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
+  private fun openFile(uri: String, mimeType: String, promise: Promise) {
+    check(filePreviewPromise == null) { "A document viewer is already open." }
+    val activity = appContext.currentActivity ?: error("The app is not active.")
+    val file = File(URI(uri)).canonicalFile
+    require(file.isFile) { "The file is no longer available." }
+    val contentUri = FileProvider.getUriForFile(
+      activity,
+      "${activity.packageName}.FileSystemFileProvider",
+      file
+    )
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(contentUri, mimeType)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    filePreviewPromise = promise
+    try {
+      activity.startActivityForResult(intent, 7343)
+    } catch (error: Exception) {
+      filePreviewPromise = null
+      throw error
+    }
+  }
+
+  private suspend fun drawMarkedCopyAsync(
+    sourceUri: String,
+    pins: List<Map<String, Any>>,
+    maxEdge: Double,
+    maxBytes: Int
+  ): Map<String, Any>? {
+    val context = appContext.reactContext ?: return null
+    return withContext(Dispatchers.IO) {
+      drawMarkedCopy(context, sourceUri, pins, maxEdge, maxBytes)
+    }
+  }
+
   private fun consumeLaunchIntent(kind: String): Boolean {
     val activity = appContext.currentActivity
     val currentIntent = activity?.intent ?: return false

@@ -456,7 +456,11 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
           files: [{ path: "plan.md" }],
           documents: [{ title: "Partitioning strategy", file: "docs/plan.md" }],
         }),
-      ).toMatchObject({ message: expect.stringContaining("without a folder") });
+      ).toMatchObject({
+        message: expect.stringContaining(
+          '{"path":"docs/plan.md"}, and only its name here: "plan.md"',
+        ),
+      });
       expect(
         yield* call("t3_mail", {
           action: "reply",

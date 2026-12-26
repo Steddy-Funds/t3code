@@ -70,6 +70,7 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { workspacePreparationItem } from "./WorkspacePreparation.ts";
 
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
@@ -1623,8 +1624,12 @@ effectIt.effect.each([
 ])("hands a sandbox turn T3's context unless it goes on in $live", ({ live, handoffs }) =>
   Effect.gen(function* () {
     const store = yield* ComputeStore;
+    // It stepped back for the message of this turn, and its own turn is still to come.
+    const waitingRunId = RunId.make("waiting-run");
+    const said = (runId: RunId) => ({ id: runId, type: "user_message", runId, attachments: [] });
     const harness = makeLocalCommandHarness({
       text: "Go on",
+      history: ["previous-failed-run", waitingRunId].map((id) => said(RunId.make(id)) as never),
       previousTurn: { runStatus: "completed", turnStatus: "completed" },
       computeStore: Layer.succeed(ComputeStore, store),
     });
@@ -1641,7 +1646,14 @@ effectIt.effect.each([
     const projection = harness.projection();
     harness.setProjection({
       ...projection,
-      runs: projection.runs.map((run) => ({ ...run, startedAt: run.requestedAt })),
+      runs: projection.runs.flatMap((run) =>
+        run.ordinal === 1
+          ? [
+              { ...run, startedAt: run.requestedAt },
+              { ...run, id: waitingRunId, ordinal: 2, status: "queued" as const },
+            ]
+          : [{ ...run, ordinal: 3, startedAt: run.requestedAt }],
+      ),
     });
     const compute = { binding, grants: [], instructions: "", skillIndex: "" };
     harness.resolveRuntimePolicy.mockReturnValue(
@@ -1662,6 +1674,10 @@ effectIt.effect.each([
 
     expect(harness.prepareProviderHandoff).toHaveBeenCalledTimes(handoffs);
     expect(harness.startRootRun).toHaveBeenCalledTimes(1 - handoffs);
+    for (const [handoff] of harness.prepareProviderHandoff.mock.calls) {
+      expect(handoff.items.map(({ id }) => id)).toEqual(["previous-failed-run"]);
+      expect(handoff.coveredRunOrdinals).toEqual({ from: 1, to: 1 });
+    }
   }).pipe(Effect.provide(layerEmptyStore)),
 );
 
@@ -1936,6 +1952,9 @@ effectIt.effect.each([
   "denied",
   "ended",
   "silent",
+  "silent again after a moment",
+  "given up after a moment",
+  "ended after its wait",
   "the second lost, and an agent writes",
 ] as const)(
   "records a sandbox run before a session opens, unless it waits for a new one: %s",
@@ -1943,21 +1962,37 @@ effectIt.effect.each([
     Effect.gen(function* () {
       const store = yield* ComputeStore;
       const lostAgain = outcome === "the second lost, and an agent writes";
-      const waits = outcome === "ended" || outcome === "silent" || lostAgain;
+      const silent = outcome.startsWith("silent");
+      const givenUp = outcome === "given up after a moment";
+      const refused = outcome === "ended after its wait";
+      const waits = outcome === "ended" || silent || givenUp || lostAgain;
       const harness = makeLocalCommandHarness({
         text: "Ship it",
         promptedTurn: true,
         computeStore: Layer.succeed(ComputeStore, store),
-        ...(outcome === "ended" && { sandboxStatus: { continues: true } }),
+        ...((outcome === "ended" || refused) && { sandboxStatus: { continues: true } }),
+        ...(givenUp && {
+          sandboxStatus: { continues: true, ended: { reason: "gone", silentSinceMs: 1 } },
+        }),
         ...(lostAgain && {
           createdBy: "agent",
           sandboxStatus: { continues: true, ended: { reason: "gone", again: true } },
         }),
-        ...(outcome === "silent" && {
+        ...(silent && {
           sandboxStatus: { connection: "unreachable", continuesIfSilent: true },
         }),
       });
       const { id: threadId, projectId } = harness.projection().thread;
+      if (outcome.includes("after")) {
+        const projection = harness.projection();
+        const run = projection.runs.at(-1)!;
+        const now = yield* DateTime.now;
+        const item = workspacePreparationItem({ driver: "codex" as never, run, ordinal: 2, now });
+        harness.setProjection({
+          ...projection,
+          turnItems: [...projection.turnItems, { ...item, status: "completed" }],
+        });
+      }
       const binding = sandboxBinding(threadId);
       const { workspaceId, target, roots } = binding;
       const workspace = { workspaceId, target, roots, revision: 1, snapshotDigest: null };
@@ -1972,7 +2007,7 @@ effectIt.effect.each([
                 projectId,
                 providerInstanceId: harness.newInstanceId,
                 computeFailure: "Sandbox unavailable",
-                computeCode: outcome === "silent" ? "unavailable" : "denied",
+                computeCode: silent || givenUp ? "unavailable" : "denied",
               }),
             ) as never),
       );
@@ -1991,7 +2026,7 @@ effectIt.effect.each([
 
       yield* harness.start;
 
-      expect(yield* record).toBe(waits ? null : outcome);
+      expect(yield* record).toBe(waits ? null : refused ? "denied" : outcome);
       const [run] = harness.projection().runs.slice(-1);
       expect(run?.status === "preparing" && run.continuesSandbox).toBe(waits);
       expect(run?.inSandbox).toBe(waits ? undefined : true);

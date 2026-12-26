@@ -41,7 +41,10 @@ export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => voi
   const canDelay = useAtomValue(mailboxEnvironment.delay.permissionAtom(environmentId));
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const enabled =
-    usersTurn && canDelay && config !== null && config.environment.capabilities.mailboxDelay === true;
+    usersTurn &&
+    canDelay &&
+    config !== null &&
+    config.environment.capabilities.mailboxDelay === true;
   const itemDisabled = sending || awayReason !== null;
   const now = useNowMinuteMs(enabled);
   const [custom, setCustom] = useState(false);

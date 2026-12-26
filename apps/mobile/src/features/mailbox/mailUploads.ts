@@ -37,12 +37,22 @@ const subscribeUploads = (listener: () => void) => {
 
 const uploadsOf = (ref: MailRef) => byMail[mailKey(ref)] ?? NONE;
 
+const EMPTY_BY_MAIL: Readonly<Record<string, ReadonlyArray<MailUpload>>> = {};
+
 export function useMailUploads(ref: MailRef): ReadonlyArray<MailUpload> {
   const key = mailKey(ref);
   return useSyncExternalStore(
     subscribeUploads,
     () => byMail[key] ?? NONE,
     () => NONE,
+  );
+}
+
+export function useMailUploadsByMail(): Readonly<Record<string, ReadonlyArray<MailUpload>>> {
+  return useSyncExternalStore(
+    subscribeUploads,
+    () => byMail,
+    () => EMPTY_BY_MAIL,
   );
 }
 

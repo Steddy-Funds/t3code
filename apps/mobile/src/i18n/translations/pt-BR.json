@@ -13906,8 +13906,10 @@
   "260967cda133a309": "Sendo resumida. Até lá, esta é a mensagem do próprio agente.",
   "31e588b657f61760": "Exibindo mensagem original",
   "033710539906c37b": "Não foi possível desfazer",
+  "e64d0e82ac82a7db": ["Concluído (", ["count"], ")"],
   "2d975d1454c5c380": "Enviada",
   "a698bedbffaa97c1": ["\"", ["label"], "\" enviado"],
+  "e92274de681ad470": ["Enviado para ", ["count"], " mensagens"],
   "3b3e92c2b7d50036": "Usar modelo",
   "e67d305ddecc3b56": ["Usar o template ", ["name"]],
   "de47f523169f904e": "Escolha a fonte da citação",
@@ -14169,6 +14171,10 @@
   "eebcd3c27d5ad8ac": "É tarde demais para desfazer isto.",
   "05303e71b9cebafe": "Você escreveu de novo depois disto. Desfaça primeiro a mensagem mais recente.",
   "4ff8905e63fe9eb5": "A máquina da caixa de mensagens está inacessível.",
+  "b49cc3f8407c84b9": "Esta máquina da caixa de mensagens precisa de uma versão mais recente do T3 Code para isso.",
+  "7fe9ec3a4f14bc23": "Estas mensagens não estão mais no mesmo pacote.",
+  "b97075b3ecb96d7c": "Esta mensagem só pode ser respondida separadamente.",
+  "0d1eb605c7deb39b": "Uma destas mensagens não está mais aberta.",
   "5ce9fa24a90f4e04": "Não funcionou. Tente novamente.",
   "a342226d493ca101": "Este servidor não aceita arquivos.",
   "d1a544b5c08bbcdd": "Este arquivo está vazio.",
@@ -14662,6 +14668,86 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Threads",
   "266afba0a5935799": "PRs",
+  "e8c9c9f038be43dd": ["Sim para todas as ", ["count"]],
+  "1e137a964ea9bd7c": ["Sim para as ", ["count"], " restantes"],
+  "48fd91bb6621c569": ["Responder para todas as ", ["count"]],
+  "b5f6af8e0db8df4b": ["Responder para todas as ", ["count"], "…"],
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " pergunta"],
+        "other": [["answered"], "/", ["count"], " perguntas"]
+      }
+    ]
+  ],
+  "31d0692c3f4fe587": ["Remover ", ["name"], " de ", ["agent"]],
+  "3fa8f2db539948b2": "Carregando",
+  "3aa68d84d4fdcf91": ["Comentar para ", ["agent"]],
+  "753f9c0caac3e1cf": ["Nota para ", ["agent"]],
+  "cb2b8b04f965f101": ["Nota somente para ", ["agent"], "…"],
+  "f30e8c0126e0f701": ["Remover nota para ", ["agent"]],
+  "bc975d9ae412d9e4": "Nova mensagem",
+  "1f8f9f8881e49dfb": "Não foi possível carregar",
+  "5da611e4cc8a97a8": "Mensagem original",
+  "b73ae6607294e30c": ["Ver linha ", ["row"]],
+  "e3f0ce00e70cd833": ["\"", ["action"], "\" não foi mantida"],
+  "d94205753bbca749": "Resta apenas uma mensagem neste pacote. Toque no botão desta mensagem para enviá-la.",
+  "63c0feebe79f2c3f": "Não foi possível manter a resposta compartilhada",
+  "a8dcf2b2c9819649": "Copiar",
+  "dc0b5eb975b1bfa8": [
+    "Longo demais para uma mensagem. Encurte a resposta compartilhada ou a nota da linha ",
+    ["row"],
+    "."
+  ],
+  "b58e8320e37edeb6": ["Não foi possível restaurar \"", ["action"], "\" em \"", ["mail"], "\""],
+  "697380d76660a1e0": "Esta linha mudou depois que você a enviou. Confira a mensagem mais recente antes de enviar novamente.",
+  "b0eb4248b02f25c8": [
+    "A linha ",
+    ["row"],
+    " mudou depois que você a enviou. Confira a mensagem mais recente antes de enviar novamente."
+  ],
+  "440c5a411de1221f": ["\"", ["action"], "\" em \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "Não foi possível restaurar ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ação escolhida"],
+        "other": [["count"], " ações escolhidas"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Escolha outras opções ou edite sua resposta antes de enviar."],
+  "03e8b946c7e923b6": "Nada foi enviado: uma mensagem neste pacote recebeu uma nova resposta",
+  "1d30b6c28e685cd4": [["agent"], " escreveu em \"", ["mail"], "\""],
+  "7d3aa0897f5e9268": [
+    "Nada foi enviado. Leia a nova mensagem na linha ",
+    ["row"],
+    " e envie de novo."
+  ],
+  "458f8639851350ea": ["\"", ["mail"], "\" não tem nada para enviar"],
+  "f4d0727fc3f4e9ae": ["A linha ", ["row"], " (\"", ["mail"], "\") não tem nada para enviar"],
+  "a380f41a89c32b6a": "Responda a esta linha ou adicione uma nota no campo de resposta e envie de novo.",
+  "6fb41fba6be79b8f": ["Nada foi enviado: \"", ["mail"], "\""],
+  "d28bd29bddc7af15": "Verifique sua resposta e tente de novo.",
+  "1d09e159cbfe5117": ["Verifique sua resposta na linha ", ["row"], " e tente de novo."],
+  "38da6794d46999e8": "Esta linha não tem a resposta compartilhada. Confira o rascunho dela antes de enviar novamente.",
+  "37c384cb95ff4c71": [
+    "A linha ",
+    ["row"],
+    " não tem a resposta compartilhada. Confira o rascunho dela antes de enviar novamente."
+  ],
+  "ce13e1b07d63acaf": "Longo demais para uma mensagem. Encurte esta nota ou a resposta compartilhada.",
+  "9048022a56d6109e": "Nada foi enviado",
+  "e8e21136517f34fe": ["Nada foi enviado: \"", ["mail"], "\" entrou neste pacote"],
+  "0e829824968cbade": "Revise a nova linha antes de enviar.",
+  "f224eda84598f4eb": "Nada foi enviado: este pacote mudou",
+  "98a064e1084afe47": "Uma mensagem saiu deste pacote antes do envio. Revise as linhas restantes e envie novamente.",
+  "ab405c12a2e8d091": ["Nada foi enviado: \"", ["mail"], "\" mudou"],
+  "5df476d5d291cc2a": "Revise a linha atualizada e envie novamente.",
   "d25bb6870d32fe56": [
     "Iniciado",
     " ",

@@ -15,6 +15,7 @@ import type {
   EnvironmentId,
   MailDelivery,
   MailFile,
+  MailMessageId,
   MailWait,
   OpenMailQuestion,
 } from "@t3tools/contracts";
@@ -71,8 +72,11 @@ export function MailConversation(props: {
           {message.by === "agent" ? (
             <AgentMessage control={control} message={message} />
           ) : (
-            <UserMessage
-              control={control}
+            <MailUserMessage
+              mailRef={control.mailRef}
+              messages={control.messages}
+              agent={control.agent}
+              canReply={control.canReply}
               message={message}
               machine={machine}
               canUndo={message === newestOfUser}
@@ -102,8 +106,11 @@ function AgentMessage(props: {
   );
 }
 
-function UserMessage(props: {
-  readonly control: MailReplyControl;
+export function MailUserMessage(props: {
+  readonly mailRef: MailRef;
+  readonly messages: MailMessages;
+  readonly agent: string;
+  readonly canReply: boolean;
   readonly message: UserMailMessage;
   readonly machine: string;
   readonly canUndo: boolean;
@@ -111,8 +118,7 @@ function UserMessage(props: {
   const gt = useGT();
   const { undoing, undo } = useUndoMail();
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
-  const { control, message, machine, canUndo } = props;
-  const { mailRef, messages } = control;
+  const { mailRef, messages, agent, canReply, message, machine, canUndo } = props;
   const { action, answers, comments, text } = message.reply;
   const files = filesWithoutMarkedCopies(message.reply);
   const answered = Object.entries(answers).map(([id, answer]) => ({
@@ -195,7 +201,7 @@ function UserMessage(props: {
         ) : null}
       </View>
 
-      {message.undoUntil !== undefined && canUndo && control.canReply ? (
+      {message.undoUntil !== undefined && canUndo && canReply ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Undo`}
@@ -225,7 +231,7 @@ function UserMessage(props: {
           message={message}
           messages={messages}
           machine={machine}
-          agent={control.agent}
+          agent={agent}
         />
       )}
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
@@ -287,6 +293,51 @@ function SentFile(props: {
   );
 }
 
+const policyDeliveryOf = (message: UserMailMessage): MailDelivery =>
+  message.policyAnswer === undefined
+    ? message.delivery
+    : message.policyAnswer.reached === "not_yet" &&
+        message.policyAnswer.waits === undefined &&
+        message.delivery.reached === "not_yet" &&
+        message.delivery.waits !== undefined
+      ? message.delivery
+      : message.policyAnswer;
+
+export function mailLinkAccessWaits(messages: MailMessages): ReadonlyArray<{
+  readonly id: MailMessageId;
+  readonly wait: MailWait;
+  readonly forPolicyAgent: boolean;
+}> {
+  const waits: Array<{
+    readonly id: MailMessageId;
+    readonly wait: MailWait;
+    readonly forPolicyAgent: boolean;
+  }> = [];
+  for (const message of messages) {
+    if (message.by !== "user") continue;
+    if (isPolicyOnlyReply(messages, message.reply)) {
+      const policyDelivery = policyDeliveryOf(message);
+      if (policyDelivery.reached === "not_yet" && policyDelivery.waits?.reason === "link_access") {
+        waits.push({ id: message.id, wait: policyDelivery.waits, forPolicyAgent: true });
+      }
+      continue;
+    }
+    if (
+      message.delivery.reached === "not_yet" &&
+      message.delivery.waits?.reason === "link_access"
+    ) {
+      waits.push({ id: message.id, wait: message.delivery.waits, forPolicyAgent: false });
+    }
+    if (
+      message.policyAnswer?.reached === "not_yet" &&
+      message.policyAnswer.waits?.reason === "link_access"
+    ) {
+      waits.push({ id: message.id, wait: message.policyAnswer.waits, forPolicyAgent: true });
+    }
+  }
+  return waits;
+}
+
 function WhereItWent(props: {
   readonly environmentId: EnvironmentId;
   readonly message: UserMailMessage;
@@ -296,17 +347,12 @@ function WhereItWent(props: {
 }) {
   const { environmentId, message, messages, machine, agent } = props;
   if (isPolicyOnlyReply(messages, message.reply)) {
-    const policyDelivery =
-      message.policyAnswer === undefined
-        ? message.delivery
-        : message.policyAnswer.reached === "not_yet" &&
-            message.policyAnswer.waits === undefined &&
-            message.delivery.reached === "not_yet" &&
-            message.delivery.waits !== undefined
-          ? message.delivery
-          : message.policyAnswer;
     return (
-      <PolicyDeliveryLine environmentId={environmentId} at={message.at} delivery={policyDelivery} />
+      <PolicyDeliveryLine
+        environmentId={environmentId}
+        at={message.at}
+        delivery={policyDeliveryOf(message)}
+      />
     );
   }
   return (
@@ -330,15 +376,16 @@ function WhereItWent(props: {
   );
 }
 
-function LinkAccessWaitLine(props: {
+export function LinkAccessWaitLine(props: {
   readonly environmentId: EnvironmentId;
   readonly wait: MailWait;
   readonly forPolicyAgent?: boolean;
+  readonly align?: "start" | "end";
 }) {
   const gt = useGT();
   const navigation = useNavigation();
   const openThreadLink = useOpenThreadLink(props.environmentId);
-  const { wait, forPolicyAgent = false } = props;
+  const { wait, forPolicyAgent = false, align = "end" } = props;
   const { presentation } = useEnvironmentPresentation(wait.thread.environmentId);
   const targetMachine =
     presentation?.entry.target.label.trim() ||
@@ -357,8 +404,19 @@ function LinkAccessWaitLine(props: {
       : gt`Waiting: another machine's link refused this answer`;
 
   return (
-    <View className="max-w-full flex-row flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 px-1">
-      <Text textRole="caption" className="text-right text-foreground-muted">
+    <View
+      className={
+        align === "start"
+          ? "max-w-full flex-row flex-wrap items-center justify-start gap-x-1.5 gap-y-0.5"
+          : "max-w-full flex-row flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 px-1"
+      }
+    >
+      <Text
+        textRole="caption"
+        className={
+          align === "start" ? "text-left text-foreground-muted" : "text-right text-foreground-muted"
+        }
+      >
         {message}
       </Text>
       {isInThisApp ? (

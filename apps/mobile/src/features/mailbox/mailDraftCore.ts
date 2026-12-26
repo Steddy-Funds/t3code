@@ -476,6 +476,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     hydrate,
     subscribe,
     getLocal: readLocal,
+    getAllLocals: () => drafts,
     readMailDraft: (ref: MailRef, mail?: MailDetail | null): MailReply =>
       mailDraftReply(readLocal(ref), mail ?? deps.readMail(ref)),
     changeMailDraft,

@@ -13926,8 +13926,10 @@
   "260967cda133a309": "Se está resumiendo. Mientras tanto, este es el mensaje del agente.",
   "31e588b657f61760": "Mostrando el mensaje original",
   "033710539906c37b": "No se pudo deshacer",
+  "e64d0e82ac82a7db": ["Listo (", ["count"], ")"],
   "2d975d1454c5c380": "Enviado",
   "a698bedbffaa97c1": ["«", ["label"], "» enviado"],
+  "e92274de681ad470": ["Enviado a ", ["count"], " correos"],
   "3b3e92c2b7d50036": "Usar plantilla",
   "e67d305ddecc3b56": ["Usar la plantilla ", ["name"]],
   "de47f523169f904e": "Elige el origen de la cita",
@@ -14183,6 +14185,10 @@
   "eebcd3c27d5ad8ac": "Ya es tarde para deshacer esto.",
   "05303e71b9cebafe": "Escribiste de nuevo después de esto. Deshaz primero el mensaje más reciente.",
   "4ff8905e63fe9eb5": "No se puede acceder a la máquina del buzón.",
+  "b49cc3f8407c84b9": "La máquina del buzón necesita una versión más reciente de T3 Code para hacer eso.",
+  "7fe9ec3a4f14bc23": "Estos correos ya no pertenecen al mismo lote.",
+  "b97075b3ecb96d7c": "Este correo solo puede responderse por separado.",
+  "0d1eb605c7deb39b": "Uno de estos correos ya no está abierto.",
   "5ce9fa24a90f4e04": "No funcionó. Inténtalo de nuevo.",
   "a342226d493ca101": "Este servidor no admite archivos.",
   "d1a544b5c08bbcdd": "Este archivo está vacío.",
@@ -14679,6 +14685,86 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Hilos",
   "266afba0a5935799": "PR",
+  "e8c9c9f038be43dd": ["Sí a los ", ["count"]],
+  "1e137a964ea9bd7c": ["Sí a los ", ["count"], " restantes"],
+  "48fd91bb6621c569": ["Responder a los ", ["count"]],
+  "b5f6af8e0db8df4b": ["Responder a los ", ["count"], "…"],
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " pregunta"],
+        "other": [["answered"], "/", ["count"], " preguntas"]
+      }
+    ]
+  ],
+  "31d0692c3f4fe587": ["Quitar ", ["name"], " para ", ["agent"]],
+  "3fa8f2db539948b2": "Cargando",
+  "3aa68d84d4fdcf91": ["Comentar para ", ["agent"]],
+  "753f9c0caac3e1cf": ["Nota para ", ["agent"]],
+  "cb2b8b04f965f101": ["Nota solo para ", ["agent"], "…"],
+  "f30e8c0126e0f701": ["Quitar nota para ", ["agent"]],
+  "bc975d9ae412d9e4": "Mensaje nuevo",
+  "1f8f9f8881e49dfb": "No se pudo cargar",
+  "5da611e4cc8a97a8": "Mensaje original",
+  "b73ae6607294e30c": ["Ver fila ", ["row"]],
+  "e3f0ce00e70cd833": ["No se conservó \"", ["action"], "\""],
+  "d94205753bbca749": "Solo queda un correo en este lote. Toca el botón de este correo para enviarlo.",
+  "63c0feebe79f2c3f": "No se pudo conservar la respuesta compartida",
+  "a8dcf2b2c9819649": "Copiar",
+  "dc0b5eb975b1bfa8": [
+    "Demasiado largo para un solo mensaje. Acorta la respuesta compartida o la nota de la fila ",
+    ["row"],
+    "."
+  ],
+  "b58e8320e37edeb6": ["No se pudo restaurar «", ["action"], "» en «", ["mail"], "»"],
+  "697380d76660a1e0": "Esta fila cambió después de que la enviaras. Revisa el último mensaje antes de volver a enviar.",
+  "b0eb4248b02f25c8": [
+    "La fila ",
+    ["row"],
+    " cambió después de que la enviaras. Revisa el último mensaje antes de volver a enviar."
+  ],
+  "440c5a411de1221f": ["\"", ["action"], "\" en \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "No se pudieron restaurar ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " acción elegida"],
+        "other": [["count"], " acciones elegidas"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Elige otras opciones o edita tu respuesta antes de enviar."],
+  "03e8b946c7e923b6": "No se envió nada: un correo de este lote tiene un mensaje nuevo",
+  "1d30b6c28e685cd4": [["agent"], " escribió en «", ["mail"], "»"],
+  "7d3aa0897f5e9268": [
+    "No se envió nada. Lee el mensaje nuevo en la fila ",
+    ["row"],
+    " y vuelve a enviar."
+  ],
+  "458f8639851350ea": ["«", ["mail"], "» no tiene nada que enviar"],
+  "f4d0727fc3f4e9ae": ["La fila ", ["row"], " («", ["mail"], "») no tiene nada que enviar"],
+  "a380f41a89c32b6a": "Responde esta fila o agrega una nota en el editor y vuelve a enviar.",
+  "6fb41fba6be79b8f": ["No se envió nada: «", ["mail"], "»"],
+  "d28bd29bddc7af15": "Revisa tu respuesta e inténtalo de nuevo.",
+  "1d09e159cbfe5117": ["Revisa tu respuesta en la fila ", ["row"], " e inténtalo de nuevo."],
+  "38da6794d46999e8": "Esta fila no tiene la respuesta compartida. Revisa su borrador antes de volver a enviar.",
+  "37c384cb95ff4c71": [
+    "La fila ",
+    ["row"],
+    " no tiene la respuesta compartida. Revisa su borrador antes de volver a enviar."
+  ],
+  "ce13e1b07d63acaf": "Demasiado largo para un solo mensaje. Acorta esta nota o la respuesta compartida.",
+  "9048022a56d6109e": "No se envió nada",
+  "e8e21136517f34fe": ["No se envió nada: «", ["mail"], "» se unió a este lote"],
+  "0e829824968cbade": "Revisa la nueva fila antes de enviar.",
+  "f224eda84598f4eb": "No se envió nada: este lote cambió",
+  "98a064e1084afe47": "Un correo salió de este lote antes de enviar. Revisa las filas restantes y vuelve a enviar.",
+  "ab405c12a2e8d091": ["No se envió nada: «", ["mail"], "» cambió"],
+  "5df476d5d291cc2a": "Revisa la fila actualizada y vuelve a enviar.",
   "d25bb6870d32fe56": [
     "Iniciada",
     " ",

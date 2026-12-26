@@ -13990,8 +13990,10 @@
   "260967cda133a309": "Résumé en cours. En attendant, voici le message de l’agent.",
   "31e588b657f61760": "Affichage du message d'origine",
   "033710539906c37b": "Impossible d'annuler",
+  "e64d0e82ac82a7db": ["Terminé (", ["count"], ")"],
   "2d975d1454c5c380": "Envoyé",
   "a698bedbffaa97c1": ["« ", ["label"], " » envoyé"],
+  "e92274de681ad470": ["Envoyé à ", ["count"], " courriers"],
   "3b3e92c2b7d50036": "Utiliser le modèle",
   "e67d305ddecc3b56": ["Utiliser le modèle ", ["name"]],
   "de47f523169f904e": "Choisir la source de la citation",
@@ -14250,6 +14252,10 @@
   "eebcd3c27d5ad8ac": "Il est trop tard pour annuler.",
   "05303e71b9cebafe": "Vous avez écrit de nouveau ensuite. Annulez d’abord le message le plus récent.",
   "4ff8905e63fe9eb5": "La machine de la boîte aux lettres est injoignable.",
+  "b49cc3f8407c84b9": "Cette machine de boîte aux lettres a besoin d’une version plus récente de T3 Code pour cela.",
+  "7fe9ec3a4f14bc23": "Ces courriers ne font plus partie du même lot.",
+  "b97075b3ecb96d7c": "Ce courrier ne peut recevoir de réponse qu’individuellement.",
+  "0d1eb605c7deb39b": "L’un de ces courriers n’est plus ouvert.",
   "5ce9fa24a90f4e04": "Cela n’a pas fonctionné. Réessayez.",
   "a342226d493ca101": "Ce serveur n’accepte pas les fichiers.",
   "d1a544b5c08bbcdd": "Ce fichier est vide.",
@@ -14740,6 +14746,89 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Conversations",
   "266afba0a5935799": "PR",
+  "e8c9c9f038be43dd": ["Oui à tous les ", ["count"]],
+  "1e137a964ea9bd7c": ["Oui aux ", ["count"], " restants"],
+  "48fd91bb6621c569": ["Répondre aux ", ["count"]],
+  "b5f6af8e0db8df4b": ["Répondre aux ", ["count"], "…"],
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " question"],
+        "other": [["answered"], "/", ["count"], " questions"]
+      }
+    ]
+  ],
+  "31d0692c3f4fe587": ["Retirer ", ["name"], " pour ", ["agent"]],
+  "3fa8f2db539948b2": "Chargement",
+  "3aa68d84d4fdcf91": ["Commentaire pour ", ["agent"]],
+  "753f9c0caac3e1cf": ["Note pour ", ["agent"]],
+  "cb2b8b04f965f101": ["Note pour ", ["agent"], " uniquement…"],
+  "f30e8c0126e0f701": ["Supprimer la note pour ", ["agent"]],
+  "bc975d9ae412d9e4": "Nouveau message",
+  "1f8f9f8881e49dfb": "Impossible de charger",
+  "5da611e4cc8a97a8": "Message d'origine",
+  "b73ae6607294e30c": ["Voir la ligne ", ["row"]],
+  "e3f0ce00e70cd833": ["« ", ["action"], " » n’a pas été conservée"],
+  "d94205753bbca749": "Il ne reste qu’un seul message dans ce lot. Touchez le bouton de ce message pour l’envoyer.",
+  "63c0feebe79f2c3f": "Impossible de conserver la réponse partagée",
+  "a8dcf2b2c9819649": "Copier",
+  "dc0b5eb975b1bfa8": [
+    "Trop long pour un seul message. Raccourcissez la réponse commune ou la note de la ligne ",
+    ["row"],
+    "."
+  ],
+  "b58e8320e37edeb6": ["Impossible de restaurer « ", ["action"], " » sur « ", ["mail"], " »"],
+  "697380d76660a1e0": "Cette ligne a changé après votre envoi. Vérifiez le dernier message avant de renvoyer.",
+  "b0eb4248b02f25c8": [
+    "La ligne ",
+    ["row"],
+    " a changé après votre envoi. Vérifiez le dernier message avant de renvoyer."
+  ],
+  "440c5a411de1221f": ["« ", ["action"], " » sur « ", ["mail"], " »"],
+  "5263587877cd9d44": [
+    "Impossible de restaurer ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " action sélectionnée"],
+        "other": [["count"], " actions sélectionnées"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [
+    ["items"],
+    ". Choisissez d’autres options ou modifiez votre réponse avant d’envoyer."
+  ],
+  "03e8b946c7e923b6": "Rien n’a été envoyé : un courrier de ce lot a un nouveau message",
+  "1d30b6c28e685cd4": [["agent"], " a écrit dans « ", ["mail"], " »"],
+  "7d3aa0897f5e9268": [
+    "Rien n’a été envoyé. Lisez le nouveau message à la ligne ",
+    ["row"],
+    ", puis renvoyez."
+  ],
+  "458f8639851350ea": ["« ", ["mail"], " » n’a rien à envoyer"],
+  "f4d0727fc3f4e9ae": ["La ligne ", ["row"], " (« ", ["mail"], " ») n’a rien à envoyer"],
+  "a380f41a89c32b6a": "Répondez à cette ligne ou ajoutez une note dans le champ de réponse, puis renvoyez.",
+  "6fb41fba6be79b8f": ["Rien n’a été envoyé : « ", ["mail"], " »"],
+  "d28bd29bddc7af15": "Vérifiez votre réponse et réessayez.",
+  "1d09e159cbfe5117": ["Vérifiez votre réponse à la ligne ", ["row"], " et réessayez."],
+  "38da6794d46999e8": "Cette ligne ne contient pas la réponse partagée. Vérifiez son brouillon avant de renvoyer.",
+  "37c384cb95ff4c71": [
+    "La ligne ",
+    ["row"],
+    " ne contient pas la réponse partagée. Vérifiez son brouillon avant de renvoyer."
+  ],
+  "ce13e1b07d63acaf": "Trop long pour un seul message. Raccourcissez cette note ou la réponse commune.",
+  "9048022a56d6109e": "Rien n’a été envoyé",
+  "e8e21136517f34fe": ["Rien n’a été envoyé : « ", ["mail"], " » a rejoint ce lot"],
+  "0e829824968cbade": "Vérifiez la nouvelle ligne avant d’envoyer.",
+  "f224eda84598f4eb": "Rien n’a été envoyé : ce lot a changé",
+  "98a064e1084afe47": "Un courrier a quitté ce lot avant l’envoi. Vérifiez les lignes restantes, puis renvoyez.",
+  "ab405c12a2e8d091": ["Rien n’a été envoyé : « ", ["mail"], " » a changé"],
+  "5df476d5d291cc2a": "Vérifiez la ligne mise à jour, puis renvoyez.",
   "d25bb6870d32fe56": [
     "Démarré",
     " ",

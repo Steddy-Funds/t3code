@@ -1,13 +1,13 @@
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
-import * as Dialog from "../../components/ui/Dialog";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import * as Dialog from "../../components/ui/Dialog";
 import { Toast } from "../../components/ui/Toast";
-import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { mailReturnTime } from "./MailDelay";
-import { type UndoableMail, undoMail, useNewestHeldMail } from "./mailSend";
+import { heldItemsOf, type UndoableMail, undoMail, useNewestHeldMail } from "./mailSend";
 
 export function useUndoMail() {
   const gt = useGT();
@@ -39,15 +39,25 @@ export function MailUndoNotice(props: { readonly openMailKey: string | null }) {
   const held = useNewestHeldMail(props.openMailKey);
   const { undoing, undo } = useUndoMail();
   if (held === null) return null;
-  const label = held.kind === "reply" ? held.reply.action?.label : undefined;
+  const count = heldItemsOf(held).length;
+  const label =
+    held.kind === "reply"
+      ? (held.label ?? (count === 1 ? held.reply.action?.label : undefined))
+      : undefined;
   const message =
     held.kind === "delay"
       ? gt`Put off until ${{ when: mailReturnTime(held.until, locale) }}`
       : held.kind === "done"
-        ? gt({ context: "the mail was closed" })`Done`
-        : label === undefined
-          ? gt({ context: "the reply went" })`Sent`
-          : gt`Sent "${{ label }}"`;
+        ? count > 1
+          ? gt`Done (${{ count }})`
+          : gt({ context: "the mail was closed" })`Done`
+        : count > 1
+          ? label != null
+            ? gt`Sent "${{ label }}"`
+            : gt`Sent to ${{ count }} mails`
+          : label != null
+            ? gt`Sent "${{ label }}"`
+            : gt({ context: "the reply went" })`Sent`;
   return (
     <Toast
       message={message}

@@ -5,11 +5,12 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { MailDetail, MailReply, MailSurface } from "@t3tools/contracts";
+import type { EnvironmentId, MailDetail, MailId, MailReply, MailSurface } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
 import { mailboxEnvironment } from "./mailboxState";
 import { clearSentMailDraft, putBackUndoneMail, setMailDraftSendState } from "./mailDraft";
 import { withMobileMarkedCopies } from "./mailMarkedCopies";
@@ -17,15 +18,29 @@ import {
   createMailSender,
   doneId,
   type HeldMail,
+  heldItemsOf,
+  heldMailIdsOf,
+  type MailBatchEntry,
   type MailCommandOutcome,
-  newestHeldMailNotice,
-  type UndoableMail,
+  type MailDelayResult,
   type MailSendResult,
+  newestHeldMailNotice,
+  UnclearBatchSendSchema,
   UnclearSendSchema,
+  type UndoableMail,
 } from "./mailSendCore";
 import { createKeptPerMail, documentMailBacking, type MailRef } from "./mailStorage";
 
-export { doneId, type HeldMail, type MailSendResult, type UndoableMail };
+export {
+  doneId,
+  heldItemsOf,
+  heldMailIdsOf,
+  type HeldMail,
+  type MailBatchEntry,
+  type MailDelayResult,
+  type MailSendResult,
+  type UndoableMail,
+};
 
 export const MAIL_SURFACE: MailSurface = "mobile";
 
@@ -40,6 +55,10 @@ const sender = createMailSender({
     documentMailBacking("mailbox-unclear-sends-v1.json"),
     UnclearSendSchema,
   ),
+  unclearBatchSends: createKeptPerMail(
+    documentMailBacking("mailbox-unclear-sends-v2.json"),
+    UnclearBatchSendSchema,
+  ),
   newId: uuidv4,
   withMarkedCopies: withMobileMarkedCopies,
   postReply: async (ref, message) =>
@@ -51,6 +70,18 @@ const sender = createMailSender({
         { reportFailure: false },
       ),
     ),
+  postReplyBatch: async (environmentId, mails) => {
+    const [first, ...rest] = mails;
+    if (first === undefined) return { _tag: "Failure", error: null };
+    return toOutcome(
+      await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.reply,
+        { environmentId, input: { mails: [first, ...rest], surface: MAIL_SURFACE } },
+        { reportFailure: false },
+      ),
+    );
+  },
   readMail: async (ref) => {
     const result = await runAtomCommand(
       appAtomRegistry,
@@ -72,6 +103,18 @@ const sender = createMailSender({
         { reportFailure: false },
       ),
     ),
+  postDoneBatch: async (environmentId, mails) => {
+    const [first, ...rest] = mails;
+    if (first === undefined) return { _tag: "Failure", error: null };
+    return toOutcome(
+      await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.done,
+        { environmentId, input: { mails: [first, ...rest], surface: MAIL_SURFACE } },
+        { reportFailure: false },
+      ),
+    );
+  },
   postDelay: async ({ environmentId, mailId }, until) =>
     toOutcome(
       await runAtomCommand(
@@ -81,6 +124,18 @@ const sender = createMailSender({
         { reportFailure: false },
       ),
     ),
+  postDelayBatch: async (environmentId, mailIds, until) => {
+    const [first, ...rest] = mailIds;
+    if (first === undefined) return { _tag: "Failure", error: null };
+    return toOutcome(
+      await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.delay,
+        { environmentId, input: { mailIds: [first, ...rest], until } },
+        { reportFailure: false },
+      ),
+    );
+  },
   postUndo: async (ref, messageId) =>
     toOutcome(
       await runAtomCommand(
@@ -90,12 +145,40 @@ const sender = createMailSender({
         { reportFailure: false },
       ),
     ),
+  postUndoBatch: async (environmentId, mails) => {
+    const [first, ...rest] = mails;
+    if (first === undefined) return { _tag: "Failure", error: null };
+    return toOutcome(
+      await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.undo,
+        { environmentId, input: { mails: [first, ...rest] } },
+        { reportFailure: false },
+      ),
+    );
+  },
   clearSentDraft: clearSentMailDraft,
   putBackUndone: putBackUndoneMail,
+  onClearBundleRowActions: clearMailBundleRowActions,
+  onRestoreBundleRowActions: restoreBundleRowActions,
   onSendStateChange: setMailDraftSendState,
 });
 
-const leavesQueue = (entry: HeldMail) => !(entry.kind === "reply" && entry.staysOpen === true);
+function heldMailIdsFrom(held: ReadonlyArray<HeldMail>): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const entry of held) {
+    if (entry.kind === "delay") {
+      for (const mailId of heldMailIdsOf(entry)) ids.add(mailId);
+      continue;
+    }
+    for (const item of heldItemsOf(entry)) {
+      if (!(entry.kind === "reply" && item.staysOpen === true)) ids.add(item.mailId);
+    }
+  }
+  return ids;
+}
+
+export const getHeldMailIds = (): ReadonlySet<string> => heldMailIdsFrom(sender.getHeldList());
 
 export const useNewestHeldMail = (openMailKey: string | null = null): HeldMail | null =>
   useSyncExternalStore(
@@ -110,7 +193,7 @@ export const useHeldMailIds = (): ReadonlySet<string> => {
     () => sender.getHeldList(),
     () => sender.getHeldList(),
   );
-  return new Set(held.filter(leavesQueue).map(({ mailId }) => mailId));
+  return heldMailIdsFrom(held);
 };
 
 export const useWasSentHere = (id: string | null): boolean =>
@@ -122,10 +205,25 @@ export const useWasSentHere = (id: string | null): boolean =>
 
 export const isMailSending = (ref: MailRef): boolean => sender.isSending(ref);
 
+export const isAnyMailSending = (
+  environmentId: EnvironmentId,
+  mailIds: ReadonlyArray<MailId>,
+): boolean => sender.isAnySending(environmentId, mailIds);
+
 export const useIsMailSending = (ref: MailRef): boolean =>
   useSyncExternalStore(
     sender.subscribeSending,
     () => sender.isSending(ref),
+    () => false,
+  );
+
+export const useIsAnyMailSending = (
+  environmentId: EnvironmentId,
+  mailIds: ReadonlyArray<MailId>,
+): boolean =>
+  useSyncExternalStore(
+    sender.subscribeSending,
+    () => sender.isAnySending(environmentId, mailIds),
     () => false,
   );
 
@@ -136,9 +234,15 @@ export const sendMailReply = (
   typed: MailReply,
 ): Promise<MailSendResult> => sender.sendMailReply(ref, mail, lastSeen, typed);
 
+export const sendMailBatch = sender.sendMailBatch;
+
 export const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResult> =>
   sender.finishMail(ref, lastSeen);
 
+export const finishMailBatch = sender.finishMailBatch;
+
 export const delayMail = sender.delayMail;
+
+export const delayMailBatch = sender.delayMailBatch;
 
 export const undoMail = (held: UndoableMail): Promise<Marked | null> => sender.undoMail(held);

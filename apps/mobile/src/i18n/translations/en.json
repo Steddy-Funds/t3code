@@ -13653,8 +13653,10 @@
   "260967cda133a309": "Being summarized. Until then, this is the agent's own message.",
   "31e588b657f61760": "Showing original message",
   "033710539906c37b": "Couldn't undo",
+  "e64d0e82ac82a7db": ["Done (", ["count"], ")"],
   "2d975d1454c5c380": "Sent",
   "a698bedbffaa97c1": ["Sent \"", ["label"], "\""],
+  "e92274de681ad470": ["Sent to ", ["count"], " mails"],
   "3b3e92c2b7d50036": "Use template",
   "e67d305ddecc3b56": ["Use ", ["name"], " template"],
   "de47f523169f904e": "Choose quote source",
@@ -13902,6 +13904,10 @@
   "eebcd3c27d5ad8ac": "It's too late to undo this.",
   "05303e71b9cebafe": "You wrote again after this. Undo the newer message first.",
   "4ff8905e63fe9eb5": "The mailbox machine can't be reached.",
+  "b49cc3f8407c84b9": "This mailbox machine needs a newer T3 Code for that.",
+  "7fe9ec3a4f14bc23": "These mails are no longer in the same bundle.",
+  "b97075b3ecb96d7c": "This mail can only be answered on its own.",
+  "0d1eb605c7deb39b": "One of these mails is no longer open.",
   "5ce9fa24a90f4e04": "That didn't work. Try again.",
   "a342226d493ca101": "This server doesn't take files.",
   "d1a544b5c08bbcdd": "This file is empty.",
@@ -14387,6 +14393,86 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Threads",
   "266afba0a5935799": "Pulls",
+  "e8c9c9f038be43dd": ["Yes to all ", ["count"]],
+  "1e137a964ea9bd7c": ["Yes to remaining ", ["count"]],
+  "48fd91bb6621c569": ["Reply to all ", ["count"]],
+  "b5f6af8e0db8df4b": ["Reply to all ", ["count"], "…"],
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " question"],
+        "other": [["answered"], "/", ["count"], " questions"]
+      }
+    ]
+  ],
+  "31d0692c3f4fe587": ["Remove ", ["name"], " for ", ["agent"]],
+  "3fa8f2db539948b2": "Loading",
+  "3aa68d84d4fdcf91": ["Comment for ", ["agent"]],
+  "753f9c0caac3e1cf": ["Note for ", ["agent"]],
+  "cb2b8b04f965f101": ["Note for ", ["agent"], " only…"],
+  "f30e8c0126e0f701": ["Remove note for ", ["agent"]],
+  "bc975d9ae412d9e4": "New message",
+  "1f8f9f8881e49dfb": "Couldn't load",
+  "5da611e4cc8a97a8": "Original message",
+  "b73ae6607294e30c": ["View row ", ["row"]],
+  "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
+  "d94205753bbca749": "Only one mail is left in this bundle. Tap the button on this mail to send it.",
+  "63c0feebe79f2c3f": "Couldn't keep shared reply",
+  "a8dcf2b2c9819649": "Copy",
+  "dc0b5eb975b1bfa8": [
+    "Too long for one message. Shorten the shared reply or row ",
+    ["row"],
+    "'s note."
+  ],
+  "b58e8320e37edeb6": ["Couldn't restore \"", ["action"], "\" on \"", ["mail"], "\""],
+  "697380d76660a1e0": "This row changed after you sent it. Check the latest message before sending again.",
+  "b0eb4248b02f25c8": [
+    "Row ",
+    ["row"],
+    " changed after you sent it. Check the latest message before sending again."
+  ],
+  "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "Couldn't restore ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " picked action"],
+        "other": [["count"], " picked actions"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
+  "03e8b946c7e923b6": "Nothing was sent: a mail in this bundle has a new message",
+  "1d30b6c28e685cd4": [["agent"], " wrote in \"", ["mail"], "\""],
+  "7d3aa0897f5e9268": [
+    "Nothing was sent. Read the new message on row ",
+    ["row"],
+    ", then send again."
+  ],
+  "458f8639851350ea": ["\"", ["mail"], "\" has nothing to send"],
+  "f4d0727fc3f4e9ae": ["Row ", ["row"], " (\"", ["mail"], "\") has nothing to send"],
+  "a380f41a89c32b6a": "Answer this row or add a note in the composer, then send again.",
+  "6fb41fba6be79b8f": ["Nothing was sent: \"", ["mail"], "\""],
+  "d28bd29bddc7af15": "Check your answer and try again.",
+  "1d09e159cbfe5117": ["Check your answer on row ", ["row"], " and try again."],
+  "38da6794d46999e8": "This row doesn't have the shared reply. Check its draft before sending again.",
+  "37c384cb95ff4c71": [
+    "Row ",
+    ["row"],
+    " doesn't have the shared reply. Check its draft before sending again."
+  ],
+  "ce13e1b07d63acaf": "Too long for one message. Shorten this note or the shared reply.",
+  "9048022a56d6109e": "Nothing was sent",
+  "e8e21136517f34fe": ["Nothing was sent: \"", ["mail"], "\" joined this bundle"],
+  "0e829824968cbade": "Review the new row before sending.",
+  "f224eda84598f4eb": "Nothing was sent: this bundle changed",
+  "98a064e1084afe47": "A mail left this bundle before sending. Review the remaining rows, then send again.",
+  "ab405c12a2e8d091": ["Nothing was sent: \"", ["mail"], "\" changed"],
+  "5df476d5d291cc2a": "Review the updated row, then send again.",
   "d25bb6870d32fe56": [
     "Started",
     " ",

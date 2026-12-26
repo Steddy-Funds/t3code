@@ -95,6 +95,7 @@ const WAKE_TIME = Duration.seconds(30);
 const SCREENER_TIME = Duration.minutes(5);
 const RETRY_PAUSE = Duration.seconds(5);
 const LONGEST_NAP = Duration.minutes(1);
+const NOTICE_TIME = Duration.hours(1);
 const INTAKES_AT_ONCE = 4;
 const CLOSED_PAGE = 50;
 const FILE_HEADER_BYTES = 4_096;
@@ -731,8 +732,10 @@ const make = Effect.gen(function* () {
     }).pipe(intakes.withPermit);
   });
 
-  const notify = Effect.fn("Mailbox.notify")(function* (mailId: MailId) {
-    const now = yield* nowIso;
+  const notify = Effect.fn("Mailbox.notify")(function* (
+    { eventId, mailId, reached: reachedBefore }: MailStore.PendingNotice,
+    now: IsoDateTime,
+  ) {
     const { record, openCount } = yield* Effect.gen(function* () {
       const { mails } = yield* store.inQueue;
       return {
@@ -740,25 +743,48 @@ const make = Effect.gen(function* () {
         openCount: mails.filter(({ status }) => status.state === "open").length,
       };
     }).pipe(store.read("mailbox.notify"));
-    if (record.standing.state !== "open") return;
+    if (record.standing.state !== "open") return false;
     const { kind, title } = record.envelope.draft;
     const agentMessages = agentMessagesOf(record);
     const body =
       agentMessages.length === 1 && record.written !== null
         ? record.written.message
         : (agentMessages.at(-1)?.body ?? "");
-    const { reached } = yield* push.notify({
-      mailId,
-      kind,
-      title: record.written?.title ?? title,
-      message: stripNotificationMarkdown(body),
-      openCount,
-    });
-    if (reached > 0) yield* store.keep("mailbox.notified")(store.event(mailId, "notified", now));
+    const { reached } = yield* push.notify(
+      {
+        mailId,
+        kind,
+        title: record.written?.title ?? title,
+        message: stripNotificationMarkdown(body),
+        openCount,
+      },
+      {
+        reached: reachedBefore,
+        onReached: (endpoint) =>
+          store
+            .noticeReached(eventId, endpoint)
+            .pipe(
+              store.keep("mailbox.noticeReached"),
+              logged("A device's announcement couldn't be noted."),
+              Effect.ignore,
+            ),
+      },
+    );
+    return reached + reachedBefore.length > 0;
+  });
+
+  const announce = Effect.fn("Mailbox.announce")(function* (notice: MailStore.PendingNotice) {
+    const now = yield* nowIso;
+    const isTimely = now <= isoAfter(notice.queuedAt, NOTICE_TIME);
+    const isNotified = isTimely && (yield* notify(notice, now));
+    yield* Effect.gen(function* () {
+      if (isNotified) yield* store.event(notice.mailId, "notified", now);
+      yield* store.noticeGiven(notice.eventId);
+    }).pipe(store.keep("mailbox.noticeGiven"));
   });
 
   const beingTakenIn = new Set<MailId>();
-  let lastNotice = yield* store.lastEventId.pipe(store.read("mailbox.lastEvent"));
+  let lastNotice = 0;
   const lookAround = Effect.gen(function* () {
     const isAllSettled = yield* settleDue;
     const waiting = yield* store.awaitingIntake.pipe(store.read("mailbox.awaitingIntake"));
@@ -775,10 +801,10 @@ const make = Effect.gen(function* () {
         Effect.forkScoped,
       );
     }
-    const queued = yield* store.queuedSince(lastNotice).pipe(store.read("mailbox.queued"));
-    for (const { eventId, mailId } of queued) {
-      lastNotice = eventId;
-      yield* notify(mailId).pipe(
+    const notices = yield* store.noticesAfter(lastNotice).pipe(store.read("mailbox.notices"));
+    for (const notice of notices) {
+      lastNotice = notice.eventId;
+      yield* announce(notice).pipe(
         logged("A new mail couldn't be announced."),
         Effect.ignoreCause,
         Effect.forkScoped,

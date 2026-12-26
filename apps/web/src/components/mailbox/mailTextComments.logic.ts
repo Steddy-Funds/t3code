@@ -263,7 +263,7 @@ export function parseMarkdownTableQuote(quote: string): ParsedMarkdownTableQuote
   };
 }
 
-export function mailTextCommentLabel(on: MailTextComment["on"]): MailTextLabel {
+export function mailTextCommentLabel(on: Pick<MailTextAnchor, "quote" | "heading">): MailTextLabel {
   const table = parseMarkdownTableQuote(on.quote);
   if (table?.kind === "row") {
     const first = table.rowCells.find((cell) => cell.length > 0) ?? table.headerCells[0] ?? "";

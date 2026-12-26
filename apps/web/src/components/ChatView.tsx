@@ -449,6 +449,7 @@ import { useSandboxBannerItem } from "./compute/SandboxStatus";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { ComposerQuickTray } from "./chat/ComposerQuickTray";
 import { ComposerActionRow } from "./chat/ComposerActionRow";
+import { ThreadBudgetComposerRow } from "./ThreadBudgetMark";
 import { DockableChatComposer, useComposerDock } from "./chat/ComposerDock";
 import { ComposerDockResizeHandle } from "./chat/ComposerDockResizeHandle";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -4736,6 +4737,12 @@ export default function ChatView(props: ChatViewProps) {
                       data-chat-composer-above="true"
                       className="mb-2 flex flex-col gap-2 empty:hidden"
                     >
+                      {isMobileViewport && !embedded && isServerThread && activeThreadRef ? (
+                        <ThreadBudgetComposerRow
+                          threadRef={activeThreadRef}
+                          onOpenDetails={openThreadDetailsStable}
+                        />
+                      ) : null}
                       {quickActions ? (
                         <ComposerActionRow
                           actions={quickActions.actions}

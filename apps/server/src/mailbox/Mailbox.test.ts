@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -91,6 +92,34 @@ describe("mail that arrives", () => {
       assert.notInclude(encodeJson([snapshot, detail]), "predicted");
       assert.deepStrictEqual(detail.predictions, {});
       assert.deepStrictEqual([snapshot.newIcons, detail.icon], [{}, undefined]);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("never waits for the writer when it is T3's own, however busy that one is", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const toWrite = yield* Queue.unbounded<MailId>();
+      const { mailbox, arrivals } = yield* startMailboxWith({
+        write: ({ id }) => Effect.andThen(Queue.offer(toWrite, id), Effect.never),
+      });
+      const fromAgents = ["one", "two", "three", "four", "five"].map(mailIdOf);
+      yield* Effect.forEach(fromAgents, (id) =>
+        arrivals.deliver({ envelope: envelopeOf(id), key, arrivedOver: overLink }),
+      );
+      const beingWritten = yield* Queue.takeN(toWrite, 4);
+      const { from, ...envelope } = envelopeOf(mailId, { kind: "today" });
+      yield* arrivals.deliver({
+        envelope: { ...envelope, from: { ...from, origin: "t3" } },
+        key,
+        arrivedOver: { via: "this_machine", machine: "Laptop" },
+      });
+      const { mails } = yield* untilMailIs(mailbox, "open");
+      assert.deepStrictEqual(
+        mails.flatMap(({ id, status }) => (status.state === "open" ? [id] : [])),
+        [mailId],
+      );
+      assert.notInclude(beingWritten, mailId);
+      assert.strictEqual(yield* Queue.size(toWrite), 0);
     }).pipe(Effect.provide(layerMachine)),
   );
 

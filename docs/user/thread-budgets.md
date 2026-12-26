@@ -20,14 +20,14 @@ Open the thread details, or tap the model below the message in the mobile app. T
 - **Change it**: Click the date or the amount, type, and press `Enter`. Times such as `8pm`, `tomorrow 9:00` and `3 hours` work. The agent is told.
 - **Take it off**: Clear the field and press `Enter`.
 - **In the mobile app**: Tap the date or the amount to change it. To take it off, choose **No due date** or leave the amount empty.
-- **By agent**: Open it to see each agent's due date and cost. App calls are model calls your own apps made while the agents tested them.
+- **By agent**: Shown once the thread has agents or app calls. Open it to see each agent's due date and cost. App calls are model calls your own apps made while the agents tested them.
 - **A `+` after the amount**: Part of the cost isn't counted, because a machine didn't answer or a model has no price. Hover the amount to see which. You can [set a price](./usage.md#custom-model-prices-and-filtering).
 
 To hide the budget, turn off **Due date and budget** in **Settings → Appearance → Thread details**.
 
 ## In the thread list
 
-From 90% on, a thread shows what is left, such as `$48 left` or `18m left`, then how far over or late it is. While the thread runs, the same mark is at the top of the chat. Click it to open the thread details.
+From 90% on, a thread shows what is left, such as `$48 left` or `18m left`, then how far over or late it is. While the thread runs, the same mark is at the top of the chat, or in a row above the composer in a narrow window. Click it to open the thread details.
 
 ## When a thread stops
 

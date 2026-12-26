@@ -11,6 +11,7 @@ import {
   mayGoOn,
   mayStart,
   mayStartQueued,
+  pausedByBudget,
   startRefusal,
 } from "./ThreadPause.ts";
 
@@ -114,6 +115,56 @@ describe("what an agent reads", () => {
     const text = startRefusal({ cutRunId: null, causes });
     expect(text).toContain(`paused because ${why}, so`);
     expect(text).toContain(`It goes on ${goesOn}.`);
+  });
+
+  const budget = { id: ownBudget.id };
+  const ownPastDue = { ...ownBudget, stoppedAtDueDate: true as const };
+  it.each([
+    [budget, [ownBudget], "its budget is used up", "the budget is raised"],
+    [budget, [ownPastDue], "its due date has passed", "the due date is moved"],
+    [null, [parentBudget], "a budget above it is used up", "the budget is raised"],
+    [budget, [pastDue], "a due date above it has passed", "the due date is moved"],
+    [
+      budget,
+      [load, pastDue, ownBudget],
+      "its budget is used up and a due date above it has passed and this machine is under load",
+      "the budget is raised and the due date is moved and the load is gone",
+    ],
+  ])("says of a stopped thread which budget stopped it (%#)", (own, causes, why, needs) => {
+    const thread = { budget: own, pause: { cutRunId: cutRun, causes } };
+    expect(pausedByBudget(thread, [{ id: cutRun, status: "interrupted" }])).toBe(
+      `It is paused because ${why}. It hasn't failed and keeps its work. It goes on when ${needs}, so don't start a new thread for the same piece.`,
+    );
+    expect(pausedByBudget(thread, [])).toBe(
+      `It is paused because ${why}. It starts no new work until ${needs}.`,
+    );
+  });
+
+  const held = { id: heldRun, status: "queued" as const, queueHeld: true };
+  it.each([
+    ["the cut run failed", { cutRunId: cutRun }, { id: cutRun, status: "failed" as const }, false],
+    [
+      "the cut run finished",
+      { cutRunId: cutRun },
+      { id: cutRun, status: "completed" as const },
+      false,
+    ],
+    [
+      "only background work was cut",
+      { cutRunId: cutRun, cutOnlyBackgroundWork: true as const },
+      { id: cutRun, status: "completed" as const },
+      true,
+    ],
+    ["a message waits for the budget", { cutRunId: null }, held, true],
+    ["a message was held before", { cutRunId: null, staysHeldRunIds: [heldRun] }, held, false],
+  ])("promises to go on only when it will: %s", (_name, pause, run, goesOn) => {
+    const text = pausedByBudget({ pause: { ...pause, causes: [ownBudget] } }, [run]);
+    expect(text?.includes("It goes on when")).toBe(goesOn);
+  });
+
+  it("names no budget when only load has a thread paused", () => {
+    expect(pausedByBudget({ pause: { cutRunId: cutRun, causes: [load] } }, [])).toBeUndefined();
+    expect(pausedByBudget({ pause: null }, [])).toBeUndefined();
   });
 });
 

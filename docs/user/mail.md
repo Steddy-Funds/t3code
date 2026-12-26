@@ -8,6 +8,9 @@ Open **Mail** at the top of the sidebar on web and desktop, or choose **Open mai
 palette. The number beside **Mail** counts the mails that wait for you. **Threads** takes you back to
 where you were.
 
+While T3 Code is open, arriving mail follows your notification settings in **Settings → General →
+Notifications**. Click a notification to open the mail.
+
 ## Answer a mail
 
 Pick answers in the mail, write in the composer, or do both, then send. A button above the composer,

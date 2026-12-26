@@ -34,6 +34,7 @@ import {
   MailUndoNotNewestError,
   MailUndoTooLateError,
   type MailUserMessage,
+  type MailWritten,
   withoutPrediction,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -601,12 +602,11 @@ const make = Effect.gen(function* () {
     return settled.every(Exit.isSuccess);
   });
 
-  const write = Effect.fn("Mailbox.write")(function* (record: MailRecord) {
-    const { id, envelope } = record;
-    const { kind, title, body, questions } = envelope.draft;
-    const written = yield* writer
-      .write({ id, kind, title, body, questions: questions.map(withoutPrediction) })
-      .pipe(Effect.timeoutOption(WRITER_TIME), Effect.map(Option.getOrNull));
+  const pastWriter = Effect.fn("Mailbox.pastWriter")(function* (
+    record: MailRecord,
+    written: MailWritten | null,
+  ) {
+    const { id } = record;
     const now = yield* nowIso;
     yield* Effect.gen(function* () {
       const current = yield* store.load(id, now);
@@ -631,6 +631,15 @@ const make = Effect.gen(function* () {
       );
       if (used !== null) yield* store.event(id, "written", now);
     }).pipe(store.change("mailbox.written"));
+  });
+
+  const write = Effect.fn("Mailbox.write")(function* (record: MailRecord) {
+    const { id, envelope } = record;
+    const { kind, title, body, questions } = envelope.draft;
+    const written = yield* writer
+      .write({ id, kind, title, body, questions: questions.map(withoutPrediction) })
+      .pipe(Effect.timeoutOption(WRITER_TIME), Effect.map(Option.getOrNull));
+    yield* pastWriter(record, written);
   });
 
   const toScreen = (record: MailRecord) => {
@@ -678,16 +687,22 @@ const make = Effect.gen(function* () {
     }).pipe(store.change("mailbox.screened"));
   });
 
+  const intakes = yield* Semaphore.make(INTAKES_AT_ONCE);
   const takeIn = Effect.fn("Mailbox.takeIn")(function* (mailId: MailId) {
     const load = Effect.flatMap(nowIso, (now) => store.load(mailId, now)).pipe(
       store.read("mailbox.takeIn"),
     );
     const arrived = yield* load;
-    if (incomingOf(arrived.standing)?.waitsFor === "writer") yield* write(arrived);
-    const seen = yield* load;
-    if (incomingOf(seen.standing)?.waitsFor === "screener" && seen.screenerThreadId === null) {
-      yield* screen(seen);
-    }
+    const isForWriter = incomingOf(arrived.standing)?.waitsFor === "writer";
+    const isInT3sWords = arrived.envelope.from.origin === "t3";
+    if (isForWriter && isInT3sWords) yield* pastWriter(arrived, null);
+    yield* Effect.gen(function* () {
+      if (isForWriter && !isInT3sWords) yield* write(arrived);
+      const seen = yield* load;
+      if (incomingOf(seen.standing)?.waitsFor === "screener" && seen.screenerThreadId === null) {
+        yield* screen(seen);
+      }
+    }).pipe(intakes.withPermit);
   });
 
   const notify = Effect.fn("Mailbox.notify")(function* (mailId: MailId) {
@@ -711,7 +726,6 @@ const make = Effect.gen(function* () {
     if (reached > 0) yield* store.keep("mailbox.notified")(store.event(mailId, "notified", now));
   });
 
-  const intakes = yield* Semaphore.make(INTAKES_AT_ONCE);
   const beingTakenIn = new Set<MailId>();
   let lastNotice = yield* store.lastEventId.pipe(store.read("mailbox.lastEvent"));
   const lookAround = Effect.gen(function* () {
@@ -720,14 +734,12 @@ const make = Effect.gen(function* () {
     for (const mailId of waiting) {
       if (beingTakenIn.has(mailId)) continue;
       beingTakenIn.add(mailId);
-      yield* intakes
-        .withPermit(takeIn(mailId))
-        .pipe(
-          logged("A new mail couldn't be prepared."),
-          Effect.ignoreCause,
-          Effect.ensuring(Effect.sync(() => beingTakenIn.delete(mailId))),
-          Effect.forkScoped,
-        );
+      yield* takeIn(mailId).pipe(
+        logged("A new mail couldn't be prepared."),
+        Effect.ignoreCause,
+        Effect.ensuring(Effect.sync(() => beingTakenIn.delete(mailId))),
+        Effect.forkScoped,
+      );
     }
     const queued = yield* store.queuedSince(lastNotice).pipe(store.read("mailbox.queued"));
     for (const { eventId, mailId } of queued) {

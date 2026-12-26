@@ -70,6 +70,7 @@ const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");
 const boxProject = ProjectId.make("project:box");
 const boxThread = ThreadId.make("thread:box-auto");
+const boxStoppedThread = ThreadId.make("thread:box-stopped");
 const boxRun = RunId.make("run:box-auto");
 
 /** What B's thread service was asked to do. */
@@ -450,6 +451,16 @@ const seedBoxState = Layer.effectDiscard(
         occurredAt: DateTime.makeUnsafe(0),
         payload: makeRun(boxThread, "running"),
       },
+      {
+        id: EventId.make("seed:thread:box-stopped"),
+        type: "thread.created",
+        threadId: boxStoppedThread,
+        occurredAt: DateTime.makeUnsafe(0),
+        payload: {
+          ...idleThreadProjection({ ...boxShell, id: boxStoppedThread }).thread,
+          pause: { ...stoppedByBudget, cutRunId: RunId.make("run:box-stopped") },
+        },
+      },
     ];
     yield* eventSink.write({ events });
   }),
@@ -722,7 +733,9 @@ it.effect("an agent here works on a linked environment's threads within its own 
       expect(threads.isError).toBe(false);
       expect(threads.structuredContent).toMatchObject({
         projectId: boxProject,
-        threads: [{ threadId: boxThread, runtimeMode: "auto" }],
+        threads: expect.arrayContaining([
+          expect.objectContaining({ threadId: boxThread, runtimeMode: "auto" }),
+        ]),
       });
 
       // A full-access agent here is held to the link's `auto` there, which
@@ -1111,12 +1124,23 @@ it.effect("runs any tool that takes a linked environment there", () =>
       expect(read.structuredContent).toMatchObject({
         thread: { budget: { dueAt: "Thu, Jan 31, 2030, 6:00 PM America/New_York" } },
       });
+      expect(read.structuredContent).not.toHaveProperty("thread.pausedByBudget");
+      const stoppedRead = yield* a.call("thread:laptop-full", "t3_thread_read", {
+        environmentId: box.environmentId,
+        threadId: boxStoppedThread,
+      });
+      expect(stoppedRead.structuredContent).toMatchObject({
+        thread: {
+          pausedByBudget: expect.stringContaining("paused because a budget above it is used up"),
+        },
+      });
       const clientRead = yield* a.callAsClient("t3_thread_read", {
         environmentId: box.environmentId,
         threadId: boxThread,
       });
       expect(clientRead.isError).toBe(false);
       expect((yield* Ref.get(seen)).reads).toEqual([
+        { beforePosition: Number.MAX_SAFE_INTEGER, limit: 10, view: "messages" },
         { beforePosition: Number.MAX_SAFE_INTEGER, limit: 10, view: "messages" },
         { beforePosition: Number.MAX_SAFE_INTEGER, limit: 10, view: "messages" },
       ]);

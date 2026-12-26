@@ -38,6 +38,7 @@ import {
   deriveWorkspaceMutationId,
   sameThreadStructure,
 } from "./threadDetail.ts";
+import { countLiveSubagentTurnItems } from "./subagentRuntime.ts";
 import { mergeOlderHistoryIntoProjection } from "./threadHistoryMerge.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE, ThreadSyncError } from "./threadState.ts";
 
@@ -200,14 +201,15 @@ describe("quietThreadAtom", () => {
     const stateAtom = Atom.make(
       AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(initial) }),
     );
-    const quietAtom = createEnvironmentThreadDetailAtoms(
-      () => stateAtom,
-      threadShellAtom,
-    ).quietThreadAtom(ref);
+    const details = createEnvironmentThreadDetailAtoms(() => stateAtom, threadShellAtom);
+    const quietAtom = details.quietThreadAtom(ref);
+    const timelineAtom = details.timelineVisibleTurnItemsAtom(ref);
     const registry = AtomRegistry.make();
     registry.mount(quietAtom);
+    registry.mount(timelineAtom);
     return {
       read: () => registry.get(quietAtom),
+      timeline: () => registry.get(timelineAtom),
       registry,
       [Symbol.dispose]: () => registry.dispose(),
       push: (projection: OrchestrationV2ThreadProjection | null) =>
@@ -256,15 +258,43 @@ describe("quietThreadAtom", () => {
       threadId: ThreadId.make("agent-there"),
       label: "There",
     };
+    const subagents = [
+      agent("cut", "run-1"),
+      agent("of-the-users-turn", "run-2"),
+      { ...agent("elsewhere", "run-1"), remoteChild: there },
+    ];
     const working: OrchestrationV2ThreadProjection = {
       ...v2Projection,
-      runs: [{ id: RunId.make("run-2"), status: "running" } as OrchestrationV2Run],
-      subagents: [
-        agent("cut", "run-1"),
-        agent("of-the-users-turn", "run-2"),
-        { ...agent("elsewhere", "run-1"), remoteChild: there },
+      runs: [
+        {
+          id: RunId.make("run-2"),
+          status: "running",
+          requestedAt: v2Now,
+          startedAt: v2Now,
+        } as OrchestrationV2Run,
       ],
+      subagents,
+      visibleTurnItems: subagents.map((subagent, position) => {
+        const item: OrchestrationV2TurnItem = {
+          ...assistant,
+          ...subagent,
+          id: TurnItemId.make(`item-${subagent.id}`),
+          type: "subagent",
+          status: "running",
+          subagentId: subagent.id,
+          ordinal: position,
+        };
+        return {
+          position,
+          visibility: "local",
+          sourceThreadId: v2ThreadId,
+          sourceItemId: item.id,
+          item,
+        };
+      }),
     };
+    const activeAgents = () =>
+      countLiveSubagentTurnItems(thread.timeline().map(({ item }) => item));
     const shellThere = (status: "running" | "interrupted") => ({
       ...presentThreadShell(there.environmentId, {
         ...v2ThreadShell,
@@ -277,6 +307,7 @@ describe("quietThreadAtom", () => {
     const childAtom = Atom.make<EnvironmentThreadShell | null>(shellThere("running"));
     const thread = setup(working, () => childAtom);
     expect(thread.read()?.projection.subagents).toBe(working.subagents);
+    expect(activeAgents()).toBe(3);
 
     const stopped: OrchestrationV2ThreadProjection = {
       ...working,
@@ -295,10 +326,30 @@ describe("quietThreadAtom", () => {
       working.subagents[1],
       working.subagents[2],
     ]);
+    expect(activeAgents()).toBe(2);
+    const [cut] = thread.timeline();
+    expect(cut?.item).toMatchObject({ status: "interrupted", completedAt: later });
     thread.push({ ...stopped, updatedAt: later });
     expect(thread.read()).toBe(first);
 
+    const forked = setup({
+      ...stopped,
+      subagents: [],
+      visibleTurnItems: stopped.visibleTurnItems.map((row) => ({
+        ...row,
+        visibility: "inherited",
+        sourceThreadId: ThreadId.make("forked-from"),
+      })),
+    });
+    expect(forked.timeline().map(({ item }) => item.status)).toEqual([
+      "interrupted",
+      "interrupted",
+      "running",
+    ]);
+
     thread.registry.set(childAtom, shellThere("interrupted"));
+    expect(activeAgents()).toBe(1);
+    expect(thread.timeline()[0]).toBe(cut);
     expect(thread.read()?.projection.subagents.map((shown) => shown.status)).toEqual([
       "interrupted",
       "running",
@@ -307,6 +358,7 @@ describe("quietThreadAtom", () => {
 
     thread.push(working);
     expect(thread.read()?.projection.subagents).toBe(working.subagents);
+    expect(activeAgents()).toBe(3);
   });
 
   it("passes a structure change on", () => {

@@ -1069,6 +1069,10 @@
       "types": "./src/state/mailFiles.ts",
       "default": "./src/state/mailFiles.ts"
     },
+    "./state/mailNotifications": {
+      "types": "./src/state/mailNotifications.ts",
+      "default": "./src/state/mailNotifications.ts"
+    },
     "./state/mailQuestions": {
       "types": "./src/state/mailQuestions.ts",
       "default": "./src/state/mailQuestions.ts"

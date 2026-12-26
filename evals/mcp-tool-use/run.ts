@@ -56,6 +56,7 @@ import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   orchestratorMcpHeldTaskNext,
   PullRequestState,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -637,7 +638,18 @@ const pausedAtDueDate = {
 };
 const pausedTaskNext = (pause: Parameters<typeof ThreadPause.pausedTaskNext>[0]) =>
   ThreadPause.pausedTaskNext(pause, cancelIfPausedCall(NodeId.make("task-1")));
+const pausedByBudgetText = (pause: typeof pausedByBudget) => {
+  const cutRunId = RunId.make("run-child-1");
+  const text = ThreadPause.pausedByBudget(
+    { budget: { id: "budget-1" }, pause: { ...pause, cutRunId } },
+    [{ id: cutRunId, status: "interrupted" }],
+  );
+  if (text === undefined) throw new Error("This pause has no budget in it.");
+  return text;
+};
 const PRODUCT_TEXTS: Readonly<Record<string, string>> = {
+  "paused-thread": pausedByBudgetText(pausedByBudget),
+  "paused-at-due-date-thread": pausedByBudgetText(pausedAtDueDate),
   "paused-start-refusal": ThreadPause.startRefusal(pausedByBudget),
   "paused-task-next": pausedTaskNext(pausedByBudget),
   "paused-at-due-date-start-refusal": ThreadPause.startRefusal(pausedAtDueDate),

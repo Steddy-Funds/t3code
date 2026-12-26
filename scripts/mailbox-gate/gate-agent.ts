@@ -17,6 +17,8 @@ interface Step {
   readonly waitFor?: string;
 }
 
+const STEPS = ["gate: ", "  > gate once reminded: "];
+
 const [, , promptLog, answerLog] = process.argv;
 const { T3_ACP_MCP_ENDPOINT: endpoint, T3_ACP_MCP_AUTHORIZATION: authorization } = process.env;
 if (promptLog === undefined || answerLog === undefined) {
@@ -99,10 +101,10 @@ const runPrompt = async (sessionId: string, params: Record<string, unknown>) => 
         update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
       },
     });
-  const steps = prompt
-    .split("\n")
-    .filter((line) => line.startsWith("gate: "))
-    .flatMap((line) => JSON.parse(line.slice("gate: ".length)) as ReadonlyArray<Step>);
+  const steps = prompt.split("\n").flatMap((line) => {
+    const mark = STEPS.find((each) => line.startsWith(each));
+    return mark === undefined ? [] : (JSON.parse(line.slice(mark.length)) as ReadonlyArray<Step>);
+  });
   for (const step of steps) {
     if (step.waitFor !== undefined) {
       says("waiting\n");

@@ -21,6 +21,7 @@ import {
   reachesThreadOnce,
   read,
   Refused,
+  remindersIn,
   reply,
   replyToBundle,
   saysInThread,
@@ -286,6 +287,65 @@ const writtenBack = Effect.fn("mailboxGate.writtenBack")(function* (pair: Pair) 
     "the conversation has every message once, in order",
     messages.map(({ by }) => by).join() === "agent,user,agent,user,agent",
     messages,
+  );
+});
+
+const reminded = Effect.fn("mailboxGate.reminded")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const title = "The agent answers in the wrong place";
+  const { threadId, sent } = yield* sendFromThread(laptop, {
+    title,
+    body: "The tests are red.",
+    kind: "decision",
+    ...oneQuestion,
+  });
+  const { mailId } = sent;
+  yield* inQueue(desk, title);
+  const asked = "How many of them failed?";
+  const answer = "Twelve of them.";
+  const handsOn = laptop.said([
+    { tool: "delegate_task", arguments: { task: "Count the red tests.", title: "Red tests" } },
+  ]);
+  const answers = laptop.saidOnceReminded([
+    { tool: "t3_mail", arguments: { action: "reply", mailId, body: answer } },
+  ]);
+  yield* reply(desk, mailId, { text: [asked, handsOn, answers].join("\n"), answers: {} });
+  const { messages } = yield* until(
+    "the agent answers in the mail",
+    read(desk, mailId).pipe(
+      Effect.map((mail) => (mail.messages.at(-1)?.by === "agent" ? mail : null)),
+    ),
+    Duration.seconds(90),
+  );
+  const written = messages.flatMap((said) => (said.by === "agent" ? [said.body] : []));
+  yield* check(
+    "the mail has its answer, and nothing the agent said only in its thread",
+    messages.length === 3 && written.length === 2 && written[1] === answer,
+    messages,
+  );
+  const inTheThread = yield* laptop.prompts;
+  yield* check(
+    "the reminder came last, after the work that the turn handed on",
+    inTheThread.length >= 4 &&
+      inTheThread.findIndex(({ prompt }) => prompt.includes("a reminder from T3 Code")) ===
+        inTheThread.length - 1,
+    inTheThread,
+  );
+  const isFollowed = laptop.database(
+    (sql) => sql`SELECT 1 FROM mailbox_outbox_turn WHERE mail_id = ${mailId}`,
+  );
+  yield* until(
+    "nothing is awaited of the thread any more",
+    isFollowed.pipe(Effect.map((rows) => (rows.length === 0 ? true : null))),
+  );
+  yield* laptop.stop;
+  yield* laptop.start;
+  yield* settleThread(laptop, threadId);
+  const reminders = yield* remindersIn(laptop, threadId);
+  yield* check(
+    "it was reminded once, also after a restart, and with the user's words",
+    reminders.length === 1 && reminders[0]!.text.includes(`  > ${asked}`),
+    reminders,
   );
 });
 
@@ -728,6 +788,7 @@ export const scenes = {
   "mailbox-off": { about: "A mail sent while the mailbox is off", play: mailboxOff },
   killed: { about: "The sender killed right after the dispatch", play: killedAfterDispatch },
   "written-back": { about: "The agent writes back, the user answers", play: writtenBack },
+  reminded: { about: "The agent answers only in its thread, and T3 reminds it", play: reminded },
   later: { about: "A mail for a later time", play: forLater },
   "put-off": { about: "A mail the user puts off, over a restart", play: putOff },
   screened: { about: "The policy agent lets a mail in and returns one", play: screened },

@@ -302,6 +302,8 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
     );
 
   const said = (steps: ReadonlyArray<GateStep>) => `gate: ${encodeJson(steps)}`;
+  const saidOnceReminded = (steps: ReadonlyArray<GateStep>) =>
+    `gate once reminded: ${encodeJson(steps)}`;
 
   return {
     name: options.name,
@@ -319,6 +321,7 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
     client,
     database,
     said,
+    saidOnceReminded,
     memory,
     updateSettings: (patch: ServerSettingsPatch) =>
       Effect.scoped(Effect.flatMap(client, (rpc) => rpc["server.updateSettings"]({ patch }))),

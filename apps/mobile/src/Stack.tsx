@@ -79,6 +79,12 @@ import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet"
 import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
 import { SandboxChoiceSheet } from "./features/threads/SandboxChoice";
 import { ThreadHandoffSheet } from "./features/threads/ThreadHandoffSheet";
+import {
+  ThreadArtifactHistoryRouteScreen,
+  ThreadArtifactRouteScreen,
+  ThreadArtifactsRouteScreen,
+  ThreadArtifactVersionRouteScreen,
+} from "./features/threads/ThreadArtifactScreens";
 import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
 import { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
 import {
@@ -246,6 +252,8 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   NewTaskMachineAccess: msg("Machine access"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
+  ThreadArtifacts: msg({ context: "noun, a thread's record and notes" })`Artifacts`,
+  ThreadArtifactHistory: msg("Earlier versions"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
   SettingsLegal: msg("Legal"),
   ConnectOnboarding: msg`Set up ${{ product: "T3 Connect" }}`,
@@ -858,6 +866,22 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadFile: createNativeStackScreen({
       screen: ThreadFileBehindSandbox,
       linking: `${THREAD_LINKING_PREFIX}/files/${FILE_PATH_LINK_PARAM}`,
+      options: pageRoute(),
+    }),
+    ThreadArtifacts: createNativeStackScreen({
+      screen: ThreadArtifactsRouteScreen,
+      options: pageRoute(),
+    }),
+    ThreadArtifact: createNativeStackScreen({
+      screen: ThreadArtifactRouteScreen,
+      options: pageRoute(),
+    }),
+    ThreadArtifactHistory: createNativeStackScreen({
+      screen: ThreadArtifactHistoryRouteScreen,
+      options: pageRoute(),
+    }),
+    ThreadArtifactVersion: createNativeStackScreen({
+      screen: ThreadArtifactVersionRouteScreen,
       options: pageRoute(),
     }),
     ThreadMcpApp: createNativeStackScreen({

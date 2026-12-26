@@ -1,31 +1,24 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
 import {
   EMPTY_MAIL_REPLY,
   isMailReplyEmpty,
-  isUsersTurn,
   mailDraftReply,
   type MailMessages,
   mailTakesDone,
   newestAgentSeq,
-  nextShownSeq,
   openMailReply,
-  shownMailMessages,
-  waitingAgentMessages,
   withMailAnswer,
 } from "@t3tools/client-runtime/state/mailReply";
 import {
   type EnvironmentId,
-  MAIL_REPLY_MAX_FILES,
   type MailAnswer,
   type MailComment,
   type MailCommentTarget,
   type MailDetail,
   type MailFile,
   type MailId,
-  mailOpenAsks,
   type MailReply,
   type OpenMailQuestion,
 } from "@t3tools/contracts";
@@ -38,21 +31,20 @@ import { randomUUID } from "~/lib/utils";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { toastManager } from "../../ui/toast";
+import { changeMailDraft, readMailDraft, resumeMailDraft, useLocalMailDrafts } from "../mailDraft";
 import {
-  changeMailDraft,
-  resumeMailDraft,
-  useLocalMailDrafts,
-} from "../mailDraft";
-import { MAIL_SURFACE } from "../mailSend";
+  finishMailBatch,
+  isAnyMailSending,
+  MAIL_SURFACE,
+  type MailSendResult,
+  sendMailBatch,
+  useBundleUndoRevision,
+  useIsAnyMailSending,
+} from "../mailSend";
 import { mailKey } from "../mailStorage";
-import {
-  addMailFiles,
-  type MailUpload,
-  stopMailUpload,
-  useMailUploadsByMail,
-} from "../mailUploads";
+import { type MailUpload, stopMailUpload, useMailUploadsByMail } from "../mailUploads";
 import { useMailboxAway } from "../useMailboxAway";
+import { attachMailFiles, readMailTurn, toastUnclearMailSend } from "../useMailReply";
 import {
   buildBundleReplyEntries,
   type BundleRowReplySource,
@@ -62,14 +54,6 @@ import {
   type OpenMailBundleSummary,
   withRowComment,
 } from "./mailBundle.logic";
-import {
-  type BundleSendResult,
-  finishMailBundle,
-  isBundleSending,
-  sendMailBundleReply,
-  useBundleUndoRevision,
-  useIsBundleSending,
-} from "./mailBundleSend";
 
 export interface BundleRowState {
   readonly index: number;
@@ -139,6 +123,18 @@ const bundleMailsAtom = Atom.family((key: string) => {
   );
 });
 
+function groupByMailId<T extends { readonly mailId: MailId }>(
+  entries: ReadonlyArray<T>,
+): ReadonlyMap<MailId, ReadonlyArray<T>> {
+  const grouped = new Map<MailId, Array<T>>();
+  for (const entry of entries) {
+    const list = grouped.get(entry.mailId);
+    if (list === undefined) grouped.set(entry.mailId, [entry]);
+    else list.push(entry);
+  }
+  return grouped;
+}
+
 export type MailBundleControl = ReturnType<typeof useMailBundle>;
 
 export function useMailBundle(
@@ -156,7 +152,7 @@ export function useMailBundle(
   );
   const localDrafts = useLocalMailDrafts();
   const uploadsByMail = useMailUploadsByMail();
-  const sending = useIsBundleSending(environmentId, bundle.id);
+  const sending = useIsAnyMailSending(environmentId, mailIds);
   const undoRevision = useBundleUndoRevision(environmentId, bundle.id);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(environmentId));
   const awayReason = useMailboxAway()?.says ?? null;
@@ -212,7 +208,6 @@ export function useMailBundle(
     const uploads = uploadsByMail[key] ?? [];
     const draft = detail === null ? EMPTY_MAIL_REPLY : mailDraftReply(localDrafts[key], detail);
     const hasError = result !== undefined && result._tag === "Failure" && !result.waiting;
-    const isLoading = detail === null && !hasError;
     const agent = mailAgentName(summary.origin);
 
     if (detail === null) {
@@ -221,7 +216,7 @@ export function useMailBundle(
         summary,
         agent,
         detail: null,
-        isLoading,
+        isLoading: !hasError,
         hasError,
         shownMessages: [],
         waitingCount: 0,
@@ -233,23 +228,17 @@ export function useMailBundle(
       };
     }
 
-    const newest = newestAgentSeq(detail.messages);
     const knownSeq = shownSeqByMail[summary.id];
-    const baseSeq = knownSeq ?? newest;
-    const computedSeq = nextShownSeq(
-      detail.messages,
-      baseSeq,
+    const turn = readMailTurn(
+      detail,
+      draft,
+      knownSeq ?? newestAgentSeq(detail.messages),
       composerText.trim() === "" && isMailReplyEmpty(draft) && uploads.length === 0,
     );
-    if (knownSeq === undefined || computedSeq !== knownSeq) {
-      seqUpdates = { ...(seqUpdates ?? shownSeqByMail), [summary.id]: computedSeq };
+    if (knownSeq === undefined || turn.shownSeq !== knownSeq) {
+      seqUpdates = { ...(seqUpdates ?? shownSeqByMail), [summary.id]: turn.shownSeq };
     }
 
-    const shownMessages = shownMailMessages(detail.messages, computedSeq);
-    const waiting = waitingAgentMessages(detail.messages, computedSeq);
-    const usersTurn = isUsersTurn(detail);
-    const openQuestions = usersTurn ? mailOpenAsks(shownMessages).questions : [];
-    const cleanedDraft = openMailReply(draft, openQuestions);
     return {
       index,
       summary,
@@ -257,13 +246,13 @@ export function useMailBundle(
       detail,
       isLoading: false,
       hasError: false,
-      shownMessages,
-      waitingCount: waiting.length,
-      seen: newestAgentSeq(shownMessages),
-      openQuestions,
-      draft: cleanedDraft,
+      shownMessages: turn.messages,
+      waitingCount: turn.waiting.length,
+      seen: turn.seen,
+      openQuestions: turn.usersTurn ? turn.questions : [],
+      draft: turn.reply,
       uploads,
-      usersTurn,
+      usersTurn: turn.usersTurn,
     };
   });
   if (seqUpdates !== null) setShownSeqByMail(seqUpdates);
@@ -316,7 +305,8 @@ export function useMailBundle(
 
   const totalQuestions = rows.reduce((sum, row) => sum + row.openQuestions.length, 0);
   const answeredQuestions = rows.reduce(
-    (sum, row) => sum + row.openQuestions.filter((q) => row.draft.answers[q.id] !== undefined).length,
+    (sum, row) =>
+      sum + row.openQuestions.filter((q) => row.draft.answers[q.id] !== undefined).length,
     0,
   );
   const isAllEmpty =
@@ -346,7 +336,7 @@ export function useMailBundle(
   };
 
   const changeRowDraft = (mailId: MailId, update: (reply: MailReply) => MailReply): boolean => {
-    if (isBundleSending(environmentId, bundle.id)) return false;
+    if (isAnyMailSending(environmentId, mailIds)) return false;
     changeMailDraft({ environmentId, mailId }, update);
     if (blocker !== null && (blocker.mailId === mailId || blocker.kind === "empty_row")) {
       setBlocker(null);
@@ -358,10 +348,7 @@ export function useMailBundle(
     changeRowDraft(mailId, (before) => withMailAnswer(before, questionId, answer));
   };
 
-  const setRowAction = (
-    mailId: MailId,
-    action: MailReply["action"] | undefined,
-  ) => {
+  const setRowAction = (mailId: MailId, action: MailReply["action"] | undefined) => {
     changeRowDraft(mailId, ({ action: _prev, ...rest }) =>
       action === undefined ? rest : { ...rest, action },
     );
@@ -375,17 +362,14 @@ export function useMailBundle(
     changeRowDraft(mailId, (before) => withRowComment(before, target, text, randomUUID()));
   };
 
-  const removeRowComments = (entries: ReadonlyArray<{ readonly mailId: MailId; readonly id: string }>) => {
-    const byMail = new Map<MailId, Array<string>>();
-    for (const { mailId, id } of entries) {
-      const list = byMail.get(mailId);
-      if (list === undefined) byMail.set(mailId, [id]);
-      else list.push(id);
-    }
-    for (const [mailId, ids] of byMail) {
+  const removeRowComments = (
+    entries: ReadonlyArray<{ readonly mailId: MailId; readonly id: string }>,
+  ) => {
+    for (const [mailId, items] of groupByMailId(entries)) {
+      const ids = new Set(items.map(({ id }) => id));
       changeRowDraft(mailId, (before) => ({
         ...before,
-        comments: before.comments.filter(({ id }) => !ids.includes(id)),
+        comments: before.comments.filter(({ id }) => !ids.has(id)),
       }));
     }
   };
@@ -393,14 +377,9 @@ export function useMailBundle(
   const putBackRowComments = (
     entries: ReadonlyArray<{ readonly mailId: MailId; readonly comment: MailComment }>,
   ): boolean => {
-    if (isBundleSending(environmentId, bundle.id)) return false;
-    const byMail = new Map<MailId, Array<MailComment>>();
-    for (const { mailId, comment } of entries) {
-      const list = byMail.get(mailId);
-      if (list === undefined) byMail.set(mailId, [comment]);
-      else list.push(comment);
-    }
-    for (const [mailId, restored] of byMail) {
+    if (isAnyMailSending(environmentId, mailIds)) return false;
+    for (const [mailId, items] of groupByMailId(entries)) {
+      const restored = items.map(({ comment }) => comment);
       changeRowDraft(mailId, (before) => {
         const present = new Set(before.comments.map(({ id }) => id));
         return {
@@ -414,23 +393,15 @@ export function useMailBundle(
 
   const addRowFiles = (mailId: MailId, picked: ReadonlyArray<File>) => {
     const row = rows.find(({ summary }) => summary.id === mailId);
-    if (!canReply || sending || picked.length === 0 || row?.detail === null || row === undefined) {
-      return;
-    }
-    if (row.draft.files.length + row.uploads.length + picked.length > MAIL_REPLY_MAX_FILES) {
-      toastManager.add({
-        type: "error",
-        title: gt`${{ count: MAIL_REPLY_MAX_FILES }} files is the most for one mail.`,
-      });
-      return;
-    }
-    addMailFiles({ environmentId, mailId }, row.detail.messages, picked, (file, error) =>
-      toastManager.add({
-        type: "error",
-        title: gt`"${{ name: file.name }}" couldn't be attached`,
-        description: errorDisplayMessage(error, m) ?? undefined,
-      }),
-    );
+    if (!canReply || sending || row?.detail === null || row === undefined) return;
+    attachMailFiles({
+      ref: { environmentId, mailId },
+      messages: row.detail.messages,
+      existingCount: row.draft.files.length + row.uploads.length,
+      files: picked,
+      gt,
+      m,
+    });
   };
 
   const removeRowFile = (mailId: MailId, fileName: string) => {
@@ -444,15 +415,6 @@ export function useMailBundle(
     stopMailUpload({ environmentId, mailId }, upload);
   };
 
-  const toggleExpanded = (mailId: MailId) => {
-    setExpandedMailIds((before) => {
-      const next = new Set(before);
-      if (next.has(mailId)) next.delete(mailId);
-      else next.add(mailId);
-      return next;
-    });
-  };
-
   const setExpanded = (mailId: MailId, open: boolean) => {
     setExpandedMailIds((before) => {
       if (before.has(mailId) === open) return before;
@@ -462,6 +424,8 @@ export function useMailBundle(
       return next;
     });
   };
+
+  const toggleExpanded = (mailId: MailId) => setExpanded(mailId, !expandedMailIds.has(mailId));
 
   const setCommenting = (mailId: MailId, open: boolean, questionId?: string) => {
     if (open && questionId !== undefined) {
@@ -477,10 +441,9 @@ export function useMailBundle(
   };
 
   const syncPendingRowComment = () => {
-    const anyPending = [...rowBridgesRef.current.values()].some((bridge) =>
-      bridge.hasPendingComment(),
+    setHasPendingRowComment(
+      [...rowBridgesRef.current.values()].some((bridge) => bridge.hasPendingComment()),
     );
-    setHasPendingRowComment(anyPending);
   };
 
   const registerRowBridge = (mailId: MailId, bridge: BundleRowBridge | null) => {
@@ -540,11 +503,16 @@ export function useMailBundle(
   const rowInfoOf = (mailId: MailId | null) =>
     mailId === null ? undefined : rows.find(({ summary }) => summary.id === mailId);
 
-  const reportMovedOn = (mailId: MailId, newest: number) => {
+  const reportMovedOn = (mailId: MailId | null, newest: number) => {
     const row = rowInfoOf(mailId);
-    setShownSeqByMail((before) => ({ ...before, [mailId]: Math.max(before[mailId] ?? 0, newest) }));
-    setExpanded(mailId, true);
-    refreshMail(mailId);
+    if (mailId !== null) {
+      setShownSeqByMail((before) => ({
+        ...before,
+        [mailId]: Math.max(before[mailId] ?? 0, newest),
+      }));
+      setExpanded(mailId, true);
+      refreshMail(mailId);
+    }
     const mailTitle = row?.detail?.title ?? row?.summary.title ?? "";
     const agent = row?.agent ?? "";
     const rowNumber = row === undefined ? null : row.index + 1;
@@ -563,7 +531,7 @@ export function useMailBundle(
     });
   };
 
-  const settle = (result: BundleSendResult) => {
+  const settle = (result: MailSendResult) => {
     if (result.state === "sent") {
       setBlocker(null);
       onSent();
@@ -574,14 +542,7 @@ export function useMailBundle(
       return;
     }
     if (result.state === "unclear") {
-      toastManager.add({
-        type: "warning",
-        title: gt`Lost the connection while sending`,
-        description:
-          result.what === "done"
-            ? gt`These mails may be closed already.`
-            : gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`,
-      });
+      toastUnclearMailSend(result.what, gt, true);
       return;
     }
     if (result.state === "refused") {
@@ -604,7 +565,20 @@ export function useMailBundle(
   const send = useStableCallback(async (text: string, mode: "normal" | "yes_all" = "normal") => {
     if (!canReply || awayReason !== null || uploads.length > 0 || !allLoaded) return;
     if (!settleRowComments()) return;
-    const plan = mode === "yes_all" ? bundleYesAllPlan(sources, text) : null;
+    const latestSources: ReadonlyArray<BundleRowReplySource> = rows.map((row) => {
+      const mail = row.detail!;
+      return {
+        mail,
+        shownMessages: row.shownMessages,
+        lastSeen: row.seen,
+        draft: openMailReply(
+          readMailDraft({ environmentId, mailId: mail.id }, mail),
+          row.openQuestions,
+        ),
+        openQuestions: row.openQuestions,
+      };
+    });
+    const plan = mode === "yes_all" ? bundleYesAllPlan(latestSources, text) : null;
     if (mode === "yes_all" && plan === null) return;
 
     const stale = rows.find(
@@ -615,7 +589,7 @@ export function useMailBundle(
       return;
     }
 
-    const built = buildBundleReplyEntries(sources, text, plan?.answersByMailId);
+    const built = buildBundleReplyEntries(latestSources, text, plan?.answersByMailId);
     if (!built.ok) {
       const row = rows[built.rowIndex];
       const mailTitle = row?.detail?.title ?? row?.summary.title ?? "";
@@ -643,10 +617,9 @@ export function useMailBundle(
           ? gt`Yes to all ${{ count: plan.count }}`
           : gt`Yes to remaining ${{ count: plan.count }}`;
     settle(
-      await sendMailBundleReply({
+      await sendMailBatch({
         environmentId,
         bundleId: bundle.id,
-        title: bundle.title,
         entries: built.entries,
         label: chipLabel,
       }),
@@ -664,10 +637,9 @@ export function useMailBundle(
     }
     setBlocker(null);
     settle(
-      await finishMailBundle({
+      await finishMailBatch({
         environmentId,
         bundleId: bundle.id,
-        title: bundle.title,
         mails: rows.map((row) => ({ mailId: row.summary.id, lastSeen: row.seen })),
       }),
     );

@@ -14,6 +14,7 @@ import {
   type MailCommentTarget,
   type MailDetail,
   type MailId,
+  mailIsMoney,
   mailOpenAsks,
   type MailReply,
   mailReplyProblem,
@@ -61,12 +62,18 @@ const compareNewestFirst = (left: MailSummary, right: MailSummary): number =>
   right.revision - left.revision ||
   left.id.localeCompare(right.id);
 
+const bundleIdOf = (mail: MailSummary): string | undefined =>
+  mail.status.state === "open" && !mailIsMoney(mail) && mail.origin.claimed.origin !== "t3"
+    ? mail.bundle?.id
+    : undefined;
+
 export function mailQueueRows(queue: ReadonlyArray<MailSummary>): ReadonlyArray<MailQueueRow> {
   const byBundle = new Map<string, Array<MailSummary>>();
   for (const mail of queue) {
-    if (mail.status.state !== "open" || mail.bundle === undefined) continue;
-    const group = byBundle.get(mail.bundle.id);
-    if (group === undefined) byBundle.set(mail.bundle.id, [mail]);
+    const bundleId = bundleIdOf(mail);
+    if (bundleId === undefined) continue;
+    const group = byBundle.get(bundleId);
+    if (group === undefined) byBundle.set(bundleId, [mail]);
     else group.push(mail);
   }
 
@@ -74,7 +81,7 @@ export function mailQueueRows(queue: ReadonlyArray<MailSummary>): ReadonlyArray<
   const rows: Array<MailQueueRow> = [];
 
   for (const mail of queue) {
-    const bundleId = mail.status.state === "open" ? mail.bundle?.id : undefined;
+    const bundleId = bundleIdOf(mail);
     const members = bundleId === undefined ? undefined : byBundle.get(bundleId);
     if (bundleId === undefined || members === undefined || members.length < 2) {
       rows.push({ kind: "mail", leadMailId: mail.id, queuedAt: queueTimeOf(mail), mail });

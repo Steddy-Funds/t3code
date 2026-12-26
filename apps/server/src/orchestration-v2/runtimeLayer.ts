@@ -20,6 +20,8 @@ import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import * as AgentSessionScanner from "../project/AgentSessionScanner.ts";
+import * as MailSentFromHere from "../mailbox/mailSentFromHere.ts";
+import * as OutboxStore from "../mailbox/OutboxStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -451,6 +453,7 @@ const layerLeaves = Layer.mergeAll(
   TextGeneration.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),
   // Terminal launch restores through it, so turn start still runs setup.
   layerThreadWorktreeRestore,
+  MailSentFromHere.layer.pipe(Layer.provide(OutboxStore.layer)),
 );
 
 export const layer = layerCore.pipe(Layer.provideMerge(layerLeaves));

@@ -52,8 +52,8 @@ function lineageAgentStatus(tree: Tree): LineageAgentStatus {
     return request.kind === "user_input" ? "input" : "approval";
   if (tree.working) return "working";
   if (tree.live > 0) return "waiting";
-  if (thread.status === "failed") return "failed";
   if (budgetStopCause(thread)?.by === "own") return "stopped";
+  if (thread.status === "failed") return "failed";
   if (thread.status === "interrupted" || thread.status === "cancelled") return "stopped";
   return "done";
 }

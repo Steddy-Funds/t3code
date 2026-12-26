@@ -41,6 +41,7 @@ import {
   type UserSaid,
 } from "./mailRecord.ts";
 import {
+  backSince,
   closingKnownToSender,
   incomingOf,
   settledAt,
@@ -92,6 +93,7 @@ const AskedMailRow = Schema.Struct({
   id: MailId,
   keyHash: Schema.String,
   standing: Schema.fromJsonString(StoredStanding),
+  summarized: Schema.BooleanFromBit,
   after: Schema.Int,
   closedAt: Schema.NullOr(IsoDateTime),
   askedHash: Schema.String,
@@ -169,6 +171,7 @@ export class MailStore extends Context.Service<
       record: MailRecord,
       change: Partial<Changeable>,
       now: IsoDateTime,
+      options?: { readonly announces: boolean },
     ) => Rows<MailRecord>;
     readonly event: (
       mailId: MailId,
@@ -356,8 +359,10 @@ const make = Effect.gen(function* () {
       FROM mailbox_message WHERE mail_id = ${mailId} ORDER BY seq
     `.pipe(Effect.flatMap(decodeSaidRows));
     const standing = settledAt(stored, now);
+    const back = backSince(stored, standing);
     const record: MailRecord = {
       ...mail,
+      ...(back === null ? {} : { queuedAt: back, opened: false }),
       stored,
       standing,
       visible: visible || (stored.state === "not_due" && standing.state !== "not_due"),
@@ -372,6 +377,7 @@ const make = Effect.gen(function* () {
     record: MailRecord,
     change: Partial<Changeable>,
     now: IsoDateTime,
+    { announces } = { announces: true },
   ) {
     const next: MailRecord = { ...record, ...change, revision: record.revision + 1 };
     const { standing } = next;
@@ -402,7 +408,9 @@ const make = Effect.gen(function* () {
         WHERE mail_id = ${record.id}
       `;
     }
-    if (next.queuedAt !== null && next.queuedAt !== record.queuedAt) {
+    const isBack = standing.state === "open" && backSince(record.stored, record.standing) !== null;
+    const isQueued = next.queuedAt !== null && next.queuedAt !== record.queuedAt;
+    if (announces && (isBack || isQueued)) {
       yield* event(record.id, "queued", now);
     }
     return { ...next, stored: standing };
@@ -582,7 +590,7 @@ const make = Effect.gen(function* () {
     inQueue: Effect.gen(function* () {
       const rows = yield* sql`
         SELECT ${listColumns} FROM mailbox_mail
-        WHERE state IN ('incoming', 'open', 'held')
+        WHERE state IN ('incoming', 'open', 'delayed', 'held')
         ORDER BY COALESCE(queued_at, arrived_at) DESC
       `.pipe(Effect.flatMap(decodeListRows));
       const [closed] = yield* sql<{ readonly revision: number | null }>`
@@ -650,6 +658,7 @@ const make = Effect.gen(function* () {
       const asked = yield* jsonOf.asks(asks);
       const mails = yield* sql`
         SELECT mail.mail_id AS "id", mail.key_hash AS "keyHash", mail.standing_json AS "standing",
+          mail.written_json IS NOT NULL AS "summarized",
           json_extract(ask.value, '$.after') AS "after",
           json_extract(ask.value, '$.closedAt') AS "closedAt",
           json_extract(ask.value, '$.keyHash') AS "askedHash"
@@ -676,13 +685,20 @@ const make = Effect.gen(function* () {
       const knownIds = new Set(known.map(({ id }) => id));
       return {
         notFound: [...new Set(asks.map(({ mailId }) => mailId))].filter((id) => !knownIds.has(id)),
-        mails: known.flatMap(({ id, standing, closedAt }) => {
+        mails: known.flatMap(({ id, standing, summarized, closedAt }) => {
           const news = messages.filter(({ mailId }) => mailId === id);
           const held = news.findIndex(({ deliverAfter }) => deliverAfter > now);
           const ready = (held === -1 ? news : news.slice(0, held)).map(({ message }) => message);
           const closing = closingKnownToSender(settledAt(standing, now));
           return ready.length > 0 || (closing?.closedAt ?? null) !== closedAt
-            ? [{ mailId: id, messages: ready, closing }]
+            ? [
+                {
+                  mailId: id,
+                  messages: ready,
+                  closing,
+                  ...(summarized ? { summarized: true } : {}),
+                },
+              ]
             : [];
         }),
       };

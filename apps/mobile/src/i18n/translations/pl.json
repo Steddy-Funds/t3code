@@ -9362,6 +9362,8 @@
   "b1214a64d0cb4cde": ["Zatrzymano w terminie: ", ["time"]],
   "48e23fa68262519e": "Zatrzymano razem z wątkiem nadrzędnym.",
   "477f02c1490be56c": ["Zatrzymano razem z wątkiem ", ["thread"], "."],
+  "9d1793e9b72e852a": "Zapytaj o coś albo powiedz, by kontynuował",
+  "ed3a3a1d8afc1858": "Zapytaj go o coś",
   "d603ebcea143e3a6": ["Zatrzymano: wydano ", ["used"], " z budżetu ", ["limit"]],
   "e885333e4a220d54": [
     "Zatrzymano: wydano ",

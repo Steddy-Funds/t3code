@@ -36,6 +36,7 @@ const Incoming = Schema.Struct({
   until: Schema.NullOr(IsoDateTime),
 });
 const Open = Schema.Struct({ state: Schema.Literal("open") });
+const Delayed = Schema.Struct({ state: Schema.Literal("delayed"), until: IsoDateTime });
 const closedAs = { state: Schema.Literal("closed"), closedAt: IsoDateTime };
 const Closed = Schema.Union([
   Schema.Struct({ ...closedAs, outcome: Schema.Literal("answered") }),
@@ -62,6 +63,7 @@ export type StoredStanding =
   | typeof NotDue.Type
   | typeof Incoming.Type
   | typeof Open.Type
+  | typeof Delayed.Type
   | typeof Closed.Type
   | HeldStanding;
 
@@ -69,6 +71,7 @@ export const StoredStanding: Schema.Codec<StoredStanding, unknown> = Schema.Unio
   NotDue,
   Incoming,
   Open,
+  Delayed,
   Closed,
   Schema.Struct({
     state: Schema.Literal("held"),
@@ -92,8 +95,11 @@ export const settledAt = (standing: StoredStanding, now: IsoDateTime): StoredSta
       return standing.deliverAt <= now
         ? { state: "incoming", waitsFor: "writer", until: null }
         : standing;
+    case "delayed":
+      return standing.until <= now ? { state: "open" } : standing;
     case "held": {
       if (standing.undoUntil <= now) return heldNoMore(standing);
+      if (standing.before.state === "delayed") return standing;
       const before = settledAt(standing.before, now);
       return before === standing.before ? standing : { ...standing, before };
     }
@@ -109,6 +115,7 @@ export const wakesAt = (standing: StoredStanding): IsoDateTime | null => {
     case "not_due":
       return standing.deliverAt;
     case "incoming":
+    case "delayed":
       return standing.until;
     case "held":
       return standing.undoUntil;
@@ -133,7 +140,11 @@ export const withIncoming = (
   return standing.state === "incoming" ? next : standing;
 };
 
-export const isUsersTurn = ({ state }: StoredStanding) => state === "incoming" || state === "open";
+export const isUsersTurn = ({ state }: StoredStanding) =>
+  state === "incoming" || state === "open" || state === "delayed";
+
+export const backSince = (stored: StoredStanding, standing: StoredStanding): IsoDateTime | null =>
+  stored.state === "delayed" && standing.state === "open" ? stored.until : null;
 
 export const mailStatusOf = (standing: StoredStanding): MailStatus | null => {
   switch (standing.state) {
@@ -142,6 +153,7 @@ export const mailStatusOf = (standing: StoredStanding): MailStatus | null => {
     case "incoming":
       return { state: "incoming", waitsFor: standing.waitsFor };
     case "open":
+    case "delayed":
       return standing;
     case "held":
       return { state: "held", outcome: standing.outcome, undoUntil: standing.undoUntil };

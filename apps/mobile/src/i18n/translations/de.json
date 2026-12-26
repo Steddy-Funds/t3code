@@ -8612,6 +8612,8 @@
   "b1214a64d0cb4cde": ["Bei Fristende gestoppt: ", ["time"]],
   "48e23fa68262519e": "Mit dem Thread darüber gestoppt.",
   "477f02c1490be56c": ["Gestoppt mit ", ["thread"], "."],
+  "9d1793e9b72e852a": "Frag etwas oder sag, dass er weitermachen soll",
+  "ed3a3a1d8afc1858": "Frag ihn etwas",
   "d603ebcea143e3a6": ["Gestoppt: ", ["used"], " vom Budget von ", ["limit"], " ausgegeben"],
   "e885333e4a220d54": [
     "Gestoppt: ",

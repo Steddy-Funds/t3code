@@ -233,7 +233,7 @@ export function MailBundleItemRow({
                   cardId={inlineQuestion.card}
                   card={inlineCard}
                   data-mail-question-card={inlineQuestion.card}
-                  className="inline-flex h-6 max-w-44 cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-background px-2 text-2xs font-medium text-foreground transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex h-6 max-w-44 cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-background px-2 text-2xs font-medium text-foreground transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   openClassName="bg-muted/50"
                 >
                   <MailCardPresetIcon card={inlineCard} />
@@ -366,9 +366,12 @@ export function MailBundleItemRow({
 
       {combinedChoices.length > 0 ? (
         <div className="flex flex-wrap gap-1.5 border-t border-border/60 px-4 py-2.5">
-          {combinedChoices.map((choice, index) => {
+          {combinedChoices.map((choice) => {
             const answers = mailCombinedAnswers(choice);
             const entries = Object.entries(answers);
+            const choiceKey = `${choice.label}:${entries
+              .map(([questionId, value]) => `${questionId}=${JSON.stringify(value)}`)
+              .join("&")}`;
             const selected =
               entries.length > 0 &&
               entries.every(([questionId, value]) =>
@@ -376,7 +379,7 @@ export function MailBundleItemRow({
               );
             return (
               <Button
-                key={`${choice.label}:${index}`}
+                key={choiceKey}
                 size="xs"
                 variant={selected ? "primary-outline" : "outline"}
                 disabled={disabled}
@@ -467,90 +470,95 @@ export function MailBundleItemRow({
         </div>
       ) : null}
 
-      {isExpanded && row.detail !== null ? (
-        <div className="border-t border-border/60 bg-background/40 px-4 py-3">
-          <div ref={setRowViewport}>
-            <MailTextCommentViewport viewport={rowViewport}>
-              {showingOriginal ? (
-                <div
-                  role="status"
-                  className="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground"
-                >
-                  <span className="flex items-center gap-2">
-                    <FileTextIcon aria-hidden className="size-3.5 shrink-0" />
-                    <T>Showing original message</T>
-                  </span>
-                  <Button size="xs" variant="ghost" onClick={() => setShowOriginal(false)}>
-                    <T>View summarized message</T>
-                  </Button>
+      {isExpanded && row.detail !== null
+        ? (() => {
+            const detail = row.detail;
+            return (
+              <div className="border-t border-border/60 bg-background/40 px-4 py-3">
+                <div ref={setRowViewport}>
+                  <MailTextCommentViewport viewport={rowViewport}>
+                    {showingOriginal ? (
+                      <div
+                        role="status"
+                        className="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground"
+                      >
+                        <span className="flex items-center gap-2">
+                          <FileTextIcon aria-hidden className="size-3.5 shrink-0" />
+                          <T>Showing original message</T>
+                        </span>
+                        <Button size="xs" variant="ghost" onClick={() => setShowOriginal(false)}>
+                          <T>View summarized message</T>
+                        </Button>
+                      </div>
+                    ) : canShowOriginal ? (
+                      <div className="mb-2 flex justify-end">
+                        <Button size="xs" variant="ghost" onClick={() => setShowOriginal(true)}>
+                          <FileTextIcon />
+                          <T>Original message</T>
+                        </Button>
+                      </div>
+                    ) : null}
+                    {inlineQuestion !== null && mailTitle !== inlineQuestion.question ? (
+                      <p
+                        className="mb-2 text-xs font-medium text-muted-foreground wrap-anywhere"
+                        dir={textDirection(mailTitle)}
+                      >
+                        {mailTitle}
+                      </p>
+                    ) : null}
+                    {firstMessage?.by === "agent" ? (
+                      <MailText
+                        environmentId={control.environmentId}
+                        message={firstMessage}
+                        text={
+                          showingOriginal || detail.written === null
+                            ? firstMessage.body
+                            : detail.written.message
+                        }
+                      />
+                    ) : null}
+                    {laterMessages.map((message) =>
+                      message.by === "agent" ? (
+                        <div key={message.id} className="mt-3 border-t border-border/60 pt-3">
+                          <p className="mb-1 truncate text-2xs text-muted-foreground">
+                            {`${row.agent} · ${formatRelativeTimeLabel(message.at, now, m)}`}
+                          </p>
+                          <MailText environmentId={control.environmentId} message={message} />
+                        </div>
+                      ) : (
+                        <div
+                          key={message.id}
+                          className="mt-3 flex flex-col border-t border-border/60 pt-3"
+                        >
+                          <MailUserMessage
+                            mailRef={{ environmentId: control.environmentId, mailId }}
+                            messages={row.shownMessages}
+                            agent={row.agent}
+                            canReply={control.canReply}
+                            message={message}
+                            machine={mailMachine(detail.origin)}
+                            canUndo={false}
+                          />
+                        </div>
+                      ),
+                    )}
+                    {row.waitingCount > 0 ? (
+                      <div className="mt-3">
+                        <Button
+                          size="xs"
+                          variant="warning-outline"
+                          onClick={() => control.showRowWaiting(mailId)}
+                        >
+                          {gt`${{ agent: row.agent }} wrote`}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </MailTextCommentViewport>
                 </div>
-              ) : canShowOriginal ? (
-                <div className="mb-2 flex justify-end">
-                  <Button size="xs" variant="ghost" onClick={() => setShowOriginal(true)}>
-                    <FileTextIcon />
-                    <T>Original message</T>
-                  </Button>
-                </div>
-              ) : null}
-              {inlineQuestion !== null && mailTitle !== inlineQuestion.question ? (
-                <p
-                  className="mb-2 text-xs font-medium text-muted-foreground wrap-anywhere"
-                  dir={textDirection(mailTitle)}
-                >
-                  {mailTitle}
-                </p>
-              ) : null}
-              {firstMessage?.by === "agent" ? (
-                <MailText
-                  environmentId={control.environmentId}
-                  message={firstMessage}
-                  text={
-                    showingOriginal || row.detail.written === null
-                      ? firstMessage.body
-                      : row.detail.written.message
-                  }
-                />
-              ) : null}
-              {laterMessages.map((message) =>
-                message.by === "agent" ? (
-                  <div key={message.id} className="mt-3 border-t border-border/60 pt-3">
-                    <p className="mb-1 truncate text-2xs text-muted-foreground">
-                      {`${row.agent} · ${formatRelativeTimeLabel(message.at, now, m)}`}
-                    </p>
-                    <MailText environmentId={control.environmentId} message={message} />
-                  </div>
-                ) : (
-                  <div
-                    key={message.id}
-                    className="mt-3 flex flex-col border-t border-border/60 pt-3"
-                  >
-                    <MailUserMessage
-                      mailRef={{ environmentId: control.environmentId, mailId }}
-                      messages={row.shownMessages}
-                      agent={row.agent}
-                      canReply={control.canReply}
-                      message={message}
-                      machine={mailMachine(row.detail.origin)}
-                      canUndo={false}
-                    />
-                  </div>
-                ),
-              )}
-              {row.waitingCount > 0 ? (
-                <div className="mt-3">
-                  <Button
-                    size="xs"
-                    variant="warning-outline"
-                    onClick={() => control.showRowWaiting(mailId)}
-                  >
-                    {gt`${{ agent: row.agent }} wrote`}
-                  </Button>
-                </div>
-              ) : null}
-            </MailTextCommentViewport>
-          </div>
-        </div>
-      ) : null}
+              </div>
+            );
+          })()
+        : null}
     </>
   );
 

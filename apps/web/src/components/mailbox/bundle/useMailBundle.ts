@@ -438,7 +438,8 @@ export function useMailBundle(
     setComposerLimitError(null);
     setRowNoteLimitErrors((before) => {
       if (!(mailId in before)) return before;
-      const { [mailId]: _, ...rest } = before;
+      const rest = { ...before };
+      delete rest[mailId];
       return rest;
     });
     changeRowDraft(mailId, (before) =>

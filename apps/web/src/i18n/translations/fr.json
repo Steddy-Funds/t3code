@@ -8771,8 +8771,12 @@
     " n’a pas été enregistré avec ce brouillon. Joignez-le à nouveau pour l’envoyer."
   ],
   "4af0db8c5ca54367": "Recadrage annoté de l’aperçu",
+  "db9a35c126498419": [["label"], " · Délai dépassé pour l’autre machine"],
+  "ea0144b23da24828": [["label"], " · Introuvable"],
   "eae64567c6b7f98a": "Ce contexte n’est plus disponible. Retirez-le ou joignez-le à nouveau.",
   "2015dc02d7941a79": "Capture d’écran indisponible",
+  "c075b4d58d607205": "Impossible de joindre l’autre machine à temps pour vérifier cette citation.",
+  "da75301a6064065e": "Citation introuvable.",
   "2011a2b6ad6ad620": [["label"], ". Afficher les détails"],
   "235efc13ab0959f1": ["Ouvrir ", ["kind"], " ", ["label"], " : ", ["title"]],
   "da60b023e109ece8": ["Image jointe, ", ["name"], ", ", ["size"], ", ", ["status"]],
@@ -10739,6 +10743,13 @@
   ],
   "7e42ba5a68cca2de": "Introuvable",
   "920c5e84aca64d97": "Non vérifié",
+  "eedb711ecf37c7c8": [
+    "Impossible de joindre l’autre machine à temps pour vérifier le message ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "Citation introuvable pour le message ",
     {

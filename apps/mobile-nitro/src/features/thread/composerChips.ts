@@ -139,6 +139,11 @@ function sizeDetail(
   resolve: MessageResolver,
   locale: string,
 ): string {
+  if (record?.kind === "quote" && record.quote?.found === "not_found") {
+    return record.quote.reason === "timeout"
+      ? resolve(msg("Other machine timed out"))
+      : resolve(msg("Not found"));
+  }
   return record !== undefined && (record.kind === "file" || record.kind === "image")
     ? formatAttachmentSize(record.sizeBytes, resolve, locale)
     : "";

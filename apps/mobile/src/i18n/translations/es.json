@@ -3580,6 +3580,8 @@
   "071b8c1c6ac06f60": "Envía un mensaje para rechazar y redirigir al agente",
   "38a21c63de1daf72": "No se pudo agregar la cita",
   "ec3d4812e6db0664": "Esta cita haría que el mensaje sea demasiado largo para enviarlo. Acorta el borrador o selecciona menos texto.",
+  "9c90e0aea9fad328": "No se pudo contactar con la otra máquina a tiempo para comprobar esta cita.",
+  "ec39071d6e97325e": "No se encuentra la cita.",
   "63fb55da2b0d1aa9": "Editando mensaje en cola",
   "13f7bdd4cffdd47c": "Modelo no disponible. Abre los ajustes del modelo.",
   "d718fdf33b5ef28a": "Tu próximo mensaje inicia una sesión nueva. El agente no verá los mensajes anteriores de este hilo.",
@@ -3760,6 +3762,10 @@
     ]
   ],
   "1bd6cbce8aeaade3": "Sin comprobar",
+  "40c519a1074b55b2": [
+    "No se pudo contactar con la otra máquina a tiempo para comprobar el mensaje ",
+    ["id"]
+  ],
   "c03213a004ba08db": ["No se encontró la cita para el mensaje ", ["id"]],
   "08c6b334958f5fd1": ["Palabras de ", ["sender"]],
   "eadf6d75e8303282": "Palabras citadas",
@@ -4228,6 +4234,8 @@
   "46f608cd8fa95054": "Worktree listo, falló el script de configuración",
   "817181fac980f349": "Cancelar configuración",
   "4566e8a4ab1dd088": "Trabajar en local",
+  "ad8ddeedb4bd1f1c": "La otra máquina no respondió a tiempo",
+  "7e42ba5a68cca2de": "No encontrado",
   "730db67b8fa5c1ac": [["label"], " · no disponible"],
   "04c97ae61f290b83": "Los chats laterales empiezan después del primer mensaje.",
   "a3bf0c85c10be78d": "Los chats laterales no pueden iniciar chats laterales.",
@@ -11145,6 +11153,7 @@
   "2b4bba10fa47d233": "Ruta",
   "f9c26ab7f31b864b": "Hilo",
   "9387a8d2fa579d7d": "Máquina",
+  "79fa293db881da1b": "Firmante",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "No hay descripción disponible para esta skill.",
   "d42a2b9261acefcf": "Ver instrucciones",
@@ -13569,6 +13578,13 @@
     ]
   ],
   "920c5e84aca64d97": "Sin comprobar",
+  "eedb711ecf37c7c8": [
+    "No se pudo contactar con la otra máquina a tiempo para comprobar el mensaje ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "No se encontró la cita para el mensaje ",
     {

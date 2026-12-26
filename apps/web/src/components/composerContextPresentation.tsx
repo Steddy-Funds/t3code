@@ -585,17 +585,38 @@ function ComposerQuoteContextChip(props: {
   record: QuoteContextRecord;
   detailsMode: ContextPresentationCapability["details"];
 }) {
-  const verifiedQuote =
-    props.record.quote && props.record.quote.found !== "not_found" ? props.record.quote : null;
-  const words = verifiedQuote ? verifiedQuote.text : uncheckedQuoteWords(props.record);
+  const gt = useGT();
+  const quote = props.record.quote;
+  const isTimeout = quote?.found === "not_found" && quote.reason === "timeout";
+  const isNotFound = quote?.found === "not_found" && quote.reason !== "timeout";
+  const verifiedQuote = quote && quote.found !== "not_found" ? quote : null;
+  const words = verifiedQuote
+    ? verifiedQuote.text
+    : quote?.found === "not_found" && quote.text.length > 0
+      ? quote.text
+      : uncheckedQuoteWords(props.record);
   const signer = verifiedQuote?.signer?.person;
+  const label = isTimeout
+    ? gt`${{ label: props.record.label }} · Other machine timed out`
+    : isNotFound
+      ? gt`${{ label: props.record.label }} · Not found`
+      : props.record.label;
   return (
     <ContextChip
       icon={<QuoteIcon />}
-      label={props.record.label}
+      label={label}
       kindLabel={msg("Quoted message")}
       details={
         <div className="space-y-1.5 rounded-lg border border-border/70 bg-background/70 p-3">
+          {isTimeout ? (
+            <div className="text-xs font-medium text-warning-foreground">
+              <T>Could not reach the other machine in time to check this quote.</T>
+            </div>
+          ) : isNotFound ? (
+            <div className="text-xs font-medium text-warning-foreground">
+              <T>Quote cannot be found.</T>
+            </div>
+          ) : null}
           {signer ? <div className="text-xs font-medium text-foreground">{signer}</div> : null}
           <div className="max-h-48 overflow-y-auto whitespace-pre-wrap wrap-break-word text-sm text-foreground">
             {words}

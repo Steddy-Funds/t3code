@@ -8751,8 +8751,12 @@
     " não foi salvo com este rascunho. Anexe-o novamente para enviá-lo."
   ],
   "4af0db8c5ca54367": "Recorte anotado da pré-visualização",
+  "db9a35c126498419": [["label"], " · A outra máquina não respondeu a tempo"],
+  "ea0144b23da24828": [["label"], " · Não encontrado"],
   "eae64567c6b7f98a": "Este contexto não está mais disponível. Remova-o ou anexe-o novamente.",
   "2015dc02d7941a79": "Captura de tela indisponível",
+  "c075b4d58d607205": "Não foi possível contatar a outra máquina a tempo para verificar esta citação.",
+  "da75301a6064065e": "Não foi possível encontrar a citação.",
   "2011a2b6ad6ad620": [["label"], ". Mostrar detalhes"],
   "235efc13ab0959f1": ["Abrir ", ["kind"], " ", ["label"], ": ", ["title"]],
   "da60b023e109ece8": ["Imagem anexada, ", ["name"], ", ", ["size"], ", ", ["status"]],
@@ -10698,6 +10702,13 @@
   ],
   "7e42ba5a68cca2de": "Não encontrado",
   "920c5e84aca64d97": "Não verificado",
+  "eedb711ecf37c7c8": [
+    "Não foi possível contatar a outra máquina a tempo para verificar a mensagem ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "Não foi possível encontrar a citação da mensagem ",
     {

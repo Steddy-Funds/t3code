@@ -3550,6 +3550,8 @@
   "071b8c1c6ac06f60": "Skicka ett meddelande för att avböja och styra om agenten",
   "38a21c63de1daf72": "Det gick inte att lägga till citatet",
   "ec3d4812e6db0664": "Citatet gör meddelandet för långt för att skickas. Korta ned utkastet eller markera mindre text.",
+  "9c90e0aea9fad328": "Det gick inte att nå den andra datorn i tid för att kontrollera citatet.",
+  "ec39071d6e97325e": "Citatet kan inte hittas.",
   "63fb55da2b0d1aa9": "Redigerar köat meddelande",
   "13f7bdd4cffdd47c": "Modellen är inte tillgänglig. Öppna modellinställningarna.",
   "d718fdf33b5ef28a": "Ditt nästa meddelande startar en ny session. Agenten ser inte tidigare meddelanden i tråden.",
@@ -3733,6 +3735,10 @@
     ]
   ],
   "1bd6cbce8aeaade3": "Inte kontrollerad",
+  "40c519a1074b55b2": [
+    "Det gick inte att nå den andra datorn i tid för att kontrollera meddelande ",
+    ["id"]
+  ],
   "c03213a004ba08db": ["Citatet kunde inte hittas för meddelande ", ["id"]],
   "08c6b334958f5fd1": [["sender"], "s ord"],
   "eadf6d75e8303282": "Citerade ord",
@@ -4197,6 +4203,8 @@
   "46f608cd8fa95054": "Worktree:n är redo, konfigurationsskriptet misslyckades",
   "817181fac980f349": "Avbryt konfigurationen",
   "4566e8a4ab1dd088": "Arbeta lokalt",
+  "ad8ddeedb4bd1f1c": "Den andra datorn svarade inte i tid",
+  "7e42ba5a68cca2de": "Hittades inte",
   "730db67b8fa5c1ac": [["label"], " · inte tillgänglig"],
   "04c97ae61f290b83": "Sidochattar startar efter det första meddelandet.",
   "a3bf0c85c10be78d": "Sidochattar kan inte starta sidochattar.",
@@ -11045,6 +11053,7 @@
   "2b4bba10fa47d233": "Sökväg",
   "f9c26ab7f31b864b": "Tråd",
   "9387a8d2fa579d7d": "Dator",
+  "79fa293db881da1b": "Undertecknare",
   "4430660a0919afca": "Färdighet",
   "0b63f56d3b1ca80b": "Ingen beskrivning finns för den här färdigheten.",
   "d42a2b9261acefcf": "Visa instruktioner",
@@ -13441,6 +13450,13 @@
     ]
   ],
   "920c5e84aca64d97": "Inte kontrollerad",
+  "eedb711ecf37c7c8": [
+    "Det gick inte att nå den andra datorn i tid för att kontrollera meddelande ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "Citatet kunde inte hittas för meddelande ",
     {

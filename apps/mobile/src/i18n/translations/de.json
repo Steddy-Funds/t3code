@@ -3555,6 +3555,8 @@
   "071b8c1c6ac06f60": "Sende eine Nachricht, um abzulehnen und den Agenten umzulenken",
   "38a21c63de1daf72": "Zitat konnte nicht hinzugefügt werden",
   "ec3d4812e6db0664": "Durch dieses Zitat würde die Nachricht zu lang zum Senden. Kürze den Entwurf oder wähle weniger Text aus.",
+  "9c90e0aea9fad328": "Der andere Rechner konnte nicht rechtzeitig erreicht werden, um dieses Zitat zu prüfen.",
+  "ec39071d6e97325e": "Zitat nicht gefunden.",
   "63fb55da2b0d1aa9": "Eingereihte Nachricht wird bearbeitet",
   "13f7bdd4cffdd47c": "Modell nicht verfügbar. Modelleinstellungen öffnen.",
   "d718fdf33b5ef28a": "Deine nächste Nachricht startet eine neue Sitzung. Der Agent sieht frühere Nachrichten in diesem Thread nicht.",
@@ -3738,6 +3740,11 @@
     ]
   ],
   "1bd6cbce8aeaade3": "Nicht geprüft",
+  "40c519a1074b55b2": [
+    "Der andere Rechner konnte nicht rechtzeitig erreicht werden, um Nachricht ",
+    ["id"],
+    " zu prüfen"
+  ],
   "c03213a004ba08db": ["Zitat für Nachricht ", ["id"], " nicht gefunden"],
   "08c6b334958f5fd1": ["Worte von ", ["sender"]],
   "eadf6d75e8303282": "Zitierter Text",
@@ -4200,6 +4207,8 @@
   "46f608cd8fa95054": "Worktree bereit, Setup-Skript fehlgeschlagen",
   "817181fac980f349": "Einrichtung abbrechen",
   "4566e8a4ab1dd088": "Lokal arbeiten",
+  "ad8ddeedb4bd1f1c": "Anderer Rechner hat Zeit überschritten",
+  "7e42ba5a68cca2de": "Nicht gefunden",
   "730db67b8fa5c1ac": [["label"], " · nicht verfügbar"],
   "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
   "a3bf0c85c10be78d": "Nebenchats können keine Nebenchats starten.",
@@ -11188,6 +11197,7 @@
   "2b4bba10fa47d233": "Pfad",
   "f9c26ab7f31b864b": "Thread",
   "9387a8d2fa579d7d": "Rechner",
+  "79fa293db881da1b": "Unterzeichner",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "Für diesen Skill ist keine Beschreibung verfügbar.",
   "d42a2b9261acefcf": "Anweisungen anzeigen",
@@ -13604,6 +13614,14 @@
     ]
   ],
   "920c5e84aca64d97": "Nicht geprüft",
+  "eedb711ecf37c7c8": [
+    "Der andere Rechner konnte nicht rechtzeitig erreicht werden, um Nachricht ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " zu prüfen"
+  ],
   "fd5cc2847a7f1fdc": [
     "Zitat für Nachricht ",
     {

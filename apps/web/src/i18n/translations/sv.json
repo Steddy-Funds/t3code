@@ -8652,8 +8652,12 @@
     " sparades inte med det här utkastet. Bifoga den igen för att skicka den."
   ],
   "4af0db8c5ca54367": "Kommenterat utsnitt av förhandsvisning",
+  "db9a35c126498419": [["label"], " · Den andra datorn svarade inte i tid"],
+  "ea0144b23da24828": [["label"], " · Hittades inte"],
   "eae64567c6b7f98a": "Den här kontexten är inte längre tillgänglig. Ta bort den eller bifoga den igen.",
   "2015dc02d7941a79": "Skärmbilden är inte tillgänglig",
+  "c075b4d58d607205": "Det gick inte att nå den andra datorn i tid för att kontrollera citatet.",
+  "da75301a6064065e": "Citatet kan inte hittas.",
   "2011a2b6ad6ad620": [["label"], ". Visa detaljer"],
   "235efc13ab0959f1": ["Öppna ", ["kind"], " ", ["label"], ": ", ["title"]],
   "da60b023e109ece8": ["Bildbilaga, ", ["name"], ", ", ["size"], ", ", ["status"]],
@@ -10617,6 +10621,13 @@
   ],
   "7e42ba5a68cca2de": "Hittades inte",
   "920c5e84aca64d97": "Inte kontrollerad",
+  "eedb711ecf37c7c8": [
+    "Det gick inte att nå den andra datorn i tid för att kontrollera meddelande ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "Citatet kunde inte hittas för meddelande ",
     {

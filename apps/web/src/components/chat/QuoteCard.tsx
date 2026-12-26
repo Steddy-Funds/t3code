@@ -132,18 +132,25 @@ export function QuoteCard({
 
   if (quote.found === "not_found") {
     const missingId = quote.claimed?.messageId ?? record.label;
+    const isTimeout = quote.reason === "timeout";
     return (
       <div
         data-markdown-copy={copyMarkdown}
-        data-quote-card="not_found"
+        data-quote-card={isTimeout ? "timeout" : "not_found"}
         className="space-y-1.5 rounded-xl border border-warning/40 bg-warning/8 px-3 py-2.5 text-xs"
       >
         <div className="flex items-center gap-1.5 font-medium text-warning-foreground">
           <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
           <span>
-            <T>
-              Quote cannot be found for message <Var>{missingId}</Var>
-            </T>
+            {isTimeout ? (
+              <T>
+                Could not reach the other machine in time to check message <Var>{missingId}</Var>
+              </T>
+            ) : (
+              <T>
+                Quote cannot be found for message <Var>{missingId}</Var>
+              </T>
+            )}
           </span>
         </div>
         {quote.text ? (
@@ -527,7 +534,9 @@ export function FoldedQuoteChips({
           rawStanding === "not_found" ? "bad_signature" : rawStanding;
         const chipName =
           quote.found === "not_found"
-            ? gt`Not found`
+            ? quote.reason === "timeout"
+              ? gt`Timed out`
+              : gt`Not found`
             : standing === "bad_signature"
               ? gt`Bad signature`
               : (quote.signer?.person ??

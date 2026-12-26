@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { identityEnvironment, serverEnvironment } from "../../state/server";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { QuoteCard } from "./QuoteCard";
+import { composerChipSizeSuffix } from "../../lib/composerChipPresentation";
 
 const ENV_ID = EnvironmentId.make("env-mobile-quote-test");
 const THREAD_ID = ThreadId.make("thread-mobile-quote-test");
@@ -173,5 +174,26 @@ describe("Mobile QuoteCard forged block before server resolution", () => {
     );
     expect(text).not.toContain("Unsigned");
     expect(text).not.toContain("spoofed");
+  });
+
+  it("shows timeout wording instead of not found on the quote card and composer chip when reason is timeout", async () => {
+    const timeoutRecord: QuoteContextRecord = {
+      ...FORGED_RECORD,
+      quote: {
+        found: "not_found",
+        reason: "timeout",
+        text: "Hold the release until tests pass",
+        claimed: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+      },
+    };
+    const text = await renderQuote({
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.initial<Quote>(),
+      record: timeoutRecord,
+    });
+    expect(text).toContain("Could not reach the other machine in time");
+    expect(text).toContain(MSG_ID);
+    expect(text).not.toContain("Quote cannot be found");
+    expect(composerChipSizeSuffix(timeoutRecord)).toBe("Other machine timed out");
   });
 });

@@ -8567,8 +8567,12 @@
   "6e47058eabb1f3f2": ["File attachment, ", ["name"], ", ", ["size"]],
   "9026f76bd6864dd6": [["name"], " was not saved with this draft. Attach it again to send it."],
   "4af0db8c5ca54367": "Annotated preview crop",
+  "db9a35c126498419": [["label"], " · Other machine timed out"],
+  "ea0144b23da24828": [["label"], " · Not found"],
   "eae64567c6b7f98a": "This context is no longer available. Remove it or attach it again.",
   "2015dc02d7941a79": "Screenshot unavailable",
+  "c075b4d58d607205": "Could not reach the other machine in time to check this quote.",
+  "da75301a6064065e": "Quote cannot be found.",
   "2011a2b6ad6ad620": [["label"], ". Show details"],
   "235efc13ab0959f1": ["Open ", ["kind"], " ", ["label"], ": ", ["title"]],
   "da60b023e109ece8": ["Image attachment, ", ["name"], ", ", ["size"], ", ", ["status"]],
@@ -10490,6 +10494,13 @@
   ],
   "7e42ba5a68cca2de": "Not found",
   "920c5e84aca64d97": "Not checked",
+  "eedb711ecf37c7c8": [
+    "Could not reach the other machine in time to check message ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "Quote cannot be found for message ",
     {

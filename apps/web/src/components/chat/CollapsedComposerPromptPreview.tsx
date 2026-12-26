@@ -44,6 +44,7 @@ const CONTEXT_REFERENCE_ICONS: Record<
   "review-comment": () => <MessageCircleIcon />,
   thread: () => <MessagesSquareIcon />,
   environment: () => <MonitorIcon />,
+  quote: () => <QuoteIcon />,
 };
 
 // Mirrors the editor's chip: only a draft record of the same kind resolves a reference.

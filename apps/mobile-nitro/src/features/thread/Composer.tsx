@@ -1585,6 +1585,18 @@ export const Composer = memo(function Composer(props: {
       });
       return;
     }
+    if (record?.kind === "quote") {
+      const quote = record.quote;
+      if (quote?.found === "not_found") {
+        void showAlert(
+          record.label,
+          quote.reason === "timeout"
+            ? m(msg("Could not reach the other machine in time to check this quote."))
+            : m(msg("Quote cannot be found.")),
+        );
+      }
+      return;
+    }
     const token = reference ? undefined : collectComposerInlineTokens(`${source} `)[0];
     const path =
       record?.kind === "mention" ? record.path : token?.type === "mention" ? token.value : null;

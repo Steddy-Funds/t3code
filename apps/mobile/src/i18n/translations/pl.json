@@ -3702,6 +3702,8 @@
   "071b8c1c6ac06f60": "Wyślij wiadomość, aby odrzucić i przekierować agenta",
   "38a21c63de1daf72": "Nie udało się dodać cytatu",
   "ec3d4812e6db0664": "Ten cytat sprawiłby, że wiadomość będzie za długa do wysłania. Skróć szkic lub zaznacz mniej tekstu.",
+  "9c90e0aea9fad328": "Nie udało się połączyć z drugą maszyną na czas, aby sprawdzić ten cytat.",
+  "ec39071d6e97325e": "Nie znaleziono cytatu.",
   "63fb55da2b0d1aa9": "Edytowanie wiadomości w kolejce",
   "13f7bdd4cffdd47c": "Model niedostępny. Otwórz ustawienia modelu.",
   "d718fdf33b5ef28a": "Twoja następna wiadomość rozpocznie nową sesję. Agent nie zobaczy wcześniejszych wiadomości w tym wątku.",
@@ -3881,6 +3883,10 @@
     ]
   ],
   "1bd6cbce8aeaade3": "Niesprawdzono",
+  "40c519a1074b55b2": [
+    "Nie udało się połączyć z drugą maszyną na czas, aby sprawdzić wiadomość ",
+    ["id"]
+  ],
   "c03213a004ba08db": ["Nie można znaleźć cytatu dla wiadomości ", ["id"]],
   "08c6b334958f5fd1": ["Słowa: ", ["sender"]],
   "eadf6d75e8303282": "Cytowane słowa",
@@ -4361,6 +4367,8 @@
   "46f608cd8fa95054": "Worktree gotowy, skrypt konfiguracji nie powiódł się",
   "817181fac980f349": "Anuluj konfigurację",
   "4566e8a4ab1dd088": "Pracuj lokalnie",
+  "ad8ddeedb4bd1f1c": "Przekroczono czas połączenia z drugą maszyną",
+  "7e42ba5a68cca2de": "Nie znaleziono",
   "730db67b8fa5c1ac": [["label"], " · niedostępne"],
   "04c97ae61f290b83": "Czaty boczne rozpoczynają się po pierwszej wiadomości.",
   "a3bf0c85c10be78d": "Czaty boczne nie mogą rozpoczynać czatów bocznych.",
@@ -11956,6 +11964,7 @@
   "2b4bba10fa47d233": "Ścieżka",
   "f9c26ab7f31b864b": "Wątek",
   "9387a8d2fa579d7d": "Maszyna",
+  "79fa293db881da1b": "Sygnatariusz",
   "4430660a0919afca": "Umiejętność",
   "0b63f56d3b1ca80b": "Dla tej umiejętności nie ma dostępnego opisu.",
   "d42a2b9261acefcf": "Wyświetl instrukcje",
@@ -14639,6 +14648,13 @@
     ]
   ],
   "920c5e84aca64d97": "Niesprawdzono",
+  "eedb711ecf37c7c8": [
+    "Nie udało się połączyć z drugą maszyną na czas, aby sprawdzić wiadomość ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "Nie można znaleźć cytatu dla wiadomości ",
     {

@@ -3597,6 +3597,8 @@
   "071b8c1c6ac06f60": "Envoyez un message pour refuser et réorienter l’agent",
   "38a21c63de1daf72": "Impossible d’ajouter la citation",
   "ec3d4812e6db0664": "Avec cette citation, le message serait trop long pour être envoyé. Raccourcissez le brouillon ou sélectionnez moins de texte.",
+  "9c90e0aea9fad328": "Impossible de joindre l’autre machine à temps pour vérifier cette citation.",
+  "ec39071d6e97325e": "Citation introuvable.",
   "63fb55da2b0d1aa9": "Modification d’un message en file d’attente",
   "13f7bdd4cffdd47c": "Modèle indisponible. Ouvrez les paramètres du modèle.",
   "d718fdf33b5ef28a": "Votre prochain message démarre une nouvelle session. L’agent ne verra pas les messages précédents de ce fil.",
@@ -3777,6 +3779,10 @@
     ]
   ],
   "1bd6cbce8aeaade3": "Non vérifié",
+  "40c519a1074b55b2": [
+    "Impossible de joindre l’autre machine à temps pour vérifier le message ",
+    ["id"]
+  ],
   "c03213a004ba08db": ["Citation introuvable pour le message ", ["id"]],
   "08c6b334958f5fd1": ["Mots de ", ["sender"]],
   "eadf6d75e8303282": "Mots cités",
@@ -4241,6 +4247,8 @@
   "46f608cd8fa95054": "Worktree prêt, échec du script de configuration",
   "817181fac980f349": "Annuler la configuration",
   "4566e8a4ab1dd088": "Travailler en local",
+  "ad8ddeedb4bd1f1c": "Délai dépassé pour l’autre machine",
+  "7e42ba5a68cca2de": "Introuvable",
   "730db67b8fa5c1ac": [["label"], " · indisponible"],
   "04c97ae61f290b83": "Les discussions annexes sont disponibles après le premier message.",
   "a3bf0c85c10be78d": "Les discussions annexes ne peuvent pas lancer de discussions annexes.",
@@ -11208,6 +11216,7 @@
   "2b4bba10fa47d233": "Chemin",
   "f9c26ab7f31b864b": "Fil",
   "9387a8d2fa579d7d": "Machine",
+  "79fa293db881da1b": "Signataire",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "Aucune description n’est disponible pour ce skill.",
   "d42a2b9261acefcf": "Voir les instructions",
@@ -13634,6 +13643,13 @@
     ]
   ],
   "920c5e84aca64d97": "Non vérifié",
+  "eedb711ecf37c7c8": [
+    "Impossible de joindre l’autre machine à temps pour vérifier le message ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "Citation introuvable pour le message ",
     {

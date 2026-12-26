@@ -3578,6 +3578,8 @@
   "071b8c1c6ac06f60": "Envie uma mensagem para recusar e redirecionar o agente",
   "38a21c63de1daf72": "Não foi possível adicionar a citação",
   "ec3d4812e6db0664": "Esta citação deixa a mensagem longa demais para enviar. Encurte o rascunho ou selecione menos texto.",
+  "9c90e0aea9fad328": "Não foi possível contatar a outra máquina a tempo para verificar esta citação.",
+  "ec39071d6e97325e": "Não foi possível encontrar a citação.",
   "63fb55da2b0d1aa9": "Editando mensagem da fila",
   "13f7bdd4cffdd47c": "Modelo indisponível. Abra as configurações de modelo.",
   "d718fdf33b5ef28a": "Sua próxima mensagem inicia uma sessão nova. O agente não verá as mensagens anteriores desta thread.",
@@ -3758,6 +3760,10 @@
     ]
   ],
   "1bd6cbce8aeaade3": "Não verificado",
+  "40c519a1074b55b2": [
+    "Não foi possível contatar a outra máquina a tempo para verificar a mensagem ",
+    ["id"]
+  ],
   "c03213a004ba08db": ["Não foi possível encontrar a citação da mensagem ", ["id"]],
   "08c6b334958f5fd1": ["Palavras de ", ["sender"]],
   "eadf6d75e8303282": "Palavras citadas",
@@ -4222,6 +4228,8 @@
   "46f608cd8fa95054": "Worktree pronto, falha no script de configuração",
   "817181fac980f349": "Cancelar configuração",
   "4566e8a4ab1dd088": "Trabalhar localmente",
+  "ad8ddeedb4bd1f1c": "A outra máquina não respondeu a tempo",
+  "7e42ba5a68cca2de": "Não encontrado",
   "730db67b8fa5c1ac": [["label"], " · indisponível"],
   "04c97ae61f290b83": "Os chats paralelos começam após a primeira mensagem.",
   "a3bf0c85c10be78d": "Chats paralelos não podem iniciar chats paralelos.",
@@ -11142,6 +11150,7 @@
   "2b4bba10fa47d233": "Caminho",
   "f9c26ab7f31b864b": "Thread",
   "9387a8d2fa579d7d": "Máquina",
+  "79fa293db881da1b": "Signatário",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "Não há descrição disponível para esta skill.",
   "d42a2b9261acefcf": "Ver instruções",
@@ -13556,6 +13565,13 @@
     ]
   ],
   "920c5e84aca64d97": "Não verificado",
+  "eedb711ecf37c7c8": [
+    "Não foi possível contatar a outra máquina a tempo para verificar a mensagem ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "Não foi possível encontrar a citação da mensagem ",
     {

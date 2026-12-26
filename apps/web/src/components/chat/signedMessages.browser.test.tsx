@@ -1157,4 +1157,57 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
     await expect.element(page.getByText("Agent", { exact: true })).toBeVisible();
     expect(page.getByRole("button", { name: "Sign this" }).query()).toBeNull();
   });
+
+  it("shows timeout wording instead of not found on quote cards, folded chips, and composer chips", async () => {
+    setup();
+    const timeoutRecord: QuoteContextRecord = {
+      version: 1,
+      contextId: ComposerContextId.make("quote-timeout-1"),
+      kind: "quote",
+      label: "Quoted message",
+      request: {
+        environmentId: ENV_ID,
+        threadId: THREAD_ID,
+        messageId: MSG_ID,
+      },
+      quote: {
+        found: "not_found",
+        reason: "timeout",
+        text: "Hold the release until tests pass",
+        claimed: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+      },
+    };
+    const draftRecords = new Map([
+      [timeoutRecord.contextId, { kind: "quote" as const, record: timeoutRecord }],
+    ]);
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <TimelineRowCtx value={makeTimelineCtx()}>
+          <QuoteCard record={timeoutRecord} />
+          <FoldedQuoteChips records={[timeoutRecord]} />
+          <ComposerContextRecordsContext value={draftRecords}>
+            <ComposerContextReferenceChip
+              kind="quote"
+              contextId={timeoutRecord.contextId}
+              label={timeoutRecord.label}
+              onRemove={() => {}}
+            />
+          </ComposerContextRecordsContext>
+        </TimelineRowCtx>
+      </AppAtomRegistryProvider>,
+    );
+
+    await expect
+      .element(
+        screen.getByText(`Could not reach the other machine in time to check message ${MSG_ID}`),
+      )
+      .toBeVisible();
+    await expect.element(screen.getByText("Timed out", { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByText("Quoted message · Other machine timed out"))
+      .toBeVisible();
+    expect(screen.getByText(/Quote cannot be found/).query()).toBeNull();
+    expect(screen.getByText("Not found", { exact: true }).query()).toBeNull();
+  });
 });

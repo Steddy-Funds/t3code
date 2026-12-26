@@ -86,7 +86,7 @@ const nullOverridesAtom = Atom.make<IdentityOverridesSnapshot | null>(null).pipe
 
 const falseAtom = Atom.make(false).pipe(Atom.withLabel("signed-messages:false"));
 
-export const environmentRosterAtom = Atom.family((environmentId: EnvironmentId) =>
+const environmentRosterAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): IdentityRosterSnapshot | null => {
     const seeded = get(seededIdentityRosterAtom).get(environmentId);
     if (seeded) return seeded;
@@ -95,7 +95,7 @@ export const environmentRosterAtom = Atom.family((environmentId: EnvironmentId) 
   }).pipe(Atom.withLabel(`signed-messages:roster:${environmentId}`)),
 );
 
-export const environmentOverridesAtom = Atom.family((environmentId: EnvironmentId) =>
+const environmentOverridesAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): IdentityOverridesSnapshot | null => {
     const seeded = get(seededIdentityOverridesAtom).get(environmentId);
     if (seeded) return seeded;
@@ -144,7 +144,7 @@ const desktopSigningKeysAtom = Atom.make<DesktopSigningKeysState | null>(null).p
 
 let desktopSigningKeysLoadStarted = false;
 
-export async function refreshDesktopSigningKeys(): Promise<DesktopSigningKeysState | null> {
+async function refreshDesktopSigningKeys(): Promise<DesktopSigningKeysState | null> {
   const bridge = getDesktopIdentityBridge();
   if (!bridge) {
     appAtomRegistry.set(desktopSigningKeysAtom, null);
@@ -172,7 +172,7 @@ export const localMessageChecksAtom = Atom.make<ReadonlyMap<string, DesktopLocal
   new Map(),
 ).pipe(Atom.keepAlive, Atom.withLabel("signed-messages:local-checks"));
 
-export function localMessageCheckKey(ref: MessageRef, armored: string): string {
+function localMessageCheckKey(ref: MessageRef, armored: string): string {
   return `${ref.environmentId}:${ref.threadId}:${ref.messageId}:${armored.slice(0, 64)}`;
 }
 
@@ -185,7 +185,7 @@ export function useLocalMessageCheck(
   return checks.get(localMessageCheckKey(ref, armored)) ?? null;
 }
 
-export function setLocalMessageCheck(
+function setLocalMessageCheck(
   ref: MessageRef,
   armored: string,
   result: DesktopLocalCheckResult,
@@ -397,9 +397,9 @@ export interface ComposerReplacingMessage {
   readonly preview: string;
 }
 
-export const composerReplacingMessageAtom = Atom.make<
-  ReadonlyMap<string, ComposerReplacingMessage>
->(new Map()).pipe(Atom.keepAlive, Atom.withLabel("signed-messages:composer-replacing"));
+const composerReplacingMessageAtom = Atom.make<ReadonlyMap<string, ComposerReplacingMessage>>(
+  new Map(),
+).pipe(Atom.keepAlive, Atom.withLabel("signed-messages:composer-replacing"));
 
 export function readComposerReplacingMessage(
   target: ComposerThreadTarget,
@@ -503,7 +503,7 @@ export function withStartTurnSigningOptions<T extends Record<string, unknown>>(
   };
 }
 
-export function hasRecordedOverrideForReplacement(input: {
+function hasRecordedOverrideForReplacement(input: {
   readonly environmentId: EnvironmentId;
   readonly target: MessageRef;
   readonly by: MessageRef;

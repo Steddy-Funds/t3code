@@ -8769,8 +8769,12 @@
     " wurde nicht mit diesem Entwurf gespeichert. Hänge die Datei erneut an, um sie zu senden."
   ],
   "4af0db8c5ca54367": "Kommentierter Vorschauausschnitt",
+  "db9a35c126498419": [["label"], " · Anderer Rechner hat Zeit überschritten"],
+  "ea0144b23da24828": [["label"], " · Nicht gefunden"],
   "eae64567c6b7f98a": "Dieser Kontext ist nicht mehr verfügbar. Entferne ihn oder hänge ihn erneut an.",
   "2015dc02d7941a79": "Screenshot nicht verfügbar",
+  "c075b4d58d607205": "Der andere Rechner konnte nicht rechtzeitig erreicht werden, um dieses Zitat zu prüfen.",
+  "da75301a6064065e": "Zitat nicht gefunden.",
   "2011a2b6ad6ad620": [["label"], ". Details anzeigen"],
   "235efc13ab0959f1": [["kind"], " ", ["label"], " öffnen: ", ["title"]],
   "da60b023e109ece8": ["Bildanhang, ", ["name"], ", ", ["size"], ", ", ["status"]],
@@ -10772,6 +10776,14 @@
   ],
   "7e42ba5a68cca2de": "Nicht gefunden",
   "920c5e84aca64d97": "Nicht geprüft",
+  "eedb711ecf37c7c8": [
+    "Der andere Rechner konnte nicht rechtzeitig erreicht werden, um Nachricht ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " zu prüfen"
+  ],
   "fd5cc2847a7f1fdc": [
     "Zitat für Nachricht ",
     {

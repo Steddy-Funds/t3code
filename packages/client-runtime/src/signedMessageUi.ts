@@ -55,7 +55,7 @@ export interface MessageStandingDisplay {
   readonly replaces: OverrideRecord | null;
 }
 
-export function normalizeFingerprint(fingerprint: string): string {
+function normalizeFingerprint(fingerprint: string): string {
   return fingerprint.replace(/\s+/g, "").toUpperCase();
 }
 
@@ -77,7 +77,7 @@ export function findRosterKey(
   );
 }
 
-export function countRosterPeople(
+function countRosterPeople(
   roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined,
 ): number {
   if (!roster) return 0;
@@ -131,7 +131,7 @@ export function findOverriddenByMessage(
   return null;
 }
 
-export function resolveLocalMacComparison(
+function resolveLocalMacComparison(
   serverSignature: MessageSignature | undefined,
   localCheck: DesktopLocalCheckResult | null | undefined,
 ): LocalMacCheckComparison | null {
@@ -470,7 +470,7 @@ export interface ParsedQuoteRequestPreview {
   readonly format?: "sig" | "gpg" | undefined;
 }
 
-export function parseQuoteRequestPreview(request: QuoteRequest): ParsedQuoteRequestPreview {
+function parseQuoteRequestPreview(request: QuoteRequest): ParsedQuoteRequestPreview {
   const carried = "carried" in request ? request.carried : undefined;
   if (carried) {
     const parsed = signedBlock.parse(carried);

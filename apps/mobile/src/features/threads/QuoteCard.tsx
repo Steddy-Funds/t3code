@@ -115,6 +115,7 @@ export function QuoteCard({
 
   if (quote.found === "not_found") {
     const missingId = quote.claimed?.messageId ?? record.label;
+    const isTimeout = quote.reason === "timeout";
     return (
       <View className="mt-2 gap-1.5 rounded-xl border border-warning/35 bg-warning/10 px-2.5 py-2">
         <View className="flex-row items-center gap-1.5">
@@ -124,9 +125,15 @@ export function QuoteCard({
             tintColorClassName="accent-warning"
           />
           <Text className="flex-1 font-t3-medium text-xs text-warning">
-            <T>
-              Quote cannot be found for message <Var>{missingId}</Var>
-            </T>
+            {isTimeout ? (
+              <T>
+                Could not reach the other machine in time to check message <Var>{missingId}</Var>
+              </T>
+            ) : (
+              <T>
+                Quote cannot be found for message <Var>{missingId}</Var>
+              </T>
+            )}
           </Text>
         </View>
         {quote.text ? (

@@ -9662,8 +9662,12 @@
     " nie zostało zapisane z tym szkicem. Załącz ponownie, aby wysłać."
   ],
   "4af0db8c5ca54367": "Wycinek podglądu z adnotacjami",
+  "db9a35c126498419": [["label"], " · Przekroczono czas połączenia z drugą maszyną"],
+  "ea0144b23da24828": [["label"], " · Nie znaleziono"],
   "eae64567c6b7f98a": "Ten kontekst nie jest już dostępny. Usuń go albo załącz ponownie.",
   "2015dc02d7941a79": "Zrzut ekranu niedostępny",
+  "c075b4d58d607205": "Nie udało się połączyć z drugą maszyną na czas, aby sprawdzić ten cytat.",
+  "da75301a6064065e": "Nie znaleziono cytatu.",
   "2011a2b6ad6ad620": [["label"], ". Pokaż szczegóły"],
   "235efc13ab0959f1": ["Otwórz ", ["kind"], " ", ["label"], ": ", ["title"]],
   "da60b023e109ece8": ["Załącznik obrazu, ", ["name"], ", ", ["size"], ", ", ["status"]],
@@ -11698,6 +11702,13 @@
   ],
   "7e42ba5a68cca2de": "Nie znaleziono",
   "920c5e84aca64d97": "Niesprawdzono",
+  "eedb711ecf37c7c8": [
+    "Nie udało się połączyć z drugą maszyną na czas, aby sprawdzić wiadomość ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "Nie można znaleźć cytatu dla wiadomości ",
     {

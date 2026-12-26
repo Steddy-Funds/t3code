@@ -90,6 +90,7 @@ export function QuoteCard(props: {
 
   if (quote.found === "not_found") {
     const missingId = quote.claimed?.messageId ?? props.record.label;
+    const isTimeout = quote.reason === "timeout";
     return (
       <View
         layout={{ padding: 10, gap: 6 }}
@@ -98,7 +99,11 @@ export function QuoteCard(props: {
         <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Icon name="exclamationmark.triangle" size={13} color={theme.warning} />
           <Text fontSize={12} fontWeight="medium" color={theme.warning} layout={{ flex: 1 }}>
-            {m(msg`Quote cannot be found for message ${{ id: missingId }}`)}
+            {isTimeout
+              ? m(
+                  msg`Could not reach the other machine in time to check message ${{ id: missingId }}`,
+                )
+              : m(msg`Quote cannot be found for message ${{ id: missingId }}`)}
           </Text>
         </View>
         {quote.text ? (

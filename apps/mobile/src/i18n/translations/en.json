@@ -3519,6 +3519,8 @@
   "071b8c1c6ac06f60": "Send a message to decline and redirect the agent",
   "38a21c63de1daf72": "Could not add quote",
   "ec3d4812e6db0664": "This quote would make the message too long to send. Shorten the draft or select less text.",
+  "9c90e0aea9fad328": "Could not reach the other machine in time to check this quote.",
+  "ec39071d6e97325e": "Quote cannot be found.",
   "63fb55da2b0d1aa9": "Editing queued message",
   "13f7bdd4cffdd47c": "Model unavailable. Open model settings.",
   "d718fdf33b5ef28a": "Your next message starts a fresh session. The agent won't see earlier messages in this thread.",
@@ -3698,6 +3700,7 @@
     ]
   ],
   "1bd6cbce8aeaade3": "Not checked",
+  "40c519a1074b55b2": ["Could not reach the other machine in time to check message ", ["id"]],
   "c03213a004ba08db": ["Quote cannot be found for message ", ["id"]],
   "08c6b334958f5fd1": [["sender"], "’s words"],
   "eadf6d75e8303282": "Quoted words",
@@ -4160,6 +4163,8 @@
   "46f608cd8fa95054": "Worktree ready, setup script failed",
   "817181fac980f349": "Cancel setup",
   "4566e8a4ab1dd088": "Work locally",
+  "ad8ddeedb4bd1f1c": "Other machine timed out",
+  "7e42ba5a68cca2de": "Not found",
   "730db67b8fa5c1ac": [["label"], " · unavailable"],
   "04c97ae61f290b83": "Side chats start after the first message.",
   "a3bf0c85c10be78d": "Side chats cannot start side chats.",
@@ -10935,6 +10940,7 @@
   "2b4bba10fa47d233": "Path",
   "f9c26ab7f31b864b": "Thread",
   "9387a8d2fa579d7d": "Machine",
+  "79fa293db881da1b": "Signer",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "No description is available for this skill.",
   "d42a2b9261acefcf": "View instructions",
@@ -13328,6 +13334,13 @@
     ]
   ],
   "920c5e84aca64d97": "Not checked",
+  "eedb711ecf37c7c8": [
+    "Could not reach the other machine in time to check message ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "fd5cc2847a7f1fdc": [
     "Quote cannot be found for message ",
     {

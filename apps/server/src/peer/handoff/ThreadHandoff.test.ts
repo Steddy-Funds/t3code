@@ -55,6 +55,11 @@ import {
 } from "../../../testkit/CapturingCodexAdapter.ts";
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import { key, signed } from "../../identity/signing.testkit.ts";
+import { buildSignedBytes } from "@t3tools/shared/signedText";
+import { signBytesWithOpenPgp } from "@t3tools/shared/signatureVerify.testkit";
+import * as SignatureCheck from "../../identity/SignatureCheck.ts";
+import * as IdentityRoster from "../../identity/IdentityRoster.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -230,6 +235,13 @@ const serveBox = (
   Effect.gen(function* () {
     const core = yield* Layer.mergeAll(
       ThreadImportService.layer.pipe(
+        Layer.provideMerge(
+          SignatureCheck.layer.pipe(
+            Layer.provideMerge(SignatureCheck.layerAttachBridge),
+            Layer.provideMerge(IdentityRoster.layer),
+            Layer.provide(SqlitePersistence.layerMemory),
+          ),
+        ),
         Layer.provideMerge(layerOrchestration("box", boxRepo, captured)),
       ),
       VcsProcess.layer,
@@ -289,6 +301,7 @@ const serveBox = (
     return {
       ...served,
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
+      roster: Context.get(core, IdentityRoster.IdentityRoster),
     };
   });
 
@@ -1959,4 +1972,107 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
       ).toContain(lastError);
     }),
   ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "handoff rechecks signed messages on the receiver and carries >200k signed text without its signature",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(laptopRepo, turns);
+        yield* linkTo(a.links, b, "full-access");
+        const signer = yield* key("alice");
+        yield* b.roster.pinFirst(signer);
+        const id = ThreadId.make("thread:laptop-signed-handoff");
+        yield* createThread(a, laptopRepo, id);
+        const shortId = MessageId.make("message:signed-short");
+        const shortText = "Keep these exact signed words.";
+        const to = { environmentId: laptop.environmentId, threadId: id };
+        const shortBase = yield* signed(signer, { to, id: shortId });
+        const shortArmored = yield* Effect.promise(async () =>
+          (
+            await signBytesWithOpenPgp(
+              buildSignedBytes(shortBase.statement, shortText),
+              signer.privateKey,
+              shortBase.statement.date,
+            )
+          ).trim(),
+        );
+        yield* a.orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:send:signed-short"),
+          threadId: id,
+          messageId: shortId,
+          text: shortText,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* a.orchestrator.dispatch({
+          type: "message.signature.attach",
+          commandId: CommandId.make("command:attach:signed-short"),
+          threadId: id,
+          messageId: shortId,
+          signature: {
+            statement: shortBase.statement,
+            armored: shortArmored,
+            fingerprint: signer.fingerprint,
+            checkedAt: shortBase.statement.date,
+            verdict: { is: "bad", why: "mismatch" },
+          },
+        });
+        yield* idle(a.orchestrator, id);
+
+        const longId = MessageId.make("message:signed-long");
+        const longText = "L".repeat(200_050);
+        const longBase = yield* signed(signer, { to, id: longId });
+        const existing = (yield* a.orchestrator.getThreadProjection(id)).messages.find(
+          (m) => m.id === shortId,
+        )!;
+        yield* a.sink.write({
+          events: [
+            {
+              id: EventId.make("event:signed-long"),
+              type: "message.updated",
+              threadId: id,
+              occurredAt: existing.updatedAt,
+              payload: {
+                ...existing,
+                id: longId,
+                runId: null,
+                nodeId: null,
+                text: longText,
+                signature: {
+                  statement: longBase.statement,
+                  armored: longBase.armored,
+                  fingerprint: signer.fingerprint,
+                  checkedAt: longBase.statement.date,
+                  verdict: { is: "valid" },
+                },
+              },
+            },
+          ],
+        });
+
+        const moved = yield* a.handoff.start({
+          threadId: id,
+          environmentId: box.environmentId,
+          projectId: ProjectId.make("project:box"),
+        });
+        if (moved.state !== "departed") return yield* Effect.die("not departed");
+        const arrived = yield* b.orchestrator.getThreadProjection(moved.threadId);
+        const shortArrived = arrived.messages.find((m) => m.text === shortText);
+        expect(shortArrived).toBeDefined();
+        expect(shortArrived?.signature?.verdict.is).toBe("valid");
+        const longArrived = arrived.messages.find((m) => m.text.startsWith("LLLL"));
+        expect(longArrived).toBeDefined();
+        expect(longArrived?.text).toBe("L".repeat(200_000));
+        expect(longArrived?.signature).toBeUndefined();
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );

@@ -1,5 +1,8 @@
 import {
   OrchestrationV2CheckpointFileSummary,
+  OrchestrationMessageContext,
+  MessageSignature,
+  type OrchestrationV2ConversationMessage,
   type CheckpointId,
   type MessageId,
   type NodeId,
@@ -18,17 +21,22 @@ import * as Schema from "effect/Schema";
  * restore is exact.
  */
 export interface DedupedBodySource {
-  readonly messageText: (id: MessageId) => string | undefined;
+  readonly message: (
+    id: MessageId,
+  ) => Pick<OrchestrationV2ConversationMessage, "text" | "signature" | "context"> | undefined;
   readonly checkpointFiles: (id: CheckpointId) => OrchestrationV2Checkpoint["files"] | undefined;
   readonly subagent: (id: NodeId) => WithSubagentBodies | undefined;
 }
 
-type SubagentBodies = Pick<OrchestrationV2Subagent, "prompt" | "result">;
+type SubagentBodies = Pick<OrchestrationV2Subagent, "prompt" | "result" | "context">;
 type WithSubagentBodies = SubagentBodies & {
+  readonly contextOmitted?: true;
   readonly promptOmitted?: true;
   readonly resultOmitted?: true;
 };
 
+const sameContext = Schema.toEquivalence(OrchestrationMessageContext);
+const sameSignature = Schema.toEquivalence(MessageSignature);
 const sameCheckpointFiles = Schema.toEquivalence(
   Schema.Array(OrchestrationV2CheckpointFileSummary),
 );
@@ -40,12 +48,16 @@ export function dedupeSubagentBodies<T extends WithSubagentBodies>(
 ): T {
   const prompt = value.prompt !== "" && previous?.prompt === value.prompt;
   const result = value.result !== null && previous?.result === value.result;
-  if (!prompt && !result) return value;
+  const omitContext =
+    value.context && previous?.context && sameContext(value.context, previous.context);
+  if (!prompt && !result && !omitContext) return value;
+  const { context, ...rest } = value;
   return {
-    ...value,
+    ...rest,
+    ...(omitContext ? { contextOmitted: true as const } : context ? { context } : {}),
     ...(prompt ? { prompt: "", promptOmitted: true as const } : {}),
     ...(result ? { result: null, resultOmitted: true as const } : {}),
-  };
+  } as T;
 }
 
 /**
@@ -63,17 +75,24 @@ export function restoreSubagentBodies<T extends WithSubagentBodies>(
     value.promptOmitted === true && value.prompt === "" && previous.prompt !== "";
   const restoreResult =
     value.resultOmitted === true && value.result === null && previous.result !== null;
-  if (!restorePrompt && !restoreResult) return value;
+  const restoreContext = value.contextOmitted && previous.context;
+  if (!restorePrompt && !restoreResult && !restoreContext) return value;
   const keepPromptOmitted = restorePrompt
     ? previous.promptOmitted === true
     : value.promptOmitted === true;
   const keepResultOmitted = restoreResult
     ? previous.resultOmitted === true
     : value.resultOmitted === true;
-  const { promptOmitted: _promptOmitted, resultOmitted: _resultOmitted, ...rest } = value;
+  const {
+    promptOmitted: _promptOmitted,
+    resultOmitted: _resultOmitted,
+    contextOmitted,
+    ...rest
+  } = value;
   // Dropping both optional markers from `T` and keeping any still-omitted marker leaves a `T`.
   return {
     ...rest,
+    ...(restoreContext ? { context: restoreContext } : contextOmitted ? { contextOmitted } : {}),
     ...(restorePrompt ? { prompt: previous.prompt } : {}),
     ...(keepPromptOmitted ? { promptOmitted: true as const } : {}),
     ...(restoreResult ? { result: previous.result } : {}),
@@ -87,10 +106,36 @@ export function dedupeTurnItemBodies(
 ): OrchestrationV2TurnItem {
   switch (item.type) {
     case "user_message":
-    case "assistant_message":
-      return item.text !== "" && source.messageText(item.messageId) === item.text
-        ? { ...item, text: "", textOmitted: true }
-        : item;
+    case "assistant_message": {
+      const message = source.message(item.messageId);
+      if (!message) return item;
+      const text =
+        item.text !== "" && message.text === item.text
+          ? { text: "", textOmitted: true as const }
+          : undefined;
+      if (item.type === "user_message") {
+        const omitContext =
+          item.context?.records.some((record) => record.kind === "quote") &&
+          message.context &&
+          sameContext(item.context, message.context);
+        const omitSignature =
+          item.signature && message.signature && sameSignature(item.signature, message.signature);
+        if (omitContext || omitSignature) {
+          const { context, signature, ...rest } = item;
+          return {
+            ...rest,
+            ...text,
+            ...(omitContext ? { contextOmitted: true as const } : context ? { context } : {}),
+            ...(omitSignature
+              ? { signatureOmitted: true as const }
+              : signature
+                ? { signature }
+                : {}),
+          };
+        }
+      }
+      return text ? { ...item, ...text } : item;
+    }
     case "checkpoint": {
       const files = source.checkpointFiles(item.checkpointId);
       return item.files.length > 0 && files !== undefined && sameCheckpointFiles(files, item.files)
@@ -111,10 +156,31 @@ export function restoreTurnItemBodies(
   switch (item.type) {
     case "user_message":
     case "assistant_message": {
-      const text = item.textOmitted === true ? source.messageText(item.messageId) : undefined;
-      if (text === undefined) return item;
-      const { textOmitted: _textOmitted, ...rest } = item;
-      return { ...rest, text };
+      if (
+        !item.textOmitted &&
+        !(item.type === "user_message" && (item.contextOmitted || item.signatureOmitted))
+      )
+        return item;
+      const message = source.message(item.messageId);
+      if (!message) return item;
+      const { textOmitted, ...rest } = item;
+      const text = textOmitted ? message.text : item.text;
+      if (rest.type !== "user_message") return { ...rest, text };
+      const { contextOmitted, signatureOmitted, ...body } = rest;
+      return {
+        ...body,
+        text,
+        ...(contextOmitted
+          ? message.context
+            ? { context: message.context }
+            : { contextOmitted }
+          : {}),
+        ...(signatureOmitted
+          ? message.signature
+            ? { signature: message.signature }
+            : { signatureOmitted }
+          : {}),
+      };
     }
     case "checkpoint": {
       const files =
@@ -138,14 +204,12 @@ export function restoreTurnItemBodies(
 
 /** Builds each index on first lookup, so a snapshot without marked items builds none. */
 function snapshotBodySource(projection: OrchestrationV2ThreadProjection): DedupedBodySource {
-  let messages: Map<MessageId, string> | undefined;
+  let messages: Map<MessageId, OrchestrationV2ConversationMessage> | undefined;
   let checkpoints: Map<CheckpointId, OrchestrationV2Checkpoint["files"]> | undefined;
   let subagents: Map<NodeId, OrchestrationV2Subagent> | undefined;
   return {
-    messageText: (id) =>
-      (messages ??= new Map(projection.messages.map((message) => [message.id, message.text]))).get(
-        id,
-      ),
+    message: (id) =>
+      (messages ??= new Map(projection.messages.map((message) => [message.id, message]))).get(id),
     checkpointFiles: (id) =>
       (checkpoints ??= new Map(
         projection.checkpoints.map((checkpoint) => [checkpoint.id, checkpoint.files]),
@@ -203,15 +267,13 @@ export function restoreSnapshotBodies(
 function historyPageBodySource(
   page: Pick<OrchestrationV2ThreadHistoryPage, "messages" | "subagents">,
 ): DedupedBodySource {
-  let messages: Map<MessageId, string> | undefined;
+  let messages: Map<MessageId, OrchestrationV2ConversationMessage> | undefined;
   let subagents: Map<NodeId, OrchestrationV2Subagent> | undefined;
   return {
-    messageText: (id) =>
+    message: (id) =>
       page.messages === undefined || page.messages.length === 0
         ? undefined
-        : (messages ??= new Map(page.messages.map((message) => [message.id, message.text]))).get(
-            id,
-          ),
+        : (messages ??= new Map(page.messages.map((message) => [message.id, message]))).get(id),
     checkpointFiles: () => undefined,
     subagent: (id) =>
       page.subagents === undefined || page.subagents.length === 0

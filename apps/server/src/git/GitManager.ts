@@ -1,3 +1,4 @@
+import { ReadPromptIdentity } from "../orchestration-v2/PromptIdentity.ts";
 import * as Arr from "effect/Array";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
@@ -1009,9 +1010,13 @@ export const make = Effect.gen(function* () {
     function* (threadId: ThreadId | undefined) {
       if (threadId === undefined) return NO_THREAD_CONTEXT;
       const { thread, runs, visibleTurnItems } = yield* threads.getThreadProjection(threadId);
+      const readIdentity = yield* ReadPromptIdentity;
+      const identity = yield* readIdentity(
+        visibleTurnItems.flatMap(({ item }) => (item.type === "user_message" ? [item] : [])),
+      );
       const selected = selectHistory({
         messages: visibleTurnItems.flatMap(
-          ({ item }) => historicalMessage(limitCommandOutput(item)) ?? [],
+          ({ item }) => historicalMessage(limitCommandOutput(item), identity) ?? [],
         ),
         coverage: "Digest of the thread that made this change, oldest first.",
         budget: PR_THREAD_CONTEXT_BYTES,

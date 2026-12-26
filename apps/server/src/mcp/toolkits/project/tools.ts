@@ -36,6 +36,11 @@ import {
 import * as FileSystem from "effect/FileSystem";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import * as IdentityRoster from "../../../identity/IdentityRoster.ts";
+import * as Overrides from "../../../identity/Overrides.ts";
+import * as SignatureCheck from "../../../identity/SignatureCheck.ts";
+import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -295,6 +300,11 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ProviderRegistry.ProviderRegistry,
     DocumentText.DocumentText,
     Digest.Digest,
+    EventSink.EventSinkV2,
+    IdentityRoster.IdentityRoster,
+    Overrides.Overrides,
+    ServerEnvironment.ServerEnvironmentIdentity,
+    SignatureCheck.SignatureCheck,
   ],
 })
   .annotate(Tool.Destructive, true)

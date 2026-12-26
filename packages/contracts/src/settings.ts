@@ -2448,6 +2448,7 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   {
     settingsPath: Schema.String,
     operation: ServerSettingsOperation,
+    missingSigningKey: Schema.optional(Schema.Literal(true)),
     providerInstanceId: Schema.optional(Schema.String),
     environmentVariable: Schema.optional(Schema.String),
     /** For `write-managed-setting`: the locked dot path and who manages it. */
@@ -2467,6 +2468,9 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
         this.managedBy,
         this.providerLabel ?? this.providerInstanceId ?? "this",
       );
+    }
+    if (this.missingSigningKey) {
+      return "Add at least one person's key to the identity roster before turning on Signed messages only.";
     }
     if (this.operation === "retire-saved-value")
       return `T3 already goes on hiding ${MAX_RETIRED_SAVED_VALUES} removed or replaced values of this project, and can't keep another one. Nothing was changed. Say that the value wasn't a secret when you remove it, or delete threads whose sandboxes and saved work you no longer need.`;

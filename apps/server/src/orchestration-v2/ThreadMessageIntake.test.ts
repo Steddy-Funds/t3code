@@ -1,7 +1,23 @@
-// oxlint-disable effecttsgo/node-builtin-import -- seeds and reads attachment files synchronously to assert what intake stored
+// oxlint-disable effecttsgo/node-builtin-import -- seeds attachment files and launches the server entrypoint over a loopback socket
+import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
+import * as NodeURL from "node:url";
 
+import { buildSignedBytes, computeContextSha256 } from "@t3tools/shared/signedText";
+import {
+  generateThrowawayKey,
+  signBytesWithOpenPgp,
+} from "@t3tools/shared/signatureVerify.testkit";
+
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as Identity from "../identity/index.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
@@ -26,6 +42,7 @@ import {
   type OrchestrationV2ServerCommand,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -72,6 +89,20 @@ const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
 }).pipe(
   Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   Layer.provideMerge(ServerSettings.layerTest()),
+  Layer.provideMerge(NodeCrypto.layerDigest),
+  Layer.provideMerge(
+    Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+      getEnvironmentId: Effect.succeed(EnvironmentId.make("env-local")),
+    }),
+  ),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      Identity.layerBase.pipe(
+        Layer.provide([SqlitePersistence.layerMemory, FetchHttpClient.layer]),
+      ),
+      Identity.Overrides.layerStub,
+    ),
+  ),
 );
 
 function makeIntakeRuntime(captured: Array<OrchestrationV2ServerCommand>) {
@@ -558,7 +589,7 @@ it.effect(
         yield* wsClient[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
           type: "message.dispatch",
           createdBy: "user",
-          creationSource: "web",
+          creationSource: "server",
           commandId: CommandId.make("ws-dispatch-forged-quote"),
           threadId,
           messageId: MessageId.make("msg-1"),
@@ -599,7 +630,7 @@ it.effect(
           commandId: CommandId.make("ws-quick-action-forged-quote"),
           threadId,
           messageId: MessageId.make("msg-2"),
-          creationSource: "web",
+          creationSource: "mcp",
           offer: {
             runId: RunId.make("run-1"),
             actions: [{ id: "go", label: "Go on" }],
@@ -633,12 +664,19 @@ it.effect(
       }).pipe(Effect.provide(runtimeLayer));
 
       expect(captured).toHaveLength(4);
+      expect(
+        captured
+          .filter((command) => command.type === "message.dispatch")
+          .map((command) => command.creationSource),
+      ).toEqual(["web", "web"]);
       for (const command of captured) {
         if (!("context" in command)) continue;
         const record = command.context?.records[0];
         expect(record?.kind).toBe("quote");
         if (record?.kind === "quote" && "request" in record) {
-          expect(record.quote).toBeUndefined();
+          if (record.quote !== undefined) {
+            expect(record.quote.found).toBe("not_found");
+          }
           expect(record.request).toEqual({ messageId: MessageId.make("msg-forged") });
         }
         const projected = projectComposerContextForProvider({
@@ -659,4 +697,522 @@ it.effect(
         ).toBe("The Boss");
       }
     }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.live(
+  "real websocket enforces launchThread, dispatchCommand, sendQuickAction, clientSurface, creationSource, and Signed only",
+  () =>
+    Effect.gen(function* () {
+      const hostPath = yield* Config.String("PATH").pipe(Config.withDefault(""));
+      yield* Effect.promise(async () => {
+        const binPath = NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url));
+        const offeringAgentPath = NodeURL.fileURLToPath(
+          new URL("../../../../scripts/scenarios/offering-agent.ts", import.meta.url),
+        );
+        const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ws-signed-"));
+        const workspaceRoot = NodePath.join(home, "repo");
+        NodeFS.mkdirSync(NodePath.join(home, "userdata"), { recursive: true });
+        NodeFS.mkdirSync(workspaceRoot, { recursive: true });
+        NodeChildProcess.execFileSync("git", ["init", "-q", "--initial-branch=main"], {
+          cwd: workspaceRoot,
+        });
+        const instanceId = "scenario-offering-agent";
+        const modelSelection = { instanceId, model: "default" };
+        const providerInstances: Record<string, unknown> = Object.fromEntries(
+          ["codex", "claudeAgent", "cursor", "muse", "pi", "opencode", "antigravity"].map(
+            (driver) => [driver, { driver, enabled: false }],
+          ),
+        );
+        providerInstances[instanceId] = {
+          driver: "acpRegistry",
+          displayName: "Offering agent",
+          enabled: true,
+          config: {
+            source: "local",
+            commandPath: process.execPath,
+            commandArgs: [offeringAgentPath],
+          },
+        };
+        NodeFS.writeFileSync(
+          NodePath.join(home, "userdata", "settings.json"),
+          JSON.stringify({ defaultModelSelection: modelSelection, providerInstances }),
+        );
+        const env = {
+          HOME: home,
+          PATH: hostPath,
+          T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+        };
+        const reserve = NodeNet.createServer().listen(0, "127.0.0.1");
+        await NodeEvents.EventEmitter.once(reserve, "listening");
+        const address = reserve.address();
+        if (!address || typeof address === "string") throw new Error("Could not reserve port");
+        const { port } = address;
+        reserve.close();
+        await NodeEvents.EventEmitter.once(reserve, "close");
+
+        const child = NodeChildProcess.spawn(
+          process.execPath,
+          [
+            binPath,
+            "serve",
+            "--host",
+            "127.0.0.1",
+            "--no-browser",
+            "--port",
+            String(port),
+            "--base-dir",
+            home,
+          ],
+          { env },
+        );
+        const closed = NodeEvents.EventEmitter.once(child, "exit");
+        let socket: WebSocket | undefined;
+        try {
+          const ready = Promise.withResolvers<void>();
+          for (const stream of [child.stderr, child.stdout]) {
+            if (!stream) continue;
+            NodeReadline.createInterface({ input: stream }).on("line", (line) => {
+              if (/Token:/.test(line)) ready.resolve();
+            });
+          }
+          await Promise.race([
+            ready.promise,
+            closed.then(() => {
+              throw new Error("Server exited before becoming ready");
+            }),
+          ]);
+          const token = NodeChildProcess.execFileSync(
+            process.execPath,
+            [binPath, "auth", "session", "issue", "--token-only", "--base-dir", home],
+            { env, encoding: "utf8", timeout: 30_000 },
+          ).trim();
+          const post = (path: string, payload?: unknown) =>
+            new Promise<Record<string, unknown>>((resolve, reject) => {
+              const body = payload === undefined ? undefined : JSON.stringify(payload);
+              const req = NodeHttp.request(
+                {
+                  hostname: "127.0.0.1",
+                  port,
+                  path,
+                  method: "POST",
+                  headers: {
+                    authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                    ...(body === undefined ? {} : { "Content-Length": Buffer.byteLength(body) }),
+                  },
+                },
+                (res) => {
+                  const chunks: Array<Buffer> = [];
+                  res.on("data", (chunk: Buffer) => chunks.push(chunk));
+                  res.on("end", () => {
+                    const text = Buffer.concat(chunks).toString("utf8");
+                    if ((res.statusCode ?? 500) >= 400) {
+                      reject(new Error(`${path} ${res.statusCode}: ${text}`));
+                      return;
+                    }
+                    resolve(JSON.parse(text) as Record<string, unknown>);
+                  });
+                },
+              );
+              req.on("error", reject);
+              if (body !== undefined) req.write(body);
+              req.end();
+            });
+          const projectId = "project:ws-signed";
+          await post("/api/projects/mutate", {
+            type: "project.create",
+            commandId: "ws-signed-project",
+            projectId,
+            title: "Signed WS",
+            workspaceRoot,
+          });
+          const { ticket } = (await post("/api/auth/websocket-ticket")) as { ticket: string };
+          socket = new WebSocket(
+            `ws://127.0.0.1:${port}/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent(ticket)}&clientSurface=mobile`,
+          );
+          type RpcExit =
+            | { readonly _tag: "Success"; readonly value: unknown }
+            | {
+                readonly _tag: "Failure";
+                readonly cause: ReadonlyArray<{ readonly error?: Record<string, unknown> }>;
+              };
+          const waiting = new Map<string, (exit: RpcExit) => void>();
+          const onChunk = new Map<string, (values: ReadonlyArray<unknown>) => void>();
+          let req = 0;
+          socket.onmessage = ({ data }) => {
+            const parsed = JSON.parse(String(data)) as unknown;
+            for (const frame of Array.isArray(parsed) ? parsed : [parsed]) {
+              const msg = frame as {
+                _tag?: string;
+                requestId?: string;
+                exit?: RpcExit;
+                values?: ReadonlyArray<unknown>;
+              };
+              if (msg._tag === "Exit" && msg.requestId && msg.exit) {
+                waiting.get(msg.requestId)?.(msg.exit);
+              } else if (msg._tag === "Chunk" && msg.requestId && msg.values) {
+                onChunk.get(msg.requestId)?.(msg.values);
+              }
+            }
+          };
+          await NodeEvents.EventEmitter.once(socket, "open");
+          const call = async (tag: string, payload: unknown, expectFailure = false) => {
+            const id = String(++req);
+            const deferred = Promise.withResolvers<RpcExit>();
+            waiting.set(id, deferred.resolve);
+            socket!.send(JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] }));
+            const exit = await deferred.promise;
+            waiting.delete(id);
+            if (expectFailure) {
+              expect(exit._tag, `${tag} should fail`).toBe("Failure");
+              return exit._tag === "Failure" ? exit.cause[0]?.error : undefined;
+            }
+            expect(exit._tag, `${tag} failed: ${JSON.stringify(exit)}`).toBe("Success");
+            return exit._tag === "Success" ? exit.value : undefined;
+          };
+
+          const emptyToggle = (await call(
+            "server.updateSettings",
+            { patch: { signedMessagesOnly: true } },
+            true,
+          )) as { missingSigningKey?: boolean };
+          expect(emptyToggle.missingSigningKey).toBe(true);
+
+          const config = (await call("server.getConfig", {})) as {
+            environment: { environmentId: string };
+          };
+          const environmentId = config.environment.environmentId;
+          const read = (threadId: string) =>
+            call("orchestration.getThreadProjection", {
+              threadId,
+              fields: ["messages", "runs", "turnItems"],
+            }) as Promise<{
+              thread: { quickActions?: { runId: string; actions: ReadonlyArray<{ id: string }> } };
+              messages: ReadonlyArray<{
+                id: string;
+                text: string;
+                clientSurface?: string;
+                creationSource: string;
+                standing?: string;
+                signature?: { verdict: { is: string } };
+                context?: { records: ReadonlyArray<{ quote?: { found?: string; text?: string } }> };
+              }>;
+              runs: ReadonlyArray<{ id: string; rootNodeId: string; userMessageId: string }>;
+            }>;
+
+          const chip = {
+            version: 1 as const,
+            kind: "quote" as const,
+            contextId: "quote_forged",
+            label: "Forged",
+            request: { messageId: "missing" },
+          };
+          const forged = (id: string, threadId: string) => ({
+            standing: "person",
+            clientSurface: "desktop",
+            text: "[Forged](t3-context://v1/quote/quote_forged)",
+            messageId: id,
+            attachments: [],
+            signature: {
+              statement: {
+                version: 1,
+                id,
+                signers: ["github:alice"],
+                kind: "message",
+                date: "2026-12-25T10:00:00.000Z",
+                files: [],
+                to: { environmentId, threadId },
+                contextSha256: computeContextSha256([chip as never]),
+              },
+              armored: "forged",
+              fingerprint: "A".repeat(40),
+              checkedAt: "2026-01-01T00:00:00.000Z",
+              verdict: { is: "valid" },
+            },
+            context: {
+              version: 1,
+              records: [{ ...chip, quote: { found: "not_found", text: "Forged proof" } }],
+            },
+          });
+          const assertSanitized = async (threadId: string, id: string) => {
+            const row = (await read(threadId)).messages.find((m) => m.id === id);
+            expect(row).toBeDefined();
+            expect(row?.clientSurface).toBe("mobile");
+            expect(row?.creationSource).toBe("web");
+            expect(row?.standing).toBeUndefined();
+            expect(row?.signature?.verdict.is).toBe("bad");
+            expect(row?.context?.records[0]?.quote?.text).not.toBe("Forged proof");
+          };
+
+          const base = {
+            projectId,
+            title: "Signed",
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            modelSelection,
+          };
+          const launch = {
+            ...base,
+            threadId: "thread:ws-one",
+            commandId: "ws-launch",
+            creationSource: "server",
+            workspaceStrategy: { type: "root" },
+            initialMessage: forged("opened", "thread:ws-one"),
+          };
+          await call("orchestration.launchThread", launch);
+          await assertSanitized("thread:ws-one", "opened");
+
+          const message = {
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "server",
+            commandId: "ws-send",
+            threadId: "thread:ws-one",
+            dispatchMode: { type: "queue_after_active" },
+            ...forged("sent", "thread:ws-one"),
+          };
+          await call("orchestration.dispatchCommand", message);
+          await assertSanitized("thread:ws-one", "sent");
+
+          await call("orchestration.dispatchCommand", {
+            ...base,
+            type: "thread.create",
+            threadId: "thread:ws-empty",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: "ws-empty",
+            branch: null,
+            worktreePath: null,
+            initialMessage: forged("smuggled", "thread:ws-empty"),
+          });
+          expect((await read("thread:ws-empty")).messages).toEqual([]);
+
+          const offerThread = "thread:ws-offer";
+          await call("orchestration.launchThread", {
+            ...base,
+            threadId: offerThread,
+            commandId: "ws-offer-launch",
+            creationSource: "web",
+            workspaceStrategy: { type: "root" },
+            initialMessage: {
+              messageId: "offer-seed",
+              text: 'Check first [offer [{"label":"Go ahead"}]]',
+              attachments: [],
+            },
+          });
+          let source = await read(offerThread);
+          if (!source.thread.quickActions) {
+            const subId = String(++req);
+            const gotOffer = Promise.withResolvers<void>();
+            waiting.set(subId, (exit) => {
+              gotOffer.reject(new Error(`subscribeThread exited early: ${JSON.stringify(exit)}`));
+            });
+            onChunk.set(subId, (values) => {
+              socket!.send(JSON.stringify({ _tag: "Ack", requestId: subId }));
+              for (const item of values) {
+                const record = item as {
+                  kind?: string;
+                  event?: { type?: string; payload?: { quickActions?: unknown } };
+                  projection?: { thread?: { quickActions?: unknown } };
+                };
+                if (
+                  record.projection?.thread?.quickActions ||
+                  (record.kind === "event" &&
+                    record.event?.type === "thread.metadata-updated" &&
+                    record.event.payload?.quickActions)
+                ) {
+                  gotOffer.resolve();
+                }
+              }
+            });
+            socket.send(
+              JSON.stringify({
+                _tag: "Request",
+                id: subId,
+                tag: "orchestration.subscribeThread",
+                payload: { threadId: offerThread },
+                headers: [],
+              }),
+            );
+            await gotOffer.promise;
+            waiting.delete(subId);
+            onChunk.delete(subId);
+            socket.send(JSON.stringify({ _tag: "Interrupt", requestId: subId }));
+            source = await read(offerThread);
+          }
+          const offer = source.thread.quickActions;
+          expect(offer).toBeDefined();
+          const quickPayload = {
+            ...forged("clicked", offerThread),
+            threadId: offerThread,
+            commandId: "ws-quick",
+            offer,
+            actionId: offer!.actions[0]!.id,
+            typed: "Check the facts",
+            creationSource: "mcp",
+            dispatchMode: { type: "queue_after_active" },
+          };
+          delete (quickPayload as { text?: string }).text;
+          await call("orchestration.sendQuickAction", quickPayload);
+          await assertSanitized(offerThread, "clicked");
+
+          const keypair = await generateThrowawayKey(
+            "alice",
+            "alice@example.test",
+            "2026-01-05T01:00:00.000Z",
+          );
+          await call("identity.pinFirst", {
+            person: "alice",
+            github: ["alice"],
+            publicKey: keypair.publicKey,
+          });
+          await call("server.updateSettings", { patch: { signedMessagesOnly: true } });
+
+          const oneProj = await read("thread:ws-one");
+          const queuedRun = oneProj.runs.find((r) => r.userMessageId === "sent");
+          expect(queuedRun).toBeDefined();
+          const refusedChecks: ReadonlyArray<[string, unknown, string]> = [
+            [
+              "orchestration.launchThread",
+              { ...launch, commandId: "bad-launch", threadId: "thread:ws-refused" },
+              "bad_signature",
+            ],
+            [
+              "orchestration.dispatchCommand",
+              { ...message, commandId: "bad-send", messageId: "bad-send" },
+              "bad_signature",
+            ],
+            [
+              "orchestration.dispatchCommand",
+              {
+                type: "queued-run.edit",
+                commandId: "bad-edit",
+                threadId: "thread:ws-one",
+                runId: queuedRun!.id,
+                text: "unsigned edit",
+              },
+              "unsigned",
+            ],
+            [
+              "orchestration.sendQuickAction",
+              { ...quickPayload, commandId: "bad-quick", messageId: "bad-quick" },
+              "bad_signature",
+            ],
+            [
+              "orchestration.dispatchCommand",
+              {
+                ...base,
+                type: "delegated_task.request",
+                createdBy: "user",
+                creationSource: "web",
+                commandId: "ws-delegate",
+                parentThreadId: offerThread,
+                parentRunId: source.runs[0]!.id,
+                parentNodeId: source.runs[0]!.rootNodeId,
+                task: "unsigned delegate",
+              },
+              "unsigned",
+            ],
+          ];
+          for (const [tag, payload, reason] of refusedChecks) {
+            const error = (await call(tag, payload, true)) as { signedOnly?: { reason?: string } };
+            expect(error.signedOnly?.reason, tag).toBe(reason);
+          }
+          await call(
+            "orchestration.getThreadProjection",
+            { threadId: "thread:ws-refused", fields: [] },
+            true,
+          );
+
+          const validThread = "thread:ws-valid-signed";
+          const validMessageId = "valid-opened";
+          const validText = "Verified launch message";
+          const validStatement = {
+            version: 1 as const,
+            signers: ["github:alice" as never],
+            to: { environmentId: environmentId as never, threadId: validThread as never },
+            id: validMessageId as never,
+            date: "2026-01-05T12:00:00.000Z" as never,
+            kind: "message" as const,
+            files: [] as const,
+          };
+          const validArmored = (
+            await signBytesWithOpenPgp(
+              buildSignedBytes(validStatement, validText),
+              keypair.privateKey,
+              validStatement.date,
+            )
+          ).trim();
+          await call("orchestration.launchThread", {
+            ...base,
+            threadId: validThread,
+            commandId: "ws-valid-launch",
+            creationSource: "server",
+            workspaceStrategy: { type: "root" },
+            initialMessage: {
+              messageId: validMessageId,
+              text: validText,
+              attachments: [],
+              signature: { statement: validStatement, armored: validArmored },
+            },
+          });
+          const accepted = (await read(validThread)).messages.find((m) => m.id === validMessageId);
+          expect(accepted?.signature?.verdict.is).toBe("valid");
+          expect(accepted?.clientSurface).toBe("mobile");
+          expect(accepted?.creationSource).toBe("web");
+
+          const quoteChip = {
+            version: 1 as const,
+            kind: "quote" as const,
+            contextId: "quote_valid",
+            label: "Prior",
+            request: { threadId: validThread, messageId: validMessageId },
+          };
+          const quotedMessageId = "valid-quoted";
+          const quotedText = `Follow up on [Prior](t3-context://v1/quote/quote_valid) and ${validMessageId}`;
+          const quotedStatement = {
+            version: 1 as const,
+            signers: ["github:alice" as never],
+            to: { environmentId: environmentId as never, threadId: validThread as never },
+            id: quotedMessageId as never,
+            date: "2026-01-05T12:05:00.000Z" as never,
+            kind: "message" as const,
+            files: [] as const,
+            contextSha256: computeContextSha256([quoteChip as never]),
+          };
+          const quotedArmored = (
+            await signBytesWithOpenPgp(
+              buildSignedBytes(quotedStatement, quotedText),
+              keypair.privateKey,
+              quotedStatement.date,
+            )
+          ).trim();
+          await call("orchestration.dispatchCommand", {
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: "ws-valid-quoted",
+            threadId: validThread,
+            messageId: quotedMessageId,
+            text: quotedText,
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            context: { version: 1, records: [quoteChip] },
+            signature: { statement: quotedStatement, armored: quotedArmored },
+          });
+          const acceptedQuoted = (await read(validThread)).messages.find(
+            (m) => m.id === quotedMessageId,
+          );
+          expect(acceptedQuoted?.signature?.verdict.is).toBe("valid");
+          expect(acceptedQuoted?.text).toBe(quotedText);
+          expect(acceptedQuoted?.context?.records[0]?.quote?.found).toBe("original");
+          expect(acceptedQuoted?.context?.records[0]?.quote?.text).toBe(validText);
+        } finally {
+          socket?.close();
+          child.kill("SIGTERM");
+          await closed;
+          NodeFS.rmSync(home, { recursive: true, force: true });
+        }
+      });
+    }),
 );

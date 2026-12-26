@@ -251,5 +251,10 @@ export function notificationTurnItem(
     modelSwitch: _modelSwitch,
     ...base
   } = item;
-  return { ...base, type: "notification", ...notification };
+  return {
+    ...base,
+    type: "notification",
+    ...notification,
+    ...(item.signature || item.clientSurface ? { resumeMessageId: item.messageId } : {}),
+  };
 }

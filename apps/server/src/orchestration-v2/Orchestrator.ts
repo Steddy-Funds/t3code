@@ -1,6 +1,7 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import type {
+  ClientSurface,
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
   OrchestrationV2SearchThreadInput,
@@ -33,6 +34,7 @@ import {
   applyThreadPromotion,
   type ChatAttachment,
   CommandId,
+  MessageSignature,
   type GuestMessageId,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
@@ -531,6 +533,28 @@ export class OrchestratorCommandIdConflictError extends Schema.TaggedError<Orche
   }
 }
 
+export const VerifiedMessageSignature = Context.Reference<
+  | {
+      readonly commandId: CommandId;
+      readonly threadId: ThreadId;
+      readonly messageId: MessageId;
+      readonly text: string;
+      readonly signature: MessageSignature;
+      readonly previousSignature?: MessageSignature | undefined;
+    }
+  | undefined
+>("t3/orchestration-v2/VerifiedMessageSignature", { defaultValue: () => undefined });
+
+function messageMarks(
+  signature: MessageSignature | undefined,
+  clientSurface: ClientSurface | undefined,
+) {
+  return {
+    ...(signature === undefined ? {} : { signature }),
+    ...(clientSurface === undefined ? {} : { clientSurface }),
+  };
+}
+
 const withoutSenderMarks = <
   C extends { readonly context?: OrchestrationMessageContext | undefined },
 >(
@@ -829,6 +853,8 @@ function wakeWorkStartedAt(
   return previous === undefined ? {} : { workStartedAt: orchestrationV2RunWorkStartedAt(previous) };
 }
 
+const statementsEqual = Schema.toEquivalence(MessageSignature.fields.statement);
+const verdictsEqual = Schema.toEquivalence(MessageSignature.fields.verdict);
 const threadPullRequestLinksEqual = Schema.toEquivalence(Schema.NullOr(ThreadLinkedPullRequest));
 
 /** Unfinished runs (including queued) or open requests block moving a thread to another project. */
@@ -3875,6 +3901,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : { idleCompaction: queuedMessage.idleCompaction }),
         }),
         ...(freshContext ? { freshContext: true } : {}),
+        ...messageMarks(queuedMessage.signature, queuedMessage.clientSurface),
         providerThreadId: queuedProviderThread.id,
         inputIntent: "queued_turn",
         status: "completed",
@@ -3936,6 +3963,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     ...(message.linkedSender === undefined
                       ? {}
                       : { linkedSender: message.linkedSender }),
+                    ...messageMarks(message.signature, message.clientSurface),
                     inputIntent: "queued_turn" as const,
                     startedAt: now,
                     completedAt: now,
@@ -8332,6 +8360,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly idleCompaction?: OrchestrationV2ConversationMessage["idleCompaction"];
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly notification?: OrchestrationV2ConversationMessage["notification"];
+    readonly signature?: MessageSignature | undefined;
+    readonly clientSurface?: ClientSurface | undefined;
     readonly forceRestart: boolean;
   }) {
     const targetRun = input.projection.runs.find((candidate) => candidate.id === input.targetRunId);
@@ -8493,6 +8523,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           text: input.text,
           attachments: input.attachments,
           ...(input.context ? { context: input.context } : {}),
+          ...messageMarks(input.signature, input.clientSurface),
           streaming: false,
           createdAt: now,
           updatedAt: now,
@@ -8529,6 +8560,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           text: input.text,
           attachments: input.attachments,
           ...(input.context ? { context: input.context } : {}),
+          ...messageMarks(input.signature, input.clientSurface),
           ...(messageInput.modelSwitch === undefined
             ? {}
             : { modelSwitch: messageInput.modelSwitch }),
@@ -10028,6 +10060,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : delegatedCompletion === undefined
           ? command.text
           : delegatedCompletionWakeDetail(delegatedCompletion.taskIds, projection.subagents);
+    const checked = yield* VerifiedMessageSignature;
+    const existingSteerMessage =
+      command.steerFollowUpOfRunId === undefined
+        ? undefined
+        : projection.messages.find(
+            (candidate) => candidate.id === command.messageId && candidate.text === dispatchText,
+          );
+    const marks = messageMarks(
+      checked !== undefined &&
+        (checked.commandId === command.commandId ||
+          `${checked.commandId}:initial-message` === command.commandId) &&
+        checked.messageId === command.messageId &&
+        checked.threadId === command.threadId &&
+        checked.text === dispatchText
+        ? checked.signature
+        : existingSteerMessage?.signature,
+      command.clientSurface ?? existingSteerMessage?.clientSurface,
+    );
     const sourcePlanProjection =
       command.sourcePlanRef === undefined
         ? null
@@ -10155,6 +10205,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
+        ...marks,
         forceRestart: dispatchMode.type === "restart_active",
       });
       return;
@@ -10509,6 +10560,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         text: dispatchText,
         ...(command.context ? { context: command.context } : {}),
         attachments: command.attachments,
+        ...marks,
         streaming: false,
         createdAt: now,
         updatedAt: now,
@@ -10637,6 +10689,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             startedAt: null,
             completedAt: null,
             updatedAt: now,
+            ...marks,
           },
         });
       }
@@ -10966,6 +11019,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         text: dispatchText,
         ...(command.context ? { context: command.context } : {}),
         attachments: command.attachments,
+        ...marks,
         streaming: false,
         createdAt: now,
         updatedAt: now,
@@ -11001,6 +11055,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         text: dispatchText,
         ...(command.context ? { context: command.context } : {}),
         attachments: command.attachments,
+        ...marks,
         ...(freshContext ? { freshContext: true } : {}),
         // The run drops its `workspacePreparation` once the files are there; the message keeps this.
         ...(run.workspacePreparation?.type === "root" && run.workspacePreparation.fromRun
@@ -11829,6 +11884,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       text: dispatchText,
       ...(command.context ? { context: command.context } : {}),
       attachments: command.attachments,
+      ...marks,
       streaming: false,
       createdAt: now,
       updatedAt: now,
@@ -11864,6 +11920,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       text: dispatchText,
       ...(command.context ? { context: command.context } : {}),
       attachments: command.attachments,
+      ...marks,
       ...(run.contextHandoffId === null
         ? modelSwitchSince(
             projection,
@@ -12452,7 +12509,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: command.modelSelection.instanceId,
         childThreadId,
         prompt: command.task,
-        ...(command.context === undefined ? {} : { context: command.context }),
         result: null,
       };
       const emitEvent = emit(events, command);
@@ -13150,7 +13206,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         childThreadId: null,
         remoteChild: command.remoteChild,
         prompt: command.task,
-        ...(command.context === undefined ? {} : { context: command.context }),
         result: null,
       },
     });
@@ -14751,6 +14806,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             role: "user",
             text: userReply.text,
             attachments: [],
+
+            ...(command.clientSurface === undefined
+              ? {}
+              : { clientSurface: command.clientSurface }),
             streaming: false,
             createdBy: userReply.createdBy,
             creationSource: userReply.creationSource,
@@ -14791,6 +14850,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             inputIntent: "steer",
             text: userReply.text,
             attachments: [],
+
+            ...(command.clientSurface === undefined
+              ? {}
+              : { clientSurface: command.clientSurface }),
             createdBy: userReply.createdBy,
             creationSource: userReply.creationSource,
           },
@@ -14911,6 +14974,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           text: replies.join("\n\n"),
           context: { version: 1 as const, records: [], typedLength },
           attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
+          ...(command.clientSurface === undefined ? {} : { clientSurface: command.clientSurface }),
           createdBy: command.createdBy ?? ("user" as const),
           creationSource:
             command.createdBy === "agent"
@@ -15402,6 +15466,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedMessage.idleCompaction === undefined
         ? {}
         : { idleCompaction: queuedMessage.idleCompaction }),
+      ...messageMarks(queuedMessage.signature, queuedMessage.clientSurface),
       forceRestart: false,
     });
   });
@@ -15625,6 +15690,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageIds: [command.messageId],
       });
       const message = projection.messages.find((candidate) => candidate.id === command.messageId);
+      const expected = command.expectedSignature;
+      if (
+        expected &&
+        (!message?.signature ||
+          message.text !== expected.text ||
+          message.signature.armored !== expected.armored ||
+          !statementsEqual(message.signature.statement, expected.statement) ||
+          !verdictsEqual(message.signature.verdict, expected.verdict))
+      )
+        return;
       if (message === undefined) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -15763,15 +15838,54 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const editedAttachments =
       command.attachments === undefined ? {} : { attachments: command.attachments };
-    const { followsThreadSelection: _followsThreadSelection, ...pinnedMessage } = queuedMessage;
+    const isAgentEdit = command.createdBy === "agent";
+    const checked = yield* VerifiedMessageSignature;
+    if (
+      checked !== undefined &&
+      (checked.commandId !== command.commandId ||
+        checked.threadId !== command.threadId ||
+        checked.messageId !== queuedMessage.id ||
+        checked.text !== command.text ||
+        checked.previousSignature?.armored !== queuedMessage.signature?.armored)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This message changed while you were editing. Open it again.",
+      });
+    }
+    const signature = isAgentEdit ? undefined : checked?.signature;
+    const {
+      signature: _oldSignature,
+      clientSurface: _oldSurface,
+      ...unmarkedQueuedMessage
+    } = queuedMessage;
+    const { followsThreadSelection: _followsThreadSelection, ...pinnedMessage } =
+      unmarkedQueuedMessage;
     // Text an agent wrote stays that when a person changes it again.
-    const context =
-      command.createdBy === "agent" || queuedMessage.context?.typedLength !== undefined
+    const editedByAgent =
+      isAgentEdit || (queuedMessage.context?.editedByAgent && signature?.verdict.is !== "valid");
+    const resetLength = isAgentEdit || queuedMessage.context?.typedLength !== undefined;
+    const source = command.context ?? queuedMessage.context;
+    const { editedByAgent: _oldMarker, ...baseContext } = source ?? {
+      version: 1 as const,
+      records: [],
+    };
+    const edited = {
+      text: command.text,
+      ...editedAttachments,
+      ...(source || resetLength || editedByAgent
         ? {
-            ...(command.context ?? queuedMessage.context ?? { version: 1 as const, records: [] }),
-            typedLength: 0,
+            context: {
+              ...baseContext,
+              ...(resetLength ? { typedLength: 0 } : {}),
+              ...(editedByAgent ? { editedByAgent: true as const } : {}),
+            },
           }
-        : command.context;
+        : {}),
+      ...messageMarks(signature, isAgentEdit ? undefined : command.clientSurface),
+      updatedAt: now,
+    };
     yield* emitEvent({
       type: "message.updated",
       threadId: command.threadId,
@@ -15780,14 +15894,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: queuedRun.providerInstanceId,
       occurredAt: now,
       payload: withoutSenderMarks({
-        ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
-        text: command.text,
-        ...editedAttachments,
-        ...(context ? { context } : {}),
-        updatedAt: now,
+        ...(command.modelSelection === undefined ? unmarkedQueuedMessage : pinnedMessage),
+        ...edited,
       }),
     });
     if (queuedTurnItem !== undefined && queuedTurnItem.type === "user_message") {
+      const {
+        signature: _oldItemSignature,
+        clientSurface: _oldItemClientSurface,
+        ...unmarkedQueuedTurnItem
+      } = queuedTurnItem;
       yield* emitEvent({
         type: "turn-item.updated",
         threadId: command.threadId,
@@ -15796,11 +15912,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: queuedRun.providerInstanceId,
         occurredAt: now,
         payload: withoutSenderMarks({
-          ...queuedTurnItem,
-          text: command.text,
-          ...editedAttachments,
-          ...(context ? { context } : {}),
-          updatedAt: now,
+          ...unmarkedQueuedTurnItem,
+          ...edited,
         }),
       });
     }
@@ -20927,6 +21040,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Effect.filterOrFail(
         (planned) =>
           planned.events.length > 0 ||
+          (command.type === "message.signature.attach" &&
+            command.expectedSignature !== undefined) ||
           // A pending restart may already have a stop marker from another command.
           pendingRestartStop !== undefined ||
           isUnobservedAcknowledgement(command) ||

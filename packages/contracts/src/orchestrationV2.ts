@@ -1,3 +1,4 @@
+import type { RosterKey, OverrideRecord } from "./identity.ts";
 import { ImageCommentAnchor, OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
@@ -851,7 +852,58 @@ export function isCompactionCommandMessage(message: CompactionMessageFields): bo
   );
 }
 
-const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
+export const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
+
+export interface MessageSenderIdentity {
+  readonly keys: ReadonlyArray<RosterKey>;
+  readonly overrides: ReadonlyArray<OverrideRecord>;
+}
+
+export const breakSenderImitations = (text: string) =>
+  text.replace(/\[(?=T3 Code:)|<(?=\/?sig[\s>/])/giu, "$&\u2060");
+
+function signatureNote(
+  signature: MessageSignature,
+  identity: MessageSenderIdentity | undefined,
+  local: boolean,
+) {
+  const { statement, verdict } = signature;
+  if (verdict.is === "bad")
+    return `[T3 Code: this message carries a signature that doesn't hold: ${verdict.why}. Nothing proves who wrote it.]`;
+  const key =
+    verdict.is === "valid"
+      ? identity?.keys.find(
+          (candidate) =>
+            candidate.fingerprint.trim().toUpperCase() ===
+            signature.fingerprint.trim().toUpperCase(),
+        )
+      : undefined;
+  if (!key)
+    return local
+      ? "[T3 Code: unsigned, from a signed-in client of this environment, signed with a key nobody here has added.]"
+      : "[T3 Code: unsigned, signed with a key nobody here has added.]";
+  const signer = `${key.person}${key.github.length ? ` (GitHub ${key.github.join(", ")})` : ""}`;
+  const notes = [`signed by ${key.role === "person" ? "" : `${key.role} `}${signer}.`];
+  if (statement.kind === "confirm")
+    notes.push(`Sent ${statement.sent}, signed later on ${statement.date}.`);
+  if (key.removedAt) notes.push(`The key was removed on ${key.removedAt}.`);
+  const unchecked = statement.signers.filter((signer) => !signer.startsWith("github:"));
+  if (unchecked.length) notes.push(`Unchecked signers: ${unchecked.join(", ")}.`);
+  const override = identity?.overrides.find(
+    ({ target }) =>
+      target.messageId === statement.id &&
+      target.threadId === statement.to.threadId &&
+      target.environmentId === statement.to.environmentId,
+  );
+  if (override)
+    notes.push(
+      `Signed ${statement.date}, ${override.how} on ${override.at} by message ${JSON.stringify(override.by.messageId)}.`,
+    );
+  notes.push(
+    `Message id ${JSON.stringify(statement.id)}. Quote it by that id instead of retelling it.`,
+  );
+  return `[T3 Code: ${breakSenderImitations(notes.join(" ")).replace(/[\r\n\]]/gu, " ")}]`;
+}
 
 /**
  * Who sent a message, in a line the model reads before its text, or the text unchanged when a
@@ -860,6 +912,11 @@ const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
  */
 export function withMessageSenderNote(
   message: {
+    readonly signature?: MessageSignature | undefined;
+    readonly notification?: OrchestrationV2Notification | undefined;
+    readonly delegatedCompletion?: unknown;
+    readonly context?: OrchestrationMessageContext | undefined;
+    readonly attachments?: ReadonlyArray<unknown> | undefined;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly scheduledTaskId?: ScheduledTaskId | undefined;
@@ -867,9 +924,25 @@ export function withMessageSenderNote(
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
   },
   text: string,
+  identity?: MessageSenderIdentity,
 ): string {
+  const hostedPrefix =
+    message.createdBy === "agent" &&
+    message.creationSource === "server" &&
+    message.notification?.source.kind === "hosted_page"
+      ? `[T3 Code: this came from the published page ${JSON.stringify(message.notification.source.site)}, not from the user.]\n`
+      : undefined;
+  const safeText =
+    hostedPrefix && text.startsWith(hostedPrefix)
+      ? `${hostedPrefix}${breakSenderImitations(text.slice(hostedPrefix.length))}`
+      : breakSenderImitations(text);
+  if (
+    !message.attachments?.length &&
+    (/^\/(compact|logout)$/iu.test(text.trim()) || parseGoalCommand({ text }) !== null)
+  )
+    return safeText;
   const agent = message.createdBy === "agent";
-  const note =
+  const existing =
     agent && message.linkedSender !== undefined
       ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
@@ -879,8 +952,28 @@ export function withMessageSenderNote(
           : agent && message.creationSource === "mcp"
             ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
             : undefined;
-  if (note === undefined || LEADING_COMMAND.test(text)) return text;
-  return text === "" ? note : `${note}\n\n${text}`;
+  let note = existing;
+  if (message.context?.editedByAgent) {
+    note = "[T3 Code: an agent edited this message. The user did not sign these words.]";
+  } else if (
+    !note &&
+    message.createdBy === "user" &&
+    !message.notification &&
+    !message.delegatedCompletion
+  ) {
+    const local =
+      !message.context?.guest &&
+      (message.creationSource === "web" || message.creationSource === "mobile");
+    if (message.signature && !message.context?.guest)
+      note = signatureNote(message.signature, identity, local);
+    else if (identity?.keys.length)
+      note = local
+        ? "[T3 Code: unsigned, from a signed-in client of this environment.]"
+        : "[T3 Code: unsigned.]";
+  }
+  if (!note) return safeText;
+  if (!safeText) return note;
+  return LEADING_COMMAND.test(text) ? `${safeText}\n\n${note}` : `${note}\n\n${safeText}`;
 }
 
 export type OrchestrationV2GoalCommand =
@@ -1359,6 +1452,7 @@ export const OrchestrationV2Subagent = Schema.Struct({
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
   updatedAt: Schema.DateTimeUtc,
   /** Omitted or preview-compacted on the wire by body deduplication or `compactItemBodies` (non-failed settled records); a matching `subagent` turn item can fetch full detail via `getTurnItem`. */
+  contextOmitted: DedupedBodyMarker,
   promptOmitted: DedupedBodyMarker,
   resultOmitted: DedupedBodyMarker,
 });
@@ -2453,6 +2547,9 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       ...base,
       type: Schema.Literal("notification"),
       ...OrchestrationV2Notification.fields,
+      resumeMessageId: Schema.optional(MessageId),
+      signature: Schema.optional(MessageSignature),
+      clientSurface: Schema.optional(ClientSurface),
       detailTruncated: Schema.optional(Schema.Boolean),
     }),
     Schema.Struct({
@@ -2472,6 +2569,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       text: Schema.String,
       /** Same as the text of message `messageId`. */
       textOmitted: DedupedBodyMarker,
+      contextOmitted: DedupedBodyMarker,
+      signatureOmitted: DedupedBodyMarker,
       context: Schema.optional(OrchestrationMessageContext),
       attachments: Schema.Array(ChatAttachment),
       signature: Schema.optional(MessageSignature),
@@ -2690,7 +2789,6 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       childThreadId: Schema.NullOr(ThreadId),
       remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
       prompt: Schema.String,
-      context: Schema.optional(OrchestrationMessageContext),
       progress: Schema.optional(Schema.String),
       result: Schema.NullOr(Schema.String),
       /** Omitted on the wire by body deduplication or `compactItemBodies`; restore from subagent `subagentId` or fetch via `getTurnItem`. */
@@ -3895,6 +3993,7 @@ export const OrchestrationV2Command = Schema.Union([
         text: Schema.String,
         attachments: Schema.Array(ChatAttachment),
         context: Schema.optional(OrchestrationMessageContext),
+        clientSurface: Schema.optional(ClientSurface),
         titleSeed: Schema.optional(TrimmedNonEmptyString),
         scheduledTaskId: Schema.optional(ScheduledTaskId),
         senderThreadId: Schema.optional(ThreadId),

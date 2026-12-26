@@ -4,6 +4,7 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
+import { rememberedComposerPanelFillAtom } from "@t3tools/client-runtime/state/composer-panel";
 import {
   MAIL_REPLY_MAX_CHARS,
   MailDetail,
@@ -31,6 +32,7 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { clearSentMailDraft, readMailDraft } from "~/components/mailbox/mailDraft";
 import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
@@ -1959,6 +1961,62 @@ it("a thread panel's new pick replaces its last one after leaving and after a se
   await router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}` });
   await pick("Options", "Approve Option B");
   await vi.waitFor(() => expect(draft()).toBe("Approve Option B"));
+});
+
+it("deleting a side chat closes its tab and forgets its panel pick", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1400, 900);
+  await import("~/index.css");
+  const parent = threadWithHistory("panel-side-parent", 1);
+  const history = threadWithHistory("panel-side-chat", 1);
+  const runId = history.runs[0]!.id;
+  const sideChat = {
+    ...history,
+    sideChatOf: parent.id,
+    composerPanel: {
+      runId,
+      panel: { title: "Side options", height: 120, page: { attachmentId: "side-options" } },
+    },
+  };
+  using _environment = installFakeEnvironment([parent, sideChat], { acceptCommands: true });
+  using _asset = await answerPanelPage(["Approve Option B"]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    confirmThreadDelete: false,
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${parent.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText(`Answer 0 for ${parent.id}.`)).toBeVisible();
+  await act(() =>
+    useRightPanelStore
+      .getState()
+      .openThread(scopeThreadRef(ENVIRONMENT_ID, parent.id), sideChat.id),
+  );
+  const rememberedPick = () =>
+    appAtomRegistry.get(
+      rememberedComposerPanelFillAtom({
+        owner: { environmentId: ENVIRONMENT_ID, id: sideChat.id },
+        panel: `${runId}:side-options`,
+      }),
+    );
+  await expect.element(page.getByTitle("Side options", { exact: true })).toBeVisible();
+  await panelPicker("Side options").getByRole("button", { name: "Approve Option B" }).click();
+  await vi.waitFor(() => expect(rememberedPick()).not.toBeNull());
+
+  await page.getByRole("button", { name: "Delete side chat", exact: true }).click();
+
+  await expect.element(page.getByTestId("side-thread-pane")).not.toBeInTheDocument();
+  expect(dispatchedCommands()).toContainEqual(
+    expect.objectContaining({ type: "thread.delete", threadId: sideChat.id }),
+  );
+  expect(rememberedPick()).toBeNull();
 });
 
 it("a mail panel's new pick replaces its last one after Undo and after another mail with a panel", async () => {

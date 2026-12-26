@@ -287,6 +287,15 @@ export const inThread = (machine: Machine, messageId: string) =>
     `,
   );
 
+export const remindersIn = (machine: Machine, threadId: string) =>
+  machine.database(
+    (sql) => sql<{ readonly text: string }>`
+      SELECT json_extract(payload_json, '$.text') AS "text"
+      FROM orchestration_v2_projection_messages
+      WHERE thread_id = ${threadId} AND message_id LIKE 'mail-reminder:%'
+    `,
+  );
+
 export const reachesThreadOnce = Effect.fn("mailboxGate.reachesThreadOnce")(function* (
   { desk, laptop }: Pair,
   expected: {

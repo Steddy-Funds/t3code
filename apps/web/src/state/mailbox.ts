@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { canShowMailPushSetting } from "../mailboxPush";
 import { environmentPresentations, useEnvironmentPresentation } from "./presentation";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 
@@ -20,6 +21,7 @@ export const mailboxEnvironment = createMailboxEnvironmentAtoms(connectionAtomRu
 export interface ConnectedMailboxMachine extends MailboxMachine {
   readonly connected: boolean;
   readonly canScreen: boolean;
+  readonly canPush: boolean;
 }
 
 const mailboxMachinesAtom = Atom.make((get): ReadonlyArray<ConnectedMailboxMachine> =>
@@ -33,6 +35,7 @@ const mailboxMachinesAtom = Atom.make((get): ReadonlyArray<ConnectedMailboxMachi
               settings: serverConfig.settings.mailbox,
               connected: connection.phase === "connected",
               canScreen: serverConfig.environment.capabilities.mailboxScreening === true,
+              canPush: serverConfig.environment.capabilities.mailboxPush === true,
             },
           ]
         : [],
@@ -147,6 +150,19 @@ const canScreenMailboxAtom = Atom.make((get) => {
 }).pipe(Atom.withLabel("web-mailbox:can-screen"));
 
 export const useCanScreenMailbox = () => useAtomValue(canScreenMailboxAtom);
+
+const canPushMailboxAtom = Atom.make((get) => {
+  const chosen = get(mailboxEnvironmentIdAtom);
+  return (
+    chosen !== null &&
+    get(mailboxMachinesAtom).some(
+      ({ environmentId, canPush }) => environmentId === chosen && canPush,
+    )
+  );
+}).pipe(Atom.withLabel("web-mailbox:can-push"));
+
+export const useCanNotifyMailbox = () =>
+  useAtomValue(canPushMailboxAtom) && canShowMailPushSetting();
 
 export const useMailboxEnvironmentId = () => useAtomValue(mailboxEnvironmentIdAtom);
 

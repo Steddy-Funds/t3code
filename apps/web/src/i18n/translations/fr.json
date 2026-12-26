@@ -23568,6 +23568,7 @@
   "e3ab2e2511c53475": "Envoi en cours",
   "fa0a5b9eecf63d72": "Des fichiers sont encore en cours d’envoi",
   "f31917b6fa995267": "Envoyer",
+  "a0d2096ba137d22e": "Agent de règles",
   "cd510d9826cff631": "Question",
   "cd3b0a50129211f8": [
     "Partira vers ",
@@ -23585,6 +23586,9 @@
     ],
     " regarde"
   ],
+  "78c914f97bf4e27a": "En attente du fil de règles",
+  "c82ef99a8f6971aa": "Votre réponse à l'agent de règles a été envoyée au nouvel emplacement de son fil",
+  "ab95500267090c4c": "Votre réponse à l'agent de règles n'a été reçue par personne : son fil a été supprimé",
   "b54f1f020eab0cbe": "Détails de la demande",
   "7f8c6929439f7ed5": "Externe",
   "98c079c44da88468": [
@@ -23678,6 +23682,12 @@
           " questions"
         ]
       }
+    ]
+  ],
+  "6d92cdcdc5fbbfdf": [
+    "Envoyé à votre fil de règles, pas à ",
+    [
+      "agent"
     ]
   ],
   "d81bca7296f8b278": "Aucune de ces réponses",
@@ -49147,6 +49157,30 @@
   "c7ef6e2f465cc849": "Vérifie les nouveaux courriers selon vos règles avant qu’ils ne vous parviennent.",
   "5aab6ca9e6fb8c2e": "Impossible de modifier qui filtre le courrier",
   "fac64c9c5fd171df": "courrier boîte aux lettres agent de règles filtre fil règles",
+  "57290c1c3d7b91ee": "courrier boîte aux lettres push notifications iphone écran d'accueil alerte",
+  "8e3e28d6ce0e1d95": [
+    "Note de l'agent : « ",
+    [
+      "reason"
+    ],
+    " »"
+  ],
+  "4d8d489c65a0bca6": [
+    "Votre réponse à l'agent de règles attend : le lien vers ",
+    [
+      "machine"
+    ],
+    " l'a refusée"
+  ],
+  "240310f26ae3b334": "Votre réponse à l'agent de règles attend : le lien d'une autre machine l'a refusée",
+  "13ff0625bd8c7b27": [
+    "En attente : le lien vers ",
+    [
+      "machine"
+    ],
+    " a refusé cette réponse"
+  ],
+  "431f1273698d7f82": "En attente : le lien d'une autre machine a refusé cette réponse",
   "e92274de681ad470": [
     "Envoyé à ",
     [

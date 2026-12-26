@@ -1,6 +1,6 @@
 import type { Marked } from "@t3tools/client-runtime/errors";
 import { errorI18nMessage } from "@t3tools/client-runtime/errors";
-import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
+import { isPolicyOnlyReply, picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
 import type { MailboxView } from "@t3tools/client-runtime/state/mailbox";
 import type { MailMessages } from "@t3tools/client-runtime/state/mailReply";
 import {
@@ -45,6 +45,7 @@ export interface HeldMailItem {
   readonly mailId: MailId;
   readonly messageId: MailMessageId | null;
   readonly reply: MailReply | null;
+  readonly staysOpen?: boolean;
 }
 
 export type HeldMail =
@@ -52,6 +53,7 @@ export type HeldMail =
       readonly kind: "reply";
       readonly messageId: MailMessageId;
       readonly reply: MailReply;
+      readonly staysOpen?: boolean;
       readonly items?: ReadonlyArray<HeldMailItem>;
       readonly label?: string | null;
       readonly bundleId?: string;
@@ -116,27 +118,40 @@ const holdTimers = new Map<HeldMail, ReturnType<typeof setTimeout>>();
 const delayTracks = new WeakMap<Extract<HeldMail, { kind: "delay" }>, { seenDelayed: boolean }>();
 const delayWatchers = new Map<EnvironmentId, () => void>();
 
+const heldQueueMailIdsOf = (held: UndoableMail): ReadonlyArray<MailId> => {
+  if (held.kind === "delay") return held.mailIds ?? [held.mailId];
+  if (held.kind === "done") return heldMailIdsOf(held);
+  if (held.items !== undefined) {
+    return held.items.filter((item) => item.staysOpen !== true).map(({ mailId }) => mailId);
+  }
+  return held.staysOpen === true ? [] : [held.mailId];
+};
+
 export const useNewestHeldMail = (openMailId: string | null = null): HeldMail | null =>
   useHeldMails(
     ({ held }) =>
       held.findLast(
         (entry) =>
           !(
-            entry.kind === "delay" &&
-            entry.previousUntil === null &&
             openMailId !== null &&
-            heldMailIdsOf(entry).includes(openMailId as MailId)
+            ((entry.kind === "delay" &&
+              entry.previousUntil === null &&
+              heldMailIdsOf(entry).includes(openMailId as MailId)) ||
+              (entry.kind === "reply" &&
+                entry.items === undefined &&
+                entry.staysOpen === true &&
+                entry.mailId === openMailId))
           ),
       ) ?? null,
   );
 
 export const useHeldMailIds = (): ReadonlySet<string> => {
   const held = useHeldMails((state) => state.held);
-  return new Set(held.flatMap(heldMailIdsOf));
+  return new Set(held.flatMap(heldQueueMailIdsOf));
 };
 
 export const getHeldMailIds = (): ReadonlySet<string> =>
-  new Set(useHeldMails.getState().held.flatMap(heldMailIdsOf));
+  new Set(useHeldMails.getState().held.flatMap(heldQueueMailIdsOf));
 
 function dropHeld(predicate: (entry: HeldMail) => boolean) {
   let droppedDelay = false;
@@ -480,6 +495,17 @@ export function sendMailBatch({
       }
       const first = mails[0]!;
       const firstReply = entries[0]?.reply ?? first.reply;
+      const itemsWithStaysOpen = mails.map((each, index) => {
+        const entry = entries[index]!;
+        const reply = entry.reply;
+        return {
+          mailId: each.mailId,
+          messageId: each.messageId,
+          reply,
+          staysOpen: isPolicyOnlyReply(entry.mail.messages, reply),
+        };
+      });
+      const allStayOpen = itemsWithStaysOpen.every((item) => item.staysOpen);
       hold(
         {
           environmentId,
@@ -487,13 +513,10 @@ export function sendMailBatch({
           mailId: first.mailId,
           messageId: first.messageId,
           reply: firstReply,
+          staysOpen: allStayOpen,
           ...(mails.length > 1
             ? {
-                items: mails.map((each, index) => ({
-                  mailId: each.mailId,
-                  messageId: each.messageId,
-                  reply: entries[index]?.reply ?? each.reply,
-                })),
+                items: itemsWithStaysOpen,
                 ...(label === undefined ? {} : { label }),
                 ...(bundleId === undefined ? {} : { bundleId }),
               }

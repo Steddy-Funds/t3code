@@ -28193,5 +28193,11 @@
   "3eaf38d94535fd6d": "Det här dokumentet är fortfarande på väg.",
   "0b22ae1a228f0ad3": "Det här dokumentet kunde inte läsas in.",
   "956528642a762444": "Visar den första delen av ett långt dokument.",
-  "405bccce26475b79": "Visa resten"
+  "405bccce26475b79": "Visa resten",
+  "239e02315a53e240": "Meddelande",
+  "22c3f74b661aa973": ["Av ", ["writer"]],
+  "13b82c9c44fd37c4": "Visa sammanfattat meddelande",
+  "c5cef962664c63f1": "Ursprungligt meddelande",
+  "31e588b657f61760": "Visar ursprungligt meddelande",
+  "9f8c8420d7fd325b": "Visa sammanfattat meddelande"
 }

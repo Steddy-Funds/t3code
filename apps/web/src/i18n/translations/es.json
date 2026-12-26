@@ -28461,5 +28461,11 @@
   "3eaf38d94535fd6d": "Este documento aún está llegando.",
   "0b22ae1a228f0ad3": "No se pudo cargar este documento.",
   "956528642a762444": "Mostrando la primera parte de un documento largo.",
-  "405bccce26475b79": "Mostrar el resto"
+  "405bccce26475b79": "Mostrar el resto",
+  "239e02315a53e240": "Mensaje",
+  "22c3f74b661aa973": ["Por ", ["writer"]],
+  "13b82c9c44fd37c4": "Ver mensaje resumido",
+  "c5cef962664c63f1": "Mensaje original",
+  "31e588b657f61760": "Mostrando el mensaje original",
+  "9f8c8420d7fd325b": "Ver mensaje resumido"
 }

@@ -28607,5 +28607,11 @@
   "3eaf38d94535fd6d": "Ce document est encore en cours d’arrivée.",
   "0b22ae1a228f0ad3": "Impossible de charger ce document.",
   "956528642a762444": "Affichage du début d'un long document.",
-  "405bccce26475b79": "Afficher la suite"
+  "405bccce26475b79": "Afficher la suite",
+  "239e02315a53e240": "Message",
+  "22c3f74b661aa973": ["Par ", ["writer"]],
+  "13b82c9c44fd37c4": "Voir le message résumé",
+  "c5cef962664c63f1": "Message d'origine",
+  "31e588b657f61760": "Affichage du message d'origine",
+  "9f8c8420d7fd325b": "Voir le message résumé"
 }

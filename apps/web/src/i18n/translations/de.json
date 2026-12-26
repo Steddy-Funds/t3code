@@ -28558,5 +28558,11 @@
   "3eaf38d94535fd6d": "Dieses Dokument kommt noch an.",
   "0b22ae1a228f0ad3": "Dieses Dokument konnte nicht geladen werden.",
   "956528642a762444": "Der erste Teil eines langen Dokuments wird angezeigt.",
-  "405bccce26475b79": "Rest anzeigen"
+  "405bccce26475b79": "Rest anzeigen",
+  "239e02315a53e240": "Nachricht",
+  "22c3f74b661aa973": ["Von ", ["writer"]],
+  "13b82c9c44fd37c4": "Zusammengefasste Nachricht anzeigen",
+  "c5cef962664c63f1": "Originalnachricht",
+  "31e588b657f61760": "Originalnachricht wird angezeigt",
+  "9f8c8420d7fd325b": "Zusammengefasste Nachricht anzeigen"
 }

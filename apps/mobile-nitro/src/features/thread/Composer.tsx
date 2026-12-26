@@ -12,6 +12,7 @@ import {
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { isQuickActionStale } from "@t3tools/client-runtime/operations";
 import { quickActionReading } from "@t3tools/client-runtime/state/quick-actions";
+import { stoppedComposerPlaceholder } from "@t3tools/client-runtime/state/threadBudget";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import {
   type ActiveTurnComposerAction,
@@ -70,6 +71,7 @@ import {
   parseSideChatCommand,
   replaceTextRange,
 } from "@t3tools/shared/composerTrigger";
+import { clockOfLocale } from "@t3tools/shared/quickActions";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { trimMessageText } from "@t3tools/shared/model";
@@ -164,7 +166,11 @@ import {
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
 import { pendingReviewCommentsAtom, takeReviewComments } from "../../state/reviewComments.ts";
-import { type OfferedQuickAction, sendMessage } from "../../state/threads.ts";
+import {
+  environmentThreadShells,
+  type OfferedQuickAction,
+  sendMessage,
+} from "../../state/threads.ts";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
@@ -200,6 +206,7 @@ import {
 import { ComposerActionRow } from "./ComposerActionRow.tsx";
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
+import { ThreadBudgetRow } from "./ThreadBudgetRow.tsx";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 import {
@@ -1104,12 +1111,13 @@ export const Composer = memo(function Composer(props: {
     !clickingAction &&
     queuedEdit === null &&
     props.run?.requestOpen === false;
+  const clock = clockOfLocale();
   const clickQuickAction = async (offer: ThreadQuickActions, action: ComposerAction) => {
     if (actionClick.current) return;
     actionClick.current = true;
     setClickingAction(true);
     try {
-      await send(undefined, { offer, action, reading: quickActionReading() });
+      await send(undefined, { offer, action, clock, reading: quickActionReading() });
     } finally {
       actionClick.current = false;
       setClickingAction(false);
@@ -1395,11 +1403,15 @@ export const Composer = memo(function Composer(props: {
     setResuming(false);
   };
 
+  const stoppedPlaceholder = useAtomValue(
+    environmentThreadShells.threadShellAtom(props.threadRef),
+    (shell) => (shell === null ? null : stoppedComposerPlaceholder(shell.source, m)),
+  );
   const placeholder = redirectsApproval
     ? props.run?.approvals[0]?.supportsFeedback
       ? m(msg("Send feedback to decline this request"))
       : m(msg("Send a message to decline and redirect the agent"))
-    : (props.placeholder ?? m(msg("Ask anything")));
+    : (stoppedPlaceholder ?? props.placeholder ?? m(msg("Ask anything")));
   const message = error ?? attachmentBlock;
   const compatibility = local.provider?.compatibilityAdvisory;
   const advisory =
@@ -1409,6 +1421,7 @@ export const Composer = memo(function Composer(props: {
       : null;
   const offeredPromptSuggestion =
     draft.length === 0 &&
+    stoppedPlaceholder === null &&
     editable &&
     controls?.busy !== true &&
     queuedEdit === null &&
@@ -1847,10 +1860,12 @@ export const Composer = memo(function Composer(props: {
           {message}
         </Text>
       )}
+      {props.run === undefined ? null : <ThreadBudgetRow threadRef={props.threadRef} />}
       {quickActions ? (
         <View layout={{ gap: 8, paddingBottom: 2 }}>
           <ComposerActionRow
             actions={quickActions.actions}
+            clock={clock}
             onAction={(action) => void clickQuickAction(quickActions, action)}
             disabled={!canSendQuickAction}
           />

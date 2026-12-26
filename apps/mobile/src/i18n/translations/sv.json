@@ -3801,6 +3801,17 @@
   "dbdf2bf688ab29ef": "Stoppa",
   "82da957e7e4f0b27": "Kunde inte stoppa arbetsflödet",
   "00dc6c25d399e444": "Kunde inte stoppa agenten",
+  "348fd6433d0f108f": ["Förfaller: ", ["time"]],
+  "3ced79b8525fd2c5": [["used"], " av ", ["limit"]],
+  "cc6fd531d29c4c20": "Belopp i dollar",
+  "2433487df2fd7093": "Det är inget belopp. Lämna tomt för att ta bort beloppet.",
+  "b14f217cd1dabcdb": [["used"], " använt. Lämna tomt för att ta bort beloppet."],
+  "4887364035e440f9": "Ta bort beloppet?",
+  "7a3a9d7cdf975411": "Den har förfallit. Utan belopp stoppar tråden.",
+  "381c8866bbd26797": "Ta bort",
+  "1dff9a28a08e0acd": "Förfallotid",
+  "6907706bb7fb7189": "Ingen förfallotid",
+  "67721b2b0de62c9c": "Det gick inte att ändra budgeten",
   "c0ba1ec68e4e3faf": "Kommando",
   "d5fc26bc0e251a53": "Inget körs i bakgrunden.",
   "52dc93a40982a2a0": "Kunde inte uppdatera tråden",
@@ -6131,6 +6142,88 @@
   "6783923ca6581fcb": "Försökte läsa TalkTo",
   "75d7bfffbbe16453": "Lämnade TalkTo",
   "519f58bd17a2e607": "Försökte lämna TalkTo",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skickade ", ["count"], " mejl"],
+        "other": ["Skickade ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skicka ", ["count"], " mejl"],
+        "other": ["Försökte skicka ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Listade mejl",
+  "3c16b46f6baa45a2": "Försökte lista mejl",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Läste ", ["count"], " mejl"],
+        "other": ["Läste ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte läsa ", ["count"], " mejl"],
+        "other": ["Försökte läsa ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Svarade på ", ["count"], " mejl"],
+        "other": ["Svarade på ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte svara på ", ["count"], " mejl"],
+        "other": ["Försökte svara på ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Drog tillbaka ", ["count"], " mejl"],
+        "other": ["Drog tillbaka ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte dra tillbaka ", ["count"], " mejl"],
+        "other": ["Försökte dra tillbaka ", ["count"], " mejl"]
+      }
+    ]
+  ],
   "e4a7f1518d581cbb": "Erbjöd snabbåtgärder",
   "bc2470c18eff3d91": "Försökte erbjuda snabbåtgärder",
   "2fdb19ea67ff5c1b": [
@@ -8480,6 +8573,85 @@
   "f5655e9e3559a718": "Arbetar",
   "8f87dd57633cf866": "Behöver godkännande",
   "775c4a4f12684201": "Behöver din input",
+  "8cd4abe646d0d310": [["amount"], " över"],
+  "9d077fd976b240fa": [["amount"], " kvar"],
+  "330774e4bcfd5576": [["duration"], " kvar"],
+  "0e6f65452b924e78": [["duration"], " sen"],
+  "503fa95dd2751f9f": "Förfallen",
+  "ed3604c14baa5c2c": "Budgeten slut",
+  "d9484c96fea5e647": "Över sin budget",
+  "e953303d60bd8ffe": "Förfallotiden har passerat",
+  "1f952b11dc5bab25": "Stoppad av sin budget",
+  "b1214a64d0cb4cde": ["Stoppad vid förfallotiden: ", ["time"]],
+  "48e23fa68262519e": "Stoppad tillsammans med tråden ovanför.",
+  "477f02c1490be56c": ["Stoppad tillsammans med ", ["thread"], "."],
+  "9d1793e9b72e852a": "Fråga något eller säg åt den att fortsätta",
+  "ed3a3a1d8afc1858": "Fråga den något",
+  "d603ebcea143e3a6": ["Stoppad: ", ["used"], " använt av budgeten på ", ["limit"]],
+  "e885333e4a220d54": [
+    "Stoppad: ",
+    ["used"],
+    " använt, ",
+    ["percent"],
+    " % över budgeten på ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Förfaller: ", ["time"], ". Stoppar då."],
+  "3db58b59e46d5db8": ["Förfaller: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Förföll: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Förföll: ", ["time"], ". Fortsätter till ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " över budgeten på ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " över budgeten på ",
+    ["limit"],
+    ". Stoppar vid ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": [["amount"], " kvar av budgeten på ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    ["amount"],
+    " kvar av budgeten på ",
+    ["limit"],
+    ". Stoppar vid ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": [["used"], " är använt, så det här stoppar tråden."],
+  "cb85ab90322ce999": [["used"], " är använt. Med det här stoppar tråden vid ", ["stop"], "."],
+  "a5950b9316b9269b": "Tråden ovanför förfaller före det.",
+  "fde783b88a186a93": "Budgeten ovanför har inte plats för det.",
+  "6d45bb0f3a3c1a51": "Du kan inte ändra den här budgeten.",
+  "ddd28774da5fe2bd": "Dess dator behöver ett nyare T3 Code för budgetar.",
+  "f335eeb33cd25318": [["machine"], " svarar inte. Dess trådar stoppar av sig själva."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["models"], " saknar pris och räknas inte."],
+        "other": [["models"], " saknar pris och räknas inte."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Stoppad av en budget på en annan maskin",
+  "d997fe276e7293c7": [["thread"], " ska vara klar ", ["time"], ". Det här kan inte vara senare."],
+  "e8295413471c68ed": ["Stoppad av en budget på ", ["machine"]],
+  "559611604b2ed4d5": ["Stoppad tillsammans med ", ["thread"], ", som har förfallit"],
+  "5f4dc8c011839e40": ["Stoppad tillsammans med ", ["thread"], ", vars budget är slut"],
+  "f7a09b6f55f03b01": ["Stoppad av budgeten för ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Stoppad efter förfallotiden (",
+    ["time"],
+    "): ",
+    ["used"],
+    " använt av budgeten på ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agenten varnad: ", ["timeLeft"], ", förfaller: ", ["time"]],
+  "99d1120c54a1331f": ["Agenten varnad: ", ["used"], " av ", ["limit"], " använt"],
+  "27371e681109dcba": ["Agenten varnad: ", ["used"], " av ", ["limit"], " använt, ", ["timeLeft"]],
   "7648cd8201317d85": "Misslyckades",
   "cfc3f175863ddf0f": "Stoppad",
   "914c456caa0095e0": ["Läser in plugins för ", ["provider"]],
@@ -8551,6 +8723,23 @@
       "v": "v"
     }
   ],
+  "e0021368afe3af3a": "Förfaller",
+  "9b121858326991ed": "Ändrar förfallotiden.",
+  "06a270b502a67635": "Ändrar beloppet.",
+  "4b30ce644007847a": "Per agent",
+  "1a6a41c75df5063c": "Den här tråden",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " till"],
+        "other": [["count"], " till"]
+      }
+    ]
+  ],
+  "23e92e3261917fe3": "Appanrop",
+  "e976825cbf7180e1": ["förfaller: ", ["time"]],
   "3e1325a7c4923f84": "Behöver dig",
   "94d9357656f20c22": ["Väntar på dig · ", ["tasks"]],
   "d0a56145cb89b208": "Väntar på en subagent",
@@ -10846,6 +11035,12 @@
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
+  "852432dcf5037edc": "Skicka ett mejl",
+  "10501b2cd3dcfe70": "Kontrollera mejl",
+  "e167afd759e33c58": "Lista mejl",
+  "04884b7e5b417233": "Läs ett mejl",
+  "845e465e5c37631b": "Svara på ett mejl",
+  "46e5832c32461557": "Dra tillbaka ett mejl",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "ad2f325760285323": [
     "Färgen för ”",
@@ -11876,6 +12071,36 @@
   "db1e3734340dd332": "Kunde inte spara behörigheten för routning av pull requests",
   "f7b7925a1f069786": "Försök igen innan du lämnar den här skärmen.",
   "126e9cbfa92cec84": "Välj miljöer du litar på för att dela PR-data och använda varandras åtkomst till versionshantering. Aktivera båda miljöerna. Gäller bara den här klienten.",
+  "f8d4c476090f9a7f": ["Länkad till ", ["environment"]],
+  "4705deaef3d4efeb": "Det gick inte att ta bort länken",
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Länken har gått ut men stoppar fortfarande ", ["count"], " tråd."],
+        "other": ["Länken har gått ut men stoppar fortfarande ", ["count"], " trådar."]
+      }
+    ]
+  ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " tråd som en budget där stoppade fortsätter om 2 minuter, med sina agenter."
+        ],
+        "other": [
+          ["count"],
+          " trådar som en budget där stoppade fortsätter om 2 minuter, med sina agenter."
+        ]
+      }
+    ]
+  ],
+  "62c10d6ec3807a1d": "Ta bort",
+  "bc8f9473b1100ba6": "Ta bort",
   "98ea6718b81be04d": ["Behörigheterna har ändrats för ", ["environment"]],
   "84e3d9146dd3e79f": "Den här anslutningen använder fortfarande de gamla behörigheterna, så vissa åtgärder kanske inte längre är tillgängliga. Parkoppla igen med en ny länk med de behörigheter du behöver.",
   "c3aeaa45820bf6e8": "Uppfattat",
@@ -13043,6 +13268,8 @@
   "04999b7c7a17727c": "klar",
   "fdd539ba2fe4dd04": "snooza",
   "57e6431f84386644": "agenternas uppgifter",
+  "efbc0862d8070158": "budgetar",
+  "c05bee43365dabf4": "förfallotid",
   "c574c9ec59fa6145": "användningsgränser",
   "0fd8b9a4441ca901": "återuppta automatiskt",
   "4fa5f8de74277060": "trådbeteende",
@@ -13136,6 +13363,9 @@
   "66f7a4348b77956c": "Varaktighet",
   "409315b93a11c682": "Tidsenhet",
   "5b5b588ee3da3387": "Avbryt anpassad snooze",
+  "ab056f525bec3934": "Hur förfallotiden anges",
+  "66ad6b15ba8e006c": "Förfaller den",
+  "edffdf1a7d687773": "Behåll förfallotiden",
   "0ced932c4cb4e668": ["Välj miljö, ", ["label"], ", offline"],
   "bfb9a8421ee70d25": ["Välj miljö, ", ["label"], ", ansluten"],
   "df5fdc7a4d8c2be3": [
@@ -13845,6 +14075,7 @@
   "dcdf040dcbb09692": "Försök förbereda arbetsytan igen",
   "63023e9894d35df8": [["summary"], ": ", ["message"]],
   "7d74a624fd65f8a2": "Tryck länge för att kopiera.",
+  "addac2714e172cb5": "Öppnar tråden ovanför. Håll in för att kopiera.",
   "8657b4fbc05cc08e": "Verifiera Google-konto",
   "5bc8a1e94c73fec7": [["preview"], ", verktygsanropet misslyckades"],
   "8c619cae0c6c6a08": [["preview"], ", inloggad"],
@@ -14224,6 +14455,16 @@
   "74676ac4a7cd9524": "Grenprefix",
   "ea59a37d51ad7dd7": "Instruktioner för grennamngivning",
   "2bc57a197d6e6d26": "Lägg till instruktioner i namngivningsprompten.",
+  "108269e690af714a": [["percent"], " % över"],
+  "0ba0d1d29225bef5": "Budgetar",
+  "20562fd54d0f30a1": "Meddela mig vid",
+  "309874a62c9b1564": "Innan dess får bara dess agent veta det. Agenter under en tråd rapporterar till den tråden.",
+  "f36733bd0166dfc1": "Meddela mig vid försening på",
+  "8cd50474ddc577b4": "Av tiden den fick.",
+  "a5ff62baaeb2c6e2": "Stoppa en tråd vid",
+  "3bd3da478ce50303": "Dess agenter stoppar med den. En förfallotid utan belopp stoppar den i tid.",
+  "5e2b7d8dcf10cdfe": "Varna agenten var",
+  "9dc76d2b73ee33f8": "Från 90 % av budgeten.",
   "e476c7992bc7bd3e": "Återta databasutrymme",
   "60edca873aeab5aa": "Databaserna håller fortfarande utrymme som frigjorts av historikrensning. Kör kommandot på varje dator för att återta det. Det startar om bakgrundstjänsten. Avsluta skrivbordsappen först om den är värd för miljön.",
   "4bc26e3e2f357d11": [["size"], " GiB"],
@@ -14988,6 +15229,11 @@
   "9a0dec0467a9d35e": ["Kunde inte ansluta till ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " är inte online i T3 Code."],
   "8b02d3cdb4d6ac64": "Starta T3 Code där och återanslut sedan för att länka utan parkopplingskod.",
+  "308cc6f4ce992c57": [
+    "Den gamla länken finns kvar på ",
+    ["label"],
+    ". Återkalla den där under Inställningar → Delning och åtkomst."
+  ],
   "652e3e4292197762": "Bara när en tråd behöver dig",
   "c484a6192b725afd": "Godkännanden, frågor och fel. Avslutade turer förblir tysta.",
   "733b1f24386eec96": "Det gick inte att uppdatera aviseringar",
@@ -15317,6 +15563,46 @@
       {
         "one": ["Tried to use machine buckets ", ["count"], " time"],
         "other": ["Tried to use machine buckets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Läste trådens budget ", ["count"], " gång"],
+        "other": ["Läste trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte läsa trådens budget ", ["count"], " gång"],
+        "other": ["Försökte läsa trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Angav trådens budget ", ["count"], " gång"],
+        "other": ["Angav trådens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ange trådens budget ", ["count"], " gång"],
+        "other": ["Försökte ange trådens budget ", ["count"], " gånger"]
       }
     ]
   ],

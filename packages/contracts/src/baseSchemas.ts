@@ -334,6 +334,16 @@ export const RunAttemptId = makeEntityId("RunAttemptId");
 export type RunAttemptId = typeof RunAttemptId.Type;
 export const NodeId = makeEntityId("NodeId");
 export type NodeId = typeof NodeId.Type;
+export const MailId = Schema.String.check(Schema.isUUID()).pipe(Schema.brand("MailId"));
+export type MailId = typeof MailId.Type;
+export const MailMessageId = Schema.String.check(Schema.isUUID()).pipe(
+  Schema.brand("MailMessageId"),
+);
+export type MailMessageId = typeof MailMessageId.Type;
+export const MailFileHash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)).pipe(
+  Schema.brand("MailFileHash"),
+);
+export type MailFileHash = typeof MailFileHash.Type;
 export const GuestShareId = makeEntityId("GuestShareId");
 export type GuestShareId = typeof GuestShareId.Type;
 export const GuestMessageId = makeEntityId("GuestMessageId");

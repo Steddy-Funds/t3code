@@ -1,21 +1,24 @@
-import type {
-  GatewayKeyName,
-  ModelSelection,
+import {
+  type GatewayKeyName,
+  type ModelSelection,
   OrchestrationV2ProviderFailure,
-  ProviderInstanceId,
-  ProviderOutage,
-  ProviderOutageKind,
-  TextGenerationError,
+  type ProviderInstanceId,
+  type ProviderOutage,
+  type ProviderOutageKind,
+  type TextGenerationError,
 } from "@t3tools/contracts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
+  classifyProviderOutage,
   gatewayOpensInMs,
+  isGatewayText,
   outageFixUrl,
   outageVendors,
   providerWords,
   resetAfterMs,
 } from "@t3tools/provider-core/server/outage";
 import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
 
 export const EVERY_MODEL = "";
 const SAME_RESET_MS = 60_000;
@@ -74,28 +77,45 @@ function cliErrorText(detail: string) {
   return lastError?.slice("ERROR: ".length) ?? text;
 }
 
-export function lookAnswer(error: TextGenerationError, now: number): LookAnswer {
-  if (error.answered === true) return { type: "answered" };
-  const text = cliErrorText(error.detail);
+const isProviderFailure = Schema.is(OrchestrationV2ProviderFailure);
+
+function namedByProvider(failure: OrchestrationV2ProviderFailure) {
+  const words = providerWords(failure.message);
+  return failure.outage ?? (isGatewayText(words) ? classifyProviderOutage(words) : undefined);
+}
+
+function readFailure({ cause, detail, resetAt }: TextGenerationError, now: number) {
+  if (isProviderFailure(cause))
+    return {
+      named: namedByProvider(cause),
+      isUsageLimit: cause.class === "usage_limit",
+      message: cause.message,
+      resetsAt: failureResetsAt(cause, now),
+    };
+  const text = cliErrorText(detail);
   const words = providerWords(text);
   const failure = makeProviderFailure({ message: words.text, providerText: text });
-  const named =
-    failure.outage ??
-    (failure.class === "usage_limit"
-      ? failure.class
-      : makeProviderFailure({ cause: error.cause }).outage);
-  const kind =
-    named ??
-    (words.status === 429 || USAGE_LIMIT_TEXT.test(words.text) ? "usage_limit" : undefined);
+  const resetsAt = resetAt ? Date.parse(resetAt) : now + (resetAfterMs(words.text) ?? NaN);
+  return {
+    named:
+      failure.outage ??
+      (failure.class === "usage_limit" ? failure.class : makeProviderFailure({ cause }).outage),
+    isUsageLimit: words.status === 429 || USAGE_LIMIT_TEXT.test(words.text),
+    message: failure.message,
+    resetsAt: resetsAt > now ? resetsAt : undefined,
+  };
+}
+
+export function lookAnswer(error: TextGenerationError, now: number): LookAnswer {
+  if (error.answered === true) return { type: "answered" };
+  const { named, isUsageLimit, message, resetsAt } = readFailure(error, now);
+  const kind = named ?? (isUsageLimit ? "usage_limit" : undefined);
   if (kind === undefined) return { type: "silent" };
-  const resetsIn = resetAfterMs(words.text);
-  const resetsAt =
-    error.resetAt === undefined ? now + (resetsIn ?? NaN) : Date.parse(error.resetAt);
   return {
     type: "refused",
     kind,
-    message: failure.message,
-    resetsAt: resetsAt > now ? resetsAt : undefined,
+    message,
+    resetsAt,
     isNamed: named !== undefined,
     namesItsEnd: error.resetAt !== undefined,
   };

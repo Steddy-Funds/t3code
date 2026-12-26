@@ -23,6 +23,8 @@ import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
+import * as ThreadBudgets from "../budget/ThreadBudgets.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
@@ -38,6 +40,7 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
+import * as MailboxServices from "../mailbox/MailboxServices.ts";
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -49,6 +52,7 @@ import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as PendingSettleScripts from "../orchestration-v2/PendingSettleScripts.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
@@ -342,6 +346,7 @@ const layerPeersAndHandoff = Layer.mergeAll(
   ThreadHandoff.layer,
   HandoffImport.layer,
   ThreadIssueService.layer,
+  MailboxServices.layer.pipe(Layer.provide(CommandReceiptStore.layer)),
 ).pipe(Layer.provideMerge(layerPeerForwarding));
 
 const layerMachineTools = Layer.mergeAll(
@@ -391,6 +396,14 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
         corrections: () => Effect.succeed(new Map()),
         appCalls: () => Effect.succeed(new Map()),
         pricer: Effect.never,
+        orders: {
+          placesOf: () => Effect.succeed([]),
+          read: () => Effect.succeed([]),
+          timesOf: () => Effect.succeed([]),
+          turnsOf: () => Effect.succeed(new Map()),
+          managersOf: () => Effect.succeed(new Map()),
+        },
+        links: Effect.succeed([]),
         callPeer: () => Effect.never,
       }),
     ),
@@ -411,6 +424,8 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
     ),
   ),
   Layer.provide(layerUnbound),
+  Layer.provide(ThreadBudgets.layerNone),
+  Layer.provide(UserClock.layerOf(null)),
   Layer.provide(AppKeys.layerNone),
 );
 

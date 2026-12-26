@@ -14,6 +14,7 @@ import { LocalEnvironmentList } from "./LocalEnvironmentList";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 import { LinkedEnvironmentsSection } from "./LinkedEnvironmentsSection";
 import { LinkSeveralEnvironmentsAction } from "./LinkSeveralEnvironments";
+import { RanOutLinksSection } from "./RanOutLinksSection";
 
 export function ConnectionsRouteScreen() {
   const gt = useGT();
@@ -123,6 +124,10 @@ export function ConnectionsRouteScreen() {
           .filter((environment) => environment.connectionState === "connected")
           .map((environment) => (
             <Fragment key={environment.environmentId}>
+              <RanOutLinksSection
+                environmentId={environment.environmentId}
+                environmentLabel={environment.environmentLabel}
+              />
               <LinkedEnvironmentsSection
                 environmentId={environment.environmentId}
                 environmentLabel={environment.environmentLabel}

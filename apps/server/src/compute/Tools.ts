@@ -913,11 +913,14 @@ const ownThread = new Set([
   "t3_thread_read",
   "t3_thread_list",
   "t3_thread_wait",
+  "t3_thread_budget",
   "schedule_task",
   "list_scheduled_tasks",
   "delete_scheduled_task",
   // Its handler lets a thread in a sandbox settle itself, and do nothing else.
   "t3_thread_organize",
+  "t3_mail_send",
+  "t3_mail",
   "t3_quick_actions",
 ]);
 /** The tools a bound thread's harness may see. `own`: one of the user's own, with full access. */

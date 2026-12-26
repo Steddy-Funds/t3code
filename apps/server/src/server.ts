@@ -144,6 +144,8 @@ import * as HostedSiteComments from "./servedSites/HostedSiteComments.ts";
 import * as HostedSites from "./servedSites/HostedSites.ts";
 import * as ServedSites from "./servedSites/ServedSites.ts";
 import * as Identity from "./identity/index.ts";
+import * as MailboxServices from "./mailbox/MailboxServices.ts";
+import * as MailLinkHttp from "./mailbox/mailLinkHttp.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
@@ -251,6 +253,7 @@ import {
   RELAY_URL_SECRET,
 } from "./cloud/config.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as LinkStops from "./auth/LinkStops.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as GuestHttp from "./guest/http.ts";
@@ -301,10 +304,28 @@ import * as AntigravityUsage from "./provider/Drivers/AntigravityUsage.ts";
 import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
+import * as ThreadOrders from "./usage/ThreadOrders.ts";
 import * as ThreadUsageService from "./usage/ThreadUsageService.ts";
 import * as TokenBurnRates from "./usage/TokenBurnRates.ts";
+import * as BudgetAppKeys from "./budget/BudgetAppKeys.ts";
+import * as BudgetCounting from "./budget/BudgetCounting.ts";
+import * as BudgetFigures from "./budget/BudgetFigures.ts";
+import * as BudgetLinesHere from "./budget/BudgetLinesHere.ts";
+import * as BudgetLinesHttp from "./budget/budgetLinesHttp.ts";
+import * as BudgetLinks from "./budget/BudgetLinks.ts";
+import * as BudgetMessages from "./budget/BudgetMessages.ts";
+import * as BudgetMoves from "./budget/BudgetMoves.ts";
+import * as RemoteSenders from "./budget/RemoteSenders.ts";
+import * as BudgetPauses from "./budget/BudgetPauses.ts";
+import * as BudgetQuickAction from "./budget/BudgetQuickAction.ts";
+import * as BudgetStore from "./budget/BudgetStore.ts";
+import * as BudgetTurnLine from "./budget/BudgetTurnLine.ts";
+import * as ThreadBudgetsLive from "./budget/ThreadBudgetsLive.ts";
+import * as ThreadBudgetWorker from "./budget/ThreadBudgetWorker.ts";
 import * as TurnUsageCorrections from "./usage/TurnUsageCorrections.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ReportedClock from "./userClock/ReportedClock.ts";
+import * as UserClock from "./userClock/UserClock.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as PromptIdentity from "./orchestration-v2/PromptIdentity.ts";
@@ -738,8 +759,9 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
 
 const layerThreadUsage = ThreadUsageService.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer),
+  Layer.provide(ThreadOrders.layer),
   Layer.provide(ThreadAppUsage.layer),
-  Layer.provide(PeerMcpClient.layer.pipe(Layer.provide(PeerLinks.layer))),
+  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(layerServerSettings),
@@ -1033,6 +1055,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
     HostedSiteComments.layer,
   ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
+  MailboxServices.layer.pipe(
+    Layer.provide(PreviewBrowser.layer),
+    Layer.provide(PeerMcpClient.layer),
+    Layer.provide(PeerLinks.layer),
+    Layer.provide(CommandReceiptStore.layer),
+  ),
   Layer.effectDiscard(
     Effect.gen(function* () {
       yield* PromptIdentity.bindOverrides;
@@ -1182,7 +1210,41 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
+const layerBudgetLinks = BudgetLinks.layer.pipe(
+  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
+  Layer.provide(layerServerEnvironment),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(layerServerSettings),
+);
+
+const layerThreadBudgets = BudgetMoves.layer.pipe(
+  Layer.provideMerge(ThreadBudgetsLive.layer),
+  Layer.provide(ThreadBudgetWorker.layer),
+  Layer.provideMerge(BudgetLinesHere.layer.pipe(Layer.provide(LinkStops.layer))),
+  Layer.provide(
+    Layer.merge(layerBudgetLinks, BudgetAppKeys.layer.pipe(Layer.provide(layerAppKeys))),
+  ),
+  Layer.provide(BudgetMessages.layer),
+  Layer.provide(BudgetPauses.layer),
+  Layer.provide(BudgetCounting.layer),
+  Layer.provide(
+    Layer.mergeAll(RuntimeLayer.layerEventSink, IdAllocator.layer, ProjectionStoreV2.layer),
+  ),
+);
+
+const layerRuntimeDependencies = layerThreadBudgets.pipe(
+  Layer.provideMerge(layerRuntimeCoreDependencies),
+  Layer.provideMerge(
+    Layer.merge(BudgetTurnLine.layer, BudgetQuickAction.layer).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          BudgetFigures.layer,
+          BudgetStore.layer.pipe(Layer.provide(ThreadAppUsage.layer)),
+          UserClock.layer.pipe(Layer.provideMerge(ReportedClock.layer)),
+        ),
+      ),
+    ),
+  ),
   Layer.provideMerge(layerThreadUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
@@ -1236,6 +1298,8 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
+    BudgetLinesHttp.layer,
+    MailLinkHttp.layer,
     ComputeHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
@@ -1317,7 +1381,7 @@ const layerMakeRoutes = Layer.mergeAll(
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
     Layer.mergeAll(
-      PeerForwarding.layer,
+      PeerForwarding.layer.pipe(Layer.provide(RemoteSenders.layer)),
       PeerThreadRelay.layer,
       PeerMachineRelay.layer,
       PeerClientPairing.layer,

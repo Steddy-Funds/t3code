@@ -1434,6 +1434,88 @@
   "6783923ca6581fcb": "Tried to read TalkTo",
   "75d7bfffbbe16453": "Left TalkTo",
   "519f58bd17a2e607": "Tried to leave TalkTo",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sent ", ["count"], " mail"],
+        "other": ["Sent ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to send ", ["count"], " mail"],
+        "other": ["Tried to send ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Listed mail",
+  "3c16b46f6baa45a2": "Tried to list mail",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read ", ["count"], " mail"],
+        "other": ["Read ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read ", ["count"], " mail"],
+        "other": ["Tried to read ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Replied to ", ["count"], " mail"],
+        "other": ["Replied to ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to reply to ", ["count"], " mail"],
+        "other": ["Tried to reply to ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Withdrew ", ["count"], " mail"],
+        "other": ["Withdrew ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to withdraw ", ["count"], " mail"],
+        "other": ["Tried to withdraw ", ["count"], " mails"]
+      }
+    ]
+  ],
   "e4a7f1518d581cbb": "Offered quick actions",
   "bc2470c18eff3d91": "Tried to offer quick actions",
   "2fdb19ea67ff5c1b": [
@@ -3609,6 +3691,73 @@
   "f5655e9e3559a718": "Working",
   "8f87dd57633cf866": "Needs approval",
   "775c4a4f12684201": "Needs your input",
+  "8cd4abe646d0d310": [["amount"], " over"],
+  "9d077fd976b240fa": [["amount"], " left"],
+  "330774e4bcfd5576": [["duration"], " left"],
+  "0e6f65452b924e78": [["duration"], " late"],
+  "503fa95dd2751f9f": "Past due",
+  "ed3604c14baa5c2c": "Out of budget",
+  "d9484c96fea5e647": "Over its budget",
+  "e953303d60bd8ffe": "Past its due date",
+  "1f952b11dc5bab25": "Stopped by its budget",
+  "b1214a64d0cb4cde": ["Stopped at its due date, ", ["time"]],
+  "48e23fa68262519e": "Stopped with the thread above.",
+  "477f02c1490be56c": ["Stopped with ", ["thread"], "."],
+  "9d1793e9b72e852a": "Ask something, or tell it to go on",
+  "ed3a3a1d8afc1858": "Ask it something",
+  "d603ebcea143e3a6": ["Stopped with ", ["used"], " spent of its ", ["limit"], " budget"],
+  "e885333e4a220d54": [
+    "Stopped with ",
+    ["used"],
+    " spent, ",
+    ["percent"],
+    "% over its ",
+    ["limit"],
+    " budget"
+  ],
+  "b020b904386e2db0": ["Due ", ["time"], ", and stops then."],
+  "3db58b59e46d5db8": ["Due ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Was due ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Was due ", ["time"], ". Goes on until ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " over its ", ["limit"], " budget."],
+  "9becadcde1618072": [["amount"], " over its ", ["limit"], " budget. Stops at ", ["stop"], "."],
+  "db8ee097a453a74c": [["amount"], " left of its ", ["limit"], " budget."],
+  "c1b7715028ff0c1d": [["amount"], " left of its ", ["limit"], " budget. Stops at ", ["stop"], "."],
+  "a38328ac389e5801": [["used"], " is spent, so this stops the thread."],
+  "cb85ab90322ce999": [["used"], " is spent. With this, the thread stops at ", ["stop"], "."],
+  "a5950b9316b9269b": "The thread above is due before that.",
+  "fde783b88a186a93": "The budget above has no room for that.",
+  "6d45bb0f3a3c1a51": "You can't change this budget.",
+  "ddd28774da5fe2bd": "Its machine needs a newer T3 Code for budgets.",
+  "f335eeb33cd25318": [["machine"], " doesn't answer. Its threads stop by themselves."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["models"], " has no price and is not counted."],
+        "other": [["models"], " have no price and are not counted."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Stopped by a budget on another machine",
+  "d997fe276e7293c7": [["thread"], " is due ", ["time"], ". This can't be later."],
+  "e8295413471c68ed": ["Stopped by a budget on ", ["machine"]],
+  "559611604b2ed4d5": ["Stopped with ", ["thread"], ", which is past due"],
+  "5f4dc8c011839e40": ["Stopped with ", ["thread"], ", which is out of budget"],
+  "f7a09b6f55f03b01": ["Stopped by the budget of ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Stopped past its due date, ",
+    ["time"],
+    ", with ",
+    ["used"],
+    " spent of its ",
+    ["limit"],
+    " budget"
+  ],
+  "3e1620a0ab2b35ba": ["Agent warned: ", ["timeLeft"], ", due ", ["time"]],
+  "99d1120c54a1331f": ["Agent warned: ", ["used"], " of ", ["limit"], " spent"],
+  "27371e681109dcba": ["Agent warned: ", ["used"], " of ", ["limit"], " spent, ", ["timeLeft"]],
   "0a85b907cb9dc873": "Done",
   "7648cd8201317d85": "Failed",
   "cfc3f175863ddf0f": "Stopped",
@@ -5950,6 +6099,12 @@
   "80aef62df7099103": "Preview an HTML page",
   "adc1435d48c7bf60": "Render an HTML page",
   "badd5d18a9ce67c5": "Send a message",
+  "852432dcf5037edc": "Send a mail",
+  "10501b2cd3dcfe70": "Check mail",
+  "e167afd759e33c58": "List mail",
+  "04884b7e5b417233": "Read a mail",
+  "845e465e5c37631b": "Reply to a mail",
+  "46e5832c32461557": "Withdraw a mail",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["License entry ", ["number"], " is not an object."],
   "2b05c9878fcc5d2a": ["License entry ", ["number"], " has an invalid shape."],
@@ -6473,6 +6628,7 @@
   "9cf217639b7829ef": "Toggle main sidebar",
   "5a5871ff4f304d82": ["Toggle main sidebar (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Threads",
+  "e591f7d67f74fbea": "Mail queue",
   "9ca05b5fe661652d": "Search refs...",
   "ed84bc1fcb047d58": "Start worktree from remote",
   "abe09be0859888d6": "current",
@@ -6754,6 +6910,7 @@
   "6e63446be265174c": "Open issues",
   "c239ef746faef305": "Use T3 Code in another app (MCP)",
   "c4a57796810f295b": "Open workflows",
+  "287377b47ec9a0d7": "Open mail",
   "cb786d50180baabf": "Open usage",
   "43bf8f748f083289": "Focus Next Workspace Area",
   "b67bb846c01caafa": "Focus Previous Workspace Area",
@@ -8026,6 +8183,7 @@
       "v": "v"
     }
   ],
+  "665cee773c0cc409": "Part of its cost is not counted.",
   "4f55be1fe16f685e": "On another machine, so this machine's agent can't read it. Remove it or switch back to send.",
   "5bbac0e5afeec779": "Current thread",
   "1f5e04895bb5ed00": ["Thread, ", ["title"]],
@@ -10662,6 +10820,31 @@
   "bc4f9e0dbf9ed78b": ["Put ", ["item"], " back."],
   "0e88ab9f5175886c": ["Dropped ", ["item"], " at ", ["target"], "."],
   "01c4c228140e4c4d": ["Move ", ["name"]],
+  "951072bd0d5502f3": "Budget",
+  "31d9cdd3f3f84140": "Not saved. Try again.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Change it."],
+  "b55953735750dab5": "Enter takes the budget off.",
+  "7e179aa0daebe56d": "Enter takes the due date off.",
+  "d375955c3cebae80": "Type a time, such as 8pm, tomorrow 9:00 or 3 hours.",
+  "612f170cd1d43716": "That time has passed.",
+  "d274ce8ac3d996e9": ["Due ", ["time"], ". Enter saves."],
+  "e0021368afe3af3a": "Due",
+  "bedc6cf70e85288b": "It is past due. Enter takes the amount off and stops the thread.",
+  "b2b01d5cbb80a81e": "Enter takes the amount off.",
+  "7acc5cde129bdb38": "Type an amount, such as 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter saves."],
+  "ca864f0bf9af0c32": [["warning"], " Enter saves."],
+  "de21883e6e2a57a1": "Budget",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more"],
+        "other": [["count"], " more"]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Thread details",
   "43c5fbd02c6f330a": "Show less",
   "eb8680ec4663b89c": "Show whole message",
@@ -11505,6 +11688,7 @@
   "6420d1b544e25bc0": "Allow commands and edits without prompts.",
   "176a04cb74bd9045": "Do everything in its sandbox. It can’t reach a machine.",
   "f3e628efe079a3fc": [["organization"], " limits threads to ", ["mode"], "."],
+  "71d440181f7ff3a1": "Due date and budget",
   "d7cb45af5c78b157": "Local checkout or worktree",
   "4a5b2fa42b4f00e5": "Branch and pull request",
   "aa3c0b142e86e0b7": "Changes",
@@ -13014,6 +13198,162 @@
   "c9cae7bac5f42342": "Load more",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Issues Assigned to Me",
+  "eaa940998a964b59": "Answered mail",
+  "8b47a9633cdfc90e": "Answered",
+  "bd9f449016e9688c": ["Withdrawn by ", ["agent"]],
+  "5cd690ed3dbf0105": "Answered on your phone",
+  "1cf3a866e3da00f6": "Answered in the desktop app",
+  "13efc633951ba973": "Answered in the web app",
+  "b38afbf590682e5b": "Done",
+  "6081ff2efec6491e": "Done",
+  "5daa9a144a0994cf": [["agent"], " wrote"],
+  "da40b3b52a1803dc": [["percent"], "%"],
+  "711b5ef4236cd575": ["Reply to ", ["agent"]],
+  "a2f15000cda4d611": ["Reply to ", ["agent"], "…"],
+  "472d997acb54860e": "This connection can read mail, not answer it",
+  "e3ab2e2511c53475": "Sending",
+  "fa0a5b9eecf63d72": "Files are still uploading",
+  "f31917b6fa995267": "Send",
+  "cd510d9826cff631": "Question",
+  "cd3b0a50129211f8": ["Goes to ", ["machine"], " when it's back"],
+  "ae71490018d87d78": "Went to the thread's new place",
+  "b71e29e3014e6d88": "This reached nobody: its thread was deleted",
+  "0635f8341438f70c": ["Waits here until ", ["agent"], " looks"],
+  "b54f1f020eab0cbe": "Request details",
+  "7f8c6929439f7ed5": "External",
+  "98c079c44da88468": ["calls itself ", ["name"]],
+  "71afb70242b2766b": "Risk",
+  "a4a08b77eb4a1229": "Spend guidelines",
+  "cf75cef28f6e1670": "Arriving",
+  "bc4dbb36f324bf16": ["Still on ", ["machine"], ": no room here"],
+  "021fef50c7e57fbe": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " picture"],
+        "other": [["count"], " pictures"]
+      }
+    ]
+  ],
+  "7c8917d2c83215d7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " group"],
+        "other": [["count"], " groups"]
+      }
+    ]
+  ],
+  "9eb31446fd7be8ff": "Didn't arrive",
+  "61a3d1ef248832b0": ["Download ", ["name"]],
+  "edc466b402d35029": "Didn't arrive",
+  "8ff27aa69c646f8b": "Couldn't be loaded",
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " question"],
+        "other": [["answered"], "/", ["count"], " questions"]
+      }
+    ]
+  ],
+  "d81bca7296f8b278": "None of these",
+  "b5f87080ee35357e": ["Select at least ", ["count"]],
+  "65ad422d24f5314e": "Select all that apply",
+  "08ded25461220abe": ["Pick at least ", ["count"], ", or none of these."],
+  "cf0f7a25b321a21a": ["Your answer to \"", ["question"], "\""],
+  "d14a3f2d3a50b89b": "Or type an answer…",
+  "c004c3f562f4b092": "Type an answer…",
+  "75231e5de78863d0": [["count"], " from ", ["agent"]],
+  "dc39128e395b598d": "Mail waiting for you",
+  "877ca58843c48db2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 shot",
+        "other": [["count"], " shots"]
+      }
+    ]
+  ],
+  "f4ce0502b73e35f7": "Fix",
+  "94df02aeba320b1d": [["count"], " asks"],
+  "3e6762f90d586d60": "Loading mail",
+  "4d469b3fe2d61e01": {
+    "t": "strong",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " waiting"
+    ]
+  },
+  "d3cefa3c951eb2b9": "Writing…",
+  "2d975d1454c5c380": "Sent",
+  "a698bedbffaa97c1": ["Sent \"", ["label"], "\""],
+  "d81f4ac87ffbe784": "The mailbox is offline",
+  "c899b61965f39f69": "The mailbox is reconnecting",
+  "93e59a2de869c814": "None of your machines runs a T3 Code with a mailbox. Update one to get mail.",
+  "30e84c0696a5f8d9": [["machine"], " needs a newer T3 Code to hold your mail."],
+  "c5d43eebe657e264": "The mailbox machine",
+  "9eab6ab5ab182768": "Mailbox empty",
+  "c7c7f07e4ddbb290": "No mailbox yet",
+  "918ec910e93c36af": "Mail couldn't be opened",
+  "dbfbc746335ae5ba": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is connected, but its mailbox didn't answer."
+  ],
+  "7843964187f63ff3": "Mailbox machine unreachable",
+  "790bcd0c15dfc0db": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " isn't responding. Check that it's online and try again."
+  ],
+  "b8f83def5d505f33": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " isn't connected to this app. Connect it, or pick another machine in Settings."
+  ],
+  "81353cccfb7acd83": "Mail",
+  "87f6533b148f5a72": "Mail",
+  "ac4af68920aaa994": "No answered mail yet.",
+  "7733b97bac87289a": "Answered mail couldn't be loaded.",
+  "46dd1c4eaaa202a0": "Open settings",
+  "95c13ce1ac77056b": [["machine"], " can't be reached. It gets your answer when it's back."],
+  "3436a02646a56762": "This mail isn't in the mailbox any more",
+  "45d50b3776eed903": "This mail couldn't be opened",
+  "18b1ef0daf7b31df": "The mailbox didn't answer.",
+  "260967cda133a309": "Being summarized. Until then, this is the agent's own message.",
+  "a4c443c472b57f99": "Mail or threads",
+  "fb026022fd9b1dc6": ["Mail, ", ["count"], " waiting"],
+  "0285cd4060a6c1c4": ["On its way again when ", ["mailbox"], " is back."],
+  "ebe3477ac28e88c4": [["machine"], " has no link to ", ["mailbox"], "."],
+  "c7ad4361c5498a0a": [["mailbox"], " no longer accepts the link from ", ["machine"], "."],
+  "dbaab74eea17a386": ["The link from ", ["machine"], " to ", ["mailbox"], " can only read."],
+  "81c67441d144d672": [["mailbox"], " needs a newer T3 Code."],
+  "a324005e22f130ed": ["Gone from ", ["mailbox"], ". Only the agent can send it again."],
+  "234aac66bfaad7f8": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["1 mail from ", ["machine"], " can't reach ", ["mailbox"]],
+        "other": [["count"], " mails from ", ["machine"], " can't reach ", ["mailbox"]]
+      }
+    ]
+  ],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Access",
   "11940688ec3a7047": "Connect",
@@ -16003,14 +16343,12 @@
   "2f0c483a5aea8b35": "Artwork",
   "e1ade8e1d15f6e0d": "Nightly artwork",
   "e37677a15b1dc4dc": "Dev artwork",
-  "83e9890e28774019": "Version pill",
   "fa19d6dfe885a810": "Comfortable",
   "82489df317cb56f7": "Wide",
   "238e97d628be7d44": "Full",
   "3030dbd27556b44d": "Match chat",
   "6e884c1f8bd20472": "Word",
   "355a2fee28a2a337": "Bars",
-  "9d870d19f23c6721": "Only built-in themes show artwork, so this theme shows the version pill.",
   "054c67007b708d88": "Only built-in themes show artwork.",
   "ad0aa38ee9fe8b32": "Choose how Dev and Nightly environments are identified.",
   "ae855c2abea26b43": "Show Dev or Nightly artwork in the sidebar header.",
@@ -16106,6 +16444,16 @@
   "c3634a39f8c033a6": "Revoke",
   "09ba343962484e0f": "Endpoint the pairing QR code and URL use",
   "dd89d1ad1667ec1e": ["Connected for ", ["duration"]],
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["This link ran out but still stops ", ["count"], " thread."],
+        "other": ["This link ran out but still stops ", ["count"], " threads."]
+      }
+    ]
+  ],
   "4c036a30f07c7caf": ["Last connected at ", ["time"]],
   "3590f38baae16865": "Not connected yet.",
   "6926af8ef81aa40a": "Desktop",
@@ -16432,25 +16780,6 @@
       "v": "v"
     }
   ],
-  "59671f49b1cc2992": [["provider"], " is disabled, so agents here can't start others."],
-  "3f809a57ff1cef06": [["provider"], " no longer exists, so your messages stay on ", ["own"], "."],
-  "268ed73bc16ebaa6": [["provider"], " no longer exists, so agents here can't start others."],
-  "438eb7c5875e2205": [
-    ["provider"],
-    " doesn't offer ",
-    ["models"],
-    ". Messages with a model it doesn't offer stay on ",
-    ["own"],
-    "."
-  ],
-  "fe1032eecf7fed72": "Agents started here run on",
-  "7da65f11f41e3383": [
-    ["provider"],
-    " isn't installed or signed in, so your messages stay on ",
-    ["own"],
-    "."
-  ],
-  "7201881e716c4bea": [["provider"], " is disabled, so your messages stay on ", ["own"], "."],
   "e2965944edd98775": "Could not install t3",
   "53d25c6a8148e181": "Could not remove t3",
   "c5e4d388ae5d901d": "Could not add t3 to PATH",
@@ -16761,7 +17090,41 @@
     ["environment"],
     " from this device?\nThis forgets its pairing, credentials, and cached threads here. Switch it off instead to keep it saved."
   ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " thread that a budget there stopped goes on in 2 minutes, with its agents."
+        ],
+        "other": [
+          ["count"],
+          " threads that a budget there stopped go on in 2 minutes, with their agents."
+        ]
+      }
+    ]
+  ],
+  "3828afd22b041b7f": "Threads here that budgets on other machines stopped go on in 2 minutes.",
   "9601411b66e0e2a4": "Revoke all other clients?",
+  "0759982a1a9aa007": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " thread that a budget on another machine stopped goes on in 2 minutes, with its agents."
+        ],
+        "other": [
+          "Up to ",
+          ["count"],
+          " threads that budgets on other machines stopped go on in 2 minutes, with their agents."
+        ]
+      }
+    ]
+  ],
   "f9c7065f2fcf5c40": "Enable network access",
   "22bc67cd349cb76e": "Failed to update WSL backend.",
   "51ea846864fce77a": "Could not change WSL backend",
@@ -18067,7 +18430,6 @@
       "c": "More info"
     }
   ],
-  "e2f95efd342f60f1": "Your messages here run on",
   "b98758fde5f1896b": "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.",
   "8f3543ce0f2efc8f": "Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.",
   "ef17f1556922239b": "Notifications are unavailable in this browser. Sound only is still available.",
@@ -19498,6 +19860,7 @@
   "388f38e8ab00ab3f": "Keep threads with a PR",
   "b30df6c651944a20": "Auto-settle merged threads",
   "0b9bf3c26e587da8": "Resume after usage limits",
+  "0ba0d1d29225bef5": "Budgets",
   "f969738f6417c716": "Snooze until limits reset",
   "d5110e041bd41b25": "Snooze options",
   "ce4c1599719b5fd0": "Word wrap",
@@ -21072,6 +21435,11 @@
   "ca8b75a7d7d7ce7e": "Duplicate theme",
   "f2043e87a10cb831": "Edit theme",
   "595bdeefcdc9bf31": "Export theme file",
+  "309874a62c9b1564": "Before that only its agent is told. Agents under a thread report to that thread.",
+  "8cd50474ddc577b4": "Of the time it was given.",
+  "3bd3da478ce50303": "Its agents stop with it. A due date with no amount stops it on time.",
+  "9dc76d2b73ee33f8": "From 90% of the budget on.",
+  "108269e690af714a": [["percent"], "% over"],
   "fa7d4ad3c25e571f": "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.",
   "924e03e2b25540c1": "Reset thread details to default",
   "6376ba05eace0f70": ["Thread details: ", ["enabled"], " of ", ["total"], " on"],
@@ -21577,6 +21945,29 @@
   "aba29d437ae25c42": "Preferences",
   "6eefc4a4a2fea182": "Code",
   "b35682794f0edef1": "Connections",
+  "5fac5e419e94a519": "This mail isn't in the mailbox any more.",
+  "f5f355356878111f": "This mail is already closed.",
+  "198afe5127d6ff6d": "This mail was already answered. You can still send words.",
+  "2b33a063653213f9": "The mailbox didn't take this reply.",
+  "649e8e2b8b49244d": "This mail has questions, so it closes with an answer.",
+  "eebcd3c27d5ad8ac": "It's too late to undo this.",
+  "05303e71b9cebafe": "You wrote again after this. Undo the newer message first.",
+  "4ff8905e63fe9eb5": "The mailbox machine can't be reached.",
+  "5ce9fa24a90f4e04": "That didn't work. Try again.",
+  "532d0b25e77cdaf6": ["Pick at least ", ["count"], " for \"", ["question"], "\", or none."],
+  "ca495b7c8e6e3d1f": [["count"], " files is the most for one message. Send it in two."],
+  "6e5b1baadd95b27b": ["Two files are called \"", ["name"], "\". Remove one of them."],
+  "d6098471463b3107": "This is too long for one message. Send it in two.",
+  "a342226d493ca101": "This server doesn't take files.",
+  "d1a544b5c08bbcdd": "This file is empty.",
+  "9f08d187cf69c56d": [["agent"], " wrote first"],
+  "b82ebee3ef6fbd2b": "Nothing was sent. Read the new message, then send again.",
+  "7e853af046707486": "Lost the connection while sending",
+  "4acc7a90ed0463aa": "This mail may be closed already.",
+  "3c0f5314690e24bb": "Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.",
+  "b78789e7942142e6": ["\"", ["mail"], "\": not sent"],
+  "8ed8a113b325f411": ["\"", ["name"], "\" couldn't be attached"],
+  "840c75e5d83611c3": "Not undone",
   "b9ffed6cd6a28aed": [["label"], " accounts and token"],
   "867dca6444e71536": [["label"], " credentials"],
   "02c2801b9dccd002": "any local files uncommitted changes edited tracked files ignored env build output cleanup",
@@ -21598,6 +21989,14 @@
   "fab797610f6e1fe3": "Agents’ tasks in sandboxes",
   "cd19901ce59764de": "Minutes agents’ tasks wait for a usage limit",
   "c6228500ba1b2b95": "delegate subagent child thread usage limit budget wait hold start reset",
+  "20562fd54d0f30a1": "Tell me at",
+  "26c47561417b9d4d": "budget money cost over alert notify amount",
+  "f36733bd0166dfc1": "Tell me when late by",
+  "d5e7ebd97537b21d": "budget due date late alert notify time",
+  "a5ff62baaeb2c6e2": "Stop a thread at",
+  "2ebcf98274d4a8c1": "budget money cost over limit pause stop amount",
+  "5e2b7d8dcf10cdfe": "Warn the agent every",
+  "086eb917555713fa": "budget money cost due date warning agent",
   "07b88f0e514ec75b": "Color scheme",
   "814fc53dfb629524": "appearance light dark system mode",
   "8892e553d5365d77": "Themes",
@@ -21796,6 +22195,7 @@
   "fe1c1f28d52ecb5c": "Your messages",
   "adc905dfed97ca76": "identity unsigned messages confirm sign thread history",
   "7a08bf5ecf7df3eb": "link peer another machine vps agents work there handoff pairing code",
+  "c0809d1fb167900a": "mailbox mail inbox agents ask questions answer machine that holds mail",
   "e20f0878193be8ee": "add pair backend host code ssh config agent tunnel saved t3 connect",
   "4bfcc5874edbfbc4": "Load balancing",
   "71d313d6073a3f20": "automatic machine environment resources cpu memory capacity preference weight shared projects",
@@ -21873,9 +22273,6 @@
       }
     ]
   ],
-  "2fbd421139ce3c29": "Go back",
-  "c4828c33d09ed09c": "Go forward",
-  "18600b36873c0a35": "T3 Code home",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -24049,6 +24446,11 @@
   "9a0dec0467a9d35e": ["Could not connect to ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " is not online in T3 Code."],
   "8b02d3cdb4d6ac64": "Start T3 Code there, then reconnect to link without a pairing code.",
+  "308cc6f4ce992c57": [
+    "The old link is still on ",
+    ["label"],
+    ". Revoke it there in Settings → Sharing & access."
+  ],
   "fa895ba7c209a3e5": [
     "Your session on ",
     {
@@ -24444,6 +24846,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the thread budget ", ["count"], " time"],
+        "other": ["Read the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the thread budget ", ["count"], " time"],
+        "other": ["Tried to read the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Set the thread budget ", ["count"], " time"],
+        "other": ["Set the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to set the thread budget ", ["count"], " time"],
+        "other": ["Tried to set the thread budget ", ["count"], " times"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",
@@ -24818,6 +25260,40 @@
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
   "120eb06b162f0b8e": "This thread",
+  "e976825cbf7180e1": ["due ", ["time"]],
+  "23e92e3261917fe3": "App calls",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " spent"
+    ]
+  },
+  "f956e8f432d286ec": "By agent",
+  "f0ebd17721c50a75": [
+    "Due",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["This thread and all under it, ", ["threads"], " threads"],
   "c6dcb7df47b9a2df": "Cost",
@@ -25218,6 +25694,12 @@
   "c3eed86cc0949fc9": "Auto uses a fast model from an enabled provider.",
   "c9d679a1042cfbf9": "Reset Auto-buckets model to default",
   "52fe98fc446f2fc9": "No provider available.",
+  "832789e41f965679": "A machine this app isn't connected to",
+  "63253bb70c7ccfda": ["Could not change the mailbox on ", ["machines"]],
+  "8db7666cfd8bc4cc": "Mailbox machine",
+  "8c4766b24b183e3d": ["Mail from ", ["machines"], " goes somewhere else"],
+  "52e04b62c0d20338": ["Send it to ", ["machine"]],
+  "5831cec892d0a443": "Mailbox machine",
   "13f78f2ca43abb87": "Notify when a connected machine goes from ok to stressed.",
   "70a51489d7c7ad99": "Turn on desktop or in-app notifications to get this alert.",
   "bc766de3278dbb46": "Machine becomes stressed",
@@ -27626,6 +28108,7 @@
       }
     ]
   ],
+  "e6d721624d2f7f2a": "Threads there that a budget here stopped go on in 2 minutes.",
   "39dbf39462276c85": "Confirm…",
   "bf0b3f29084653f0": "sandbox compute docker boat api key account sign in budget spending cap price rates limits linked machine used by",
   "6adf51568f767e0a": [
@@ -27690,5 +28173,54 @@
   "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
   "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
   "05fc5c3ed3d2a693": "Linked machines you turn on get sandboxes from the providers here that have Create without asking on. The threads they start here get one too, instead of working in the project’s folder. What they use counts under the limits above.",
-  "bb3a49f41b94f7f0": "Any thread in Auto or Full access may create sandboxes there, inside that machine's limits."
+  "bb3a49f41b94f7f0": "Any thread in Auto or Full access may create sandboxes there, inside that machine's limits.",
+  "2e32bfb2980fd31a": [
+    "Removed ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment"],
+        "other": [["count"], " comments"]
+      }
+    ]
+  ],
+  "30e3f6da381c4dd5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment ready"],
+        "other": [["count"], " comments ready"]
+      }
+    ]
+  ],
+  "18f973aa82e5ed53": ["+ ", ["count"], " more on ", ["pictures"], " pictures"],
+  "e2bacd6321b17abc": ["+ ", ["count"], " more"],
+  "fa58658dfcbcbcd7": ["Remove comment on ", ["picture"]],
+  "df006a46120eae76": [["position"], " · ", ["title"], " (Mobile)"],
+  "31c0d4418d6b2793": [["position"], " · ", ["title"]],
+  "bce65dfc0d6b7e33": "Clear",
+  "9fee73fef652b246": "Comments",
+  "ace3070cbeb32e31": "Show fewer",
+  "ea0d9a9cbc3a7d90": ["One reply takes ", ["count"], " comments"],
+  "9475bfea9b21ca0f": "Send these first, then go on.",
+  "4ef3c40201d63f7b": "Pictures in this mail",
+  "321e7353f923c889": "Desktop and mobile",
+  "a43c8b92cce07b72": "Close picture",
+  "6acdf49705564f2e": "Previous picture",
+  "07106e0790c68a7b": "Next picture",
+  "e38bf1a225138b47": "This picture is still on its way.",
+  "7f8ec3c49cccc28e": "This picture didn't arrive.",
+  "54d6e8d625e8b600": "The mailbox machine is out of space, so this picture stayed with its sender.",
+  "f670159808c7f0d6": "This picture couldn't be loaded.",
+  "a556ad72af955917": [["title"], " (Mobile)"],
+  "7e2f438f5ae3c81f": ["Pin ", ["number"], " · ", ["title"], " (Desktop)"],
+  "a9b1dbd60e76cde8": ["Pin ", ["number"], " · ", ["title"], " (Mobile)"],
+  "358b6e5030f05082": ["Pin ", ["number"], " · ", ["title"]],
+  "458017c498c3949b": "Save comment",
+  "a77a0bb59800869a": "Single",
+  "f69f2ecee1f8801b": "Side by side",
+  "3b5027192f9a223a": "Desktop",
+  "8d9ff8d11ae284b7": "Mobile"
 }

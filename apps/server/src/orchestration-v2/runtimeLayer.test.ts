@@ -15,7 +15,6 @@ import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as SourceControlBuiltInDrivers from "../sourceControl/builtInDrivers.ts";
@@ -85,6 +84,7 @@ import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { isMailReply } from "../mailbox/mailReplyMessage.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
@@ -2540,15 +2540,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           },
         });
 
-        const error = yield* orchestrator
-          .dispatch({
-            type: "runtime-request.respond",
-            commandId: CommandId.make("async-question-moving-answer"),
-            threadId,
-            requestId,
-            answers: { color: "Blue", sizes: [], note: "" },
-          })
-          .pipe(Effect.match({ onFailure: (error) => error, onSuccess: () => ({}) }));
+        const answer = orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("async-question-moving-answer"),
+          threadId,
+          requestId,
+          answers: { color: "Blue", sizes: [], note: "" },
+        });
+        const error = yield* answer.pipe(
+          Effect.match({ onFailure: (error) => error, onSuccess: () => ({}) }),
+        );
         const { runs, runtimeRequests } = yield* orchestrator.getThreadProjection(threadId);
         assert.lengthOf(runs, 0);
         assert.include(error, { _tag: "OrchestratorThreadMovedError", state, label: "Box" });
@@ -2556,6 +2557,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           runtimeRequests.find((request) => request.id === requestId)?.status,
           "pending",
         );
+
+        yield* orchestrator.dispatch({
+          type: "thread.handoff.update",
+          commandId: CommandId.make("async-question-moving-stays"),
+          threadId,
+          expected: state,
+          handoff: null,
+        });
+        yield* answer;
+        assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
       }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
@@ -4127,6 +4138,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         branch: null,
         worktreePath: process.cwd(),
       });
+      const messageIdOf = (key: string) =>
+        MessageId.make(isMailReply(key) ? key : `${threadId}:message:${key}`);
       const send = (
         key: string,
         createdBy: "user" | "agent",
@@ -4140,7 +4153,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           ...from,
           commandId: CommandId.make(`${threadId}:message:${key}`),
           threadId,
-          messageId: MessageId.make(`${threadId}:message:${key}`),
+          messageId: messageIdOf(key),
           text: key,
           attachments: [],
           modelSelection,
@@ -4148,9 +4161,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         });
       const runFor = (key: string) =>
         Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) => {
-          const run = runs.find(
-            (candidate) => candidate.userMessageId === MessageId.make(`${threadId}:message:${key}`),
-          );
+          const run = runs.find((candidate) => candidate.userMessageId === messageIdOf(key));
           assert.isDefined(run);
           return run;
         });
@@ -4519,6 +4530,41 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         messageIds.map((id) => [id, "completed"]),
       );
       assert.deepInclude(resent.merged, { status: "cancelled", mergedIntoRunId: first.id });
+    }),
+  );
+
+  it.effect("a restart holds what the user typed in a thread, never their answer to a mail", () =>
+    Effect.gen(function* () {
+      const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const woken = yield* queueTestThread(ThreadId.make("runtime-layer-mail-answer-woken"));
+      yield* woken.send("mail-reply:woken", "user", true);
+      const typed = yield* queueTestThread(ThreadId.make("runtime-layer-mail-answer-typed"));
+      yield* typed.send("typed", "user", true);
+      const busy = yield* queueTestThread(ThreadId.make("runtime-layer-mail-answer-busy"));
+      yield* busy.send("active", "agent", true);
+      yield* busy.send("typed", "user", false);
+      yield* busy.send("mail-reply:behind", "user", false);
+
+      yield* recovery.reconcile("startup");
+      const answer = yield* woken.runFor("mail-reply:woken");
+      assert.equal(answer.status, "starting");
+      const starts = yield* outbox.listByCommandId(
+        CommandId.make(`command:restart-resend:${answer.id}`),
+      );
+      assert.deepEqual(
+        starts.map(({ request }) => request),
+        [{ type: "provider-turn.start", runId: answer.id }],
+      );
+      assert.deepInclude(yield* typed.runFor("typed"), { status: "queued", queueHeld: true });
+
+      yield* busy.send("tick", "agent", true);
+      yield* busy.end("tick", "completed");
+      assert.equal(
+        yield* Queue.take(busy.startedRunIds),
+        (yield* busy.runFor("mail-reply:behind")).id,
+      );
+      assert.deepInclude(yield* busy.runFor("typed"), { status: "queued", queueHeld: true });
     }),
   );
 
@@ -4915,87 +4961,54 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent replies", (it) => 
     }),
   );
 
-  it.effect("starts a step on the instance its project's default names for children", () =>
+  it.effect("a step started again finds its thread, also when it asks for another model now", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projectId = ProjectId.make("workflow-children");
+      const projectId = ProjectId.make("workflow-again");
       yield* projects.create({
-        commandId: CommandId.make("workflow-children:project"),
+        commandId: CommandId.make("workflow-again:project"),
         projectId,
-        title: "Workflow children",
-        workspaceRoot: "/tmp/workflow-children",
-        defaultModelSelection: { ...modelSelection, instanceId: alternateInstanceId },
+        title: "Workflow again",
+        workspaceRoot: "/tmp/workflow-again",
       });
-      const step = (key: string, model?: typeof modelSelection) => ({
-        key,
-        origin: { runId: "run", workflow: "triage", step: "fix" },
-        title: "triage: fix",
-        prompt: "Fix it.",
-        outputSchema: undefined,
-        model,
-        project: projectId,
-        environment: undefined,
-        thread: undefined,
-        issue: undefined,
-      });
-      const driver = ProviderDriverKind.make("codex");
-      const layerAgents = (named: ProviderInstanceId) =>
-        WorkflowAgentThreads.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              ProviderRegistryMock.layer(
-                [alternateInstanceId, modelSelection.instanceId].map((instanceId) => ({
-                  instanceId,
-                  driver,
-                  enabled: true,
-                  installed: true,
-                  version: "test",
-                  status: "ready",
-                  auth: { status: "authenticated" },
-                  checkedAt: "2026-10-05T00:00:00.000Z",
-                  models: [],
-                  slashCommands: [],
-                  skills: [],
-                })),
-              ),
-              ServerSettings.layerTest({
-                providerInstances: {
-                  [alternateInstanceId]: { driver, enabled: true, childrenInstanceId: named },
-                  [modelSelection.instanceId]: { driver, enabled: true },
-                },
-              }),
-            ),
-          ),
-          Layer.provide(
-            Layer.mergeAll(
-              layerWorkflowAgentThreadsDependencies,
-              Layer.succeed(WorkflowForge, unavailableForge),
-            ),
-          ),
-        );
-      const started = yield* Effect.gen(function* () {
-        const agents = yield* WorkflowAgents;
-        const turns = [
-          yield* agents.start(step("children/default/0")),
-          yield* agents.start(
-            step("children/asked/0", { ...modelSelection, instanceId: alternateInstanceId }),
-          ),
-        ];
-        for (const turn of turns) {
-          const { thread } = yield* orchestrator.getThreadProjection(ThreadId.make(turn.threadId));
-          assert.deepEqual(thread.modelSelection, modelSelection);
-        }
-        return turns[0];
-      }).pipe(Effect.provide(layerAgents(modelSelection.instanceId)));
-
       yield* Effect.gen(function* () {
         const agents = yield* WorkflowAgents;
-        const refused = yield* agents.start(step("children/gone/0")).pipe(Effect.flip);
-        assert.include(refused.reason, "that instance does not exist");
-        // A step that already has its thread finds it again after a restart.
-        assert.deepEqual(yield* agents.start(step("children/default/0")), started);
-      }).pipe(Effect.provide(layerAgents(ProviderInstanceId.make("codex_gone"))));
+        const step = {
+          key: "again/fix/0",
+          origin: { runId: "run", workflow: "triage", step: "fix" },
+          title: "triage: fix",
+          prompt: "Fix it.",
+          outputSchema: undefined,
+          model: modelSelection,
+          project: projectId,
+          environment: undefined,
+          thread: undefined,
+          issue: undefined,
+        };
+        const started = yield* agents.start(step);
+        const again = {
+          ...step,
+          model: { ...modelSelection, instanceId: alternateInstanceId },
+        };
+        assert.deepEqual(yield* agents.start(again), started);
+        const { thread, messages } = yield* orchestrator.getThreadProjection(
+          ThreadId.make(started.threadId),
+        );
+        assert.deepEqual(thread.modelSelection, modelSelection);
+        assert.lengthOf(messages, 1);
+      }).pipe(
+        Effect.provide(
+          WorkflowAgentThreads.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                layerWorkflowAgentThreadsDependencies,
+                Layer.succeed(WorkflowForge, unavailableForge),
+              ),
+            ),
+          ),
+        ),
+      );
     }),
   );
 

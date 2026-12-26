@@ -15,6 +15,7 @@ import {
 } from "../persistence/OrchestrationEventStore.ts";
 import { awaitedDeletedThreads } from "../persistence/ThreadArtifacts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { savePurgedThreadOrders } from "../usage/ThreadOrders.ts";
 import { ensurePurgedThreadUsage, savePurgedThreadUsage } from "./purgedThreadUsage.ts";
 
 export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMaintenanceError>()(
@@ -107,6 +108,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
     const saveUsage = (threadId: string) =>
       ensurePurgedThreadUsage(sql).pipe(
         Effect.andThen(savePurgedThreadUsage(sql, threadId)),
+        Effect.andThen(savePurgedThreadOrders(sql, threadId)),
         Effect.catch((cause) =>
           Effect.logWarning("A deleted thread's usage was not saved before its purge.").pipe(
             Effect.annotateLogs({ threadId, cause }),

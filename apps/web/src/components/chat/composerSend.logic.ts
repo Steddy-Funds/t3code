@@ -3,6 +3,7 @@ import type {
   EnvironmentId,
   PreviewAnnotationPayload,
   ThreadContextRecord,
+  ReaderClock,
   ThreadQuickActions,
 } from "@t3tools/contracts";
 import { mSource, msg } from "gt-react";
@@ -64,6 +65,7 @@ export type DirectComposerSend =
       readonly kind: "quick-action";
       readonly offer: ThreadQuickActions;
       readonly action: ComposerAction;
+      readonly clock: ReaderClock;
       readonly reading: QuickActionReading;
     };
 

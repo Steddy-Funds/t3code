@@ -3,15 +3,15 @@ import {
   effectiveThreadPriority,
   LOAD_PAUSE_MAX_MS,
   ORCHESTRATOR_THREAD_TAG,
+  loadPauseCauseOf,
   type MachineTotalsSummary,
   type MachineVerdict,
   type MachineVerdictReason,
   type OrchestrationV2InternalCommand,
-  type OrchestrationV2LoadPause,
+  type OrchestrationV2LoadPauseCause,
   type OrchestrationV2LoadPausedContainer,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItem,
   type RunId,
   type ThreadId,
   type ThreadResourceTotals,
@@ -28,23 +28,15 @@ export const LOAD_PAUSE_REPAUSE_COOLDOWN_MS = 15 * 60_000;
 /** Resumes go out one at a time, so the resumed work does not bring the load straight back. */
 export const LOAD_RESUME_GAP_MS = 30_000;
 
-/**
- * The message of the interrupt request a load pause writes, and all that tells it from a Stop.
- * Stored rows carry it, so rewording it turns older load pauses into Stops.
- */
-export const LOAD_PAUSE_INTERRUPT_REASON = "Paused: this machine is under load";
-export const isLoadPauseInterrupt = (item: OrchestrationV2TurnItem) =>
-  item.type === "run_interrupt_request" && item.message === LOAD_PAUSE_INTERRUPT_REASON;
-
 export const LOAD_PAUSE_CONTINUATION_ID_PREFIX = "load-pause-continue:";
 
-export type LoadPauseSetCommand = Extract<
+export type LoadPauseAddCommand = Extract<
   OrchestrationV2InternalCommand,
-  { readonly type: "thread.load-pause.set" }
+  { readonly type: "thread.pause.add" }
 >;
-export type LoadPauseClearCommand = Extract<
+export type LoadPauseDropCommand = Extract<
   OrchestrationV2InternalCommand,
-  { readonly type: "thread.load-pause.clear" }
+  { readonly type: "thread.pause.drop" }
 >;
 
 /** A pause here would end the sandbox's start and count as one that a person stopped. */
@@ -60,7 +52,7 @@ export interface LoadPauseCandidate {
     | "activityRunStatus"
     | "pendingRuntimeRequest"
     | "lastVisitedAt"
-    | "loadPause"
+    | "pause"
     | "archivedAt"
     | "deletedAt"
     | "delegatedFrom"
@@ -115,7 +107,11 @@ function isPausable(candidate: LoadPauseCandidate, nowMs: number): boolean {
   if (thread.activeRunId === null || !RUNNING_ACTIVITY.has(thread.activityRunStatus ?? "")) {
     return false;
   }
-  if (thread.loadPause != null || thread.archivedAt !== null || thread.deletedAt !== null) {
+  if (
+    loadPauseCauseOf(thread) !== undefined ||
+    thread.archivedAt !== null ||
+    thread.deletedAt !== null
+  ) {
     return false;
   }
   if (thread.pendingRuntimeRequest !== null) return false;
@@ -212,43 +208,48 @@ export function loadPauseContainers(input: {
   return byThread;
 }
 
-export function loadPauseSetCommand(input: {
+export function loadPauseAddCommand(input: {
   readonly victim: LoadPauseVictim;
   readonly episodeId: string;
+  readonly at: string;
   readonly reason: MachineVerdictReason;
   readonly containersPaused: ReadonlyArray<OrchestrationV2LoadPausedContainer>;
-}): LoadPauseSetCommand {
+}): LoadPauseAddCommand {
   const { victim, episodeId, reason } = input;
   return {
-    type: "thread.load-pause.set",
+    type: "thread.pause.add",
     commandId: CommandId.make(`load-pause-set:${victim.threadId}:${episodeId}`),
     threadId: victim.threadId,
-    runId: victim.runId,
-    episodeId,
-    reason: {
-      rule: reason.rule,
-      value: reason.value,
-      threshold: reason.threshold,
-      shareOfLoad: victim.shareOfLoad,
+    onlyWhileRunning: victim.runId,
+    cause: {
+      type: "load",
+      id: episodeId,
+      at: input.at,
+      reason: {
+        rule: reason.rule,
+        value: reason.value,
+        threshold: reason.threshold,
+        shareOfLoad: victim.shareOfLoad,
+      },
+      containersPaused: input.containersPaused,
     },
-    containersPaused: input.containersPaused,
   };
 }
 
 export interface LoadPausedThread {
   readonly threadId: ThreadId;
-  readonly loadPause: OrchestrationV2LoadPause;
+  readonly load: OrchestrationV2LoadPauseCause;
 }
 
-const clearCommand = ({ threadId, loadPause }: LoadPausedThread): LoadPauseClearCommand => ({
-  type: "thread.load-pause.clear",
-  commandId: CommandId.make(`load-pause-clear:${threadId}:${loadPause.episodeId}`),
+const dropCommand = ({ threadId, load }: LoadPausedThread): LoadPauseDropCommand => ({
+  type: "thread.pause.drop",
+  commandId: CommandId.make(`load-pause-clear:${threadId}:${load.id}`),
   threadId,
-  episodeId: loadPause.episodeId,
+  causeId: load.id,
 });
 
 /**
- * `all` clears every pause at once (startup, or the lane turned off). `release` resumes at
+ * `all` ends every load pause at once (startup, or the lane turned off). `release` resumes at
  * most one thread per gap, oldest pause first: any once the verdict is `ok`, otherwise only
  * one past the 30 min cap.
  */
@@ -258,14 +259,14 @@ export function loadResumeCommands(input: {
   readonly verdict: MachineVerdict | null;
   readonly nowMs: number;
   readonly nextResumeAtMs: number;
-}): ReadonlyArray<LoadPauseClearCommand> {
-  if (input.mode === "all") return input.paused.map(clearCommand);
+}): ReadonlyArray<LoadPauseDropCommand> {
+  if (input.mode === "all") return input.paused.map(dropCommand);
   if (input.nowMs < input.nextResumeAtMs) return [];
-  const pausedAtMs = (thread: LoadPausedThread) => Date.parse(thread.loadPause.pausedAt);
+  const pausedAtMs = (thread: LoadPausedThread) => Date.parse(thread.load.at);
   const due = input.paused
     .filter(
       (thread) => input.verdict === "ok" || !(input.nowMs - pausedAtMs(thread) < LOAD_PAUSE_MAX_MS),
     )
     .toSorted((a, b) => pausedAtMs(a) - pausedAtMs(b));
-  return due.length === 0 ? [] : [clearCommand(due[0]!)];
+  return due.length === 0 ? [] : [dropCommand(due[0]!)];
 }

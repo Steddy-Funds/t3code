@@ -183,11 +183,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
     () => isComposerEditorElement(ownerDocument.activeElement),
   );
   const shortcutBadgePrefix =
-    shortcutOptionCount > 0 && answerBoxFocused
-      ? isMacPlatform(navigator.platform)
-        ? "⌥"
-        : "Alt+"
-      : "";
+    shortcutOptionCount > 0 && answerBoxFocused ? answerBoxShortcutPrefix() : "";
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a document keydown listener for digit shortcuts while a question is answerable
   useEffect(() => {
@@ -411,7 +407,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
 
 // Drawn with ui/radio-group's look instead of using its Radio: Radio only checks inside a
 // RadioGroup, whose arrow keys select options and would trip the single-select auto-advance.
-function OptionRadio({ checked }: { checked: boolean }) {
+export function OptionRadio({ checked }: { checked: boolean }) {
   return (
     <span
       aria-hidden
@@ -435,7 +431,9 @@ function isComposerEditorElement(target: EventTarget | null): boolean {
   );
 }
 
-function subscribeToDocumentFocus(doc: Document, onChange: () => void) {
+export const answerBoxShortcutPrefix = () => (isMacPlatform(navigator.platform) ? "⌥" : "Alt+");
+
+export function subscribeToDocumentFocus(doc: Document, onChange: () => void) {
   doc.addEventListener("focusin", onChange);
   doc.addEventListener("focusout", onChange);
   return () => {
@@ -447,7 +445,7 @@ function subscribeToDocumentFocus(doc: Document, onChange: () => void) {
 // Option+digit, plus Control+digit on macOS; the digit comes from event.code. Numpad is excluded
 // (Alt+numpad enters character codes on Windows). On macOS, Option+digit that types printable
 // ASCII (UK `#`, German `[`) keeps typing; AZERTY Alt+Digit1 reports `&` off macOS and still picks.
-function answerBoxShortcutDigit(event: globalThis.KeyboardEvent): number {
+export function answerBoxShortcutDigit(event: globalThis.KeyboardEvent): number {
   if (event.metaKey || event.shiftKey) return Number.NaN;
   const isMac = isMacPlatform(navigator.platform);
   const optionDigit = event.altKey && !event.ctrlKey;

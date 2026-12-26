@@ -81,10 +81,12 @@ export interface SettingsSearchItem {
   readonly wslAvailableOnly?: boolean;
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
+  readonly mailboxOnly?: boolean;
   readonly sandboxesOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
+  readonly threadBudgetsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
 }
@@ -99,11 +101,13 @@ export interface SettingsSearchAvailability {
   readonly hasThreadAutoSettlement: boolean;
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
+  readonly canChooseMailbox?: boolean;
   readonly hasSandboxSettings?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
+  readonly hasThreadBudgetsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
@@ -411,6 +415,38 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     searchTerms: [msg("delegate subagent child thread usage limit budget wait hold start reset")],
     environmentOnly: true,
+  },
+  {
+    id: "budget-tell-over",
+    title: msg("Tell me at"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("budget money cost over alert notify amount")],
+    threadBudgetsOnly: true,
+  },
+  {
+    id: "budget-tell-late",
+    title: msg("Tell me when late by"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("budget due date late alert notify time")],
+    threadBudgetsOnly: true,
+  },
+  {
+    id: "budget-stop-at",
+    title: msg("Stop a thread at"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("budget money cost over limit pause stop amount")],
+    threadBudgetsOnly: true,
+  },
+  {
+    id: "budget-warn-every",
+    title: msg("Warn the agent every"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("budget money cost due date warning agent")],
+    threadBudgetsOnly: true,
   },
   {
     id: "color-scheme",
@@ -1950,6 +1986,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("link peer another machine vps agents work there handoff pairing code")],
   },
   {
+    id: "mailbox",
+    mailboxOnly: true,
+    title: msg({ context: "mailbox" })`Mail`,
+    to: "/settings/connections",
+    searchTerms: [msg("mailbox mail inbox agents ask questions answer machine that holds mail")],
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
@@ -2223,11 +2266,13 @@ export function filterAvailableSettingsSearchItems(
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
+      (!item.mailboxOnly || availability.canChooseMailbox === true) &&
       (!item.sandboxesOnly || availability.hasSandboxSettings === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
+      (!item.threadBudgetsOnly || availability.hasThreadBudgetsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),
   );

@@ -6,10 +6,8 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import {
-  type MessageRoute,
   modelOutage,
   outageTone,
-  providerForMessage,
   threadOutageText,
 } from "@t3tools/client-runtime/provider-outages";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -119,7 +117,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
-  messageRoute?: MessageRoute | null;
   keybindings?: ResolvedKeybindingsConfig;
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   activeProviderIconClassName?: string;
@@ -331,11 +328,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       { instanceId: activeInstanceId, model: selectedModel?.slug ?? props.model },
     ]
   ).flatMap(({ instanceId, model }) => {
-    const provider = providerForMessage(
-      props.instanceEntries.find((entry) => entry.instanceId === instanceId)?.snapshot,
-      model,
-      props.messageRoute ?? null,
-    );
+    const provider = props.instanceEntries.find(
+      (entry) => entry.instanceId === instanceId,
+    )?.snapshot;
     const outage = modelOutage(provider, model);
     return machine && provider && outage
       ? [
@@ -380,7 +375,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       lockedProvider={props.lockedProvider}
       lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
       instanceEntries={props.instanceEntries}
-      messageRoute={props.messageRoute ?? null}
       {...(props.keybindings ? { keybindings: props.keybindings } : {})}
       modelOptionsByInstance={props.modelOptionsByInstance}
       terminalOpen={props.terminalOpen ?? false}

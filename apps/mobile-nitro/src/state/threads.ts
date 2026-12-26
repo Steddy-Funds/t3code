@@ -33,11 +33,11 @@ import {
   type ProjectId,
   type RuntimeMode,
   type ThreadId,
+  type ReaderClock,
   type ThreadQuickActions,
 } from "@t3tools/contracts";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
-import { draftModelPickRunsOnThread } from "@t3tools/shared/namedProviderInstance";
+import { draftModelPickMatchesThread, modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -103,7 +103,9 @@ const deliveredThreadStateAtom = Atom.family((key: string) => {
 export const threadStateAtom = (environmentId: EnvironmentId, threadId: ThreadId) =>
   deliveredThreadStateAtom(scopedThreadKey({ environmentId, threadId }));
 
-export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(threadStateAtom);
+export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(threadStateAtom, (ref) =>
+  environmentThreadShells.quietThreadShellAtom(ref),
+);
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
@@ -335,9 +337,8 @@ export function reconcileAnswerModel(ref: ThreadRef, pick: ModelSelection, seque
       get(threadEnvironment.pendingThreadIdsAtom(ref.environmentId)).has(ref.threadId)
     )
       return "pending";
-    const saved = snapshot.threads.find((thread) => thread.id === ref.threadId);
-    const instances = get(serverEnvironment.configValueAtom(ref.environmentId));
-    return saved && draftModelPickRunsOnThread(pick, saved, instances) ? "saved" : "unused";
+    const saved = snapshot.threads.find((thread) => thread.id === ref.threadId)?.modelSelection;
+    return saved && draftModelPickMatchesThread(pick, saved) ? "saved" : "unused";
   });
   const reconcile = () => {
     const state = appAtomRegistry.get(outcome);
@@ -365,6 +366,7 @@ const BUSY_THREAD_STATUSES: ReadonlySet<string> = new Set([
 export interface OfferedQuickAction {
   readonly offer: ThreadQuickActions;
   readonly action: ComposerAction;
+  readonly clock: ReaderClock;
   readonly reading: QuickActionReading;
 }
 
@@ -456,6 +458,7 @@ export function sendMessage(
                 ...input.quickAction.reading,
                 offer: input.quickAction.offer,
                 actionId: input.quickAction.action.id,
+                clock: input.quickAction.clock,
                 typed: input.text,
               },
             }
@@ -474,22 +477,6 @@ export function sendMessage(
     }
     return result;
   });
-}
-
-/** Marks the thread seen so its row stops showing an unseen completion. */
-export function visitThread(input: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-}) {
-  return runAtomCommand(
-    appAtomRegistry,
-    threadEnvironment.visit,
-    {
-      environmentId: input.environmentId,
-      input: { threadId: input.threadId, visitedAt: new Date().toISOString(), opened: true },
-    },
-    { reportFailure: false },
-  );
 }
 
 /**

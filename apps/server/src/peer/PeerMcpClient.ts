@@ -9,6 +9,7 @@ import {
   type ProviderInteractionMode,
   type OrchestrationV2LinkedSender,
   type RuntimeMode,
+  ThreadBudgetDueAbove,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -84,9 +85,21 @@ const ToolCallResponse = Schema.Struct({
 const decodeToolCallResponse = Schema.decodeUnknownEffect(Schema.fromJsonString(ToolCallResponse));
 const decodeFailure = Schema.decodeUnknownOption(
   Schema.fromJsonString(
-    Schema.Struct({ code: OrchestratorMcpFailure.fields.code, message: Schema.String }),
+    Schema.Struct({
+      code: OrchestratorMcpFailure.fields.code,
+      message: Schema.String,
+    }),
   ),
 );
+const decodeDueAbove = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ dueAbove: ThreadBudgetDueAbove })),
+);
+const refusalOf = (tool: string, text: string) =>
+  Option.map(decodeFailure(text), (refused) => {
+    const mayNameDate = tool === "t3_thread_budget" && refused.code === "invalid_request";
+    const named = mayNameDate ? decodeDueAbove(text) : Option.none();
+    return new OrchestratorMcpFailure({ ...refused, ...Option.getOrUndefined(named) });
+  });
 
 const NOTHING_SENT =
   "The call did not run there. Retry once in a moment; if it fails again, tell the user instead of retrying.";
@@ -392,17 +405,15 @@ const make = Effect.gen(function* () {
       const text = body.result.content.map((part) => part.text ?? "").join("");
       if (body.result.isError === true) {
         // A refusal keeps the peer's own code, so the agent sees why it was refused.
-        const refused = decodeFailure(text);
         return Result.fail(
-          refused._tag === "Some"
-            ? new OrchestratorMcpFailure({
-                code: refused.value.code,
-                message: refused.value.message,
-              })
-            : new OrchestratorMcpFailure({
+          Option.getOrElse(
+            refusalOf(input.tool, text),
+            () =>
+              new OrchestratorMcpFailure({
                 code: "orchestration_error",
                 message: text || "The linked environment refused the call.",
               }),
+          ),
         );
       }
       const success = Schema.fromJsonString(input.success);

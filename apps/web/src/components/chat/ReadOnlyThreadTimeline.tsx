@@ -4,6 +4,7 @@ import {
   deriveThreadActivityRun,
   deriveThreadStructureRuntime,
 } from "@t3tools/client-runtime/state/thread-execution";
+import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stopped-agents";
 import { createQuestionHistoryProjector } from "@t3tools/client-runtime/state/thread-requests";
 import {
   EnvironmentId,
@@ -56,7 +57,9 @@ export function ReadOnlyThreadTimeline(props: {
   /** What stands below the timeline, where the composer would. */
   readonly children: (controls: { readonly scrollToEnd: () => void }) => ReactNode;
 }) {
-  const { threadKey, projection } = props;
+  const { threadKey } = props;
+  const [showThread] = useState(makeShownThreadSelector);
+  const projection = showThread(props.projection);
   const listRef = useRef<LegendListRef | null>(null);
   const { resolvedTheme } = useTheme();
   // The rest is what ChatView derives from the same projection.

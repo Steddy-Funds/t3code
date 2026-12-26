@@ -28,6 +28,8 @@ import {
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
   type Quote,
+  isStoppedByBudget,
+  pauseOf,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -78,6 +80,7 @@ import {
   type ServerProviderModel,
   ThreadId,
   isOrchestrationV2WorkActive,
+  loadPauseCauseOf,
   latestProviderTurnForAttempt,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
@@ -92,7 +95,6 @@ import {
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
-import { advertisedModel, childrenInstanceIdOf } from "@t3tools/shared/namedProviderInstance";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestExecutedRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -119,6 +121,13 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { ThreadBudgets } from "../budget/ThreadBudgets.ts";
+import { UserClock } from "../userClock/UserClock.ts";
+import {
+  type BudgetServices,
+  firstBudget,
+  threadDetailBudget,
+} from "./toolkits/threadBudget/calls.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
 import { GatewayKeys } from "../gatewayBudget/GatewayKeys.ts";
@@ -152,7 +161,8 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { goesOnByItself } from "@t3tools/shared/budgetStop";
-import { pausedTaskNext } from "../gatewayBudget/budgetPauseText.ts";
+import { cancelIfPausedCall, pausedTaskNext } from "../gatewayBudget/budgetPauseText.ts";
+import * as ThreadPause from "../orchestration-v2/ThreadPause.ts";
 import { readChildAtFailure, withQueueNote } from "../orchestration-v2/QueueBehindFailure.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
@@ -164,7 +174,6 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { childrenModelSelection, resolveChildrenInstance } from "../provider/childrenInstance.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -251,7 +260,6 @@ function promptTitle(prompt: string): string {
 }
 
 interface ResolvedTarget {
-  readonly pickedInstanceId: ProviderInstanceId;
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
 }
@@ -502,6 +510,12 @@ function capabilityModelOption(descriptor: ProviderOptionDescriptor): Orchestrat
 }
 
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+
+const advertisedModel = (provider: ServerProvider, model: string) =>
+  provider.models.find((candidate) => candidate.slug === model) ??
+  provider.models.find((candidate) =>
+    candidate.aliases?.some((alias) => alias.toLowerCase() === model.toLowerCase()),
+  );
 
 /** Antigravity 1.3 IDs append the thinking level (`gemini-3.8-flash-high`); the agent still accepts them. */
 function antigravitySuffixedModel(provider: ServerProvider, model: string) {
@@ -1205,7 +1219,7 @@ function threadPin(shell: OrchestrationV2ThreadShell, pinCatalog: PinCatalog) {
 
 function threadLoadState(shell: OrchestrationV2ThreadShell) {
   return {
-    ...(shell.loadPause == null ? {} : { loadPaused: true as const }),
+    ...(loadPauseCauseOf(shell) === undefined ? {} : { loadPaused: true as const }),
     effectivePriority: effectiveThreadPriority(shell),
   };
 }
@@ -1253,6 +1267,8 @@ function threadDetail(
   nowMs: number,
   firstPage: boolean,
   pinCatalog: PinCatalog,
+  budget: OrchestratorMcpThreadDetail["budget"],
+  pausedByBudget: OrchestratorMcpThreadDetail["pausedByBudget"],
 ): OrchestratorMcpThreadDetail {
   const pendingQuestionRequestIds = liveQuestionRequestIds(projection);
   const backgroundWork = threadBackgroundWork(shell);
@@ -1309,6 +1325,8 @@ function threadDetail(
     ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
     ...threadLoadState(shell),
     ...threadBudgetStop(shell),
+    ...(budget && { budget }),
+    ...(pausedByBudget && { pausedByBudget }),
     ...threadPin(shell, pinCatalog),
     ...(shell.promotedAt == null ? {} : { promotedAt: DateTime.formatIso(shell.promotedAt) }),
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
@@ -1795,6 +1813,7 @@ const make = Effect.gen(function* () {
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const compute = yield* ComputeService;
   const launches = yield* DelegateLaunches.DelegateLaunches;
+  const budgeting: BudgetServices = { budgets: yield* ThreadBudgets, clock: yield* UserClock };
   const gatewayKeys = yield* GatewayKeys;
   const usageLeft = yield* UsageLeft.UsageLeft;
   const quoteResolver = yield* QuoteResolver.QuoteResolver;
@@ -1822,22 +1841,22 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed((): PinCatalog => null),
   );
 
-  const readSettings = serverSettings.getSettings.pipe(
-    Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
-  );
-
   const taskLimit = Effect.fn("OrchestratorMcpService.taskLimit")(function* (
     providers: ReadonlyArray<ServerProvider>,
     { instanceId }: ModelSelection,
   ): Effect.fn.Return<AgentTaskLimit, OrchestratorMcpFailure> {
-    const settings = yield* readSettings;
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
     return { settings, provider: providers.find((one) => one.instanceId === instanceId) };
   });
 
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
   )(function* (project: Effect.Success<ReturnType<typeof requireProject>>) {
-    const settings = yield* readSettings;
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
     const selection = resolveProjectSettings(settings, project.id, project).settings
       .defaultModelSelection;
     if (selection === null)
@@ -2094,19 +2113,26 @@ const make = Effect.gen(function* () {
     return { parent, target, shell, runCount } as const;
   });
 
-  const loadProviders = providerRegistry.getProviders;
-
-  const childrenSelection = Effect.fn("OrchestratorMcpService.childrenSelection")(function* (
-    projectId: ProjectId,
-    selection: ModelSelection,
+  const pausedByBudget = Effect.fn("OrchestratorMcpService.pausedByBudget")(function* (
+    shell: OrchestrationV2ThreadShell,
+    { thread, runs }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
   ) {
-    return yield* childrenModelSelection({
-      settings: yield* readSettings,
-      providers: yield* loadProviders,
-      projectId,
-      selection,
-    }).pipe(Effect.mapError((error) => failure("provider_unavailable", error.message)));
+    const isAtWork = shell.status === "queued" || detailActiveRunId(shell, { runs }) !== null;
+    if (isAtWork || !isStoppedByBudget(thread)) return undefined;
+    const cutRunId = pauseOf(thread)?.cutRunId;
+    const records = yield* Effect.all([
+      threadManagement.getThreadRecords(thread.id, ["runs"], { runStatuses: ["queued"] }),
+      ...(cutRunId == null
+        ? []
+        : [threadManagement.getThreadRecords(thread.id, ["runs"], { runIds: [cutRunId] })]),
+    ]).pipe(Effect.mapError(threadManagementFailure));
+    return ThreadPause.pausedByBudget(
+      thread,
+      records.flatMap((record) => record.runs),
+    );
   });
+
+  const loadProviders = providerRegistry.getProviders;
 
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
@@ -2145,51 +2171,44 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(threadManagementFailure));
 
-  const resolveTargetRechecking = Effect.fn("OrchestratorMcpService.resolveTargetRechecking")(
-    function* (
-      input: Parameters<typeof resolveTarget>[0] & {
-        readonly cwd: string | undefined;
-        readonly acceptedStartRunsOn: ModelSelection | undefined;
-      },
-    ) {
-      if (input.acceptedStartRunsOn !== undefined)
-        return {
-          pickedInstanceId: input.acceptedStartRunsOn.instanceId,
-          modelSelection: input.acceptedStartRunsOn,
-          supportedRuntimeModes: undefined,
-        };
-      const pickedInstanceId =
-        input.target?.providerInstanceId ??
-        (input.target?.driverKind === undefined
-          ? input.parent.thread.modelSelection.instanceId
-          : undefined);
-      const instanceId =
-        pickedInstanceId === undefined || input.skipProjectEnablementFilter === true
-          ? pickedInstanceId
-          : childrenInstanceIdOf(yield* readSettings, pickedInstanceId);
-      const resolved = resolveTarget({
-        ...input,
-        providers: withWorkspaceModels(input.providers, input.cwd),
-      });
-      if (instanceId === undefined) return yield* resolved;
-      return yield* resolved.pipe(
-        Effect.catchIf(
-          (error) => error.code === "provider_unavailable" || error.code === "model_unavailable",
-          () =>
-            (input.cwd === undefined
-              ? providerRegistry.refreshInstance(instanceId)
-              : providerRegistry
-                  .refreshInstance(instanceId)
-                  .pipe(Effect.andThen(scanWorkspace(instanceId, input.cwd)))
-            ).pipe(
-              Effect.flatMap((providers) =>
-                resolveTarget({ ...input, providers: withWorkspaceModels(providers, input.cwd) }),
-              ),
-            ),
-        ),
-      );
+  const resolveTargetRechecking = (
+    input: Parameters<typeof resolveTarget>[0] & {
+      readonly cwd: string | undefined;
+      readonly acceptedStartRunsOn: ModelSelection | undefined;
     },
-  );
+  ): Effect.Effect<ResolvedTarget, OrchestratorMcpFailure> => {
+    if (input.acceptedStartRunsOn !== undefined)
+      return Effect.succeed({
+        modelSelection: input.acceptedStartRunsOn,
+        supportedRuntimeModes: undefined,
+      });
+    const instanceId =
+      input.target?.providerInstanceId ??
+      (input.target?.driverKind === undefined
+        ? input.parent.thread.modelSelection.instanceId
+        : undefined);
+    const resolved = resolveTarget({
+      ...input,
+      providers: withWorkspaceModels(input.providers, input.cwd),
+    });
+    if (instanceId === undefined) return resolved;
+    return resolved.pipe(
+      Effect.catchIf(
+        (error) => error.code === "provider_unavailable" || error.code === "model_unavailable",
+        () =>
+          (input.cwd === undefined
+            ? providerRegistry.refreshInstance(instanceId)
+            : providerRegistry
+                .refreshInstance(instanceId)
+                .pipe(Effect.andThen(scanWorkspace(instanceId, input.cwd)))
+          ).pipe(
+            Effect.flatMap((providers) =>
+              resolveTarget({ ...input, providers: withWorkspaceModels(providers, input.cwd) }),
+            ),
+          ),
+      ),
+    );
+  };
 
   const resolveStartTarget = Effect.fn("OrchestratorMcpService.resolveStartTarget")(function* (
     input: Parameters<typeof resolveTargetRechecking>[0],
@@ -2212,7 +2231,7 @@ const make = Effect.gen(function* () {
       const mayTryAnother =
         input.target?.driverKind !== undefined &&
         input.target.providerInstanceId === undefined &&
-        !refusedInstances.has(target.pickedInstanceId);
+        !refusedInstances.has(instanceId);
       const checked = yield* refuseStartOnOutage(
         {
           launches,
@@ -2228,7 +2247,7 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.result);
       if (Result.isSuccess(checked)) return { ...target, heldBy: checked.success };
       if (!mayTryAnother) return yield* checked.failure;
-      refusedInstances.add(target.pickedInstanceId).add(instanceId);
+      refusedInstances.add(instanceId);
       providers = yield* onItsKey(yield* loadProviders);
     }
   });
@@ -2240,7 +2259,9 @@ const make = Effect.gen(function* () {
   const instanceDefaultModel = Effect.fn("OrchestratorMcpService.instanceDefaultModel")(function* (
     provider: ServerProvider,
   ) {
-    const settings = yield* readSettings;
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
     const starred = new Set(
       (settings.favorites ?? [])
         .filter((favorite) => favorite.provider === provider.instanceId)
@@ -2319,26 +2340,7 @@ const make = Effect.gen(function* () {
         );
       }
     }
-    const inheritedSelection = input.parent.thread.modelSelection;
-    const pickedInstanceId = instanceId ?? inheritedSelection.instanceId;
-    // A retry only replays its accepted command, which already names the instance it runs on.
-    instanceId =
-      input.skipProjectEnablementFilter === true
-        ? pickedInstanceId
-        : yield* resolveChildrenInstance({
-            settings: yield* readSettings,
-            providers: input.providers,
-            projectId: input.parent.thread.projectId,
-            instanceId: pickedInstanceId,
-            inheritedModel:
-              input.target?.model === undefined &&
-              pickedInstanceId === inheritedSelection.instanceId
-                ? inheritedSelection.model
-                : undefined,
-          }).pipe(Effect.mapError((error) => failure("provider_unavailable", error.message)));
-    const inheritsInstance =
-      pickedInstanceId === inheritedSelection.instanceId ||
-      instanceId === inheritedSelection.instanceId;
+    instanceId ??= input.parent.thread.modelSelection.instanceId;
 
     const provider = input.providers.find((candidate) => candidate.instanceId === instanceId);
     if (provider === undefined) {
@@ -2364,13 +2366,14 @@ const make = Effect.gen(function* () {
       );
     }
 
+    const inheritedSelection = input.parent.thread.modelSelection;
     const requestedModel = input.target?.model;
     const antigravityTarget =
       requestedModel === undefined ? undefined : antigravitySuffixedModel(provider, requestedModel);
     const model =
       antigravityTarget?.model ??
       requestedModel ??
-      (inheritsInstance
+      (instanceId === inheritedSelection.instanceId
         ? inheritedSelection.model
         : input.skipProjectEnablementFilter === true
           ? // A retry only replays its accepted command, so it resolves as before preferences.
@@ -2406,12 +2409,15 @@ const make = Effect.gen(function* () {
         callerRuntimeMode: input.parent.thread.runtimeMode,
         picked: requestedOptions,
         descriptors: descriptors ?? [],
-        held: inheritsInstance ? inheritedSelection.options : undefined,
+        held:
+          instanceId === input.parent.thread.modelSelection.instanceId
+            ? input.parent.thread.modelSelection.options
+            : undefined,
       });
     }
 
     const inheritsOptions =
-      inheritsInstance &&
+      instanceId === inheritedSelection.instanceId &&
       (advertised?.slug ?? model) ===
         (advertisedModel(provider, inheritedSelection.model)?.slug ?? inheritedSelection.model);
     let options = inheritsOptions
@@ -2436,7 +2442,6 @@ const make = Effect.gen(function* () {
       options = [...selections.values()];
     }
     return {
-      pickedInstanceId,
       modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
       supportedRuntimeModes: provider.supportedRuntimeModes,
     };
@@ -2580,8 +2585,14 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(threadManagementFailure)))?.budgetStop
       : undefined;
     const paused = goesOnByItself(budgetStop) ? budgetStop : undefined;
+    const pause =
+      task.result === null &&
+      task.cancelledRunId === undefined &&
+      ThreadManagementService.latestActiveRun(childControls) === undefined
+        ? pauseOf(childControls.thread)
+        : null;
     const status =
-      paused !== undefined
+      paused !== undefined || pause !== null
         ? "paused"
         : task.result !== null
           ? taskStatusForRun(
@@ -2727,11 +2738,13 @@ const make = Effect.gen(function* () {
         ? result
         : {
             ...result,
-            next: paused
-              ? pausedTaskNext(task.id, paused)
-              : executionRun?.status === "starting" && executionRun.limitedUntil
-                ? orchestratorMcpHeldTaskNext(DateTime.formatIso(executionRun.limitedUntil))
-                : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+            next: pause
+              ? ThreadPause.pausedTaskNext(pause, cancelIfPausedCall(task.id))
+              : paused
+                ? pausedTaskNext(task.id, paused)
+                : executionRun?.status === "starting" && executionRun.limitedUntil
+                  ? orchestratorMcpHeldTaskNext(DateTime.formatIso(executionRun.limitedUntil))
+                  : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
           };
     if (
       acknowledgeTerminal &&
@@ -3234,7 +3247,7 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
-      const callerSelection =
+      const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
       const derivedTitle = promptTitle(input.prompt);
       const title =
@@ -3249,25 +3262,6 @@ const make = Effect.gen(function* () {
               requestKey: input.clientRequestId,
               operation: "schedule-task",
             });
-      const replayedId =
-        commandId === undefined
-          ? undefined
-          : ScheduledTaskService.scheduledTaskIdForCommand(commandId);
-      const replayed =
-        replayedId === undefined
-          ? undefined
-          : (yield* scheduledTasks
-              .list()
-              .pipe(
-                Effect.mapError((error) =>
-                  failure("orchestration_error", `Could not load scheduled task: ${error.message}`),
-                ),
-              )).tasks.find((candidate) => candidate.id === replayedId);
-      const modelSelection = bindToCurrentThread
-        ? callerSelection
-        : replayed?.threadId === null
-          ? replayed.modelSelection
-          : yield* childrenSelection(projectId, callerSelection);
       const workspaceStrategy = yield* scheduledTaskWorkspaceStrategy(
         bindToCurrentThread,
         projectId,
@@ -3313,7 +3307,18 @@ const make = Effect.gen(function* () {
       };
       // A replayed key rewrites the task it created, which its user may since have raised or
       // rebound: that is an edit of the task as it now stands.
-      if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
+      if (commandId !== undefined) {
+        const replayedId = ScheduledTaskService.scheduledTaskIdForCommand(commandId);
+        const { tasks } = yield* scheduledTasks
+          .list()
+          .pipe(
+            Effect.mapError((error) =>
+              failure("orchestration_error", `Could not load scheduled task: ${error.message}`),
+            ),
+          );
+        const replayed = tasks.find((candidate) => candidate.id === replayedId);
+        if (replayed !== undefined) yield* requireScheduledTaskWithinLimits(replayed, limits);
+      }
       const { task } = yield* scheduledTasks
         .upsert(upsertInput)
         .pipe(
@@ -3400,16 +3405,11 @@ const make = Effect.gen(function* () {
           (existing.threadId !== null ||
             (place ?? "machine") !== (existing.place ?? "machine") ||
             (input.prompt !== undefined && input.prompt !== existing.prompt));
-        // Unbound, the task leaves its thread's own instance for new threads.
-        const modelSelection =
-          threadId === null && existing.threadId !== null
-            ? yield* childrenSelection(existing.projectId, existing.modelSelection)
-            : existing.modelSelection;
         const { runtimeModeReason, ...start } = changed
           ? yield* withinTaskLimit(
               place ?? "machine",
-              { ...existing, modelSelection },
-              yield* taskLimit(yield* loadProviders, modelSelection),
+              existing,
+              yield* taskLimit(yield* loadProviders, existing.modelSelection),
             )
           : { ...existing, runtimeModeReason: undefined };
         const upsertInput: ScheduledTaskUpsertInput = {
@@ -3667,7 +3667,9 @@ const make = Effect.gen(function* () {
       const { parent, limits } = yield* loadCaller(scope, []);
       const cwd = parent === undefined ? undefined : yield* parentWorkspaceCwd(parent);
       const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
-      const settings = yield* readSettings;
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
       const enabledForCaller = (provider: ServerProvider) =>
         parent === undefined ||
         resolveProjectProviderInstanceEnabled(
@@ -3772,44 +3774,17 @@ const make = Effect.gen(function* () {
         wantedKey,
         cwd,
       );
-      const own = parent?.thread.modelSelection;
-      const inherited = own && {
-        ...own,
-        instanceId: childrenInstanceIdOf(settings, own.instanceId),
-      };
+      const inherited = parent?.thread.modelSelection;
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-      const entries = yield* Effect.forEach(providers, (listed) =>
-        resolveChildrenInstance({
-          settings,
-          providers,
-          projectId: parent?.thread.projectId ?? null,
-          instanceId: listed.instanceId,
-        }).pipe(
-          Effect.map((instanceId) => ({
-            listed,
-            provider: providers.find((candidate) => candidate.instanceId === instanceId) ?? listed,
-            refusals: [] as ReadonlyArray<string>,
-          })),
-          Effect.catch((error) =>
-            Effect.succeed({ listed, provider: listed, refusals: [error.message] }),
-          ),
-        ),
-      );
       // Snapshots list instances any project enables; delegate_task checks the caller's project.
-      const constraintsOf = ({ provider, refusals }: (typeof entries)[number]) => [
-        ...providerConstraints(
+      const constraintsOf = (provider: ServerProvider) =>
+        providerConstraints(
           enabledForCaller(provider) ? provider : { ...provider, enabled: false },
           orchestrationCapableInstanceIds.has(provider.instanceId),
-        ),
-        ...refusals,
-      ];
-      const usable = new Set(
-        entries
-          .filter((entry) => constraintsOf(entry).length === 0)
-          .map(({ provider }) => provider),
-      );
-      const left = yield* usageLeft.ofInstances([...usable]);
+        );
+      const usable = providers.filter((provider) => constraintsOf(provider).length === 0);
+      const left = yield* usageLeft.ofInstances(usable);
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3826,9 +3801,8 @@ const make = Effect.gen(function* () {
         interactionMode: limits.interactionMode,
         ...(left.length > 0 && { usageLeft: left }),
         modelsNote: MODELS_NOTE,
-        providers: entries.map((capability) => {
-          const { listed: entry, provider } = capability;
-          const constraints = constraintsOf(capability);
+        providers: providers.map((provider) => {
+          const constraints = constraintsOf(provider);
           const instanceOutage = provider.outages?.find(({ model }) => model === undefined);
           const canRun =
             constraints.length === 0 &&
@@ -3850,10 +3824,9 @@ const make = Effect.gen(function* () {
               isFavorite(model),
           });
           return {
-            providerInstanceId: entry.instanceId,
-            driverKind: entry.driver,
-            displayName: entry.displayName ?? null,
-            ...(provider === entry ? {} : { runsOnProviderInstanceId: provider.instanceId }),
+            providerInstanceId: provider.instanceId,
+            driverKind: provider.driver,
+            displayName: provider.displayName ?? null,
             models: listed.map((model) => {
               const options = model.capabilities?.optionDescriptors ?? [];
               const outage = provider.outages?.find((outage) => outage.model === model.slug);
@@ -3977,6 +3950,9 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const budget = isRetryOfAcceptedDelegation
+        ? undefined
+        : yield* firstBudget(budgeting, scope, input);
       const committedChild = isRetryOfAcceptedDelegation
         ? yield* threadManagement
             .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
@@ -4144,6 +4120,7 @@ const make = Effect.gen(function* () {
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               ...(start?.started.place === "sandbox" ? { place: start.started.place } : {}),
+              ...(budget && { budget }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
@@ -4480,6 +4457,9 @@ const make = Effect.gen(function* () {
               index,
             });
             const isRetryOfAcceptedCreation = yield* threadManagement.hasReceipt(commandId);
+            const budget = isRetryOfAcceptedCreation
+              ? undefined
+              : yield* firstBudget(budgeting, scope, request);
             const committedThread = isRetryOfAcceptedCreation
               ? yield* threadManagement
                   .getThreadShell(threadId)
@@ -4511,6 +4491,7 @@ const make = Effect.gen(function* () {
               isRetryOfAcceptedCreation,
               target,
               quotedInitial,
+              budget,
             };
           }),
         );
@@ -4524,6 +4505,7 @@ const make = Effect.gen(function* () {
             isRetryOfAcceptedCreation,
             target,
             quotedInitial,
+            budget,
           }) =>
             Effect.gen(function* () {
               const runtimeMode = yield* resolveRuntimeMode(
@@ -4610,6 +4592,7 @@ const make = Effect.gen(function* () {
                   ...(parent.thread.linkOrigin === undefined
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),
+                  ...(budget && { budget }),
                   ...(initialMessage === undefined
                     ? {}
                     : { initialMessage: { ...initialMessage, ...sandboxStart } }),
@@ -4930,6 +4913,8 @@ const make = Effect.gen(function* () {
         yield* Clock.currentTimeMillis,
         firstPage,
         yield* readPinCatalog,
+        yield* threadDetailBudget(budgeting, scope, target.thread.budget),
+        yield* pausedByBudget(shell, target),
       );
       const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
       const recentRuns =
@@ -5069,10 +5054,12 @@ const make = Effect.gen(function* () {
               : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
                   error._tag === "OrchestratorSubagentThreadReadOnlyError"
                 ? failure("thread_not_sendable", error.message)
-                : failure(
-                    "orchestration_error",
-                    `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                  ),
+                : error._tag === "OrchestratorThreadMovedError" && error.state === "departed"
+                  ? failure("thread_not_found", error.message)
+                  : failure(
+                      "orchestration_error",
+                      `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                    ),
           ),
         );
       return {
@@ -5310,5 +5297,7 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
   | DelegateLaunches.DelegateLaunches
+  | ThreadBudgets
+  | UserClock
   | ComputeService
 > = Layer.effect(OrchestratorMcpService, make);

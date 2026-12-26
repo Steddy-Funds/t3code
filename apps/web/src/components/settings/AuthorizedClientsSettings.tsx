@@ -69,7 +69,9 @@ import { openUseInAnotherApp } from "../mcp/useInAnotherAppDialogStore";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
 import {
+  clientSessionLabel,
   formatAccessTimestamp,
+  ranOutButStopsThreads,
   selectPairingEndpoint,
   isTailscaleHttpsEndpoint,
   endpointDefaultPreferenceKey,
@@ -538,6 +540,7 @@ function ConnectedDurationTooltip({ lastConnectedAt }: { lastConnectedAt: string
 
 type ConnectedClientListRowProps = {
   clientSession: ServerClientSessionRecord;
+  serverNowMs: number;
   revokingClientSessionId: string | null;
   onRevokeSession: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
   canRevoke: boolean;
@@ -545,6 +548,7 @@ type ConnectedClientListRowProps = {
 
 const ConnectedClientListRow = memo(function ConnectedClientListRow({
   clientSession,
+  serverNowMs,
   revokingClientSessionId,
   onRevokeSession,
   canRevoke,
@@ -552,6 +556,9 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const stillStopped = ranOutButStopsThreads(clientSession, serverNowMs)
+    ? (clientSession.stoppedThreads ?? 0)
+    : 0;
   const isLive = clientSession.current || clientSession.connected;
   const lastConnectedAt = clientSession.lastConnectedAt;
   const statusLabel = isLive
@@ -566,10 +573,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
     clientSession.client.browser ?? null,
     clientSession.client.ipAddress ?? null,
   ].filter((value): value is string => value !== null);
-  const primaryLabel =
-    clientSession.client.label ??
-    ([clientSession.client.os, clientSession.client.browser].filter(Boolean).join(" · ") ||
-      clientSession.subject);
+  const primaryLabel = clientSessionLabel(clientSession);
 
   return (
     <div className={ITEM_ROW_CLASSNAME}>
@@ -601,6 +605,17 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
             ) : null}
             <AccessScopeSummary scopes={clientSession.scopes} label={gt`Client scopes`} />
           </p>
+          {stillStopped > 0 ? (
+            <p className="text-xs text-warning-foreground">
+              {gt`${plural(
+                { count: stillStopped },
+                {
+                  one: part`This link ran out but still stops ${{ count: stillStopped }} thread.`,
+                  other: part`This link ran out but still stops ${{ count: stillStopped }} threads.`,
+                },
+              )}`}
+            </p>
+          ) : null}
         </div>
         <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
           {!clientSession.current ? (
@@ -904,6 +919,7 @@ type PairingClientsListProps = {
   createdPairingCredentials: ReadonlyMap<string, string>;
   sharedPairingLinkId: string | null;
   clientSessions: ReadonlyArray<ServerClientSessionRecord>;
+  serverNowMs: number;
   revokingPairingLinkId: string | null;
   revokingClientSessionId: string | null;
   onRevokePairingLink: (id: string) => void;
@@ -921,6 +937,7 @@ export const PairingClientsList = memo(function PairingClientsList({
   createdPairingCredentials,
   sharedPairingLinkId,
   clientSessions,
+  serverNowMs,
   revokingPairingLinkId,
   revokingClientSessionId,
   onRevokePairingLink,
@@ -951,6 +968,7 @@ export const PairingClientsList = memo(function PairingClientsList({
         <ConnectedClientListRow
           key={clientSession.sessionId}
           clientSession={clientSession}
+          serverNowMs={serverNowMs}
           revokingClientSessionId={revokingClientSessionId}
           onRevokeSession={onRevokeClientSession}
           canRevoke={canRevokeRow}

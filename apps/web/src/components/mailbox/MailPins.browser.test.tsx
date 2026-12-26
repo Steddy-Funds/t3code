@@ -22,6 +22,7 @@ import { render } from "../../../test/render";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailPinsProvider, useMailPins } from "./MailPins";
 import { MailText } from "./MailText";
+import { MailTextCommentsProvider } from "./MailTextComments";
 
 const environmentId = EnvironmentId.make("mail-env");
 const mailId = MailId.make("3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f");
@@ -157,7 +158,9 @@ it("requests all 80 thumbnails and no original until a picture is opened", async
       canComment
       onChange={() => true}
     >
-      <MailText environmentId={environmentId} message={message} />
+      <MailTextCommentsProvider messages={[message]} comments={[]} onChange={() => true}>
+        <MailText environmentId={environmentId} message={message} />
+      </MailTextCommentsProvider>
     </MailPinsProvider>,
   );
   const thumbnails = numbers.map((number) => `thumbnail-${number}`);

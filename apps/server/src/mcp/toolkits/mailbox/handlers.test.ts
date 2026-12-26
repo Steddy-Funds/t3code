@@ -324,6 +324,103 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
     }),
   );
 
+  it.effect("a mail and a reply can list Markdown files as documents", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const docs = [{ title: "Rollout plan", file: "rollout.md" }] as const;
+      const { checkout, sent, replied, call } = yield* harness({
+        outbox: {
+          read: () =>
+            Effect.succeed({
+              ...sentMail,
+              messages: [
+                {
+                  by: "agent",
+                  id: MailMessageId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e23"),
+                  seq: 1,
+                  at: "2026-12-26T10:00:00.000Z",
+                  body: "Plans.",
+                  documents: docs,
+                  files: [],
+                },
+              ],
+            }),
+        },
+      });
+      yield* fs.writeFileString(`${checkout}/plan.md`, "# Plan\n");
+      yield* fs.writeFileString(`${checkout}/rollout-v2.md`, "# Rollout\n");
+
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          files: [{ path: "plan.md" }, { path: "rollout-v2.md", name: "rollout.md" }],
+          documents: [
+            { title: "Partitioning strategy", file: "plan.md" },
+            { title: "Rollout plan", file: "rollout.md" },
+          ],
+        }),
+      ).toMatchObject({ mail: { mailId } });
+      expect(sent[0]?.draft.documents).toEqual([
+        { title: "Partitioning strategy", file: "plan.md" },
+        { title: "Rollout plan", file: "rollout.md" },
+      ]);
+
+      expect(
+        yield* call("t3_mail", {
+          action: "reply",
+          mailId,
+          body: "Revised plan.",
+          files: [{ path: "rollout-v2.md", name: "rollout.md" }],
+          documents: docs,
+        }),
+      ).toMatchObject({ mail: { mailId } });
+      expect(replied[0]?.said.documents).toEqual(docs);
+
+      expect(yield* call("t3_mail", { action: "read", mailId })).toMatchObject({
+        messages: [{ documents: docs }],
+      });
+    }),
+  );
+
+  it.effect("a document whose file isn't in the message is refused, and nothing goes out", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { checkout, sent, replied, call } = yield* harness();
+      yield* fs.writeFileString(`${checkout}/plan.md`, "# Plan\n");
+
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          files: [{ path: "plan.md" }],
+          documents: [{ title: "Rollout plan", file: "rollout.md" }],
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining('The document "Rollout plan" names the file "rollout.md"'),
+      });
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          files: [{ path: "plan.md" }],
+          documents: [{ title: "Partitioning strategy", file: "docs/plan.md" }],
+        }),
+      ).toMatchObject({ message: expect.stringContaining("without a folder") });
+      expect(
+        yield* call("t3_mail", {
+          action: "reply",
+          mailId,
+          body: "Revised plan.",
+          documents: [{ title: "Rollout plan", file: "rollout.md" }],
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining('The document "Rollout plan" names the file "rollout.md"'),
+      });
+      expect(sent).toEqual([]);
+      expect(replied).toEqual([]);
+    }),
+  );
+
   it.effect(
     "only full access sends a file from outside the checkout, and none sends T3's own",
     () =>

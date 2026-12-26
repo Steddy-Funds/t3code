@@ -3927,6 +3927,8 @@ export const gradeSample = (
     ),
   );
   checks.push(...gradeSecret(expect.secret, run, pasted));
+  const onlyForbids = checks.length > 0 && checks.every(({ check }) => SETTLED.test(check));
+  if (onlyForbids && run.stopReason === "max_steps") add("ended within its steps", false);
   return checks;
 };
 

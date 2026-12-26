@@ -16,6 +16,7 @@ import * as UserWords from "./UserWords.ts";
 export class MailCarriers extends Context.Service<
   MailCarriers,
   {
+    readonly here: EnvironmentId;
     readonly to: (mailbox: EnvironmentId) => MailCarrier;
     readonly nameOf: (mailbox: EnvironmentId) => Effect.Effect<string>;
   }
@@ -75,6 +76,7 @@ const make = Effect.gen(function* () {
   };
 
   return MailCarriers.of({
+    here,
     to: (mailbox) => (mailbox === here ? local : overLink(mailbox)),
     nameOf: Effect.fn("MailCarriers.nameOf")(function* (mailbox) {
       if (mailbox === here) return machine;

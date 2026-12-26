@@ -2,6 +2,8 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   type MailboxView,
   mailQueue,
+  mailDelayed,
+  mailDelayedCount,
   mergeClosedMailPages,
 } from "@t3tools/client-runtime/state/mailbox";
 import type { EnvironmentId, MailId } from "@t3tools/contracts";
@@ -13,35 +15,56 @@ import { create } from "zustand";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
-import { mailboxEnvironment, type MailboxState } from "~/state/mailbox";
+import {
+  mailboxEnvironment,
+  type MailboxState,
+  useCanDelayMail,
+  useMailboxSupportsDelay,
+} from "~/state/mailbox";
 
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
+import { BringBackMailButton, MailReturnTime } from "./MailDelay";
 import { LoadingRows, MailRow, moveBetweenRows, useOpenMailId } from "./MailQueue";
 import { mailQueueRows } from "./bundle/mailBundle.logic";
 
 const INITIAL_CURSORS: ReadonlyArray<string | undefined> = [undefined];
 
+type MailList = "queue" | "answered" | "delayed";
+
 const useMailListMode = create<{
-  readonly answered: boolean;
+  readonly list: MailList;
   readonly pagination: {
     readonly key: string | null;
     readonly cursors: ReadonlyArray<string | undefined>;
   };
 }>(() => ({
-  answered: false,
+  list: "queue",
   pagination: { key: null, cursors: INITIAL_CURSORS },
 }));
 
-export const useShowingAnsweredMail = (): boolean => useMailListMode((state) => state.answered);
+const useMailList = () => useMailListMode((state) => state.list);
 
-export const openAnsweredMail = () => {
-  useMailListMode.setState((state) => (state.answered ? state : { ...state, answered: true }));
-};
+export function useEffectiveMailList(mailbox: MailboxState): MailList {
+  const list = useMailList();
+  const ready = mailbox.state === "ready" ? mailbox : null;
+  const supportsDelay = useMailboxSupportsDelay(ready?.environmentId ?? null);
+  const leaveDelayed =
+    list === "delayed" &&
+    ready !== null &&
+    (!supportsDelay || mailDelayedCount(ready.view.mails) === 0);
 
-export const closeAnsweredMail = () => {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resets the stored sublist once the last delayed mail wakes or the mailbox changes
+  useEffect(() => {
+    if (leaveDelayed) showMailQueue();
+  }, [leaveDelayed]);
+
+  return leaveDelayed ? "queue" : list;
+}
+
+export const showMailQueue = () => {
   useMailListMode.setState({
-    answered: false,
+    list: "queue",
     pagination: { key: null, cursors: INITIAL_CURSORS },
   });
 };
@@ -131,88 +154,92 @@ function useClosedMails(
 }
 
 export function useVisibleMailIds(mailbox: MailboxState): ReadonlyArray<MailId> {
-  const showingAnswered = useShowingAnsweredMail();
+  const list = useEffectiveMailList(mailbox);
   const ready = mailbox.state === "ready" ? mailbox : null;
   const closed = useClosedMails(
     ready?.environmentId ?? null,
     ready?.view ?? null,
-    showingAnswered && ready !== null,
+    list === "answered" && ready !== null,
   );
   if (ready === null) return [];
-  return showingAnswered
-    ? closed.mails.map(({ id }) => id)
-    : mailQueueRows(mailQueue(ready.view.mails)).map(({ leadMailId }) => leadMailId);
+  if (list === "answered") return closed.mails.map(({ id }) => id);
+  if (list === "delayed") return mailDelayed(ready.view.mails).map(({ id }) => id);
+  return mailQueueRows(mailQueue(ready.view.mails)).map(({ leadMailId }) => leadMailId);
 }
 
 function focusInViewport(origin: HTMLElement, selector: string) {
-  const viewport = origin.closest('[data-slot="scroll-area-viewport"]');
-  if (viewport === null) return;
+  const viewport =
+    origin.closest("main") ?? origin.closest('[data-slot="scroll-area-viewport"]') ?? document;
   requestAnimationFrame(() => viewport.querySelector<HTMLElement>(selector)?.focus());
 }
 
-export function AnsweredLine({ hasQueue, onOpen }: { hasQueue: boolean; onOpen: () => void }) {
+function ListLabel({ list }: { list: Exclude<MailList, "queue"> }) {
+  return list === "delayed" ? (
+    <T context="list of delayed mails">Delayed</T>
+  ) : (
+    <T context="list of closed mails">Answered</T>
+  );
+}
+
+export function MailListLinks({
+  environmentId,
+  view,
+  hasQueue = false,
+}: {
+  environmentId: EnvironmentId;
+  view: MailboxView;
+  hasQueue?: boolean;
+}) {
+  const supportsDelay = useMailboxSupportsDelay(environmentId);
+  const count = supportsDelay ? mailDelayedCount(view.mails) : 0;
   return (
-    <div className={cn(hasQueue && "mt-1.5 border-t border-sidebar-border/60 pt-1.5")}>
-      <Button
-        variant="ghost-muted"
-        size="compact"
-        className="w-full justify-between"
-        data-mail-answered-open=""
-        onClick={(event) => {
-          onOpen();
-          focusInViewport(event.currentTarget, "[data-mail-answered-back]");
-        }}
-      >
-        <T context="list of closed mails">Answered</T>
-        <ChevronRightIcon aria-hidden />
-      </Button>
+    <div
+      className={cn(
+        "flex flex-col gap-0.5",
+        hasQueue && "mt-1.5 border-t border-sidebar-border/60 pt-1.5",
+      )}
+    >
+      {(["delayed", "answered"] as const).map((list) =>
+        list === "delayed" && count === 0 ? null : (
+          <Button
+            key={list}
+            variant="ghost-muted"
+            size="compact"
+            className="w-full justify-between"
+            data-mail-list={list}
+            onClick={(event) => {
+              useMailListMode.setState({ list });
+              focusInViewport(event.currentTarget, "[data-mail-list-back]");
+            }}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <ListLabel list={list} />
+              {list === "delayed" ? (
+                <span className="rounded-full bg-sidebar-foreground/7 px-1.5 text-2xs tabular-nums">
+                  {count}
+                </span>
+              ) : null}
+            </span>
+            <ChevronRightIcon aria-hidden />
+          </Button>
+        ),
+      )}
     </div>
   );
 }
 
-export function AnsweredEmptyAction() {
-  return (
-    <Button variant="ghost-muted" size="compact" onClick={openAnsweredMail}>
-      <T context="list of closed mails">Answered</T>
-      <ChevronRightIcon aria-hidden />
-    </Button>
-  );
-}
-
-export function MailAnsweredList({
+export function MailSublist({
+  list,
   environmentId,
   view,
-  onBack,
 }: {
+  list: Exclude<MailList, "queue">;
   environmentId: EnvironmentId;
   view: MailboxView;
-  onBack: () => void;
 }) {
-  const gt = useGT();
-  const openMailId = useOpenMailId();
-  const closed = useClosedMails(environmentId, view, true);
-  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
-  const loadMore = useStableCallback(() => {
-    closed.loadNext();
-  });
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the sentinel at the bottom of the closed list to load the next page on scroll
-  useEffect(() => {
-    if (sentinel === null || typeof IntersectionObserver === "undefined") return;
-    const root = sentinel.closest('[data-slot="scroll-area-viewport"]');
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) loadMore();
-      },
-      { root, rootMargin: "160px 0px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [loadMore, sentinel]);
-
   const leave = (origin: HTMLElement) => {
-    onBack();
-    focusInViewport(origin, "[data-mail-answered-open]");
+    showMailQueue();
+    focusInViewport(origin, `[data-mail-list="${list}"]`);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -235,16 +262,83 @@ export function MailAnsweredList({
           variant="ghost-muted"
           size="compact"
           className="shrink-0"
-          data-mail-answered-back=""
+          data-mail-list-back=""
           onClick={(event) => leave(event.currentTarget)}
         >
           <ArrowLeftIcon aria-hidden />
           <T context="mailbox">Mail</T>
         </Button>
         <span className="truncate text-xs font-medium text-sidebar-foreground">
-          <T context="list of closed mails">Answered</T>
+          <ListLabel list={list} />
         </span>
       </div>
+      {list === "delayed" ? (
+        <DelayedRows environmentId={environmentId} view={view} />
+      ) : (
+        <AnsweredRows environmentId={environmentId} view={view} />
+      )}
+    </div>
+  );
+}
+
+type MailRowsProps = { environmentId: EnvironmentId; view: MailboxView };
+
+function DelayedRows({ environmentId, view }: MailRowsProps) {
+  const gt = useGT();
+  const openMailId = useOpenMailId();
+  const canDelay = useCanDelayMail(environmentId);
+  const mails = mailDelayed(view.mails);
+
+  return (
+    <ul aria-label={gt`Delayed mail`} onKeyDown={moveBetweenRows}>
+      {mails.map((mail) => (
+        <li key={mail.id}>
+          <MailRow
+            mail={mail}
+            icon={mail.iconId === undefined ? null : view.icons[mail.iconId]}
+            isOpen={mail.id === openMailId}
+            time={<MailReturnTime until={mail.status.until} />}
+            action={
+              canDelay ? (
+                <BringBackMailButton
+                  mailRef={{ environmentId, mailId: mail.id }}
+                  mailTitle={mail.title}
+                  inList
+                />
+              ) : null
+            }
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AnsweredRows({ environmentId, view }: MailRowsProps) {
+  const gt = useGT();
+  const openMailId = useOpenMailId();
+  const closed = useClosedMails(environmentId, view, true);
+  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
+  const loadMore = useStableCallback(() => {
+    closed.loadNext();
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the sentinel at the bottom of the closed list to load the next page on scroll
+  useEffect(() => {
+    if (sentinel === null || typeof IntersectionObserver === "undefined") return;
+    const root = sentinel.closest('[data-slot="scroll-area-viewport"]');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMore();
+      },
+      { root, rootMargin: "160px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loadMore, sentinel]);
+
+  return (
+    <>
       {closed.isLoadingFirst ? <LoadingRows /> : null}
       {!closed.isLoadingFirst && closed.mails.length === 0 && !closed.hasError ? (
         <p className="px-2 py-2 text-xs text-sidebar-muted-foreground">
@@ -282,6 +376,6 @@ export function MailAnsweredList({
         </Alert>
       ) : null}
       {closed.hasMore ? <div ref={setSentinel} aria-hidden className="h-px shrink-0" /> : null}
-    </div>
+    </>
   );
 }

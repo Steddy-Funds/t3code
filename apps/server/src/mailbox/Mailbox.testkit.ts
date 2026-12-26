@@ -59,6 +59,7 @@ const layerMailbox = ({
         Layer.succeed(MailWriter.MailWriter, MailWriter.MailWriter.of({ write })),
         Layer.succeed(MailScreener.MailScreener, MailScreener.MailScreener.of({ wake })),
         Layer.succeed(MailCarriers.MailCarriers, {
+          here: EnvironmentId.make("environment-desk"),
           to: () => ({ userWords }) as MailCarrier,
           nameOf: Effect.succeed,
         }),

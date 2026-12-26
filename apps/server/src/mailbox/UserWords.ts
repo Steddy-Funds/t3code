@@ -1,4 +1,6 @@
 import {
+  MAIL_USER_WORDS_MAX_CHARS,
+  MAIL_USER_WORDS_TITLE_MAX_CHARS,
   MailboxStorageError,
   type MailUserWordsRequest,
   type MailUserWordsResponse,
@@ -10,7 +12,7 @@ import * as Layer from "effect/Layer";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { isUnsent, isUserMessage } from "../threadRecords/userWords.ts";
-import { userWordsIn } from "./userWordsIn.ts";
+import { userWroteWordsIn, wholeMessage } from "./userWordsIn.ts";
 
 export class UserWords extends Context.Service<
   UserWords,
@@ -31,18 +33,18 @@ const make = Effect.gen(function* () {
       if (thread === null || thread.deletedAt !== null) return noMessage;
       const message = (yield* threads.getMessagesById(threadId, [messageId])).get(messageId);
       if (message === undefined) return noMessage;
-      if (!isUserMessage(message)) return { found: "not_the_users" } as const;
       const { runId } = message;
-      if (runId !== null) {
-        const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
-        if (runs.some((run) => run.id === runId && isUnsent(run))) return noMessage;
-      }
-      const said = userWordsIn(message, words);
-      if (said === null) return { found: "other_words" } as const;
+      const isImported = runId === null;
+      if (!isUserMessage(message) || isImported) return { found: "not_the_users" } as const;
+      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+      if (runs.some((run) => run.id === runId && isUnsent(run))) return noMessage;
+      if (!userWroteWordsIn(message, words)) return { found: "other_words" } as const;
+      const whole = wholeMessage(message);
+      if (whole.length > MAIL_USER_WORDS_MAX_CHARS) return { found: "too_long" } as const;
       return {
         found: "words" as const,
-        ...said,
-        threadTitle: thread.title,
+        message: whole,
+        threadTitle: thread.title.slice(0, MAIL_USER_WORDS_TITLE_MAX_CHARS).toWellFormed(),
         at: DateTime.formatIso(message.createdAt),
       };
     },

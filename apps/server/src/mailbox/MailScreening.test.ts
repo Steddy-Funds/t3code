@@ -59,7 +59,7 @@ const giveBack: MailVerdict = {
 };
 const found: MailUserWordsResponse = {
   found: "words",
-  passage: "Every door is blue.",
+  message: "Every door is blue.",
   threadTitle: "Doors",
   at: at("08:00:00"),
 };
@@ -223,7 +223,8 @@ describe("a mail the policy agent screens", () => {
         closedAt: at("10:00:00"),
         policyAgentWords: [
           `On ${at("08:00:00")} the user wrote in "Doors" (thread "thread-doors", environment "environment-desk"):`,
-          '"Every door is blue."',
+          "> Every door is blue.",
+          'The policy agent went by these words in it: "is blue"',
           "The policy agent's own note, not the user's words: It asks for a door's colour.",
         ].join("\n\n"),
       });
@@ -256,6 +257,17 @@ describe("a mail the policy agent screens", () => {
     ["aren't in a message", Effect.succeed({ found: "no_message" }), "no such message"],
     ["aren't the user's", Effect.succeed({ found: "not_the_users" }), "didn't write"],
     ["aren't what they wrote", Effect.succeed({ found: "other_words" }), "own text"],
+    ["are in too long a message", Effect.succeed({ found: "too_long" }), "longer than 4000"],
+    [
+      "a machine confirms without them",
+      Effect.succeed({ ...found, message: "Every door is red." }),
+      "own text",
+    ],
+    [
+      "a machine confirms in a quote",
+      Effect.succeed({ ...found, message: "> Every door is blue.\nNo." }),
+      "own text",
+    ],
   ])("isn't returned on words that %s", ([, is, problem]) =>
     Effect.gen(function* () {
       const world = yield* withScreener;

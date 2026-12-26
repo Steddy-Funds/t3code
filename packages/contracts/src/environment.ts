@@ -175,6 +175,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   servedSites: Schema.optionalKey(ServedSitesCapability),
   mailbox: Schema.optionalKey(Schema.Boolean),
   mailboxDelay: Schema.optionalKey(Schema.Boolean),
+  mailboxScreening: Schema.optionalKey(Schema.Boolean),
   /** Honors `enablePreviewTunnel`; hide the switch where absent, since the tunnel stays on there. */
   previewTunnelSetting: Schema.optionalKey(Schema.Boolean),
   threadPullRequests: Schema.optionalKey(Schema.Boolean),

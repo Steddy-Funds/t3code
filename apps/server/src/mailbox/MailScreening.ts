@@ -1,6 +1,7 @@
 import {
   type IsoDateTime,
   MAIL_BATCH_MAX,
+  MAIL_USER_WORDS_MAX_CHARS,
   type MailboxError,
   MailboxStorageError,
   type MailBundle,
@@ -29,6 +30,7 @@ import {
 import { type MessageOfUser, wordsForSender } from "./mailReturnedMessage.ts";
 import { incomingOf } from "./mailStanding.ts";
 import * as MailStore from "./MailStore.ts";
+import { hasWordsOutsideQuotes } from "./userWordsIn.ts";
 
 export class MailNotYoursToScreenError extends Schema.TaggedError<MailNotYoursToScreenError>()(
   "MailNotYoursToScreenError",
@@ -267,20 +269,35 @@ const make = Effect.gen(function* () {
           refused("the machine that has the user's message can't look it up now. Admit it."),
         ),
       );
+    const otherWords = refused(
+      "the user's own text in that message doesn't have these words. What they quoted or attached there, and an answer on a question card, doesn't count. Copy their words exactly, or admit it.",
+    );
     switch (said.found) {
-      case "words":
-        return wordsForSender({ ...said, saidIn, ...(note === undefined ? {} : { note }) });
+      case "words": {
+        if (!hasWordsOutsideQuotes(said.message, userWords)) return yield* otherWords;
+        const confirmedBy =
+          environmentId === carriers.here ? null : yield* carriers.nameOf(environmentId);
+        return wordsForSender({
+          ...said,
+          userWords,
+          saidIn,
+          confirmedBy,
+          ...(note === undefined ? {} : { note }),
+        });
+      }
       case "no_message":
         return yield* refused(
           "there is no such message in that thread. Name the message that has the words by the `sourceThreadId` and `messageId` that `t3_thread_read` gives for it, or admit it.",
         );
       case "not_the_users":
         return yield* refused(
-          "the user didn't write that message. Name one of theirs that has the words, or admit it.",
+          "the user didn't write that message, or it came with a moved or imported thread, where nobody can tell who wrote it. Name one of theirs that has the words, or admit it.",
         );
       case "other_words":
+        return yield* otherWords;
+      case "too_long":
         return yield* refused(
-          "the user's own text in that message doesn't have these words. What they quoted or attached there, and an answer on a question card, doesn't count. Copy their words exactly, or admit it.",
+          `that message of the user's is longer than ${MAIL_USER_WORDS_MAX_CHARS} characters, too long to give its sender whole. Admit it.`,
         );
     }
   });

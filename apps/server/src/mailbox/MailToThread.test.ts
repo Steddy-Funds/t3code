@@ -47,6 +47,7 @@ import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAda
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import { importedMessageEvents } from "../orchestration-v2/importedHistory.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as QuickActions from "../orchestration-v2/QuickActions.ts";
@@ -393,6 +394,19 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     };
   });
 
+  const cameWithDoors = Effect.fnUntraced(function* (text: string) {
+    yield* createThread(doors, "Doors");
+    const createdAt = DateTime.formatIso(yield* DateTime.now);
+    const events = importedMessageEvents({
+      prefix: "test",
+      threadId: doors,
+      index: 0,
+      message: { role: "user", text, createdAt },
+    });
+    yield* eventSink.write({ events });
+    return MessageId.make(`${doors}:000000`);
+  });
+
   const messagesOf = Effect.fnUntraced(function* (prefix: string, of: ThreadId = threadId) {
     const { messages, runs, turnItems } = yield* orchestrator.getThreadProjection(of);
     return messages.flatMap((message) => {
@@ -473,9 +487,9 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       const draft = { ...inADraft, kind: "decision" } as const;
       const { id } = yield* outbox.send({ caller: agent, draft });
       const by = yield* Queue.take(screeners);
-      const giveBack = Effect.gen(function* () {
+      const giveBack = Effect.fnUntraced(function* (text = "Every door is blue.") {
         yield* Queue.clear(looks);
-        const saidIn = yield* userSaysInDoors();
+        const saidIn = yield* userSaysInDoors({ text });
         const verdict = { action: "return", userWords: "Every door is blue.", saidIn } as const;
         yield* screening.decide({ by, mailId: id, verdict });
       });
@@ -545,6 +559,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     moveAway,
     startTurn,
     openRequest,
+    cameWithDoors,
     userSaysInDoors,
     inThread,
     inPolicyThread,
@@ -789,7 +804,7 @@ describe("a mail the policy agent returned", () => {
     Effect.gen(function* () {
       const running = yield* world.start;
       const { id, giveBack } = yield* running.sendToScreen;
-      yield* giveBack;
+      yield* giveBack();
       return { ...running, id };
     });
 
@@ -815,7 +830,7 @@ describe("a mail the policy agent returned", () => {
         const [message, ...more] = yield* world.toldReturned;
         assert.deepStrictEqual(more, []);
         assert.deepInclude(message, { by: "agent", source: "server", went: "starting" });
-        assert.include(message!.text, '  > "Every door is blue."');
+        assert.include(message!.text, "  > > Every door is blue.");
         assert.include(message!.text, "The user hasn't seen the mail");
         assert.match(message!.text, /the user wrote in "Doors" \(thread "thread-doors"/);
 
@@ -823,6 +838,20 @@ describe("a mail the policy agent returned", () => {
         const second = yield* world.start;
         yield* second.isTold(id);
         assert.strictEqual(world.sent.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("brings the user's whole message, also what they took back at its end", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { sendToScreen, isTold } = yield* world.start;
+        const { id, giveBack } = yield* sendToScreen;
+        const plan = "The plan says more about hinges.\n".repeat(60);
+        yield* giveBack(`Every door is blue.\n${plan}No, don't do any of this.`);
+        yield* isTold(id);
+        const [message] = yield* world.toldReturned;
+        assert.include(message!.text, "  > > No, don't do any of this.");
       }),
     ),
   );
@@ -910,6 +939,11 @@ describe("a mail the policy agent returned", () => {
   >([
     ["an agent's words", { said: { createdBy: "agent" } }, "didn't write that message"],
     ["words the user quoted", { said: { text: "> Every door is blue.\n\nNo!" } }, "own text"],
+    [
+      "a message too long to give whole",
+      { said: { text: `Every door is blue.\n${"And so on. ".repeat(400)}` } },
+      "longer than 4000 characters",
+    ],
     ["words the user never wrote", { said: { text: "Every door is red." } }, "own text"],
     [
       "words that wait unsent",
@@ -947,13 +981,31 @@ describe("a mail the policy agent returned", () => {
     ),
   );
 
+  it.effect("isn't returned on a message that moved here with its thread", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { screening, sendToScreen } = yield* world.start;
+        const { id, by } = yield* sendToScreen;
+        const saidIn = {
+          environmentId: EnvironmentId.make("environment-laptop"),
+          threadId: doors,
+          messageId: yield* world.cameWithDoors("Every door is blue."),
+        };
+        const verdict = { action: "return", userWords: "Every door is blue.", saidIn } as const;
+        const refused = yield* screening.decide({ by, mailId: id, verdict }).pipe(Effect.flip);
+        assert.include(refused.message, "moved or imported thread");
+        assert.deepStrictEqual(yield* world.toldReturned, []);
+      }),
+    ),
+  );
+
   it.effect("is told to nobody when the thread is deleted", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
         const { sendToScreen, isTold } = yield* world.start;
         const { id, giveBack } = yield* sendToScreen;
         yield* world.command("thread.delete");
-        yield* giveBack;
+        yield* giveBack();
         yield* isTold(id);
         assert.deepStrictEqual(world.sent, []);
       }),

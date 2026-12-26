@@ -212,6 +212,7 @@ export function Pressable(props: HostProps) {
 }
 
 export function TextInput(props: {
+  readonly ref?: Ref<HTMLInputElement>;
   readonly accessibilityLabel?: string;
   readonly editable?: boolean;
   readonly maxLength?: number;
@@ -223,7 +224,28 @@ export function TextInput(props: {
 }) {
   return (
     <input
+      ref={(element) => {
+        if (element !== null) {
+          const textInput = element as HTMLInputElement & {
+            setSelection?: (start: number, end: number) => void;
+            t3ChangeText?: (text: string) => void;
+          };
+          textInput.setSelection = (start: number, end: number) => {
+            element.dataset.selectionStart = String(start);
+            element.dataset.selectionEnd = String(end);
+            element.setSelectionRange(start, end);
+          };
+          textInput.t3ChangeText = (text: string) => {
+            props.onChangeText?.(text);
+          };
+        }
+        if (typeof props.ref === "function") return props.ref(element);
+        if (props.ref !== undefined && props.ref !== null) {
+          (props.ref as { current: HTMLInputElement | null }).current = element;
+        }
+      }}
       aria-label={props.accessibilityLabel}
+      data-value={props.value ?? ""}
       disabled={props.editable === false}
       maxLength={props.maxLength}
       placeholder={props.placeholder}
@@ -231,6 +253,115 @@ export function TextInput(props: {
       onChange={(event) => props.onChangeText?.(event.currentTarget.value)}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
+    />
+  );
+}
+
+export function WebView(props: {
+  readonly ref?: Ref<{ readonly injectJavaScript: (script: string) => void }>;
+  readonly accessibilityLabel?: string;
+  readonly source?: { readonly html?: string; readonly uri?: string };
+  readonly allowFileAccess?: boolean;
+  readonly allowsLinkPreview?: boolean;
+  readonly setSupportMultipleWindows?: boolean;
+  readonly nestedScrollEnabled?: boolean;
+  readonly onShouldStartLoadWithRequest?: (request: { readonly url: string }) => boolean;
+  readonly onMessage?: (event: { readonly nativeEvent: { readonly data: string } }) => void;
+  readonly onError?: () => void;
+  readonly onHttpError?: () => void;
+  readonly onContentProcessDidTerminate?: () => void;
+  readonly onRenderProcessGone?: () => void;
+}) {
+  const injectedRef = useRef<Array<string>>([]);
+  const {
+    ref,
+    onShouldStartLoadWithRequest,
+    onMessage,
+    onError,
+    onHttpError,
+    onContentProcessDidTerminate,
+    onRenderProcessGone,
+  } = props;
+  return (
+    <div
+      data-webview=""
+      aria-label={props.accessibilityLabel}
+      data-html={props.source?.html}
+      data-uri={props.source?.uri}
+      data-allow-file-access={
+        props.allowFileAccess === undefined ? undefined : String(props.allowFileAccess)
+      }
+      data-allows-link-preview={
+        props.allowsLinkPreview === undefined ? undefined : String(props.allowsLinkPreview)
+      }
+      data-support-multiple-windows={
+        props.setSupportMultipleWindows === undefined
+          ? undefined
+          : String(props.setSupportMultipleWindows)
+      }
+      data-nested-scroll-enabled={
+        props.nestedScrollEnabled === undefined ? undefined : String(props.nestedScrollEnabled)
+      }
+      ref={(element) => {
+        const cleanups: Array<() => void> = [];
+        if (element !== null) {
+          const injected = injectedRef.current;
+          const handle = {
+            injectJavaScript: (script: string) => {
+              injected.push(script);
+              element.dataset.injectedCount = String(injected.length);
+              element.dataset.lastInjectedScript = script;
+            },
+          };
+          (
+            element as HTMLDivElement & {
+              t3InjectedScripts?: ReadonlyArray<string>;
+              t3ShouldStartLoad?: (url: string) => boolean;
+            }
+          ).t3InjectedScripts = injected;
+          (
+            element as HTMLDivElement & {
+              t3ShouldStartLoad?: (url: string) => boolean;
+            }
+          ).t3ShouldStartLoad = (url: string) =>
+            onShouldStartLoadWithRequest ? onShouldStartLoadWithRequest({ url }) : true;
+          if (onMessage !== undefined) {
+            const handler = (event: Event) => {
+              const detail = (event as CustomEvent<{ readonly data?: string }>).detail;
+              if (typeof detail?.data === "string") {
+                onMessage({ nativeEvent: { data: detail.data } });
+              }
+            };
+            element.addEventListener("t3-webview-message", handler);
+            cleanups.push(() => element.removeEventListener("t3-webview-message", handler));
+          }
+          const errorHandlers: ReadonlyArray<readonly [string, (() => void) | undefined]> = [
+            ["t3-webview-error", onError],
+            ["t3-webview-http-error", onHttpError],
+            ["t3-webview-process-terminated", onContentProcessDidTerminate],
+            ["t3-webview-render-process-gone", onRenderProcessGone],
+          ];
+          for (const [eventName, callback] of errorHandlers) {
+            if (callback === undefined) continue;
+            const handler = () => callback();
+            element.addEventListener(eventName, handler);
+            cleanups.push(() => element.removeEventListener(eventName, handler));
+          }
+          if (typeof ref === "function") {
+            const cleanup = ref(handle);
+            if (typeof cleanup === "function") cleanups.push(cleanup);
+          } else if (ref !== undefined && ref !== null) {
+            (ref as { current: typeof handle | null }).current = handle;
+          }
+        } else if (typeof ref === "function") {
+          ref(null);
+        } else if (ref !== undefined && ref !== null) {
+          (ref as { current: unknown }).current = null;
+        }
+        return () => {
+          for (const cleanup of cleanups) cleanup();
+        };
+      }}
     />
   );
 }

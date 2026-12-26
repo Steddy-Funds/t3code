@@ -1,4 +1,5 @@
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
+import { mailPanelForReply } from "@t3tools/client-runtime/state/composer-panel";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import {
   type ComposerAction,
@@ -10,8 +11,15 @@ import { formatBytes } from "@t3tools/shared/formatBytes";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
-import type { ReactNode } from "react";
-import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { type ReactNode, useRef } from "react";
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  TextInput,
+  type TextInputInstance,
+  View,
+} from "react-native";
 
 import {
   COMPOSER_BOTTOM_GUTTER,
@@ -35,10 +43,12 @@ import { useImageAssetUrlState } from "../../state/assets";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { ComposerActionRow } from "../threads/ComposerActionRow";
 import { ComposerAttachmentButton } from "../threads/ComposerAttachmentButton";
+import { ComposerPanel, useComposerPanelFill } from "../threads/ComposerPanel";
 import { useReaderClock } from "../threads/useMessageTimeFormatter";
 import { useMailCommentSettlement } from "./mailCommentEditor";
 import { MailCommentStrip } from "./MailCommentStrip";
-import type { MailRef } from "./mailDraft";
+import { readMailDraft, type MailRef } from "./mailDraft";
+import { isMailSending } from "./mailSend";
 import type { LocalMailUploadFile } from "./mailUpload";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -68,6 +78,7 @@ export function MailComposer(props: {
   readonly onFocusChange?: (focused: boolean) => void;
 }) {
   const gt = useGT();
+  const inputRef = useRef<TextInputInstance>(null);
   const chrome = useComposerChrome();
   const clock = useReaderClock();
   const { hasPendingComment, settleBeforeSend } = useMailCommentSettlement();
@@ -78,6 +89,24 @@ export function MailComposer(props: {
   const files = filesWithoutMarkedCopies(reply);
   const locked = sending || !canReply;
   const sendLocked = locked || awayReason !== null;
+  const panel =
+    control.usersTurn && !locked ? mailPanelForReply(control.mail, control.messages) : null;
+  const panelKey =
+    panel === null
+      ? null
+      : JSON.stringify([mailRef.environmentId, mailRef.mailId, panel.seq, panel.page.file]);
+  const fill = useComposerPanelFill(
+    panelKey,
+    () => readMailDraft(mailRef, control.mail).text,
+    (next) => {
+      if (locked || isMailSending(mailRef) || next.length > MAIL_REPLY_MAX_CHARS) return false;
+      if (next !== readMailDraft(mailRef, control.mail).text) control.setText(next);
+      const end = next.length;
+      requestAnimationFrame(() => inputRef.current?.setSelection(end, end));
+      return true;
+    },
+    { draft: text, maxChars: MAIL_REPLY_MAX_CHARS },
+  );
   const { presentation } = useEnvironmentPresentation(mailRef.environmentId);
   const maxUploadBytes =
     presentation?.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes ??
@@ -177,109 +206,125 @@ export function MailComposer(props: {
           disabled={sendLocked || uploads.length > 0}
         />
 
-        <ComposerSurface
-          style={{
-            borderRadius: chrome.borderRadius,
-            borderCurve: "continuous",
-            paddingHorizontal: 8,
-            paddingVertical: Math.max(4, chrome.paddingVertical),
-          }}
-        >
-          {files.length + uploads.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              accessibilityLabel={gt`Attached files`}
-              contentContainerStyle={{
-                gap: 8,
-                paddingHorizontal: 6,
-                paddingTop: 6,
-                paddingBottom: 4,
-              }}
-            >
-              {files.map((file) => (
-                <ReplyFileTile
-                  key={file.name}
-                  mailRef={mailRef}
-                  file={file}
-                  onRemove={locked ? null : () => control.removeFile(file.name)}
-                />
-              ))}
-              {uploads.map((upload) => (
-                <AttachmentTile
-                  key={upload.id}
-                  name={upload.file.name}
-                  onRemove={() => control.stopUpload(upload)}
-                >
-                  <Text textRole="caption" className="tabular-nums text-foreground-muted">
-                    {gt`${{ percent: Math.round(upload.part * 100) }}%`}
-                  </Text>
-                </AttachmentTile>
-              ))}
-            </ScrollView>
+        <View>
+          {panel ? (
+            <ComposerPanel
+              key={panelKey}
+              environmentId={mailRef.environmentId}
+              mail={control.mail}
+              panel={panel}
+              refused={fill.refused}
+              onFill={fill.onFill}
+              onRefused={fill.onRefused}
+              maxFillChars={fill.maxFillChars}
+            />
           ) : null}
 
-          <View className="flex-row items-end gap-1">
-            {locked ? null : (
-              <ComposerAttachmentButton
-                size={chrome.controlSize}
-                disabled={locked}
-                supportsFiles={supportsFiles}
-                onPickMedia={handlePickMedia}
-                onPickFiles={handlePickFiles}
-              />
-            )}
-
-            <TextInput
-              multiline
-              maxLength={MAIL_REPLY_MAX_CHARS}
-              editable={!locked}
-              accessibilityLabel={gt`Reply to ${{ agent }}`}
-              placeholder={
-                canReply
-                  ? gt`Reply to ${{ agent }}…`
-                  : gt`This connection can read mail, not answer it`
-              }
-              placeholderTextColorClassName="accent-placeholder"
-              selectionColorClassName="accent-focus/32"
-              cursorColorClassName="accent-focus"
-              selectionHandleColorClassName="accent-focus"
-              value={text}
-              onChangeText={control.setText}
-              onFocus={() => props.onFocusChange?.(true)}
-              onBlur={() => props.onFocusChange?.(false)}
-              className={cn(
-                "max-h-36 min-h-[40px] flex-1 px-2 py-2.5 text-base text-foreground",
-                locked && "opacity-60",
-              )}
-              style={textDir ? { writingDirection: textDir } : undefined}
-            />
-
-            {sending ? (
-              <View
-                accessible
-                accessibilityRole="progressbar"
-                accessibilityLabel={gt`Sending`}
-                className="size-[44px] items-center justify-center"
-              >
-                <AppActivityIndicator />
-              </View>
-            ) : (
-              <ComposerActionButton
-                size={chrome.controlSize}
-                accessibilityLabel={gt({ context: "verb, sends the reply" })`Send`}
-                icon="arrow.up"
-                variant="primary"
-                disabled={submitDisabled}
-                onPress={() => {
-                  if (!settleBeforeSend()) return;
-                  void send(text, seen);
+          <ComposerSurface
+            style={{
+              borderRadius: chrome.borderRadius,
+              borderCurve: "continuous",
+              paddingHorizontal: 8,
+              paddingVertical: Math.max(4, chrome.paddingVertical),
+            }}
+          >
+            {files.length + uploads.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                accessibilityLabel={gt`Attached files`}
+                contentContainerStyle={{
+                  gap: 8,
+                  paddingHorizontal: 6,
+                  paddingTop: 6,
+                  paddingBottom: 4,
                 }}
+              >
+                {files.map((file) => (
+                  <ReplyFileTile
+                    key={file.name}
+                    mailRef={mailRef}
+                    file={file}
+                    onRemove={locked ? null : () => control.removeFile(file.name)}
+                  />
+                ))}
+                {uploads.map((upload) => (
+                  <AttachmentTile
+                    key={upload.id}
+                    name={upload.file.name}
+                    onRemove={() => control.stopUpload(upload)}
+                  >
+                    <Text textRole="caption" className="tabular-nums text-foreground-muted">
+                      {gt`${{ percent: Math.round(upload.part * 100) }}%`}
+                    </Text>
+                  </AttachmentTile>
+                ))}
+              </ScrollView>
+            ) : null}
+
+            <View className="flex-row items-end gap-1">
+              {locked ? null : (
+                <ComposerAttachmentButton
+                  size={chrome.controlSize}
+                  disabled={locked}
+                  supportsFiles={supportsFiles}
+                  onPickMedia={handlePickMedia}
+                  onPickFiles={handlePickFiles}
+                />
+              )}
+
+              <TextInput
+                ref={inputRef}
+                multiline
+                maxLength={MAIL_REPLY_MAX_CHARS}
+                editable={!locked}
+                accessibilityLabel={gt`Reply to ${{ agent }}`}
+                placeholder={
+                  canReply
+                    ? gt`Reply to ${{ agent }}…`
+                    : gt`This connection can read mail, not answer it`
+                }
+                placeholderTextColorClassName="accent-placeholder"
+                selectionColorClassName="accent-focus/32"
+                cursorColorClassName="accent-focus"
+                selectionHandleColorClassName="accent-focus"
+                value={text}
+                onChangeText={control.setText}
+                onFocus={() => props.onFocusChange?.(true)}
+                onBlur={() => props.onFocusChange?.(false)}
+                className={cn(
+                  "max-h-36 min-h-[40px] flex-1 px-2 py-2.5 text-base text-foreground",
+                  locked && "opacity-60",
+                )}
+                style={textDir ? { writingDirection: textDir } : undefined}
               />
-            )}
-          </View>
-        </ComposerSurface>
+
+              {sending ? (
+                <View
+                  accessible
+                  accessibilityRole="progressbar"
+                  accessibilityLabel={gt`Sending`}
+                  className="size-[44px] items-center justify-center"
+                >
+                  <AppActivityIndicator />
+                </View>
+              ) : (
+                <ComposerActionButton
+                  size={chrome.controlSize}
+                  accessibilityLabel={gt({ context: "verb, sends the reply" })`Send`}
+                  icon="arrow.up"
+                  variant="primary"
+                  disabled={submitDisabled}
+                  onPress={() => {
+                    if (!settleBeforeSend()) return;
+                    void send(text, seen);
+                  }}
+                />
+              )}
+            </View>
+          </ComposerSurface>
+        </View>
       </View>
     </View>
   );

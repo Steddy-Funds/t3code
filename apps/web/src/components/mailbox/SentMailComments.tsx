@@ -40,8 +40,8 @@ export function SentMailComments({ comments }: { readonly comments: ReadonlyArra
 }
 
 function SentComment({ comment }: { readonly comment: MailComment }) {
-  const { open } = useMailPins();
-  const textLabel = useMailTextCommentLabel(comment);
+  const { open, messages } = useMailPins();
+  const textLabel = useMailTextCommentLabel(comment, messages);
   const { id, seq, on, text } = comment;
   return (
     <li className="flex min-w-0 flex-col items-start">

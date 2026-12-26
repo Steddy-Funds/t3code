@@ -1,8 +1,10 @@
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
+import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
   EnvironmentId,
   MailFile,
   MailId,
+  MailMessageId,
   type MailMessageView,
   type MailReply,
 } from "@t3tools/contracts";
@@ -19,6 +21,7 @@ import { environmentSession } from "~/state/session";
 import { render } from "../../../test/render";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailPinsProvider, useMailPins } from "./MailPins";
+import { MailText } from "./MailText";
 
 const environmentId = EnvironmentId.make("mail-env");
 const mailId = MailId.make("3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f");
@@ -92,14 +95,7 @@ function Subject({
   );
 }
 
-it("collects pins from both sides of a pair and across pictures into the reply", async () => {
-  await page.viewport(1280, 800);
-  const desktop = Atom.make(
-    AsyncResult.success({ relativeUrl: pictureUrl(1440, 900), expiresAt: 4_000_000_000_000 }),
-  );
-  const mobile = Atom.make(
-    AsyncResult.success({ relativeUrl: pictureUrl(390, 844), expiresAt: 4_000_000_000_000 }),
-  );
+function connectMail() {
   const connection = Atom.make(
     Option.some({
       environmentId,
@@ -115,9 +111,74 @@ it("collects pins from both sides of a pair and across pictures into the reply",
       }),
     }),
   );
-  using _connection = vi
+  return vi
     .spyOn(environmentSession, "preparedConnectionValueAtom")
     .mockReturnValue(connection);
+}
+
+it("requests all 80 thumbnails and no original until a picture is opened", async ({ annotate }) => {
+  await page.viewport(1600, 1200);
+  const numbers = Array.from({ length: 80 }, (_, i) => String(i + 1).padStart(2, "0"));
+  const message: AgentMailMessage = {
+    id: MailMessageId.make("bb37bc89-a392-4cf3-a4bb-e35a209e6d34"),
+    seq: 1,
+    at: "2026-12-25T20:00:00.000Z",
+    by: "agent",
+    body: "Gallery",
+    files: numbers.map((number) => ({
+      sha256: MailFile.fields.sha256.make(number.padStart(64, "0")),
+      name: `${number}.png`,
+      mimeType: "image/png",
+      bytes: 100,
+      state: "here",
+    })),
+  };
+  using _connection = connectMail();
+  const address = Atom.family((relativeUrl: string) =>
+    Atom.make(AsyncResult.success({ relativeUrl, expiresAt: 4_000_000_000_000 })),
+  );
+  using _addresses = vi
+    .spyOn(assetEnvironment, "createUrl")
+    .mockImplementation(({ input: { resource } }) => {
+      if (resource._tag !== "mail-file") throw new Error(resource._tag);
+      const key = `${resource.variant ?? "original"}-${resource.sha256.slice(-2)}`;
+      return address(`/favicon-32x32.png?mail-picture=${key}`);
+    });
+  performance.clearResourceTimings();
+  const requests = () =>
+    performance
+      .getEntriesByType("resource")
+      .flatMap(({ name }) => new URL(name).searchParams.getAll("mail-picture"))
+      .sort();
+  await using screen = await render(
+    <MailPinsProvider
+      mailRef={{ environmentId, mailId }}
+      machine="Laptop"
+      messages={[message]}
+      comments={[]}
+      canComment
+      onChange={() => true}
+    >
+      <MailText environmentId={environmentId} message={message} />
+    </MailPinsProvider>,
+  );
+  const thumbnails = numbers.map((number) => `thumbnail-${number}`);
+  await expect.poll(requests).toEqual(thumbnails);
+  await annotate(`Before opening: ${requests().join(", ")}`);
+  await screen.getByRole("button", { name: "Open 01.png", exact: true }).click();
+  await expect.poll(requests).toEqual(["original-01", ...thumbnails]);
+  await annotate(`After opening: ${requests().join(", ")}`);
+});
+
+it("collects pins from both sides of a pair and across pictures into the reply", async () => {
+  await page.viewport(1280, 800);
+  const desktop = Atom.make(
+    AsyncResult.success({ relativeUrl: pictureUrl(1440, 900), expiresAt: 4_000_000_000_000 }),
+  );
+  const mobile = Atom.make(
+    AsyncResult.success({ relativeUrl: pictureUrl(390, 844), expiresAt: 4_000_000_000_000 }),
+  );
+  using _connection = connectMail();
   using _addresses = vi
     .spyOn(assetEnvironment, "createUrl")
     .mockImplementation(({ input: { resource } }) =>

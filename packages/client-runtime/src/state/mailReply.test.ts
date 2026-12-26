@@ -11,6 +11,7 @@ import {
   type LocalMailDraft,
   type MailMessages,
   mailChips,
+  mailDraftAfterSave,
   mailDraftReply,
   mailFileNamesInUse,
   mailTakesDone,
@@ -18,7 +19,7 @@ import {
   openMailReply,
   replyWithChip,
   restoredMailDraft,
-  savedMailDraft,
+  savingMailDraft,
   sentMailDraft,
   undoneMailDraft,
   type UserMailMessage,
@@ -49,6 +50,8 @@ const user = (seq: number, text: string, lastSeen = seq - 1): UserMailMessage =>
   reply: { ...EMPTY_MAIL_REPLY, text },
   delivery: { reached: "not_yet" },
 });
+
+const later = (seconds: number) => `2026-12-25T12:00:${`${seconds}`.padStart(2, "0")}.000Z`;
 
 const words = (text: string): MailReply => ({ ...EMPTY_MAIL_REPLY, text });
 
@@ -126,13 +129,34 @@ describe("the draft", () => {
   const typed = (local: LocalMailDraft | undefined, on: ReturnType<typeof mail>, text: string) =>
     editedMailDraft(local, on, (reply) => ({ ...reply, text }));
 
+  const saved = (local: LocalMailDraft, save = local, savedAt = later(1)) =>
+    mailDraftAfterSave(savingMailDraft(local), save, {
+      outcome: "saved",
+      draft: { reply: save.reply, savedAt },
+    });
+
+  const refused = (local: LocalMailDraft, reply: MailReply, savedAt = later(9)) =>
+    mailDraftAfterSave(savingMailDraft(local), local, {
+      outcome: "newer_draft",
+      draft: { reply, savedAt },
+    });
+
   it("keeps the newest words while an older save of this device comes back", () => {
     const before = mail([agent(1)]);
     const first = typed(undefined, before, "one");
-    const second = typed(savedMailDraft(first, first), before, "one two");
-    const saved = savedMailDraft(second, second);
-    expect(mailDraftReply(saved, mail([agent(1)], "one")).text).toBe("one two");
-    expect(mailDraftReply(saved, mail([agent(1)], "from the phone")).text).toBe("from the phone");
+    const second = saved(typed(saved(first), before, "one two"), undefined, later(2));
+    expect(mailDraftReply(second, mail([agent(1)], "one", later(1))).text).toBe("one two");
+    const fromThePhone = mail([agent(1)], "from the phone", later(3));
+    expect(mailDraftReply(second, fromThePhone).text).toBe("from the phone");
+  });
+
+  it("is saved, and known as this device's, when an older mailbox doesn't say what became of it", () => {
+    const before = mail([agent(1)]);
+    const local = savingMailDraft(typed(undefined, before, "one"));
+    const known = mailDraftAfterSave(local, local, undefined);
+    expect(known.unsaved).toBe(false);
+    const more = typed(known, mail([agent(1)], "one", later(1)), "one two");
+    expect(mailDraftReply(more, mail([agent(1)], "one", later(1))).text).toBe("one two");
   });
 
   it("is empty after a send, and its words don't return with the old copy", () => {
@@ -155,12 +179,12 @@ describe("the draft", () => {
     const before = mail([agent(1)]);
     const local = typed(undefined, before, "Ship it");
     const after = mail([agent(1), user(2, "Ship it")]);
-    expect(mailDraftReply(savedMailDraft(local, local), after).text).toBe("");
+    expect(mailDraftReply(saved(local), after).text).toBe("");
     expect(mailDraftReply(local, after).text).toBe("");
     const more = typed(local, before, "Ship it today");
     expect(mailDraftReply(more, after).text).toBe("Ship it today");
-    const saved = savedMailDraft(more, { reply: more.reply, newest: 2 });
-    expect(mailDraftReply(saved, after).text).toBe("Ship it today");
+    const known = saved(more, { ...more, newest: 2 });
+    expect(mailDraftReply(known, after).text).toBe("Ship it today");
   });
 
   it("gets an undone message back in front of newer words, without its action", () => {
@@ -185,7 +209,7 @@ describe("the draft", () => {
     const on = mail([agent(1)], "Old");
     let local = typed(undefined, on, "0");
     for (let save = 1; save <= 30; save += 1) {
-      local = savedMailDraft(local, local);
+      local = saved(local, undefined, later(save));
       expect(mailDraftReply(local, on).text).toBe(`${save - 1}`);
       local = typed(local, on, `${save}`);
     }
@@ -209,6 +233,83 @@ describe("the draft", () => {
     expect(mailDraftReply(restored, on).text).toBe(expected);
     expect(typed(restored, on, "next").reply.text).toBe("next");
     expect(mailDraftReply(restored, mail([agent(1)])).text).toBe(here);
+  });
+
+  const comment = (id: string, text: string): MailReply["comments"][number] => ({
+    id,
+    text,
+    seq: 1,
+    on: { what: "question", question: "colour" },
+  });
+  const picked = (label: string) => ({ picked: [label] });
+
+  it("loses nothing of either device when another one saved first", () => {
+    const base = {
+      ...words("Hello"),
+      answers: { colour: picked("Red"), size: picked("Small") },
+      comments: [comment("a", "one"), comment("b", "two")],
+    };
+    const on = { messages: [agent(1)], draft: { reply: base, savedAt: at } };
+    const ours = editedMailDraft(undefined, on, (reply) => ({
+      ...reply,
+      text: "Hello there",
+      answers: { ...reply.answers, size: picked("Large") },
+      comments: [comment("a", "one"), comment("c", "three")],
+    }));
+    const theirs = {
+      ...words("Hello"),
+      answers: { colour: picked("Blue"), size: picked("Small"), when: picked("Now") },
+      comments: [comment("a", "one, but shorter"), comment("b", "two")],
+    };
+    const merged = {
+      ...words("Hello there"),
+      answers: { colour: picked("Blue"), size: picked("Large"), when: picked("Now") },
+      comments: [comment("a", "one, but shorter"), comment("c", "three")],
+    };
+    const newer = { messages: [agent(1)], draft: { reply: theirs, savedAt: later(9) } };
+    expect(mailDraftReply(ours, newer)).toEqual(merged);
+    const after = refused(ours, theirs);
+    expect(after).toMatchObject({ reply: merged, unsaved: true, basedOn: later(9) });
+    expect(editedMailDraft(ours, newer, (reply) => reply)).toMatchObject({
+      reply: merged,
+      basedOn: later(9),
+    });
+  });
+
+  it("puts what was typed before the mail was loaded beside the draft it didn't know", () => {
+    const typedFirst = editedMailDraft(undefined, null, () => words("from here"));
+    expect(typedFirst.basedOn).toBeNull();
+    const after = refused(typedFirst, words("from the phone"));
+    expect(after.reply.text).toBe("from the phone\n\nfrom here");
+  });
+
+  it("takes its own save back when the answer to it was lost", () => {
+    const on = mail([agent(1)]);
+    const sent = savingMailDraft(typed(undefined, on, "Hello world"));
+    const shorter = typed(sent, on, "Hello");
+    const after = refused(shorter, words("Hello world"));
+    expect(after).toMatchObject({ reply: words("Hello"), unsaved: true, basedOn: later(9) });
+  });
+
+  it("rests when another device already has all of it, so two of them don't save in turn", () => {
+    const on = mail([agent(1)]);
+    const local = typed(undefined, on, "Hello");
+    expect(refused(local, words("Hello world"))).toMatchObject({
+      reply: words("Hello world"),
+      unsaved: false,
+    });
+  });
+
+  it("stays unsaved until this device has read the message another one sent", () => {
+    const on = mail([agent(1)]);
+    const local = typed(undefined, on, "And the shed");
+    const after = mailDraftAfterSave(savingMailDraft(local), local, {
+      outcome: "already_sent",
+      draft: null,
+    });
+    expect(after.unsaved).toBe(true);
+    const read = mail([agent(1), user(2, "Ship it")]);
+    expect(mailDraftReply(after, read).text).toBe("And the shed");
   });
 
   it("names a new picture apart from those of earlier messages, so an undo never brings two of one name", () => {

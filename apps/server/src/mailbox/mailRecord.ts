@@ -21,6 +21,7 @@ import {
   type MailReplyDraft,
   type MailSummary,
   type MailUserMessage,
+  type MailWait,
   type MailWritten,
   NonNegativeInt,
   type OpenMailQuestion,
@@ -44,7 +45,11 @@ export interface UserSaid {
   readonly undoneAt: IsoDateTime | null;
   readonly arrival: MailArrival | null;
   readonly policyAnswer: MailDelivery | null;
+  readonly wait: MailWait | null;
 }
+
+export const deliveryOf = ({ arrival, wait }: Pick<UserSaid, "arrival" | "wait">): MailDelivery =>
+  arrival ?? { reached: "not_yet", ...(wait === null ? {} : { waits: wait }) };
 
 export type Said = AgentSaid | UserSaid;
 
@@ -242,7 +247,7 @@ const messageViewOf =
     return {
       ...said.message,
       ...(isPastUndo(said, now) ? {} : { undoUntil: said.deliverAfter }),
-      delivery: said.arrival ?? { reached: "not_yet" },
+      delivery: deliveryOf(said),
       ...(said.policyAnswer === null ? {} : { policyAnswer: said.policyAnswer }),
     };
   };

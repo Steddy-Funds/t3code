@@ -632,4 +632,104 @@ describe("putting mail off", () => {
       .element(aside.getByRole("button", { name: /Rollout plan.*Keep shadow for 48 hours/ }))
       .toBeVisible();
   });
+
+  it("keeps card comments across Put off, Undo, and reopening from Delayed", async () => {
+    await using _desktop = await desktopViewport();
+    vi.setSystemTime(new Date(now));
+    using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+    const cardMail = mail("00000000-0000-4000-8000-000000000034", "Contract checks", {
+      state: "open",
+    });
+    const cardMailDelayed = {
+      ...cardMail,
+      revision: 2,
+      status: { state: "delayed", until },
+    } as const;
+
+    using harness = createMailboxHarness(
+      { mails: [cardMail, second], counts: { open: 2, incoming: 0 } },
+      [],
+      {
+        messages: {
+          [cardMail.id]: [
+            {
+              by: "agent",
+              id: MailMessageId.make("00000000-0000-4000-8000-000000000094"),
+              seq: 1,
+              at: cardMail.sentAt,
+              body: "Review [14 contract checks](card:checks) before cutover.",
+              cards: {
+                checks: {
+                  title: "14 contract checks",
+                  preview: { show: "bullets", bullets: ["13 passed, 1 failed"] },
+                  full: {
+                    preset: "results",
+                    rows: [
+                      {
+                        id: "retries",
+                        title: "Out-of-order retry",
+                        state: "failed",
+                        detail: "dedupe_key mismatch",
+                      },
+                      {
+                        id: "burst",
+                        title: "Concurrent webhook burst",
+                        state: "warning",
+                        detail: "p95 1.8s",
+                      },
+                    ],
+                  },
+                },
+              },
+              files: [],
+            },
+          ],
+        },
+      },
+    );
+    await using screen = await render(
+      createMailboxApp(harness, `/mailbox/${cardMail.id}`).element,
+      { router: false },
+    );
+
+    await screen.getByRole("button", { name: "14 contract checks" }).click();
+    const dialog = page.getByRole("dialog", { name: "14 contract checks" });
+    await dialog.getByRole("button", { name: /Out-of-order retry/ }).click();
+    await dialog.getByRole("button", { name: "Comment", exact: true }).click();
+    await dialog.getByRole("textbox").fill("Check idempotency key");
+    await dialog.getByRole("button", { name: "Save comment", exact: true }).click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect.element(screen.getByText("1 comment ready")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Put off" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /37 minutes/ }));
+    await expect.element(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+    harness.pushSnapshot({ mails: [cardMailDelayed, second], counts: { open: 1, incoming: 0 } });
+
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    harness.pushSnapshot({ mails: [cardMail, second], counts: { open: 2, incoming: 0 } });
+    await expect.element(screen.getByRole("heading", { name: "Contract checks" })).toBeVisible();
+    await expect.element(screen.getByText("1 comment ready")).toBeVisible();
+    const aside = screen.getByRole("complementary");
+    await aside.getByRole("button", { name: /Check idempotency key/ }).click();
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByText("Check idempotency key")).toBeVisible();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+
+    await userEvent.click(screen.getByRole("button", { name: "Put off" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /37 minutes/ }));
+    harness.pushSnapshot({ mails: [cardMailDelayed, second], counts: { open: 1, incoming: 0 } });
+    await userEvent.click(screen.getByRole("button", { name: /Delayed\s*1/ }));
+    await userEvent.click(screen.getByRole("link", { name: /Contract checks/ }));
+    await expect.element(screen.getByText(/Put off until/)).toBeVisible();
+    await expect.element(screen.getByText("1 comment ready")).toBeVisible();
+
+    await screen.getByRole("button", { name: "14 contract checks" }).click();
+    await dialog.getByRole("button", { name: /Concurrent webhook burst/ }).click();
+    await dialog.getByRole("button", { name: "Comment", exact: true }).click();
+    await dialog.getByRole("textbox").fill("Raise timeout to 2s");
+    await dialog.getByRole("button", { name: "Save comment", exact: true }).click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect.element(screen.getByText("2 comments ready")).toBeVisible();
+  });
 });

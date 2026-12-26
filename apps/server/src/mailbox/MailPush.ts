@@ -76,10 +76,18 @@ export interface MailNotice {
   readonly openCount: number;
 }
 
+export interface MailNoticeProgress {
+  readonly reached: ReadonlyArray<string>;
+  readonly onReached: (endpoint: string) => Effect.Effect<void>;
+}
+
 export class MailPush extends Context.Service<
   MailPush,
   {
-    readonly notify: (notice: MailNotice) => Effect.Effect<{ readonly reached: number }>;
+    readonly notify: (
+      notice: MailNotice,
+      progress?: MailNoticeProgress,
+    ) => Effect.Effect<{ readonly reached: number }>;
     readonly key: Effect.Effect<MailPushKey, MailboxError>;
     readonly subscribe: (
       sessionId: AuthSessionId,
@@ -357,7 +365,10 @@ const make = Effect.fn("MailPush.make")(function* (
     },
   );
 
-  const notify: MailPush["Service"]["notify"] = Effect.fn("MailPush.notify")(function* (notice) {
+  const notify: MailPush["Service"]["notify"] = Effect.fn("MailPush.notify")(function* (
+    notice,
+    { reached: reachedBefore, onReached } = { reached: [], onReached: () => Effect.void },
+  ) {
     return yield* Effect.gen(function* () {
       const rawRows = yield* sql`
         SELECT endpoint, p256dh, auth, origin, label, session_id AS "sessionId"
@@ -372,7 +383,7 @@ const make = Effect.fn("MailPush.make")(function* (
       const activeRows: Array<typeof PushRow.Type> = [];
       for (const row of rows) {
         if (yield* isSessionActive(row.sessionId, now)) {
-          activeRows.push(row);
+          if (!reachedBefore.includes(row.endpoint)) activeRows.push(row);
         } else {
           yield* removeEndpoint(row.endpoint).pipe(Effect.ignore);
         }
@@ -384,7 +395,10 @@ const make = Effect.fn("MailPush.make")(function* (
       const results = yield* Effect.forEach(
         activeRows,
         (row) =>
-          deliverOne(row, notice, keyPair).pipe(Effect.catchDefect(() => Effect.succeed(false))),
+          deliverOne(row, notice, keyPair).pipe(
+            Effect.catchDefect(() => Effect.succeed(false)),
+            Effect.tap((isReached) => (isReached ? onReached(row.endpoint) : Effect.void)),
+          ),
         { concurrency: NOTIFY_CONCURRENCY },
       );
       return { reached: results.filter(Boolean).length };

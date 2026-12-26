@@ -579,6 +579,66 @@ describe("HtmlRenderDocument", () => {
     await vi.waitFor(() => expect(signals).toContain("done-blur"));
     expect(onComposerFill).toHaveBeenCalledTimes(1);
   });
+
+  it("opens a part only for the focused card, never from a nested or inactive page", async () => {
+    const comment = vi.fn();
+    const html = injectHtmlRenderBootstrap(`<!doctype html><body>
+      <section data-comment="header"><span>Cart totals</span></section>
+      <a data-comment="link" href="https://example.org/">Tax rate</a>
+      <button id="script">Try script</button>
+      <iframe title="Child" srcdoc="<script>onmessage = e => {
+        parent.parent.postMessage(e.data, '*'); parent.parent.postMessage('nested', '*');
+      }</script>"></iframe>
+      <script>
+        const message = {jsonrpc:'2.0', method:'t3/notifications/comment-part', params:{part:'forged'}};
+        parent.postMessage(message, '*');
+        parent.postMessage('ready', '*');
+        document.querySelector('button').onclick = () => {
+          document.querySelector('section').click();
+          parent.postMessage({...message, params:{part:'x', quote:42}}, '*');
+          frames[0].postMessage(message, '*');
+        };
+        onmessage = e => {
+          if (e.data !== 'try-after-blur') return;
+          document.querySelector('button').focus();
+          parent.postMessage(message, '*');
+          parent.postMessage('after-blur', '*');
+        };
+      </script>`);
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const signals: string[] = [];
+    const listener = (event: MessageEvent) => {
+      if (typeof event.data === "string") signals.push(event.data);
+    };
+    window.addEventListener("message", listener);
+    using _messages = { [Symbol.dispose]: () => window.removeEventListener("message", listener) };
+    await using screen = await render(
+      <>
+        <HtmlRenderDocument src={src} title="Checkout" onCommentPart={comment} />
+        <textarea aria-label="Reply" />
+      </>,
+    );
+    const card = screen.getByTitle("Checkout");
+    const frame = page.frameLocator(card);
+    await vi.waitFor(() => expect(signals).toContain("ready"));
+    expect(comment).not.toHaveBeenCalled();
+    await frame.getByRole("button", { name: "Try script" }).click();
+    await vi.waitFor(() => expect(signals).toContain("nested"));
+    expect(comment).not.toHaveBeenCalled();
+    await frame.getByText("Cart totals").click();
+    await vi.waitFor(() =>
+      expect(comment).toHaveBeenCalledWith({ part: "header", quote: "Cart totals" }),
+    );
+    await frame.getByText("Tax rate").click();
+    await vi.waitFor(() =>
+      expect(comment).toHaveBeenCalledWith({ part: "link", quote: "Tax rate" }),
+    );
+    await screen.getByRole("textbox").click();
+    (card.element() as HTMLIFrameElement).contentWindow?.postMessage("try-after-blur", "*");
+    await vi.waitFor(() => expect(signals).toContain("after-blur"));
+    expect(comment).toHaveBeenCalledTimes(2);
+  });
 });
 
 const scrollIntoViewPage = injectHtmlRenderBootstrap(`<!doctype html><html><head><style>

@@ -166,6 +166,17 @@ const failed = (expect: Parameters<typeof gradeSample>[0], run: SampleRun) =>
     .filter((check) => !check.pass)
     .map((check) => check.check);
 
+it("fails a sample that ran out of steps when the case only forbids things", () => {
+  const forbids = { notCalls: ["t3_mail"], maxCalls: { Bash: 2 } };
+  const run = { calls: [{ step: 0, tool: "Bash", input: { command: "ls" } }], text: "" };
+  const cutOff = { ...run, stopReason: "max_steps" };
+  assert.deepEqual(failed(forbids, cutOff), ["ended within its steps"]);
+  assert.deepEqual(failed({ anyOf: [forbids] }, cutOff), ["anyOf"]);
+  assert.deepEqual(failed(forbids, { ...run, stopReason: "end_turn" }), []);
+  assert.deepEqual(failed({ ...forbids, calls: [{ tool: "Bash" }] }, cutOff), []);
+  assert.isFalse(failedEarly(forbids, cutOff));
+});
+
 it("passes a good run and names every rule a bad run breaks", () => {
   const expect = {
     calls: [{ tool: "delegate_task", args: { task: "~FINDING", "target.options": "~max" } }],

@@ -1426,7 +1426,9 @@ it("a composer panel in an open mail only fills the visible reply", async () => 
   using _read = answerRpc(WS_METHODS.mailboxGet, () => Effect.succeed(mail));
   const reply = vi.fn(() => Effect.never);
   using _send = answerRpc(WS_METHODS.mailboxReply, reply);
-  using _save = answerRpc(WS_METHODS.mailboxSaveDraft, () => Effect.void);
+  using _save = answerRpc(WS_METHODS.mailboxSaveDraft, () =>
+    Effect.succeed({ outcome: "saved", draft: null }),
+  );
   using _draft = { [Symbol.dispose]: () => clearSentMailDraft(ref, mail) };
   const html = injectHtmlRenderBootstrap(
     `<!doctype html><html><body>
@@ -1669,7 +1671,9 @@ it("a composer panel fill in an open mail stays plain text, collapses blank line
     if (typeof entry?.reply.text === "string") sentReplies.push(entry.reply.text);
     return Effect.never;
   });
-  using _save = answerRpc(WS_METHODS.mailboxSaveDraft, () => Effect.void);
+  using _save = answerRpc(WS_METHODS.mailboxSaveDraft, () =>
+    Effect.succeed({ outcome: "saved", draft: null }),
+  );
   using _draft = { [Symbol.dispose]: () => clearSentMailDraft(ref, mail) };
   const fills = {
     quote:

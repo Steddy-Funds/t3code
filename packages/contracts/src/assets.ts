@@ -58,7 +58,7 @@ export const AssetResource = Schema.Union([
     mimeType: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
     /** Defaults to download; viewers may request inline after checking the type is safe. */
     disposition: Schema.optionalKey(Schema.Literals(["inline", "attachment"])),
-    renderIntent: Schema.optionalKey(Schema.Literal("mcp-app")),
+    renderIntent: Schema.optionalKey(Schema.Literals(["mcp-app", "composer-panel"])),
     mcpAppDocumentId: Schema.optionalKey(Schema.String.check(Schema.isUUID())),
   }),
   Schema.TaggedStruct("tool-output-image", {
@@ -77,6 +77,7 @@ export const AssetResource = Schema.Union([
     sha256: MailFileHash,
     disposition: Schema.optionalKey(Schema.Literal("attachment")),
     variant: Schema.optionalKey(Schema.Literal("thumbnail")),
+    renderIntent: Schema.optionalKey(Schema.Literal("composer-panel")),
   }),
   Schema.TaggedStruct("project-favicon", {
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),

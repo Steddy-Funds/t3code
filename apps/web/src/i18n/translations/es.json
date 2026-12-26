@@ -1526,6 +1526,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Se ofreció un panel de respuesta",
+  "1423a7fb06d9a3aa": "Se intentó ofrecer un panel de respuesta",
   "e4a7f1518d581cbb": "Ofreció acciones rápidas",
   "bc2470c18eff3d91": "Intentó ofrecer acciones rápidas",
   "2fdb19ea67ff5c1b": [
@@ -6208,6 +6210,7 @@
   "465f0a0a3fb6f95c": "Enviar adjuntos",
   "80aef62df7099103": "Previsualizar una página HTML",
   "adc1435d48c7bf60": "Renderizar una página HTML",
+  "252a970cda78155f": "Ofrecer un panel de respuesta",
   "badd5d18a9ce67c5": "Enviar un mensaje",
   "852432dcf5037edc": "Enviar un correo",
   "10501b2cd3dcfe70": "Revisar los correos",
@@ -23836,6 +23839,8 @@
   "8a87fc86137536a5": "Hojas",
   "397d7cee615a9376": ["Más de ", ["count"], " páginas"],
   "36e79f10e316305e": "La vista previa se limita a 1000 páginas.",
+  "cb3c370029f3b349": "No se pudo guardar la respuesta dictada: es demasiado larga para un mensaje",
+  "7b4549a40d8164d1": "No se pudo guardar la respuesta dictada",
   "3cc486f46aa4c995": "Par anterior",
   "87f7df408602b76f": "Par siguiente",
   "76849f77dcd74b79": "Antes",
@@ -25542,6 +25547,15 @@
   "3f225cccb28ff1cd": "en pausa",
   "f26673643fcdec9c": "Intentar ahora",
   "166d7e9f9693261d": "Ajustes de Labs",
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · panel del agente"
+  ],
+  "c9169a905a42948d": "rellena la respuesta",
+  "73df6722218dbeb4": "No se pudo añadir esa selección a la respuesta.",
   "19a7b6f8762a68e7": "Salir del sandbox…",
   "d931c768e122a656": "Ejecutar un comando en un sandbox",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
@@ -28486,6 +28500,9 @@
   ],
   "6bae053f82e9c606": "Es posible que esto ya se haya deshecho. La lista se actualizará cuando vuelvas a estar en línea.",
   "b49cc3f8407c84b9": "La máquina del buzón necesita una versión más reciente de T3 Code para hacer eso.",
+  "7fe9ec3a4f14bc23": "Estos correos ya no pertenecen al mismo lote.",
+  "b97075b3ecb96d7c": "Este correo solo puede responderse por separado.",
+  "0d1eb605c7deb39b": "Uno de estos correos ya no está abierto.",
   "a32eae7d0c61c82d": "Posponer hasta",
   "7fa8f0b7ebc57296": "Posponer hasta",
   "7a1b563637e91f13": "Posponer durante",
@@ -28517,5 +28534,87 @@
   ],
   "240310f26ae3b334": "Tu respuesta al agente de políticas espera: el enlace de otra máquina la rechazó",
   "13ff0625bd8c7b27": ["Esperando: el enlace con ", ["machine"], " rechazó esta respuesta"],
-  "431f1273698d7f82": "Esperando: el enlace de otra máquina rechazó esta respuesta"
+  "431f1273698d7f82": "Esperando: el enlace de otra máquina rechazó esta respuesta",
+  "e92274de681ad470": ["Enviado a ", ["count"], " correos"],
+  "7e6e85e13f997080": "No hay nada que cerrar.",
+  "c93d0d3e62e8c65b": "Puede que estos correos ya estén cerrados.",
+  "e8c9c9f038be43dd": ["Sí a los ", ["count"]],
+  "1e137a964ea9bd7c": ["Sí a los ", ["count"], " restantes"],
+  "48fd91bb6621c569": ["Responder a los ", ["count"]],
+  "b5f6af8e0db8df4b": ["Responder a los ", ["count"], "…"],
+  "439b117b48c9e252": "Adjuntar archivo a una fila",
+  "4f23f4d11636af64": "Adjuntar archivo a…",
+  "5264b97ad2fb2d09": ["Fila ", ["row"]],
+  "31d0692c3f4fe587": ["Quitar ", ["name"], " para ", ["agent"]],
+  "44919307857ab89d": ["Adjuntar archivo para ", ["agent"]],
+  "3aa68d84d4fdcf91": ["Comentar para ", ["agent"]],
+  "753f9c0caac3e1cf": ["Nota para ", ["agent"]],
+  "cb2b8b04f965f101": ["Nota solo para ", ["agent"], "…"],
+  "f30e8c0126e0f701": ["Quitar nota para ", ["agent"]],
+  "bc975d9ae412d9e4": "Mensaje nuevo",
+  "1f8f9f8881e49dfb": "No se pudo cargar",
+  "5da611e4cc8a97a8": "Mensaje original",
+  "b73ae6607294e30c": ["Ver fila ", ["row"]],
+  "e3f0ce00e70cd833": ["No se conservó \"", ["action"], "\""],
+  "5e1682bc422e336e": "Solo queda un correo en este lote. Haz clic en el botón de este correo para enviarlo.",
+  "63c0feebe79f2c3f": "No se pudo conservar la respuesta compartida",
+  "dc0b5eb975b1bfa8": [
+    "Demasiado largo para un solo mensaje. Acorta la respuesta compartida o la nota de la fila ",
+    ["row"],
+    "."
+  ],
+  "ce13e1b07d63acaf": "Demasiado largo para un solo mensaje. Acorta esta nota o la respuesta compartida.",
+  "03e8b946c7e923b6": "No se envió nada: un correo de este lote tiene un mensaje nuevo",
+  "1d30b6c28e685cd4": [["agent"], " escribió en «", ["mail"], "»"],
+  "7d3aa0897f5e9268": [
+    "No se envió nada. Lee el mensaje nuevo en la fila ",
+    ["row"],
+    " y vuelve a enviar."
+  ],
+  "458f8639851350ea": ["«", ["mail"], "» no tiene nada que enviar"],
+  "9048022a56d6109e": "No se envió nada",
+  "6fb41fba6be79b8f": ["No se envió nada: «", ["mail"], "»"],
+  "d28bd29bddc7af15": "Revisa tu respuesta e inténtalo de nuevo.",
+  "e8e21136517f34fe": ["No se envió nada: «", ["mail"], "» se unió a este lote"],
+  "0e829824968cbade": "Revisa la nueva fila antes de enviar.",
+  "f224eda84598f4eb": "No se envió nada: este lote cambió",
+  "98a064e1084afe47": "Un correo salió de este lote antes de enviar. Revisa las filas restantes y vuelve a enviar.",
+  "ab405c12a2e8d091": ["No se envió nada: «", ["mail"], "» cambió"],
+  "5df476d5d291cc2a": "Revisa la fila actualizada y vuelve a enviar.",
+  "a7f35d2f24cb7601": [
+    "Saliste de \"",
+    ["bundle"],
+    "\" antes de que terminara el dictado. Tus palabras se guardaron en el borrador."
+  ],
+  "aea3f3237504fc05": ["Saliste de \"", ["bundle"], "\" antes de que terminara el dictado."],
+  "f4d0727fc3f4e9ae": ["La fila ", ["row"], " («", ["mail"], "») no tiene nada que enviar"],
+  "a380f41a89c32b6a": "Responde esta fila o agrega una nota en el editor y vuelve a enviar.",
+  "1d09e159cbfe5117": ["Revisa tu respuesta en la fila ", ["row"], " e inténtalo de nuevo."],
+  "38da6794d46999e8": "Esta fila no tiene la respuesta compartida. Revisa su borrador antes de volver a enviar.",
+  "37c384cb95ff4c71": [
+    "La fila ",
+    ["row"],
+    " no tiene la respuesta compartida. Revisa su borrador antes de volver a enviar."
+  ],
+  "b58e8320e37edeb6": ["No se pudo restaurar «", ["action"], "» en «", ["mail"], "»"],
+  "697380d76660a1e0": "Esta fila cambió después de que la enviaras. Revisa el último mensaje antes de volver a enviar.",
+  "b0eb4248b02f25c8": [
+    "La fila ",
+    ["row"],
+    " cambió después de que la enviaras. Revisa el último mensaje antes de volver a enviar."
+  ],
+  "440c5a411de1221f": ["\"", ["action"], "\" en \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "No se pudieron restaurar ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " acción elegida"],
+        "other": [["count"], " acciones elegidas"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Elige otras opciones o edita tu respuesta antes de enviar."],
+  "e64d0e82ac82a7db": ["Listo (", ["count"], ")"]
 }

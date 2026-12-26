@@ -1,7 +1,7 @@
 import {
   CheckpointId,
   CheckpointScopeId,
-  type CommandId,
+  CommandId,
   isIntermediateCheckpointBaseline,
   latestProviderTurnForAttempt,
   type OrchestrationV2DomainEvent,
@@ -35,6 +35,7 @@ import {
   SHARED_WORKSPACE_RESTORE_MESSAGE,
 } from "./CheckpointRestoreSafety.ts";
 import { CheckpointRestoreError, CheckpointServiceV2 } from "./CheckpointService.ts";
+import type * as EffectOutbox from "./EffectOutbox.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { ProjectionStoreV2 } from "./ProjectionStore.ts";
@@ -527,9 +528,16 @@ export const layer: Layer.Layer<
                 }) as Event,
             );
           const events: Array<OrchestrationV2DomainEvent> = [];
+          const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
+          const thread = yield* projections.getThread(input.threadId);
+          const rolledBackRunIds = new Set(runsToRollback.map((run) => run.id));
+          const clearedPanelAttachmentId =
+            thread.composerPanel != null && rolledBackRunIds.has(thread.composerPanel.runId)
+              ? thread.composerPanel.panel.page.attachmentId
+              : null;
+          const recordUnrestored = input.requestId !== undefined && unrestorable.length > 0;
           // First, so a client that sees the runs rolled back already knows what was left.
-          if (input.requestId !== undefined && unrestorable.length > 0) {
-            const thread = yield* projections.getThread(input.threadId);
+          if (recordUnrestored || clearedPanelAttachmentId !== null) {
             events.push(
               yield* makeEvent({
                 type: "thread.metadata-updated",
@@ -538,16 +546,35 @@ export const layer: Layer.Layer<
                 occurredAt: now,
                 payload: {
                   ...thread,
-                  rollbackUnrestored: {
-                    requestId: input.requestId,
-                    repositories: unrestorable.map(
-                      (repository) => repository.label ?? path.basename(repository.cwd),
-                    ),
-                  },
+                  ...(recordUnrestored
+                    ? {
+                        rollbackUnrestored: {
+                          requestId: input.requestId!,
+                          repositories: unrestorable.map(
+                            (repository) => repository.label ?? path.basename(repository.cwd),
+                          ),
+                        },
+                      }
+                    : {}),
+                  ...(clearedPanelAttachmentId !== null ? { composerPanel: null } : {}),
                   updatedAt: now,
                 },
               }),
             );
+          }
+          if (clearedPanelAttachmentId !== null) {
+            const cleanupCommandId =
+              input.requestId ?? CommandId.make(`rollback:${input.threadId}:${input.checkpointId}`);
+            effects.push({
+              id: `effect:${cleanupCommandId}:composer-panel-attachment.cleanup`,
+              commandId: cleanupCommandId,
+              threadId: input.threadId,
+              request: {
+                type: "attachment.cleanup",
+                attachmentIds: [clearedPanelAttachmentId],
+                skipReferenced: true,
+              },
+            });
           }
           events.push(
             yield* makeEvent({
@@ -661,7 +688,11 @@ export const layer: Layer.Layer<
               );
             }
           }
-          yield* eventSink.write({ events });
+          if (effects.length > 0) {
+            yield* eventSink.writeWithEffects({ events, effects });
+          } else {
+            yield* eventSink.write({ events });
+          }
         }),
       );
 

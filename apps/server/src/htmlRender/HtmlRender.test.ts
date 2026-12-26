@@ -65,6 +65,36 @@ describe("HtmlRender", () => {
         const error = yield* htmlRender.prepare(html, false).pipe(Effect.flip);
         expect(error._tag, html).toBe("HtmlRenderLocalImagesDeniedError");
       }
+      for (const html of [
+        `<img src="${png}">`,
+        `<p title="<head>"><img src="${png}"></p>`,
+        `<html title="<head>"><img src="${png}"></html>`,
+        `<script>const path = "${png}"</script>`,
+      ]) {
+        const error = yield* htmlRender
+          .prepare(html, false, { composerPanel: true })
+          .pipe(Effect.flip);
+        expect(error._tag, `panel: ${html}`).toBe("HtmlRenderLocalImagesDeniedError");
+      }
+      // Panel bootstrap lands in a real <head> ahead of attribute-trapped <head> tags, so a
+      // quoted path in text content stays literal text and is never read or inlined.
+      for (const html of [
+        `<p title="<head>">"${png}"</p>`,
+        `<html title="<head>">"${png}"</html>`,
+      ]) {
+        for (const localImages of [false, true]) {
+          const prepared = yield* htmlRender.prepare(html, localImages, { composerPanel: true });
+          const headEnd = prepared.indexOf("</head>");
+          expect(headEnd, `panel(${localImages}): ${html}`).toBeGreaterThan(-1);
+          const body = prepared.slice(headEnd + "</head>".length);
+          expect(body, `panel(${localImages}): ${html}`).toContain(`"${png}"`);
+          expect(body, `panel(${localImages}): ${html}`).not.toContain("data:");
+          expect(prepared, `panel(${localImages}): ${html}`).not.toContain("data:image/");
+          expect(prepared, `panel(${localImages}): ${html}`).not.toContain(
+            Base64.encode(PNG_BYTES),
+          );
+        }
+      }
       yield* htmlRender.prepare(`<div title="Saved to '/t3-missing/a.png'"></div>`, false);
     }).pipe(Effect.provide(layerTest)),
   );
@@ -339,6 +369,49 @@ describe("HtmlRender", () => {
       // Clearing the thread's MCP session drops the pages it kept.
       yield* htmlRender.publish({ localImages: true, threadId, ...page });
       yield* mcpSessions.clear(threadId);
+      expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("publishes a composer panel page without recording it in the timeline", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const config = yield* ServerConfig.ServerConfig;
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const threadId = ThreadId.make("thread-composer-panel");
+      yield* mcpSessions.set({
+        environmentId: EnvironmentId.make("composer-panel-environment"),
+        threadId,
+        providerSessionId: "panel-credential",
+        providerInstanceId: ProviderInstanceId.make("claude"),
+        endpoint: "http://localhost:8311/mcp",
+        authorizationHeader: "Bearer panel-token",
+        browserToolsAvailable: false,
+      });
+
+      const page = { html: "<p>Pick an option</p>", title: "  Options  ", height: 900 };
+      const reference = yield* htmlRender.publish({
+        localImages: true,
+        threadId,
+        ...page,
+        recordInTimeline: false,
+      });
+
+      expect(reference).toEqual({
+        attachmentId: expect.stringMatching(/^pending-/),
+        title: "Options",
+        height: 384,
+      });
+      const stored = resolveAttachmentPathById({
+        attachmentsDir: config.attachmentsDir,
+        attachmentId: reference.attachmentId,
+      });
+      expect(stored?.endsWith(".html")).toBe(true);
+      const html = yield* fileSystem.readFileString(stored ?? "");
+      expect(html).toContain('<style id="t3-theme">');
+      expect(html).toContain('http-equiv="Content-Security-Policy"');
+      expect(html).toContain("<p>Pick an option</p>");
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
     }).pipe(Effect.provide(layerTest)),
   );

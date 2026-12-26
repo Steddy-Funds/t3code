@@ -309,10 +309,19 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       };
       const unknown = yield* issueAssetUrl({ resource }).pipe(Effect.flip);
       expect(unknown._tag).toBe("AssetWorkspaceAssetNotFoundError");
-      const served = Effect.fn(function* (fileName: string, mimeType: string) {
+      const served = Effect.fn(function* (
+        fileName: string,
+        mimeType: string,
+        composerPanel?: boolean,
+      ) {
         const issued = yield* issueAssetUrl({
           resource,
-          mailFile: { path: file, fileName, mimeType },
+          mailFile: {
+            path: file,
+            fileName,
+            mimeType,
+            ...(composerPanel ? { composerPanel: true } : {}),
+          },
         });
         const [, , , token = "", name = ""] = issued.relativeUrl.split("/");
         const asset = yield* resolveAsset(token, name);
@@ -321,6 +330,12 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       });
       const page = yield* served("page.html", "text/html");
       expect(page["content-security-policy"]).toContain("sandbox");
+      expect(page["content-security-policy"]).not.toContain("default-src 'none'");
+      const panelPage = yield* served("panel.html", "text/html", true);
+      expect(panelPage["content-security-policy"]).toContain("default-src 'none'");
+      expect(panelPage["content-security-policy"]).toContain("sandbox allow-scripts");
+      expect(panelPage["content-security-policy"]).toContain("webrtc 'block'");
+      expect(panelPage["content-security-policy"]).not.toContain("allow-forms");
       const drawing = yield* served("drawing.svg", "image/svg+xml");
       expect(drawing["content-disposition"]).toMatch(/^attachment/);
       const thumbFallback = yield* issueAssetUrl({

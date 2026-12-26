@@ -213,6 +213,7 @@ export interface ComposerPromptEditorHandle {
   captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
   waitForComposition: (signal: AbortSignal) => Promise<void> | undefined;
   requestSelectionRange: (value: string, range: { start: number; end: number }) => void;
+  requestRevealCaret: () => void;
   requestCitationComment: (request: ComposerCitationCommentRequest) => void;
   readSnapshot: () => {
     value: string;
@@ -1447,6 +1448,7 @@ function ComposerPromptEditorTiptapInner(
   const isApplyingControlledUpdateRef = useRef(false);
   const hasAppliedControlledSelectionRef = useRef(false);
   const requestedRangeRef = useRef<{ value: string; start: number; end: number } | null>(null);
+  const revealCaretRequestRef = useRef(false);
   const finishCompositionWait = useRef<(() => void) | null>(null);
   const citationRequestRef = useRef<ComposerCitationCommentRequest | null>(null);
   const [openCitation, setOpenCitation] = useState<OpenCitationComment | null>(null);
@@ -2311,7 +2313,10 @@ function ComposerPromptEditorTiptapInner(
     setIsEmpty(value.length === 0);
     const rootElement = editor.view.dom;
     const isFocused = rootElement.ownerDocument.activeElement === rootElement;
-    if (!initialSelection && previousSnapshot.value === value && !isFocused) return;
+    const shouldRevealCaret = revealCaretRequestRef.current;
+    if (!initialSelection && previousSnapshot.value === value && !isFocused && !shouldRevealCaret) {
+      return;
+    }
 
     const restoreSavedDraftState = (localSetAside: { key: string; state: EditorState } | null) => {
       if (isPersistentDraftKey(draftKey)) {
@@ -2413,10 +2418,12 @@ function ComposerPromptEditorTiptapInner(
     }
     selectMarkdownOffset(editor, value, start, end);
     const map = serializeEditorDoc(editor.state.doc);
+    revealCaretRequestRef.current = false;
     if (isFocused) scrollTiptapCaretIntoView(editor);
     // A redraw later in this commit drops the editor's scroll offset, so reveal on the next frame.
-    else if (initialSelection) {
-      window.requestAnimationFrame(() => {
+    else if (initialSelection || shouldRevealCaret) {
+      if (shouldRevealCaret) revealCaretInEditor(editor);
+      (editor.view.dom.ownerDocument.defaultView ?? window).requestAnimationFrame(() => {
         if (!editor.isDestroyed) revealCaretInEditor(editor);
       });
     }
@@ -2625,6 +2632,14 @@ function ComposerPromptEditorTiptapInner(
       },
       requestSelectionRange: (value, range) => {
         requestedRangeRef.current = { value, ...range };
+      },
+      requestRevealCaret: () => {
+        revealCaretRequestRef.current = true;
+        (editor?.view.dom.ownerDocument.defaultView ?? window).requestAnimationFrame(() => {
+          if (!revealCaretRequestRef.current || !editor || editor.isDestroyed) return;
+          revealCaretRequestRef.current = false;
+          revealCaretInEditor(editor);
+        });
       },
       requestCitationComment: (request) => {
         citationRequestRef.current = request;

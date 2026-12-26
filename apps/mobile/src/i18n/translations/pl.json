@@ -6551,6 +6551,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Zaproponowano panel odpowiedzi",
+  "1423a7fb06d9a3aa": "Próbowano zaproponować panel odpowiedzi",
   "e4a7f1518d581cbb": "Zaproponowano szybkie działania",
   "bc2470c18eff3d91": "Próbowano zaproponować szybkie działania",
   "2fdb19ea67ff5c1b": [
@@ -11881,6 +11883,7 @@
   "465f0a0a3fb6f95c": "Wyślij załączniki",
   "80aef62df7099103": "Wyświetl podgląd strony HTML",
   "adc1435d48c7bf60": "Wyrenderuj stronę HTML",
+  "252a970cda78155f": "Zaproponuj panel odpowiedzi",
   "badd5d18a9ce67c5": "Wyślij wiadomość",
   "852432dcf5037edc": "Wyślij mail",
   "10501b2cd3dcfe70": "Sprawdź maile",
@@ -14616,6 +14619,22 @@
   "3a850760ba5ca0fb": "Brak wyników.",
   "eb14f029220a1981": "Odrzuć błąd",
   "faa445c38ffaeb3f": "Odrzuć powiadomienie o feedbacku",
+  "4488906ebf9bef95": [
+    "Nie udało się wczytać ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · panel agenta"
+  ],
+  "c9169a905a42948d": "wypełnia odpowiedź",
+  "73df6722218dbeb4": "Nie udało się dodać tego wyboru do odpowiedzi.",
   "916d94493a523a44": "Anuluj edytowanie wiadomości w kolejce",
   "b2ec7dff2dde1179": "Edytowanie wiadomości w kolejce",
   "3cf5edff32d8b019": "Odrzuć limity użycia",

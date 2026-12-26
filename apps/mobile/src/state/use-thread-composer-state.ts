@@ -52,6 +52,7 @@ import {
 } from "@t3tools/client-runtime/state/threads";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import { offeredComposerPanel } from "@t3tools/client-runtime/state/composer-panel";
 import { offeredQuickActions } from "@t3tools/client-runtime/state/quick-actions";
 import type { QueuedQuickAction } from "./thread-outbox-model";
 import type { UpgradedLegacyContext } from "@t3tools/shared/composerContextLegacy";
@@ -1088,6 +1089,10 @@ export function useThreadComposerState(input: {
     removeComposerDraftAttachment(threadKey, imageId);
   };
 
+  const offers =
+    selectedThreadQueuedMessages.length > 0 || selectedThreadPendingAcknowledgedMessages.length > 0
+      ? null
+      : selectedThreadProjection?.projection;
   return {
     promptSuggestion,
     feedbackSubmissions,
@@ -1115,11 +1120,8 @@ export function useThreadComposerState(input: {
             toggleKeepFullHistory: () => setKeepFullHistory(selectedThreadKey, !keepFullHistory),
           },
     composerDraftKey,
-    quickActions:
-      selectedThreadQueuedMessages.length > 0 ||
-      selectedThreadPendingAcknowledgedMessages.length > 0
-        ? null
-        : offeredQuickActions(selectedThreadProjection?.projection),
+    quickActions: offeredQuickActions(offers),
+    composerPanel: offeredComposerPanel(offers),
     followUpBehavior,
     canSteerActiveTurn,
     queueHeld,

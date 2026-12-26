@@ -1,3 +1,4 @@
+import * as NodeDgram from "node:dgram";
 import * as NodeZlib from "node:zlib";
 
 import react from "@vitejs/plugin-react";
@@ -126,9 +127,144 @@ function pendingResponsePlugin(): Plugin {
   };
 }
 
+function composerPanelTestPlugin(): Plugin {
+  return {
+    name: "t3code:test-composer-panel",
+    configureServer(server) {
+      let nextDocId = 0;
+      let nextStunId = 0;
+      let hits204 = 0;
+      let hitsHanging = 0;
+      const docs = new Map<string, { readonly html: string; readonly csp?: string }>();
+      const stunSockets = new Map<string, { readonly socket: NodeDgram.Socket; packets: number }>();
+
+      server.httpServer?.once("close", () => {
+        for (const entry of stunSockets.values()) entry.socket.close();
+        stunSockets.clear();
+      });
+
+      const readJson = (req: Connect.IncomingMessage) =>
+        new Promise<Record<string, unknown>>((resolve, reject) => {
+          const chunks: Buffer[] = [];
+          req.on("data", (chunk: Buffer) => chunks.push(chunk));
+          req.on("end", () => {
+            try {
+              const raw = Buffer.concat(chunks).toString("utf8");
+              resolve(raw ? (JSON.parse(raw) as Record<string, unknown>) : {});
+            } catch (error) {
+              reject(error);
+            }
+          });
+          req.on("error", reject);
+        });
+
+      server.middlewares.use("/__test-panel/", (req, res, next) => {
+        const pathname = (req.url ?? "").split("?", 1)[0] ?? "";
+        if (req.method === "POST" && pathname === "/register") {
+          void readJson(req).then(
+            (body) => {
+              const id = String(++nextDocId);
+              const html = typeof body.html === "string" ? body.html : "";
+              const csp = typeof body.csp === "string" ? body.csp : undefined;
+              docs.set(id, csp === undefined ? { html } : { html, csp });
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ url: `/__test-panel/doc/${id}.html` }));
+            },
+            () => {
+              res.statusCode = 400;
+              res.end();
+            },
+          );
+          return;
+        }
+        const docMatch = /^\/doc\/(\d+)\.html$/.exec(pathname);
+        if (req.method === "GET" && docMatch) {
+          const doc = docs.get(docMatch[1]!);
+          if (!doc) {
+            res.statusCode = 404;
+            res.end();
+            return;
+          }
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          if (doc.csp) res.setHeader("Content-Security-Policy", doc.csp);
+          res.end(doc.html);
+          return;
+        }
+        if (req.method === "GET" && pathname === "/204") {
+          hits204 += 1;
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+        if (req.method === "GET" && pathname === "/hanging") {
+          hitsHanging += 1;
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(
+            `<!doctype html><html><body>
+              <img src="/__test-pending/pixel.png" alt="">
+              <button type="button" onclick="parent.postMessage({jsonrpc:'2.0',method:'t3/notifications/composer-fill',params:{text:'From hanging page'}},'*')">After hang</button>
+            </body></html>`,
+          );
+          return;
+        }
+        if (req.method === "GET" && pathname === "/hits") {
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ hits204, hitsHanging }));
+          return;
+        }
+        if (req.method === "POST" && pathname === "/reset") {
+          hits204 = 0;
+          hitsHanging = 0;
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+        if (req.method === "POST" && pathname === "/stun/start") {
+          const socket = NodeDgram.createSocket("udp4");
+          const id = String(++nextStunId);
+          const entry = { socket, packets: 0 };
+          socket.on("message", () => {
+            entry.packets += 1;
+          });
+          socket.bind(0, "127.0.0.1", () => {
+            stunSockets.set(id, entry);
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ id, port: socket.address().port }));
+          });
+          return;
+        }
+        const stunMatch = /^\/stun\/(\d+)(\/stop)?$/.exec(pathname);
+        if (stunMatch) {
+          const entry = stunSockets.get(stunMatch[1]!);
+          if (!entry) {
+            res.statusCode = 404;
+            res.end();
+            return;
+          }
+          if (req.method === "POST" && stunMatch[2] === "/stop") {
+            stunSockets.delete(stunMatch[1]!);
+            entry.socket.close();
+            res.statusCode = 204;
+            res.end();
+            return;
+          }
+          if (req.method === "GET" && !stunMatch[2]) {
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ packets: entry.packets }));
+            return;
+          }
+        }
+        next();
+      });
+    },
+  };
+}
+
 const browserTestProject = {
   extends: true,
-  plugins: [pendingResponsePlugin()],
+  plugins: [pendingResponsePlugin(), composerPanelTestPlugin()],
   // Pre-bundle lazy browser and worker dependencies to avoid mid-run reloads.
   optimizeDeps: {
     include: [

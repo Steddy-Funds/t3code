@@ -164,7 +164,7 @@ const AssetClaimsSchema = Schema.Union([
     download: Schema.optionalKey(Schema.Boolean),
     fileName: Schema.optionalKey(Schema.String),
     mimeType: Schema.optionalKey(Schema.String),
-    renderIntent: Schema.optionalKey(Schema.Literal("mcp-app")),
+    renderIntent: Schema.optionalKey(Schema.Literals(["mcp-app", "composer-panel"])),
     mcpAppDocumentId: Schema.optionalKey(Schema.String),
     expiresAt: Schema.Number,
   }),
@@ -183,6 +183,7 @@ const AssetClaimsSchema = Schema.Union([
     mimeType: Schema.String,
     download: Schema.optionalKey(Schema.Boolean),
     variant: Schema.optionalKey(Schema.Literal("thumbnail")),
+    renderIntent: Schema.optionalKey(Schema.Literal("composer-panel")),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -244,7 +245,7 @@ export type ResolvedAsset =
       readonly cacheControl?: "no-store";
       readonly inlineFileName?: boolean;
       readonly file?: OpenMediaFile;
-      readonly renderIntent?: "mcp-app" | "file-preview";
+      readonly renderIntent?: "mcp-app" | "file-preview" | "composer-panel";
       readonly mcpAppDocumentProof?: string;
     }
   | {
@@ -845,7 +846,10 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
                 ? { mcpAppDocumentId: input.resource.mcpAppDocumentId }
                 : {}),
             }
-          : {}),
+          : input.resource.renderIntent === "composer-panel" &&
+              inlinePreviewMimeType === "text/html"
+            ? { renderIntent: "composer-panel" as const }
+            : {}),
         expiresAt,
       };
       fileName = input.resource.fileName ?? path.basename(attachmentPath);
@@ -872,6 +876,11 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       const { path: filePath, mimeType } = input.mailFile;
       const download = input.resource.disposition === "attachment";
       const variant = !download && input.resource.variant === "thumbnail" ? "thumbnail" : undefined;
+      const isComposerPanel =
+        !download &&
+        (input.resource.renderIntent === "composer-panel" ||
+          input.mailFile.composerPanel === true) &&
+        mimeType.split(";", 1)[0]?.trim().toLowerCase() === "text/html";
       fileName = input.mailFile.fileName;
       claims = {
         version: 1,
@@ -881,6 +890,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
         mimeType,
         ...(download ? { download: true } : {}),
         ...(variant !== undefined ? { variant } : {}),
+        ...(isComposerPanel ? { renderIntent: "composer-panel" as const } : {}),
         expiresAt,
       };
       break;
@@ -1151,7 +1161,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ...(claims.download ? { download: true } : {}),
       ...(claims.fileName !== undefined ? { fileName: claims.fileName } : {}),
       ...(claims.mimeType !== undefined ? { mimeType: claims.mimeType } : {}),
-      ...(claims.renderIntent === "mcp-app" ? { renderIntent: "mcp-app" as const } : {}),
+      ...(claims.renderIntent !== undefined ? { renderIntent: claims.renderIntent } : {}),
       ...(Option.isSome(mcpAppDocumentProof)
         ? { mcpAppDocumentProof: mcpAppDocumentProof.value }
         : {}),
@@ -1200,6 +1210,9 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       fileName,
       mimeType,
       download: claims.download === true || !isMailTypeShownInline(mimeType),
+      ...(claims.renderIntent === "composer-panel"
+        ? { renderIntent: "composer-panel" as const }
+        : {}),
       ...(pendingThumbnail ? { cacheControl: "no-store" as const } : {}),
     } satisfies ResolvedAsset;
   }

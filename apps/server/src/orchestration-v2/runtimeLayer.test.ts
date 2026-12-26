@@ -76,7 +76,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
-import { createAttachmentId } from "../attachmentStore.ts";
+import { createAttachmentId, createPendingAttachmentId } from "../attachmentStore.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ServerConfig from "../config.ts";
@@ -1203,6 +1203,293 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         { afterLastForks: yield* pagesOnDisk, forkOfDeleted },
         { afterLastForks: [false, false, false], forkOfDeleted: `Thread ${first} was deleted.` },
       );
+    }),
+  );
+
+  it.effect("deletes composer panel files on replace, clear, next turn, and thread deletion", () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const projectId = ProjectId.make("composer-panel-cleanup-project");
+      const sourceThreadId = ThreadId.make("composer-panel-cleanup-source");
+      const forkThreadId = ThreadId.make("composer-panel-cleanup-fork");
+      yield* projects.create({
+        commandId: CommandId.make("composer-panel-cleanup-project"),
+        projectId,
+        title: "Composer panel cleanup",
+        workspaceRoot: "/work/composer-panel-cleanup",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("composer-panel-cleanup-create"),
+        threadId: sourceThreadId,
+        projectId,
+        title: "Panel source",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+      const writePanelFile = (threadId: ThreadId, html: string) =>
+        Effect.gen(function* () {
+          const attachmentId = createAttachmentId(threadId, "html")!;
+          const pagePath = path.join(attachmentsDir, `${attachmentId}.html`);
+          yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+          yield* fileSystem.writeFileString(pagePath, html);
+          return { attachmentId, pagePath };
+        });
+
+      const writeRunningRun = (threadId: ThreadId, key: string, ordinal: number) =>
+        Effect.gen(function* () {
+          const now = yield* DateTime.now;
+          const runId = RunId.make(`panel-run:${key}`);
+          const messageId = MessageId.make(`panel-msg:${key}`);
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`panel-run:${key}`),
+                type: "run.created",
+                threadId,
+                runId,
+                occurredAt: now,
+                payload: {
+                  id: runId,
+                  threadId,
+                  ordinal,
+                  providerInstanceId: modelSelection.instanceId,
+                  modelSelection,
+                  providerThreadId: null,
+                  userMessageId: messageId,
+                  rootNodeId: null,
+                  activeAttemptId: null,
+                  status: "running",
+                  requestedAt: now,
+                  startedAt: now,
+                  completedAt: null,
+                  checkpointId: null,
+                  contextHandoffId: null,
+                },
+              },
+            ],
+          });
+          return runId;
+        });
+
+      const completeRun = (threadId: ThreadId, runId: RunId, key: string) =>
+        Effect.gen(function* () {
+          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const run = projection.runs.find((candidate) => candidate.id === runId)!;
+          const now = yield* DateTime.now;
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`panel-run-done:${key}`),
+                type: "run.updated",
+                threadId,
+                runId,
+                occurredAt: now,
+                payload: { ...run, status: "completed", completedAt: now },
+              },
+            ],
+          });
+        });
+
+      const run1 = yield* writeRunningRun(sourceThreadId, "source-1", 1);
+      const fileA = yield* writePanelFile(sourceThreadId, "<p>A</p>");
+      yield* orchestrator.dispatch({
+        type: "thread.composer-panel.set",
+        commandId: CommandId.make("panel-set-a"),
+        threadId: sourceThreadId,
+        runId: run1,
+        panel: { title: "A", height: 200, page: { attachmentId: fileA.attachmentId } },
+      });
+      assert.isTrue(yield* fileSystem.exists(fileA.pagePath));
+
+      const fileB = yield* writePanelFile(sourceThreadId, "<p>B</p>");
+      yield* orchestrator.dispatch({
+        type: "thread.composer-panel.set",
+        commandId: CommandId.make("panel-set-b"),
+        threadId: sourceThreadId,
+        runId: run1,
+        panel: { title: "B", height: 220, page: { attachmentId: fileB.attachmentId } },
+      });
+      yield* worker.drain();
+      assert.deepEqual(
+        [yield* fileSystem.exists(fileA.pagePath), yield* fileSystem.exists(fileB.pagePath)],
+        [false, true],
+      );
+
+      yield* completeRun(sourceThreadId, run1, "source-1");
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("panel-fork"),
+        sourceThreadId,
+        targetThreadId: forkThreadId,
+        sourcePoint: { type: "run", runId: run1 },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      assert.isNull((yield* orchestrator.getThreadProjection(forkThreadId)).thread.composerPanel);
+
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("panel-delete-source"),
+        threadId: sourceThreadId,
+      });
+      yield* worker.drain();
+      assert.isFalse(yield* fileSystem.exists(fileB.pagePath));
+
+      const forkRun1 = yield* writeRunningRun(forkThreadId, "fork-1", 1);
+      const fileC = yield* writePanelFile(forkThreadId, "<p>C</p>");
+      yield* orchestrator.dispatch({
+        type: "thread.composer-panel.set",
+        commandId: CommandId.make("panel-set-c"),
+        threadId: forkThreadId,
+        runId: forkRun1,
+        panel: { title: "C", height: 200, page: { attachmentId: fileC.attachmentId } },
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.composer-panel.set",
+        commandId: CommandId.make("panel-clear-c"),
+        threadId: forkThreadId,
+        runId: forkRun1,
+        panel: null,
+      });
+      yield* worker.drain();
+      assert.isFalse(yield* fileSystem.exists(fileC.pagePath));
+
+      const fileE = yield* writePanelFile(forkThreadId, "<p>E</p>");
+      yield* orchestrator.dispatch({
+        type: "thread.composer-panel.set",
+        commandId: CommandId.make("panel-set-e"),
+        threadId: forkThreadId,
+        runId: forkRun1,
+        panel: { title: "E", height: 200, page: { attachmentId: fileE.attachmentId } },
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("panel-delete-fork"),
+        threadId: forkThreadId,
+      });
+      yield* worker.drain();
+      assert.isFalse(yield* fileSystem.exists(fileE.pagePath));
+
+      const liveThreadId = ThreadId.make("composer-panel-cleanup-live");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("panel-live-create"),
+        threadId: liveThreadId,
+        projectId,
+        title: "Panel live",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const liveRun1 = yield* writeRunningRun(liveThreadId, "live-1", 1);
+      const fileD = yield* writePanelFile(liveThreadId, "<p>D</p>");
+      yield* orchestrator.dispatch({
+        type: "thread.composer-panel.set",
+        commandId: CommandId.make("panel-set-d"),
+        threadId: liveThreadId,
+        runId: liveRun1,
+        panel: { title: "D", height: 200, page: { attachmentId: fileD.attachmentId } },
+      });
+      yield* completeRun(liveThreadId, liveRun1, "live-1");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("panel-user-send"),
+        threadId: liveThreadId,
+        messageId: MessageId.make("panel-user-msg"),
+        text: "Proceed",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      assert.isFalse(yield* fileSystem.exists(fileD.pagePath));
+
+      const movedThreadId = ThreadId.make("composer-panel-cleanup-moved");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("panel-moved-create"),
+        threadId: movedThreadId,
+        projectId,
+        title: "Panel moved",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const movedRun = yield* writeRunningRun(movedThreadId, "moved-1", 1);
+      const pendingId = createPendingAttachmentId("html");
+      const pendingPath = path.join(attachmentsDir, `${pendingId}.html`);
+      yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+      yield* fileSystem.writeFileString(pendingPath, "<p>Moved</p>");
+      yield* orchestrator.dispatch({
+        type: "thread.composer-panel.set",
+        commandId: CommandId.make("panel-set-moved"),
+        threadId: movedThreadId,
+        runId: movedRun,
+        panel: { title: "Moved", height: 200, page: { attachmentId: pendingId } },
+      });
+      const claimedId = (yield* orchestrator.getThreadProjection(movedThreadId)).thread
+        .composerPanel?.panel.page.attachmentId;
+      assert.isDefined(claimedId);
+      assert.notStrictEqual(claimedId, pendingId);
+      const claimedPath = path.join(attachmentsDir, `${claimedId}.html`);
+      yield* worker.drain();
+      assert.deepEqual(
+        [yield* fileSystem.exists(pendingPath), yield* fileSystem.exists(claimedPath)],
+        [false, true],
+      );
+
+      yield* completeRun(movedThreadId, movedRun, "moved-1");
+      yield* orchestrator.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("panel-moved-departing"),
+        threadId: movedThreadId,
+        expected: null,
+        handoff: {
+          state: "departing",
+          handoffId: "panel-move",
+          environmentId: EnvironmentId.make("other-box"),
+          label: "Other box",
+          projectId,
+        },
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("panel-moved-departed"),
+        threadId: movedThreadId,
+        expected: "departing",
+        handoff: {
+          state: "departed",
+          handoffId: "panel-move",
+          environmentId: EnvironmentId.make("other-box"),
+          label: "Other box",
+          threadId: movedThreadId,
+        },
+      });
+      assert.isNull((yield* orchestrator.getThreadProjection(movedThreadId)).thread.composerPanel);
+      yield* worker.drain();
+      assert.isFalse(yield* fileSystem.exists(claimedPath));
     }),
   );
 });

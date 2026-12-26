@@ -6198,6 +6198,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Se ofreció un panel de respuesta",
+  "1423a7fb06d9a3aa": "Se intentó ofrecer un panel de respuesta",
   "e4a7f1518d581cbb": "Ofreció acciones rápidas",
   "bc2470c18eff3d91": "Intentó ofrecer acciones rápidas",
   "2fdb19ea67ff5c1b": [
@@ -11057,6 +11059,7 @@
   "465f0a0a3fb6f95c": "Enviar adjuntos",
   "80aef62df7099103": "Previsualizar una página HTML",
   "adc1435d48c7bf60": "Renderizar una página HTML",
+  "252a970cda78155f": "Ofrecer un panel de respuesta",
   "badd5d18a9ce67c5": "Enviar un mensaje",
   "852432dcf5037edc": "Enviar un correo",
   "10501b2cd3dcfe70": "Revisar los correos",
@@ -13513,6 +13516,22 @@
   "3a850760ba5ca0fb": "Sin resultados.",
   "eb14f029220a1981": "Descartar error",
   "faa445c38ffaeb3f": "Descartar aviso de comentarios",
+  "4488906ebf9bef95": [
+    "No se puede cargar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · panel del agente"
+  ],
+  "c9169a905a42948d": "rellena la respuesta",
+  "73df6722218dbeb4": "No se pudo añadir esa selección a la respuesta.",
   "916d94493a523a44": "Cancelar la edición del mensaje en cola",
   "b2ec7dff2dde1179": "Editando mensaje en cola",
   "3cf5edff32d8b019": "Descartar límites de uso",

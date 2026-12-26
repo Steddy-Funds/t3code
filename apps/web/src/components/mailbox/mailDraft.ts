@@ -169,3 +169,5 @@ export const useMailDraft = (ref: MailRef, mail: MailDetail): MailReply =>
     useLocalDrafts(({ drafts }) => drafts[mailKey(ref)]),
     mail,
   );
+
+export const useLocalMailDrafts = (): LocalDrafts => useLocalDrafts(({ drafts }) => drafts);

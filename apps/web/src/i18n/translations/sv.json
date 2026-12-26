@@ -1516,6 +1516,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Erbjöd en svarspanel",
+  "1423a7fb06d9a3aa": "Försökte erbjuda en svarspanel",
   "e4a7f1518d581cbb": "Erbjöd snabbåtgärder",
   "bc2470c18eff3d91": "Försökte erbjuda snabbåtgärder",
   "2fdb19ea67ff5c1b": [
@@ -6159,6 +6161,7 @@
   "465f0a0a3fb6f95c": "Skicka bilagor",
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
+  "252a970cda78155f": "Erbjud en svarspanel",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
   "852432dcf5037edc": "Skicka ett mejl",
   "10501b2cd3dcfe70": "Kontrollera mejl",
@@ -23663,6 +23666,8 @@
   "8a87fc86137536a5": "Blad",
   "397d7cee615a9376": [["count"], "+ sidor"],
   "36e79f10e316305e": "Förhandsvisningen är begränsad till 1 000 sidor.",
+  "cb3c370029f3b349": "Kunde inte spara dikterat svar: för långt för ett meddelande",
+  "7b4549a40d8164d1": "Kunde inte spara dikterat svar",
   "3cc486f46aa4c995": "Föregående par",
   "87f7df408602b76f": "Nästa par",
   "76849f77dcd74b79": "Före",
@@ -25341,6 +25346,15 @@
   "3f225cccb28ff1cd": "pausad",
   "f26673643fcdec9c": "Försök nu",
   "166d7e9f9693261d": "Labs-inställningar",
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · agentpanel"
+  ],
+  "c9169a905a42948d": "fyller i svaret",
+  "73df6722218dbeb4": "Det valet kunde inte läggas till i svaret.",
   "19a7b6f8762a68e7": "Lämna sandlådan…",
   "d931c768e122a656": "Kör ett kommando i en sandlåda",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
@@ -28218,6 +28232,9 @@
   ],
   "6bae053f82e9c606": "Det här kan redan ha ångrats. Listan uppdateras när du är online igen.",
   "b49cc3f8407c84b9": "Datorn med brevlådan behöver en nyare version av T3 Code för det.",
+  "7fe9ec3a4f14bc23": "De här mejlen ingår inte längre i samma bunt.",
+  "b97075b3ecb96d7c": "Det här mejlet kan bara besvaras enskilt.",
+  "0d1eb605c7deb39b": "Ett av de här mejlen är inte längre öppet.",
   "a32eae7d0c61c82d": "Skjut upp till",
   "7fa8f0b7ebc57296": "Skjut upp till",
   "7a1b563637e91f13": "Skjut upp i",
@@ -28249,5 +28266,90 @@
   ],
   "240310f26ae3b334": "Ditt svar till policyagenten väntar: en annan dators länk nekade det",
   "13ff0625bd8c7b27": ["Väntar: länken till ", ["machine"], " nekade svaret"],
-  "431f1273698d7f82": "Väntar: en annan dators länk nekade svaret"
+  "431f1273698d7f82": "Väntar: en annan dators länk nekade svaret",
+  "e92274de681ad470": ["Skickat till ", ["count"], " mejl"],
+  "7e6e85e13f997080": "Det finns inget att stänga.",
+  "c93d0d3e62e8c65b": "De här mejlen kan redan vara stängda.",
+  "e8c9c9f038be43dd": ["Ja till alla ", ["count"]],
+  "1e137a964ea9bd7c": ["Ja till återstående ", ["count"]],
+  "48fd91bb6621c569": ["Svara alla ", ["count"]],
+  "b5f6af8e0db8df4b": ["Svara alla ", ["count"], "…"],
+  "439b117b48c9e252": "Bifoga fil till en rad",
+  "4f23f4d11636af64": "Bifoga fil till…",
+  "5264b97ad2fb2d09": ["Rad ", ["row"]],
+  "31d0692c3f4fe587": ["Ta bort ", ["name"], " för ", ["agent"]],
+  "44919307857ab89d": ["Bifoga fil för ", ["agent"]],
+  "3aa68d84d4fdcf91": ["Kommentar för ", ["agent"]],
+  "753f9c0caac3e1cf": ["Anteckning för ", ["agent"]],
+  "cb2b8b04f965f101": ["Anteckning endast för ", ["agent"], "…"],
+  "f30e8c0126e0f701": ["Ta bort anteckning för ", ["agent"]],
+  "bc975d9ae412d9e4": "Nytt meddelande",
+  "1f8f9f8881e49dfb": "Kunde inte läsas in",
+  "5da611e4cc8a97a8": "Ursprungligt meddelande",
+  "b73ae6607294e30c": ["Visa rad ", ["row"]],
+  "e3f0ce00e70cd833": ["\"", ["action"], "\" behölls inte"],
+  "5e1682bc422e336e": "Det finns bara ett meddelande kvar i den här gruppen. Klicka på knappen i meddelandet för att skicka det.",
+  "63c0feebe79f2c3f": "Kunde inte behålla det gemensamma svaret",
+  "dc0b5eb975b1bfa8": [
+    "För långt för ett meddelande. Korta ner det gemensamma svaret eller anteckningen på rad ",
+    ["row"],
+    "."
+  ],
+  "ce13e1b07d63acaf": "För långt för ett meddelande. Korta ner den här anteckningen eller det gemensamma svaret.",
+  "03e8b946c7e923b6": "Inget skickades: ett mejl i den här bunten har ett nytt meddelande",
+  "1d30b6c28e685cd4": [["agent"], " skrev i ”", ["mail"], "”"],
+  "7d3aa0897f5e9268": [
+    "Inget skickades. Läs det nya meddelandet på rad ",
+    ["row"],
+    " och skicka igen."
+  ],
+  "458f8639851350ea": ["”", ["mail"], "” har inget att skicka"],
+  "9048022a56d6109e": "Inget skickades",
+  "6fb41fba6be79b8f": ["Inget skickades: ”", ["mail"], "”"],
+  "d28bd29bddc7af15": "Kontrollera ditt svar och försök igen.",
+  "e8e21136517f34fe": ["Inget skickades: \"", ["mail"], "\" lades till i den här bunten"],
+  "0e829824968cbade": "Granska den nya raden innan du skickar.",
+  "f224eda84598f4eb": "Inget skickades: den här bunten ändrades",
+  "98a064e1084afe47": "Ett mejl lämnade den här bunten innan det skickades. Granska de kvarvarande raderna och skicka igen.",
+  "ab405c12a2e8d091": ["Inget skickades: \"", ["mail"], "\" ändrades"],
+  "5df476d5d291cc2a": "Granska den uppdaterade raden och skicka igen.",
+  "a7f35d2f24cb7601": [
+    "Du lämnade \"",
+    ["bundle"],
+    "\" innan dikteringen var klar. Dina ord sparades i utkastet."
+  ],
+  "aea3f3237504fc05": ["Du lämnade \"", ["bundle"], "\" innan dikteringen var klar."],
+  "f4d0727fc3f4e9ae": ["Rad ", ["row"], " (”", ["mail"], "”) har inget att skicka"],
+  "a380f41a89c32b6a": "Svara på den här raden eller lägg till en anteckning i svarsfältet och skicka igen.",
+  "1d09e159cbfe5117": ["Kontrollera ditt svar på rad ", ["row"], " och försök igen."],
+  "38da6794d46999e8": "Den här raden har inte det gemensamma svaret. Kontrollera dess utkast innan du skickar igen.",
+  "37c384cb95ff4c71": [
+    "Rad ",
+    ["row"],
+    " har inte det gemensamma svaret. Kontrollera dess utkast innan du skickar igen."
+  ],
+  "b58e8320e37edeb6": ["Kunde inte återställa ”", ["action"], "” på ”", ["mail"], "”"],
+  "697380d76660a1e0": "Den här raden ändrades efter att du skickade den. Kontrollera det senaste meddelandet innan du skickar igen.",
+  "b0eb4248b02f25c8": [
+    "Rad ",
+    ["row"],
+    " ändrades efter att du skickade den. Kontrollera det senaste meddelandet innan du skickar igen."
+  ],
+  "440c5a411de1221f": ["\"", ["action"], "\" i \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "Kunde inte återställa ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vald åtgärd"],
+        "other": [["count"], " valda åtgärder"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [
+    ["items"],
+    ". Välj andra alternativ eller redigera ditt svar innan du skickar."
+  ],
+  "e64d0e82ac82a7db": ["Klar (", ["count"], ")"]
 }

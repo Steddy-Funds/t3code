@@ -1,9 +1,8 @@
 import {
   AuthSessionId,
-  MailDraft,
+  type MailDraft,
   type MailDraftFile,
   type MailId,
-  MailSaidDraft,
   type MailThreadRef,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
@@ -11,11 +10,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Predicate from "effect/Predicate";
-import * as Record from "effect/Record";
-import * as SchemaIssue from "effect/SchemaIssue";
 
 import * as ServerConfig from "../../../config.ts";
+import { isHtmlFile } from "../../../htmlRender/HtmlRender.ts";
 import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
 import { mailScreenedIn } from "../../../mailbox/mailScreenerChat.ts";
 import * as MailScreening from "../../../mailbox/MailScreening.ts";
@@ -30,6 +27,7 @@ import {
   unavailable,
 } from "../../threadAccess.ts";
 import { mailFilePath } from "./mailFilePath.ts";
+import { attachedPage, attachedPath, checkedDraft, checkedSaid, given } from "./mailToSend.ts";
 import { makeSandboxMailFiles } from "./sandboxMailFile.ts";
 import {
   MAIL_READ_ACTIONS,
@@ -194,15 +192,6 @@ const threadRef = Effect.fnUntraced(function* (
   return { environmentId, threadId };
 });
 
-const issueText = SchemaIssue.makeFormatterDefault();
-
-const refusal = (issue: SchemaIssue.Issue) => invalid(`Nothing was sent. ${issueText(issue)}`);
-
-type Given<Fields> = { [Key in keyof Fields]?: Exclude<Fields[Key], undefined> };
-
-const given = <Fields extends object>(fields: Fields) =>
-  Record.filter({ ...fields }, Predicate.isNotUndefined) as Given<Fields>;
-
 const summary = ({ id, title, kind, sentAt, status }: MailOutbox.SentMail) => ({
   mailId: id,
   title,
@@ -259,10 +248,11 @@ const make = Effect.gen(function* () {
 
   const partsOf = Effect.fnUntraced(function* (
     caller: Caller,
-    { questions, combined, actions, documents, cards, files }: SaidParameters,
+    { questions, combined, actions, documents, cards, panel, files }: SaidParameters,
   ) {
     const sandbox = sandboxOf(caller.scope);
-    const needsCheckout = files?.some((file) => "path" in file) ?? false;
+    const needsCheckout =
+      (files?.some((file) => "path" in file) ?? false) || (panel != null && "path" in panel);
     const checkout = needsCheckout ? yield* checkoutOf(caller) : null;
     const here = (path: string) =>
       sandbox === undefined
@@ -275,19 +265,23 @@ const make = Effect.gen(function* () {
     const attachFile = Effect.fnUntraced(function* (
       file: NonNullable<SaidParameters["files"]>[number],
     ): Effect.fn.Return<MailDraftFile, OrchestratorMcpFailure> {
-      if ("html" in file) {
-        const { html, name, title, height, group } = file;
-        return { html, title, height, ...given({ name, group }) };
-      }
-      const { path, name, caption, group, mobile } = file;
-      const resolved = yield* here(path);
-      return {
-        path: resolved.path,
-        ...given({ name: name ?? resolved.name, caption, group, mobile }),
-      };
+      return "html" in file ? attachedPage(file) : attachedPath(file, yield* here(file.path));
     });
     const attached = yield* Effect.forEach(files ?? [], attachFile);
-    return given({ questions, combined, actions, documents, cards, files: files && attached });
+    const parts = given({
+      questions,
+      combined,
+      actions,
+      documents,
+      cards,
+      files: files && attached,
+    });
+    if (!panel || "html" in panel) return { ...parts, ...given({ panel }) };
+    const file = yield* here(panel.path);
+    if (!isHtmlFile(sandbox === undefined ? file.path : panel.path)) {
+      return yield* invalid("Pass a .html file for the panel, or pass its HTML.");
+    }
+    return { ...parts, panel: { ...panel, path: file.path } };
   });
 
   const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {
@@ -298,21 +292,21 @@ const make = Effect.gen(function* () {
       askedIn: userAskedIn === undefined ? Effect.undefined : threadRef(caller, userAskedIn),
       parts: partsOf(caller, input),
     }).pipe(mindfulOfRetries(clientRequestId));
-    return yield* MailDraft.makeEffect({
+    return yield* checkedDraft({
       title,
       body,
       kind,
       questions: [],
       ...given({ risk, amount, deliverAt, about: about && refs, userAskedIn: askedIn }),
       ...parts,
-    }).pipe(Effect.mapError(refusal));
+    });
   });
 
   const saidOf = Effect.fnUntraced(function* (caller: Caller, body: string, parts: SaidParameters) {
-    return yield* MailSaidDraft.makeEffect({
+    return yield* checkedSaid({
       body,
       ...(yield* partsOf(caller, parts).pipe(mindfulOfRetries(parts.clientRequestId))),
-    }).pipe(Effect.mapError(refusal));
+    });
   });
 
   const requireMailId = (mailId: MailId | undefined) =>

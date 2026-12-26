@@ -563,6 +563,64 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
   }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
 
+it.effect("a mail is refused for the files it names as T3 refuses it", () =>
+  Effect.gen(function* () {
+    const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+    const mocks = { t3_mail_send: { next: "Go on." }, t3_mail: { next: "Go on." } };
+    const setup = { ...childCase.setup, role: "top" as const, priorTurns: [], mocks };
+    const sample = makeSample({ ...childCase, setup }, base);
+    sample.tools.push({ name: "mcp__t3-code__t3_mail_send" }, { name: "mcp__t3-code__t3_mail" });
+    const config = {
+      apiKey: "",
+      model: "claude-sonnet-5-5",
+      effort: "high",
+      maxSteps: 6,
+      shellModel: "claude-haiku-5-5",
+    } as const;
+    const call = (name: string, input: Record<string, unknown>) =>
+      answerToolCall(sample, config, {
+        type: "tool_use",
+        id: name,
+        name: `mcp__t3-code__${name}`,
+        input: normalizeToolInput(`mcp__t3-code__${name}`, input),
+      });
+    const shots = (picture: string) => ({
+      body: "See [Checkout](card:checkout).",
+      cards: {
+        checkout: {
+          title: "Checkout",
+          preview: { show: "pictures", pictures: [picture] },
+          full: { preset: "gallery" },
+        },
+      },
+    });
+    const mail = { title: "Ship it?", kind: "decision", about: [{ threadId: "t-1" }] };
+    const files = [{ path: "/work/shots/after.png", mobile: null }];
+
+    const byPath = yield* call("t3_mail_send", { ...mail, ...shots("/work/shots/after.png") });
+    assert.isTrue(byPath.is_error);
+    assert.include(String(byPath.content), "Invalid parameters for tool 't3_mail_send'");
+    assert.include(String(byPath.content), '"/work/shots/after.png" is a path.');
+
+    const withoutFile = yield* call("t3_mail_send", { ...mail, ...shots("after.png") });
+    assert.isTrue(withoutFile.is_error);
+    assert.include(String(withoutFile.content), 'Nothing was sent. The card "checkout" names');
+
+    const reply = { action: "reply", mailId: "3f0b7c1e-5d2a-4a86-9f0e-8b1c2d3e4f50" };
+    assert.isTrue((yield* call("t3_mail", { ...reply, ...shots("after.png") })).is_error);
+
+    const panel = { title: "Picker", height: 140, html: "<button>Pick</button>" };
+    assert.isNotTrue(
+      (yield* call("t3_mail_send", { ...mail, ...shots("after.png"), files, panel })).is_error,
+    );
+    assert.isNotTrue(
+      (yield* call("t3_mail", { ...reply, ...shots("after.png"), files, panel })).is_error,
+    );
+    assert.isNotTrue((yield* call("t3_mail", { ...reply, body: "Clear.", panel: null })).is_error);
+    assert.isNotTrue((yield* call("t3_mail", { action: "list" })).is_error);
+  }).pipe(Effect.provide(FetchHttpClient.layer)),
+);
+
 it.effect("a pull request from a sandbox opens from the pushed branch and reads back", () =>
   Effect.gen(function* () {
     const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });

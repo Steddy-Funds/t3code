@@ -18,6 +18,7 @@ import {
   type ScheduledTaskId,
   type RuntimeMode,
   RuntimeRequestId,
+  type ThreadComposerPanelPage,
   ThreadId,
 } from "@t3tools/contracts";
 import { quickActionMessage } from "@t3tools/shared/quickActions";
@@ -286,6 +287,25 @@ export const Thread = {
         threadId: tid,
         runId,
         actions,
+      };
+    }),
+  }),
+
+  offerPanel: (threadId: ThreadId, panel: ThreadComposerPanelPage | null): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `thread.composer-panel.set (${panel === null ? "clear" : panel.title})`,
+    threadId,
+    build: Effect.fn("Story.Thread.offerPanel")(function* (ctx, tid) {
+      const runId = yield* orFail(
+        activeRunId(yield* projectionOf(ctx.orchestrator, tid)),
+        `Thread.offerPanel: ${tid} has no run`,
+      );
+      return {
+        type: "thread.composer-panel.set" as const,
+        commandId: ctx.nextCommandId("offer-panel"),
+        threadId: tid,
+        runId,
+        panel,
       };
     }),
   }),

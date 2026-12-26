@@ -1,5 +1,6 @@
 import {
   MailFileHash,
+  MailId,
   MailMessageId,
   type MailReply,
   type MailStatus,
@@ -7,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { mailPanelForReply, resolveComposerPanel, withoutPanelFile } from "./composerPanel.ts";
 import {
   answerableMailQuestions,
   answeredMailQuestions,
@@ -73,6 +75,60 @@ const mail = (messages: MailMessages, draft: string | null = null, savedAt = at)
 });
 
 describe("which of the agent's messages are on screen", () => {
+  it("keeps the shown panel while a replacement or a clear waits behind the draft", () => {
+    const panel = { title: "First", height: 120, page: { file: "page.html" } };
+    const first = agent(1, { panel });
+    const kept = agent(2);
+    const updated = agent(3, { panel: { ...panel, title: "New" } });
+    const cleared = agent(4, { panel: null });
+    const mail = { messages: [first, kept, updated, cleared] as const, panel: null };
+    expect(mailPanelForReply(mail, [first, kept])).toEqual({ ...panel, seq: 1 });
+    expect(mailPanelForReply(mail, [first, kept, updated])).toEqual({
+      ...panel,
+      title: "New",
+      seq: 3,
+    });
+    expect(mailPanelForReply(mail, mail.messages)).toBeNull();
+  });
+
+  it("waits while a mail panel file is arriving and hides only page files matching the panel", () => {
+    const hash = MailFileHash.make("c".repeat(64));
+    const panel = { title: "Pick", height: 120, seq: 1, page: { file: "panel.html" } };
+    const arriving = agent(1, {
+      panel: { title: "Pick", height: 120, page: { file: "panel.html" } },
+      files: [
+        {
+          name: "panel.html",
+          state: "arriving",
+          page: { title: "Pick", height: 120 },
+          mimeType: "text/html",
+          sha256: hash,
+          bytes: 120,
+        },
+      ],
+    });
+    expect(
+      resolveComposerPanel(panel, {
+        id: MailId.make("00000000-0000-4000-8000-000000000099"),
+        messages: [arriving],
+      }),
+    ).toEqual({ status: "arriving" });
+
+    const nonPage = agent(1, {
+      panel: { title: "Pick", height: 120, page: { file: "panel.html" } },
+      files: [
+        {
+          name: "panel.html",
+          state: "here",
+          mimeType: "text/plain",
+          sha256: hash,
+          bytes: 40,
+        },
+      ],
+    });
+    expect(withoutPanelFile(nonPage).files).toHaveLength(1);
+  });
+
   it.each([
     ["shows an answer at once in an empty composer", [agent(1), user(2, "Hi"), agent(3)], true, 3],
     ["holds it back while the user types", [agent(1), user(2, "Hi"), agent(3)], false, 1],

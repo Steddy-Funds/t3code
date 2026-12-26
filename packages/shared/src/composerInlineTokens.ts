@@ -1,3 +1,4 @@
+import { composerCodeRanges } from "./composerCodeRanges.ts";
 import { collectComposerContextReferences } from "./composerContextReferences.ts";
 import { composerFileLinkPath } from "./composerTrigger.ts";
 import { SCRIPT_PUNCTUATION } from "./markdownLinks.ts";
@@ -64,7 +65,7 @@ export const SKILL_MENTION_PATTERN = new RegExp(
 // Markers that wrap a formula from the left: `($x$)`, `（$x$）`, `**$a + b$**`.
 const FORMULA_OPEN_MARKERS = "(（*~";
 const WRAPPED_FORMULA_REGEX = /\$\$[^$]+\$\$|\$(?!\s)[^$\r\n]*[^$\s]\$/y;
-const MENTION_TOKEN_REGEX = /(^|\s)@(?:"((?:\\.|[^"\\])*)"|([^\s@"]+))(?=\s)/g;
+const MENTION_TOKEN_REGEX = /(^|\s)@(?!\u2060)(?:"((?:\\.|[^"\\])*)"|([^\s@"]+))(?=\s)/g;
 // Bound unmatched-bracket rescans to avoid quadratic work; only basenames survive, and common filesystems cap them at 255.
 const MAX_FILE_LINK_LABEL_LENGTH = 512;
 // Sentence punctuation typed after a chip, as in `[a.md](a.md). Thanks`, is not part of the link, nor are bold, italic or strikethrough markers (`**[a.md](a.md)**`) or wrapping parentheses (`([a.md](a.md))`) or guillemets, single guillemets and German or Danish quotes (`«[a.md](a.md)»`, `‹[a.md](a.md)›`, `„[a.md](a.md)“`).
@@ -348,16 +349,18 @@ export function collectComposerInlineTokens(
     }
   }
 
-  // TeX can contain literal skill and file tokens, especially inside \text{}.
-  // They remain formula source rather than becoming composer context chips.
+  // TeX and code keep literal skill and file tokens rather than becoming composer context chips.
   // Confirmed trailing file links are masked too, so a kept chip is not read as TeX.
   const math =
     matches.length > 0 && options.findMath
       ? composerMathRanges(text, options.findMath, matches)
-      : [];
+      : undefined;
+  const code = matches.length > 0 ? composerCodeRanges(text, math) : [];
   const sorted = matches
     .filter(
-      (match) => !math.some((formula) => match.start < formula.end && match.end > formula.start),
+      (match) =>
+        !(math ?? []).some((formula) => match.start < formula.end && match.end > formula.start) &&
+        !code.some((span) => match.start < span.end && match.end > span.start),
     )
     .sort((left, right) => left.start - right.start || right.end - left.end);
   const resolved: ComposerInlineToken[] = [];

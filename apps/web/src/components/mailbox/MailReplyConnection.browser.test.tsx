@@ -771,6 +771,7 @@ function createMailboxController() {
     ) {
       disconnectBeforeSnapshot = options?.disconnectBeforeSnapshot ?? false;
       window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
+      window.localStorage.removeItem("t3code:mail-unclear-sends:v2");
       window.localStorage.removeItem("t3code:mail-drafts:v1");
       mails.clear();
       pendingUploads.clear();
@@ -807,6 +808,7 @@ function createMailboxController() {
         [Symbol.dispose]: () => {
           http[Symbol.dispose]();
           window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
+          window.localStorage.removeItem("t3code:mail-unclear-sends:v2");
           window.localStorage.removeItem("t3code:mail-drafts:v1");
         },
       };

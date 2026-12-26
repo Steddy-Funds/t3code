@@ -31,6 +31,9 @@ const uploadsOf = (ref: MailRef) => useUploads.getState().byMail[mailKey(ref)] ?
 export const useMailUploads = (ref: MailRef): ReadonlyArray<MailUpload> =>
   useUploads(({ byMail }) => byMail[mailKey(ref)] ?? NONE);
 
+export const useMailUploadsByMail = (): Readonly<Record<string, ReadonlyArray<MailUpload>>> =>
+  useUploads(({ byMail }) => byMail);
+
 function changeUploads(
   ref: MailRef,
   change: (uploads: ReadonlyArray<MailUpload>) => ReadonlyArray<MailUpload>,

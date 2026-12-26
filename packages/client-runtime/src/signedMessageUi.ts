@@ -141,6 +141,7 @@ export function resolveLocalMacComparison(
   if (serverIsBad && localCheck.verdict.is === "valid") return "server_disagrees_bad";
   if (serverIsValid && localCheck.verdict.is === "unknown_key") return "mac_unknown_key";
   if (serverIsBad && localCheck.verdict.is === "bad") return "matches";
+  if (localCheck.verdict.is === "bad") return "mac_disagrees_bad";
   return "mac_unknown_key";
 }
 

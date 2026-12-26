@@ -27,6 +27,7 @@ import {
   offeredBundleRowActions,
   openBundleForMail,
   splitBundleDraftTexts,
+  stripSharedSuffix,
 } from "./mailBundle.logic";
 
 const ENV_ID = EnvironmentId.make("bundle-logic-test-env");
@@ -369,14 +370,11 @@ describe("mailBundle.logic", () => {
       shared: "",
       notes: ["Row 1\n\n", ""],
     });
-    expect(splitBundleDraftTexts(["Same while typing", "Same while typing"], "")).toEqual({
-      shared: "",
-      notes: ["Same while typing", "Same while typing"],
-    });
-    expect(splitBundleDraftTexts(["A\n\nShared", "A\n\nShared"], "Shared")).toEqual({
-      shared: "Shared",
-      notes: ["A", "A"],
-    });
+    expect(stripSharedSuffix("Only the API\n\nGo", "Go")).toBe("Only the API");
+    expect(stripSharedSuffix("Go", "Go")).toBe("");
+    expect(stripSharedSuffix("Only the API", "")).toBe("Only the API");
+    expect(stripSharedSuffix("Note 1\n\n\n\nShared", "\n\nShared")).toBe("Note 1");
+    expect(stripSharedSuffix("Edited on phone", "Go")).toBe("Edited on phone");
     expect(splitBundleDraftTexts(["Note 1\n\n\nShared", "\nShared"])).toEqual({
       shared: "\nShared",
       notes: ["Note 1", ""],

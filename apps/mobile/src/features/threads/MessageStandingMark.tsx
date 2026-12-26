@@ -339,6 +339,7 @@ export function ProofDetailsSheet({
 export function MessageStandingMark({
   environmentId,
   createdBy,
+  editedByAgent,
   createdAt,
   signature,
   clientSurface,
@@ -350,6 +351,7 @@ export function MessageStandingMark({
 }: {
   readonly environmentId: EnvironmentId;
   readonly createdBy: "user" | "agent";
+  readonly editedByAgent?: boolean | undefined;
   readonly createdAt?: string | undefined;
   readonly signature?: MessageSignature | undefined;
   readonly clientSurface?: ClientSurface | undefined;
@@ -363,7 +365,7 @@ export function MessageStandingMark({
   const [open, setOpen] = useState(false);
 
   const display = resolveMessageStandingDisplay({
-    message: { createdBy, signature },
+    message: { createdBy, signature, editedByAgent },
     roster,
     override,
     replaces,

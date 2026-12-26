@@ -1,6 +1,10 @@
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
 import { parseSideChatPrompt } from "@t3tools/client-runtime/composer-model-mentions";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  extractSignedOnlyRejection,
+  signedOnlyRejectionMessage,
+} from "@t3tools/client-runtime/signed-message-ui";
 import * as Effect from "effect/Effect";
 import * as Dialog from "../components/ui/Dialog";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
@@ -622,11 +626,16 @@ export function useThreadComposerState(input: {
     savingQueuedEditRef.current = false;
     setIsSavingQueuedEdit(false);
     if (result._tag !== "Success") {
-      // The run left the queue during the save; its exit already told the composer what happened.
       if (!finishSave(false)) return;
+      const error =
+        "cause" in result && result.cause !== undefined ? squashAtomCommandFailure(result) : null;
+      const rejection = error !== null ? extractSignedOnlyRejection(error) : null;
       Dialog.alert(
         resolve(msg("Could not save the queued message")),
-        resolve(msg("It may have already started. Your edit is still in the composer.")),
+        rejection
+          ? resolve(signedOnlyRejectionMessage(rejection, { isMobile: true }))
+          : ((error !== null ? errorDisplayMessage(error, resolve) : null) ??
+              resolve(msg("It may have already started. Your edit is still in the composer."))),
       );
       return;
     }

@@ -1112,4 +1112,49 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
       )
       .toBeVisible();
   });
+
+  it("shows agent standing and hides Sign this when context.editedByAgent is true", async () => {
+    setup();
+    using _bridge = stubFullDesktopIdentity({});
+    appAtomRegistry.set(seededDesktopKeysStateAtom, MARA_DESKTOP_KEYS);
+    const onSignMessage = vi.fn();
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <MessageStandingMark
+          environmentId={ENV_ID}
+          messageRef={TARGET_REF}
+          createdBy="user"
+          editedByAgent={true}
+          text="Rewritten by agent"
+          createdAt="2026-12-25T19:32:15.747Z"
+          roster={ROSTER}
+          timestampFormat="24-hour"
+          onSignMessage={onSignMessage}
+        />
+        <MessageIdentityMenu
+          environmentId={ENV_ID}
+          threadRef={{ environmentId: ENV_ID, threadId: THREAD_ID }}
+          threadId={THREAD_ID}
+          messageId={MSG_ID}
+          rawText="Rewritten by agent"
+          plainText="Rewritten by agent"
+          sentAt="2026-12-25T19:32:15.747Z"
+          records={[]}
+          isUserMessage={true}
+          editedByAgent={true}
+          hasRoster={true}
+        />
+      </AppAtomRegistryProvider>,
+    );
+
+    const mark = screen.getByRole("button", { name: "Agent message" });
+    await expect.element(mark).toBeVisible();
+    await expect.element(mark).toHaveAttribute("data-message-standing", "agent");
+    expect(screen.getByRole("button", { name: "More message actions" }).query()).toBeNull();
+
+    await userEvent.click(mark);
+    await expect.element(page.getByText("Agent", { exact: true })).toBeVisible();
+    expect(page.getByRole("button", { name: "Sign this" }).query()).toBeNull();
+  });
 });

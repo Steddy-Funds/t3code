@@ -1,6 +1,10 @@
 import {
+  CommandId,
   EnvironmentId,
   MessageId,
+  OrchestrationV2DispatchCommandError,
+  OrchestrationV2ThreadLaunchError,
+  ProjectId,
   ThreadId,
   type DesktopLocalCheckResult,
   type IdentityRosterSnapshot,
@@ -12,6 +16,7 @@ import {
   type SignedStatement,
   type Signer,
 } from "@t3tools/contracts";
+import { shouldRetryThreadOutboxDelivery } from "./state/threadOutbox.ts";
 import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import { armorSignature, signedBlock } from "@t3tools/shared/signedText";
 import * as DateTime from "effect/DateTime";
@@ -24,6 +29,7 @@ import {
   canMacKeyPersonSignTarget,
   checkedOverrides,
   extractPastedSignedQuotes,
+  extractSignedOnlyRejection,
   findOverriddenByMessage,
   findOverrideForMessage,
   formatFingerprint,
@@ -577,5 +583,53 @@ describe("formatting and quoteCardStanding helpers", () => {
         desktopKeys: macWithReplacedMaraKey,
       }),
     ).toBe(false);
+  });
+});
+
+describe("Piece 4 integration: editedByAgent and typed signedOnly errors", () => {
+  it("never shows the user's mark when context.editedByAgent is true", () => {
+    const unsignedAgentEdited = resolveMessageStandingDisplay({
+      message: {
+        createdBy: "user",
+        context: { editedByAgent: true },
+      },
+      roster: ROSTER,
+    });
+    expect(unsignedAgentEdited.visible).toBe(true);
+    expect(unsignedAgentEdited.effectiveStanding).toBe("agent");
+    expect(unsignedAgentEdited.rosterKey).toBeNull();
+
+    const badSigAgentEdited = resolveMessageStandingDisplay({
+      message: {
+        createdBy: "user",
+        editedByAgent: true,
+        signature: makeSignature({ verdict: { is: "bad", why: "mismatch" } }),
+      },
+      roster: ROSTER,
+    });
+    expect(badSigAgentEdited.effectiveStanding).toBe("bad_signature");
+  });
+
+  it("extracts typed signedOnly rejections from dispatch and launch errors without retrying outbox", () => {
+    const dispatchErr = new OrchestrationV2DispatchCommandError({
+      commandId: CommandId.make("cmd-signed-only"),
+      commandType: "queued-run.edit",
+      message: "Signed only",
+      signedOnly: { reason: "unknown_key" },
+    });
+    const launchErr = new OrchestrationV2ThreadLaunchError({
+      commandId: CommandId.make("cmd-launch-signed-only"),
+      projectId: ProjectId.make("project-1"),
+      message: "Signed only",
+      signedOnly: { reason: "bad_signature", problem: "mismatch" },
+    });
+
+    expect(extractSignedOnlyRejection(dispatchErr)).toEqual({ reason: "unknown_key" });
+    expect(extractSignedOnlyRejection(launchErr)).toEqual({
+      reason: "bad_signature",
+      problem: "mismatch",
+    });
+    expect(shouldRetryThreadOutboxDelivery(dispatchErr)).toBe(false);
+    expect(shouldRetryThreadOutboxDelivery(launchErr)).toBe(false);
   });
 });

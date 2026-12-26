@@ -521,7 +521,10 @@ export function ProofDetailsContent({
 
       {canCheckOnMac ||
       display.isUnknownKey ||
-      (!signature && onSignMessage && isMacDesktopSigningAvailable()) ? (
+      (!signature &&
+        display.effectiveStanding !== "agent" &&
+        onSignMessage &&
+        isMacDesktopSigningAvailable()) ? (
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           {canCheckOnMac && display.macComparison !== "matches" ? (
             <Button
@@ -552,7 +555,10 @@ export function ProofDetailsContent({
               <T>Add person</T>
             </Button>
           ) : null}
-          {!signature && onSignMessage && isMacDesktopSigningAvailable() ? (
+          {!signature &&
+          display.effectiveStanding !== "agent" &&
+          onSignMessage &&
+          isMacDesktopSigningAvailable() ? (
             <Button type="button" size="xs" variant="outline" onClick={onSignMessage}>
               <UserRoundCheckIcon />
               <T>Sign this</T>
@@ -568,6 +574,7 @@ export function MessageStandingMark({
   environmentId,
   messageRef,
   createdBy,
+  editedByAgent,
   text,
   createdAt,
   signature,
@@ -585,6 +592,7 @@ export function MessageStandingMark({
   readonly environmentId: EnvironmentId;
   readonly messageRef: MessageRef | null;
   readonly createdBy: MessageAuthorActor;
+  readonly editedByAgent?: boolean | undefined;
   readonly text: string;
   readonly createdAt: string;
   readonly signature?: MessageSignature | undefined;
@@ -602,7 +610,7 @@ export function MessageStandingMark({
   const gt = useGT();
   const m = useMessages();
   const display = resolveMessageStandingDisplay({
-    message: { createdBy, signature },
+    message: { createdBy, signature, editedByAgent },
     roster,
     localCheck,
     override,

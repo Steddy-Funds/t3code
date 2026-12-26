@@ -53,6 +53,7 @@ export function MessageIdentityMenu({
   records,
   signature,
   isUserMessage,
+  editedByAgent,
   hasRoster,
 }: {
   readonly environmentId: EnvironmentId;
@@ -65,6 +66,7 @@ export function MessageIdentityMenu({
   readonly records: ReadonlyArray<ComposerContextRecord>;
   readonly signature?: MessageSignature | undefined;
   readonly isUserMessage: boolean;
+  readonly editedByAgent?: boolean | undefined;
   readonly hasRoster: boolean;
 }) {
   const gt = useGT();
@@ -93,7 +95,12 @@ export function MessageIdentityMenu({
       : false;
   const canMacAct = isUserMessage && isMacDesktopSigningAvailable() && threadId !== undefined;
   const hasLocalKey = activeDesktopSigningKey(desktopKeys) !== null;
-  const canSignThis = canMacAct && hasLocalKey && signature === undefined && sentAt !== undefined;
+  const canSignThis =
+    canMacAct &&
+    hasLocalKey &&
+    signature === undefined &&
+    sentAt !== undefined &&
+    editedByAgent !== true;
   const canOverride =
     canMacAct &&
     signature !== undefined &&

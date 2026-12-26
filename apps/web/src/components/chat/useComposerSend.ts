@@ -117,6 +117,7 @@ import { noteSentToSandbox } from "../../state/compute";
 import {
   extractSignedOnlyRejection,
   isMessageSigningFailedError,
+  signedOnlyRejectionMessage,
 } from "@t3tools/client-runtime/signed-message-ui";
 import {
   activeDesktopSigningKey,
@@ -1100,7 +1101,7 @@ export function useComposerSend(input: ComposerSendInput) {
           replyTo,
         },
         setThreadError,
-        { dispatchMode, submissionIntent, answers },
+        { dispatchMode, submissionIntent, answers, sendUnsigned: signingOptions?.sendUnsigned },
       );
       return;
     }
@@ -2292,7 +2293,9 @@ export function useComposerSend(input: ComposerSendInput) {
                 submissionIntent === "background"
                   ? m(msg("Background task failed"))
                   : m(msg("Could not start thread")),
-              description: thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+              description: signedOnlyRejection
+                ? m(signedOnlyRejectionMessage(signedOnlyRejection))
+                : (thrownErrorMessage(error, m) ?? m(msg("Failed to send message."))),
               actionProps: {
                 children: m(msg("Open draft")),
                 onClick: () => {

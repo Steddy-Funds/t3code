@@ -151,6 +151,8 @@ export function resolveMessageStandingDisplay(input: {
   readonly message: {
     readonly createdBy: MessageAuthorActor;
     readonly signature?: MessageSignature | undefined;
+    readonly editedByAgent?: boolean | undefined;
+    readonly context?: Pick<OrchestrationMessageContext, "editedByAgent"> | undefined;
   };
   readonly roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined;
   readonly localCheck?: DesktopLocalCheckResult | null | undefined;
@@ -161,17 +163,36 @@ export function resolveMessageStandingDisplay(input: {
     input.override && input.override.targetUnchecked !== true ? input.override : null;
   const checkedReplaces =
     input.replaces && input.replaces.targetUnchecked !== true ? input.replaces : null;
+  const editedByAgent =
+    input.message.editedByAgent === true || input.message.context?.editedByAgent === true;
   if (!input.roster || input.roster.keys.length === 0) {
+    const standing: MessageStanding =
+      editedByAgent || input.message.createdBy === "agent" ? "agent" : "unsigned";
     return {
       visible: false,
-      baseStanding: input.message.createdBy === "agent" ? "agent" : "unsigned",
-      effectiveStanding: input.message.createdBy === "agent" ? "agent" : "unsigned",
+      baseStanding: standing,
+      effectiveStanding: standing,
       rosterKey: null,
       isUnknownKey: false,
       keyRemovedLater: false,
       multiplePeopleInRoster: false,
       macComparison: null,
       localCheck: input.localCheck ?? null,
+      override: checkedOverride,
+      replaces: checkedReplaces,
+    };
+  }
+  if (editedByAgent && input.message.signature?.verdict.is !== "bad") {
+    return {
+      visible: true,
+      baseStanding: "agent",
+      effectiveStanding: "agent",
+      rosterKey: null,
+      isUnknownKey: false,
+      keyRemovedLater: false,
+      multiplePeopleInRoster: countRosterPeople(input.roster) > 1,
+      macComparison: null,
+      localCheck: null,
       override: checkedOverride,
       replaces: checkedReplaces,
     };

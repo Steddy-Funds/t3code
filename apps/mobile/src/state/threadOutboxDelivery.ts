@@ -2,6 +2,10 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { trimMessageText } from "@t3tools/shared/model";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  extractSignedOnlyRejection,
+  signedOnlyRejectionMessage,
+} from "@t3tools/client-runtime/signed-message-ui";
 import * as Dialog from "../components/ui/Dialog";
 import {
   type EnvironmentProject,
@@ -765,9 +769,12 @@ function reportCommandFailure(
       cause: commandResult.cause,
     },
   });
+  const signedOnlyRejection = extractSignedOnlyRejection(error);
   return {
-    action,
-    message: errorDisplayMessage(error, m) ?? m(msg("The message could not be sent.")),
+    action: signedOnlyRejection ? "restore" : action,
+    message: signedOnlyRejection
+      ? m(signedOnlyRejectionMessage(signedOnlyRejection, { isMobile: true }))
+      : (errorDisplayMessage(error, m) ?? m(msg("The message could not be sent."))),
   };
 }
 

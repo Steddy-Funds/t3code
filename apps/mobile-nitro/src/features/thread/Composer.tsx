@@ -23,7 +23,11 @@ import type {
   ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
-import { extractPastedSignedQuotes } from "@t3tools/client-runtime/signed-message-ui";
+import {
+  extractPastedSignedQuotes,
+  extractSignedOnlyRejection,
+  signedOnlyRejectionMessage,
+} from "@t3tools/client-runtime/signed-message-ui";
 import {
   pastedTextDisposition,
   replaceTextSelection,
@@ -1084,6 +1088,8 @@ export const Composer = memo(function Composer(props: {
   });
   const failureText = (cause: Cause.Cause<unknown>) => {
     const error = Cause.squash(cause);
+    const rejection = extractSignedOnlyRejection(error);
+    if (rejection) return m(signedOnlyRejectionMessage(rejection, { isMobile: true }));
     if (isQuickActionStale(error)) return errorDisplayMessage(error, m) ?? error.message;
     return Cause.pretty(cause).split("\n")[0] ?? null;
   };

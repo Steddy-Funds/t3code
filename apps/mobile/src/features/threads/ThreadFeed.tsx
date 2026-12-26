@@ -692,6 +692,7 @@ function UserMessageSignedMark(props: {
   readonly threadId: ThreadId;
   readonly messageId: MessageId;
   readonly createdBy: "user" | "agent";
+  readonly editedByAgent?: boolean | undefined;
   readonly createdAt?: string | undefined;
   readonly signature?: MessageSignature | undefined;
   readonly clientSurface?: ClientSurface | undefined;
@@ -710,6 +711,7 @@ function UserMessageSignedMark(props: {
     <MessageStandingMark
       environmentId={props.environmentId}
       createdBy={props.createdBy}
+      editedByAgent={props.editedByAgent}
       createdAt={props.createdAt}
       signature={props.signature}
       clientSurface={props.clientSurface}
@@ -3307,6 +3309,7 @@ function renderFeedEntry(
                 threadId={props.threadId}
                 messageId={message.id}
                 createdBy={foldRowId !== null ? "agent" : "user"}
+                editedByAgent={message.context?.editedByAgent === true}
                 createdAt={message.createdAt}
                 signature={message.signature}
                 clientSurface={message.clientSurface}

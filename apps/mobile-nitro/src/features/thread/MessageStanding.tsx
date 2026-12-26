@@ -367,6 +367,7 @@ export function openProofDetailsSheet(input: Omit<ProofSheetPayload, "session">)
 export function MessageStandingMark(props: {
   readonly environmentId: EnvironmentId;
   readonly createdBy: "user" | "agent";
+  readonly editedByAgent?: boolean | undefined;
   readonly createdAt?: string | undefined;
   readonly signature?: MessageSignature | undefined;
   readonly clientSurface?: ClientSurface | undefined;
@@ -379,7 +380,11 @@ export function MessageStandingMark(props: {
   const theme = useTheme();
   const m = useMessages();
   const display = resolveMessageStandingDisplay({
-    message: { createdBy: props.createdBy, signature: props.signature },
+    message: {
+      createdBy: props.createdBy,
+      signature: props.signature,
+      editedByAgent: props.editedByAgent,
+    },
     roster: props.roster,
     override: props.override,
     replaces: props.replaces,

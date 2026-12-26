@@ -1046,6 +1046,7 @@ const UserMessage = memo(function UserMessage(props: {
           <MessageStandingMark
             environmentId={threadRef.environmentId}
             createdBy={presentation.attribution === "agent" ? "agent" : "user"}
+            editedByAgent={message.context?.editedByAgent === true}
             createdAt={message.createdAt}
             signature={message.signature}
             clientSurface={message.clientSurface}

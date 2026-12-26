@@ -1274,6 +1274,7 @@ function UserTimelineRow({
           records={copyRecords}
           signature={folded ? undefined : row.message.signature}
           isUserMessage={!folded && userMessage.attribution === null}
+          editedByAgent={row.message.context?.editedByAgent === true}
           hasRoster={roster !== null && roster.keys.length > 0}
         />
       </div>
@@ -1285,6 +1286,7 @@ function UserTimelineRow({
         environmentId={ctx.activeThreadEnvironmentId}
         messageRef={messageRef}
         createdBy={folded ? "agent" : "user"}
+        editedByAgent={row.message.context?.editedByAgent === true}
         text={row.message.text}
         createdAt={row.message.createdAt}
         signature={row.message.signature}
@@ -1298,6 +1300,7 @@ function UserTimelineRow({
         onSignMessage={
           !folded &&
           userMessage.attribution === null &&
+          row.message.context?.editedByAgent !== true &&
           !row.message.signature &&
           hasLocalSigningKey &&
           ctx.threadRef

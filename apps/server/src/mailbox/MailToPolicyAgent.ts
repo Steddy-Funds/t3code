@@ -1,12 +1,16 @@
 import {
   CommandId,
   type MailArrival,
+  type MailboxStorageError,
   type MailId,
   type MailUserMessage,
+  type MailWait,
+  type OrchestratorMcpFailure,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 
 import { forkParked } from "../serverActivation.ts";
@@ -22,7 +26,7 @@ import {
 import { MAIL_REPLY_ID, type MailReplyMessage, mailReplyMessage } from "./mailReplyMessage.ts";
 import * as MailStore from "./MailStore.ts";
 import { replyForPolicyAgent, replyForSender, talkWithPolicyAgent } from "./policyAnswer.ts";
-import { makeThreadReception, passedOn } from "./threadReception.ts";
+import { LINK_ACCESS_CODES, makeThreadReception, passedOn } from "./threadReception.ts";
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const POLICY_REPLY_ID = `${MAIL_REPLY_ID}policy-agent:`;
@@ -56,12 +60,14 @@ const make = Effect.gen(function* () {
     message: MailReplyMessage,
     { id, surface }: MailUserMessage,
     refusals: number,
+    noteWait: (wait: MailWait) => Effect.Effect<void, MailboxStorageError>,
   ) {
     const messageId = `${POLICY_REPLY_ID}${id}`;
     const commandId = CommandId.make(`server:${messageId}:${refusals}`);
     const inThread = (at: string): MailArrival => ({ reached: "thread", at });
     const acceptedBefore = yield* reception.acceptedAt(commandId);
     if (acceptedBefore !== null) return inThread(acceptedBefore);
+    const refusedByLink: Array<OrchestratorMcpFailure> = [];
     for (const threadId of threadIds) {
       const received = yield* reception.receive(threadId);
       if (received === "hold") return null;
@@ -81,7 +87,18 @@ const make = Effect.gen(function* () {
         message,
         reception.machine,
       );
-      if (yield* reception.passToMovedThread(received, messageId, words)) {
+      const isPassedOn = yield* reception
+        .passToMovedThread(received, messageId, words, noteWait)
+        .pipe(
+          Effect.catchTags({
+            OrchestratorMcpFailure: (failure) => {
+              if (!LINK_ACCESS_CODES.has(failure.code)) return Effect.fail(failure);
+              refusedByLink.push(failure);
+              return Effect.succeed(false);
+            },
+          }),
+        );
+      if (isPassedOn) {
         const { environmentId, threadId: movedTo } = received.moved;
         const arrival: MailArrival = {
           reached: "moved_thread",
@@ -91,6 +108,7 @@ const make = Effect.gen(function* () {
         return arrival;
       }
     }
+    if (refusedByLink[0] !== undefined) return yield* refusedByLink[0];
     const nobody: MailArrival = { reached: "nobody", at: yield* nowIso, reason: "thread_deleted" };
     return nobody;
   });
@@ -117,7 +135,19 @@ const make = Effect.gen(function* () {
       asked.askedBy,
       ...(mailbox.screenerThreadId === null ? [] : [mailbox.screenerThreadId]),
     ]);
-    const arrival = yield* intoOneOf(threadIds, message, said.message, refusals);
+    const isOnlyForPolicyAgent = replyForSender(said.message.reply, asked.question.id) === null;
+    const noteWait = Effect.fn("MailToPolicyAgent.noteWait")(function* (wait: MailWait) {
+      if (!isOnlyForPolicyAgent || Equal.equals(wait, said.wait)) return;
+      const now = yield* nowIso;
+      yield* Effect.gen(function* () {
+        yield* store.recordWait(messageId, wait);
+        yield* store.update(yield* store.load(mailId, now), {}, now);
+      }).pipe(
+        Effect.catchTags({ MailNotFoundError: () => Effect.void }),
+        store.change("toPolicyAgent.recordWait"),
+      );
+    });
+    const arrival = yield* intoOneOf(threadIds, message, said.message, refusals, noteWait);
     if (arrival === null) return "held" as const;
     if (arrival.reached === "nobody") {
       yield* Effect.logWarning("the user's answer reaches no policy thread: it is deleted", {
@@ -125,7 +155,6 @@ const make = Effect.gen(function* () {
       });
     }
 
-    const isOnlyForPolicyAgent = replyForSender(said.message.reply, asked.question.id) === null;
     yield* Effect.gen(function* () {
       const now = yield* nowIso;
       yield* store.policyAgentHasIt(messageId, arrival);

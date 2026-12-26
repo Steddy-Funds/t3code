@@ -190,7 +190,7 @@ export function ProofDetailsSheet({
 
   const openRef = (ref: MessageRef) => {
     onClose();
-    openThreadLink(scopeThreadRef(ref.environmentId, ref.threadId));
+    openThreadLink(scopeThreadRef(ref.environmentId, ref.threadId), null, ref.messageId);
   };
 
   return (

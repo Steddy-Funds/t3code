@@ -3,7 +3,6 @@ import {
   diffQuotedWords,
   findOverrideForMessage,
   inspectQuoteAnswers,
-  quoteCardStanding,
   resolveQuoteProofDisplay,
   signatureProblemMessage,
   uncheckedQuoteWords,
@@ -141,10 +140,18 @@ export function QuoteCard(props: {
     ? findOverrideForMessage(sourceOverrides.overrides, quote.source)
     : null;
   const effectiveOverride = quote.overridden ?? overrideRecordSummary(liveOverride);
-  const rawStanding = quoteCardStanding(quote, roster);
-  const standing: MessageStanding = rawStanding === "not_found" ? "unsigned" : rawStanding;
-  const authorName =
-    standing === "bad_signature"
+  const { display: standingDisplay, removedKey: quoteRemovedKey } = resolveQuoteProofDisplay(
+    quote,
+    roster,
+    { liveOverride },
+  );
+  const standing: MessageStanding = standingDisplay.effectiveStanding;
+  const showProof = standingDisplay.visible;
+  const authorName = !showProof
+    ? quote.author.createdBy === "agent"
+      ? m(msg("Agent"))
+      : m(msg("Quote"))
+    : standing === "bad_signature"
       ? m(msg("Bad signature"))
       : (quote.signer?.person ??
         (quote.author.createdBy === "agent" ? m(msg("Agent")) : m(msg("Unsigned"))));
@@ -163,14 +170,9 @@ export function QuoteCard(props: {
   const laterCount = quote.laterFromSigner.signed + quote.laterFromSigner.unsigned;
   const laterSignedCount = quote.laterFromSigner.signed;
 
-  const { display: standingDisplay, removedKey: quoteRemovedKey } = resolveQuoteProofDisplay(
-    quote,
-    roster,
-    { liveOverride },
-  );
-
-  const quoteProblem =
-    quote.signature?.verdict.is === "bad"
+  const quoteProblem = !showProof
+    ? null
+    : quote.signature?.verdict.is === "bad"
       ? m(signatureProblemMessage(quote.signature.verdict.why, quoteRemovedKey, locale))
       : null;
 
@@ -195,34 +197,43 @@ export function QuoteCard(props: {
           flexWrap: "wrap",
         }}
       >
-        <Pressable
-          onPress={() =>
-            openProofDetailsSheet({
-              display: standingDisplay,
-              createdAt: quote.sentAt,
-              signature: quote.signature,
-              override: effectiveOverride,
-              answersPreview: answerText,
-              removedKey: quoteRemovedKey,
-              onOpenMessageRef: props.onOpenMessageRef,
-            })
-          }
-          layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-        >
-          <Icon
-            name={standingSymbolName(standing)}
-            size={13}
-            color={standingColor(standing, theme)}
-          />
-          <Text fontSize={12} fontWeight="semibold" color={theme.userBubbleForeground}>
-            {authorName}
-          </Text>
-          {attestedBy ? (
-            <Text fontSize={11} color={theme.secondary}>
-              {m(msg`According to ${{ machine: attestedBy }}`)}
+        {showProof ? (
+          <Pressable
+            onPress={() =>
+              openProofDetailsSheet({
+                display: standingDisplay,
+                createdAt: quote.sentAt,
+                signature: quote.signature,
+                override: effectiveOverride,
+                answersPreview: answerText,
+                removedKey: quoteRemovedKey,
+                onOpenMessageRef: props.onOpenMessageRef,
+              })
+            }
+            layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+          >
+            <Icon
+              name={standingSymbolName(standing)}
+              size={13}
+              color={standingColor(standing, theme)}
+            />
+            <Text fontSize={12} fontWeight="semibold" color={theme.userBubbleForeground}>
+              {authorName}
             </Text>
-          ) : null}
-        </Pressable>
+            {attestedBy ? (
+              <Text fontSize={11} color={theme.secondary}>
+                {m(msg`According to ${{ machine: attestedBy }}`)}
+              </Text>
+            ) : null}
+          </Pressable>
+        ) : (
+          <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Icon name="quote.bubble" size={13} color={theme.secondary} />
+            <Text fontSize={11} color={theme.secondary}>
+              {authorName}
+            </Text>
+          </View>
+        )}
         {canOpenOriginal && props.onOpenMessageRef ? (
           <Pressable onPress={() => props.onOpenMessageRef?.(quote.source)}>
             <Text fontSize={11} fontWeight="medium" color={theme.primaryText}>

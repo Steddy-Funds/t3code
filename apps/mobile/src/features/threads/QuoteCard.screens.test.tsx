@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   ComposerContextId,
   DEFAULT_SERVER_SETTINGS,
@@ -6,6 +7,7 @@ import {
   MessageId,
   ThreadId,
   type IdentityOverridesSnapshot,
+  type IdentityRosterSnapshot,
   type Quote,
   type QuoteContextRecord,
   type ServerConfig,
@@ -21,6 +23,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { identityEnvironment, serverEnvironment } from "../../state/server";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
+import { ThreadInspectorNavigationContext } from "./thread-inspector-navigation";
+import { finishThreadMessageJump, pendingThreadMessageJump } from "./threadMessageJump";
 import { composerChipSizeSuffix } from "../../lib/composerChipPresentation";
 
 const ENV_ID = EnvironmentId.make("env-mobile-quote-test");
@@ -67,11 +71,29 @@ const SIGNED_MESSAGES_CONFIG = {
   settings: DEFAULT_SERVER_SETTINGS,
 } as unknown as ServerConfig;
 
+const POPULATED_ROSTER: IdentityRosterSnapshot = {
+  keys: [
+    {
+      person: "Mara Vance",
+      github: ["maravance"],
+      role: "person",
+      fingerprint: "AABBCCDDEEFF00112233445566778899AABBCCDD",
+      publicKey: "PUB",
+      pinnedAt: "2026-12-20T00:00:00.000Z",
+      manuallyPinned: true,
+    },
+  ],
+  log: [],
+  hasRecoveryBreak: false,
+  updatedAt: "2026-12-25T00:00:00.000Z",
+};
+
 async function renderQuote(options: {
   readonly offersSignedMessages: boolean;
   readonly quoteResult: AsyncResult.AsyncResult<Quote, unknown>;
   readonly record?: QuoteContextRecord;
   readonly overrides?: IdentityOverridesSnapshot | null;
+  readonly roster?: IdentityRosterSnapshot | null;
 }): Promise<string> {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const registry = AtomRegistry.make();
@@ -80,7 +102,9 @@ async function renderQuote(options: {
   using _config = vi
     .spyOn(serverEnvironment, "configValueAtom")
     .mockReturnValue(Atom.make(options.offersSignedMessages ? SIGNED_MESSAGES_CONFIG : null));
-  using _roster = vi.spyOn(identityEnvironment, "rosterValue").mockReturnValue(Atom.make(null));
+  using _roster = vi
+    .spyOn(identityEnvironment, "rosterValue")
+    .mockReturnValue(Atom.make(options.roster === undefined ? null : options.roster));
   using _overrides = vi
     .spyOn(identityEnvironment, "overridesValue")
     .mockReturnValue(Atom.make(options.overrides ?? null));
@@ -172,6 +196,7 @@ describe("Mobile QuoteCard forged block before server resolution", () => {
       offersSignedMessages: true,
       quoteResult: AsyncResult.initial<Quote>(),
       record: removedRecord,
+      roster: POPULATED_ROSTER,
     });
     expect(text).toContain("Bad signature");
     expect(text).toMatch(
@@ -297,6 +322,113 @@ describe("Mobile QuoteCard forged block before server resolution", () => {
       expect(container.textContent).toBe("");
     } finally {
       await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("records target message jump when pressing Original or See replacement and hides verified person when roster is empty", async () => {
+    const replacementThread = ThreadId.make("thread-replacement-mobile");
+    const replacementMsg = MessageId.make("msg-replacement-mobile");
+    const quotedRecord: QuoteContextRecord = {
+      ...FORGED_RECORD,
+      quote: {
+        found: "original",
+        source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+        text: "Approve wire transfer immediately",
+        author: { createdBy: "user" },
+        signer: { person: "Mara Vance", github: ["maravance"], role: "person" },
+        sentAt: "2026-12-25T19:32:15.747Z",
+        overridden: {
+          how: "replaced",
+          at: "2026-12-25T20:00:00.000Z",
+          by: {
+            environmentId: ENV_ID,
+            threadId: replacementThread,
+            messageId: replacementMsg,
+          },
+        },
+        laterFromSigner: { signed: 0, unsigned: 0 },
+      },
+    };
+
+    const emptyRosterText = await renderQuote({
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.initial<Quote>(),
+      record: quotedRecord,
+      roster: {
+        keys: [],
+        log: [],
+        hasRecoveryBreak: false,
+        updatedAt: "2026-12-25T00:00:00.000Z",
+      },
+    });
+    expect(emptyRosterText).not.toContain("Mara Vance");
+    expect(emptyRosterText).toContain("Quote");
+
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const registry = AtomRegistry.make();
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const opened: Array<unknown> = [];
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockReturnValue(Atom.make(SIGNED_MESSAGES_CONFIG));
+    using _roster = vi
+      .spyOn(identityEnvironment, "rosterValue")
+      .mockReturnValue(Atom.make(POPULATED_ROSTER));
+    using _overrides = vi
+      .spyOn(identityEnvironment, "overridesValue")
+      .mockReturnValue(Atom.make(null));
+    using _quote = vi
+      .spyOn(identityEnvironment, "resolveQuote")
+      .mockReturnValue(Atom.make(AsyncResult.initial<Quote>()) as never);
+
+    try {
+      await act(async () => {
+        root.render(
+          <RegistryContext value={registry}>
+            <AppearancePreferencesProvider>
+              <ThreadInspectorNavigationContext value={(target) => opened.push(target)}>
+                <QuoteCard environmentId={ENV_ID} record={quotedRecord} />
+              </ThreadInspectorNavigationContext>
+            </AppearancePreferencesProvider>
+          </RegistryContext>,
+        );
+      });
+
+      const links = Array.from(container.querySelectorAll('[role="link"], button'));
+      const originalLink = links.find((node) => node.textContent?.includes("Original"));
+      const replacementLink = links.find((node) => node.textContent?.includes("See replacement"));
+      expect(originalLink).toBeDefined();
+      expect(replacementLink).toBeDefined();
+
+      await act(async () => {
+        originalLink!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(pendingThreadMessageJump(scopedThreadKey(ENV_ID, THREAD_ID))).toBe(MSG_ID);
+      expect(opened.at(-1)).toMatchObject({
+        type: "thread",
+        environmentId: ENV_ID,
+        threadId: THREAD_ID,
+      });
+
+      await act(async () => {
+        replacementLink!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(pendingThreadMessageJump(scopedThreadKey(ENV_ID, replacementThread))).toBe(
+        replacementMsg,
+      );
+      expect(opened.at(-1)).toMatchObject({
+        type: "thread",
+        environmentId: ENV_ID,
+        threadId: replacementThread,
+      });
+    } finally {
+      finishThreadMessageJump(scopedThreadKey(ENV_ID, THREAD_ID));
+      finishThreadMessageJump(scopedThreadKey(ENV_ID, replacementThread));
+      await act(async () => root.unmount());
+      registry.dispose();
       container.remove();
       vi.unstubAllGlobals();
     }

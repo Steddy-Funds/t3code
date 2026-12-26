@@ -1,5 +1,5 @@
 import {
-  resolveComposerPanelResource,
+  resolveComposerPanel,
   type ComposerPanelProps,
 } from "@t3tools/client-runtime/state/composer-panel";
 import type { AssetResource } from "@t3tools/contracts";
@@ -18,7 +18,7 @@ import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 export function useComposerPanelFill(
   resetKey: string | null,
   readDraft: () => string,
-  writeDraft: (next: string) => void,
+  writeDraft: (next: string) => boolean,
 ): (rawFill: string) => void {
   const fillStateRef = useRef<{
     key: string | null;
@@ -28,8 +28,9 @@ export function useComposerPanelFill(
   return (rawFill: string) => {
     const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
     const { text, state } = applyComposerPanelFill(readDraft(), rawFill, previous);
-    fillStateRef.current = { key: resetKey, fill: state };
-    writeDraft(text);
+    if (writeDraft(text)) {
+      fillStateRef.current = { key: resetKey, fill: state };
+    }
   };
 }
 
@@ -103,13 +104,14 @@ function ComposerPanelBody({
 }
 
 export function ComposerPanel(props: ComposerPanelProps) {
-  const resource = resolveComposerPanelResource(props.panel, props.mail);
-  if (resource === null) return <ComposerPanelFailure title={props.panel.title} />;
+  const resolved = resolveComposerPanel(props.panel, props.mail);
+  if (resolved.status === "arriving") return null;
+  if (resolved.status === "missing") return <ComposerPanelFailure title={props.panel.title} />;
   return (
     <ComposerPanelBody
-      key={`${props.environmentId}:${JSON.stringify(resource)}`}
+      key={`${props.environmentId}:${JSON.stringify(resolved.resource)}`}
       {...props}
-      resource={resource}
+      resource={resolved.resource}
     />
   );
 }

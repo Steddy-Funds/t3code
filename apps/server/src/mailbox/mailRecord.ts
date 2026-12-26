@@ -136,7 +136,10 @@ export const rowSummaryOf = (
       const phoneVersions = new Set(files.map(({ mobile }) => mobile));
       return (
         count +
-        files.filter(({ name }) => name !== panel?.page.file && !phoneVersions.has(name)).length
+        files.filter(
+          ({ name, page }) =>
+            !(name === panel?.page.file && page !== undefined) && !phoneVersions.has(name),
+        ).length
       );
     }, 0),
     ...(risk === undefined ? {} : { risk }),

@@ -72,7 +72,9 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     panelKey,
     () => readMailDraft(mailRef).text,
     (next) => {
-      if (next.length <= MAIL_REPLY_MAX_CHARS) control.setText(next);
+      if (next.length > MAIL_REPLY_MAX_CHARS) return false;
+      control.setText(next);
+      return true;
     },
   );
 

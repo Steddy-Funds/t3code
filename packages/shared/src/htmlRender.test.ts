@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  COMPOSER_PANEL_META_CSP,
   htmlRenderFrameHeight,
   HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
   injectHtmlRenderBootstrap,
@@ -64,6 +65,15 @@ describe("injectHtmlRenderBootstrap", () => {
       expect(injected.match(/name="viewport"/g)).toHaveLength(1);
     },
   );
+
+  it("injects the panel CSP meta tag ahead of scripts when composerPanel is set", () => {
+    const html = "<!doctype html><script>window.x=1</script><head></head><body><p>ok</p></body>";
+    const panel = injectHtmlRenderBootstrap(html, { composerPanel: true });
+    const cspTag = `<meta http-equiv="Content-Security-Policy" content="${COMPOSER_PANEL_META_CSP}">`;
+    expect(panel).toContain(cspTag);
+    expect(panel.indexOf(cspTag)).toBeLessThan(panel.indexOf("<script>window.x=1</script>"));
+    expect(injectHtmlRenderBootstrap(html)).not.toContain("Content-Security-Policy");
+  });
 });
 
 describe("readHtmlRenderLinkRequest", () => {
@@ -178,6 +188,14 @@ describe("readHtmlRenderComposerFill", () => {
       readHtmlRenderComposerFill({ jsonrpc: "2.0", method: "ui/open-link", params: { text: "x" } }),
     ).toBeUndefined();
     expect(readHtmlRenderComposerFill("fill in: x")).toBeUndefined();
+  });
+
+  it("strips hidden formatting characters and collapses long blank-line runs", () => {
+    expect(readHtmlRenderComposerFill(fill({ text: "Run\u200B\u202E\uFEFF now\u{E0041}" }))).toBe(
+      "Run now",
+    );
+    expect(readHtmlRenderComposerFill(fill({ text: "\u200B\u{E0041}" }))).toBeUndefined();
+    expect(readHtmlRenderComposerFill(fill({ text: "Top\n\n\n\n\nBottom" }))).toBe("Top\n\nBottom");
   });
 });
 

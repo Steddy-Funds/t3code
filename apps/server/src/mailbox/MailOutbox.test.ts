@@ -171,6 +171,24 @@ describe("mail over a link", () => {
             ["page.html", "page-2.html"],
           );
           assert.deepStrictEqual(message.files[1]?.page, { title: panel.title, height: 140 });
+          yield* desk.mailbox.changes.pipe(
+            Stream.mapEffect(() => detail),
+            Stream.filter(({ messages: [head] }) =>
+              head.by === "agent" ? head.files.every(({ state }) => state === "here") : false,
+            ),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          const panelStored = yield* desk.mailbox.file({
+            mailId: id,
+            sha256: message.files[1]!.sha256,
+          });
+          assert.isTrue(panelStored.composerPanel);
+          const plainStored = yield* desk.mailbox.file({
+            mailId: id,
+            sha256: message.files[0]!.sha256,
+          });
+          assert.isUndefined(plainStored.composerPanel);
           yield* outbox.reply({ caller: agent, mailId: id, said: { body: "For the front door." } });
           yield* until(read, isState("open"));
           assert.deepStrictEqual((yield* detail).panel, offered);

@@ -476,9 +476,13 @@ export function HtmlRenderDocument(props: {
   // focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
   const pointerOverFrameRef = useRef(false);
-  const tabbedIntoFrameRef = useRef(false);
-  const lastTabAtRef = useRef(-Infinity);
+  const frameInteractedRef = useRef(false);
+  const lastHostPointerDownAtRef = useRef(-Infinity);
+  const lastTabRef = useRef<{ readonly event: KeyboardEvent; readonly at: number } | null>(null);
+  const loadedOnceRef = useRef(false);
+  const navigatedRef = useRef(false);
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
+    if (isComposerPanel && navigatedRef.current) return;
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
       props.onContentHeight?.(followHeight(height, event.timeStamp));
@@ -489,12 +493,9 @@ export function HtmlRenderDocument(props: {
     if (props.onComposerFill !== undefined) {
       if (!view.navigator.userActivation?.isActive) return;
       const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
-      if (
-        hoverCapable &&
-        !pointerOverFrameRef.current &&
-        !frame.matches(":hover") &&
-        !tabbedIntoFrameRef.current
-      ) {
+      const pointerOnFrame =
+        hoverCapable && (pointerOverFrameRef.current || frame.matches(":hover"));
+      if (!frameInteractedRef.current && !pointerOnFrame) {
         return;
       }
       const fill = readHtmlRenderComposerFill(event.data);
@@ -542,28 +543,54 @@ export function HtmlRenderDocument(props: {
       pointerOverFrameRef.current = false;
     };
     // A frame in a thread pop-out posts to the pop-out's window.
-    const view = frame.ownerDocument.defaultView ?? window;
+    const doc = frame.ownerDocument;
+    const view = doc.defaultView ?? window;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isTrusted && event.key === "Tab") {
-        lastTabAtRef.current = view.performance.now();
+      if (
+        event.isTrusted &&
+        event.key === "Tab" &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey
+      ) {
+        lastTabRef.current = { event, at: view.performance.now() };
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.isTrusted && event.target !== frame) {
+        lastHostPointerDownAtRef.current = view.performance.now();
+        frameInteractedRef.current = false;
+      }
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target !== frame) {
+        frameInteractedRef.current = false;
       }
     };
     const onWindowBlur = () => {
-      if (
-        frame.ownerDocument.activeElement === frame &&
-        view.performance.now() - lastTabAtRef.current < 250
-      ) {
-        tabbedIntoFrameRef.current = true;
+      if (doc.activeElement !== frame) return;
+      const now = view.performance.now();
+      const lastTab = lastTabRef.current;
+      const tabbedIn =
+        lastTab !== null && !lastTab.event.defaultPrevented && now - lastTab.at < 250;
+      const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
+      const pointerIn = hoverCapable
+        ? pointerOverFrameRef.current || frame.matches(":hover")
+        : now - lastHostPointerDownAtRef.current >= 250;
+      if (tabbedIn || pointerIn) {
+        frameInteractedRef.current = true;
       }
     };
     const onWindowFocus = () => {
-      tabbedIntoFrameRef.current = false;
+      frameInteractedRef.current = false;
     };
     view.addEventListener("message", onMessage);
     if (isComposerPanel) {
       frame.addEventListener("pointerenter", onPointerEnter);
       frame.addEventListener("pointerleave", onPointerLeave);
       view.addEventListener("keydown", onKeyDown, true);
+      doc.addEventListener("pointerdown", onPointerDown, true);
+      doc.addEventListener("focusin", onFocusIn);
       view.addEventListener("blur", onWindowBlur);
       view.addEventListener("focus", onWindowFocus);
     }
@@ -573,6 +600,8 @@ export function HtmlRenderDocument(props: {
         frame.removeEventListener("pointerenter", onPointerEnter);
         frame.removeEventListener("pointerleave", onPointerLeave);
         view.removeEventListener("keydown", onKeyDown, true);
+        doc.removeEventListener("pointerdown", onPointerDown, true);
+        doc.removeEventListener("focusin", onFocusIn);
         view.removeEventListener("blur", onWindowBlur);
         view.removeEventListener("focus", onWindowFocus);
       }
@@ -592,6 +621,14 @@ export function HtmlRenderDocument(props: {
         loading={props.onUnhandledEscape !== undefined || isComposerPanel ? "eager" : "lazy"}
         onError={props.onLoadError}
         onLoad={(event) => {
+          if (isComposerPanel) {
+            if (loadedOnceRef.current) {
+              navigatedRef.current = true;
+              props.onLoadError?.();
+              return;
+            }
+            loadedOnceRef.current = true;
+          }
           setLoaded(true);
           const frame = event.currentTarget;
           // A navigation can leave the frame element focused while keys still go to the old document.

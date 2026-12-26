@@ -60,4 +60,13 @@ describe("applyComposerPanelFill", () => {
     expect(replaced.text).toBe("Note:\n\nOption B");
     expect(applyComposerPanelFill(replaced.text, "", replaced.state).text).toBe("Note:\n\n");
   });
+
+  it("does not turn a plain draft into a slash-prefixed draft while allowing appended paths", () => {
+    expect(applyComposerPanelFill("", "/compact", null)).toEqual({ text: "", state: null });
+    const first = applyComposerPanelFill("", "Run tests", null);
+    expect(applyComposerPanelFill(first.text, "/compact", first.state)).toEqual(first);
+
+    const appended = applyComposerPanelFill("Inspect file", "/etc/hosts", null);
+    expect(appended.text).toBe("Inspect file\n\n/etc/hosts");
+  });
 });

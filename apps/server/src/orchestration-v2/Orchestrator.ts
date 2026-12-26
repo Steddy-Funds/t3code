@@ -32,6 +32,7 @@ import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   applyThreadPromotion,
   type ChatAttachment,
+  ChatAttachmentId,
   CommandId,
   type GuestMessageId,
   isCompactionCommandMessage,
@@ -169,6 +170,13 @@ import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 
 import * as ProjectStore from "./ProjectStore.ts";
+import * as ServerConfig from "../config.ts";
+import {
+  parseThreadSegmentFromAttachmentId,
+  PENDING_ATTACHMENT_THREAD_SEGMENT,
+  planAttachmentClaim,
+  removeAttachmentFiles,
+} from "../attachmentStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import {
   isCheckpointRestoreIsolated,
@@ -2109,6 +2117,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const serverConfig = yield* ServerConfig.ServerConfig;
   const providerAdapters = yield* ProviderAdapterRegistryV2;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const providerSessions = yield* ProviderSessionManagerV2;
@@ -13037,6 +13046,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     function* (
       command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.handoff.update" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     ) {
       const projection = yield* projectionStore
         .getThreadRecords(command.threadId, ["runs"])
@@ -13150,6 +13160,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
       }
+      const clearedPanelAttachmentId =
+        command.handoff?.state === "departed"
+          ? (thread.composerPanel?.panel.page.attachmentId ?? null)
+          : null;
       const { handoff: _previous, ...rest } = thread;
       yield* emit(
         events,
@@ -13162,9 +13176,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: {
           ...rest,
           ...(command.handoff === null ? {} : { handoff: command.handoff }),
+          ...(clearedPanelAttachmentId !== null ? { composerPanel: null } : {}),
           updatedAt: now,
         },
       });
+      yield* pushComposerPanelAttachmentCleanup(command, effects, clearedPanelAttachmentId);
     },
   );
 
@@ -17500,9 +17516,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const pushComposerPanelAttachmentCleanup = (
     command: { readonly commandId: CommandId; readonly threadId: ThreadId },
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-    attachmentId: string | null | undefined,
-  ) =>
-    attachmentId == null
+    ...attachmentIds: ReadonlyArray<string | null | undefined>
+  ) => {
+    const ids = [...new Set(attachmentIds.filter((id): id is string => id != null))];
+    return ids.length === 0
       ? Effect.void
       : Ref.update(effects, (existing) => [
           ...existing,
@@ -17512,11 +17529,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             threadId: command.threadId,
             request: {
               type: "attachment.cleanup",
-              attachmentIds: [attachmentId],
+              attachmentIds: ids,
               skipReferenced: true,
             },
           } satisfies PendingOrchestrationEffectV2,
         ]);
+  };
 
   const clearSupersededComposerPanel = Effect.fn("Orchestrator.clearSupersededComposerPanel")(
     function* (
@@ -17567,8 +17585,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: "A composer panel can only be offered while the turn runs.",
       });
     }
+    let nextPanel = command.panel;
+    let claimedAttachmentPath: string | undefined;
+    let claimedPendingId: string | null = null;
+    if (
+      command.panel !== null &&
+      parseThreadSegmentFromAttachmentId(command.panel.page.attachmentId) ===
+        PENDING_ATTACHMENT_THREAD_SEGMENT
+    ) {
+      const claim = planAttachmentClaim({
+        attachmentsDir: serverConfig.attachmentsDir,
+        threadId: thread.id,
+        attachmentId: command.panel.page.attachmentId,
+      });
+      if (!claim.ok) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Composer panel attachment cannot be claimed: ${claim.reason}.`,
+        });
+      }
+      yield* fileSystem.copyFile(claim.currentPath, claim.finalPath).pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause,
+            }),
+        ),
+        Effect.uninterruptible,
+      );
+      nextPanel = {
+        ...command.panel,
+        page: { attachmentId: ChatAttachmentId.make(claim.finalId) },
+      };
+      claimedAttachmentPath = claim.finalPath;
+      claimedPendingId = command.panel.page.attachmentId;
+    }
     const previousAttachmentId = thread.composerPanel?.panel.page.attachmentId ?? null;
-    const nextAttachmentId = command.panel?.page.attachmentId ?? null;
+    const nextAttachmentId = nextPanel?.page.attachmentId ?? null;
     yield* emit(
       events,
       command,
@@ -17578,13 +17634,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: yield* DateTime.now,
       payload: {
         ...thread,
-        composerPanel:
-          command.panel === null ? null : { runId: command.runId, panel: command.panel },
+        composerPanel: nextPanel === null ? null : { runId: command.runId, panel: nextPanel },
       },
     });
-    if (previousAttachmentId !== null && previousAttachmentId !== nextAttachmentId) {
-      yield* pushComposerPanelAttachmentCleanup(command, effects, previousAttachmentId);
-    }
+    yield* pushComposerPanelAttachmentCleanup(
+      command,
+      effects,
+      previousAttachmentId !== nextAttachmentId ? previousAttachmentId : null,
+      claimedPendingId,
+    );
+    return claimedAttachmentPath;
   });
 
   const dispatchQuickActionsSet = Effect.fn("Orchestrator.dispatchQuickActionsSet")(function* (
@@ -20400,6 +20459,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         readonly reason: string;
       };
       readonly updateDelegatedCompletionOnlyRunId?: RunId;
+      readonly claimedAttachmentPath?: string;
     },
     OrchestratorV2Error
   > {
@@ -20419,6 +20479,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       | undefined;
     let updateDelegatedCompletionOnlyRunId: RunId | undefined;
+    let claimedAttachmentPath: string | undefined;
     switch (command.type) {
       case "thread.create": {
         yield* dispatchThreadCreate(command, events);
@@ -20693,7 +20754,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchQuickActionsSet(command, events);
         break;
       case "thread.composer-panel.set":
-        yield* dispatchComposerPanelSet(command, events, effects);
+        claimedAttachmentPath = yield* dispatchComposerPanelSet(command, events, effects);
         break;
       case "thread.archive":
       case "thread.unarchive": {
@@ -21108,7 +21169,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchRemoteDelegatedTaskRequest(command, events);
         break;
       case "thread.handoff.update":
-        yield* dispatchThreadHandoffUpdate(command, events);
+        yield* dispatchThreadHandoffUpdate(command, events, effects);
         break;
       case "thread.link-origin.adopt":
         yield* dispatchThreadLinkOriginAdopt(command, events);
@@ -21168,6 +21229,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(updateDelegatedCompletionOnlyRunId === undefined
         ? {}
         : { updateDelegatedCompletionOnlyRunId }),
+      ...(claimedAttachmentPath === undefined ? {} : { claimedAttachmentPath }),
     };
   });
 
@@ -21486,7 +21548,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               cause,
             }),
         ),
+        Effect.onError(() =>
+          plan.claimedAttachmentPath === undefined
+            ? Effect.void
+            : removeAttachmentFiles(fileSystem, plan.claimedAttachmentPath).pipe(Effect.ignore),
+        ),
       );
+
+    if (!committed.committed && plan.claimedAttachmentPath !== undefined) {
+      yield* removeAttachmentFiles(fileSystem, plan.claimedAttachmentPath).pipe(Effect.ignore);
+    }
 
     if (committed.receipt.status === "rejected") {
       return yield* new OrchestratorCommandPreviouslyRejectedError({
@@ -22973,6 +23044,7 @@ export const layer: Layer.Layer<
   | ProviderSwitchServiceV2
   | ProjectionStoreV2
   | RuntimePolicyV2
+  | ServerConfig.ServerConfig
   | ServerSettings.ServerSettingsService
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2

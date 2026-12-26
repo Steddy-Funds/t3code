@@ -369,7 +369,7 @@ describe("HtmlRender", () => {
       });
 
       expect(reference).toEqual({
-        attachmentId: expect.any(String),
+        attachmentId: expect.stringMatching(/^pending-/),
         title: "Options",
         height: 384,
       });
@@ -380,6 +380,7 @@ describe("HtmlRender", () => {
       expect(stored?.endsWith(".html")).toBe(true);
       const html = yield* fileSystem.readFileString(stored ?? "");
       expect(html).toContain('<style id="t3-theme">');
+      expect(html).toContain('http-equiv="Content-Security-Policy"');
       expect(html).toContain("<p>Pick an option</p>");
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
     }).pipe(Effect.provide(layerTest)),

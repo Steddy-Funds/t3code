@@ -15,10 +15,13 @@ it("takes only a focused, activated fill from the panel frame, never an action o
   const document = composerPanelRelayDocument(src, secret);
   const script = /<script>([\s\S]*)<\/script>/.exec(document)![1]!;
   const received: string[] = [];
+  const postedToFrame: unknown[] = [];
   const listeners = new Map<string, (event: unknown) => void>();
   const frame = {
     src: "",
-    contentWindow: {},
+    contentWindow: {
+      postMessage: (data: unknown) => postedToFrame.push(data),
+    },
     setAttribute: () => {},
     addEventListener: (key: string, listener: (event: unknown) => void) =>
       listeners.set(`frame:${key}`, listener),
@@ -28,7 +31,11 @@ it("takes only a focused, activated fill from the panel frame, never an action o
     activeElement: null as typeof frame | null,
     body: { append: () => {} },
   };
-  const view = {
+  const view: {
+    ReactNativeWebView: { postMessage: (data: string) => void };
+    addEventListener: (key: string, listener: (event: unknown) => void) => void;
+    t3PostTheme?: (message: unknown) => void;
+  } = {
     ReactNativeWebView: { postMessage: (data: string) => received.push(data) },
     addEventListener: (key: string, listener: (event: unknown) => void) =>
       listeners.set(key, listener),
@@ -36,7 +43,19 @@ it("takes only a focused, activated fill from the panel frame, never an action o
   const userActivation = { isActive: false };
   new Function("window", "document", "navigator", script)(view, host, { userActivation });
   expect(frame.src).toBe(src);
-  const post = (data: unknown, source = frame.contentWindow) =>
+  const darkTheme = { jsonrpc: "2.0", method: "ui/notifications/host-context-changed" };
+  view.t3PostTheme?.(darkTheme);
+  expect(postedToFrame).toHaveLength(0);
+  listeners.get("frame:load")?.({});
+  expect(postedToFrame).toEqual([darkTheme]);
+  const lightTheme = {
+    jsonrpc: "2.0",
+    method: "ui/notifications/host-context-changed",
+    params: {},
+  };
+  view.t3PostTheme?.(lightTheme);
+  expect(postedToFrame).toEqual([darkTheme, lightTheme]);
+  const post = (data: unknown, source: unknown = frame.contentWindow) =>
     listeners.get("message")!({ source, data });
   post(fill);
   host.activeElement = frame;

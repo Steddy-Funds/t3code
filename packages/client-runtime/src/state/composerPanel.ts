@@ -34,25 +34,52 @@ export interface ComposerPanelProps {
   readonly onFill: (text: string) => void;
 }
 
+export type ComposerPanelResolution =
+  | { readonly status: "ready"; readonly resource: AssetResource }
+  | { readonly status: "arriving" }
+  | { readonly status: "missing" };
+
+export function resolveComposerPanel(
+  panel: ComposerPanelProps["panel"],
+  mail?: ComposerPanelProps["mail"],
+): ComposerPanelResolution {
+  if ("seq" in panel) {
+    if (!mail) return { status: "missing" };
+    const message = mail.messages.find((entry) => entry.seq === panel.seq);
+    if (message?.by !== "agent") return { status: "missing" };
+    const file = message.files.find((entry) => entry.name === panel.page.file);
+    if (!file?.page) return { status: "missing" };
+    if (file.state === "arriving") return { status: "arriving" };
+    if (file.state !== "here") return { status: "missing" };
+    return {
+      status: "ready",
+      resource: {
+        _tag: "mail-file",
+        mailId: mail.id,
+        sha256: file.sha256,
+        renderIntent: "composer-panel",
+      },
+    };
+  }
+  return {
+    status: "ready",
+    resource: {
+      _tag: "attachment",
+      attachmentId: panel.page.attachmentId,
+      fileName: htmlRenderFileName(panel.title),
+      mimeType: "text/html",
+      disposition: "inline",
+      renderIntent: "composer-panel",
+    },
+  };
+}
+
 export function resolveComposerPanelResource(
   panel: ComposerPanelProps["panel"],
   mail?: ComposerPanelProps["mail"],
 ): AssetResource | null {
-  if ("seq" in panel) {
-    if (!mail) return null;
-    const message = mail.messages.find((entry) => entry.seq === panel.seq);
-    if (message?.by !== "agent") return null;
-    const file = message.files.find((entry) => entry.name === panel.page.file);
-    if (file?.state !== "here" || !file.page) return null;
-    return { _tag: "mail-file", mailId: mail.id, sha256: file.sha256 };
-  }
-  return {
-    _tag: "attachment",
-    attachmentId: panel.page.attachmentId,
-    fileName: htmlRenderFileName(panel.title),
-    mimeType: "text/html",
-    disposition: "inline",
-  };
+  const resolved = resolveComposerPanel(panel, mail);
+  return resolved.status === "ready" ? resolved.resource : null;
 }
 
 export const mailPanelForReply = (
@@ -70,5 +97,8 @@ export function withoutPanelFile(
   const name = message.panel?.page.file;
   return name === undefined
     ? message
-    : { ...message, files: message.files.filter((file) => file.name !== name) };
+    : {
+        ...message,
+        files: message.files.filter((file) => !(file.name === name && file.page !== undefined)),
+      };
 }

@@ -1,8 +1,10 @@
 import { MailId, MailFileHash, EnvironmentId } from "@t3tools/contracts";
 import { resolveComposerPanelResource } from "@t3tools/client-runtime/state/composer-panel";
+import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
-import { ComposerPanel } from "./ComposerPanel";
+import { ComposerPanel, useComposerPanelFill } from "./ComposerPanel";
 
 it("looks up a panel by filename only in the offering mail message", () => {
   const panel = { title: "Schedule", height: 120, seq: 2, page: { file: "panel.html" } };
@@ -28,6 +30,7 @@ it("looks up a panel by filename only in the offering mail message", () => {
     _tag: "mail-file",
     mailId: id,
     sha256,
+    renderIntent: "composer-panel",
   });
   expect(resolveComposerPanelResource(panel, { id, messages: [first] })).toBeNull();
 });
@@ -42,4 +45,76 @@ it("only shows one quiet line when the panel is missing", async () => {
   );
   await expect.element(screen.getByText("Unable to load Schedule")).toBeVisible();
   expect(screen.container.querySelector("iframe")).toBeNull();
+});
+
+it("waits quietly while a mail panel file is still arriving", async () => {
+  const id = MailId.make("4128e02b-15ca-4de6-ae18-575811032e1f");
+  const sha256 = MailFileHash.make("d".repeat(64));
+  await using screen = await render(
+    <ComposerPanel
+      environmentId={EnvironmentId.make("test")}
+      mail={{
+        id,
+        messages: [
+          {
+            by: "agent",
+            seq: 1,
+            files: [
+              {
+                name: "panel.html",
+                state: "arriving",
+                page: { title: "Schedule", height: 120 },
+                mimeType: "text/html",
+                sha256,
+                bytes: 300,
+              },
+            ],
+          },
+        ],
+      }}
+      panel={{ title: "Schedule", height: 120, seq: 1, page: { file: "panel.html" } }}
+      onFill={vi.fn()}
+    />,
+  );
+  expect(screen.container.textContent).toBe("");
+  expect(screen.container.querySelector("iframe")).toBeNull();
+});
+
+it("keeps previous fill tracking when a write is declined", async () => {
+  function Harness() {
+    const [draft, setDraft] = useState("");
+    const fill = useComposerPanelFill(
+      "panel-1",
+      () => draft,
+      (next) => {
+        if (next.length > 20) return false;
+        setDraft(next);
+        return true;
+      },
+    );
+    return (
+      <div>
+        <output data-testid="draft">{draft}</output>
+        <button type="button" onClick={() => fill("Option A")}>
+          First
+        </button>
+        <button type="button" onClick={() => fill("This fill is far too long to fit")}>
+          Oversized
+        </button>
+        <button type="button" onClick={() => fill("Option B")}>
+          Second
+        </button>
+      </div>
+    );
+  }
+
+  await using screen = await render(<Harness />);
+  await userEvent.click(screen.getByRole("button", { name: "First" }));
+  await expect.element(screen.getByTestId("draft")).toHaveTextContent("Option A");
+
+  await userEvent.click(screen.getByRole("button", { name: "Oversized" }));
+  await expect.element(screen.getByTestId("draft")).toHaveTextContent("Option A");
+
+  await userEvent.click(screen.getByRole("button", { name: "Second" }));
+  await expect.element(screen.getByTestId("draft")).toHaveTextContent("Option B");
 });

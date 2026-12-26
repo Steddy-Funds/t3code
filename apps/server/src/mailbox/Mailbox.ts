@@ -96,6 +96,7 @@ export interface StoredMailFile {
   readonly path: string;
   readonly fileName: string;
   readonly mimeType: string;
+  readonly composerPanel?: boolean;
 }
 
 export class Mailbox extends Context.Service<
@@ -569,18 +570,35 @@ const make = Effect.gen(function* () {
     sha256,
   }) {
     const now = yield* nowIso;
-    const named = yield* Effect.gen(function* () {
+    const { named, panelHashes } = yield* Effect.gen(function* () {
       const record = yield* shown(mailId, now);
+      const panelHashes = new Set(
+        record.said.flatMap((each) =>
+          each.by === "agent" && each.message.panel != null
+            ? each.message.files
+                .filter(
+                  (entry) =>
+                    entry.name === each.message.panel?.page.file && entry.page !== undefined,
+                )
+                .map((entry) => entry.sha256)
+            : [],
+        ),
+      );
       const said = record.said.flatMap((each) =>
         each.by === "agent" ? each.message.files : each.message.reply.files,
       );
-      return [...said, ...(yield* store.uploadedFiles(mailId))];
+      return { named: [...said, ...(yield* store.uploadedFiles(mailId))], panelHashes };
     }).pipe(store.read("mailbox.file"));
     const found = named.find((each) => each.sha256 === sha256);
     if (found === undefined || !(yield* files.isHere(sha256))) {
       return yield* new MailNotFoundError({ mailId });
     }
-    return { path: files.pathOf(sha256), fileName: found.name, mimeType: found.mimeType };
+    return {
+      path: files.pathOf(sha256),
+      fileName: found.name,
+      mimeType: found.mimeType,
+      ...(panelHashes.has(sha256) ? { composerPanel: true } : {}),
+    };
   });
 
   const logged = (what: string) => Effect.tapCause((cause) => Effect.logWarning(what, { cause }));

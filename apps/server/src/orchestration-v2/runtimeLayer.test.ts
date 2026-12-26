@@ -76,7 +76,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
-import { createAttachmentId } from "../attachmentStore.ts";
+import { createAttachmentId, createPendingAttachmentId } from "../attachmentStore.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ServerConfig from "../config.ts";
@@ -1421,6 +1421,75 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
       });
       yield* worker.drain();
       assert.isFalse(yield* fileSystem.exists(fileD.pagePath));
+
+      const movedThreadId = ThreadId.make("composer-panel-cleanup-moved");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("panel-moved-create"),
+        threadId: movedThreadId,
+        projectId,
+        title: "Panel moved",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const movedRun = yield* writeRunningRun(movedThreadId, "moved-1", 1);
+      const pendingId = createPendingAttachmentId("html");
+      const pendingPath = path.join(attachmentsDir, `${pendingId}.html`);
+      yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+      yield* fileSystem.writeFileString(pendingPath, "<p>Moved</p>");
+      yield* orchestrator.dispatch({
+        type: "thread.composer-panel.set",
+        commandId: CommandId.make("panel-set-moved"),
+        threadId: movedThreadId,
+        runId: movedRun,
+        panel: { title: "Moved", height: 200, page: { attachmentId: pendingId } },
+      });
+      const claimedId = (yield* orchestrator.getThreadProjection(movedThreadId)).thread
+        .composerPanel?.panel.page.attachmentId;
+      assert.isDefined(claimedId);
+      assert.notStrictEqual(claimedId, pendingId);
+      const claimedPath = path.join(attachmentsDir, `${claimedId}.html`);
+      yield* worker.drain();
+      assert.deepEqual(
+        [yield* fileSystem.exists(pendingPath), yield* fileSystem.exists(claimedPath)],
+        [false, true],
+      );
+
+      yield* completeRun(movedThreadId, movedRun, "moved-1");
+      yield* orchestrator.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("panel-moved-departing"),
+        threadId: movedThreadId,
+        expected: null,
+        handoff: {
+          state: "departing",
+          handoffId: "panel-move",
+          environmentId: EnvironmentId.make("other-box"),
+          label: "Other box",
+          projectId,
+        },
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("panel-moved-departed"),
+        threadId: movedThreadId,
+        expected: "departing",
+        handoff: {
+          state: "departed",
+          handoffId: "panel-move",
+          environmentId: EnvironmentId.make("other-box"),
+          label: "Other box",
+          threadId: movedThreadId,
+        },
+      });
+      assert.isNull((yield* orchestrator.getThreadProjection(movedThreadId)).thread.composerPanel);
+      yield* worker.drain();
+      assert.isFalse(yield* fileSystem.exists(claimedPath));
     }),
   );
 });

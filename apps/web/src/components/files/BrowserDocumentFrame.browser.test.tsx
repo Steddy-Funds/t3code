@@ -800,4 +800,75 @@ describe("BrowserDocumentFrame", () => {
       "the next revision was uncovered before it took the reader's position",
     ).toContain(1200);
   });
+
+  it("keeps composer panel keyboard fills working after clicking in and moving the pointer off", async () => {
+    const html = injectHtmlRenderBootstrap(
+      `<!doctype html><html><body>
+        <button id="first" type="button">First</button>
+        <button id="second" type="button" onclick="window.t3Fill('Chosen option')">Second</button>
+      </body></html>`,
+      { composerPanel: true },
+    );
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const onComposerFill = vi.fn();
+    await using screen = await render(
+      <>
+        <style>{`iframe[title="Panel"] { display: block; width: 300px; height: 120px; }`}</style>
+        <button type="button">Outside</button>
+        <HtmlRenderDocument src={src} title="Panel" onComposerFill={onComposerFill} />
+      </>,
+    );
+
+    const panel = page.frameLocator(screen.getByTitle("Panel"));
+    await panel.getByRole("button", { name: "First" }).click();
+    await userEvent.hover(screen.getByRole("button", { name: "Outside" }));
+    await userEvent.keyboard("{Tab}{Enter}");
+
+    await vi.waitFor(() => expect(onComposerFill).toHaveBeenCalledWith("Chosen option"));
+  });
+
+  it("reports a load error and ignores fills if a composer panel navigates to a second document", async () => {
+    const secondHtml = injectHtmlRenderBootstrap(
+      `<!doctype html><html><body>
+        <button type="button" onclick="window.t3Fill('After navigation')">After</button>
+      </body></html>`,
+      { composerPanel: true },
+    );
+    const encodedSecond = JSON.stringify(secondHtml).replace(/</g, "\\u003c");
+    const firstHtml = injectHtmlRenderBootstrap(
+      `<!doctype html><html><body>
+        <button id="go" type="button">Navigate</button>
+        <script>
+          document.getElementById("go").addEventListener("click", () => {
+            const next = URL.createObjectURL(new Blob([${encodedSecond}], { type: "text/html" }));
+            location.replace(next);
+          });
+        </script>
+      </body></html>`,
+      { composerPanel: true },
+    );
+    const firstSrc = URL.createObjectURL(new Blob([firstHtml], { type: "text/html" }));
+    using _firstUrl = { [Symbol.dispose]: () => URL.revokeObjectURL(firstSrc) };
+    const onComposerFill = vi.fn();
+    const onLoadError = vi.fn();
+    await using screen = await render(
+      <>
+        <style>{`iframe[title="Panel"] { display: block; width: 300px; height: 120px; }`}</style>
+        <HtmlRenderDocument
+          src={firstSrc}
+          title="Panel"
+          onComposerFill={onComposerFill}
+          onLoadError={onLoadError}
+        />
+      </>,
+    );
+
+    const panel = page.frameLocator(screen.getByTitle("Panel"));
+    await panel.getByRole("button", { name: "Navigate" }).click();
+    await vi.waitFor(() => expect(onLoadError).toHaveBeenCalledOnce());
+
+    await panel.getByRole("button", { name: "After" }).click();
+    expect(onComposerFill).not.toHaveBeenCalled();
+  });
 });

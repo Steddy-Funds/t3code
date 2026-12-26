@@ -1,7 +1,7 @@
-import { MailFileHash, MailMessageId, type MailReply } from "@t3tools/contracts";
+import { MailFileHash, MailId, MailMessageId, type MailReply } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { mailPanelForReply } from "./composerPanel.ts";
+import { mailPanelForReply, resolveComposerPanel, withoutPanelFile } from "./composerPanel.ts";
 
 import {
   type AgentMailMessage,
@@ -72,6 +72,44 @@ describe("which of the agent's messages are on screen", () => {
       seq: 3,
     });
     expect(mailPanelForReply(mail, mail.messages)).toBeNull();
+  });
+
+  it("waits while a mail panel file is arriving and hides only page files matching the panel", () => {
+    const hash = MailFileHash.make("c".repeat(64));
+    const panel = { title: "Pick", height: 120, seq: 1, page: { file: "panel.html" } };
+    const arriving = agent(1, {
+      panel: { title: "Pick", height: 120, page: { file: "panel.html" } },
+      files: [
+        {
+          name: "panel.html",
+          state: "arriving",
+          page: { title: "Pick", height: 120 },
+          mimeType: "text/html",
+          sha256: hash,
+          bytes: 120,
+        },
+      ],
+    });
+    expect(
+      resolveComposerPanel(panel, {
+        id: MailId.make("00000000-0000-4000-8000-000000000099"),
+        messages: [arriving],
+      }),
+    ).toEqual({ status: "arriving" });
+
+    const nonPage = agent(1, {
+      panel: { title: "Pick", height: 120, page: { file: "panel.html" } },
+      files: [
+        {
+          name: "panel.html",
+          state: "here",
+          mimeType: "text/plain",
+          sha256: hash,
+          bytes: 40,
+        },
+      ],
+    });
+    expect(withoutPanelFile(nonPage).files).toHaveLength(1);
   });
 
   it.each([

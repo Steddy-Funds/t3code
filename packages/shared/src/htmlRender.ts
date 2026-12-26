@@ -27,6 +27,7 @@ import {
   filePreviewScroll,
 } from "./htmlRender/assets.generated.ts";
 import { graphemeCutIndex } from "./String.ts";
+import { sanitizeLinkedPrompt } from "./promptLinks.ts";
 
 export { COMPOSER_FILL_METHOD, SIZE_CHANGED_METHOD };
 
@@ -38,6 +39,8 @@ export const HTML_RENDER_MAX_HEIGHT = 2000;
 export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000;
 export const HTML_RENDER_MAX_TITLE_LENGTH = 200;
 export const HTML_RENDER_MAX_COMPOSER_FILL_CHARS = 50_000;
+export const COMPOSER_PANEL_META_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'";
 
 export interface HtmlRenderReference {
   readonly attachmentId: string;
@@ -432,7 +435,9 @@ export function readHtmlRenderComposerFill(data: unknown): string | undefined {
   ) {
     return undefined;
   }
-  return text;
+  const sanitized = sanitizeLinkedPrompt(text);
+  if (sanitized.text === "" && sanitized.hiddenCharacters > 0) return undefined;
+  return sanitized.text.replace(/\n{3,}/g, "\n\n");
 }
 
 export function readHtmlRenderKeyDown(data: unknown):
@@ -530,12 +535,15 @@ function hasViewportMeta(markup: string): boolean {
   return false;
 }
 
-function bootstrapMarkup(markup: string): string {
+function bootstrapMarkup(markup: string, options?: { readonly composerPanel?: boolean }): string {
   const dark = htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark");
   const light = htmlRenderTheme(T3_CODE_LIGHT_THEME_COLORS, "light");
   const defaultCss = `${rootRule(dark)}@media (prefers-color-scheme: light){${rootRule(light)}}`;
   return [
     /<meta\s[^<>]*charset/i.test(markup.slice(0, 4096)) ? "" : '<meta charset="utf-8">',
+    options?.composerPanel
+      ? `<meta http-equiv="Content-Security-Policy" content="${COMPOSER_PANEL_META_CSP}">`
+      : "",
     hasViewportMeta(markup)
       ? ""
       : '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -572,16 +580,24 @@ const blankNonMarkup = (html: string) => {
   return parts.join("");
 };
 
-export function injectHtmlRenderBootstrap(html: string): string {
+export function injectHtmlRenderBootstrap(
+  html: string,
+  options?: { readonly composerPanel?: boolean },
+): string {
   const scan = blankNonMarkup(html);
-  const markup = bootstrapMarkup(scan);
+  const markup = bootstrapMarkup(scan, options);
   const headOpen = /<head(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
-  if (headOpen) {
+  const firstContent = options?.composerPanel
+    ? /<(?!html(?=[\s/>])|head(?=[\s/>]))[a-z]/i.exec(
+        html.replace(/<!--(?:-?>|[\s\S]*?(?:--!?>|$))/g, (match) => " ".repeat(match.length)),
+      )
+    : null;
+  if (headOpen && (firstContent === null || headOpen.index < firstContent.index)) {
     const at = headOpen.index + headOpen[0].length;
     return html.slice(0, at) + markup + html.slice(at);
   }
   const htmlOpen = /<html(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
-  if (htmlOpen) {
+  if (htmlOpen && (firstContent === null || htmlOpen.index < firstContent.index)) {
     const at = htmlOpen.index + htmlOpen[0].length;
     return `${html.slice(0, at)}<head>${markup}</head>${html.slice(at)}`;
   }

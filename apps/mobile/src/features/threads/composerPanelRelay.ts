@@ -11,12 +11,14 @@ export function composerPanelRelayDocument(src: string, secret: string) {
 <style>html,body,iframe{margin:0;border:0;display:block;width:100%;height:100%;overflow:hidden}</style></head>
 <body><script>(function(){
 const frame=document.createElement("iframe"),secret=${scriptValue(secret)};
-let ready=false,loaded=false,live=true;
+let ready=false,loaded=false,live=true,theme=null;
 function send(message){window.ReactNativeWebView.postMessage(JSON.stringify({secret,message}))}
 function fail(){if(live){live=false;send(null)}}
+window.t3PostTheme=function(m){theme=m;if(loaded&&live)frame.contentWindow&&frame.contentWindow.postMessage(m,"*")};
 frame.addEventListener("load",()=>{
   if(loaded){fail();return}
   loaded=true;
+  if(theme)frame.contentWindow&&frame.contentWindow.postMessage(theme,"*");
   if(!ready)setTimeout(()=>{if(!ready)fail()},1500);
 });
 window.addEventListener("message",e=>{

@@ -259,7 +259,11 @@ import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
-import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
+import {
+  backgroundVoiceInput,
+  hasPresentedActiveVoiceInput,
+  useHasActiveVoiceInput,
+} from "../speech/voiceInputSession";
 import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn } from "~/lib/utils";
@@ -343,6 +347,7 @@ import {
   FORK_UNAVAILABLE,
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
+import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { offeredComposerPanel } from "@t3tools/client-runtime/state/composer-panel";
 import {
   offeredQuickActions,
@@ -3944,9 +3949,16 @@ export default function ChatView(props: ChatViewProps) {
     !operateDenied && (canOperateThread || activeEnvironmentUnavailable)
       ? offeredQuickActions(serverProjection)
       : null;
+  const hasActiveVoiceInput = useHasActiveVoiceInput(composerDraftTargetKey);
+  const handoffClosesComposer = threadHandoffClosesComposer(
+    activeThreadShell?.handoff ?? serverProjection?.thread.handoff,
+  );
   const composerPanel =
     !operateDenied &&
     !queuedRunEdit.isEditing &&
+    !handoffClosesComposer &&
+    !hasActiveVoiceInput &&
+    pendingApprovals.length === 0 &&
     pendingUserInputs.length === 0 &&
     (canOperateThread || activeEnvironmentUnavailable)
       ? offeredComposerPanel(serverProjection)
@@ -3960,10 +3972,11 @@ export default function ChatView(props: ChatViewProps) {
     () => readComposerDraftPrompt(composerDraftTarget) ?? "",
     (nextPrompt) => {
       const live = resolveLiveComposerDraftTarget(composerDraftTarget);
-      if (live === null) return;
+      if (live === null) return false;
       promptRef.current = nextPrompt;
       setComposerDraftPrompt(live, nextPrompt);
       composerRef.current?.resetCursorState({ prompt: nextPrompt, cursor: nextPrompt.length });
+      return true;
     },
   );
   const quickActionsDisabledReason = activeEnvironmentUnavailable

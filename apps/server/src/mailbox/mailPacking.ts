@@ -80,13 +80,14 @@ const packFile = Effect.fn("mailPacking.packFile")(function* (
   messageId: MailMessageId,
   file: MailDraftFile,
   name: MailFileName,
+  options?: { readonly composerPanel?: boolean },
 ) {
   const files = yield* OutboxFiles.OutboxFiles;
   const group = file.group === undefined ? {} : { group: file.group };
   if ("html" in file) {
     const htmlRender = yield* HtmlRender.HtmlRender;
     const html = yield* htmlRender
-      .prepare(file.html, false)
+      .prepare(file.html, false, options)
       .pipe(Effect.mapError(({ message }) => new MailDraftRefusedError({ problem: message })));
     const { sha256, bytes } = yield* files.write(messageId, html);
     const { title, height } = file;
@@ -148,7 +149,7 @@ export const packDraft = Effect.fn("mailPacking.packDraft")(function* <
   }
   if (page) {
     const file = names[drafted.length]!;
-    files.push(yield* packFile(messageId, page, file));
+    files.push(yield* packFile(messageId, page, file, { composerPanel: true }));
     const { title, height } = page;
     return { said: { ...said, panel: { title, height, page: { file } } }, files, paths };
   }

@@ -34,7 +34,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { openMediaFile } from "../assets/MediaFile.ts";
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
-import { createAttachmentId } from "../attachmentStore.ts";
+import { createAttachmentId, createPendingAttachmentId } from "../attachmentStore.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
@@ -229,6 +229,7 @@ export class HtmlRender extends Context.Service<
     readonly prepare: (
       html: string,
       localImages: boolean,
+      options?: { readonly composerPanel?: boolean },
     ) => Effect.Effect<string, HtmlRenderPrepareError>;
     readonly publish: (
       input: HtmlRenderSource & {
@@ -671,14 +672,22 @@ const make = Effect.gen(function* () {
     "path" in input ? readPageFile(input.path) : Effect.succeed(input.html);
 
   // The bootstrap goes in first so its head scan never runs over inlined image data.
-  const inline = (html: string, localImages: boolean) =>
-    inlineLocalImages(injectHtmlRenderBootstrap(html), localImages).pipe(
+  const inline = (
+    html: string,
+    localImages: boolean,
+    options?: { readonly composerPanel?: boolean },
+  ) =>
+    inlineLocalImages(injectHtmlRenderBootstrap(html, options), localImages).pipe(
       Effect.provideContext(services),
     );
 
-  const prepare = Effect.fn("HtmlRender.prepare")(function* (html: string, localImages: boolean) {
+  const prepare = Effect.fn("HtmlRender.prepare")(function* (
+    html: string,
+    localImages: boolean,
+    options?: { readonly composerPanel?: boolean },
+  ) {
     yield* rejectViewportHeight(html);
-    const inlined = yield* inline(html, localImages);
+    const inlined = yield* inline(html, localImages, options);
     if (inlined.missing.length > 0) {
       return yield* new HtmlRenderImagesNotFoundError({ paths: inlined.missing });
     }
@@ -696,9 +705,13 @@ const make = Effect.gen(function* () {
   ) {
     const recordInTimeline = input.recordInTimeline !== false;
     const source = yield* readSource(input);
-    const html = yield* prepare(source, input.localImages);
+    const html = yield* prepare(source, input.localImages, {
+      composerPanel: !recordInTimeline,
+    });
     // The `-html` id suffix makes the asset route serve it as a sandboxed text/html document.
-    const attachmentId = createAttachmentId(input.threadId, "html");
+    const attachmentId = recordInTimeline
+      ? createAttachmentId(input.threadId, "html")
+      : createPendingAttachmentId("html");
     const filePath =
       attachmentId === null
         ? null

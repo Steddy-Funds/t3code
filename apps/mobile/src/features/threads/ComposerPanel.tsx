@@ -1,5 +1,5 @@
 import {
-  resolveComposerPanelResource,
+  resolveComposerPanel,
   type ComposerPanelProps,
 } from "@t3tools/client-runtime/state/composer-panel";
 import type { AssetResource } from "@t3tools/contracts";
@@ -7,9 +7,10 @@ import { clampComposerPanelHeight } from "@t3tools/shared/composerPanel";
 import {
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   htmlRenderThemeFragment,
+  htmlRenderThemeMessage,
 } from "@t3tools/shared/htmlRender";
 import { T, Var } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { WebView } from "react-native-webview";
 
@@ -45,6 +46,7 @@ function PanelPage({
   readonly onFailure: () => void;
 }) {
   const theme = useHtmlRenderTheme();
+  const webViewRef = useRef<WebView<object>>(null);
   const [secret] = useState(uuidv4);
   const [source] = useState(() => ({
     html: composerPanelRelayDocument(
@@ -52,8 +54,15 @@ function PanelPage({
       secret,
     ),
   }));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the sandboxed WebView relay
+  useEffect(() => {
+    webViewRef.current?.injectJavaScript(
+      `window.t3PostTheme?.(${JSON.stringify(htmlRenderThemeMessage(theme)).replaceAll("<", "\\u003c")});true;`,
+    );
+  }, [theme]);
   return (
     <WebView<object>
+      ref={webViewRef}
       source={source}
       accessibilityLabel={title}
       originWhitelist={["*"]}
@@ -147,13 +156,14 @@ function ComposerPanelBody({
 }
 
 export function ComposerPanel(props: ComposerPanelProps) {
-  const resource = resolveComposerPanelResource(props.panel, props.mail);
-  if (resource === null) return <ComposerPanelFailure title={props.panel.title} />;
+  const resolved = resolveComposerPanel(props.panel, props.mail);
+  if (resolved.status === "arriving") return null;
+  if (resolved.status === "missing") return <ComposerPanelFailure title={props.panel.title} />;
   return (
     <ComposerPanelBody
-      key={`${props.environmentId}:${JSON.stringify(resource)}`}
+      key={`${props.environmentId}:${JSON.stringify(resolved.resource)}`}
       {...props}
-      resource={resource}
+      resource={resolved.resource}
     />
   );
 }

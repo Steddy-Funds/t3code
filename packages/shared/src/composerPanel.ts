@@ -44,41 +44,53 @@ export function applyComposerPanelFill(
 ): { readonly text: string; readonly state: ComposerPanelFillState | null } {
   const nextFill = rawFill.replaceAll("\r\n", "\n").trim();
 
-  if (previous !== null && previous.filled !== "") {
-    if (current === previous.filled) {
-      return nextFill === ""
-        ? { text: "", state: null }
-        : { text: nextFill, state: { filled: nextFill, separator: "" } };
-    }
-    const trailing = `${previous.separator}${previous.filled}`;
-    if (previous.separator !== "" && current.endsWith(trailing)) {
-      const prefix = current.slice(0, -trailing.length);
-      if (nextFill === "") return { text: prefix, state: null };
-      if (prefix.trim() === "") {
-        return { text: nextFill, state: { filled: nextFill, separator: "" } };
+  const apply = (): { readonly text: string; readonly state: ComposerPanelFillState | null } => {
+    if (previous !== null && previous.filled !== "") {
+      if (current === previous.filled) {
+        return nextFill === ""
+          ? { text: "", state: null }
+          : { text: nextFill, state: { filled: nextFill, separator: "" } };
       }
-      return {
-        text: `${prefix}${previous.separator}${nextFill}`,
-        state: { filled: nextFill, separator: previous.separator },
-      };
+      const trailing = `${previous.separator}${previous.filled}`;
+      if (previous.separator !== "" && current.endsWith(trailing)) {
+        const prefix = current.slice(0, -trailing.length);
+        if (nextFill === "") return { text: prefix, state: null };
+        if (prefix.trim() === "") {
+          return { text: nextFill, state: { filled: nextFill, separator: "" } };
+        }
+        return {
+          text: `${prefix}${previous.separator}${nextFill}`,
+          state: { filled: nextFill, separator: previous.separator },
+        };
+      }
+      if (previous.separator === "" && current.endsWith(`\n${previous.filled}`)) {
+        const prefix = current.slice(0, -previous.filled.length);
+        if (nextFill === "") return { text: prefix, state: null };
+        return {
+          text: `${prefix}${nextFill}`,
+          state: { filled: nextFill, separator: "" },
+        };
+      }
     }
-    if (previous.separator === "" && current.endsWith(`\n${previous.filled}`)) {
-      const prefix = current.slice(0, -previous.filled.length);
-      if (nextFill === "") return { text: prefix, state: null };
-      return {
-        text: `${prefix}${nextFill}`,
-        state: { filled: nextFill, separator: "" },
-      };
-    }
-  }
 
-  if (nextFill === "") return { text: current, state: null };
-  if (current.trim() === "") {
-    return { text: nextFill, state: { filled: nextFill, separator: "" } };
-  }
-  const separator = separatorAfter(current);
-  return {
-    text: `${current}${separator}${nextFill}`,
-    state: { filled: nextFill, separator },
+    if (nextFill === "") return { text: current, state: null };
+    if (current.trim() === "") {
+      return { text: nextFill, state: { filled: nextFill, separator: "" } };
+    }
+    const separator = separatorAfter(current);
+    return {
+      text: `${current}${separator}${nextFill}`,
+      state: { filled: nextFill, separator },
+    };
   };
+
+  const result = apply();
+  if (
+    nextFill.startsWith("/") &&
+    result.text.trimStart().startsWith("/") &&
+    !current.trimStart().startsWith("/")
+  ) {
+    return { text: current, state: previous };
+  }
+  return result;
 }

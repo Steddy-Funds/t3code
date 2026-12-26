@@ -661,11 +661,10 @@ export const AntigravityDriver: ProviderDriver<
           ? auth
           : { ...auth, gatewayKey: Redacted.value(options.gatewayKey) };
       if (gatewayAddress !== undefined) {
-        const wanted = options.model === ANTIGRAVITY_DEFAULT_MODEL ? undefined : options.model;
         yield* checkAntigravityGateway(
           gatewayAddress,
           processAuth.gatewayKey ?? "",
-          wanted ?? (yield* listedDefaultModel),
+          options.model === ANTIGRAVITY_DEFAULT_MODEL ? undefined : options.model,
         ).pipe(
           Effect.provideService(HttpClient.HttpClient, http),
           Effect.mapError(
@@ -1242,14 +1241,12 @@ export const AntigravityDriver: ProviderDriver<
     );
     // The alias requests the model the picker shows as the default. The manifest default covers a
     // snapshot that has no default yet.
-    const listedDefaultModel = provider.snapshot.getSnapshot.pipe(
+    const defaultModel = Effect.all([provider.snapshot.getSnapshot, currentCatalog]).pipe(
       Effect.map(
-        ({ models }) =>
-          models.find((model) => model.aliases?.includes(ANTIGRAVITY_DEFAULT_MODEL))?.slug,
+        ([snapshot, catalog]) =>
+          snapshot.models.find((model) => model.aliases?.includes(ANTIGRAVITY_DEFAULT_MODEL))
+            ?.slug ?? catalog?.defaultChatModel,
       ),
-    );
-    const defaultModel = Effect.all([listedDefaultModel, currentCatalog]).pipe(
-      Effect.map(([listed, catalog]) => listed ?? catalog?.defaultChatModel),
     );
     const supportsNativeGoals = provider.snapshot.getSnapshot.pipe(
       Effect.map(

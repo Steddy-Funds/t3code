@@ -25,6 +25,12 @@ class AntigravityGatewayError extends Schema.TaggedError<AntigravityGatewayError
 }
 
 const ModelList = Schema.Struct({ models: Schema.Array(Schema.Struct({ name: Schema.String })) });
+const LEVEL = /-(?:minimal|low|medium|high|xhigh|max)$/u;
+
+const isOffered = (listed: string, model: string) => {
+  const name = listed.replace(/^models\//u, "");
+  return name === model || name.replace(LEVEL, "") === model;
+};
 
 const whyNotServed = Effect.fn("whyNotServed")(
   function* (address: string, key: string, model: string) {
@@ -79,9 +85,8 @@ export const checkAntigravityGateway = Effect.fn("checkAntigravityGateway")(
     if (status >= 200 && status < 300) {
       if (model === undefined) return;
       const isListed = yield* HttpClientResponse.schemaBodyJson(ModelList)(response).pipe(
-        Effect.map(({ models }) =>
-          models.some(({ name }) => `${name.replace(/^models\//u, "")}-`.startsWith(`${model}-`)),
-        ),
+        Effect.map(({ models }) => models.some(({ name }) => isOffered(name, model))),
+        Effect.timeout(REQUEST_TIMEOUT),
         Effect.orElseSucceed(() => true),
       );
       const detail = isListed ? undefined : yield* whyNotServed(address, key, model);

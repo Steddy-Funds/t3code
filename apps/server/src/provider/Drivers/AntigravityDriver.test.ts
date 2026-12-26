@@ -1652,16 +1652,18 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           .pipe(Effect.flip);
         expect(lookAnswer(look, 0)).toMatchObject({ type: "refused", kind, isNamed: true });
         expect(h.gatewayRequests.at(-1)?.url).toContain("/gemini-test-high:generateContent");
-        const refresh = yield* h.refresh().pipe(Effect.flip);
-        expect(refresh.detail).toContain(reason);
         expect((yield* h.instance.snapshot.getSnapshot).models).toEqual(models);
         expect(h.launches).toHaveLength(started);
+        yield* h.refresh();
+        yield* openOnGateway(h, ANTIGRAVITY_DEFAULT_MODEL).pipe(Effect.scoped);
+        expect(h.launches.filter((launch) => launch.agent).length).toBeGreaterThan(started);
       }),
     );
 
   for (const [does, models, refusal, questions] of [
     ["offers the model", [{ name: "models/gemini-test-low" }], undefined, 0],
     ["offers a level of the model", [{ name: "models/gemini-test-low-high" }], undefined, 0],
+    ["offers a sibling of the model", [{ name: "models/gemini-test-low-lite" }], undefined, 1],
     ["answers for the model all the same", [], undefined, 1],
     ["doesn't know the model", [], "unknown provider for model gemini-test-low", 1],
     ["names no reason", [], "auth_unavailable: no auth available (providers=antigravity)", 1],

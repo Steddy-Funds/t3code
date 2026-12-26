@@ -332,10 +332,7 @@ export function isProviderStartFault(cause: unknown): boolean {
     if (typeof _tag === "string") {
       if (REQUEST_FAULTS.has(_tag)) return false;
       if (_tag === "ProviderSetupError")
-        return (
-          operation === "runtime" ||
-          (typeof detail === "string" && isGatewayText(providerWords(detail)))
-        );
+        return operation === "runtime" || inGatewayWords(detail) !== undefined;
       if (_tag === "ProviderAdapterProtocolError" && reason !== undefined) return false;
       if (_tag.endsWith("RequestError") && REFUSED_REQUEST_CODES.has(code)) return false;
       if (
@@ -442,6 +439,9 @@ function boundedText(value: string, maxLength: number): string {
 
 const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificationUrl);
 
+const inGatewayWords = (text: unknown) =>
+  typeof text === "string" && isGatewayText(providerWords(text)) ? text : undefined;
+
 export function makeProviderFailure(input: {
   readonly cause?: unknown;
   readonly message?: string | undefined;
@@ -458,7 +458,7 @@ export function makeProviderFailure(input: {
   const requestTooLarge =
     input.message !== undefined &&
     (REQUEST_TOO_LARGE_STATUS.test(input.message) || REQUEST_TOO_LARGE_REASON.test(input.message));
-  const providerText = input.providerText ?? input.message;
+  const providerText = input.providerText ?? input.message ?? inGatewayWords(curated.known);
   const words = providerText === undefined ? undefined : providerWords(providerText);
   const isGateway = words !== undefined && isGatewayText(words);
   const reason =

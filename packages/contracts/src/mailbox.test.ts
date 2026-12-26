@@ -110,6 +110,25 @@ describe("a mail draft", () => {
       'The card "shots" names the file "one.png"',
     ],
     [
+      "a card that names a picture by its path",
+      { cards: { shots: card({ preset: "gallery", pictures: ["/work/shots/one.png"] }) } },
+      '"/work/shots/one.png" is a path. Put the path of every file into `files`, such as {"path":"/work/shots/one.png"}, and only its name here: "one.png".',
+    ],
+    [
+      "a document that names a folder",
+      { documents: [{ title: "Plans", file: "docs/" }] },
+      "without a folder",
+    ],
+    [
+      "several files it doesn't have, all named at once",
+      {
+        files: [{ path: "/a/one.png" }],
+        documents: [{ title: "Plan", file: "plan.md" }],
+        cards: { shots: card({ preset: "gallery", pictures: ["one.png", "two.png"] }) },
+      },
+      'Add these to `files`, each with its `path`: "plan.md", "two.png".',
+    ],
+    [
       "a question on a card that isn't there",
       { questions: [question({ card: "constructor" })] },
       'names the card "constructor"',

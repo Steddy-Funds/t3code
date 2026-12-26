@@ -99,7 +99,7 @@ const saidParameters = {
     ),
   ).annotate({ description: "One-click replies beside the questions, such as `Ship it`." }),
   documents: Schema.optional(Schema.Array(MailDocument)).annotate({
-    description: "Contents list: Markdown `file` names in `files`.",
+    description: "Contents list, Markdown.",
   }),
   cards: Schema.optional(cards).annotate({
     description:

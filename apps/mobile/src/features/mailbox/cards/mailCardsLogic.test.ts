@@ -31,10 +31,7 @@ import {
 
 const AT = IsoDateTime.make("2026-12-26T00:00:00.000Z");
 
-const file = (
-  name: string,
-  overrides: Partial<MailFileView> = {},
-): MailFileView =>
+const file = (name: string, overrides: Partial<MailFileView> = {}): MailFileView =>
   ({
     sha256: `sha-${name}`,
     name,
@@ -75,10 +72,7 @@ const cards: MailCards = {
   },
 };
 
-const agentMessage = (
-  seq: number,
-  overrides: Partial<AgentMailMessage> = {},
-): AgentMailMessage =>
+const agentMessage = (seq: number, overrides: Partial<AgentMailMessage> = {}): AgentMailMessage =>
   ({
     id: MailMessageId.make(`00000000-0000-4000-8000-00000000000${seq}`),
     seq,
@@ -140,6 +134,7 @@ describe("preview bullets, gallery subset, result counts, and before/after kind"
       written: {
         title: "Summary",
         message: "Summary",
+        writtenBy: "writer",
         previews: { checks: ["Rewritten bullet"] },
       },
     };
@@ -198,7 +193,9 @@ describe("preview bullets, gallery subset, result counts, and before/after kind"
     expect(mailCardBeforeAfterKind(msg, { before: "old.md", after: "new.txt" })).toBe("text");
     expect(mailCardBeforeAfterKind(msg, { before: "old.pdf", after: "new.pdf" })).toBe("download");
     expect(mailCardBeforeAfterKind(msg, { before: "a.png", after: "new.txt" })).toBe("download");
-    expect(mailCardBeforeAfterKind(msg, { before: "missing.png", after: "b.png" })).toBe("download");
+    expect(mailCardBeforeAfterKind(msg, { before: "missing.png", after: "b.png" })).toBe(
+      "download",
+    );
   });
 });
 
@@ -207,7 +204,12 @@ describe("card comment target validation (wrong card, row, or message)", () => {
   const m2 = userMessage(2, {
     ...EMPTY_MAIL_REPLY,
     comments: [
-      { id: "sent-1", seq: 1, text: "Already sent", on: { what: "result", card: "checks", row: "r1" } },
+      {
+        id: "sent-1",
+        seq: 1,
+        text: "Already sent",
+        on: { what: "result", card: "checks", row: "r1" },
+      },
     ],
   });
   const m3 = agentMessage(3, {
@@ -313,9 +315,27 @@ describe("card comment target validation (wrong card, row, or message)", () => {
       text: "Third message note",
     });
     expect(onThird.comments[0]?.text).toHaveLength(MAIL_COMMENT_MAX_CHARS);
-    expect(mailResultCommentsOn(messages, onThird.comments, { seq: 1, card: "checks", row: "r1" }).waiting.map((c) => c.id)).toEqual(["c-seq1"]);
-    expect(mailResultCommentsOn(messages, onThird.comments, { seq: 1, card: "checks", row: "r1" }).sent.map((c) => c.id)).toEqual(["sent-1"]);
-    expect(mailResultCommentsOn(messages, onThird.comments, { seq: 3, card: "checks", row: "r1" }).waiting.map((c) => c.id)).toEqual(["c-seq3"]);
+    expect(
+      mailResultCommentsOn(messages, onThird.comments, {
+        seq: 1,
+        card: "checks",
+        row: "r1",
+      }).waiting.map((c) => c.id),
+    ).toEqual(["c-seq1"]);
+    expect(
+      mailResultCommentsOn(messages, onThird.comments, {
+        seq: 1,
+        card: "checks",
+        row: "r1",
+      }).sent.map((c) => c.id),
+    ).toEqual(["sent-1"]);
+    expect(
+      mailResultCommentsOn(messages, onThird.comments, {
+        seq: 3,
+        card: "checks",
+        row: "r1",
+      }).waiting.map((c) => c.id),
+    ).toEqual(["c-seq3"]);
 
     expect(
       withMailResultComment(messages, onThird, {
@@ -335,7 +355,9 @@ describe("card comment target validation (wrong card, row, or message)", () => {
       quote: "Revenue +12%",
       text: "Verify Q4 number",
     });
-    expect(mailHtmlCommentsOn(messages, htmlReply.comments, { seq: 1, card: "demo" }).waiting).toEqual([
+    expect(
+      mailHtmlCommentsOn(messages, htmlReply.comments, { seq: 1, card: "demo" }).waiting,
+    ).toEqual([
       {
         id: "h-seq1",
         seq: 1,

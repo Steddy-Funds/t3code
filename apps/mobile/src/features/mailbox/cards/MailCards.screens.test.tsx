@@ -691,7 +691,7 @@ describe("High: card comments survive overlay close, app background, and mail de
       );
     });
     await act(async () => {
-      for (const listener of [...appStateListeners]) listener("background");
+      for (const listener of Array.from(appStateListeners)) listener("background");
     });
     expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
       "Saved on close",
@@ -752,7 +752,7 @@ describe("High: card comments survive overlay close, app background, and mail de
     });
     vi.spyOn(mailboxEnvironment.delay, "run").mockImplementation(() => {
       order.push("delay");
-      return Effect.succeed(undefined);
+      return Effect.undefined;
     });
 
     function PutOffHarness(props: { readonly mail: MailDetail }) {
@@ -858,8 +858,8 @@ describe("High: card comments survive overlay close, app background, and mail de
       const presetButton = dom.querySelector<HTMLButtonElement>("[data-delay-menu] button")!;
       await act(async () => {
         presetButton.click();
-      });
-      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
         await Promise.resolve();
       });
 
@@ -878,7 +878,9 @@ describe("High: card comments survive overlay close, app background, and mail de
       expect(dom.textContent).toContain("1 comment ready");
       expect(dom.textContent).toContain("Flushed by Put off");
     } finally {
-      clearSentMailDraft(mailRef, mail);
+      await act(async () => {
+        clearSentMailDraft(mailRef, mail);
+      });
     }
   });
 
@@ -1007,7 +1009,7 @@ describe("High: card comments survive overlay close, app background, and mail de
       );
     });
     await act(async () => {
-      for (const listener of [...appStateListeners]) listener("background");
+      for (const listener of Array.from(appStateListeners)) listener("background");
     });
     expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
       "Pin flushed on background",
@@ -1023,9 +1025,7 @@ describe("High: card comments survive overlay close, app background, and mail de
     await act(async () => {
       await store.saveMailDraft(mailRef);
     });
-    expect(savedDrafts.at(-1)?.comments.map((c) => c.text)).toEqual([
-      "Pin flushed on editor save",
-    ]);
+    expect(savedDrafts.at(-1)?.comments.map((c) => c.text)).toEqual(["Pin flushed on editor save"]);
 
     await act(async () => {
       setInputValue(

@@ -378,7 +378,8 @@ export const getItemAsync = async () => null;
 export const setItemAsync = async () => undefined;
 export const selectionAsync = async () => undefined;
 export const impactAsync = async () => undefined;
-export const randomUUID = () => globalThis.crypto.randomUUID();
+let nextUuid = 1;
+export const randomUUID = () => `00000000-0000-4000-8000-${String(nextUuid++).padStart(12, "0")}`;
 const auth = () => ({ isLoaded: true, isSignedIn: false });
 
 const defaults: Readonly<Record<string, unknown>> = {

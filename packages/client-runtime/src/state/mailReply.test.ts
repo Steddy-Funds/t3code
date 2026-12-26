@@ -3,12 +3,19 @@ import {
   MailId,
   MailMessageId,
   type MailReply,
+  type MailStatus,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mailPanelForReply, resolveComposerPanel, withoutPanelFile } from "./composerPanel.ts";
-import { answeredMailQuestions, isPolicyOnlyReply, mailQuestionsAreRows } from "./mailQuestions.ts";
+import {
+  answerableMailQuestions,
+  answeredMailQuestions,
+  canAnswerMailQuestion,
+  isPolicyOnlyReply,
+  mailQuestionsAreRows,
+} from "./mailQuestions.ts";
 
 import {
   type AgentMailMessage,
@@ -491,5 +498,74 @@ describe("policy agent questions", () => {
         ],
       }),
     ).toBe(false);
+  });
+
+  it.each([
+    [
+      "incoming while waiting on writer",
+      { state: "incoming", waitsFor: "writer" } satisfies MailStatus,
+      true,
+      true,
+    ],
+    [
+      "incoming while waiting on screener",
+      { state: "incoming", waitsFor: "screener" } satisfies MailStatus,
+      true,
+      true,
+    ],
+    ["open", { state: "open" } satisfies MailStatus, true, true],
+    ["delayed", { state: "delayed", until: later(30) } satisfies MailStatus, true, true],
+    [
+      "held after answering",
+      { state: "held", outcome: "answered", undoUntil: later(10) } satisfies MailStatus,
+      false,
+      true,
+    ],
+    [
+      "closed after answering",
+      { state: "closed", outcome: "answered", closedAt: at } satisfies MailStatus,
+      false,
+      true,
+    ],
+    [
+      "held after done",
+      { state: "held", outcome: "done", undoUntil: later(10) } satisfies MailStatus,
+      false,
+      false,
+    ],
+    [
+      "closed as done",
+      { state: "closed", outcome: "done", closedAt: at } satisfies MailStatus,
+      false,
+      false,
+    ],
+    [
+      "withdrawn",
+      { state: "closed", outcome: "withdrawn", closedAt: at } satisfies MailStatus,
+      false,
+      false,
+    ],
+    [
+      "returned by policy agent",
+      { state: "closed", outcome: "returned", closedAt: at } satisfies MailStatus,
+      false,
+      false,
+    ],
+  ])("allows answering the right questions when %s", (_, status, allowsAgent, allowsPolicy) => {
+    const target = { status };
+    expect(canAnswerMailQuestion(target, agentQ)).toBe(allowsAgent);
+    expect(canAnswerMailQuestion(target, policyQ)).toBe(allowsPolicy);
+    const expected = [...(allowsAgent ? [agentQ] : []), ...(allowsPolicy ? [policyQ] : [])];
+    expect(answerableMailQuestions(target, [agentQ, policyQ])).toEqual(expected);
+    const draft: MailReply = {
+      ...EMPTY_MAIL_REPLY,
+      answers: {
+        [agentQ.id]: { picked: ["Yes"] },
+        [policyQ.id]: { picked: ["Always"] },
+      },
+    };
+    expect(
+      Object.keys(openMailReply(draft, answerableMailQuestions(target, [agentQ, policyQ])).answers),
+    ).toEqual(expected.map(({ id }) => id));
   });
 });

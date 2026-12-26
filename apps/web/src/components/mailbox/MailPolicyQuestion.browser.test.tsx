@@ -13,8 +13,12 @@ import type { RpcSession, WsRpcProtocolClient } from "@t3tools/client-runtime/rp
 import { AssetUrlMinter } from "@t3tools/client-runtime/state/assets";
 import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
 import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
-import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
-import { EMPTY_MAIL_REPLY } from "@t3tools/client-runtime/state/mailReply";
+import {
+  askedMailQuestion,
+  isPolicyAgentQuestion,
+  isPolicyOnlyReply,
+} from "@t3tools/client-runtime/state/mailQuestions";
+import { EMPTY_MAIL_REPLY, isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import {
   AuthStandardClientScopes,
   EnvironmentId,
@@ -22,6 +26,7 @@ import {
   MailId,
   MailMessageId,
   MailNotFoundError,
+  MailNotYourTurnError,
   ORCHESTRATION_PROTOCOL_VERSION,
   ServerConfig,
   ThreadId,
@@ -32,6 +37,7 @@ import {
   type MailMessageView,
   type MailReplyInput,
   type MailSummary,
+  type MailUndoInput,
   type MailboxSnapshot,
 } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
@@ -272,11 +278,18 @@ function createController() {
           : Effect.succeed(detail);
       }),
     [WS_METHODS.mailboxReply]: (input: MailReplyInput) =>
-      Effect.sync(() => {
-        replyCalls.push(input);
+      Effect.suspend(() => {
         const [entry] = input.mails;
         const current = mails.get(entry.mailId)!;
         const policyOnly = isPolicyOnlyReply(current.messages, entry.reply);
+        const hasAgentAnswer = Object.keys(entry.reply.answers).some(
+          (id) => !isPolicyAgentQuestion(askedMailQuestion(current.messages, id)),
+        );
+        const takesTurn = entry.reply.action !== undefined || hasAgentAnswer;
+        if (takesTurn && !isUsersTurn(current)) {
+          return Effect.fail(new MailNotYourTurnError({ mailId: entry.mailId }));
+        }
+        replyCalls.push(input);
         const nextSeq = current.messages.reduce((max, { seq }) => Math.max(max, seq), 0) + 1;
         const userMessage: MailMessageView = {
           id: entry.messageId,
@@ -299,8 +312,34 @@ function createController() {
           draft: null,
           messages: [...current.messages, userMessage],
         });
+        if (current.status.state === "closed" || nextStatus.state === "closed") {
+          closedRevision += 1;
+        }
         publish();
-        return { now: BASE_TIME, undoUntil: UNDO_TIME };
+        return Effect.succeed({ now: BASE_TIME, undoUntil: UNDO_TIME });
+      }),
+    [WS_METHODS.mailboxUndo]: (input: MailUndoInput) =>
+      Effect.sync(() => {
+        for (const { mailId, messageId } of input.mails) {
+          const current = mails.get(mailId);
+          if (current === undefined) continue;
+          const removed = current.messages.find((message) => message.id === messageId);
+          const policyOnly =
+            removed?.by === "user" && isPolicyOnlyReply(current.messages, removed.reply);
+          const nextStatus = policyOnly ? current.status : ({ state: "open" } as const);
+          const [first, ...rest] = current.messages.filter((message) => message.id !== messageId);
+          if (first === undefined) continue;
+          mails.set(mailId, {
+            ...current,
+            revision: current.revision + 1,
+            status: nextStatus,
+            messages: [first, ...rest],
+          });
+          if (current.status.state === "closed" || nextStatus.state === "closed") {
+            closedRevision += 1;
+          }
+        }
+        publish();
       }),
     [WS_METHODS.mailboxSaveDraft]: () => Effect.succeed({ outcome: "saved" as const, draft: null }),
     [WS_METHODS.mailboxOpened]: () => Effect.void,
@@ -452,6 +491,11 @@ function createController() {
       const http = installHttp();
       return {
         replyCalls: () => replyCalls,
+        updateMail: (detail: MailDetail) => {
+          mails.set(detail.id, detail);
+          if (detail.status.state === "closed") closedRevision += 1;
+          publish();
+        },
         [Symbol.dispose]: () => {
           http[Symbol.dispose]();
           clearHeldMails();
@@ -520,6 +564,12 @@ function makeMailboxRouter(initialPath: string) {
     history: createMemoryHistory({ initialEntries: [initialPath] }),
     disableGlobalCatchBoundary: true,
   });
+}
+
+async function desktopViewport() {
+  const { innerWidth, innerHeight } = window;
+  await page.viewport(1280, 800);
+  return { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
 }
 
 async function openMail(mailId: MailId) {
@@ -1047,6 +1097,532 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
     const plainPending = items.nth(3);
     await expect.element(plainPending.getByText("Plain pending reply")).toBeVisible();
     expect(plainPending.getByText(/Goes to Office when it's back/u).query()).toBeNull();
+  });
+
+  it("keeps policy questions answerable off the user's turn while locking agent questions and chips", async () => {
+    const reopenedId = MailId.make("00000000-0000-4000-8000-000000000641");
+    const draftedId = MailId.make("00000000-0000-4000-8000-000000000642");
+    const agentQ = {
+      id: "grant-token",
+      header: "Staging token",
+      question: "Grant the 24-hour staging token?",
+      options: [{ label: "Approve" }, { label: "Deny" }],
+    };
+    const policyQ = {
+      id: "standing-rule",
+      header: "Standing rule",
+      question: "Approve read-only staging tokens automatically next time?",
+      options: [{ label: "Always allow" }, { label: "Keep asking" }],
+      askedBy: "policy_agent" as const,
+    };
+    const reopenedMail = makeMail(reopenedId, {
+      status: { state: "closed", outcome: "answered", closedAt: BASE_TIME },
+      questionCount: 2,
+      questions: [agentQ, policyQ],
+      actions: [{ id: "approve", label: "Approve" }],
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000651"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Requesting staging token.",
+          questions: [agentQ, policyQ],
+          actions: [{ id: "approve", label: "Approve" }],
+          files: [],
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000652"),
+          seq: 2,
+          at: BASE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            action: { id: "approve", label: "Approve" },
+          },
+          delivery: { reached: "thread", at: BASE_TIME },
+        },
+      ],
+    });
+    const draftedMail = makeMail(draftedId, {
+      questionCount: 2,
+      questions: [agentQ, policyQ],
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000653"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Requesting another staging token.",
+          questions: [agentQ, policyQ],
+          files: [],
+        },
+      ],
+    });
+
+    using run = controller.start([reopenedMail, draftedMail]);
+
+    {
+      await using view = await openMail(reopenedId);
+      const policyRegion = view.screen.getByRole("region", { name: "Policy agent" });
+      await expect.element(policyRegion).toBeVisible();
+      await expect.element(view.screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+      await expect.element(view.screen.getByRole("button", { name: "Deny" })).toBeDisabled();
+      expect(view.screen.getByRole("button", { name: "Done", exact: true }).query()).toBeNull();
+      await expect.element(view.screen.getByRole("button", { name: "0/1 question" })).toBeVisible();
+
+      const alwaysButton = policyRegion.getByRole("button", { name: /Always allow/u });
+      await expect.element(alwaysButton).toBeEnabled();
+      await userEvent.click(alwaysButton);
+      await expect.element(view.screen.getByRole("button", { name: "1/1 question" })).toBeVisible();
+
+      const sendButton = view.screen.getByRole("button", { name: "Send", exact: true });
+      await expect.element(sendButton).toBeEnabled();
+      await userEvent.click(sendButton);
+
+      await vi.waitFor(() => {
+        expect(run.replyCalls()).toHaveLength(1);
+      });
+      expect(run.replyCalls()[0]?.mails[0]?.reply.answers).toEqual({
+        [policyQ.id]: { picked: ["Always allow"] },
+      });
+      await expect
+        .element(view.screen.getByRole("list", { name: "Conversation" }).getByText("Always allow"))
+        .toBeVisible();
+    }
+
+    {
+      await using view = await openMail(draftedId);
+      const policyRegion = view.screen.getByRole("region", { name: "Policy agent" });
+      await expect.element(policyRegion).toBeVisible();
+      await userEvent.click(view.screen.getByRole("button", { name: "Approve" }));
+      await userEvent.click(policyRegion.getByRole("button", { name: "Always allow" }));
+
+      run.updateMail({
+        ...draftedMail,
+        revision: 2,
+        status: { state: "held", outcome: "answered", undoUntil: UNDO_TIME },
+        messages: [
+          ...draftedMail.messages,
+          {
+            id: MailMessageId.make("00000000-0000-4000-8000-000000000654"),
+            seq: 2,
+            at: BASE_TIME,
+            by: "user",
+            lastSeen: 1,
+            surface: "desktop",
+            reply: { ...EMPTY_MAIL_REPLY, text: "Handled on desktop" },
+            delivery: { reached: "not_yet" },
+          },
+        ],
+      });
+
+      await expect.element(view.screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+      const alwaysButton = policyRegion.getByRole("button", { name: /Always allow/u });
+      await expect.element(alwaysButton).toBeEnabled();
+      await expect.element(alwaysButton).toHaveAttribute("aria-pressed", "true");
+      await expect.element(view.screen.getByRole("textbox", { name: /Reply to/u })).toBeEnabled();
+
+      const sendButton = view.screen.getByRole("button", { name: "Send", exact: true });
+      await expect.element(sendButton).toBeEnabled();
+      await userEvent.click(sendButton);
+
+      await vi.waitFor(() => {
+        expect(run.replyCalls()).toHaveLength(2);
+      });
+      expect(run.replyCalls()[1]?.mails[0]?.reply.answers).toEqual({
+        [policyQ.id]: { picked: ["Always allow"] },
+      });
+    }
+  });
+
+  it("keeps closed and withdrawn mails locked even when a policy question is open", async () => {
+    const withdrawnId = MailId.make("00000000-0000-4000-8000-000000000643");
+    const doneId = MailId.make("00000000-0000-4000-8000-000000000644");
+    const agentQ = {
+      id: "grant-token",
+      header: "Staging token",
+      question: "Grant the 24-hour staging token?",
+      options: [{ label: "Approve" }, { label: "Deny" }],
+    };
+    const policyQ = {
+      id: "standing-rule",
+      header: "Standing rule",
+      question: "Approve read-only staging tokens automatically next time?",
+      options: [{ label: "Always allow" }, { label: "Keep asking" }],
+      askedBy: "policy_agent" as const,
+    };
+    const draft = {
+      reply: {
+        ...EMPTY_MAIL_REPLY,
+        answers: { [policyQ.id]: { picked: ["Always allow"] } },
+      },
+      savedAt: BASE_TIME,
+    };
+    const withdrawnMail = makeMail(withdrawnId, {
+      status: { state: "closed", outcome: "withdrawn", closedAt: BASE_TIME },
+      closing: { outcome: "withdrawn", closedAt: BASE_TIME },
+      questionCount: 2,
+      questions: [agentQ, policyQ],
+      draft,
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000655"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Withdrawn request.",
+          questions: [agentQ, policyQ],
+          files: [],
+        },
+      ],
+    });
+    const doneMail = makeMail(doneId, {
+      status: { state: "closed", outcome: "done", closedAt: BASE_TIME },
+      closing: { outcome: "done", closedAt: BASE_TIME, surface: "desktop" },
+      questionCount: 1,
+      questions: [policyQ],
+      draft,
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000656"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Done request.",
+          questions: [policyQ],
+          files: [],
+        },
+      ],
+    });
+
+    using _run = controller.start([withdrawnMail, doneMail]);
+
+    {
+      await using view = await openMail(withdrawnId);
+      const policyRegion = view.screen.getByRole("region", { name: "Policy agent" });
+      await expect.element(view.screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+      const alwaysButton = policyRegion.getByRole("button", { name: "Always allow" });
+      await expect.element(alwaysButton).toBeDisabled();
+      await expect.element(alwaysButton).toHaveAttribute("aria-pressed", "false");
+      await expect
+        .element(view.screen.getByRole("button", { name: "Send", exact: true }))
+        .toBeDisabled();
+      expect(view.screen.getByRole("button", { name: /\d+\/\d+ question/u }).query()).toBeNull();
+    }
+
+    {
+      await using view = await openMail(doneId);
+      const policyRegion = view.screen.getByRole("region", { name: "Policy agent" });
+      const alwaysButton = policyRegion.getByRole("button", { name: "Always allow" });
+      await expect.element(alwaysButton).toBeDisabled();
+      await expect.element(alwaysButton).toHaveAttribute("aria-pressed", "false");
+      await expect
+        .element(view.screen.getByRole("button", { name: "Send", exact: true }))
+        .toBeDisabled();
+    }
+  });
+
+  it("never quotes a policy answer in the closed notice and keeps the closing surface after a policy-only reply", async () => {
+    const wordsAndPolicyId = MailId.make("00000000-0000-4000-8000-000000000645");
+    const agentAndPolicyId = MailId.make("00000000-0000-4000-8000-000000000646");
+    const agentQ = {
+      id: "grant-token",
+      header: "Staging token",
+      question: "Grant the 24-hour staging token?",
+      options: [{ label: "Approve" }, { label: "Deny" }],
+    };
+    const policyQ = {
+      id: "standing-rule",
+      header: "Standing rule",
+      question: "Approve read-only staging tokens automatically next time?",
+      options: [{ label: "Always allow" }, { label: "Keep asking" }],
+      askedBy: "policy_agent" as const,
+    };
+    const policyQ2 = {
+      id: "audit-rule",
+      header: "Audit rule",
+      question: "Log future staging grants automatically?",
+      options: [{ label: "Log all" }, { label: "Skip" }],
+      askedBy: "policy_agent" as const,
+    };
+    const wordsMail = makeMail(wordsAndPolicyId, {
+      questionCount: 2,
+      questions: [agentQ, policyQ],
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000657"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Requesting staging token.",
+          questions: [agentQ, policyQ],
+          files: [],
+        },
+      ],
+    });
+    const bothMail = makeMail(agentAndPolicyId, {
+      questionCount: 3,
+      questions: [agentQ, policyQ, policyQ2],
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000658"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Requesting staging token.",
+          questions: [agentQ, policyQ, policyQ2],
+          files: [],
+        },
+      ],
+    });
+
+    using run = controller.start([wordsMail, bothMail]);
+
+    {
+      await using view = await openMail(wordsAndPolicyId);
+      await expect.element(view.screen.getByRole("region", { name: "Policy agent" })).toBeVisible();
+
+      run.updateMail({
+        ...wordsMail,
+        revision: 2,
+        status: { state: "held", outcome: "answered", undoUntil: UNDO_TIME },
+        messages: [
+          ...wordsMail.messages,
+          {
+            id: MailMessageId.make("00000000-0000-4000-8000-000000000659"),
+            seq: 2,
+            at: BASE_TIME,
+            by: "user",
+            lastSeen: 1,
+            surface: "desktop",
+            reply: {
+              ...EMPTY_MAIL_REPLY,
+              text: "Go ahead for 24h",
+              answers: { [policyQ.id]: { picked: ["Always allow"] } },
+            },
+            delivery: { reached: "not_yet" },
+          },
+        ],
+      });
+
+      const alert = view.screen.getByRole("alert");
+      await expect.element(alert).toBeVisible();
+      await expect.element(alert.getByText(/Answered in the desktop app/u)).toBeVisible();
+      expect(alert.element().textContent).not.toContain("Always allow");
+    }
+
+    {
+      await using view = await openMail(agentAndPolicyId);
+      await expect.element(view.screen.getByRole("region", { name: "Policy agent" })).toBeVisible();
+
+      const answeredMessages: MailDetail["messages"] = [
+        ...bothMail.messages,
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000660"),
+          seq: 2,
+          at: BASE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "desktop",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            answers: {
+              [agentQ.id]: { picked: ["Approve"] },
+              [policyQ.id]: { picked: ["Always allow"] },
+            },
+          },
+          delivery: { reached: "not_yet" },
+        },
+      ];
+      run.updateMail({
+        ...bothMail,
+        revision: 2,
+        status: { state: "held", outcome: "answered", undoUntil: UNDO_TIME },
+        messages: answeredMessages,
+      });
+
+      const alert = view.screen.getByRole("alert");
+      await expect.element(alert).toBeVisible();
+      await expect
+        .element(alert.getByText(/Answered in the desktop app · "Approve"/u))
+        .toBeVisible();
+      expect(alert.element().textContent).not.toContain("Always allow");
+
+      run.updateMail({
+        ...bothMail,
+        revision: 3,
+        status: { state: "held", outcome: "answered", undoUntil: UNDO_TIME },
+        messages: [
+          ...answeredMessages,
+          {
+            id: MailMessageId.make("00000000-0000-4000-8000-000000000661"),
+            seq: 3,
+            at: BASE_TIME,
+            by: "user",
+            lastSeen: 1,
+            surface: "mobile",
+            reply: {
+              ...EMPTY_MAIL_REPLY,
+              answers: { [policyQ2.id]: { picked: ["Log all"] } },
+            },
+            delivery: { reached: "not_yet" },
+          },
+        ],
+      });
+
+      await expect
+        .element(alert.getByText(/Answered in the desktop app · "Approve"/u))
+        .toBeVisible();
+      expect(alert.element().textContent).not.toContain("Answered on your phone");
+      expect(alert.element().textContent).not.toContain("Log all");
+    }
+  });
+
+  it("renders the shield in the sent bubble only for askedBy policy_agent, not an agent question headed Policy agent", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000647");
+    const lookalikeAgentQ = {
+      id: "agent-lookalike",
+      header: "Policy agent",
+      question: "Use the staging policy profile?",
+      options: [{ label: "Yes" }, { label: "No" }],
+    };
+    const realPolicyQ = {
+      id: "real-policy",
+      header: "Standing rule",
+      question: "Approve staging profiles automatically next time?",
+      options: [{ label: "Always allow" }, { label: "Keep asking" }],
+      askedBy: "policy_agent" as const,
+    };
+    const detail = makeMail(mailId, {
+      status: { state: "closed", outcome: "answered", closedAt: BASE_TIME },
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000662"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Confirm policy profile.",
+          questions: [lookalikeAgentQ, realPolicyQ],
+          files: [],
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000663"),
+          seq: 2,
+          at: BASE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            answers: {
+              [lookalikeAgentQ.id]: { picked: ["Yes"] },
+              [realPolicyQ.id]: { picked: ["Always allow"] },
+            },
+          },
+          delivery: { reached: "thread", at: BASE_TIME },
+        },
+      ],
+    });
+
+    using _run = controller.start([detail]);
+    await using view = await openMail(mailId);
+
+    const conversation = view.screen.getByRole("list", { name: "Conversation" });
+    await expect.element(conversation).toBeVisible();
+    const terms = [...conversation.element().querySelectorAll("dt")];
+    const agentTerm = terms.find((el) => el.textContent?.trim() === "Policy agent");
+    const policyTerm = terms.find(
+      (el) => el.textContent?.trim() === "Policy agent · Standing rule",
+    );
+    expect(agentTerm).toBeDefined();
+    expect(policyTerm).toBeDefined();
+    expect(agentTerm?.querySelector("svg")).toBeNull();
+    expect(policyTerm?.querySelector("svg")).not.toBeNull();
+  });
+
+  it("clears an earlier mail's Sent Undo toast after sending a policy-only reply in another mail", async () => {
+    await using _desktop = await desktopViewport();
+    const firstId = MailId.make("00000000-0000-4000-8000-000000000648");
+    const secondId = MailId.make("00000000-0000-4000-8000-000000000649");
+    const agentQ = {
+      id: "grant-token",
+      header: "Staging token",
+      question: "Grant the 24-hour staging token?",
+      options: [{ label: "Approve" }, { label: "Deny" }],
+    };
+    const policyQ = {
+      id: "standing-rule",
+      header: "Standing rule",
+      question: "Approve read-only staging tokens automatically next time?",
+      options: [{ label: "Always allow" }, { label: "Keep asking" }],
+      askedBy: "policy_agent" as const,
+    };
+    const firstMail = makeMail(firstId, {
+      title: "First staging mail",
+      originalTitle: "First staging mail",
+      actions: [{ id: "approve", label: "Approve" }],
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000664"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Approve the first request.",
+          actions: [{ id: "approve", label: "Approve" }],
+          files: [],
+        },
+      ],
+    });
+    const secondMail = makeMail(secondId, {
+      title: "Second staging mail",
+      originalTitle: "Second staging mail",
+      questionCount: 2,
+      questions: [agentQ, policyQ],
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000665"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Approve the second request.",
+          questions: [agentQ, policyQ],
+          files: [],
+        },
+      ],
+    });
+
+    using run = controller.start([firstMail, secondMail]);
+    await using view = await openMail(firstId);
+
+    await userEvent.click(view.screen.getByRole("button", { name: "Approve" }));
+    await vi.waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(`/mailbox/${secondId}`);
+    });
+
+    const toast = view.screen.getByRole("status");
+    await expect.element(toast).toBeVisible();
+    await expect.element(toast.getByText('Sent "Approve"')).toBeVisible();
+
+    const policyRegion = view.screen.getByRole("region", { name: "Policy agent" });
+    await userEvent.click(policyRegion.getByRole("button", { name: "Always allow" }));
+    await userEvent.click(view.screen.getByRole("button", { name: "Send", exact: true }));
+
+    await vi.waitFor(() => {
+      expect(run.replyCalls()).toHaveLength(2);
+    });
+    expect(view.router.state.location.pathname).toBe(`/mailbox/${secondId}`);
+    expect(view.screen.getByRole("status").query()).toBeNull();
+
+    const conversation = view.screen.getByRole("list", { name: "Conversation" });
+    const inlineUndo = conversation.getByRole("button", { name: "Undo" });
+    await expect.element(inlineUndo).toBeVisible();
+    await userEvent.click(inlineUndo);
+
+    await expect.element(policyRegion.getByRole("button", { name: "Always allow" })).toBeVisible();
+    expect(view.screen.getByRole("status").query()).toBeNull();
   });
 
   it("shows both a policy agent question and a composer panel, keeping the panel open after a policy-only reply", async () => {

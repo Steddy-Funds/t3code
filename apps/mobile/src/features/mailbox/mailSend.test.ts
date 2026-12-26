@@ -527,4 +527,35 @@ describe("createKeptPerMail storage safety", () => {
       b: { text: "keep-b" },
     });
   });
+
+  it("keeps the earlier stored copy on disk when a later write fails schema encoding", async () => {
+    const BoundedSchema = Schema.Struct({
+      text: Schema.String.check(Schema.isMaxLength(20)),
+    });
+    const backing = memoryBacking();
+    backing.raw = JSON.stringify({
+      keep: { text: "short-valid" },
+      other: { text: "ok" },
+    });
+    const kept = createKeptPerMail(backing, BoundedSchema);
+    await kept.ready();
+
+    kept.write("keep", { text: "x".repeat(50) });
+    kept.write("added", { text: "new" });
+    await kept.flush();
+
+    expect(JSON.parse(backing.raw ?? "{}")).toEqual({
+      keep: { text: "short-valid" },
+      other: { text: "ok" },
+      added: { text: "new" },
+    });
+
+    kept.write("keep", null);
+    await kept.flush();
+
+    expect(JSON.parse(backing.raw ?? "{}")).toEqual({
+      other: { text: "ok" },
+      added: { text: "new" },
+    });
+  });
 });

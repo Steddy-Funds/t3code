@@ -1267,14 +1267,17 @@ class EnvironmentConnectHttpApi extends HttpApiGroup.make("connect")
   ) {}
 
 export const PeerLinkIdentitySyncPayload = Schema.Struct({
+  section: Schema.optionalKey(Schema.Literals(["roster", "overrides"])),
+  requestedHashes: Schema.optionalKey(Schema.Array(Sha256Hex).check(Schema.isMaxLength(500))),
   rosterEntries: Schema.Array(SignedRosterEntry).check(Schema.isMaxLength(500)),
   overrides: Schema.Array(OverrideRecord).check(Schema.isMaxLength(500)),
 });
 export type PeerLinkIdentitySyncPayload = typeof PeerLinkIdentitySyncPayload.Type;
 
 export const PeerLinkIdentitySyncResponse = Schema.Struct({
-  rosterEntries: Schema.Array(SignedRosterEntry),
-  overrides: Schema.Array(OverrideRecord),
+  hashes: Schema.optionalKey(Schema.Array(Sha256Hex)),
+  rosterEntries: Schema.Array(SignedRosterEntry).check(Schema.isMaxLength(500)),
+  overrides: Schema.Array(OverrideRecord).check(Schema.isMaxLength(500)),
   rejectedRosterHashes: Schema.optional(Schema.Array(Sha256Hex)),
 });
 export type PeerLinkIdentitySyncResponse = typeof PeerLinkIdentitySyncResponse.Type;

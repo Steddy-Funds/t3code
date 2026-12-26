@@ -270,6 +270,14 @@ const make = Effect.gen(function* () {
   const isOwnLoopback = yield* LoopbackHost;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
   const linkedPubSub = yield* PubSub.unbounded<EnvironmentId>();
+  const offline = new Set<EnvironmentId>();
+  const noteAvailability = Effect.fn("PeerLinks.noteAvailability")(function* (
+    environmentId: EnvironmentId,
+    online: boolean,
+  ) {
+    if (!online) offline.add(environmentId);
+    else if (offline.delete(environmentId)) yield* PubSub.publish(linkedPubSub, environmentId);
+  });
 
   /** A fresh name for one link's token; the row records it. */
   const newSecretName = random.randomBytes(16).pipe(
@@ -679,6 +687,7 @@ const make = Effect.gen(function* () {
         );
       }
     }
+    offline.delete(linked.environmentId);
     yield* PubSub.publish(linkedPubSub, linked.environmentId);
     return { link: linked, alreadyLinked: false };
   });
@@ -709,6 +718,7 @@ const make = Effect.gen(function* () {
         answersAs(url, link.environmentId).pipe(Effect.flatMap(Effect.fromOption)),
       ),
     ).pipe(Effect.timeoutOption(LIST_PROBE_TIMEOUT), Effect.orElseSucceed(Option.none));
+    yield* noteAvailability(link.environmentId, Option.isSome(answered));
     if (Option.isNone(answered)) return { ...link, status: "unreachable" };
     return { ...(yield* withLabel(link, answered.value.label)), status: "reachable" };
   });
@@ -870,6 +880,7 @@ const make = Effect.gen(function* () {
                 ),
               ),
             ).pipe(Effect.option);
+      yield* noteAvailability(environmentId, Option.isSome(answered));
       if (Option.isNone(answered)) {
         return yield* new PeerLinkError({
           reason: "unreachable",
@@ -909,7 +920,7 @@ const make = Effect.gen(function* () {
               WHERE environment_id = ${environmentId}
             `,
       ),
-      Effect.asVoid,
+      Effect.andThen(noteAvailability(environmentId, outcome.error === null)),
       Effect.ignoreCause({ log: true }),
     );
 

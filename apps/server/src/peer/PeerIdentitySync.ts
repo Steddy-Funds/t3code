@@ -1,7 +1,8 @@
 import {
   EnvironmentHttpApi,
   type EnvironmentId,
-  type IdentityRosterSnapshot,
+  type PeerLinkIdentitySyncPayload,
+  type PeerLinkIdentitySyncResponse,
   type OverrideRecord,
   type Sha256Hex,
   type SignedRosterEntry,
@@ -11,6 +12,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
+import { sha256Hex } from "@t3tools/shared/signedText";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
@@ -37,7 +41,13 @@ export type PeerIdentitySyncOutcome =
     }
   | {
       readonly environmentId: EnvironmentId;
-      readonly status: "unsupported" | "unreachable" | "disabled";
+      readonly status:
+        | "unsupported"
+        | "unreachable"
+        | "disabled"
+        | "refused"
+        | "invalid_response"
+        | "storage_error";
     };
 
 export class PeerIdentitySync extends Context.Service<
@@ -49,175 +59,201 @@ export class PeerIdentitySync extends Context.Service<
   }
 >()("t3/peer/PeerIdentitySync") {}
 
-function readLocalOverrides(
+const rosterRecords = Effect.fn("PeerIdentitySync.rosterRecords")(function* (
+  roster: IdentityRoster.IdentityRoster["Service"],
+) {
+  const current = yield* roster.current;
+  const records = new Map<Sha256Hex, SignedRosterEntry>();
+  for (const entry of current.log)
+    if (!entry.pinned) records.set(rosterEntryContentHash(entry), entry);
+  return records;
+});
+const overrideRecords = Effect.fn("PeerIdentitySync.overrideRecords")(function* (
   overrides: Overrides.Overrides["Service"],
-): Effect.Effect<ReadonlyArray<OverrideRecord>> {
-  return Stream.runHead(overrides.changes).pipe(
-    Effect.map(
-      Option.match({
-        onNone: (): ReadonlyArray<OverrideRecord> => [],
-        onSome: (snapshot) => snapshot.overrides,
-      }),
+) {
+  const current = yield* Stream.runHead(overrides.changes);
+  const records = new Map<Sha256Hex, OverrideRecord>();
+  if (Option.isSome(current))
+    for (const record of current.value.overrides)
+      records.set(sha256Hex(stableStringify(record)), record);
+  return records;
+});
+const receiveOverrides = (
+  overrides: Overrides.Overrides["Service"],
+  items: ReadonlyArray<OverrideRecord>,
+) =>
+  overrides.sync(items).pipe(
+    Effect.catchIf(
+      (error) => error.code === "not_available",
+      () => Effect.succeed({ added: 0, rejected: items.length }),
     ),
-    Effect.orElseSucceed((): ReadonlyArray<OverrideRecord> => []),
   );
+function select<A>(records: Map<Sha256Hex, A>, hashes: readonly Sha256Hex[]) {
+  const items: A[] = [];
+  for (const hash of hashes) {
+    const record = records.get(hash);
+    if (record !== undefined) items.push(record);
+  }
+  return items;
 }
+export const answerExchange = Effect.fn("PeerIdentitySync.answerExchange")(function* (
+  roster: IdentityRoster.IdentityRoster["Service"],
+  overrides: Overrides.Overrides["Service"],
+  input: PeerLinkIdentitySyncPayload,
+) {
+  const requested = input.requestedHashes;
+  if (input.section === "overrides") {
+    if (input.overrides.length) yield* receiveOverrides(overrides, input.overrides);
+    if (requested?.length === 0) return { rosterEntries: [], overrides: [] };
+    const records = yield* overrideRecords(overrides);
+    return {
+      rosterEntries: [],
+      overrides: select(records, requested ?? []),
+      ...(requested ? {} : { hashes: [...records.keys()] }),
+    };
+  }
+  if (input.rosterEntries.length) yield* roster.sync(input.rosterEntries);
+  const records = yield* rosterRecords(roster);
+  const rejectedRosterHashes = input.rosterEntries
+    .map(rosterEntryContentHash)
+    .filter((hash) => !records.has(hash));
+  return {
+    rosterEntries: select(records, requested ?? []),
+    overrides: [],
+    rejectedRosterHashes,
+    ...(requested ? {} : { hashes: [...records.keys()] }),
+  };
+});
 
 const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
-  const identityRoster = yield* IdentityRoster.IdentityRoster;
+  const roster = yield* IdentityRoster.IdentityRoster;
   const overrides = yield* Overrides.Overrides;
-  const httpClient = yield* HttpClient.HttpClient;
+  const http = yield* HttpClient.HttpClient;
   const scope = yield* Effect.scope;
-  const refusedByPeer = new Map<EnvironmentId, Set<string>>();
-  const peerLocks = new Map<EnvironmentId, Semaphore.Semaphore>();
-
-  const lockForPeer = (environmentId: EnvironmentId) =>
-    Effect.suspend(() => {
-      const existing = peerLocks.get(environmentId);
-      if (existing !== undefined) return Effect.succeed(existing);
-      return Semaphore.make(1).pipe(
-        Effect.tap((sem) =>
-          Effect.sync(() => {
-            peerLocks.set(environmentId, sem);
-          }),
-        ),
-      );
-    });
-
-  const syncPeerUnlocked = Effect.fn("PeerIdentitySync.syncPeer")(function* (
-    environmentId: EnvironmentId,
-  ): Effect.fn.Return<PeerIdentitySyncOutcome> {
-    if (links.disabled !== undefined) {
-      return { environmentId, status: "disabled" };
-    }
-
-    const resolved = yield* links.resolve(environmentId).pipe(Effect.option);
-    if (Option.isNone(resolved)) {
-      return { environmentId, status: "unreachable" };
-    }
-    const peer = resolved.value;
-    if (peer.capabilities.linkIdentitySync !== true) {
-      return { environmentId, status: "unsupported" };
-    }
-
-    const localRoster = yield* identityRoster.current.pipe(
-      Effect.orElseSucceed((): IdentityRosterSnapshot => ({
-        keys: [],
-        log: [],
-        hasRecoveryBreak: false,
-        updatedAt: null,
-      })),
-    );
-    const refused = refusedByPeer.get(environmentId);
-    const outgoingRosterEntries = localRoster.log.filter(
-      (entry): entry is SignedRosterEntry =>
-        entry.pinned !== true && !(refused?.has(rosterEntryContentHash(entry)) ?? false),
-    );
-    const outgoingOverrides = yield* readLocalOverrides(overrides);
-
+  const locks = new Map<EnvironmentId, Semaphore.Semaphore>();
+  const exchange = Effect.fn("PeerIdentitySync.exchange")(function* (environmentId: EnvironmentId) {
+    const peer = yield* links.resolve(environmentId);
+    if (!peer.capabilities.linkIdentitySync)
+      return { environmentId, status: "unsupported" as const };
     const api = yield* HttpApiClient.make(PeerLinkIdentitySyncApi, { baseUrl: peer.url }).pipe(
-      Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.provideService(HttpClient.HttpClient, http),
     );
-
-    const response = yield* api.peerLink
-      .identitySync({
-        headers: { authorization: `Bearer ${peer.token}` },
-        payload: {
-          rosterEntries: outgoingRosterEntries,
-          overrides: [...outgoingOverrides],
-        },
-      })
-      .pipe(Effect.timeout(PeerLinks.probeTimeout(peer.url)), Effect.option);
-
-    if (Option.isNone(response)) {
-      return { environmentId, status: "unreachable" };
-    }
-
-    const peerRejectedHashes = response.value.rejectedRosterHashes ?? [];
-    if (peerRejectedHashes.length > 0) {
-      let set = refusedByPeer.get(environmentId);
-      if (set === undefined) {
-        set = new Set<string>();
-        refusedByPeer.set(environmentId, set);
+    const send = (payload: PeerLinkIdentitySyncPayload) =>
+      api.peerLink
+        .identitySync({ headers: { authorization: `Bearer ${peer.token}` }, payload })
+        .pipe(Effect.timeout("30 seconds"));
+    let rosterAdded = 0,
+      rosterRejected = 0,
+      overridesAdded = 0,
+      overridesRejected = 0;
+    const peerRejectedHashes: Sha256Hex[] = [];
+    for (const section of ["roster", "overrides"] as const) {
+      const inventory = yield* send({ section, rosterEntries: [], overrides: [] });
+      const remote = new Set(inventory.hashes);
+      const entries =
+        section === "roster"
+          ? yield* rosterRecords(roster)
+          : new Map<Sha256Hex, SignedRosterEntry>();
+      const notices =
+        section === "overrides"
+          ? yield* overrideRecords(overrides)
+          : new Map<Sha256Hex, OverrideRecord>();
+      const local = section === "roster" ? entries : notices;
+      const outgoing = [...local.keys()].filter((hash) => !remote.has(hash));
+      const incoming = [...remote].filter((hash) => !local.has(hash));
+      const size = section === "roster" ? 500 : 100;
+      for (let i = 0; i < Math.max(outgoing.length, incoming.length); i += size) {
+        const page = outgoing.slice(i, i + size);
+        const response: PeerLinkIdentitySyncResponse = yield* send({
+          section,
+          requestedHashes: incoming.slice(i, i + size),
+          rosterEntries: select(entries, page),
+          overrides: select(notices, page),
+        });
+        if (section === "roster") {
+          peerRejectedHashes.push(...(response.rejectedRosterHashes ?? []));
+          if (response.rosterEntries.length) {
+            const result = yield* roster.sync(response.rosterEntries);
+            rosterAdded += result.added;
+            rosterRejected += result.rejected;
+          }
+        } else if (response.overrides.length) {
+          const result = yield* receiveOverrides(overrides, response.overrides);
+          overridesAdded += result.added;
+          overridesRejected += result.rejected;
+        }
       }
-      for (const hash of peerRejectedHashes) {
-        set.add(hash);
-      }
     }
-
-    const rosterSync = yield* identityRoster.sync(response.value.rosterEntries).pipe(
-      Effect.orElseSucceed(() => ({
-        added: 0,
-        rejected: 0,
-        roster: localRoster,
-      })),
-    );
-
-    const overridesSync = yield* overrides.sync(response.value.overrides).pipe(
-      Effect.catchIf(
-        (error) => error._tag === "IdentityError" && error.code === "not_available",
-        () => Effect.succeed({ added: 0, rejected: 0 }),
-      ),
-      Effect.orElseSucceed(() => ({ added: 0, rejected: 0 })),
-    );
-
     return {
       environmentId,
-      status: "synced",
-      rosterAdded: rosterSync.added,
-      rosterRejected: rosterSync.rejected,
+      status: "synced" as const,
+      rosterAdded,
+      rosterRejected,
+      overridesAdded,
+      overridesRejected,
       peerRejectedHashes,
-      overridesAdded: overridesSync.added,
-      overridesRejected: overridesSync.rejected,
     };
   });
-
-  const syncPeer: PeerIdentitySync["Service"]["syncPeer"] = (environmentId) =>
-    lockForPeer(environmentId).pipe(
-      Effect.flatMap((sem) => sem.withPermits(1)(syncPeerUnlocked(environmentId))),
-    );
-
+  const syncPeer: PeerIdentitySync["Service"]["syncPeer"] = Effect.fn("PeerIdentitySync.syncPeer")(
+    function* (environmentId) {
+      if (links.disabled !== undefined) return { environmentId, status: "disabled" as const };
+      let lock = locks.get(environmentId);
+      if (!lock) {
+        lock = Semaphore.makeUnsafe(1);
+        locks.set(environmentId, lock);
+      }
+      return yield* exchange(environmentId).pipe(
+        lock.withPermits(1),
+        Effect.catch((error) => {
+          const status =
+            error._tag === "TimeoutError" ||
+            error._tag === "PeerLinkError" ||
+            (error._tag === "HttpClientError" && error.reason._tag === "TransportError")
+              ? ("unreachable" as const)
+              : error._tag === "IdentityError"
+                ? ("storage_error" as const)
+                : error._tag === "EnvironmentHttpForbiddenError" ||
+                    error._tag === "EnvironmentHttpUnauthorizedError" ||
+                    error._tag === "EnvironmentHttpInternalServerError"
+                  ? ("refused" as const)
+                  : ("invalid_response" as const);
+          const report =
+            status === "unreachable"
+              ? Effect.void
+              : Effect.logWarning("Identity exchange failed.", {
+                  environmentId,
+                  status,
+                  error: error._tag,
+                });
+          return report.pipe(Effect.as({ environmentId, status }));
+        }),
+      );
+    },
+  );
   const syncAll: PeerIdentitySync["Service"]["syncAll"] = Effect.gen(function* () {
     if (links.disabled !== undefined) return [];
     const peers = yield* links.names.pipe(Effect.orElseSucceed(() => []));
-    return yield* Effect.forEach(peers, (peer) => syncPeer(peer.environmentId), {
-      concurrency: 4,
-    });
+    return yield* Effect.forEach(peers, (peer) => syncPeer(peer.environmentId), { concurrency: 4 });
   });
-
-  const start: PeerIdentitySync["Service"]["start"] = Effect.gen(function* () {
-    yield* syncAll.pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(scope));
-
-    if (links.linkedChanges !== undefined) {
-      yield* links.linkedChanges.pipe(
-        Stream.runForEach((environmentId) =>
-          Effect.sync(() => {
-            refusedByPeer.delete(environmentId);
-          }).pipe(Effect.andThen(syncPeer(environmentId)), Effect.ignoreCause({ log: true })),
-        ),
-        Effect.forkIn(scope),
-      );
-    }
-
-    yield* identityRoster.changes.pipe(
+  const start = Effect.gen(function* () {
+    if (links.disabled !== undefined) return;
+    if (links.linkedChanges)
+      yield* links.linkedChanges.pipe(Stream.runForEach(syncPeer), Effect.forkIn(scope));
+    yield* roster.changes.pipe(
       Stream.drop(1),
-      Stream.runForEach(() => syncAll.pipe(Effect.asVoid, Effect.ignoreCause({ log: true }))),
+      Stream.runForEach(() => syncAll),
+      Effect.ignore,
       Effect.forkIn(scope),
     );
-
     yield* overrides.changes.pipe(
       Stream.drop(1),
-      Stream.runForEach(() => syncAll.pipe(Effect.asVoid, Effect.ignoreCause({ log: true }))),
+      Stream.runForEach(() => syncAll),
+      Effect.ignore,
       Effect.forkIn(scope),
     );
+    yield* syncAll.pipe(Effect.repeat(Schedule.spaced("5 minutes")), Effect.forkIn(scope));
   });
-
-  return PeerIdentitySync.of({
-    syncPeer,
-    syncAll,
-    start,
-  });
+  return PeerIdentitySync.of({ syncPeer, syncAll, start });
 });
-
 export const layer = Layer.effect(PeerIdentitySync, make);

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   htmlRenderFrameHeight,
+  HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
   injectHtmlRenderBootstrap,
+  readHtmlRenderComposerFill,
+  readHtmlRenderCommentPart,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
 } from "./htmlRender.ts";
@@ -142,6 +145,86 @@ describe("readHtmlRenderImageRequest", () => {
         }),
       ).toEqual({ images: [{ src: generic, name: "Image" }], index: 0 });
     }
+  });
+});
+
+describe("readHtmlRenderComposerFill", () => {
+  const fill = (params: unknown) => ({
+    jsonrpc: "2.0",
+    method: "t3/notifications/composer-fill",
+    params,
+  });
+
+  it("accepts bounded strings without NUL bytes and rejects malformed messages", () => {
+    expect(readHtmlRenderComposerFill(fill({ text: "Run on 1x A100" }))).toBe("Run on 1x A100");
+    expect(readHtmlRenderComposerFill(fill({ text: "" }))).toBe("");
+    expect(
+      readHtmlRenderComposerFill(fill({ text: "a".repeat(HTML_RENDER_MAX_COMPOSER_FILL_CHARS) })),
+    ).toBe("a".repeat(HTML_RENDER_MAX_COMPOSER_FILL_CHARS));
+    expect(
+      readHtmlRenderComposerFill(
+        fill({ text: "a".repeat(HTML_RENDER_MAX_COMPOSER_FILL_CHARS + 1) }),
+      ),
+    ).toBeUndefined();
+    expect(readHtmlRenderComposerFill(fill({ text: "bad\0text" }))).toBeUndefined();
+    expect(readHtmlRenderComposerFill(fill({ text: 42 }))).toBeUndefined();
+    expect(readHtmlRenderComposerFill(fill({}))).toBeUndefined();
+    expect(
+      readHtmlRenderComposerFill({
+        method: "t3/notifications/composer-fill",
+        params: { text: "x" },
+      }),
+    ).toBeUndefined();
+    expect(
+      readHtmlRenderComposerFill({ jsonrpc: "2.0", method: "ui/open-link", params: { text: "x" } }),
+    ).toBeUndefined();
+    expect(readHtmlRenderComposerFill("fill in: x")).toBeUndefined();
+  });
+});
+
+describe("readHtmlRenderCommentPart", () => {
+  const message = (params: unknown) => ({
+    jsonrpc: "2.0",
+    method: "t3/notifications/comment-part",
+    params,
+  });
+
+  it("keeps only bounded quoted context, not a page's proposed comment", () => {
+    expect(
+      readHtmlRenderCommentPart(
+        message({ part: "  Chart ", quote: " Cost\n per order  ", text: "Send this" }),
+      ),
+    ).toEqual({ part: "Chart", quote: "Cost per order" });
+    expect(readHtmlRenderCommentPart(message({ part: "Graph", quote: " " }))).toEqual({
+      part: "Graph",
+    });
+    const part = "a".repeat(199);
+    const quote = "b".repeat(999);
+    expect(
+      readHtmlRenderCommentPart(message({ part: part + "🚀", quote: quote + "e\u0301" })),
+    ).toEqual({ part, quote });
+  });
+
+  it("rejects invalid parts, excessive messages and other methods", () => {
+    for (const params of [
+      null,
+      {},
+      { part: " " },
+      { part: 2 },
+      { part: "x\0" },
+      { part: "x", quote: 7 },
+      { part: "x", quote: "a\0" },
+      { part: "x".repeat(401) },
+      { part: "x", quote: "y".repeat(2001) },
+    ]) {
+      expect(readHtmlRenderCommentPart(message(params))).toBeUndefined();
+    }
+    expect(
+      readHtmlRenderCommentPart({
+        ...message({ part: "x" }),
+        method: "t3/notifications/composer-fill",
+      }),
+    ).toBeUndefined();
   });
 });
 

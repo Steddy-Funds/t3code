@@ -125,3 +125,44 @@ export const mailCardFiles = ({
   ...previewFiles(preview),
   ...fullFiles(full),
 ];
+
+const CODE_OR_LINK =
+  /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)|\]\(\s*(?:<([^>\n]+)>|((?:[^\s()]|\([^\s()]*\))+))(?:\s+"[^"\n]*")?\s*\)/g;
+const CARD_LINK = /^card:([A-Za-z0-9][A-Za-z0-9_-]{0,99})$/;
+
+const isEscaped = (text: string, index: number): boolean => {
+  let slashes = 0;
+  for (let i = index - 1; i >= 0 && text[i] === "\\"; i -= 1) slashes += 1;
+  return slashes % 2 === 1;
+};
+
+const isCardLinkClose = (body: string, closeBracket: number): boolean => {
+  if (isEscaped(body, closeBracket)) return false;
+  let depth = 0;
+  for (let i = closeBracket - 1; i >= 0; i -= 1) {
+    const char = body[i];
+    if (isEscaped(body, i)) continue;
+    if (char === "]") depth += 1;
+    else if (char === "[") {
+      if (depth > 0) {
+        depth -= 1;
+        continue;
+      }
+      return i === 0 || body[i - 1] !== "!" || isEscaped(body, i - 1);
+    }
+  }
+  return false;
+};
+
+/** @public */
+export const linkedMailCardIds = (body: string): ReadonlySet<string> => {
+  const ids = new Set<string>();
+  for (const match of body.matchAll(CODE_OR_LINK)) {
+    if (match[1] !== undefined) continue;
+    const target = (match[2] ?? match[3] ?? "").trim();
+    const card = CARD_LINK.exec(target);
+    if (card?.[1] === undefined) continue;
+    if (isCardLinkClose(body, match.index)) ids.add(card[1]);
+  }
+  return ids;
+};

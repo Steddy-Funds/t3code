@@ -208,6 +208,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.mailboxClosed,
       WS_METHODS.mailboxGet,
       WS_METHODS.mailboxGuidelines,
+      WS_METHODS.mailboxLogo,
       WS_METHODS.mailboxPushKey,
       WS_METHODS.mailboxSubscribe,
     ]);

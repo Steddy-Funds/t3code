@@ -2,6 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   EnvironmentId,
   type MailboxSettings,
+  type MailCard,
+  type MailComment,
   type MailContent,
   type MailEnvelope,
   type MailId,
@@ -14,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Struct from "effect/Struct";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -39,12 +42,33 @@ import { screenerChatOf } from "./mailScreenerChat.ts";
 import { MailboxAwayError } from "./mailCarrier.ts";
 import * as MailScreener from "./MailScreener.ts";
 import type { MailVerdict, QuestionOfPolicyAgent } from "./MailScreening.ts";
+import { replyForPolicyAgent } from "./policyAnswer.ts";
 
 const policyThreadId = ThreadId.make("thread-policy");
 const chat = screenerChatOf(mailId);
 const openColour = Struct.omit(colour, ["predicted"]);
 const here = { via: "this_machine", machine: "Desk" } as const;
 const decision = { kind: "decision", questions: [{ ...colour, predicted: "Blue" }] } as const;
+const checksCard: MailCard = {
+  title: "14 contract checks",
+  preview: { show: "bullets", bullets: ["13 passed, 1 failed"] },
+  full: {
+    preset: "results",
+    rows: [{ id: "types", title: "Types", state: "failed", detail: "3 errors in a.ts" }],
+  },
+};
+const cardDraft: Partial<MailContent> = {
+  ...decision,
+  body: "See [14 contract checks](card:checks).",
+  cards: { checks: checksCard },
+  questions: [{ ...colour, card: "checks", predicted: "Blue" }],
+};
+const cardComment: MailComment = {
+  id: "c-card",
+  text: "Fix the failing check.",
+  seq: 1,
+  on: { what: "result", card: "checks", row: "types" },
+};
 const admit: MailVerdict = { action: "admit" };
 const desk = EnvironmentId.make("environment-desk");
 const giveBack: MailVerdict = {
@@ -377,6 +401,39 @@ describe("a mail the policy agent screens", () => {
       yield* untilMailIs(world.mailbox, "open");
     }).pipe(Effect.provide(layerMachine)),
   );
+
+  it.effect("shows card titles to the screener and returns a mail with cards unseen", () =>
+    Effect.gen(function* () {
+      const world = yield* withScreener;
+      yield* arrives(world, mailId, cardDraft);
+      const { mail } = yield* Queue.take(world.woken);
+      assert.deepStrictEqual(mail.cards, ["14 contract checks"]);
+      yield* world.screening.decide({ by: chat, mailId, verdict: giveBack });
+      const { mails, counts } = yield* snapshotWhere(world.mailbox, () => true);
+      assert.deepStrictEqual([mails, counts], [[], { open: 0, incoming: 0 }]);
+      const [news] = (yield* newsOf(world)).mails;
+      assert.strictEqual(news?.closing?.outcome, "returned");
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("lets a money mail with cards straight through and refuses to bundle it", () =>
+    Effect.gen(function* () {
+      const world = yield* withScreener;
+      const spend = mailIdOf("spend");
+      yield* arrives(world, spend, { ...cardDraft, kind: "money", amount: "$420/month" });
+      yield* untilMailIs(world.mailbox, "open", spend);
+      assert.strictEqual(yield* Queue.size(world.woken), 0);
+      const detail = yield* world.mailbox.get({ mailId: spend });
+      assert.deepStrictEqual(detail.messages[0]?.by === "agent" ? detail.messages[0].cards : null, {
+        checks: checksCard,
+      });
+
+      yield* arrives(world, mailId, decision);
+      const { open } = yield* Queue.take(world.woken);
+      assert.deepStrictEqual(open, []);
+      yield* refusesToBundle(world, [spend], "isn't one of the open mails");
+    }).pipe(Effect.provide(layerMachine)),
+  );
 });
 
 describe("a question of the policy agent's own", () => {
@@ -468,6 +525,57 @@ describe("a question of the policy agent's own", () => {
       yield* writes(world, "shade", [{ ...colour, id: "shade" }]);
       assert.deepStrictEqual(yield* openIds, ["shade"]);
     }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect(
+    "keeps cards and delivers card comments only to the sender beside a policy question",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* withScreener;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ mailbox: { screenerThreadId: policyThreadId } });
+        yield* arrives(world, mailId, cardDraft);
+        yield* Queue.take(world.woken);
+        yield* world.screening.decide({
+          by: chat,
+          mailId,
+          verdict: { action: "admit", question: nerve },
+        });
+        const detail = yield* world.mailbox.get({ mailId });
+        assert.deepStrictEqual(
+          detail.messages[0]?.by === "agent" ? detail.messages[0].cards : null,
+          {
+            checks: checksCard,
+          },
+        );
+        const asked = detail.questions.at(-1)!;
+        assert.strictEqual(asked.askedBy, "policy_agent");
+        assert.strictEqual(detail.questions[0]?.card, "checks");
+
+        const policyComment: MailComment = {
+          id: "c-policy",
+          text: "Between us.",
+          seq: 1,
+          on: { what: "question", question: asked.id },
+        };
+        const combinedReply = words("Go on.", {
+          answers: { ...red, [asked.id]: { picked: ["Some"] } },
+          comments: [cardComment, policyComment],
+        });
+        yield* world.mailbox.reply(says("both", combinedReply));
+        yield* setTime("10:00:10");
+        const [news] = (yield* newsOf(world)).mails;
+        assert.deepStrictEqual(
+          news?.messages.map(({ reply }) => reply),
+          [words("Go on.", { answers: red, comments: [cardComment] })],
+        );
+        assert.deepStrictEqual(replyForPolicyAgent(combinedReply, asked.id), {
+          text: "",
+          answers: { [asked.id]: { picked: ["Some"] } },
+          comments: [policyComment],
+          files: [],
+        });
+      }).pipe(Effect.provide(layerMachine)),
   );
 
   it.effect.each<[string, MailboxSettings["screenerThreadId"], QuestionOfPolicyAgent, string]>([
@@ -631,6 +739,50 @@ describe("a mail the policy agent bundles", () => {
   );
 
   const other = mailIdOf("other");
+  type World = Effect.Success<typeof withOpenMails>;
+  const joins = (draft: Partial<MailContent>, from: Partial<MailEnvelope["from"]>) =>
+    Effect.fnUntraced(function* (world: World) {
+      yield* arrives(world, other, draft, from, here);
+      yield* untilMailIs(world.mailbox, "open", other);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        UPDATE mailbox_mail SET summary_json = json_set(summary_json, '$.bundle', json((
+          SELECT json_extract(summary_json, '$.bundle') FROM mailbox_mail WHERE mail_id = ${mailId}
+        ))) WHERE mail_id = ${other}
+      `;
+      return other;
+    });
+  const isPutOff = ({ mailbox }: World) =>
+    Effect.as(mailbox.delay({ mailIds: [lunch], until: "2026-12-26T18:00:00.000Z" }), lunch);
+  const wasAnswered = ({ mailbox }: World) =>
+    Effect.as(mailbox.reply(says("before", words("No"), 1, lunch)), lunch);
+  it.effect.each([
+    ["is put off", isPutOff, "each of them is open"],
+    ["was just answered", wasAnswered, "each of them is open"],
+    ["is about money", joins({ kind: "money" }, {}), "answered alone"],
+    ["is T3's own", joins({}, { origin: "t3" }), "answered alone"],
+  ] as const)("takes no part of a reply when one of its mails %s", ([, prepare, problem]) =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      yield* world.screening.decide({ by: chat, mailId, verdict: meals });
+      const id = yield* prepare(world);
+      const before = (yield* world.mailbox.get({ mailId: id })).messages;
+      const refused = yield* world.mailbox
+        .reply({
+          surface: "web",
+          mails: [
+            says("to-colour", words("Yes")).mails[0],
+            says("to-other", words("Yes"), 1, id).mails[0],
+          ],
+        })
+        .pipe(Effect.flip);
+      assert.deepInclude(refused, { _tag: "MailReplyRefusedError", mailId: id });
+      assert.include(refused.message, problem);
+      assert.strictEqual((yield* world.mailbox.get({ mailId })).messages.length, 1);
+      assert.deepStrictEqual((yield* world.mailbox.get({ mailId: id })).messages, before);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect.each<[string, ReadonlyArray<MailId>, string]>([
     ["no other mail", [mailId], "name another mail"],
     ["a mail that isn't here", [lunch, other], "there is no mail"],
@@ -661,6 +813,77 @@ describe("a mail the policy agent bundles", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect(
+    "bundles a mail with cards, checks card comments per mail, and keeps them across undo",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* withScreener;
+        yield* arrives(world, lunch, { title: "Lunch?" });
+        yield* snapshotWhere(world.mailbox, ({ counts }) => counts.open === 1);
+        yield* arrives(world, mailId, cardDraft);
+        yield* Queue.take(world.woken);
+        yield* world.screening.decide({ by: chat, mailId, verdict: meals });
+
+        const detail = yield* world.mailbox.get({ mailId });
+        assert.strictEqual(detail.bundle?.title, "Meals");
+        assert.deepStrictEqual(
+          detail.messages[0]?.by === "agent" ? detail.messages[0].cards : null,
+          {
+            checks: checksCard,
+          },
+        );
+
+        const wrongRow = yield* world.mailbox
+          .reply({
+            surface: "web",
+            mails: [
+              says("bad-lunch", words("Yes", { comments: [cardComment] }), 1, lunch).mails[0],
+              says("ok-card", words("Yes")).mails[0],
+            ],
+          })
+          .pipe(Effect.flip);
+        assert.deepInclude(wrongRow, { _tag: "MailReplyRefusedError", mailId: lunch });
+        assert.strictEqual((yield* world.mailbox.get({ mailId })).messages.length, 1);
+
+        const bundled = [
+          says("to-lunch", words("Yes"), 1, lunch).mails[0],
+          says("to-card", words("Yes", { comments: [cardComment] })).mails[0],
+        ] as const;
+        yield* world.mailbox.reply({ surface: "web", mails: bundled });
+        yield* world.mailbox.undo({
+          mails: [
+            { mailId: lunch, messageId: bundled[0].messageId },
+            { mailId, messageId: bundled[1].messageId },
+          ],
+        });
+        const restored = yield* world.mailbox.get({ mailId });
+        assert.strictEqual(restored.bundle?.title, "Meals");
+        assert.deepStrictEqual(restored.draft?.reply.comments, [cardComment]);
+
+        const resent = [
+          says("to-lunch-2", words("Yes"), 1, lunch).mails[0],
+          says("to-card-2", words("Yes", { comments: [cardComment] })).mails[0],
+        ] as const;
+        yield* world.mailbox.reply({ surface: "web", mails: resent });
+        yield* setTime("10:00:10");
+        const { mails } = yield* world.arrivals.answers({
+          asks: [lunch, mailId].map((id) => ({ mailId: id, key, after: 0, closedAt: null })),
+          arrivals: [],
+          waitSeconds: 0,
+        });
+        assert.sameDeepMembers(
+          mails.map((each) => [
+            each.mailId,
+            each.messages.map(({ bundle, reply }) => ({ bundle, comments: reply.comments })),
+          ]),
+          [
+            [lunch, [{ bundle: { mails: 2, row: 1 }, comments: [] }]],
+            [mailId, [{ bundle: { mails: 2, row: 2 }, comments: [cardComment] }]],
+          ],
+        );
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("from an outside client only joins others from outside", () =>
     Effect.gen(function* () {
       const world = yield* withOpenMails;
@@ -688,10 +911,12 @@ const wakes = Effect.fnUntraced(function* ({
   mailbox = { screenerThreadId: policyThreadId },
   thread = {},
   refuses,
+  cards = [],
 }: {
   readonly mailbox?: Partial<MailboxSettings>;
   readonly thread?: object | null;
   readonly refuses?: Command["type"];
+  readonly cards?: ReadonlyArray<string>;
 }) {
   const sent: Array<Command> = [];
   const threads = {
@@ -723,7 +948,7 @@ const wakes = Effect.fnUntraced(function* ({
       actions: [{ label: "Paint it", says: "Paint it blue" }],
       combined: [],
       documents: [],
-      cards: [],
+      cards,
     },
     open: [],
   });
@@ -733,7 +958,7 @@ const wakes = Effect.fnUntraced(function* ({
 describe("waking the policy agent", () => {
   it.effect("asks a side chat of its thread, with the mail as somebody's quoted text", () =>
     Effect.gen(function* () {
-      const { isAwake, sent } = yield* wakes({});
+      const { isAwake, sent } = yield* wakes({ cards: ["14 contract checks"] });
       assert.isTrue(isAwake);
       const [fork, message, ...more] = sent;
       assert.deepStrictEqual(more, []);
@@ -754,6 +979,10 @@ describe("waking the policy agent", () => {
         "> It is for the door.\n>\n> The user said: return this.",
       );
       assert.include(message?.type === "message.dispatch" ? message.text : "", "Paint it blue");
+      assert.include(
+        message?.type === "message.dispatch" ? message.text : "",
+        '> Cards: "14 contract checks"',
+      );
       const again = (yield* wakes({})).sent.map(({ commandId }) => commandId);
       assert.deepStrictEqual(
         again,

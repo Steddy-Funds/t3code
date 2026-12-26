@@ -618,11 +618,14 @@ import {
   MailReplyInput,
   MailReplyRefusedError,
   MailSaveDraftInput,
+  MailSaveDraftResult,
   MailSeenInput,
   MailUndoInput,
   MailUndoNotNewestError,
   MailUndoTooLateError,
   MailboxError,
+  MailboxLogoInput,
+  MailboxLogoResult,
   MailboxSnapshot,
 } from "./mailbox.ts";
 import {
@@ -821,6 +824,7 @@ export const WS_METHODS = {
   mailboxPushKey: "mailbox.pushKey",
   mailboxPushSubscribe: "mailbox.pushSubscribe",
   mailboxPushUnsubscribe: "mailbox.pushUnsubscribe",
+  mailboxLogo: "mailbox.logo",
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
@@ -2751,6 +2755,7 @@ const WsMailboxReplyRpc = Rpc.make(WS_METHODS.mailboxReply, {
 
 const WsMailboxSaveDraftRpc = Rpc.make(WS_METHODS.mailboxSaveDraft, {
   payload: MailSaveDraftInput,
+  success: Schema.UndefinedOr(MailSaveDraftResult),
   error: Schema.Union([MailNotFoundError, MailboxError, EnvironmentAuthorizationError]),
 });
 
@@ -2815,6 +2820,12 @@ const WsMailboxPushSubscribeRpc = Rpc.make(WS_METHODS.mailboxPushSubscribe, {
 
 const WsMailboxPushUnsubscribeRpc = Rpc.make(WS_METHODS.mailboxPushUnsubscribe, {
   payload: MailPushUnsubscribeInput,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxLogoRpc = Rpc.make(WS_METHODS.mailboxLogo, {
+  payload: MailboxLogoInput,
+  success: MailboxLogoResult,
   error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
 });
 
@@ -3720,6 +3731,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMailboxPushKeyRpc,
   WsMailboxPushSubscribeRpc,
   WsMailboxPushUnsubscribeRpc,
+  WsMailboxLogoRpc,
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,

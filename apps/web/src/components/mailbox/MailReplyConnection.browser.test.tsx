@@ -1,0 +1,1124 @@
+import { RegistryProvider, useAtomInitialValues } from "@effect/atom-react";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  EnvironmentRegistry,
+  EnvironmentSupervisor,
+  PrimaryConnectionTarget,
+  type ConnectionCatalogEntry,
+  type PreparedConnection,
+  type SupervisorConnectionState,
+} from "@t3tools/client-runtime/connection";
+import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
+import type { RpcSession } from "@t3tools/client-runtime/rpc";
+import { AssetUrlMinter } from "@t3tools/client-runtime/state/assets";
+import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
+import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
+import {
+  AuthStandardClientScopes,
+  type ComposerAction,
+  EnvironmentId,
+  ExecutionEnvironmentDescriptor,
+  MailFile,
+  MailFileHash,
+  MailId,
+  MailMessageId,
+  MailMessageIdReusedError,
+  MailNotFoundError,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ServerConfig,
+  ThreadId,
+  WS_METHODS,
+  WsRpcGroup,
+  type AssetCreateUrlInput,
+  type AttachmentCreateUploadUrlInput,
+  type MailAddFileInput,
+  type MailDetail,
+  type MailHeldResult,
+  type MailInput,
+  type MailMessageView,
+  type MailReply,
+  type MailReplyInput,
+  type MailSaveDraftInput,
+  type MailSummary,
+  type MailUndoInput,
+  type MailboxSnapshot,
+} from "@t3tools/contracts";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { RpcClientError, RpcSchema } from "effect/rpc";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { APP_VERSION } from "~/branding";
+import { connectionAtomRuntime } from "~/connection/runtime";
+import * as ConnectionStorage from "~/connection/storage";
+import * as Runtime from "~/lib/runtime";
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+
+import { fakeTimers, render } from "../../../test/render";
+import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
+import { SidebarProvider } from "../ui/sidebar";
+import { MailboxPage } from "./MailboxPage";
+
+const MAILBOX_ENV_ID = EnvironmentId.make("mailbox-connection-test-env");
+const BASE_TIME = "2026-12-25T20:00:00.000Z";
+const UNDO_TIME = "2026-12-25T20:00:10.000Z";
+const CART_SHA = MailFileHash.make("a".repeat(64));
+const AGENT_THREAD_ID = ThreadId.make("thread-release-check");
+
+const AUTH = {
+  policy: "loopback-browser",
+  bootstrapMethods: ["one-time-token"],
+  sessionMethods: ["browser-session-cookie"],
+  sessionCookieName: "t3_session",
+} as const;
+
+const DESCRIPTOR_INPUT = {
+  environmentId: MAILBOX_ENV_ID,
+  label: "Mailbox host",
+  platform: { os: "linux", arch: "x64" },
+  serverVersion: APP_VERSION,
+  orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+  capabilities: {
+    mailbox: true,
+    fileAttachments: { maxUploadBytes: 10_000_000 },
+  },
+} as const;
+
+const ENCODED_DESCRIPTOR = Schema.encodeSync(ExecutionEnvironmentDescriptor)(
+  Schema.decodeSync(ExecutionEnvironmentDescriptor)(DESCRIPTOR_INPUT),
+);
+
+const SERVER_CONFIG: ServerConfig = {
+  ...Schema.decodeSync(ServerConfig)({
+    environment: DESCRIPTOR_INPUT,
+    auth: AUTH,
+    cwd: "/workspace/mailbox-test",
+    keybindingsConfigPath: "/workspace/.t3/keybindings.json",
+    keybindings: [],
+    issues: [],
+    providers: [],
+    availableEditors: [],
+    observability: {
+      logsDirectoryPath: "/workspace/.t3/logs",
+      localTracingEnabled: false,
+      otlpTracesEnabled: false,
+      otlpMetricsEnabled: false,
+    },
+    settings: {
+      mailbox: {
+        environmentId: null,
+        screenerThreadId: null,
+        spendGuidelinesPath: null,
+      },
+    },
+    threadSnapshotPagination: true,
+    threadResumeCompletionMarker: true,
+    shellResumeCompletionMarker: true,
+  }),
+  keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
+};
+
+const TARGET = new PrimaryConnectionTarget({
+  environmentId: MAILBOX_ENV_ID,
+  label: "Mailbox host",
+  httpBaseUrl: window.location.origin,
+  wsBaseUrl: window.location.origin.replace(/^http/, "ws"),
+});
+
+const PREPARED: PreparedConnection = {
+  environmentId: MAILBOX_ENV_ID,
+  label: "Mailbox host",
+  httpBaseUrl: window.location.origin,
+  socketUrl: window.location.origin.replace(/^http/, "ws"),
+  httpAuthorization: null,
+  target: TARGET,
+};
+
+const CATALOG_ENTRY: ConnectionCatalogEntry = {
+  target: TARGET,
+  profile: Option.none(),
+  enabled: true,
+};
+
+const makePictureDataUrl = (): string => {
+  const canvas = document.createElement("canvas");
+  canvas.width = 240;
+  canvas.height = 160;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#dbeafe";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png");
+};
+
+const stripAction = ({ action: _, ...reply }: MailReply): MailReply => reply;
+
+const lostTransportError = () =>
+  new RpcClientError.RpcClientError({
+    reason: new RpcClientError.RpcClientDefect({
+      message: "socket closed",
+      cause: new Error("socket closed"),
+    }),
+  });
+
+type ReplyBehavior = "ok" | "cut_before" | "cut_after";
+
+interface RecordedReplyCall {
+  readonly input: MailReplyInput;
+  readonly outcome: "ok" | "cut_before" | "cut_after" | "duplicate" | "reused_error";
+}
+
+interface StoredTestMail {
+  detail: MailDetail;
+  revision: number;
+  undoWindowMs: number;
+  readonly resultsByMessageId: Map<
+    MailMessageId,
+    { readonly reply: MailReply; readonly result: MailHeldResult }
+  >;
+  readonly undoneIds: Set<MailMessageId>;
+}
+
+const makeInitialMail = (
+  mailId: MailId,
+  options?: {
+    readonly title?: string;
+    readonly actions?: ReadonlyArray<ComposerAction>;
+    readonly undoWindowMs?: number;
+  },
+): StoredTestMail => {
+  const actions = options?.actions ?? [];
+  const origin = {
+    arrivedOver: { via: "this_machine" as const, machine: "Mailbox host" },
+    claimed: {
+      environmentId: MAILBOX_ENV_ID,
+      machine: "Mailbox host",
+      origin: "internal" as const,
+      thread: { threadId: AGENT_THREAD_ID, title: "Release check" },
+    },
+  };
+  const firstMessage: MailMessageView = {
+    id: MailMessageId.make(mailId),
+    seq: 1,
+    at: BASE_TIME,
+    by: "agent",
+    body: "Check the cart picture before we ship.",
+    ...(actions.length > 0 ? { actions: [...actions] } : {}),
+    files: [
+      {
+        sha256: CART_SHA,
+        name: "cart.png",
+        caption: "Cart",
+        mimeType: "image/png",
+        bytes: 120,
+        state: "here",
+      },
+    ],
+  };
+  const detail: MailDetail = {
+    id: mailId,
+    revision: 1,
+    kind: "decision",
+    title: options?.title ?? "Release review",
+    originalTitle: options?.title ?? "Release review",
+    origin,
+    sentAt: BASE_TIME,
+    queuedAt: BASE_TIME,
+    status: { state: "open" },
+    opened: false,
+    questionCount: 0,
+    fileCount: 1,
+    written: null,
+    questions: [],
+    combined: [],
+    actions: [...actions],
+    panel: null,
+    predictions: {},
+    draft: null,
+    messages: [firstMessage],
+    about: [],
+    closing: null,
+  };
+  return {
+    detail,
+    revision: 1,
+    undoWindowMs: options?.undoWindowMs ?? 0,
+    resultsByMessageId: new Map(),
+    undoneIds: new Set(),
+  };
+};
+
+const toSummary = ({ detail, revision }: StoredTestMail): MailSummary => ({
+  id: detail.id,
+  revision,
+  kind: detail.kind,
+  title: detail.title,
+  origin: detail.origin,
+  sentAt: detail.sentAt,
+  ...(detail.queuedAt === undefined ? {} : { queuedAt: detail.queuedAt }),
+  status: detail.status,
+  opened: detail.opened,
+  questionCount: detail.questionCount,
+  fileCount: detail.fileCount,
+});
+
+function createMailboxController() {
+  const mails = new Map<MailId, StoredTestMail>();
+  const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
+  const pendingUploads = new Map<
+    string,
+    { readonly name: string; readonly mimeType: string; bytes: number; uploaded: boolean }
+  >();
+  let closedRevision = 0;
+  let uploadCounter = 0;
+  let saveCounter = 0;
+  let generation = 1;
+  let disconnectBeforeSnapshot = false;
+  let nextReplyBehavior: ReplyBehavior = "ok";
+  let replyCalls: RecordedReplyCall[] = [];
+  let undoCalls: MailUndoInput[] = [];
+  let saveDraftCalls: MailSaveDraftInput[] = [];
+  let addFileCalls: Array<{ readonly input: MailAddFileInput; readonly returned: MailFile }> = [];
+  let uploadUrlCalls = 0;
+  let getCalls: MailId[] = [];
+  let pictureDataUrl = "";
+  let online = true;
+
+  type ConnectionTransition =
+    | { readonly kind: "disconnect"; readonly phase: "backoff" | "offline" }
+    | { readonly kind: "reconnect" };
+
+  let transitionQueue: Queue.Queue<ConnectionTransition> | null = null;
+  let initialOnline = true;
+
+  const snapshot = (): MailboxSnapshot => {
+    const active = [...mails.values()].filter(({ detail }) => detail.status.state !== "closed");
+    return {
+      now: BASE_TIME,
+      mails: active.map(toSummary),
+      newIcons: {},
+      counts: {
+        open: active.filter(({ detail }) => detail.status.state === "open").length,
+        incoming: active.filter(({ detail }) => detail.status.state === "incoming").length,
+      },
+      closedRevision,
+      stuck: [],
+    };
+  };
+
+  const publishSnapshot = () => {
+    const next = snapshot();
+    for (const queue of subscribers) {
+      Queue.offerUnsafe(queue, next);
+    }
+  };
+
+  const commitReply = (
+    stored: StoredTestMail,
+    entry: MailReplyInput["mails"][number],
+    surface: MailReplyInput["surface"],
+  ): MailHeldResult => {
+    const heldUntil = stored.undoWindowMs > 0 ? UNDO_TIME : BASE_TIME;
+    const nextSeq = stored.detail.messages.reduce((max, { seq }) => Math.max(max, seq), 0) + 1;
+    const userMessage: MailMessageView = {
+      id: entry.messageId,
+      seq: nextSeq,
+      at: BASE_TIME,
+      by: "user",
+      lastSeen: entry.lastSeen,
+      surface,
+      reply: entry.reply,
+      ...(stored.undoWindowMs > 0 ? { undoUntil: heldUntil } : {}),
+      delivery: { reached: "not_yet" },
+    };
+    const nextStatus =
+      stored.undoWindowMs > 0
+        ? ({ state: "held", outcome: "answered", undoUntil: heldUntil } as const)
+        : ({ state: "closed", outcome: "answered", closedAt: BASE_TIME } as const);
+    stored.revision += 1;
+    if (nextStatus.state === "closed") closedRevision += 1;
+    stored.detail = {
+      ...stored.detail,
+      revision: stored.revision,
+      status: nextStatus,
+      draft: null,
+      messages: [...stored.detail.messages, userMessage],
+    };
+    const result: MailHeldResult = { now: BASE_TIME, undoUntil: heldUntil };
+    stored.resultsByMessageId.set(entry.messageId, { reply: entry.reply, result });
+    return result;
+  };
+
+  const disconnect = (phase: "backoff" | "offline") => {
+    online = false;
+    initialOnline = false;
+    if (transitionQueue !== null) {
+      Queue.offerUnsafe(transitionQueue, { kind: "disconnect", phase });
+    }
+  };
+
+  const reconnect = () => {
+    online = true;
+    initialOnline = true;
+    if (transitionQueue !== null) {
+      Queue.offerUnsafe(transitionQueue, { kind: "reconnect" });
+    }
+  };
+
+  const makeSession = (): RpcSession => {
+    const subscribeConfig = () =>
+      Stream.concat(
+        Stream.make({ version: 1 as const, type: "snapshot" as const, config: SERVER_CONFIG }),
+        Stream.never,
+      );
+
+    const handlers: Record<string, (input: never) => unknown> = {
+      [WS_METHODS.subscribeServerConfig]: subscribeConfig,
+      [WS_METHODS.mailboxSubscribe]: () =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            if (disconnectBeforeSnapshot) {
+              disconnectBeforeSnapshot = false;
+              disconnect("offline");
+              return Stream.never;
+            }
+            const queue = yield* Queue.unbounded<MailboxSnapshot>();
+            yield* Queue.offer(queue, snapshot());
+            subscribers.add(queue);
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                subscribers.delete(queue);
+              }),
+            );
+            return Stream.fromQueue(queue);
+          }),
+        ),
+      [WS_METHODS.mailboxGet]: ({ mailId }: MailInput) =>
+        Effect.suspend(() => {
+          getCalls.push(mailId);
+          const stored = mails.get(mailId);
+          return stored === undefined
+            ? Effect.fail(new MailNotFoundError({ mailId }))
+            : Effect.succeed(stored.detail);
+        }),
+      [WS_METHODS.mailboxReply]: (input: MailReplyInput) =>
+        Effect.gen(function* () {
+          const [entry] = input.mails;
+          const stored = mails.get(entry.mailId);
+          if (stored === undefined) {
+            return yield* new MailNotFoundError({ mailId: entry.mailId });
+          }
+          const behavior = nextReplyBehavior;
+          if (behavior === "cut_before") {
+            nextReplyBehavior = "ok";
+            replyCalls.push({ input, outcome: "cut_before" });
+            disconnect("backoff");
+            return yield* lostTransportError();
+          }
+          if (behavior === "cut_after") {
+            nextReplyBehavior = "ok";
+            commitReply(stored, entry, input.surface);
+            replyCalls.push({ input, outcome: "cut_after" });
+            disconnect("backoff");
+            return yield* lostTransportError();
+          }
+          const existing = stored.resultsByMessageId.get(entry.messageId);
+          if (existing !== undefined) {
+            if (Equal.equals(existing.reply, entry.reply)) {
+              replyCalls.push({ input, outcome: "duplicate" });
+              return existing.result;
+            }
+            replyCalls.push({ input, outcome: "reused_error" });
+            return yield* new MailMessageIdReusedError({
+              mailId: entry.mailId,
+              messageId: entry.messageId,
+            });
+          }
+          const result = commitReply(stored, entry, input.surface);
+          replyCalls.push({ input, outcome: "ok" });
+          publishSnapshot();
+          return result;
+        }),
+      [WS_METHODS.mailboxUndo]: (input: MailUndoInput) =>
+        Effect.suspend(() => {
+          undoCalls.push(input);
+          for (const { mailId, messageId } of input.mails) {
+            const stored = mails.get(mailId);
+            if (stored === undefined || messageId === null) continue;
+            const target = stored.detail.messages.find((msg) => msg.id === messageId);
+            if (target === undefined || target.by !== "user") continue;
+            const remaining = stored.detail.messages.filter((msg) => msg.id !== messageId);
+            const [first, ...rest] = remaining;
+            if (first === undefined) continue;
+            stored.undoneIds.add(messageId);
+            stored.revision += 1;
+            saveCounter += 1;
+            stored.detail = {
+              ...stored.detail,
+              revision: stored.revision,
+              status: { state: "open" },
+              messages: [first, ...rest],
+              draft: {
+                reply: stripAction(target.reply),
+                savedAt: `2026-12-25T20:00:${String(saveCounter).padStart(2, "0")}.000Z`,
+              },
+            };
+          }
+          publishSnapshot();
+          return Effect.void;
+        }),
+      [WS_METHODS.mailboxSaveDraft]: (input: MailSaveDraftInput) =>
+        Effect.suspend(() => {
+          saveDraftCalls.push(input);
+          const stored = mails.get(input.mailId);
+          if (stored === undefined)
+            return Effect.fail(new MailNotFoundError({ mailId: input.mailId }));
+          const lastUserSeq = stored.detail.messages
+            .filter((msg) => msg.by === "user")
+            .reduce((max, { seq }) => Math.max(max, seq), 0);
+          if (input.newest < lastUserSeq) return Effect.void;
+          saveCounter += 1;
+          stored.detail = {
+            ...stored.detail,
+            draft: {
+              reply: stripAction(input.reply),
+              savedAt: `2026-12-25T20:00:${String(saveCounter).padStart(2, "0")}.000Z`,
+            },
+          };
+          return Effect.void;
+        }),
+      [WS_METHODS.attachmentsCreateUploadUrl]: (input: AttachmentCreateUploadUrlInput) =>
+        Effect.sync(() => {
+          uploadUrlCalls += 1;
+          uploadCounter += 1;
+          const attachmentId = `mail-upload-${uploadCounter}`;
+          pendingUploads.set(attachmentId, {
+            name: input.name,
+            mimeType: input.mimeType,
+            bytes: input.sizeBytes,
+            uploaded: false,
+          });
+          return {
+            attachmentId,
+            relativeUrl: `/test-mail-upload/${attachmentId}`,
+            expiresAt: 4_000_000_000_000,
+          };
+        }),
+      [WS_METHODS.attachmentsDelete]: () => Effect.void,
+      [WS_METHODS.mailboxAddFile]: (input: MailAddFileInput) =>
+        Effect.sync(() => {
+          const pending = pendingUploads.get(input.attachmentId);
+          const index = addFileCalls.length + 1;
+          const hash = MailFileHash.make(index.toString(16).padStart(64, "0"));
+          const returned: MailFile = {
+            sha256: hash,
+            name: input.name,
+            mimeType: pending?.mimeType ?? "image/png",
+            bytes: pending?.bytes ?? 100,
+          };
+          addFileCalls.push({ input, returned });
+          return returned;
+        }),
+      [WS_METHODS.assetsCreateUrl]: (_input: AssetCreateUrlInput) =>
+        Effect.sync(() => {
+          if (pictureDataUrl === "") pictureDataUrl = makePictureDataUrl();
+          return { relativeUrl: pictureDataUrl, expiresAt: 4_000_000_000_000 };
+        }),
+      [WS_METHODS.mailboxOpened]: () => Effect.void,
+      [WS_METHODS.mailboxLeft]: () => Effect.void,
+      [WS_METHODS.mailboxGuidelines]: () => Effect.succeed({ text: null, path: null }),
+    };
+
+    const client = new Proxy(handlers, {
+      get: (target, method: string) =>
+        target[method] ??
+        (() => {
+          const rpc = WsRpcGroup.requests.get(method);
+          return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
+        }),
+    }) as unknown as WsRpcProtocolClient;
+
+    return {
+      client,
+      initialConfig: Effect.succeed(SERVER_CONFIG),
+      subscribeServerConfig: subscribeConfig,
+      ready: Effect.void,
+      probe: Effect.void,
+      inboundFrames: Effect.succeed(0),
+      awaitingReply: Effect.succeed(false),
+      closed: Effect.never,
+    };
+  };
+
+  const registryLayer = Layer.effect(
+    EnvironmentRegistry.EnvironmentRegistry,
+    Effect.gen(function* () {
+      const stateRef = yield* SubscriptionRef.make<SupervisorConnectionState>({
+        ...AVAILABLE_CONNECTION_STATE,
+        desired: true,
+        network: "online",
+        phase: "connected",
+        attempt: 1,
+        generation,
+      });
+      const sessionRef = yield* SubscriptionRef.make<Option.Option<RpcSession>>(
+        initialOnline ? Option.some(makeSession()) : Option.none(),
+      );
+      const preparedRef = yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
+        Option.some(PREPARED),
+      );
+      const entriesRef = yield* SubscriptionRef.make<
+        ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+      >(new Map([[MAILBOX_ENV_ID, CATALOG_ENTRY]]));
+      const networkRef = yield* SubscriptionRef.make<"online" | "offline">("online");
+      const queue = yield* Queue.unbounded<ConnectionTransition>();
+      transitionQueue = queue;
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          if (transitionQueue === queue) transitionQueue = null;
+        }),
+      );
+      yield* Stream.fromQueue(queue).pipe(
+        Stream.runForEach((transition) => {
+          if (transition.kind === "disconnect") {
+            return Effect.all([
+              SubscriptionRef.set(sessionRef, Option.none()),
+              SubscriptionRef.set(stateRef, {
+                ...AVAILABLE_CONNECTION_STATE,
+                desired: true,
+                network:
+                  transition.phase === "offline" ? ("offline" as const) : ("online" as const),
+                phase: transition.phase,
+                attempt: 1,
+                generation,
+              }),
+            ]);
+          }
+          generation += 1;
+          return Effect.all([
+            SubscriptionRef.set(stateRef, {
+              ...AVAILABLE_CONNECTION_STATE,
+              desired: true,
+              network: "online" as const,
+              phase: "connected" as const,
+              attempt: 1,
+              generation,
+            }),
+            SubscriptionRef.set(sessionRef, Option.some(makeSession())),
+          ]);
+        }),
+        Effect.forkScoped,
+      );
+
+      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+        target: TARGET,
+        state: stateRef,
+        session: sessionRef,
+        prepared: preparedRef,
+        connect: Effect.void,
+        disconnect: Effect.void,
+        retryNow: Effect.void,
+      });
+
+      const provideStream = <A, E, R>(_id: unknown, stream: Stream.Stream<A, E, R>) =>
+        Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+
+      return EnvironmentRegistry.EnvironmentRegistry.of({
+        entries: entriesRef,
+        networkStatus: networkRef,
+        run: <A, E, R>(_id: unknown, effect: Effect.Effect<A, E, R>) =>
+          Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        runStream: provideStream,
+        followStream: provideStream,
+        stateChanges: () => SubscriptionRef.changes(stateRef),
+      } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+    }),
+  );
+
+  const sessionsLayer = EnvironmentSessions.layer.pipe(Layer.provide(registryLayer));
+
+  const layer = Layer.mergeAll(
+    Runtime.layer,
+    AssetUrlMinter.layer,
+    ConnectionStorage.layer,
+    sessionsLayer,
+    EnvironmentServers.layer().pipe(
+      Layer.provide(Layer.mergeAll(registryLayer, ConnectionStorage.layer, sessionsLayer)),
+    ),
+    registryLayer,
+  );
+
+  const installHttp = (): Disposable => {
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.href,
+      );
+      if (url.origin !== window.location.origin) return realFetch(input, init);
+      if (url.pathname === "/.well-known/t3/environment") {
+        return new Response(JSON.stringify(ENCODED_DESCRIPTOR), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname === "/api/auth/session") {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            auth: AUTH,
+            scopes: AuthStandardClientScopes,
+            sessionMethod: "browser-session-cookie",
+            expiresAt: "2099-01-01T00:00:00.000Z",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return realFetch(input, init);
+    });
+    const openUrls = new WeakMap<XMLHttpRequest, string>();
+    const realOpen = XMLHttpRequest.prototype.open;
+    const openSpy = vi.spyOn(XMLHttpRequest.prototype, "open").mockImplementation(function (
+      this: XMLHttpRequest,
+      method: string,
+      url: string | URL,
+      ...rest: unknown[]
+    ) {
+      openUrls.set(this, String(url));
+      return (realOpen as (...args: unknown[]) => void).call(this, method, url, ...rest);
+    });
+    const statusSpy = vi.spyOn(XMLHttpRequest.prototype, "status", "get").mockReturnValue(200);
+    const sendSpy = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (
+      this: XMLHttpRequest,
+      body?: Document | XMLHttpRequestBodyInit | null,
+    ) {
+      const targetUrl = openUrls.get(this) ?? "";
+      const match = /\/test-mail-upload\/([^/?#]+)/u.exec(targetUrl);
+      if (match !== null) {
+        const attachmentId = match[1]!;
+        const entry = pendingUploads.get(attachmentId);
+        if (entry !== undefined && body instanceof Blob) {
+          entry.bytes = body.size;
+          entry.uploaded = true;
+        }
+      }
+      queueMicrotask(() => {
+        if (!online) {
+          this.dispatchEvent(new ProgressEvent("error"));
+          return;
+        }
+        this.dispatchEvent(new ProgressEvent("load"));
+      });
+    });
+
+    return {
+      [Symbol.dispose]: () => {
+        sendSpy.mockRestore();
+        statusSpy.mockRestore();
+        openSpy.mockRestore();
+        fetchSpy.mockRestore();
+      },
+    };
+  };
+
+  return {
+    layer,
+    start(
+      mailId: MailId,
+      options?: {
+        readonly title?: string;
+        readonly actions?: ReadonlyArray<ComposerAction>;
+        readonly undoWindowMs?: number;
+        readonly disconnectBeforeSnapshot?: boolean;
+      },
+    ) {
+      disconnectBeforeSnapshot = options?.disconnectBeforeSnapshot ?? false;
+      window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
+      window.localStorage.removeItem("t3code:mail-drafts:v1");
+      mails.clear();
+      pendingUploads.clear();
+      nextReplyBehavior = "ok";
+      replyCalls = [];
+      undoCalls = [];
+      saveDraftCalls = [];
+      addFileCalls = [];
+      uploadUrlCalls = 0;
+      getCalls = [];
+      const stored = makeInitialMail(mailId, options);
+      mails.set(mailId, stored);
+      reconnect();
+      publishSnapshot();
+      const http = installHttp();
+      return {
+        mail: () => mails.get(mailId)!,
+        setNextReplyBehavior: (behavior: ReplyBehavior) => {
+          nextReplyBehavior = behavior;
+        },
+        setUndoWindowMs: (ms: number) => {
+          mails.get(mailId)!.undoWindowMs = ms;
+        },
+        disconnect,
+        reconnect,
+        replyCalls: () => replyCalls,
+        undoCalls: () => undoCalls,
+        saveDraftCalls: () => saveDraftCalls,
+        addFileCalls: () => addFileCalls,
+        uploadUrlCalls: () => uploadUrlCalls,
+        getCalls: () => getCalls,
+        [Symbol.dispose]: () => {
+          http[Symbol.dispose]();
+          window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
+          window.localStorage.removeItem("t3code:mail-drafts:v1");
+        },
+      };
+    },
+  };
+}
+
+const mailboxController = createMailboxController();
+
+const INITIAL_VALUES = [[connectionAtomRuntime.layer, mailboxController.layer]] as const;
+
+function ConnectionSetup({ children }: { readonly children: ReactNode }) {
+  useAtomInitialValues(INITIAL_VALUES);
+  return children;
+}
+
+function makeMailboxRouter(initialPath: string) {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <SidebarProvider defaultOpen={false}>
+        <AnchoredToastProvider>
+          <ToastProvider>
+            <Outlet />
+          </ToastProvider>
+        </AnchoredToastProvider>
+      </SidebarProvider>
+    ),
+  });
+  const mailboxIndexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/mailbox",
+    component: () => <MailboxPage />,
+  });
+  const mailRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/mailbox/$mailId",
+    component: function MailDetailRoute() {
+      const { mailId } = mailRoute.useParams();
+      return <MailboxPage mailId={mailId as MailId} />;
+    },
+  });
+  return createRouter({
+    routeTree: rootRoute.addChildren([mailboxIndexRoute, mailRoute]),
+    history: createMemoryHistory({ initialEntries: [initialPath] }),
+    disableGlobalCatchBoundary: true,
+  });
+}
+
+async function openMailPage(mailId: MailId) {
+  const router = makeMailboxRouter(`/mailbox/${mailId}`);
+  await router.load();
+  await using stack = new AsyncDisposableStack();
+  const screen = stack.use(
+    await render(
+      <AppAtomRegistryProvider>
+        <ConnectionSetup>
+          <RouterProvider router={router} />
+        </ConnectionSetup>
+      </AppAtomRegistryProvider>,
+      { router: false },
+    ),
+  );
+  await expect
+    .element(screen.getByRole("textbox", { name: "Reply to Release check" }))
+    .toBeEnabled();
+  await expect.element(screen.getByRole("button", { name: "Open Cart" })).toBeVisible();
+  const owned = stack.move();
+  return {
+    screen,
+    router,
+    composer: () => screen.getByRole("textbox", { name: "Reply to Release check" }),
+    sendButton: () => screen.getByRole("button", { name: "Send", exact: true }),
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
+}
+
+async function addCartPin(screen: Awaited<ReturnType<typeof render>>, note: string) {
+  await screen.getByRole("button", { name: "Open Cart" }).click();
+  const photo = page.getByRole("img", { name: "Cart", exact: true });
+  await expect.element(photo).toBeVisible();
+  await photo.click({ position: { x: 40, y: 40 } });
+  const editor = page.getByPlaceholder("Comment on this spot…");
+  await expect.element(editor).toBeVisible();
+  await editor.fill(note);
+  await page.getByRole("button", { name: "Save comment", exact: true }).click();
+  await expect.element(editor).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Close picture", exact: true }).click();
+  await expect.element(screen.getByText(note)).toBeVisible();
+}
+
+describe("mailbox reply over a cut or unreachable connection", () => {
+  it("reuses the same messageId, words, and marked copies when the connection cuts before the reply arrives", async () => {
+    const mailId = MailId.make("11111111-1111-4111-8111-111111111111");
+    using mailbox = mailboxController.start(mailId, { undoWindowMs: 0 });
+    await using opened = await openMailPage(mailId);
+
+    await addCartPin(opened.screen, "Too narrow");
+    await opened.composer().fill("Fix the padding");
+
+    mailbox.setNextReplyBehavior("cut_before");
+    await opened.sendButton().click();
+
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    await expect.element(opened.sendButton()).toBeEnabled();
+    await expect.element(opened.composer()).toHaveValue("Fix the padding");
+    await expect.element(opened.screen.getByText("Too narrow")).toBeVisible();
+    expect(mailbox.mail().detail.messages.filter((msg) => msg.by === "user")).toHaveLength(0);
+    expect(mailbox.addFileCalls()).toHaveLength(1);
+    expect(mailbox.uploadUrlCalls()).toBe(1);
+
+    const firstPosted = mailbox.replyCalls()[0]!.input.mails[0];
+    const firstCopy = firstPosted.reply.files[0]!;
+    expect(firstCopy.name).toBe("cart-pins.png");
+    expect(firstPosted.reply.comments[0]?.on).toMatchObject({
+      what: "picture",
+      file: "cart.png",
+      marked: "cart-pins.png",
+    });
+
+    mailbox.reconnect();
+    await opened.sendButton().click();
+
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+
+    const secondPosted = mailbox.replyCalls()[1]!.input.mails[0];
+    expect(secondPosted.messageId).toBe(firstPosted.messageId);
+    expect(secondPosted.reply.text).toBe("Fix the padding");
+    expect(secondPosted.reply.files).toEqual(firstPosted.reply.files);
+    expect(secondPosted.reply.comments).toEqual(firstPosted.reply.comments);
+    expect(mailbox.addFileCalls()).toHaveLength(1);
+    expect(mailbox.uploadUrlCalls()).toBe(1);
+
+    const userMessages = mailbox.mail().detail.messages.filter((msg) => msg.by === "user");
+    expect(userMessages).toHaveLength(1);
+    expect(userMessages[0]!.id).toBe(firstPosted.messageId);
+    expect(userMessages[0]!.reply.files[0]?.sha256).toBe(firstCopy.sha256);
+  });
+
+  it("finds the reply on reconnect, shows it as sent, and empties the draft without sending again when cut after arrival", async () => {
+    const mailId = MailId.make("22222222-2222-4222-8222-222222222222");
+    using mailbox = mailboxController.start(mailId, { undoWindowMs: 10_000 });
+    await using opened = await openMailPage(mailId);
+
+    await addCartPin(opened.screen, "Keep this layout");
+    await opened.composer().fill("Ship it");
+
+    mailbox.setNextReplyBehavior("cut_after");
+    await opened.sendButton().click();
+
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    await expect.element(opened.sendButton()).toBeEnabled();
+    expect(mailbox.mail().detail.messages.filter((msg) => msg.by === "user")).toHaveLength(1);
+
+    const savesBeforeReconnect = mailbox.saveDraftCalls().length;
+    mailbox.reconnect();
+
+    const conversation = opened.screen.getByRole("list", { name: "Conversation" });
+    await expect.element(conversation).toBeVisible();
+    await expect.element(conversation.getByText("Ship it")).toBeVisible();
+    await expect.element(conversation.getByText("Keep this layout")).toBeVisible();
+    expect(opened.screen.getByText("Keep this layout").elements()).toHaveLength(1);
+    await expect.element(opened.composer()).toHaveValue("");
+    await expect.element(opened.sendButton()).toBeDisabled();
+    expect(opened.screen.getByText(/Answered in the web app/u).query()).toBeNull();
+
+    {
+      using _timers = fakeTimers();
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+
+    expect(mailbox.replyCalls()).toHaveLength(1);
+    expect(mailbox.addFileCalls()).toHaveLength(1);
+    expect(mailbox.saveDraftCalls()).toHaveLength(savesBeforeReconnect);
+    expect(mailbox.mail().detail.draft).toBeNull();
+  });
+
+  it("uses a new messageId, new marked copies, and drops the old action when undone and sent again", async () => {
+    const mailId = MailId.make("33333333-3333-4333-8333-333333333333");
+    using mailbox = mailboxController.start(mailId, {
+      actions: [{ id: "ship", label: "Ship it" }],
+      undoWindowMs: 10_000,
+    });
+    await using opened = await openMailPage(mailId);
+
+    await addCartPin(opened.screen, "Check spacing");
+    await opened.composer().fill("Looks good");
+    await opened.screen.getByRole("button", { name: "Ship it", exact: true }).click();
+
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    await expect.element(opened.screen.getByText('Sent "Ship it"')).toBeVisible();
+
+    const firstPosted = mailbox.replyCalls()[0]!.input.mails[0];
+    const firstCopy = firstPosted.reply.files[0]!;
+    expect(firstPosted.reply.action).toEqual({ id: "ship", label: "Ship it" });
+    expect(firstCopy.name).toBe("cart-pins.png");
+    expect(mailbox.addFileCalls()).toHaveLength(1);
+
+    await opened.screen.getByRole("button", { name: "Undo", exact: true }).click();
+
+    await vi.waitFor(() => expect(mailbox.undoCalls()).toHaveLength(1));
+    expect(mailbox.undoCalls()[0]).toEqual({
+      mails: [{ mailId, messageId: firstPosted.messageId }],
+    });
+    await expect.element(opened.composer()).toHaveValue("Looks good");
+    await expect.element(opened.screen.getByText("Check spacing")).toBeVisible();
+
+    mailbox.setUndoWindowMs(0);
+    await opened.sendButton().click();
+
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+
+    const secondPosted = mailbox.replyCalls()[1]!.input.mails[0];
+    const secondCopy = secondPosted.reply.files[0]!;
+    expect(secondPosted.messageId).not.toBe(firstPosted.messageId);
+    expect(secondPosted.reply.action).toBeUndefined();
+    expect(secondPosted.reply.text).toBe("Looks good");
+    expect(mailbox.addFileCalls()).toHaveLength(2);
+    expect(mailbox.uploadUrlCalls()).toBe(2);
+    expect(secondCopy.sha256).not.toBe(firstCopy.sha256);
+    expect(secondPosted.reply.comments[0]?.on).toMatchObject({
+      what: "picture",
+      file: "cart.png",
+      marked: secondCopy.name,
+    });
+
+    const userMessages = mailbox.mail().detail.messages.filter((msg) => msg.by === "user");
+    expect(userMessages).toHaveLength(1);
+    expect(userMessages[0]!.id).toBe(secondPosted.messageId);
+    expect(userMessages[0]!.reply.action).toBeUndefined();
+  });
+
+  it("uses a new messageId and new marked copies after Undo even when the first send lost its connection", async () => {
+    const mailId = MailId.make("34444444-3444-4344-8344-344444444444");
+    using mailbox = mailboxController.start(mailId, { undoWindowMs: 10_000 });
+    await using opened = await openMailPage(mailId);
+
+    await addCartPin(opened.screen, "Align icon");
+    await opened.composer().fill("Ready after icon fix");
+
+    mailbox.setNextReplyBehavior("cut_after");
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+
+    const firstPosted = mailbox.replyCalls()[0]!.input.mails[0];
+    const firstCopy = firstPosted.reply.files[0]!;
+    mailbox.reconnect();
+
+    const conversation = opened.screen.getByRole("list", { name: "Conversation" });
+    await expect.element(conversation.getByText("Ready after icon fix")).toBeVisible();
+    await conversation.getByRole("button", { name: "Undo", exact: true }).click();
+
+    await vi.waitFor(() => expect(mailbox.undoCalls()).toHaveLength(1));
+    await expect.element(opened.composer()).toHaveValue("Ready after icon fix");
+    await expect.element(opened.screen.getByText("Align icon")).toBeVisible();
+
+    mailbox.setUndoWindowMs(0);
+    await opened.sendButton().click();
+
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+    const userMessages = mailbox.mail().detail.messages.filter((msg) => msg.by === "user");
+    expect(userMessages).toHaveLength(1);
+    const finalMessage = userMessages[0]!;
+    expect(finalMessage.id).not.toBe(firstPosted.messageId);
+    expect(finalMessage.reply.text).toBe("Ready after icon fix");
+    expect(mailbox.addFileCalls()).toHaveLength(2);
+    expect(finalMessage.reply.files[0]?.sha256).not.toBe(firstCopy.sha256);
+    expect(finalMessage.reply.action).toBeUndefined();
+  });
+
+  it("keeps an open reply offline and sends it once only when the user sends after reconnecting", async () => {
+    const mailId = MailId.make("44444444-4444-4444-8444-444444444444");
+    using mailbox = mailboxController.start(mailId, { undoWindowMs: 10_000 });
+    await using opened = await openMailPage(mailId);
+    const words = "Hold until Monday";
+    const offline = opened.screen.getByText("The mailbox is offline");
+    const sent = opened.screen.getByText(`Sent "${words}"`, { exact: true });
+    const expectUnsent = async () => {
+      await expect.element(opened.composer()).toHaveValue(words);
+      expect(sent.query()).toBeNull();
+      expect(opened.screen.getByRole("button", { name: "Undo", exact: true }).query()).toBeNull();
+      expect(opened.screen.getByRole("list", { name: "Conversation" }).query()).toBeNull();
+      expect(mailbox.replyCalls()).toHaveLength(0);
+      expect(mailbox.mail().detail.messages.filter((msg) => msg.by === "user")).toHaveLength(0);
+    };
+
+    await opened.composer().fill(words);
+    await expect.element(opened.sendButton()).toBeEnabled();
+    {
+      using _timers = fakeTimers();
+      mailbox.disconnect("offline");
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
+      await expect.element(offline).toBeVisible();
+      await expect.element(opened.screen.getByRole("button", { name: "Retry now" })).toBeEnabled();
+      await expect.element(opened.sendButton()).toBeDisabled();
+      await expectUnsent();
+    }
+
+    mailbox.reconnect();
+    await expect.element(offline).not.toBeInTheDocument();
+    await expect.element(opened.sendButton()).toBeEnabled();
+    await expectUnsent();
+
+    await opened.sendButton().click();
+    await expect.element(sent).toBeVisible();
+    expect(mailbox.replyCalls()).toHaveLength(1);
+    expect(mailbox.replyCalls()[0]!.input.mails[0].reply.text).toBe(words);
+    expect(mailbox.mail().detail.messages.filter((msg) => msg.by === "user")).toMatchObject([
+      { reply: { text: words } },
+    ]);
+  });
+
+  it("shows the mailbox as unreachable if the connection drops before the first read", async () => {
+    const fresh = createMailboxController();
+    const mailId = MailId.make("55555555-5555-4555-8555-555555555555");
+    using mailbox = fresh.start(mailId, { disconnectBeforeSnapshot: true });
+    const router = makeMailboxRouter(`/mailbox/${mailId}`);
+    await router.load();
+    await using screen = await render(
+      <RegistryProvider initialValues={[[connectionAtomRuntime.layer, fresh.layer]]}>
+        <RouterProvider router={router} />
+      </RegistryProvider>,
+      { router: false },
+    );
+
+    await expect.element(screen.getByText("Mailbox machine unreachable")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Retry", exact: true })).toBeEnabled();
+    expect(screen.getByRole("textbox").query()).toBeNull();
+    expect(mailbox.getCalls()).toHaveLength(0);
+
+    mailbox.reconnect();
+    await expect
+      .element(screen.getByRole("textbox", { name: "Reply to Release check" }))
+      .toBeEnabled();
+  });
+});

@@ -2,6 +2,8 @@ import { RegistryContext } from "@effect/atom-react";
 import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
 import { EMPTY_MAIL_REPLY, type AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
+  AuthOrchestrationOperateScope,
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   IsoDateTime,
   MAIL_REPLY_MAX_COMMENTS,
@@ -14,6 +16,7 @@ import {
   type MailMessageView,
   type MailReply,
   type MailResultRow,
+  type ServerConfig,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,11 +30,21 @@ import { environmentCatalog } from "../../../connection/catalog";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { serverEnvironment } from "../../../state/server";
+import { environmentSession } from "../../../state/session";
 import { AppearancePreferencesProvider } from "../../settings/appearance/AppearancePreferencesProvider";
+import { mailboxEnvironment } from "../mailboxState";
 import { MailCommentStrip } from "../MailCommentStrip";
+import { useMailDelayMenu } from "../MailDelay";
+import {
+  changeMailDraft,
+  clearSentMailDraft,
+  registerMailDraftEditor,
+  saveMailDraft,
+  useMailDraft,
+} from "../mailDraft";
 import { createMailDraftStore, StoredMailDraftSchema } from "../mailDraftCore";
 import { MailFiles } from "../MailPictures";
-import { MailPinsProvider } from "../MailPins";
+import { MailPinsProvider, useMailPins } from "../MailPins";
 import { MailQuestions } from "../MailQuestions";
 import { createKeptPerMail, type MailStorageBacking } from "../mailStorage";
 import { MailText } from "../MailText";
@@ -44,6 +57,7 @@ import { MailCardsProvider, useMailCards, type MailCardsContextValue } from "./M
 
 const ENV = EnvironmentId.make("env-cards");
 const MAIL_ID = MailId.make("00000000-0000-4000-8000-000000000041");
+const MAIL_DELAY_ID = MailId.make("00000000-0000-4000-8000-000000000042");
 const AT = IsoDateTime.make("2026-12-26T00:00:00.000Z");
 
 const origin = {
@@ -220,7 +234,7 @@ const makeMail = (messages: ReadonlyArray<MailMessageView> = [msg1, msg2, msg3])
     draft: null,
   }) as unknown as MailDetail;
 
-function makeRegistry() {
+function makeRegistry(options?: { readonly supportsDelay?: boolean }) {
   const registry = AtomRegistry.make();
   const hold = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
     registry.ensureNode(atom).setInitialValue(value);
@@ -230,7 +244,40 @@ function makeRegistry() {
   hold(mobilePreferencesAtom, AsyncResult.success({}));
   hold(environmentCatalog.catalogValueAtom, { isReady: true, entries: new Map() });
   hold(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
-  hold(serverEnvironment.configValueAtom(ENV), null);
+  hold(
+    serverEnvironment.configValueAtom(ENV),
+    options?.supportsDelay
+      ? ({
+          environment: {
+            environmentId: ENV,
+            label: "desk",
+            capabilities: { mailbox: true, mailboxDelay: true },
+            platform: { os: "linux", arch: "x64" },
+            serverVersion: "0.0.0",
+          },
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            snoozePresets: [{ kind: "after", minutes: 30 }],
+          },
+          providers: [],
+        } as unknown as ServerConfig)
+      : null,
+  );
+  if (options?.supportsDelay) {
+    hold(
+      environmentSession.sessionStateAtom(ENV),
+      AsyncResult.success({
+        authenticated: true,
+        auth: {
+          policy: "remote-reachable",
+          bootstrapMethods: ["one-time-token"],
+          sessionMethods: ["bearer-access-token"],
+          sessionCookieName: "session",
+        },
+        scopes: [AuthOrchestrationOperateScope],
+      }),
+    );
+  }
   hold(serverEnvironment.connectedProvidersAtom(ENV), []);
   return registry;
 }
@@ -398,11 +445,10 @@ describe("High: wrong card, row, or message targeting", () => {
     expect(dom.querySelector('[role="button"][aria-label="Release checks"]')).toBeNull();
 
     const showMore = buttonByText(dom, "more");
-    if (showMore) {
-      await act(async () => {
-        showMore.click();
-      });
-    }
+    expect(showMore).not.toBeUndefined();
+    await act(async () => {
+      showMore!.click();
+    });
     const goodHtmlButton = dom.querySelector<HTMLElement>(
       '[role="button"][aria-label*="Real html"]',
     );
@@ -520,16 +566,16 @@ describe("High: card comments survive overlay close, app background, and mail de
       readMail: () => serverMail,
       saveDraft: async (_ref, input) => {
         savedDrafts.push(input.reply);
-        return { _tag: "Success" };
+        return {
+          _tag: "Success",
+          value: { outcome: "saved", draft: { reply: input.reply, savedAt: AT } },
+        };
       },
       saveAfterMs: 60_000,
     });
     await store.hydrate();
 
-    function DraftHarness(props: {
-      readonly mail: MailDetail;
-      readonly openCardInitially?: boolean;
-    }) {
+    function DraftHarness(props: { readonly mail: MailDetail }) {
       const reply = useSyncExternalStore(
         store.subscribe,
         () => store.readMailDraft(mailRef),
@@ -684,6 +730,316 @@ describe("High: card comments survive overlay close, app background, and mail de
       "Saved on close",
       "Saved on back",
       "Draft after resume",
+    ]);
+
+    store.dispose();
+  });
+
+  it("pressing Put off in useMailDelayMenu flushes an open row comment to saveDraft before delayMail and keeps it on the delayed mail", async () => {
+    const mailRef = { environmentId: ENV, mailId: MAIL_DELAY_ID };
+    const mail: MailDetail = { ...makeMail([msg1]), id: MAIL_DELAY_ID };
+    const order: Array<string> = [];
+    const savedReplies: Array<MailReply> = [];
+    const onDelayed = vi.fn();
+
+    vi.spyOn(mailboxEnvironment.saveDraft, "run").mockImplementation((_registry, target) => {
+      order.push("saveDraft");
+      savedReplies.push(target.input.reply);
+      return Effect.succeed({
+        outcome: "saved",
+        draft: { reply: target.input.reply, savedAt: AT },
+      });
+    });
+    vi.spyOn(mailboxEnvironment.delay, "run").mockImplementation(() => {
+      order.push("delay");
+      return Effect.succeed(undefined);
+    });
+
+    function PutOffHarness(props: { readonly mail: MailDetail }) {
+      const reply = useMailDraft(mailRef, props.mail);
+      const control = {
+        mailRef,
+        mail: props.mail,
+        agent: "Release",
+        messages: props.mail.messages,
+        seen: 1,
+        waiting: [],
+        showWaiting: vi.fn(),
+        questions: [],
+        usersTurn: true,
+        canReply: true,
+        awayReason: null,
+        sending: false,
+        reply,
+        isEmpty: reply.text.trim() === "" && reply.comments.length === 0,
+        uploads: [],
+        notice: null,
+        dismissNotice: vi.fn(),
+        setNoticeError: vi.fn(),
+        chips: [],
+        takesDone: false,
+        setText: vi.fn(),
+        setAnswer: vi.fn(),
+        removeFile: vi.fn(),
+        addFiles: vi.fn(),
+        stopUpload: vi.fn(),
+        send: vi.fn(async () => undefined),
+        finish: vi.fn(async () => undefined),
+      } as unknown as MailReplyControl;
+      const delay = useMailDelayMenu(control, onDelayed);
+      const onChange = (update: (current: MailReply) => MailReply) => {
+        changeMailDraft(mailRef, update);
+        return true;
+      };
+      return (
+        <MailPinsProvider
+          mailRef={mailRef}
+          machine="desk"
+          messages={props.mail.messages}
+          comments={reply.comments}
+          canComment
+          onChange={onChange}
+          onFlushDraft={() => void saveMailDraft(mailRef)}
+          onRegisterEditor={(flush) => registerMailDraftEditor(mailRef, flush)}
+        >
+          <MailCardsProvider
+            mail={props.mail}
+            mailRef={mailRef}
+            machine="desk"
+            messages={props.mail.messages}
+            comments={reply.comments}
+            canComment
+            onChange={onChange}
+            onFlushDraft={() => void saveMailDraft(mailRef)}
+            onRegisterEditor={(flush) => registerMailDraftEditor(mailRef, flush)}
+          >
+            <div data-delay-menu="">
+              {delay.menus.flatMap((menu) =>
+                menu.items.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => ("onPress" in item ? item.onPress() : undefined)}
+                  >
+                    {item.title}
+                  </button>
+                )),
+              )}
+            </div>
+            <MailText message={msg1} />
+            <MailCommentStrip />
+          </MailCardsProvider>
+        </MailPinsProvider>
+      );
+    }
+
+    const registry = makeRegistry({ supportsDelay: true });
+    try {
+      const dom = await renderNode(<PutOffHarness mail={mail} />, registry);
+      await act(async () => {
+        linkByText(dom, "Release checks")!.click();
+      });
+      await act(async () => {
+        dom.querySelector<HTMLElement>('[aria-label="Open Release checks"]')!.click();
+      });
+      await act(async () => {
+        buttonByText(dom, "Migration dry-run")!.click();
+      });
+      await act(async () => {
+        dom.querySelector<HTMLElement>('[aria-label="Comment"]')!.click();
+      });
+      await act(async () => {
+        setInputValue(
+          dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')!,
+          "Flushed by Put off",
+        );
+      });
+
+      const presetButton = dom.querySelector<HTMLButtonElement>("[data-delay-menu] button")!;
+      await act(async () => {
+        presetButton.click();
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(order).toEqual(["saveDraft", "delay"]);
+      expect(savedReplies).toHaveLength(1);
+      expect(savedReplies[0]?.comments.map((comment) => comment.text)).toEqual([
+        "Flushed by Put off",
+      ]);
+      expect(onDelayed).toHaveBeenCalledTimes(1);
+
+      const delayedMail: MailDetail = {
+        ...mail,
+        status: { state: "delayed", until: IsoDateTime.make("2026-12-27T10:00:00.000Z") },
+      };
+      await renderNode(<PutOffHarness mail={delayedMail} />, registry);
+      expect(dom.textContent).toContain("1 comment ready");
+      expect(dom.textContent).toContain("Flushed by Put off");
+    } finally {
+      clearSentMailDraft(mailRef, mail);
+    }
+  });
+
+  it("flushes an unsaved pin comment in MailPictureViewer on Close, Back, AppState background, and editor flush", async () => {
+    const appStateListeners: Array<(state: string) => void> = [];
+    vi.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+      appStateListeners.push(listener as (state: string) => void);
+      return {
+        remove: () => {
+          const idx = appStateListeners.indexOf(listener as (state: string) => void);
+          if (idx >= 0) appStateListeners.splice(idx, 1);
+        },
+      };
+    });
+
+    const backing = memoryBacking();
+    const kept = createKeptPerMail(backing, StoredMailDraftSchema);
+    const savedDrafts: Array<MailReply> = [];
+    const mailRef = { environmentId: ENV, mailId: MAIL_ID };
+    const mail = makeMail([msg1]);
+
+    const store = createMailDraftStore({
+      kept,
+      readMail: () => mail,
+      saveDraft: async (_ref, input) => {
+        savedDrafts.push(input.reply);
+        return {
+          _tag: "Success",
+          value: { outcome: "saved", draft: { reply: input.reply, savedAt: AT } },
+        };
+      },
+      saveAfterMs: 60_000,
+    });
+    await store.hydrate();
+    store.changeMailDraft(mailRef, (reply) => ({
+      ...reply,
+      comments: [
+        {
+          id: "pin-1",
+          seq: 1,
+          text: "Initial pin",
+          on: { what: "picture", file: "before.png", x: 0.4, y: 0.5, pin: 1 },
+        },
+      ],
+    }));
+
+    function PinOpener() {
+      const pins = useMailPins();
+      return (
+        <button type="button" onClick={() => pins.open(1, "before.png", "pin-1")}>
+          Open pin
+        </button>
+      );
+    }
+
+    function PinHarness() {
+      const reply = useSyncExternalStore(
+        store.subscribe,
+        () => store.readMailDraft(mailRef),
+        () => store.readMailDraft(mailRef),
+      );
+      const onChange = (update: (current: MailReply) => MailReply) => {
+        store.changeMailDraft(mailRef, update);
+        return true;
+      };
+      return (
+        <MailPinsProvider
+          mailRef={mailRef}
+          machine="desk"
+          messages={mail.messages}
+          comments={reply.comments}
+          canComment
+          onChange={onChange}
+          onFlushDraft={() => void store.saveMailDraft(mailRef)}
+          onRegisterEditor={(flush) => store.registerMailDraftEditor(mailRef, flush)}
+        >
+          <PinOpener />
+        </MailPinsProvider>
+      );
+    }
+
+    const dom = await renderNode(<PinHarness />);
+
+    await act(async () => {
+      dom.querySelector<HTMLButtonElement>("button")!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this spot…"]')!,
+        "Pin flushed on close",
+      );
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close picture"]')!.click();
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
+      "Pin flushed on close",
+    ]);
+
+    await act(async () => {
+      dom.querySelector<HTMLButtonElement>("button")!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this spot…"]')!,
+        "Pin canceled",
+      );
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
+      "Pin flushed on close",
+    ]);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close picture"]')!.click();
+    });
+
+    await act(async () => {
+      dom.querySelector<HTMLButtonElement>("button")!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this spot…"]')!,
+        "Pin flushed on background",
+      );
+    });
+    await act(async () => {
+      for (const listener of [...appStateListeners]) listener("background");
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
+      "Pin flushed on background",
+    ]);
+    expect(savedDrafts.at(-1)?.comments.map((c) => c.text)).toEqual(["Pin flushed on background"]);
+
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this spot…"]')!,
+        "Pin flushed on editor save",
+      );
+    });
+    await act(async () => {
+      await store.saveMailDraft(mailRef);
+    });
+    expect(savedDrafts.at(-1)?.comments.map((c) => c.text)).toEqual([
+      "Pin flushed on editor save",
+    ]);
+
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this spot…"]')!,
+        "Pin flushed on back",
+      );
+    });
+    await act(async () => {
+      dom
+        .querySelector<HTMLElement>("[data-modal]")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
+      "Pin flushed on back",
     ]);
 
     store.dispose();

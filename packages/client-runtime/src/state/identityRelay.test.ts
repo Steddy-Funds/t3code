@@ -39,8 +39,8 @@ const ENV_LEGACY = EnvironmentId.make("env-legacy");
 const PINNED_ENTRY: PinnedRosterEntry = {
   kind: "key-add",
   pinned: true,
-  person: "Akiva",
-  github: ["akiva-quickvett"],
+  person: "Mira",
+  github: ["mira-example"],
   role: "person",
   publicKey: "-----BEGIN PGP PUBLIC KEY BLOCK-----\npub-pinned\n-----END PGP PUBLIC KEY BLOCK-----",
   signedBy: null,
@@ -89,7 +89,7 @@ const OVERRIDE_1: OverrideRecord = {
   at: "2026-12-25T13:00:00.000Z",
   statement: {
     version: 1,
-    signers: ["github:akiva-quickvett"],
+    signers: ["github:mira-example"],
     to: { environmentId: ENV_A, threadId: ThreadId.make("thread-1") },
     id: MessageId.make("msg-2"),
     date: "2026-12-25T13:00:00.000Z",
@@ -321,6 +321,40 @@ describe("IdentityRelay (A8)", () => {
     }),
   );
 
+  it.effect("fits backlog syncs into the roster and override RPC limits", () =>
+    Effect.gen(function* () {
+      const log = Array.from({ length: 501 }, (_, index) => ({
+        ...SIGNED_ENTRY_1,
+        person: `Person ${index}`,
+      }));
+      const overrides = log.map(({ person }) => ({ ...OVERRIDE_1, text: person }));
+      const source = yield* makeFakeEnv({
+        environmentId: ENV_A,
+        signedMessages: true,
+        initialRoster: { ...EMPTY_IDENTITY_ROSTER_SNAPSHOT, log },
+        initialOverrides: { overrides },
+      });
+      const target = yield* makeFakeEnv({
+        environmentId: ENV_B,
+        signedMessages: true,
+        initialRoster: EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+        initialOverrides: { overrides: [] },
+      });
+      const layer = IdentityRelay.layer({ isActive: Effect.succeed(true) }).pipe(
+        Layer.provide(makeRegistryLayer([source, target])),
+      );
+      yield* Effect.gen(function* () {
+        yield* IdentityRelay.IdentityRelay;
+        const firstEntries = yield* target.takeRosterSync;
+        expect(firstEntries).toHaveLength(500);
+        expect([...firstEntries, ...(yield* target.takeRosterSync)]).toEqual(log);
+        const firstOverrides = yield* target.takeOverrideSync;
+        expect(firstOverrides).toHaveLength(500);
+        expect([...firstOverrides, ...(yield* target.takeOverrideSync)]).toEqual(overrides);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect(
     "relays signed roster entries and overrides across signedMessages environments on connect and change, never sends manual pins, and skips legacy servers",
     () =>
@@ -392,8 +426,8 @@ describe("IdentityRelay (A8)", () => {
             keys: [
               {
                 fingerprint: "A".repeat(40),
-                person: "Akiva",
-                github: ["akiva-quickvett"],
+                person: "Mira",
+                github: ["mira-example"],
                 role: "person",
                 publicKey: PINNED_ENTRY.publicKey,
                 pinnedAt: PINNED_ENTRY.createdAt,
@@ -408,5 +442,115 @@ describe("IdentityRelay (A8)", () => {
           expect(yield* envB.takeRosterSync).toEqual([SIGNED_ENTRY_1, SIGNED_ENTRY_2]);
         }).pipe(Effect.provide(relayLayer));
       }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "seeds outgoing relay from the Mac local roster on startup and local changes (A8)",
+    () =>
+      Effect.gen(function* () {
+        const envB = yield* makeFakeEnv({
+          environmentId: ENV_B,
+          signedMessages: true,
+          initialRoster: EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+          initialOverrides: { overrides: [] },
+        });
+        const localChanges = yield* Queue.unbounded<void>();
+        let localLog: ReadonlyArray<SignedRosterEntry> = [SIGNED_ENTRY_1];
+        const relayLayer = IdentityRelay.layer({
+          isActive: Effect.succeed(true),
+          localRosterChanges: Stream.fromQueue(localChanges),
+          getLocalRoster: Effect.sync(() => ({
+            ...EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+            log: [PINNED_ENTRY, ...localLog],
+          })),
+        }).pipe(Layer.provide(makeRegistryLayer([envB])));
+
+        yield* Effect.gen(function* () {
+          yield* IdentityRelay.IdentityRelay;
+          expect(yield* envB.takeRosterSync).toEqual([SIGNED_ENTRY_1]);
+
+          localLog = [SIGNED_ENTRY_1, SIGNED_ENTRY_2];
+          yield* Queue.offer(localChanges, undefined);
+          expect(yield* envB.takeRosterSync).toEqual([SIGNED_ENTRY_2]);
+        }).pipe(Effect.provide(relayLayer));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("follows a replacement supervisor registered under the same environmentId (A8)", () =>
+    Effect.gen(function* () {
+      const envA = yield* makeFakeEnv({
+        environmentId: ENV_A,
+        signedMessages: true,
+        initialRoster: { ...EMPTY_IDENTITY_ROSTER_SNAPSHOT, log: [PINNED_ENTRY, SIGNED_ENTRY_1] },
+        initialOverrides: { overrides: [] },
+      });
+      const envB1 = yield* makeFakeEnv({
+        environmentId: ENV_B,
+        signedMessages: true,
+        initialRoster: EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+        initialOverrides: { overrides: [] },
+      });
+      const envB2 = yield* makeFakeEnv({
+        environmentId: ENV_B,
+        signedMessages: true,
+        initialRoster: EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+        initialOverrides: { overrides: [] },
+      });
+
+      const byId = new Map<EnvironmentId, EnvironmentSupervisor.EnvironmentSupervisor["Service"]>([
+        [ENV_A, envA.supervisor],
+        [ENV_B, envB1.supervisor],
+      ]);
+      const entriesRef = yield* SubscriptionRef.make<ReadonlyMap<EnvironmentId, unknown>>(
+        new Map(byId),
+      );
+      const registryLayer = Layer.mergeAll(
+        Layer.succeed(EnvironmentSessions.EnvironmentSessions, {
+          authorize: () => Effect.void,
+        } as unknown as EnvironmentSessions.EnvironmentSessions["Service"]),
+        Layer.succeed(
+          EnvironmentRegistry.EnvironmentRegistry,
+          EnvironmentRegistry.EnvironmentRegistry.of({
+            entries: entriesRef,
+            run: (id, effect) => {
+              const supervisor = byId.get(id);
+              if (supervisor === undefined) return Effect.die(`Unknown ${id}`);
+              return Effect.provideService(
+                effect,
+                EnvironmentSupervisor.EnvironmentSupervisor,
+                supervisor,
+              );
+            },
+            runStream: (id, stream) => {
+              const supervisor = byId.get(id);
+              if (supervisor === undefined) return Stream.die(`Unknown ${id}`);
+              return Stream.provideService(
+                stream,
+                EnvironmentSupervisor.EnvironmentSupervisor,
+                supervisor,
+              );
+            },
+          } satisfies Pick<
+            EnvironmentRegistry.EnvironmentRegistry["Service"],
+            "run" | "runStream"
+          > & {
+            entries: typeof entriesRef;
+          } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+        ),
+      );
+
+      const relayLayer = IdentityRelay.layer({
+        isActive: Effect.succeed(true),
+      }).pipe(Layer.provide(registryLayer));
+
+      yield* Effect.gen(function* () {
+        yield* IdentityRelay.IdentityRelay;
+        expect(yield* envB1.takeRosterSync).toEqual([SIGNED_ENTRY_1]);
+
+        byId.set(ENV_B, envB2.supervisor);
+        yield* SubscriptionRef.set(entriesRef, new Map(byId));
+        expect(yield* envB2.takeRosterSync).toEqual([SIGNED_ENTRY_1]);
+      }).pipe(Effect.provide(relayLayer));
+    }).pipe(Effect.scoped),
   );
 });

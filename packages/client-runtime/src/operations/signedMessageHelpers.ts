@@ -8,6 +8,7 @@ import type {
   SignedFileRef,
   UploadChatAttachment,
 } from "@t3tools/contracts";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { canonicalAnswerSha256, sha256Hex } from "@t3tools/shared/signedText";
 
 export interface AnswerableMessage {
@@ -19,28 +20,36 @@ export interface AnswerableMessage {
 
 export function captureSignedAnswers(messages: ReadonlyArray<AnswerableMessage> = []) {
   const snapshot = messages.slice();
-  return (context?: OrchestrationMessageContext) =>
-    computeSignedAnswers({ messages: snapshot, context });
+  return (context?: OrchestrationMessageContext, text?: string) =>
+    computeSignedAnswers({ messages: snapshot, context, text });
 }
 
 export function computeSignedAnswers(input: {
   readonly context?: OrchestrationMessageContext | undefined;
   readonly messages?: ReadonlyArray<AnswerableMessage> | undefined;
+  readonly text?: string | undefined;
 }): ReadonlyArray<SignedAnswerRef> | undefined {
   const messages = input.messages ?? [];
-  const responseRecords = (input.context?.records ?? []).filter(
-    (record) => record.kind === "response" && "citation" in record,
-  );
+  const explicitIds: string[] = [];
+  if (input.text !== undefined) {
+    for (const entry of collectAssistantCitations(input.text)) {
+      explicitIds.push(entry.citation.messageId);
+    }
+  }
+  for (const record of input.context?.records ?? []) {
+    if (record.kind === "response" && "citation" in record) {
+      explicitIds.push(record.citation.messageId);
+    }
+  }
 
-  if (responseRecords.length > 0) {
+  if (explicitIds.length > 0) {
     const byId = new Map<string, AnswerableMessage>();
     for (const message of messages) {
       byId.set(message.id, message);
     }
     const seen = new Set<string>();
     const answers: SignedAnswerRef[] = [];
-    for (const record of responseRecords) {
-      const targetId = record.citation.messageId;
+    for (const targetId of explicitIds) {
       if (seen.has(targetId)) continue;
       seen.add(targetId);
       const targetMessage = byId.get(targetId);

@@ -90,8 +90,19 @@ const layerIdentityRelay = IdentityRelay.layer({
     catch: () => false,
   }).pipe(Effect.orElseSucceed(() => false)),
   localRosterChanges: Stream.suspend(() =>
-    Stream.fromEventListener(window, "t3:local-roster-pinned"),
+    Stream.merge(
+      Stream.fromEventListener(window, "t3:local-roster-pinned"),
+      Stream.fromEventListener(window, "t3:local-roster-changed"),
+    ),
   ),
+  getLocalRoster: Effect.tryPromise({
+    try: async () => {
+      const identity = window.desktopBridge?.identity;
+      if (identity === undefined) throw new Error("Missing desktop identity bridge.");
+      return identity.getLocalRoster();
+    },
+    catch: () => "Could not read local roster.",
+  }),
   syncLocalRoster: (entries) =>
     Effect.tryPromise({
       try: async () => {

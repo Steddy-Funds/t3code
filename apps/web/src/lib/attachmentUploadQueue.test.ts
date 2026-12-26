@@ -253,6 +253,53 @@ describe("attachmentUploadQueue", () => {
     expect(hashes).toEqual({ upload: sha256Hex(new Uint8Array([1, 2, 3])) });
   });
 
+  it("refuses restored draft signing when server returns tampered bytes or digest is missing (A5)", async () => {
+    const file = makeFile("tampered");
+    const originalHash = sha256Hex(new Uint8Array([1, 2, 3]));
+    const upload = {
+      type: "file" as const,
+      id: "uploaded",
+      name: file.name,
+      mimeType: file.mimeType,
+      sizeBytes: 3,
+    };
+    mocks.executeAtomQuery.mockResolvedValue({
+      _tag: "Success",
+      value: { relativeUrl: "/assets/test" },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new Uint8Array([9, 9, 9]))),
+    );
+    expect(
+      await computeComposerAttachmentHashes(
+        [upload],
+        [{ ...file, file: null, uploadedSha256: originalHash }],
+        firstEnvironment,
+      ),
+    ).toEqual({});
+    expect(
+      await computeComposerAttachmentHashes([upload], [{ ...file, file: null }], firstEnvironment),
+    ).toEqual({});
+    expect(
+      await computeComposerAttachmentHashes([upload], [], firstEnvironment, {
+        uploaded: originalHash,
+      }),
+    ).toEqual({});
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))),
+    );
+    expect(
+      await computeComposerAttachmentHashes(
+        [upload],
+        [{ ...file, file: null, uploadedSha256: originalHash }],
+        firstEnvironment,
+      ),
+    ).toEqual({ uploaded: originalHash });
+  });
+
   it.each(["queued edit", "restored draft"])(
     "hashes the visible attachment after restart: %s",
     async (kind) => {
@@ -264,12 +311,13 @@ describe("attachmentUploadQueue", () => {
         mimeType: file.mimeType,
         sizeBytes: 3,
       };
-      const sources = kind === "queued edit" ? [] : [{ ...file, file: null }];
+      const bytes = new Uint8Array([3, 2, 1]);
+      const sources =
+        kind === "queued edit" ? [] : [{ ...file, file: null, uploadedSha256: sha256Hex(bytes) }];
       mocks.executeAtomQuery.mockResolvedValue({
         _tag: "Success",
         value: { relativeUrl: "/assets/test" },
       });
-      const bytes = new Uint8Array([3, 2, 1]);
       vi.stubGlobal(
         "fetch",
         vi.fn(async () => new Response(bytes)),
@@ -401,6 +449,7 @@ describe("attachmentUploadQueue", () => {
           id: file.id,
           uploadedAttachmentId: "pending-environment-1-background.pdf",
           uploadEnvironmentId: firstEnvironment,
+          uploadedSha256: sha256Hex(new Uint8Array([1, 2, 3])),
         },
       ]);
     } finally {

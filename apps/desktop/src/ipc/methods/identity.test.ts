@@ -50,7 +50,7 @@ const PROJECT_1 = ProjectId.make("proj-1");
 function makeStatement(): SignedStatement {
   return {
     version: 1,
-    signers: ["github:akiva-quickvett" as Signer],
+    signers: ["github:mira-example" as Signer],
     to: { environmentId: ENV_1, threadId: THREAD_1 },
     id: MSG_1,
     date: "2026-12-25T19:32:15.747Z",
@@ -285,7 +285,7 @@ describe("identity IPC sender authorization and preload isolation (A2, A10)", ()
           const r1 = yield* identityGetKeysState.handler(undefined, trustedEvent);
           const created = yield* decodeCreated(
             yield* identityCreateKey.handler(
-              { person: "Akiva", github: "akiva-quickvett" },
+              { person: "Mira", github: "mira-example" },
               trustedEvent,
             ),
           );
@@ -303,8 +303,8 @@ describe("identity IPC sender authorization and preload isolation (A2, A10)", ()
           const signedRoster = yield* identitySignRosterEntry.handler(
             {
               kind: "key-add",
-              person: "Akiva",
-              github: ["akiva-quickvett"],
+              person: "Mira",
+              github: ["mira-example"],
               role: "person",
               publicKey: created.publicKey,
             },
@@ -313,8 +313,8 @@ describe("identity IPC sender authorization and preload isolation (A2, A10)", ()
           const pinned: PinnedRosterEntry = {
             kind: "key-add",
             pinned: true,
-            person: "Akiva",
-            github: ["akiva-quickvett"],
+            person: "Mira",
+            github: ["mira-example"],
             role: "person",
             publicKey: created.publicKey,
             signedBy: null,

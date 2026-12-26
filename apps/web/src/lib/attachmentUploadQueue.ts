@@ -105,16 +105,30 @@ export async function computeComposerAttachmentHashes(
   attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>,
   composerAttachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment | undefined>,
   environmentId: EnvironmentId,
+  knownHashes?: Readonly<Record<string, Sha256Hex>>,
 ): Promise<Record<string, Sha256Hex>> {
   const hashes: Record<string, Sha256Hex> = Object.create(null);
   for (const [index, attachment] of attachments.entries()) {
     if ("dataUrl" in attachment) continue;
-    const source = composerAttachments[index]?.file;
-    const bytes = await (source
-      ? source.arrayBuffer()
-      : readAttachmentBytes(environmentId, attachment));
-    if (bytes !== null && bytes.byteLength === attachment.sizeBytes)
-      hashes[attachment.id] = await hashAttachmentBytes(new Uint8Array(bytes));
+    const source = composerAttachments[index];
+    if (source?.file) {
+      const bytes = await source.file.arrayBuffer();
+      if (bytes.byteLength === attachment.sizeBytes) {
+        hashes[attachment.id] = await hashAttachmentBytes(new Uint8Array(bytes));
+      }
+      continue;
+    }
+    const persistedSha256 =
+      source !== undefined && "uploadedSha256" in source ? source.uploadedSha256 : undefined;
+    const expectedHash = persistedSha256 ?? knownHashes?.[attachment.id];
+    if (source !== undefined && expectedHash === undefined) {
+      continue;
+    }
+    const bytes = await readAttachmentBytes(environmentId, attachment);
+    if (bytes === null || bytes.byteLength !== attachment.sizeBytes) continue;
+    const actualHash = await hashAttachmentBytes(new Uint8Array(bytes));
+    if (expectedHash !== undefined && actualHash !== expectedHash) continue;
+    hashes[attachment.id] = actualHash;
   }
   return hashes;
 }
@@ -168,14 +182,14 @@ function resolveCurrentFileDraftTarget(job: DraftFileOwner): ComposerThreadTarge
 }
 
 /** Persist background completions even when no composer is mounted. */
-function stampDraftFileUpload(job: DraftFileOwner, attachmentId: string): void {
+function stampDraftFileUpload(job: DraftFileOwner, attachmentId: string, sha256?: Sha256Hex): void {
   const draftTarget = resolveCurrentFileDraftTarget(job);
   if (draftTarget === undefined) {
     return;
   }
   useComposerDraftStore
     .getState()
-    .setFileUpload(draftTarget, job.image.id, job.environmentId, attachmentId);
+    .setFileUpload(draftTarget, job.image.id, job.environmentId, attachmentId, sha256);
 }
 
 function deletePendingUpload(environmentId: EnvironmentId, attachmentId: string): void {
@@ -360,12 +374,16 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
       }),
   });
   if (result.status === "uploaded") {
+    const uploadedSha256 = yield* Effect.tryPromise({
+      try: async () => hashAttachmentBytes(new Uint8Array(await file.arrayBuffer())),
+      catch: () => undefined,
+    }).pipe(Effect.orElseSucceed(() => undefined));
     setUploadState(job.image.id, {
       status: "ready",
       environmentId: job.environmentId,
       attachmentId: result.attachmentId,
     });
-    stampDraftFileUpload(job, result.attachmentId);
+    stampDraftFileUpload(job, result.attachmentId, uploadedSha256);
     if (job.previous) {
       deletePendingUpload(job.previous.environmentId, job.previous.attachmentId);
     }

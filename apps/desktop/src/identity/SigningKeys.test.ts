@@ -81,7 +81,7 @@ const makeDesktopEnvLayer = (input: {
 function makeStatement(overrides: Partial<SignedStatement> = {}): SignedStatement {
   return {
     version: 1,
-    signers: ["github:akiva-quickvett" as Signer],
+    signers: ["github:mira-example" as Signer],
     to: { environmentId: ENV_1, threadId: THREAD_1 },
     id: MSG_1,
     date: "2026-12-25T19:32:15.747Z",
@@ -159,7 +159,7 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
             });
 
             const created = yield* Effect.result(
-              signingKeys.createKey({ person: "Akiva", github: "akiva-quickvett" }),
+              signingKeys.createKey({ person: "Mira", github: "mira-example" }),
             );
             assert.isTrue(Result.isFailure(created));
             if (Result.isFailure(created)) {
@@ -213,8 +213,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           expect(touchIdCalls).toEqual([]);
 
           const key1 = yield* signingKeys.createKey({
-            person: "Akiva",
-            github: "akiva-quickvett",
+            person: "Mira",
+            github: "mira-example",
           });
           expect(key1.isDefault).toBe(true);
           expect(key1.publicKey).toContain("-----BEGIN PGP PUBLIC KEY BLOCK-----");
@@ -222,7 +222,7 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           expect(touchIdCalls).toHaveLength(1);
 
           const dup = yield* Effect.result(
-            signingKeys.createKey({ person: "Akiva", github: "AKIVA-QUICKVETT" }),
+            signingKeys.createKey({ person: "Mira", github: "MIRA-EXAMPLE" }),
           );
           assert.isTrue(Result.isFailure(dup));
           if (Result.isFailure(dup)) {
@@ -230,8 +230,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           }
 
           const key2 = yield* signingKeys.createKey({
-            person: "Akiva",
-            github: "akiva-work",
+            person: "Mira",
+            github: "mira-work",
           });
           expect(key2.isDefault).toBe(false);
           expect(touchIdCalls).toHaveLength(2);
@@ -253,7 +253,7 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
 
           const touchIdBeforeSend = touchIdCalls.length;
           const signed = yield* signingKeys.signMessage({
-            statement: makeStatement({ signers: ["github:akiva-work" as Signer] }),
+            statement: makeStatement({ signers: ["github:mira-work" as Signer] }),
             text: "ship it",
             projectId: PROJECT_1,
           });
@@ -263,8 +263,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           const rosterCreatedAt = DateTime.formatIso(DateTime.nowUnsafe());
           const rosterSign = yield* signingKeys.signRosterEntry({
             kind: "key-add",
-            person: "Akiva",
-            github: ["akiva-quickvett"],
+            person: "Mira",
+            github: ["mira-example"],
             role: "person",
             publicKey: key1.publicKey,
             signingFingerprint: key2.fingerprint,
@@ -276,8 +276,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           const pinKey2: PinnedRosterEntry = {
             kind: "key-add",
             pinned: true,
-            person: "Akiva",
-            github: ["akiva-work"],
+            person: "Mira",
+            github: ["mira-work"],
             role: "person",
             publicKey: key2.publicKey,
             signedBy: null,
@@ -290,8 +290,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           );
 
           expect(touchIdCalls.slice(touchIdBeforeSend)).toEqual([
-            expect.stringContaining(`Akiva (${key1.fingerprint.slice(-12)})`),
-            expect.stringContaining(`Akiva (${key2.fingerprint.slice(-12)})`),
+            expect.stringContaining(`Mira (${key1.fingerprint.slice(-12)})`),
+            expect.stringContaining(`Mira (${key2.fingerprint.slice(-12)})`),
           ]);
           const afterDelete = yield* signingKeys.deleteKey(key2.fingerprint);
           expect(touchIdCalls.length).toBe(touchIdBeforeSend + 3);
@@ -329,7 +329,7 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
         yield* Effect.gen(function* () {
           const signingKeys = yield* SigningKeys.SigningKeys;
           const created = yield* Effect.result(
-            signingKeys.createKey({ person: "Akiva", github: "akiva-quickvett" }),
+            signingKeys.createKey({ person: "Mira", github: "mira-example" }),
           );
           assert.isTrue(Result.isFailure(created));
           if (Result.isFailure(created)) {
@@ -378,7 +378,7 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
 
         yield* Effect.gen(function* () {
           const signingKeys = yield* SigningKeys.SigningKeys;
-          yield* signingKeys.createKey({ person: "Akiva", github: "akiva-quickvett" });
+          yield* signingKeys.createKey({ person: "Mira", github: "mira-example" });
           const result = yield* signingKeys.signMessage({
             statement: makeStatement(),
             text: "hello",
@@ -416,7 +416,7 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
       );
       yield* Effect.gen(function* () {
         const keys = yield* SigningKeys.SigningKeys;
-        yield* keys.createKey({ person: "Akiva", github: "akiva-quickvett" });
+        yield* keys.createKey({ person: "Mira", github: "mira-example" });
         const pending = yield* keys
           .createKey({ person: "Other", github: "other-account" })
           .pipe(Effect.forkChild);
@@ -469,8 +469,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
         yield* Effect.gen(function* () {
           const signingKeys = yield* SigningKeys.SigningKeys;
           const key = yield* signingKeys.createKey({
-            person: "Akiva",
-            github: "akiva-quickvett",
+            person: "Mira",
+            github: "mira-example",
           });
 
           const wrongSigner = yield* signingKeys.signMessage({
@@ -496,8 +496,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
 
           const rosterSign = yield* signingKeys.signRosterEntry({
             kind: "key-add",
-            person: "Akiva",
-            github: ["akiva-quickvett"],
+            person: "Mira",
+            github: ["mira-example"],
             role: "person",
             publicKey: key.publicKey,
           });
@@ -507,8 +507,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           const pinnedEntry: PinnedRosterEntry = {
             kind: "key-add",
             pinned: true,
-            person: "Akiva",
-            github: ["akiva-quickvett"],
+            person: "Mira",
+            github: ["mira-example"],
             role: "person",
             publicKey: key.publicKey,
             signedBy: null,
@@ -544,7 +544,7 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
               },
             ]);
             expect(msgAsRoster.keys).toHaveLength(1);
-            expect(msgAsRoster.keys[0]?.person).toBe("Akiva");
+            expect(msgAsRoster.keys[0]?.person).toBe("Mira");
           }
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -573,8 +573,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
         const signedData = yield* Effect.gen(function* () {
           const signingKeys = yield* SigningKeys.SigningKeys;
           const key = yield* signingKeys.createKey({
-            person: "Akiva",
-            github: "akiva-quickvett",
+            person: "Mira",
+            github: "mira-example",
           });
           const statement = makeStatement();
           const signed = yield* signingKeys.signMessage({
@@ -592,7 +592,7 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
                 {
                   fingerprint: key.fingerprint,
                   person: "Untrusted Remote Claim",
-                  github: ["akiva-quickvett"],
+                  github: ["mira-example"],
                   role: "person",
                   publicKey: key.publicKey,
                   pinnedAt: "2026-12-25T10:00:00.000Z",
@@ -609,8 +609,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           const pinned: PinnedRosterEntry = {
             kind: "key-add",
             pinned: true,
-            person: "Akiva",
-            github: ["akiva-quickvett"],
+            person: "Mira",
+            github: ["mira-example"],
             role: "person",
             publicKey: key.publicKey,
             signedBy: null,
@@ -633,8 +633,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
             text: "Approve release 42",
           });
           expect(validCheck.verdict).toEqual({ is: "valid" });
-          expect(validCheck.signerName).toBe("Akiva");
-          expect(validCheck.signerGithub).toEqual(["akiva-quickvett"]);
+          expect(validCheck.signerName).toBe("Mira");
+          expect(validCheck.signerGithub).toEqual(["mira-example"]);
 
           const tamperedCheck = yield* signingKeys.checkMessage({
             statement: signedData.statement,
@@ -679,8 +679,8 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
         yield* Effect.gen(function* () {
           const signingKeys = yield* SigningKeys.SigningKeys;
           const key = yield* signingKeys.createKey({
-            person: "Akiva",
-            github: "akiva-quickvett",
+            person: "Mira",
+            github: "mira-example",
           });
 
           const imported = yield* runGpgCommand({
@@ -765,6 +765,106 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
             }).pipe(Effect.ignore),
           ),
         );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "fails closed when safeStorage is unavailable on a Mac with stored keys while keeping local roster verification working (A6, A7)",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const stateDir = yield* fs.makeTempDirectoryScoped();
+
+        const setupLayer = SigningKeys.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              makeDesktopEnvLayer({ stateDir, path, platform: "darwin" }),
+              makeFakeSafeStorage(true),
+              makeTouchIdLayer(),
+              OpenPgpDriver.layer,
+            ),
+          ),
+        );
+
+        const created = yield* Effect.gen(function* () {
+          const signingKeys = yield* SigningKeys.SigningKeys;
+          const key = yield* signingKeys.createKey({ person: "Mira", github: "mira-example" });
+          const statement = makeStatement();
+          const signed = yield* signingKeys.signMessage({
+            statement,
+            text: "locked keychain check",
+          });
+          assert(signed.is === "signed");
+          yield* signingKeys.syncLocalRoster([
+            {
+              kind: "key-add",
+              pinned: true,
+              person: "Mira",
+              github: ["mira-example"],
+              role: "person",
+              publicKey: key.publicKey,
+              signedBy: null,
+              armored: null,
+              createdAt: "2026-12-25T10:00:00.000Z",
+            },
+          ]);
+          return { key, statement, armored: signed.armored };
+        }).pipe(Effect.provide(setupLayer));
+
+        const failingSafeStorage = Layer.succeed(
+          ElectronSafeStorage.ElectronSafeStorage,
+          ElectronSafeStorage.ElectronSafeStorage.of({
+            isEncryptionAvailable: Effect.fail(new Error("Keychain locked") as never),
+            selectedStorageBackend: Effect.succeedNone,
+            encryptString: () => Effect.fail(new Error("Keychain locked") as never),
+            decryptString: () => Effect.fail(new Error("Keychain locked") as never),
+          }),
+        );
+
+        for (const storageLayer of [makeFakeSafeStorage(false), failingSafeStorage]) {
+          const lockedLayer = SigningKeys.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                makeDesktopEnvLayer({ stateDir, path, platform: "darwin" }),
+                storageLayer,
+                makeTouchIdLayer(),
+                OpenPgpDriver.layer,
+              ),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const signingKeys = yield* SigningKeys.SigningKeys;
+            const stateResult = yield* Effect.result(signingKeys.getKeysState);
+            assert.isTrue(Result.isFailure(stateResult));
+            if (Result.isFailure(stateResult)) {
+              expect(stateResult.failure.code).toBe("storage_error");
+            }
+
+            const signResult = yield* signingKeys.signMessage({
+              statement: created.statement,
+              text: "do not send unsigned",
+            });
+            expect(signResult.is).toBe("failed");
+
+            const rosterSignResult = yield* signingKeys.signRosterEntry({
+              kind: "key-add",
+              person: "Mira",
+              github: ["mira-example"],
+              role: "person",
+              publicKey: created.key.publicKey,
+            });
+            expect(rosterSignResult.is).toBe("failed");
+
+            const checked = yield* signingKeys.checkMessage({
+              statement: created.statement,
+              armored: created.armored,
+              text: "locked keychain check",
+            });
+            expect(checked.verdict).toEqual({ is: "valid" });
+          }).pipe(Effect.provide(lockedLayer));
+        }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

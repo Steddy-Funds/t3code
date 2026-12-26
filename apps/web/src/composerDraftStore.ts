@@ -28,6 +28,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ProviderInteractionMode,
+  Sha256Hex,
   ProviderDriverKind,
   ProviderOptionSelection,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -343,6 +344,7 @@ export interface ComposerFileAttachment extends Omit<ChatFileAttachment, "previe
   file: File | null;
   uploadedAttachmentId?: string;
   uploadEnvironmentId?: EnvironmentId;
+  uploadedSha256?: Sha256Hex;
 }
 
 export function composerFileNeedsReattach(file: ComposerFileAttachment): boolean {
@@ -367,6 +369,7 @@ function clearStaleFileUploadMetadata(
     const nextFile = { ...file };
     delete nextFile.uploadedAttachmentId;
     delete nextFile.uploadEnvironmentId;
+    delete nextFile.uploadedSha256;
     return nextFile;
   });
 
@@ -392,6 +395,7 @@ export const PersistedComposerDraftFileAttachment = Schema.Struct({
   sizeBytes: Schema.Number,
   attachmentId: Schema.optionalKey(Schema.String),
   environmentId: Schema.optionalKey(EnvironmentId),
+  sha256: Schema.optionalKey(Sha256Hex),
   source: Schema.optional(PastedTextAttachmentSource),
 });
 export type PersistedComposerDraftFileAttachment = typeof PersistedComposerDraftFileAttachment.Type;
@@ -830,6 +834,7 @@ interface ComposerDraftStoreState {
     fileId: string,
     environmentId: EnvironmentId,
     attachmentId: string,
+    sha256?: Sha256Hex,
   ) => void;
   markFileUploadMissing: (
     threadRef: ComposerThreadTarget,
@@ -2722,6 +2727,7 @@ export function partializeComposerDraftStoreState(
                 ? {
                     attachmentId: file.uploadedAttachmentId,
                     environmentId: file.uploadEnvironmentId,
+                    ...(file.uploadedSha256 ? { sha256: file.uploadedSha256 } : {}),
                   }
                 : {}),
             })),
@@ -3050,7 +3056,11 @@ function toHydratedThreadDraft(
       file: null,
       ...(file.source ? { source: file.source } : {}),
       ...(file.attachmentId !== undefined && file.environmentId !== undefined
-        ? { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: file.environmentId }
+        ? {
+            uploadedAttachmentId: file.attachmentId,
+            uploadEnvironmentId: file.environmentId,
+            ...(file.sha256 !== undefined ? { uploadedSha256: file.sha256 } : {}),
+          }
         : {}),
     })) ?? [];
 
@@ -4235,7 +4245,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
-        setFileUpload: (threadRef, fileId, environmentId, attachmentId) => {
+        setFileUpload: (threadRef, fileId, environmentId, attachmentId, sha256) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
           if (threadKey.length === 0) {
             return;
@@ -4243,11 +4253,18 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const current = state.draftsByThreadKey[threadKey];
             const file = current?.files.find((entry) => entry.id === fileId);
+            const nextSha256 =
+              sha256 ??
+              (file?.uploadEnvironmentId === environmentId &&
+              file?.uploadedAttachmentId === attachmentId
+                ? file.uploadedSha256
+                : undefined);
             if (
               !current ||
               !file ||
               (file.uploadEnvironmentId === environmentId &&
-                file.uploadedAttachmentId === attachmentId)
+                file.uploadedAttachmentId === attachmentId &&
+                file.uploadedSha256 === nextSha256)
             ) {
               return state;
             }
@@ -4256,15 +4273,20 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 ...state.draftsByThreadKey,
                 [threadKey]: {
                   ...current,
-                  files: current.files.map((entry) =>
-                    entry.id === fileId
-                      ? {
-                          ...entry,
-                          uploadedAttachmentId: attachmentId,
-                          uploadEnvironmentId: environmentId,
-                        }
-                      : entry,
-                  ),
+                  files: current.files.map((entry) => {
+                    if (entry.id !== fileId) return entry;
+                    const updated: ComposerFileAttachment = {
+                      ...entry,
+                      uploadedAttachmentId: attachmentId,
+                      uploadEnvironmentId: environmentId,
+                    };
+                    if (nextSha256 !== undefined) {
+                      updated.uploadedSha256 = nextSha256;
+                    } else {
+                      delete updated.uploadedSha256;
+                    }
+                    return updated;
+                  }),
                 },
               },
             };
@@ -4301,6 +4323,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                     const marker = { ...entry };
                     delete marker.uploadedAttachmentId;
                     delete marker.uploadEnvironmentId;
+                    delete marker.uploadedSha256;
                     return marker;
                   }),
                 },

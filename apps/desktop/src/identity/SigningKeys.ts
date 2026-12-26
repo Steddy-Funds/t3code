@@ -215,8 +215,10 @@ const make = Effect.gen(function* () {
   const keysFilePath = path.join(environment.stateDir, "signing-keys.json");
   const localRosterPath = path.join(environment.stateDir, "local-roster.json");
 
+  const isDarwin = environment.platform === "darwin";
+
   const isSupported = Effect.gen(function* () {
-    if (environment.platform !== "darwin") {
+    if (!isDarwin) {
       return false;
     }
     return yield* safeStorage.isEncryptionAvailable.pipe(Effect.orElseSucceed(() => false));
@@ -269,7 +271,7 @@ const make = Effect.gen(function* () {
   const writeStore = (store: SigningKeysStoreDocument) =>
     writeDocument(keysFilePath, encodeStoreJson(store));
   const readLocalRoster = Effect.gen(function* () {
-    if (!(yield* isSupported)) return EMPTY_IDENTITY_ROSTER_SNAPSHOT;
+    if (!isDarwin) return EMPTY_IDENTITY_ROSTER_SNAPSHOT;
     return yield* readDocument(localRosterPath, EMPTY_IDENTITY_ROSTER_SNAPSHOT, decodeRosterJson);
   });
   const writeLocalRoster = (roster: IdentityRosterSnapshot) =>
@@ -301,7 +303,7 @@ const make = Effect.gen(function* () {
   const getKeysState = Effect.fn("SigningKeys.getKeysState")(function* () {
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
-        if (!(yield* isSupported)) {
+        if (!isDarwin) {
           return {
             supported: false,
             keys: [],
@@ -310,6 +312,20 @@ const make = Effect.gen(function* () {
           } satisfies DesktopSigningKeysState;
         }
         const store = yield* readStore;
+        if (!(yield* isSupported)) {
+          if (store.keys.length > 0) {
+            return yield* new IdentityError({
+              code: "storage_error",
+              message: "Could not unlock the signing key from Keychain.",
+            });
+          }
+          return {
+            supported: false,
+            keys: [],
+            defaultFingerprint: null,
+            projectKeyOverrides: {},
+          } satisfies DesktopSigningKeysState;
+        }
         return toKeysState(store);
       }),
     );
@@ -526,7 +542,7 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<DesktopSignResult> {
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
-        if (!(yield* isSupported)) {
+        if (!isDarwin) {
           return { is: "unavailable", why: "client" } satisfies DesktopSignResult;
         }
         const storeResult = yield* Effect.result(readStore);
@@ -535,6 +551,14 @@ const make = Effect.gen(function* () {
             is: "failed",
             message: sanitizePublicMessage(storeResult.failure.message),
           } satisfies DesktopSignResult;
+        }
+        if (!(yield* isSupported)) {
+          return storeResult.success.keys.length > 0
+            ? ({
+                is: "failed",
+                message: "Could not unlock the signing key from Keychain.",
+              } satisfies DesktopSignResult)
+            : ({ is: "unavailable", why: "client" } satisfies DesktopSignResult);
         }
         const resolved = resolveKeyForMessage(storeResult.success, {
           ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
@@ -569,7 +593,7 @@ const make = Effect.gen(function* () {
   const signRosterEntry = Effect.fn("SigningKeys.signRosterEntry")(function* (
     input: DesktopSignRosterEntryInput,
   ): Effect.fn.Return<DesktopSignRosterEntryResult> {
-    if (!(yield* isSupported)) {
+    if (!isDarwin) {
       return { is: "unavailable", why: "client" } satisfies DesktopSignRosterEntryResult;
     }
     const storeResult = yield* Effect.result(readStore);
@@ -578,6 +602,14 @@ const make = Effect.gen(function* () {
         is: "failed",
         message: sanitizePublicMessage(storeResult.failure.message),
       } satisfies DesktopSignRosterEntryResult;
+    }
+    if (!(yield* isSupported)) {
+      return storeResult.success.keys.length > 0
+        ? ({
+            is: "failed",
+            message: "Could not unlock the signing key from Keychain.",
+          } satisfies DesktopSignRosterEntryResult)
+        : ({ is: "unavailable", why: "client" } satisfies DesktopSignRosterEntryResult);
     }
     const resolved = resolveKeyForMessage(
       storeResult.success,
@@ -636,13 +668,12 @@ const make = Effect.gen(function* () {
   const syncLocalRoster = Effect.fn("SigningKeys.syncLocalRoster")(function* (
     entries: ReadonlyArray<RosterEntry>,
   ) {
-    if (!(yield* isSupported)) return EMPTY_IDENTITY_ROSTER_SNAPSHOT;
+    if (!isDarwin) return EMPTY_IDENTITY_ROSTER_SNAPSHOT;
     for (const entry of entries) {
       if (entry.pinned) yield* authorizeRosterChange("Pin roster key for", entry);
     }
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
-        yield* requireSupported;
         const existing = yield* readLocalRoster;
         const merged = [...existing.log, ...entries];
         const replayed = yield* openPgp.replayRoster(merged).pipe(

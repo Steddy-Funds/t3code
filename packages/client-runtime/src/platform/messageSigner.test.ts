@@ -17,8 +17,8 @@ import * as MessageSigner from "./messageSigner.ts";
 const KEY_DEFAULT: DesktopSigningKeyInfo = {
   fingerprint: "A".repeat(40),
   keyId: "A".repeat(16),
-  person: "Akiva",
-  github: "akiva-personal",
+  person: "Mira",
+  github: "mira-personal",
   publicKey: "-----BEGIN PGP PUBLIC KEY BLOCK-----\npub1\n-----END PGP PUBLIC KEY BLOCK-----",
   createdAt: "2026-12-25T10:00:00.000Z",
   isDefault: true,
@@ -28,8 +28,8 @@ const KEY_DEFAULT: DesktopSigningKeyInfo = {
 const KEY_WORK: DesktopSigningKeyInfo = {
   fingerprint: "B".repeat(40),
   keyId: "B".repeat(16),
-  person: "Akiva",
-  github: "akiva-work",
+  person: "Mira",
+  github: "mira-work",
   publicKey: "-----BEGIN PGP PUBLIC KEY BLOCK-----\npub2\n-----END PGP PUBLIC KEY BLOCK-----",
   createdAt: "2026-12-25T10:05:00.000Z",
   isDefault: false,
@@ -39,7 +39,7 @@ const KEY_WORK: DesktopSigningKeyInfo = {
 function makeStatement(): SignedStatement {
   return {
     version: 1,
-    signers: ["github:akiva-personal" as Signer],
+    signers: ["github:mira-personal" as Signer],
     to: { environmentId: EnvironmentId.make("env-1"), threadId: ThreadId.make("thread-1") },
     id: MessageId.make("msg-1"),
     date: "2026-12-25T19:32:15.747Z",
@@ -58,6 +58,7 @@ function makeBridge(
     setDefaultKey: async () => state,
     setProjectKey: async () => state,
     deleteKey: async () => state,
+    replaceKey: async () => state,
     signMessage: async () => ({
       is: "signed",
       armored: "-----BEGIN PGP SIGNATURE-----\nAAAA\n=AAAA\n-----END PGP SIGNATURE-----",
@@ -123,19 +124,19 @@ describe("MessageSigner", () => {
         expect(yield* active.resolveKey()).toEqual({
           is: "available",
           fingerprint: KEY_DEFAULT.fingerprint,
-          signers: ["github:akiva-personal"],
+          signers: ["github:mira-personal"],
         });
         expect(yield* active.resolveKey({ projectId: workProjectId })).toEqual({
           is: "available",
           fingerprint: KEY_WORK.fingerprint,
-          signers: ["github:akiva-work"],
+          signers: ["github:mira-work"],
         });
         expect(
           yield* active.resolveKey({ fingerprint: KEY_WORK.fingerprint.toLowerCase() }),
         ).toEqual({
           is: "available",
           fingerprint: KEY_WORK.fingerprint,
-          signers: ["github:akiva-work"],
+          signers: ["github:mira-work"],
         });
         expect(yield* active.resolveKey({ fingerprint: "C".repeat(40) })).toEqual({
           is: "failed",

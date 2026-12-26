@@ -547,13 +547,19 @@ export type MailEnvelope = typeof MailEnvelope.Type;
 export const MailOutcome = Schema.Literals(["answered", "done", "withdrawn", "returned"]);
 export type MailOutcome = typeof MailOutcome.Type;
 
+export const MailWithdrawReason = ShortText;
+
 export const MailClosing = Schema.Union([
   Schema.Struct({
     outcome: Schema.Literal("done"),
     closedAt: IsoDateTime,
     surface: MailSurface,
   }),
-  Schema.Struct({ outcome: Schema.Literal("withdrawn"), closedAt: IsoDateTime }),
+  Schema.Struct({
+    outcome: Schema.Literal("withdrawn"),
+    closedAt: IsoDateTime,
+    reason: Schema.optionalKey(MailWithdrawReason),
+  }),
   Schema.Struct({
     outcome: Schema.Literal("returned"),
     closedAt: IsoDateTime,
@@ -576,8 +582,17 @@ const mailArrivals = <Time extends Schema.Top>(at: Time) =>
 export const MailArrival = Schema.Union(mailArrivals(IsoDateTime));
 export type MailArrival = typeof MailArrival.Type;
 
+export const MailWait = Schema.Struct({
+  reason: Schema.Literals(["link_access"]),
+  thread: ScopedThreadRef,
+});
+export type MailWait = typeof MailWait.Type;
+
 export const MailDelivery = Schema.Union([
-  Schema.Struct({ reached: Schema.Literal("not_yet") }),
+  Schema.Struct({
+    reached: Schema.Literal("not_yet"),
+    waits: Schema.optionalKey(MailWait),
+  }),
   ...mailArrivals(IsoDateTime),
 ]);
 export type MailDelivery = typeof MailDelivery.Type;
@@ -1223,6 +1238,11 @@ export const MailAnswersRequest = Schema.Struct({
       arrival: Schema.Union(mailArrivals(MailInstant)),
     }),
   ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
+  waits: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ ...MailAndKey.fields, messageId: MailMessageId, wait: MailWait }),
+    ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
+  ),
   waitSeconds: Schema.Int.check(
     Schema.isBetween({ minimum: 0, maximum: MAIL_ANSWERS_WAIT_MAX_SECONDS }),
   ),
@@ -1239,10 +1259,14 @@ export const MailAnswersResponse = Schema.Struct({
     }),
   ),
   notFound: Schema.Array(MailId),
+  tookWaits: Schema.optionalKey(Schema.Boolean),
 });
 export type MailAnswersResponse = typeof MailAnswersResponse.Type;
 
-export const MailWithdrawRequest = MailAndKey;
+export const MailWithdrawRequest = Schema.Struct({
+  ...MailAndKey.fields,
+  reason: Schema.optionalKey(MailWithdrawReason),
+});
 export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 
 export const MailWithdrawResponse = Schema.Struct({ outcome: MailOutcome });

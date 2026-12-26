@@ -20,6 +20,7 @@ import {
   MailReply,
   MailStuck,
   MailUserWordsRequest,
+  MailWithdrawReason,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpFailure,
   ThreadId,
@@ -225,6 +226,9 @@ const MailTool = Tool.make("t3_mail", {
     mailId: Schema.optional(NamedMailId),
     body: Schema.optional(body),
     ...saidParameters,
+    reason: Schema.optional(MailWithdrawReason).annotate({
+      description: "For `withdraw`: a few words that tell the user why.",
+    }),
     cards: Schema.optional(
       Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.decodeTo(cards)),
     ).annotate({ description: "As in `t3_mail_send`." }),

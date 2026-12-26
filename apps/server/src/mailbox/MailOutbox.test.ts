@@ -319,6 +319,43 @@ describe("mail over a link", () => {
   );
 });
 
+describe("why the user's answer waits", () => {
+  it.effect("reaches an older mailbox once that is updated", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        laptop.thread.hasQuestion = true;
+        const { outbox, store, until } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        yield* desk.mailbox.reply(says("answer", blue, 1, id));
+        yield* TestClock.adjust("10 seconds");
+        yield* until(store.said(id).pipe(store.read("test")), (said) => said.length === 2);
+
+        const waits = {
+          reason: "link_access",
+          thread: {
+            environmentId: EnvironmentId.make("environment-attic"),
+            threadId: ThreadId.make("thread-there"),
+          },
+        } as const;
+        desk.older.knowsNoWaits = true;
+        yield* store.recordWait(messageIdOf("answer"), waits).pipe(store.change("test.recordWait"));
+        yield* Queue.take(desk.older.asked);
+        desk.older.knowsNoWaits = false;
+        yield* store.mail(id).pipe(store.change("test.somethingElse"));
+        const delivery = yield* desk.mailbox.changes.pipe(
+          Stream.mapEffect(() => desk.mailbox.get({ mailId: id })),
+          Stream.map(({ messages }) => messages.at(-1)),
+          Stream.filter((said) => said?.by === "user" && "waits" in said.delivery),
+          Stream.runHead,
+        );
+        assert.isTrue(Option.isSome(delivery));
+      }),
+    ),
+  );
+});
+
 describe("the user's words on a linked machine", () => {
   it.effect("are looked up there, and a mail gets in when that machine doesn't answer", () =>
     onTwoMachines(
@@ -462,6 +499,40 @@ describe("who may bring mail and ask for answers", () => {
 });
 
 describe("what an agent sends", () => {
+  it.effect("is taken back with the reason, which the user reads in the mail", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        const reason = "The door was painted\n\n  already.";
+        const { status } = yield* outbox.withdraw({ caller: agent, mailId: id, reason });
+        const { closing } = yield* desk.mailbox.get({ mailId: id });
+        const onOneLine = "The door was painted already.";
+        assert.deepInclude(closing, { outcome: "withdrawn", reason: onOneLine });
+        assert.deepStrictEqual(status, { state: "closed", closing: closing! });
+      }),
+    ),
+  );
+
+  it.effect.each([
+    ["is empty", " \n "],
+    ["is longer than a mail can hold", "x".repeat(10_000)],
+  ] as const)("stays with the user when the reason to take it back %s", ([, reason]) =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        const refused = yield* Effect.flip(outbox.withdraw({ caller: agent, mailId: id, reason }));
+        assert.strictEqual(refused._tag, "MailDraftRefusedError");
+        assert.isNull((yield* desk.mailbox.get({ mailId: id })).closing);
+      }),
+    ),
+  );
+
   it.effect("goes once for one request id, stays with its caller and can be taken back", () =>
     onTwoMachines(
       Effect.gen(function* () {

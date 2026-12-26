@@ -51,7 +51,16 @@ import {
   renderRecord,
   scrubNote,
 } from "./threadRecordText.ts";
-import { fit, mailReplyWrittenOut, pageInput, shorten, writtenOut } from "./userWords.ts";
+import {
+  ASYNC_ANSWER,
+  fit,
+  isUnsent,
+  isUserMessage,
+  mailReplyWrittenOut,
+  pageInput,
+  shorten,
+  writtenOut,
+} from "./userWords.ts";
 
 /** The user's order: one writer, on the first of these that can run. */
 const WRITERS: ReadonlyArray<ModelSelection> = [
@@ -98,16 +107,6 @@ const TERMINAL = new Set<OrchestrationV2Run["status"]>([
   "rolled_back",
 ]);
 
-const isUserMessage = (message: OrchestrationV2ConversationMessage) =>
-  message.role === "user" &&
-  message.createdBy === "user" &&
-  message.context?.guest === undefined &&
-  message.scheduledTaskId === undefined;
-
-/** Queued, or taken out of the queue: its message can still change, or was never sent. */
-const isUnsent = (run: OrchestrationV2Run) =>
-  run.status === "queued" || (run.status === "cancelled" && run.startedAt === null);
-
 const isNoise = (message: OrchestrationV2ConversationMessage) =>
   message.notification !== undefined ||
   message.idleCompaction !== undefined ||
@@ -129,7 +128,6 @@ interface CursorEntry extends RecordEntry {
 
 /** An answer can arrive this many turns after the one that asked. */
 const LATE_TURNS = 10;
-const ASYNC_ANSWER = "async-answer:";
 
 type Question = Extract<History["turnItems"][number], { readonly type: "user_input_request" }>;
 

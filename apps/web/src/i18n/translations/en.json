@@ -1427,6 +1427,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Screened mail",
+  "085f0e8f5963f035": "Tried to screen mail",
   "f3bc0766ea1bd8df": "Listed mail",
   "3c16b46f6baa45a2": "Tried to list mail",
   "1e6e81e23532c670": [
@@ -27909,5 +27911,37 @@
   "13b82c9c44fd37c4": "View summarized message",
   "c5cef962664c63f1": "Original message",
   "31e588b657f61760": "Showing original message",
-  "9f8c8420d7fd325b": "View summarized message"
+  "9f8c8420d7fd325b": "View summarized message",
+  "f28a6dd2e5c4e2e7": "Choose return date",
+  "10525b9d5f72e872": "Edit time options",
+  "34892cdfe4c4c129": "Lost the connection",
+  "d1d759e4c7a6cd4a": [
+    "\"",
+    ["mail"],
+    "\" may already be put off. The list updates once you're back online."
+  ],
+  "6bae053f82e9c606": "This may already be undone. The list updates once you're back online.",
+  "b49cc3f8407c84b9": "This mailbox machine needs a newer T3 Code for that.",
+  "a32eae7d0c61c82d": "Put off until",
+  "7fa8f0b7ebc57296": "Put off until",
+  "7a1b563637e91f13": "Put off for",
+  "0199b556ba125874": "Put off",
+  "1656d4d1c5ec967b": "Put off",
+  "841005f07ce84d4d": ["\"", ["mail"], "\": not put off"],
+  "9af34eeec7d2d597": "Could not put mail off",
+  "6899b043726cca2a": "That time has passed. Choose another time.",
+  "2fb0add55a14ceb7": ["\"", ["mail"], "\": not brought back"],
+  "2f88b1fcd84a0c17": ["Put off until ", ["when"]],
+  "195b10b09743fc6c": [
+    "\"",
+    ["mail"],
+    "\" may already be back. The list updates once you're back online."
+  ],
+  "83f9e0d063c6d52d": "Bring back now",
+  "189bc5dc87d208c7": "Delayed mail",
+  "c9ee04b0f7713b87": "Delayed",
+  "dd02fa6f15d1ff8c": "Screened by",
+  "c7ef6e2f465cc849": "Checks new mail against your rules before it reaches you.",
+  "5aab6ca9e6fb8c2e": "Could not change who screens mail",
+  "fac64c9c5fd171df": "mail mailbox policy agent screener thread rules"
 }

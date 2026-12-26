@@ -175,18 +175,20 @@ export type DelayedMailSummary = MailSummary & {
 export const isMailDelayed = (mail: MailSummary): mail is DelayedMailSummary =>
   mail.status.state === "delayed";
 
-const compareDelayed = (left: DelayedMailSummary, right: DelayedMailSummary): number =>
-  compareInstants(left.status.until, right.status.until) ||
-  mailQueueTime(right).localeCompare(mailQueueTime(left)) ||
-  left.id.localeCompare(right.id);
-
 export const mailDelayed = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<DelayedMailSummary> =>
-  mails.filter(isMailDelayed).sort(compareDelayed);
+  mails
+    .filter(isMailDelayed)
+    .sort(
+      (left, right) =>
+        compareInstants(left.status.until, right.status.until) ||
+        mailQueueTime(right).localeCompare(mailQueueTime(left)) ||
+        left.id.localeCompare(right.id),
+    );
 
 export const mailDelayedCount = (mails: ReadonlyArray<MailSummary>): number =>
   mails.reduce((count, mail) => count + (isMailDelayed(mail) ? 1 : 0), 0);
 
-export const isMailWaiting = ({ status }: MailSummary): boolean =>
+export const isMailWaiting = ({ status }: Pick<MailSummary, "status">): boolean =>
   status.state === "open" || status.state === "incoming";
 
 export const mailQueue = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<MailSummary> =>
@@ -209,9 +211,9 @@ export function mailToOpenNextFrom(
 ): MailSummary | null {
   if (from.status.state === "closed") return null;
   if (isMailDelayed(from)) {
-    const others = mailDelayed(mails).filter(({ id }) => id !== from.id);
-    const later = others.find((mail) => compareDelayed(mail, from) > 0);
-    return later ?? others.at(-1) ?? null;
+    const ordered = mailDelayed([...mails.filter(({ id }) => id !== from.id), from]);
+    const index = ordered.findIndex(({ id }) => id === from.id);
+    return ordered[index + 1] ?? ordered[index - 1] ?? null;
   }
   return mailToOpenNext(mailQueue(mails), from);
 }

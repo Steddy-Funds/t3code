@@ -158,9 +158,33 @@ describe("searchSettings", () => {
       "auto-settle-merged-threads",
       "days-before-auto-settle",
       "linked-environments",
+      "mailbox",
+      "mailbox-screener",
       "agent-feedback",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
+  });
+
+  it("shows Screened by in search only when the mailbox machine supports screening", () => {
+    const base = {
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+    };
+    const chooseOnly = filterAvailableSettingsSearchItems({ ...base, canChooseMailbox: true }).map(
+      (item) => item.id,
+    );
+    expect(chooseOnly).toContain("mailbox");
+    expect(chooseOnly).not.toContain("mailbox-screener");
+
+    const screenOnly = filterAvailableSettingsSearchItems({ ...base, canScreenMailbox: true }).map(
+      (item) => item.id,
+    );
+    expect(screenOnly).toContain("mailbox");
+    expect(screenOnly).toContain("mailbox-screener");
   });
 
   it("finds keybinding commands by label, command id, and default key", () => {
@@ -276,6 +300,7 @@ describe("auto-settlement search availability", () => {
       managedTunnelActive: true,
       hasPeerLinkHost: true,
       canChooseMailbox: true,
+      canScreenMailbox: true,
       hasFastWorktreeCheckoutEnvironment: true,
       hasAgentFeedbackEnvironment: true,
       hasTextGeneratorsEnvironment: true,

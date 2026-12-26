@@ -11,10 +11,12 @@ import * as MailArrivals from "./MailArrivals.ts";
 import { type MailCarrier, MailboxAwayError, MailRefusedError } from "./mailCarrier.ts";
 import { linkCarriers } from "./mailLinkCarrier.ts";
 import { type MailArrivalError, refusalOf } from "./mailRefusal.ts";
+import * as UserWords from "./UserWords.ts";
 
 export class MailCarriers extends Context.Service<
   MailCarriers,
   {
+    readonly here: EnvironmentId;
     readonly to: (mailbox: EnvironmentId) => MailCarrier;
     readonly nameOf: (mailbox: EnvironmentId) => Effect.Effect<string>;
   }
@@ -22,6 +24,7 @@ export class MailCarriers extends Context.Service<
 
 const make = Effect.gen(function* () {
   const arrivals = yield* MailArrivals.MailArrivals;
+  const userWords = yield* UserWords.UserWords;
   const links = yield* PeerLinks.PeerLinks;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -69,9 +72,11 @@ const make = Effect.gen(function* () {
         asCarried,
         Effect.map((outcome) => ({ outcome })),
       ),
+    userWords: (request) => userWords.find(request).pipe(asCarried),
   };
 
   return MailCarriers.of({
+    here,
     to: (mailbox) => (mailbox === here ? local : overLink(mailbox)),
     nameOf: Effect.fn("MailCarriers.nameOf")(function* (mailbox) {
       if (mailbox === here) return machine;

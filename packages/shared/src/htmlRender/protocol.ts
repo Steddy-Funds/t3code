@@ -6,6 +6,7 @@ export const SHORTCUTS_METHOD = "t3/notifications/shortcuts";
 export const KEY_DOWN_METHOD = "t3/notifications/keydown";
 export const OPEN_IMAGE_METHOD = "t3/notifications/open-image";
 export const COMPOSER_FILL_METHOD = "t3/notifications/composer-fill";
+export const COMPOSER_FILL_LIMIT_METHOD = "t3/notifications/composer-fill-limit";
 export const COMPOSER_PANEL_ERROR_METHOD = "t3/notifications/composer-panel-error";
 export const COMMENT_PART_METHOD = "t3/notifications/comment-part";
 

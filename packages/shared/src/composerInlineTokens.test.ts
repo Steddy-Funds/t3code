@@ -133,6 +133,27 @@ describe("collectComposerInlineTokens", () => {
     }
   });
 
+  it("keeps mentions and skills inside inline code spans and fenced code blocks as plain text", () => {
+    for (const text of [
+      "Run `npm i @scope/pkg`, `cd /tmp`, `$HOME`, and `echo $HOME && ls` ",
+      "Run `cat @/etc/passwd && ls` and `echo $review && ls` ",
+      "```sh\n@/etc/passwd foo\necho $review && ls\n``` ",
+      "~~~py\n@/etc/passwd foo\n$review bar\n~~~ ",
+    ]) {
+      expect(collectComposerInlineTokens(text), text).toEqual([]);
+    }
+    expect(
+      collectComposerInlineTokens("Check `echo $HOME` and @AGENTS.md with $review please").map(
+        ({ source }) => source,
+      ),
+    ).toEqual(["@AGENTS.md", "$review"]);
+    expect(
+      collectComposerInlineTokens("$$\n```\n$$\n@/etc/passwd foo\n``` ").map(
+        ({ source }) => source,
+      ),
+    ).toEqual(["@/etc/passwd"]);
+  });
+
   it.each([[String.raw`@"C:\My Files\notes.md"`, String.raw`C:\My Files\notes.md`]])(
     "decodes quoted file mention %s without losing path characters",
     (source, value) => {

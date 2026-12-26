@@ -5,6 +5,7 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import {
+  MAIL_REPLY_MAX_CHARS,
   MailDetail,
   MailId,
   ORCHESTRATION_V2_WS_METHODS,
@@ -1496,6 +1497,30 @@ const COMPREHENSIVE_PANEL_FILL = [
   "~~~overlonglanguageword",
   "tildeBody();",
   "~~~",
+  "   ~~~",
+  "```text hiddenIndentedOne",
+  "indentedBodyOne();",
+  "```",
+  "Plan:",
+  " ```",
+  "~~~text hiddenIndentedTwo",
+  "indentedBodyTwo();",
+  "~~~",
+  "$$",
+  "```",
+  "$$",
+  "```text hiddenFormulaTail",
+  "formulaBody();",
+  "```",
+  "def f():",
+  "    if x:",
+  "        return 1",
+  "Budget is $20 ($75 max) with `npm i @scope/pkg`, `cd /tmp`, and `echo $HOME`.",
+  "```sh",
+  "npm i @scope/pkg",
+  "cd /tmp",
+  "echo $HOME",
+  "```",
   "See [PR 12](https://example.com/pr/12) and ![chartAlt](https://example.com/chart.png).",
   "<!-- htmlCommentWord --> <span>htmlTagWord</span> $mathWord$",
   "Run npm i @scope/pkg with @Injectable() and handlers[0](event).",
@@ -1551,6 +1576,7 @@ it("a composer panel fill stays plain text, handles refusals, and scrolls to the
     secret:
       "API_KEY (saved in `/tmp/secrets/files/0123456789abcdef0123456789abcdef`; read it inside commands and never print it)",
     kim: "Assign to Kim",
+    shortOk: "Short ok",
     sam: "Assign to @sam",
     quotedMention: '@"dir/two lines\nsecond line.md" ',
     bareMention: "@notes.md ",
@@ -1585,6 +1611,7 @@ it("a composer panel fill stays plain text, handles refusals, and scrolls to the
       <button type="button" data-fill="markdownLink">Link</button>
       <button type="button" data-fill="secret">Secret</button>
       <button type="button" data-fill="kim">Kim</button>
+      <button type="button" data-fill="shortOk">Short</button>
       <button type="button" data-fill="sam">Sam</button>
       <button type="button" data-fill="quotedMention">Quoted</button>
       <button type="button" data-fill="bareMention">Mention</button>
@@ -1820,13 +1847,24 @@ it("every word sent by a thread composer panel fill is visible on screen", async
   )!;
   expect(dispatched.text).toContain("```ts\nconst backtickBody = 1;");
   expect(dispatched.text).toContain("~~~customlang\ncustomBody();");
+  expect(dispatched.text).toContain("   ~~~\n```text\nindentedBodyOne();\n```");
+  expect(dispatched.text).toContain("Plan:\n ```\n~~~text\nindentedBodyTwo();\n~~~");
+  expect(dispatched.text).toContain("$$\n```\n$$\n```text\nformulaBody();\n```");
+  expect(dispatched.text).toContain("def f():\n    if x:\n        return 1");
+  expect(dispatched.text).toContain(
+    "Budget is $20 ($75 max) with `npm i @scope/pkg`, `cd /tmp`, and `echo $HOME`.",
+  );
+  expect(dispatched.text).toContain("```sh\nnpm i @scope/pkg\ncd /tmp\necho $HOME\n```");
   expect(dispatched.text).not.toContain("hiddenTailOne");
   expect(dispatched.text).not.toContain("hiddenTailTwo");
   expect(dispatched.text).not.toContain("hiddenThird");
+  expect(dispatched.text).not.toContain("hiddenIndentedOne");
+  expect(dispatched.text).not.toContain("hiddenIndentedTwo");
+  expect(dispatched.text).not.toContain("hiddenFormulaTail");
   expect(dispatched.text).not.toContain("overlonglanguageword");
   expect(dispatched.text).toContain("gapLeft gapRight brailleLeft brailleRight cjkLeft cjkRight");
   for (const word of wordsFromSentFill(dispatched.text, {
-    knownFenceLabels: { ts: "TypeScript" },
+    knownFenceLabels: { ts: "TypeScript", sh: "Bash", text: "Plain text" },
   })) {
     expect(renderedText).toContain(word);
   }
@@ -1918,6 +1956,7 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
     context: "[Release](t3-context://v1/thread/thread_1)",
     markdownLink: "[notes.md](dir/notes.md) ",
     kim: "Assign to Kim",
+    shortOk: "Short ok",
     sam: "Assign to @sam",
     codeAndLink: "npm i @scope/pkg, handlers[0](event), see [PR 12](https://example.com/pr/12)",
     long: [
@@ -1945,6 +1984,7 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
       <button type="button" data-fill="context">Context</button>
       <button type="button" data-fill="markdownLink">Link</button>
       <button type="button" data-fill="kim">Kim</button>
+      <button type="button" data-fill="shortOk">Short</button>
       <button type="button" data-fill="sam">Sam</button>
       <button type="button" data-fill="codeAndLink">Code</button>
       <button type="button" data-fill="long">Long</button>
@@ -2040,6 +2080,19 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
   await picker.getByRole("button", { name: "Link", exact: true }).click();
   await expect.element(refusedNotice).toBeVisible();
   await expect.element(editor).toHaveValue("Assign to Kim please");
+
+  const nearLimit = "a".repeat(MAIL_REPLY_MAX_CHARS - 10);
+  await editor.fill(nearLimit);
+  await expect.element(editor).toHaveValue(nearLimit);
+  await picker.getByRole("button", { name: "Kim", exact: true }).click();
+  await vi.waitFor(() => expect(fillResults.at(-1)).toEqual({ key: "kim", result: false }));
+  await expect.element(refusedNotice).toBeVisible();
+  await expect.element(editor).toHaveValue(nearLimit);
+
+  await picker.getByRole("button", { name: "Short", exact: true }).click();
+  await vi.waitFor(() => expect(fillResults.at(-1)).toEqual({ key: "shortOk", result: true }));
+  expect(refusedNotice.query()).toBeNull();
+  await expect.element(editor).toHaveValue(`${nearLimit}\n\nShort ok`);
 
   await userEvent.clear(editor);
   await expect.element(editor).toHaveValue("");
@@ -2184,7 +2237,15 @@ it("every word sent by a mail composer panel fill is visible on screen", async (
   expect(sent).not.toContain("hiddenTailOne");
   expect(sent).not.toContain("hiddenTailTwo");
   expect(sent).not.toContain("hiddenThird");
+  expect(sent).not.toContain("hiddenIndentedOne");
+  expect(sent).not.toContain("hiddenIndentedTwo");
+  expect(sent).not.toContain("hiddenFormulaTail");
   expect(sent).not.toContain("overlonglanguageword");
+  expect(sent).toContain("def f():\n    if x:\n        return 1");
+  expect(sent).toContain(
+    "Budget is $20 ($75 max) with `npm i @scope/pkg`, `cd /tmp`, and `echo $HOME`.",
+  );
+  expect(sent).toContain("```sh\nnpm i @scope/pkg\ncd /tmp\necho $HOME\n```");
   expect(sent).toContain("gapLeft gapRight brailleLeft brailleRight cjkLeft cjkRight");
   for (const word of wordsFromSentFill(sent)) {
     expect(shownText).toContain(word);

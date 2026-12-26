@@ -5,6 +5,7 @@ import {
   clampComposerPanelHeight,
   COMPOSER_PANEL_MAX_HEIGHT,
   COMPOSER_PANEL_MIN_HEIGHT,
+  remainingComposerPanelFillChars,
 } from "./composerPanel.ts";
 
 describe("clampComposerPanelHeight", () => {
@@ -32,7 +33,42 @@ describe("applyComposerPanelFill", () => {
 
     const cleared = applyComposerPanelFill(fourth.text, "", fourth.state);
     expect(cleared.text).toBe("Run on 3x A100 Sunday. Only if cache is warm.");
-    expect(cleared.state).toBeNull();
+    expect(cleared.state).toEqual(fourth.state);
+
+    // Without Undo, a later pick appends cleanly after the user's text.
+    const afterClear = applyComposerPanelFill(cleared.text, "Run 50% slice.", cleared.state);
+    expect(afterClear.text).toBe("Run on 3x A100 Sunday. Only if cache is warm.\n\nRun 50% slice.");
+
+    // After Undo restores the cleared fill, the next pick replaces it instead of appending.
+    const afterUndo = applyComposerPanelFill(fourth.text, "Run 50% slice.", cleared.state);
+    expect(afterUndo.text).toBe("Run on 3x A100 Sunday. Only if cache is warm.\n\nRun 50% slice.");
+  });
+
+  it("replaces a standalone cleared fill after undo while preserving multiline indentation", () => {
+    const first = applyComposerPanelFill("", "    if x:\n        return 1", null);
+    expect(first.text).toBe("    if x:\n        return 1");
+
+    const cleared = applyComposerPanelFill(first.text, "", first.state);
+    expect(cleared.text).toBe("");
+    expect(cleared.state).toEqual(first.state);
+
+    const afterUndo = applyComposerPanelFill(first.text, "def f():\n    return 2", cleared.state);
+    expect(afterUndo.text).toBe("def f():\n    return 2");
+  });
+
+  it("computes remaining characters for a panel fill against a reply cap", () => {
+    expect(remainingComposerPanelFillChars("", null, 100)).toBe(100);
+    expect(remainingComposerPanelFillChars("   ", null, 100)).toBe(100);
+    expect(remainingComposerPanelFillChars("Hello", null, 100)).toBe(93);
+    expect(remainingComposerPanelFillChars("Hello\n", null, 100)).toBe(93);
+    expect(remainingComposerPanelFillChars("Hello\n\n", null, 100)).toBe(93);
+
+    const applied = applyComposerPanelFill("Hello", "Option A", null);
+    expect(remainingComposerPanelFillChars(applied.text, applied.state, 100)).toBe(93);
+    expect(
+      remainingComposerPanelFillChars("Option A", { filled: "Option A", separator: "" }, 100),
+    ).toBe(100);
+    expect(remainingComposerPanelFillChars("a".repeat(99), null, 100)).toBe(0);
   });
 
   it("keeps text the user typed before clicking and updates only the trailing panel fill", () => {

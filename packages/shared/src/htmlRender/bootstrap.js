@@ -3,6 +3,7 @@ import { listenForImages } from "./openImage.js";
 import { containedScrollIntoView } from "./scrollIntoView.js";
 import { listenForShortcuts } from "./shortcuts.js";
 import {
+  COMPOSER_FILL_LIMIT_METHOD,
   COMPOSER_FILL_METHOD,
   COMPOSER_PANEL_FRAGMENT_KEY,
   COMMENT_PART_METHOD,
@@ -11,6 +12,7 @@ import {
   COMMENT_QUOTE_LIMIT,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   HOST_CONTEXT_CHANGED_METHOD,
+  HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
   OPEN_LINK_METHOD,
   SIZE_CHANGED_METHOD,
   THEME_FRAGMENT_KEY,
@@ -138,10 +140,29 @@ function reportHeight() {
 }
 
 function installComposerFill() {
+  let maxFillChars = HTML_RENDER_MAX_COMPOSER_FILL_CHARS;
+  if (window.parent !== window) {
+    window.addEventListener("message", (event) => {
+      if (event.source !== window.parent) return;
+      const data = event.data;
+      if (
+        data?.jsonrpc === "2.0" &&
+        data.method === COMPOSER_FILL_LIMIT_METHOD &&
+        typeof data.params?.maxChars === "number" &&
+        Number.isFinite(data.params.maxChars) &&
+        data.params.maxChars >= 0
+      ) {
+        maxFillChars = Math.min(
+          HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
+          Math.floor(data.params.maxChars),
+        );
+      }
+    });
+  }
   const post = (text) => {
     if (typeof text !== "string") return false;
     if (navigator.userActivation && !navigator.userActivation.isActive) return false;
-    const allowed = isComposerFillAllowed(text);
+    const allowed = isComposerFillAllowed(text, maxFillChars);
     const message = {
       jsonrpc: "2.0",
       method: COMPOSER_FILL_METHOD,

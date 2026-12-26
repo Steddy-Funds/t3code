@@ -1164,7 +1164,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               if (prior?.key === key && prior.state !== null) {
                 const current = getComposerDraftSnapshot(composerDraftKey).text;
                 const next = applyComposerPanelFill(current, "", prior.state);
-                previousFill.current = { key, state: null };
+                previousFill.current = { key, state: next.state };
                 if (next.text !== current) {
                   onChangeDraftMessage(next.text);
                   const end = next.text.length;

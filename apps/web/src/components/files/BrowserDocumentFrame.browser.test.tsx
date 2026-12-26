@@ -570,7 +570,7 @@ describe("HtmlRenderDocument", () => {
 
     await frame.getByRole("button", { name: "Pick 1x A100" }).click();
     await vi.waitFor(() =>
-      expect(onComposerFill).toHaveBeenCalledWith("Run on 1x A100 ($\u206075) tonight."),
+      expect(onComposerFill).toHaveBeenCalledWith("Run on 1x A100 ($75) tonight."),
     );
     expect(onComposerFill).toHaveBeenCalledTimes(1);
 

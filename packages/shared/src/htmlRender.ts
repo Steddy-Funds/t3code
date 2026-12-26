@@ -14,6 +14,7 @@ import {
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
   COMPOSER_FILL_METHOD,
+  COMPOSER_FILL_LIMIT_METHOD,
   COMPOSER_PANEL_ERROR_METHOD,
   COMMENT_PART_METHOD,
   COMMENT_PART_FRAGMENT_KEY,
@@ -37,7 +38,7 @@ import { collectAssistantCitations } from "./assistantCitations.ts";
 import { collectComposerContextReferences } from "./composerContextReferences.ts";
 import { collectComposerInlineTokens } from "./composerInlineTokens.ts";
 import { normalizeComposerFillText } from "./htmlRender/composerFill.ts";
-import { breakMentions, graphemeCutIndex } from "./String.ts";
+import { graphemeCutIndex } from "./String.ts";
 
 export { COMPOSER_FILL_METHOD, COMPOSER_PANEL_ERROR_METHOD, HTML_RENDER_MAX_COMPOSER_FILL_CHARS };
 
@@ -441,7 +442,7 @@ export function readHtmlRenderComposerFillResult(
   if (typeof text !== "string") return undefined;
   const normalized = normalizeComposerFillText(text);
   if (normalized.status === "refused") return normalized;
-  const defused = breakMentions(normalized.text);
+  const defused = normalized.text;
   if (
     collectAssistantCitations(defused).length > 0 ||
     collectComposerContextReferences(defused).length > 0 ||
@@ -578,18 +579,31 @@ export function composerPanelRelayCsp(src: string): string {
   return `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ${frameSrc}; child-src ${frameSrc}; form-action 'none'; object-src 'none'; base-uri 'none'; webrtc 'block'`;
 }
 
+export function htmlRenderComposerFillLimitMessage(maxChars: number) {
+  return {
+    jsonrpc: "2.0",
+    method: COMPOSER_FILL_LIMIT_METHOD,
+    params: { maxChars },
+  } as const;
+}
+
 export function composerPanelRelayDocument(
   src: string,
   options?: {
     readonly secret?: string;
     readonly title?: string;
     readonly appearance?: ThemeAppearance;
+    readonly maxFillChars?: number;
   },
 ): string {
   const scriptValue = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
   const cspAttr = composerPanelRelayCsp(src).replaceAll("&", "&amp;");
   const secret = options?.secret ?? null;
   const title = options?.title ?? "";
+  const initialFillLimit =
+    options?.maxFillChars !== undefined
+      ? htmlRenderComposerFillLimitMessage(options.maxFillChars)
+      : null;
   const scheme =
     options?.appearance === "light"
       ? "light"
@@ -600,7 +614,7 @@ export function composerPanelRelayDocument(
 <style>:root{color-scheme:${scheme}}html,body,iframe{margin:0;border:0;display:block;width:100%;height:100%;overflow:hidden;background:transparent}</style></head>
 <body><script>(function(){
 const frame=document.createElement("iframe"),secret=${scriptValue(secret)};
-let ready=false,loaded=false,live=true,theme=null;
+let ready=false,loaded=false,live=true,theme=null,fillLimit=${scriptValue(initialFillLimit)};
 function setScheme(m){const s=m?.params?.theme;if((s==="light"||s==="dark")&&document.documentElement?.style)document.documentElement.style.colorScheme=s}
 function send(message){
 if(secret!==null){window.ReactNativeWebView.postMessage(JSON.stringify({secret,message}));return}
@@ -619,14 +633,22 @@ frame.addEventListener("load",()=>{
   if(loaded){fail();return}
   loaded=true;
   if(theme&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
+  if(fillLimit&&frame.contentWindow)frame.contentWindow.postMessage(fillLimit,"*");
   if(!ready)setTimeout(()=>{if(!ready)fail()},1500);
 });
 window.addEventListener("message",e=>{
-  if(secret===null&&e.source===window.parent&&e.data?.jsonrpc==="2.0"&&e.data.method===${scriptValue(HOST_CONTEXT_CHANGED_METHOD)}){
-    theme=e.data;
-    setScheme(theme);
-    if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
-    return;
+  if(secret===null&&e.source===window.parent&&e.data?.jsonrpc==="2.0"){
+    if(e.data.method===${scriptValue(HOST_CONTEXT_CHANGED_METHOD)}){
+      theme=e.data;
+      setScheme(theme);
+      if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
+      return;
+    }
+    if(e.data.method===${scriptValue(COMPOSER_FILL_LIMIT_METHOD)}){
+      fillLimit=e.data;
+      if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(fillLimit,"*");
+      return;
+    }
   }
   if(!live||e.source!==frame.contentWindow||e.data?.jsonrpc!=="2.0")return;
   if(e.data.method===${scriptValue(SIZE_CHANGED_METHOD)}){

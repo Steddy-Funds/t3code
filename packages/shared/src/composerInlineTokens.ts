@@ -1,3 +1,4 @@
+import { composerCodeRanges } from "./composerCodeRanges.ts";
 import { collectComposerContextReferences } from "./composerContextReferences.ts";
 import { composerFileLinkPath } from "./composerTrigger.ts";
 import { SCRIPT_PUNCTUATION } from "./markdownLinks.ts";
@@ -348,16 +349,18 @@ export function collectComposerInlineTokens(
     }
   }
 
-  // TeX can contain literal skill and file tokens, especially inside \text{}.
-  // They remain formula source rather than becoming composer context chips.
+  // TeX and code keep literal skill and file tokens rather than becoming composer context chips.
   // Confirmed trailing file links are masked too, so a kept chip is not read as TeX.
   const math =
     matches.length > 0 && options.findMath
       ? composerMathRanges(text, options.findMath, matches)
-      : [];
+      : undefined;
+  const code = matches.length > 0 ? composerCodeRanges(text, math) : [];
   const sorted = matches
     .filter(
-      (match) => !math.some((formula) => match.start < formula.end && match.end > formula.start),
+      (match) =>
+        !(math ?? []).some((formula) => match.start < formula.end && match.end > formula.start) &&
+        !code.some((span) => match.start < span.end && match.end > span.start),
     )
     .sort((left, right) => left.start - right.start || right.end - left.end);
   const resolved: ComposerInlineToken[] = [];

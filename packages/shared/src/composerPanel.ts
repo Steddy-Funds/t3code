@@ -37,24 +37,53 @@ function separatorAfter(prefix: string): string {
   return "\n\n";
 }
 
+function normalizeFillBoundaries(rawFill: string): string {
+  const normalized = rawFill.replaceAll("\r\n", "\n");
+  if (normalized.trim() === "") return "";
+  const trimmed = normalized.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  return trimmed.includes("\n") ? trimmed : trimmed.trimStart();
+}
+
+export function remainingComposerPanelFillChars(
+  current: string,
+  previous: ComposerPanelFillState | null,
+  maxTotalChars: number,
+): number {
+  if (previous !== null && previous.filled !== "") {
+    if (current === previous.filled) return maxTotalChars;
+    const trailing = `${previous.separator}${previous.filled}`;
+    if (previous.separator !== "" && current.endsWith(trailing)) {
+      const prefix = current.slice(0, -trailing.length);
+      if (prefix.trim() === "") return maxTotalChars;
+      return Math.max(0, maxTotalChars - prefix.length - previous.separator.length);
+    }
+    if (previous.separator === "" && current.endsWith(`\n${previous.filled}`)) {
+      const prefix = current.slice(0, -previous.filled.length);
+      return Math.max(0, maxTotalChars - prefix.length);
+    }
+  }
+  if (current.trim() === "") return maxTotalChars;
+  return Math.max(0, maxTotalChars - current.length - separatorAfter(current).length);
+}
+
 export function applyComposerPanelFill(
   current: string,
   rawFill: string,
   previous: ComposerPanelFillState | null,
 ): { readonly text: string; readonly state: ComposerPanelFillState | null } {
-  const nextFill = rawFill.replaceAll("\r\n", "\n").trim();
+  const nextFill = normalizeFillBoundaries(rawFill);
 
   const apply = (): { readonly text: string; readonly state: ComposerPanelFillState | null } => {
     if (previous !== null && previous.filled !== "") {
       if (current === previous.filled) {
         return nextFill === ""
-          ? { text: "", state: null }
+          ? { text: "", state: previous }
           : { text: nextFill, state: { filled: nextFill, separator: "" } };
       }
       const trailing = `${previous.separator}${previous.filled}`;
       if (previous.separator !== "" && current.endsWith(trailing)) {
         const prefix = current.slice(0, -trailing.length);
-        if (nextFill === "") return { text: prefix, state: null };
+        if (nextFill === "") return { text: prefix, state: previous };
         if (prefix.trim() === "") {
           return { text: nextFill, state: { filled: nextFill, separator: "" } };
         }
@@ -65,7 +94,7 @@ export function applyComposerPanelFill(
       }
       if (previous.separator === "" && current.endsWith(`\n${previous.filled}`)) {
         const prefix = current.slice(0, -previous.filled.length);
-        if (nextFill === "") return { text: prefix, state: null };
+        if (nextFill === "") return { text: prefix, state: previous };
         return {
           text: `${prefix}${nextFill}`,
           state: { filled: nextFill, separator: "" },
@@ -73,7 +102,7 @@ export function applyComposerPanelFill(
       }
     }
 
-    if (nextFill === "") return { text: current, state: null };
+    if (nextFill === "") return { text: current, state: previous };
     if (current.trim() === "") {
       return { text: nextFill, state: { filled: nextFill, separator: "" } };
     }

@@ -15,6 +15,7 @@ import {
   isHtmlRenderComposerPanelError,
   readFilePreviewScroll,
   type HtmlRenderShortcut,
+  htmlRenderComposerFillLimitMessage,
   htmlRenderShortcutsMessage,
   HTML_RENDER_COMPOSER_PANEL_FRAGMENT,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
@@ -373,6 +374,7 @@ export function HtmlRenderDocument(props: {
   readonly onUnhandledEscape?: () => void;
   readonly onComposerFill?: ((text: string) => void) | undefined;
   readonly onComposerFillRefused?: (() => void) | undefined;
+  readonly maxComposerFillChars?: number | undefined;
   readonly onCommentPart?: ((context: HtmlRenderCommentPart) => void) | undefined;
   readonly onLoadError?: (() => void) | undefined;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
@@ -395,6 +397,9 @@ export function HtmlRenderDocument(props: {
       srcDoc: composerPanelRelayDocument(`${resolved}${fragments}`, {
         title: props.title,
         appearance: theme.appearance,
+        ...(props.maxComposerFillChars !== undefined
+          ? { maxFillChars: props.maxComposerFillChars }
+          : {}),
       }),
     };
   });
@@ -409,6 +414,20 @@ export function HtmlRenderDocument(props: {
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme to the sandboxed iframe's window
   useEffect(postTheme, [theme]);
+  const { maxComposerFillChars } = props;
+  const postMaxFillChars = () => {
+    if (!isComposerPanel || maxComposerFillChars === undefined) return;
+    const frame = frameRef.current;
+    const page = frame?.contentWindow;
+    if (!frame || !page) return;
+    postMessageFrom(
+      frame.ownerDocument.defaultView ?? window,
+      page,
+      htmlRenderComposerFillLimitMessage(maxComposerFillChars),
+    );
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the remaining reply character budget to the sandboxed composer panel
+  useEffect(postMaxFillChars, [isComposerPanel, maxComposerFillChars]);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const environmentKeybindings = useAtomValue(
     serverEnvironment.configValueAtom(props.threadRef?.environmentId ?? null),
@@ -691,6 +710,7 @@ export function HtmlRenderDocument(props: {
           }
           // Covers a theme change that landed while the page was loading.
           postTheme();
+          postMaxFillChars();
           postShortcuts();
         }}
         // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.

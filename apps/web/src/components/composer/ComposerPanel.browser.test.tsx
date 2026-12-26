@@ -95,6 +95,7 @@ it("keeps previous fill tracking when a write is declined", async () => {
     return (
       <div>
         <output data-testid="draft">{draft}</output>
+        <output data-testid="refused">{String(fill.refused)}</output>
         <button type="button" onClick={() => fill.onFill("Option A")}>
           First
         </button>
@@ -111,12 +112,69 @@ it("keeps previous fill tracking when a write is declined", async () => {
   await using screen = await render(<Harness />);
   await userEvent.click(screen.getByRole("button", { name: "First" }));
   await expect.element(screen.getByTestId("draft")).toHaveTextContent("Option A");
+  await expect.element(screen.getByTestId("refused")).toHaveTextContent("false");
 
   await userEvent.click(screen.getByRole("button", { name: "Oversized" }));
   await expect.element(screen.getByTestId("draft")).toHaveTextContent("Option A");
+  await expect.element(screen.getByTestId("refused")).toHaveTextContent("true");
 
   await userEvent.click(screen.getByRole("button", { name: "Second" }));
   await expect.element(screen.getByTestId("draft")).toHaveTextContent("Option B");
+  await expect.element(screen.getByTestId("refused")).toHaveTextContent("false");
+});
+
+it("replaces a cleared fill restored by undo on the next pick", async () => {
+  function Harness() {
+    const [history, setHistory] = useState<ReadonlyArray<string>>(["Keep."]);
+    const draft = history.at(-1) ?? "";
+    const pushDraft = (next: string) => {
+      setHistory((current) => [...current, next]);
+      return true;
+    };
+    const fill = useComposerPanelFill("panel-1", () => draft, pushDraft);
+    return (
+      <div>
+        <textarea readOnly data-testid="draft" value={draft} />
+        <button type="button" onClick={() => fill.onFill("Option A")}>
+          Option A
+        </button>
+        <button type="button" onClick={() => fill.onFill("")}>
+          Clear
+        </button>
+        <button type="button" onClick={() => fill.onRefused()}>
+          Refuse
+        </button>
+        <button type="button" onClick={() => setHistory((current) => current.slice(0, -1))}>
+          Undo
+        </button>
+        <button type="button" onClick={() => fill.onFill("Option B")}>
+          Option B
+        </button>
+      </div>
+    );
+  }
+
+  await using screen = await render(<Harness />);
+  await userEvent.click(screen.getByRole("button", { name: "Option A" }));
+  await expect.element(screen.getByTestId("draft")).toHaveValue("Keep.\n\nOption A");
+
+  await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+  await expect.element(screen.getByTestId("draft")).toHaveValue("Keep.");
+
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await expect.element(screen.getByTestId("draft")).toHaveValue("Keep.\n\nOption A");
+
+  await userEvent.click(screen.getByRole("button", { name: "Option B" }));
+  await expect.element(screen.getByTestId("draft")).toHaveValue("Keep.\n\nOption B");
+
+  await userEvent.click(screen.getByRole("button", { name: "Refuse" }));
+  await expect.element(screen.getByTestId("draft")).toHaveValue("Keep.");
+
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await expect.element(screen.getByTestId("draft")).toHaveValue("Keep.\n\nOption B");
+
+  await userEvent.click(screen.getByRole("button", { name: "Option A" }));
+  await expect.element(screen.getByTestId("draft")).toHaveValue("Keep.\n\nOption A");
 });
 
 it("clears an unchanged prior fill on refusal while keeping user edits", async () => {

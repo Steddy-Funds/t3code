@@ -6,6 +6,7 @@ import type { AssetResource } from "@t3tools/contracts";
 import {
   applyComposerPanelFill,
   clampComposerPanelHeight,
+  remainingComposerPanelFillChars,
   type ComposerPanelFillState,
 } from "@t3tools/shared/composerPanel";
 import { T, Var } from "gt-react";
@@ -19,38 +20,56 @@ export function useComposerPanelFill(
   resetKey: string | null,
   readDraft: () => string,
   writeDraft: (next: string) => boolean,
+  limit?: { readonly draft: string; readonly maxChars: number },
 ): {
   readonly onFill: (rawFill: string) => void;
   readonly onRefused: () => void;
   readonly refused: boolean;
+  readonly maxFillChars: number | undefined;
 } {
   const fillStateRef = useRef<{
     key: string | null;
     fill: ComposerPanelFillState | null;
   }>({ key: resetKey, fill: null });
+  const [trackedFill, setTrackedFill] = useState<{
+    readonly key: string | null;
+    readonly fill: ComposerPanelFillState | null;
+  }>({ key: resetKey, fill: null });
   const [refusedKey, setRefusedKey] = useState<string | null>(null);
+  const activeTracked = trackedFill.key === resetKey ? trackedFill.fill : null;
+  const maxFillChars =
+    limit !== undefined
+      ? remainingComposerPanelFillChars(limit.draft, activeTracked, limit.maxChars)
+      : undefined;
 
   return {
     onFill: (rawFill: string) => {
       const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
       const { text, state } = applyComposerPanelFill(readDraft(), rawFill, previous);
       if (writeDraft(text)) {
-        fillStateRef.current = { key: resetKey, fill: state };
+        const next = { key: resetKey, fill: state };
+        fillStateRef.current = next;
+        setTrackedFill(next);
         setRefusedKey(null);
+      } else {
+        setRefusedKey(resetKey);
       }
     },
     onRefused: () => {
       const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
       if (previous !== null) {
         const current = readDraft();
-        const { text } = applyComposerPanelFill(current, "", previous);
+        const { text, state } = applyComposerPanelFill(current, "", previous);
         if (text === current || writeDraft(text)) {
-          fillStateRef.current = { key: resetKey, fill: null };
+          const next = { key: resetKey, fill: state };
+          fillStateRef.current = next;
+          setTrackedFill(next);
         }
       }
       setRefusedKey(resetKey);
     },
     refused: resetKey !== null && refusedKey === resetKey,
+    maxFillChars,
   };
 }
 
@@ -71,6 +90,7 @@ function ComposerPanelBody({
   onFill,
   onRefused,
   refused,
+  maxFillChars,
 }: ComposerPanelProps & { readonly resource: AssetResource }) {
   const [src, setSrc] = useState<string | null>(null);
   const asset = useLongLivedAssetUrl(src === null ? environmentId : null, resource);
@@ -116,6 +136,7 @@ function ComposerPanelBody({
             containScroll
             onComposerFill={onFill}
             onComposerFillRefused={onRefused}
+            maxComposerFillChars={maxFillChars}
             onLoadError={() => setFailed(true)}
           />
         ) : null}

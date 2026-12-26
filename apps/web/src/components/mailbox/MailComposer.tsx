@@ -80,6 +80,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       });
       return true;
     },
+    { draft: text, maxChars: MAIL_REPLY_MAX_CHARS },
   );
 
   const done: ComposerAction = { id: "t3-done", label: gt({ context: "closes a mail" })`Done` };
@@ -162,6 +163,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
             onFill={fill.onFill}
             onRefused={fill.onRefused}
             refused={fill.refused}
+            maxFillChars={fill.maxFillChars}
           />
         </div>
       ) : null}

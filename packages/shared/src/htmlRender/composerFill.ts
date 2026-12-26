@@ -1,3 +1,4 @@
+import { composerCodeRanges } from "../composerCodeRanges.ts";
 import { HTML_RENDER_MAX_COMPOSER_FILL_CHARS } from "./protocol.ts";
 
 export type ComposerFillNormalizationResult =
@@ -13,11 +14,13 @@ const isEmojiPart = (codePoint: number | undefined) =>
     (codePoint >= 0x2190 && codePoint <= 0x2bff) ||
     codePoint === 0xfe0f);
 
+const MAX_LEADING_INDENT_COLUMNS = 40;
+const TAB_WIDTH = 4;
 const BLANK_CHAR = /[\s\u180E\u2800]/;
 const COMPOSER_FILL_BLANK_LINE = /^(?:[^\S\n]|[\u180E\u2800\uFE0E\uFE0F\u200D])*$/;
+const LEADING_BLANKS = /^((?:[^\S\n]|[\u180E\u2800])*)/;
 const INLINE_BLANK_RUN = /(?:[^\S\n]|[\u180E\u2800])+/g;
 const OPENING_FENCE = /^( {0,3})(`{3,}|~{3,})([^\n]*)$/;
-const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 const CODE_FENCE_LANGUAGE = /^[A-Za-z0-9_+#.-]{1,14}$/;
 const REFUSED_CHIP_SYNTAX =
   /\[[^[\]\n]*\]\(\s*(?:t3-citation|t3-context):|\b[A-Za-z_][A-Za-z0-9_]{0,63} \(saved in `[^`\r\n]+[\\/]secrets[\\/]files[\\/][0-9a-f]{32}`; read it inside commands and never print it\)/i;
@@ -36,6 +39,12 @@ const FILE_LINK_DESTINATION_REGEX = new RegExp(
 const FILE_LINK_DESTINATION_RUN_REGEX = /[^)\s]*/y;
 const URI_SCHEME_REGEX = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const WINDOWS_DRIVE_PATH_REGEX = /^[A-Za-z]:[\\/]/;
+
+// Amounts and ranges (`$20`, `$20k`, `$40mn`, `$50-100k`) are currency, matching composerInlineTokens.ts.
+const AMOUNT = String.raw`[0-9][0-9_]*(?:[kK]|[mMbBtT]n?|[eE][0-9]+)?`;
+const COMMAND = String.raw`(?<=^|\s|(?![!-~])[\p{P}\p{S}])\/(?=[^\s/]+(?:\s|$|(?![!-~])[\p{P}\p{S}]))`;
+const PROSE_SKILL = String.raw`\p{Sc}(?!${AMOUNT}(?:-${AMOUNT})?(?![A-Za-z0-9_-]|:[A-Za-z0-9_-]))(?=[A-Za-z0-9:_-]*[A-Za-z])`;
+const PROSE_MENTION = new RegExp(String.raw`(?<!\w)@|${PROSE_SKILL}|${COMMAND}`, "gu");
 
 function stripHiddenCharacters(raw: string): {
   readonly text: string;
@@ -78,18 +87,32 @@ function stripHiddenCharacters(raw: string): {
   return { text, hiddenCharacters };
 }
 
+function clampLeadingIndent(leading: string): string {
+  if (leading === "") return "";
+  if (!/^[ \t]+$/.test(leading)) {
+    return leading.length > 2 ? " " : leading;
+  }
+  let kept = "";
+  let columns = 0;
+  for (const character of leading) {
+    const width = character === "\t" ? TAB_WIDTH - (columns % TAB_WIDTH) : 1;
+    if (columns + width > MAX_LEADING_INDENT_COLUMNS) break;
+    kept += character;
+    columns += width;
+  }
+  return kept;
+}
+
 function collapseBlankLinesAndRuns(text: string): string {
   const collapsed = text
     .split("\n")
     .map((line) => {
       if (COMPOSER_FILL_BLANK_LINE.test(line)) return "";
-      return line.replace(INLINE_BLANK_RUN, (run, offset: number) => {
-        if (/^ +$/.test(run)) {
-          if (offset === 0) return run.length > 4 ? "    " : run;
-          return run.length > 2 ? " " : run;
-        }
-        return run.length > 2 ? " " : run;
-      });
+      const leading = LEADING_BLANKS.exec(line)?.[1] ?? "";
+      const rest = line
+        .slice(leading.length)
+        .replace(INLINE_BLANK_RUN, (run) => (run.length > 2 ? " " : run));
+      return `${clampLeadingIndent(leading)}${rest}`;
     })
     .join("\n")
     .replace(/^\n+|\n+$/g, "")
@@ -99,24 +122,15 @@ function collapseBlankLinesAndRuns(text: string): string {
 }
 
 function trimCodeFenceInfoStrings(text: string): string {
-  let openFence: { readonly char: string; readonly length: number } | null = null;
   return text
     .split("\n")
     .map((line) => {
-      if (openFence !== null) {
-        const close = CLOSING_FENCE.exec(line);
-        if (close && close[1]![0] === openFence.char && close[1]!.length >= openFence.length) {
-          openFence = null;
-        }
-        return line;
-      }
       const open = OPENING_FENCE.exec(line);
       if (!open) return line;
       const indent = open[1]!;
       const fence = open[2]!;
       const info = open[3]!;
       if (fence.startsWith("`") && info.includes("`")) return line;
-      openFence = { char: fence[0]!, length: fence.length };
       const firstWord = info.trim().split(/[\s\u180E\u2800]+/, 1)[0] ?? "";
       const language = CODE_FENCE_LANGUAGE.test(firstWord) ? firstWord : "";
       return `${indent}${fence}${language}`;
@@ -164,6 +178,21 @@ function hasMarkdownFileLinkMention(text: string): boolean {
   return false;
 }
 
+function defuseComposerFillText(text: string): string {
+  const codeRanges = composerCodeRanges(text);
+  let rangeIndex = 0;
+  return text.replace(PROSE_MENTION, (match, offset: number) => {
+    while (rangeIndex < codeRanges.length && codeRanges[rangeIndex]!.end <= offset) {
+      rangeIndex += 1;
+    }
+    const range = codeRanges[rangeIndex];
+    if (range && offset >= range.start && offset < range.end) {
+      return match;
+    }
+    return `${match}\u2060`;
+  });
+}
+
 export function normalizeComposerFillText(raw: string): ComposerFillNormalizationResult {
   if (raw.length > HTML_RENDER_MAX_COMPOSER_FILL_CHARS || raw.includes("\0")) {
     return { status: "refused" };
@@ -177,9 +206,12 @@ export function normalizeComposerFillText(raw: string): ComposerFillNormalizatio
   if (REFUSED_CHIP_SYNTAX.test(normalized) || hasMarkdownFileLinkMention(normalized)) {
     return { status: "refused" };
   }
-  return { status: "accepted", text: normalized };
+  return { status: "accepted", text: defuseComposerFillText(normalized) };
 }
 
-export function isComposerFillAllowed(raw: unknown): boolean {
-  return typeof raw === "string" && normalizeComposerFillText(raw).status === "accepted";
+export function isComposerFillAllowed(raw: unknown, maxChars?: number): boolean {
+  if (typeof raw !== "string") return false;
+  const result = normalizeComposerFillText(raw);
+  if (result.status !== "accepted") return false;
+  return maxChars === undefined || result.text.length <= maxChars;
 }

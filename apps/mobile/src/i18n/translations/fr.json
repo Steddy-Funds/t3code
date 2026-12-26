@@ -17840,5 +17840,13 @@
   "b673dea00adb5b7d": [
     "Arrêtez d’abord ceux-ci, ici ou sur la machine qui les a créés : ",
     ["sandboxes"]
-  ]
+  ],
+  "a6595affbbfb0d68": ["Prompt signé par ", ["signer"], " le ", ["date"]],
+  "2c82068ffc542815": ["Prompt signé par ", ["signer"], " ; la clé a été retirée"],
+  "a3df8c76afc75162": "Prompt signé avec une clé absente du registre de cet environnement",
+  "4f361da09f2cf468": "La signature du prompt est invalide",
+  "19020a22474bf864": "Enregistrer cette modification du prompt depuis ce client supprimera sa signature.",
+  "b36288d860ec4625": "Modifier le prompt depuis ce client supprimera sa signature.",
+  "8b84d863cb6ca347": "Enregistrer cette modification du prompt depuis ce client supprimera sa signature.",
+  "5a5dbebab9bb104c": "Modifier le prompt depuis ce client supprimera sa signature."
 }

@@ -30,6 +30,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { armorSignature, buildSignedText, sha256Hex } from "@t3tools/shared/signedText";
+import {
+  approvalFeedbackMessageId,
+  approvalMessageId,
+  asyncAnswerMessageId,
+} from "@t3tools/shared/questionAnswers";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -2056,6 +2061,62 @@ describe("Overrides (Piece 6: A1–A5)", () => {
             expect(rowState).toEqual([{ state: "waiting_next_turn" }]);
           }).pipe(Effect.provide(Overrides.layer));
         }).pipe(Effect.provide(harness.baseLayer));
+      }),
+  );
+
+  it.effect(
+    "refuses withdraw and replace overrides targeting answered questions or resolved approvals",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness(DEFAULT_ROSTER_KEYS);
+        yield* Effect.gen(function* () {
+          const overrides = yield* Overrides.Overrides;
+          const originThread = ThreadId.make("thread:no-request-override");
+          yield* seedThread({ id: originThread, title: "Request overrides" });
+          const reqId = RuntimeRequestId.make("req-locked-1");
+
+          const targets = [
+            asyncAnswerMessageId(reqId),
+            approvalMessageId(reqId),
+            approvalFeedbackMessageId(reqId),
+          ] as const;
+
+          for (const targetId of targets) {
+            yield* seedSignedUserMessage({
+              threadId: originThread,
+              messageId: targetId,
+              text: "Allowed",
+              fingerprint: AKIVA_FP_1,
+              signer: Signer.make("github:akiva-work"),
+            });
+
+            for (const kind of ["retract", "edit"] as const) {
+              const error = yield* Effect.flip(
+                overrides.record(
+                  makeSignedSubmission(
+                    AKIVA_FP_1,
+                    {
+                      version: 1,
+                      signers: [Signer.make("github:akiva-work")],
+                      to: { environmentId: LOCAL_ENV, threadId: originThread },
+                      id: MessageId.make(`override:${kind}:${targetId}`),
+                      date: IsoDateTime.make("2026-12-25T10:10:00.000Z"),
+                      kind,
+                      overrides: {
+                        environmentId: LOCAL_ENV,
+                        threadId: originThread,
+                        messageId: targetId,
+                      },
+                      files: [],
+                    },
+                    "Take it back",
+                  ),
+                ),
+              );
+              expect(error.code).toBe("invalid_input");
+            }
+          }
+        }).pipe(Effect.provide(harness.fullLayer));
       }),
   );
 });

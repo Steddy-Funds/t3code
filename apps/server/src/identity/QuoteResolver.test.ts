@@ -5,13 +5,26 @@ import {
   ComposerContextId,
   EnvironmentId,
   MessageId,
+  NodeId,
+  ProviderSessionId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
   type SignedStatement,
   type OrchestrationV2ConversationMessage,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2TurnItem,
   type SignatureVerdict,
   WS_METHODS,
 } from "@t3tools/contracts";
+import {
+  approvalFeedbackMessageId,
+  approvalMessageId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  formatApprovalSignedText,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import {
   canonicalAnswerSha256,
@@ -1780,5 +1793,309 @@ it.effect(
       });
       expect(projectedMissing).toContain("Quote cannot be found");
     });
+  },
+);
+
+it.effect(
+  "quotes signed answers and approvals on the targeted lookup path and flags Gate 12 request mismatches",
+  () => {
+    const questionReqId = RuntimeRequestId.make("req-quote-question");
+    const approvalReqId = RuntimeRequestId.make("req-quote-approval");
+    const questionAnswerId = asyncAnswerMessageId(questionReqId);
+    const approvalId = approvalMessageId(approvalReqId);
+    const approvalFeedbackId = approvalFeedbackMessageId(approvalReqId);
+    const questions = [
+      {
+        id: "target",
+        header: "Environment",
+        question: "Deploy to staging?",
+        options: [
+          { label: "Yes", description: "Deploy" },
+          { label: "No", description: "Cancel" },
+        ],
+      },
+    ];
+    const approvalOptions: ReadonlyArray<{
+      readonly decision: "accept" | "acceptForSession" | "decline";
+      readonly label: string;
+    }> = [
+      { decision: "accept", label: "Allow once" },
+      { decision: "decline", label: "Deny" },
+    ];
+    const questionHash = userInputRequestAnswerValue(questions).sha256;
+    const approvalHash = approvalRequestAnswerValue({
+      requestKind: "command",
+      title: "Run staging migration",
+      prompt: "pnpm migrate:staging",
+      options: approvalOptions,
+    }).sha256;
+
+    const questionItem: Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" }> =
+      {
+        id: TurnItemId.make("item-question-1"),
+        type: "user_input_request",
+        threadId,
+        runId: null,
+        nodeId: NodeId.make("node-1"),
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: null,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        requestId: questionReqId,
+        questions,
+        questionAnswer: {
+          requestId: questionReqId,
+          answers: { target: "Yes" },
+          attachmentsByQuestionId: {},
+        },
+      };
+    const approvalItem: Extract<OrchestrationV2TurnItem, { readonly type: "approval_request" }> = {
+      id: TurnItemId.make("item-approval-1"),
+      type: "approval_request",
+      threadId,
+      runId: null,
+      nodeId: NodeId.make("node-1"),
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 2,
+      status: "completed",
+      title: "Run staging migration",
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      requestId: approvalReqId,
+      requestKind: "command",
+      prompt: "pnpm migrate:staging",
+      options: approvalOptions,
+    };
+
+    let currentQuestions = questions;
+    let currentApprovalOptions = approvalOptions;
+    let currentApprovalPrompt = "pnpm migrate:staging";
+
+    const questionAnswerMsg: OrchestrationV2ConversationMessage = {
+      ...original,
+      id: questionAnswerId,
+      text: "Environment: Yes",
+      signature: {
+        statement: {
+          ...statement,
+          to: { environmentId: here, threadId },
+          id: questionAnswerId,
+          kind: "answer",
+          answers: [{ id: questionReqId, sha256: questionHash }],
+        },
+        armored,
+        fingerprint: "ACME",
+        checkedAt: date,
+        verdict: { is: "valid" },
+      },
+    };
+    const approvalSig = {
+      statement: {
+        ...statement,
+        to: { environmentId: here, threadId },
+        id: approvalId,
+        kind: "approval" as const,
+        answers: [{ id: approvalReqId, sha256: approvalHash }],
+      },
+      armored,
+      fingerprint: "ACME",
+      checkedAt: date,
+      verdict: { is: "valid" as const },
+    };
+    const approvalFeedbackMsg: OrchestrationV2ConversationMessage = {
+      ...original,
+      id: approvalFeedbackId,
+      text: "Only staging",
+    };
+    const approvalRequest: OrchestrationV2RuntimeRequest = {
+      id: approvalReqId,
+      nodeId: NodeId.make("node-1"),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "command",
+      status: "resolved",
+      responseCapability: {
+        type: "live",
+        providerSessionId: ProviderSessionId.make("sess-quote"),
+      },
+      decision: "decline",
+      feedback: "Only staging",
+      signature: approvalSig,
+      createdAt: now,
+      resolvedAt: now,
+    };
+
+    const allMessages = [questionAnswerMsg, approvalFeedbackMsg];
+    const queries: Array<{ readonly fields: ReadonlyArray<string>; readonly filter?: unknown }> =
+      [];
+    const layer = Layer.fresh(Identity.QuoteResolver.layer).pipe(
+      Layer.provide(
+        Layer.effect(
+          ThreadManagementService,
+          Effect.map(ThreadManagementService, (real) =>
+            ThreadManagementService.of({
+              ...real,
+              getThreadShell: (id) => Effect.succeed(id === threadId ? shell : null),
+              getProjectThreadRecords: (_input, fields, filter) => {
+                const fieldSet = new Set<string>(fields);
+                queries.push({ fields: [...fields], filter });
+                const currentQuestionItem: OrchestrationV2TurnItem = {
+                  ...questionItem,
+                  questions: currentQuestions,
+                };
+                const currentApprovalItem: OrchestrationV2TurnItem = {
+                  ...approvalItem,
+                  prompt: currentApprovalPrompt,
+                  options: currentApprovalOptions,
+                };
+                let filteredMessages = allMessages;
+                if (filter?.messageIds !== undefined) {
+                  const wanted = new Set(filter.messageIds);
+                  filteredMessages = filteredMessages.filter((m) => wanted.has(m.id));
+                }
+                if (filter?.messageRoles !== undefined) {
+                  const roles = new Set(filter.messageRoles);
+                  filteredMessages = filteredMessages.filter((m) => roles.has(m.role));
+                }
+                if (filter?.messageCreatedAtFrom !== undefined) {
+                  const minMs = DateTime.toEpochMillis(filter.messageCreatedAtFrom);
+                  filteredMessages = filteredMessages.filter(
+                    (m) => DateTime.toEpochMillis(m.createdAt) >= minMs,
+                  );
+                }
+                let filteredTurnItems: OrchestrationV2TurnItem[] = [
+                  currentQuestionItem,
+                  currentApprovalItem,
+                ];
+                if (filter?.turnItemRequestIds !== undefined) {
+                  const wanted = new Set(filter.turnItemRequestIds);
+                  filteredTurnItems = filteredTurnItems.filter(
+                    (item) => "requestId" in item && wanted.has(item.requestId),
+                  );
+                }
+                let filteredRuntimeRequests: OrchestrationV2RuntimeRequest[] = [approvalRequest];
+                if (filter?.runtimeRequestIds !== undefined) {
+                  const wanted = new Set(filter.runtimeRequestIds);
+                  filteredRuntimeRequests = filteredRuntimeRequests.filter((r) => wanted.has(r.id));
+                }
+                return Effect.succeed({
+                  ...idleThreadProjection(shell),
+                  messages: fieldSet.has("messages") ? filteredMessages : [],
+                  runtimeRequests: fieldSet.has("runtimeRequests") ? filteredRuntimeRequests : [],
+                  turnItems: fieldSet.has("turnItems") ? filteredTurnItems : [],
+                });
+              },
+            }),
+          ),
+        ),
+      ),
+      Layer.provide(
+        Layer.effect(
+          PeerLinks,
+          Effect.map(PeerLinks, (real) => PeerLinks.of({ ...real, get: () => Effect.succeedNone })),
+        ),
+      ),
+      Layer.provide(
+        Layer.effect(
+          PeerMcpClient,
+          Effect.map(PeerMcpClient, (real) =>
+            PeerMcpClient.of({ ...real, call: () => Effect.die("unexpected peer call") }),
+          ),
+        ),
+      ),
+      Layer.provide(base),
+      Layer.provide(Identity.SignatureCheck.layer.pipe(Layer.provide(base))),
+      Layer.provide(Identity.IdentityRoster.layer.pipe(Layer.provide(base))),
+      Layer.provide(Identity.Overrides.layer.pipe(Layer.provide(base))),
+    );
+
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+
+      const answerQuote = yield* quotes.resolveOne({ threadId, messageId: questionAnswerId });
+      expect(answerQuote).toMatchObject({
+        found: "original",
+        text: "Environment: Yes",
+        answers: [{ messageId: MessageId.make(questionReqId), covered: true, hashMatches: true }],
+      });
+
+      const approvalQuote = yield* quotes.resolveOne({ threadId, messageId: approvalId });
+      expect(approvalQuote).toMatchObject({
+        found: "original",
+        text: formatApprovalSignedText({ decision: "decline", feedback: "Only staging" }),
+        signature: { statement: { id: approvalId, kind: "approval" }, verdict: { is: "valid" } },
+        answers: [{ messageId: MessageId.make(approvalReqId), covered: true, hashMatches: true }],
+      });
+
+      const feedbackQuote = yield* quotes.resolveOne({ threadId, messageId: approvalFeedbackId });
+      expect(feedbackQuote).toMatchObject({
+        found: "original",
+        text: formatApprovalSignedText({ decision: "decline", feedback: "Only staging" }),
+        signature: { statement: { id: approvalId, kind: "approval" }, verdict: { is: "valid" } },
+        answers: [{ messageId: MessageId.make(approvalReqId), covered: true, hashMatches: true }],
+      });
+
+      expect(
+        queries.every(
+          (q) =>
+            !q.fields.includes("turnItems") ||
+            (typeof q.filter === "object" && q.filter !== null && "turnItemRequestIds" in q.filter),
+        ),
+      ).toBe(true);
+      expect(
+        queries.every(
+          (q) =>
+            !q.fields.includes("runtimeRequests") ||
+            (typeof q.filter === "object" && q.filter !== null && "runtimeRequestIds" in q.filter),
+        ),
+      ).toBe(true);
+
+      currentQuestions = [
+        {
+          id: "target",
+          header: "Environment",
+          question: "Deploy to production?",
+          options: [
+            { label: "Yes", description: "Deploy" },
+            { label: "No", description: "Cancel" },
+          ],
+        },
+      ];
+      const mismatchedAnswer = yield* quotes.resolveOne({ threadId, messageId: questionAnswerId });
+      expect(mismatchedAnswer).toMatchObject({
+        found: "original",
+        answers: [{ messageId: MessageId.make(questionReqId), covered: true, hashMatches: false }],
+      });
+      expect(formatQuoteAsPlainFallback(mismatchedAnswer)).toContain("answered a different text");
+
+      currentApprovalPrompt = "pnpm migrate:production";
+      const mismatchedApproval = yield* quotes.resolveOne({ threadId, messageId: approvalId });
+      expect(mismatchedApproval).toMatchObject({
+        found: "original",
+        answers: [{ messageId: MessageId.make(approvalReqId), covered: true, hashMatches: false }],
+      });
+      expect(formatQuoteAsPlainFallback(mismatchedApproval)).toContain("answered a different text");
+
+      currentApprovalPrompt = "pnpm migrate:staging";
+      currentApprovalOptions = [
+        { decision: "acceptForSession", label: "Allow for session" },
+        { decision: "decline", label: "Deny" },
+      ];
+      const mismatchedOptions = yield* quotes.resolveOne({ threadId, messageId: approvalId });
+      expect(mismatchedOptions).toMatchObject({
+        found: "original",
+        answers: [{ messageId: MessageId.make(approvalReqId), covered: true, hashMatches: false }],
+      });
+    }).pipe(Effect.provide(layer));
   },
 );

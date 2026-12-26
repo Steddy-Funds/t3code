@@ -13,21 +13,37 @@ import {
   ProviderDriverKind,
   ProviderSessionId,
   RunId,
+  RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
   WS_METHODS,
   type ChatAttachment,
+  type MessageSignature,
   type OrchestrationV2Command,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2GetThreadProjectionInput,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2SendQuickActionInput,
   type OrchestrationV2SendQuickActionResult,
   type OrchestrationV2ThreadLaunchInput,
   type OrchestrationV2ThreadProjection,
   type ProjectMutation,
+  type ScheduledTaskUpsertInput,
   ComposerContextId,
   type SignedStatement,
   type Signer,
 } from "@t3tools/contracts";
+import {
+  approvalFeedbackMessageId,
+  approvalMessageId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  composeUserInputAnswerText,
+  computeUserInputAnswerContextSha256,
+  formatApprovalSignedText,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
 import { canonicalAnswerSha256, computeContextSha256, sha256Hex } from "@t3tools/shared/signedText";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
@@ -66,12 +82,21 @@ import {
   pinThread,
   promoteQueuedRun,
   resolveGuestMessage,
+  respondToThreadApproval,
+  respondToThreadUserInput,
   revertThreadCheckpoint,
   resumeThreadQueue,
+  signScheduledTaskUpsert,
   startThreadTurn,
   stopThreadSession,
 } from "./commands.ts";
-import { captureSignedAnswers, computeSignedAnswers } from "./signedMessageHelpers.ts";
+import {
+  captureSignedAnswers,
+  computeSignedAnswers,
+  isOverridableMessageId,
+  resolveMessageSignature,
+  resolveQuestionAnswerSignature,
+} from "./signedMessageHelpers.ts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 
 const layerTestRandom = Layer.merge(
@@ -1942,6 +1967,361 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         }
       }).pipe(Effect.provide(layerTestRandom)),
   );
+
+  it.effect(
+    "signs approvals (with options hash and feedback), question answers (live, message, and attachments), and scheduled task upserts",
+    () =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const supervisor = yield* makeSupervisor({
+          commands,
+          projects: [],
+          advertiseSignedMessages: true,
+        });
+        const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
+          [];
+        const requestId = RuntimeRequestId.make("req-approval-1");
+        const approvalOptions = [
+          { decision: "accept" as const, label: "Allow once" },
+          { decision: "acceptForSession" as const, label: "Allow for session" },
+          { decision: "decline" as const, label: "Deny" },
+        ];
+
+        yield* respondToThreadApproval({
+          commandId: CommandId.make("cmd-approve-feedback"),
+          threadId: v2ThreadId,
+          projectId: ProjectId.make("project-1"),
+          requestId,
+          decision: "accept",
+          feedback: "Only touch staging",
+          approval: {
+            requestKind: "command",
+            title: "Run migration",
+            prompt: "pnpm migrate:staging",
+            options: approvalOptions,
+          },
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+
+        const approveCmd = commands[0]!;
+        assert(approveCmd.type === "runtime-request.respond");
+        expect(approveCmd.signature?.armored).toBe(FAKE_ARMORED);
+        expect(approveCmd.signature?.statement.kind).toBe("approval");
+        expect(approveCmd.signature?.statement.id).toBe(approvalMessageId(requestId));
+        expect(approveCmd.signature?.statement.to).toEqual({
+          environmentId: TARGET.environmentId,
+          threadId: v2ThreadId,
+        });
+        const expectedApprovalText = formatApprovalSignedText({
+          decision: "accept",
+          options: approvalOptions,
+          feedback: "Only touch staging",
+        });
+        expect(signedCalls[0]?.text).toBe(expectedApprovalText);
+        expect(approveCmd.signature?.statement.answers).toEqual([
+          {
+            id: requestId,
+            sha256: approvalRequestAnswerValue({
+              requestKind: "command",
+              title: "Run migration",
+              prompt: "pnpm migrate:staging",
+              options: approvalOptions,
+            }).sha256,
+          },
+        ]);
+
+        const declineCmdId = CommandId.make("cmd-decline-plain");
+        yield* respondToThreadApproval({
+          commandId: declineCmdId,
+          threadId: v2ThreadId,
+          requestId: RuntimeRequestId.make("req-approval-2"),
+          decision: "decline",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+        const declineCmd = commands[1]!;
+        assert(declineCmd.type === "runtime-request.respond");
+        expect(declineCmd.signature?.statement.kind).toBe("approval");
+        expect(signedCalls[1]?.text).toBe("Decline");
+
+        const failedApproval = yield* Effect.exit(
+          respondToThreadApproval({
+            commandId: CommandId.make("cmd-approve-fail"),
+            threadId: v2ThreadId,
+            requestId: RuntimeRequestId.make("req-approval-3"),
+            decision: "accept",
+          }).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(
+              makeMockSigner({ result: { is: "failed", message: "Touch ID denied" } }),
+            ),
+          ),
+        );
+        assert(Exit.isFailure(failedApproval));
+        assert.isTrue(isMessageSigningFailedError(Cause.squash(failedApproval.cause)));
+
+        yield* respondToThreadApproval({
+          commandId: CommandId.make("cmd-approve-unsigned"),
+          threadId: v2ThreadId,
+          requestId: RuntimeRequestId.make("req-approval-3"),
+          decision: "accept",
+          sendUnsigned: true,
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ result: { is: "failed", message: "Touch ID denied" } })),
+        );
+        const unsignedApprove = commands[2]!;
+        assert(unsignedApprove.type === "runtime-request.respond");
+        expect(unsignedApprove.signature).toBeUndefined();
+
+        const questionReqId = RuntimeRequestId.make("req-question-1");
+        const questions = [
+          {
+            id: "env",
+            header: "Target",
+            question: "Which environment?",
+            options: [
+              { label: "Staging", description: "Safe" },
+              { label: "Production", description: "Live" },
+            ],
+          },
+        ];
+        const imageAttachment = {
+          type: "image" as const,
+          id: "att-1" as ChatAttachment["id"],
+          name: "shot.png",
+          mimeType: "image/png",
+          sizeBytes: 4,
+        };
+        const fileHash = sha256Hex("png-bytes");
+
+        const missingHashExit = yield* Effect.exit(
+          respondToThreadUserInput({
+            commandId: CommandId.make("cmd-question-missing-hash"),
+            threadId: v2ThreadId,
+            projectId: ProjectId.make("project-1"),
+            requestId: questionReqId,
+            answers: { env: "Staging" },
+            questions,
+            responseMode: "live",
+            attachmentsByQuestionId: { env: [imageAttachment] },
+            attachmentHashes: () => Promise.resolve({}),
+          }).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(makeMockSigner({ signedCalls })),
+          ),
+        );
+        assert(Exit.isFailure(missingHashExit));
+        const missingHashErr = Cause.squash(missingHashExit.cause);
+        assert.isTrue(isMessageSigningFailedError(missingHashErr));
+        expect((missingHashErr as { i18nMessage?: unknown }).i18nMessage).toBeDefined();
+
+        yield* respondToThreadUserInput({
+          commandId: CommandId.make("cmd-question-live"),
+          threadId: v2ThreadId,
+          projectId: ProjectId.make("project-1"),
+          requestId: questionReqId,
+          answers: { env: "Staging" },
+          questions,
+          responseMode: "live",
+          attachmentsByQuestionId: { env: [imageAttachment] },
+          attachmentHashes: () => Promise.resolve({ [imageAttachment.id]: fileHash }),
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+
+        const questionCmd = commands[3]!;
+        assert(questionCmd.type === "runtime-request.respond");
+        expect(questionCmd.signature?.statement.kind).toBe("answer");
+        expect(questionCmd.signature?.statement.id).toBe(asyncAnswerMessageId(questionReqId));
+        expect(questionCmd.signature?.statement.files).toEqual([
+          { name: "shot.png", sha256: fileHash },
+        ]);
+        expect(questionCmd.signature?.statement.answers).toEqual([
+          {
+            id: questionReqId,
+            sha256: userInputRequestAnswerValue(questions).sha256,
+          },
+        ]);
+        expect(questionCmd.signature?.statement.contextSha256).toBe(
+          computeUserInputAnswerContextSha256({
+            questions,
+            answers: { env: "Staging" },
+            attachmentsByQuestionId: { env: [imageAttachment] },
+            attachmentHashes: { [imageAttachment.id]: fileHash },
+          }),
+        );
+        const liveComposed = composeUserInputAnswerText({
+          answers: { env: "Staging" },
+          questions,
+          mode: "live",
+        });
+        assert(liveComposed.ok);
+        expect(signedCalls[2]?.text).toBe(liveComposed.text);
+
+        const msgReqId = RuntimeRequestId.make("req-question-msg");
+        yield* respondToThreadUserInput({
+          commandId: CommandId.make("cmd-question-msg"),
+          threadId: v2ThreadId,
+          requestId: msgReqId,
+          answers: { env: "Staging" },
+          questions,
+          responseMode: "message",
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+        const msgComposed = composeUserInputAnswerText({
+          answers: { env: "Staging" },
+          questions,
+          mode: "message",
+        });
+        assert(msgComposed.ok);
+        expect(signedCalls[3]?.text).toBe(msgComposed.text);
+
+        const scheduleBase: ScheduledTaskUpsertInput = {
+          title: "Nightly audit",
+          prompt: "Check staging",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          projectId: ProjectId.make("project-1"),
+          workspaceStrategy: { type: "root" },
+          modelSelection: v2Projection.thread.modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        };
+        const signedSchedule = yield* signScheduledTaskUpsert(scheduleBase).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+        expect(signedSchedule.id).toBeDefined();
+        expect(signedSchedule.signature?.statement.kind).toBe("schedule");
+        expect(signedSchedule.signature?.statement.id).toBe(MessageId.make(signedSchedule.id!));
+        expect(signedSchedule.signature?.statement.to).toEqual({
+          environmentId: TARGET.environmentId,
+          threadId: ThreadId.make(signedSchedule.id!),
+        });
+        expect(signedCalls[4]?.text).toBe("Check staging");
+
+        const keptSchedule = yield* signScheduledTaskUpsert({
+          ...scheduleBase,
+          id: ScheduledTaskId.make("task-existing"),
+          keepExistingSignature: true,
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ signedCalls })),
+        );
+        expect(keptSchedule.signature).toBeUndefined();
+        expect(signedCalls).toHaveLength(5);
+
+        const unsignedSchedule = yield* signScheduledTaskUpsert({
+          ...scheduleBase,
+          id: ScheduledTaskId.make("task-unsigned"),
+          sendUnsigned: true,
+        }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          Effect.provide(makeMockSigner({ result: { is: "failed", message: "Keychain locked" } })),
+        );
+        expect(unsignedSchedule.signature).toBeUndefined();
+      }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it("resolves approval and question answer signatures from their single source of truth and blocks overrides on answered requests", () => {
+    const reqId = RuntimeRequestId.make("req-helper-1");
+    const sig: MessageSignature = {
+      statement: {
+        version: 1,
+        signers: ["github:mreed-acme" as Signer],
+        to: { environmentId: TARGET.environmentId, threadId: v2ThreadId },
+        id: approvalMessageId(reqId),
+        date: "2026-12-25T10:00:00.000Z" as never,
+        kind: "approval",
+        files: [],
+      },
+      armored: FAKE_ARMORED,
+      fingerprint: "A".repeat(40),
+      checkedAt: "2026-12-25T10:00:01.000Z" as never,
+      verdict: { is: "valid" },
+    };
+    const answerSig: MessageSignature = {
+      ...sig,
+      statement: {
+        ...sig.statement,
+        id: asyncAnswerMessageId(reqId),
+        kind: "answer",
+        answers: [{ id: reqId, sha256: "0".repeat(64) }],
+      },
+    };
+    const editedReqId = RuntimeRequestId.make("req-helper-edited");
+    const editedAnswerSig: MessageSignature = {
+      ...sig,
+      statement: {
+        ...sig.statement,
+        id: asyncAnswerMessageId(editedReqId),
+        kind: "edit",
+      },
+    };
+    const runtimeRequest: OrchestrationV2RuntimeRequest = {
+      id: reqId,
+      nodeId: NodeId.make("node-1"),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "command",
+      status: "resolved",
+      responseCapability: {
+        type: "live",
+        providerSessionId: ProviderSessionId.make("sess-1"),
+      },
+      signature: sig,
+      createdAt: v2Now,
+      resolvedAt: v2Now,
+    };
+    const feedbackMsg: OrchestrationV2ConversationMessage = {
+      id: approvalFeedbackMessageId(reqId),
+      threadId: v2ThreadId,
+      runId: null,
+      nodeId: null,
+      role: "user",
+      createdBy: "user",
+      creationSource: "web",
+      text: "Only staging",
+      attachments: [],
+      streaming: false,
+      createdAt: v2Now,
+      updatedAt: v2Now,
+    };
+    const answerMsg: OrchestrationV2ConversationMessage = {
+      ...feedbackMsg,
+      id: asyncAnswerMessageId(reqId),
+      text: "Staging",
+      signature: answerSig,
+    };
+    const editedAnswerMsg: OrchestrationV2ConversationMessage = {
+      ...feedbackMsg,
+      id: asyncAnswerMessageId(editedReqId),
+      text: "Edited queued text",
+      signature: editedAnswerSig,
+    };
+    const projection: OrchestrationV2ThreadProjection = {
+      ...v2Projection,
+      runtimeRequests: [runtimeRequest],
+      messages: [feedbackMsg, answerMsg, editedAnswerMsg],
+    };
+
+    expect(resolveMessageSignature(feedbackMsg, projection.runtimeRequests)).toBe(sig);
+    expect(resolveMessageSignature(answerMsg, projection.runtimeRequests)).toBe(answerSig);
+    expect(resolveQuestionAnswerSignature(reqId, projection.messages)).toBe(answerSig);
+    expect(resolveQuestionAnswerSignature(editedReqId, projection.messages)).toBeUndefined();
+
+    expect(isOverridableMessageId(MessageId.make("msg-normal"))).toBe(true);
+    expect(isOverridableMessageId(asyncAnswerMessageId(reqId))).toBe(false);
+    expect(isOverridableMessageId(approvalMessageId(reqId))).toBe(false);
+    expect(isOverridableMessageId(approvalFeedbackMessageId(reqId))).toBe(false);
+  });
 
   it.effect(
     "Item 6: signs replacement overrides with requested fingerprint, relies on server recording (no client identityRecordOverride), and uses translatable signing errors",

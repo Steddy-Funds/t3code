@@ -9944,6 +9944,7 @@
     }
   ],
   "1b1131295f62c44c": "El proceso del proveedor ya no existe. Interrumpe o reinicia el hilo secundario para responder.",
+  "a2275bcd62ba9730": "Enviar sin firma",
   "410ca2b79a82f31f": [
     "No se pudo cargar la salida: ",
     {
@@ -19754,6 +19755,13 @@
   "6b8a454421a668d0": ["Vuelve a conectar ", ["label"], " para ver sus tareas programadas."],
   "fc29cdce9f0c7403": "No se pudieron cargar las tareas programadas",
   "cb7082b43eca91e3": "Cargando tareas programadas…",
+  "c2316d51c8ec08a3": "El prompt no está firmado",
+  "2d3598e8d1146f50": "Firmante desconocido",
+  "a6595affbbfb0d68": ["Prompt firmado por ", ["signer"], " el ", ["date"]],
+  "4dbda77bf7e78877": ["Prompt firmado por ", ["signer"], "; la clave se eliminó el ", ["date"]],
+  "2c82068ffc542815": ["Prompt firmado por ", ["signer"], "; la clave se eliminó"],
+  "a3df8c76afc75162": "Prompt firmado con una clave que no está en la lista de este entorno",
+  "4f361da09f2cf468": "La firma del prompt no es válida",
   "5c31830a0107114a": ["¿Eliminar \"", ["title"], "\"?"],
   "916cac37cfe13e64": "Esta acción no se puede deshacer.",
   "b0526919863fa87e": "No se pudo actualizar la tarea programada",
@@ -19920,6 +19928,9 @@
   "5a3f881a6bc1c4ff": "Crear un worktree nuevo",
   "3b91d2c532294f88": "Usar el checkout del proyecto",
   "08dfe6dcf5ae8c40": "Usar un checkout concreto",
+  "19020a22474bf864": "Guardar esta edición del prompt desde este cliente eliminará su firma.",
+  "b36288d860ec4625": "Editar el prompt desde este cliente eliminará su firma.",
+  "84062051e9897366": "Guardar sin firma",
   "038b86fd8ba9a6aa": "Esta tarea usa un intervalo antiguo de menos de un minuto. Al guardar se actualiza a un minuto como mínimo.",
   "2f3f300a16007bd8": "Programación",
   "ce1b005dfc83db03": "A una hora",

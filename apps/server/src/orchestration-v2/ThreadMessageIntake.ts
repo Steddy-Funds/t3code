@@ -1,5 +1,14 @@
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
+import {
+  approvalMessageId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  composeUserInputAnswerText,
+  computeUserInputAnswerContextSha256,
+  formatApprovalSignedText,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
 import { computeContextSha256 } from "@t3tools/shared/signedText";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import {
@@ -16,6 +25,8 @@ import {
   type MessageSignature,
   type OrchestrationMessageContext,
   type OrchestrationV2Command,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2TurnItem,
   type QuoteRequest,
   type Sha256Hex,
   type SignedFileRef,
@@ -287,6 +298,146 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
   },
 );
 
+const verifyRuntimeRequestSignature = Effect.fn(
+  "ThreadMessageIntake.verifyRuntimeRequestSignature",
+)(function* (input: {
+  readonly command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>;
+  readonly pendingRequest: OrchestrationV2RuntimeRequest | undefined;
+  readonly requestItem:
+    | Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" | "approval_request" }>
+    | undefined;
+  readonly attachmentsByQuestionId: import("@t3tools/contracts").UserInputAttachments | undefined;
+}) {
+  const { command, pendingRequest, requestItem, attachmentsByQuestionId } = input;
+  if (command.createdBy === "agent") return undefined;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const required = (yield* settings.getSettings).signedMessagesOnly;
+  const isUserInput =
+    pendingRequest !== undefined
+      ? pendingRequest.kind === "user_input"
+      : requestItem?.type === "user_input_request";
+  const isPlainStop =
+    !isUserInput &&
+    (command.decision === "decline" || command.decision === "cancel") &&
+    (command.feedback === undefined || command.feedback.trim().length === 0);
+  if (!command.signature) {
+    if (required && !isPlainStop) {
+      return yield* new SignedOnlyRejectionError({ signedOnly: { reason: "unsigned" } });
+    }
+    return undefined;
+  }
+  if (pendingRequest === undefined) return undefined;
+  const checker = yield* SignatureCheck.SignatureCheck;
+  const roster = yield* IdentityRoster.IdentityRoster;
+  const environmentId = yield* readLocalEnvironmentId;
+  const expectedKind = isUserInput ? ("answer" as const) : ("approval" as const);
+  const expectedMessageId = isUserInput
+    ? asyncAnswerMessageId(command.requestId)
+    : approvalMessageId(command.requestId);
+  const attachments =
+    isUserInput && attachmentsByQuestionId !== undefined
+      ? Object.values(attachmentsByQuestionId).flat()
+      : [];
+  const { files, hashes } = yield* hashClaimedAttachments(attachments);
+
+  let expectedText = "";
+  let expectedAnswerSha256: Sha256Hex | undefined;
+  let expectedContextSha256: Sha256Hex | undefined;
+  if (isUserInput) {
+    if (requestItem?.type === "user_input_request") {
+      const mode = pendingRequest.responseCapability.type === "message" ? "message" : "live";
+      const composed = composeUserInputAnswerText({
+        mode,
+        questions: requestItem.questions,
+        answers: command.answers,
+        attachmentsByQuestionId,
+      });
+      expectedText = composed.ok ? composed.text : "";
+      expectedAnswerSha256 = userInputRequestAnswerValue(requestItem.questions).sha256;
+      expectedContextSha256 = computeUserInputAnswerContextSha256({
+        questions: requestItem.questions,
+        answers: command.answers,
+        attachmentsByQuestionId,
+        attachmentHashes: hashes,
+      });
+    }
+  } else {
+    if (command.decision !== undefined) {
+      expectedText = formatApprovalSignedText({
+        decision: command.decision,
+        options: requestItem?.type === "approval_request" ? requestItem.options : undefined,
+        feedback: command.feedback,
+      });
+    }
+    if (requestItem?.type === "approval_request") {
+      expectedAnswerSha256 = approvalRequestAnswerValue(requestItem).sha256;
+    }
+  }
+
+  const signature = command.signature;
+  const statementAnswers = signature.statement.answers;
+  const matchingAnswer = statementAnswers?.find((candidate) => candidate.id === command.requestId);
+  const answerProblem =
+    matchingAnswer === undefined
+      ? (statementAnswers?.length ?? 0) > 0
+        ? ("wrong_address" as const)
+        : expectedAnswerSha256 !== undefined
+          ? ("mismatch" as const)
+          : undefined
+      : expectedAnswerSha256 !== undefined && matchingAnswer.sha256 !== expectedAnswerSha256
+        ? ("mismatch" as const)
+        : undefined;
+  const extraProblem =
+    files.length !== attachments.length
+      ? ("file_changed" as const)
+      : signature.statement.kind !== expectedKind
+        ? ("mismatch" as const)
+        : answerProblem;
+  const sameTarget =
+    signature.statement.to.environmentId === environmentId &&
+    signature.statement.to.threadId === command.threadId &&
+    signature.statement.id === expectedMessageId;
+  const checked = yield* checker.check(signature, expectedText, {
+    expectedTo: { environmentId, threadId: command.threadId },
+    expectedMessageId,
+    files,
+    contextSha256: expectedContextSha256,
+    hasContextExpectation: true,
+    checkReplay: extraProblem === undefined || !sameTarget,
+  });
+  const verified: MessageSignature =
+    checked.verdict.is === "bad" || extraProblem === undefined
+      ? checked
+      : { ...checked, verdict: { is: "bad", why: extraProblem } };
+  if (required && !isPlainStop) {
+    const { verdict } = verified;
+    if (verdict.is === "bad") {
+      return yield* new SignedOnlyRejectionError({
+        signedOnly: { reason: "bad_signature", problem: verdict.why },
+      });
+    }
+    const standing = messageStanding(
+      { createdBy: "user", signature: verified },
+      yield* roster.current.pipe(Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT)),
+    );
+    if (standing !== "person") {
+      return yield* new SignedOnlyRejectionError({
+        signedOnly:
+          standing === "agent"
+            ? { reason: "bad_signature", problem: "wrong_signer" }
+            : { reason: "unknown_key" },
+      });
+    }
+  }
+  return {
+    commandId: command.commandId,
+    threadId: command.threadId,
+    messageId: expectedMessageId,
+    text: expectedText,
+    signature: verified,
+  };
+});
+
 const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")(function* (
   claimedPaths: ReadonlyArray<string>,
   accepted: ReadonlyArray<ChatAttachment>,
@@ -395,68 +546,123 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         ? yield* withQueuedAttachmentsOnSignOutText(incoming)
         : incoming;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
+  if (command.type === "runtime-request.respond") {
+    if (yield* threads.hasReceipt(command.commandId)) {
+      return yield* threads.dispatch(command);
+    }
+    const sanitizedCommand =
+      command.createdBy === "agent" ? { ...command, signature: undefined } : command;
+    const incomingByQuestionId = sanitizedCommand.attachmentsByQuestionId;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const signedOnly = (yield* settings.getSettings).signedMessagesOnly;
+    const needsSignatureCheck =
+      sanitizedCommand.createdBy !== "agent" &&
+      (sanitizedCommand.signature !== undefined || signedOnly);
+    if (incomingByQuestionId === undefined && !needsSignatureCheck) {
+      return yield* threads
+        .dispatch(sanitizedCommand)
+        .pipe(Effect.provideService(Orchestrator.VerifiedMessageSignature, undefined));
+    }
     const config = yield* ServerConfig.ServerConfig;
-    const incomingByQuestionId = command.attachmentsByQuestionId;
-    yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
+    if (incomingByQuestionId !== undefined) {
+      yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
+    }
     const claimedPaths: string[] = [];
     const prepared = yield* Effect.gen(function* () {
-      const attachmentsByQuestionId: import("@t3tools/contracts").UserInputAttachments = {};
-      for (const [questionId, attachments] of Object.entries(incomingByQuestionId)) {
-        const claimed = yield* AttachmentClaims.claimPendingAttachments({
-          threadId: command.threadId,
-          attachments,
-        });
-        claimedPaths.push(...claimed.claimedPaths);
-        Object.defineProperty(attachmentsByQuestionId, questionId, {
-          value: claimed.attachments,
-          enumerable: true,
-        });
+      let claimedAttachmentsByQuestionId:
+        | import("@t3tools/contracts").UserInputAttachments
+        | undefined;
+      if (incomingByQuestionId !== undefined) {
+        claimedAttachmentsByQuestionId = {};
+        for (const [questionId, attachments] of Object.entries(incomingByQuestionId)) {
+          const claimed = yield* AttachmentClaims.claimPendingAttachments({
+            threadId: sanitizedCommand.threadId,
+            attachments,
+          });
+          claimedPaths.push(...claimed.claimedPaths);
+          Object.defineProperty(claimedAttachmentsByQuestionId, questionId, {
+            value: claimed.attachments,
+            enumerable: true,
+          });
+        }
       }
-      // An answer by message carries its files as message attachments, not paths in its text.
-      const { runtimeRequests } = yield* threads
-        .getThreadRecords(command.threadId, ["runtimeRequests"], {
+      const readRecords = threads.getThreadRecords(
+        sanitizedCommand.threadId,
+        ["runtimeRequests", "turnItems"],
+        {
+          runtimeRequestIds: [sanitizedCommand.requestId],
           runtimeRequestStatuses: ["pending"],
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new AttachmentClaims.AttachmentClaimError({
-                message: "Failed to read the question.",
-                cause,
-              }),
-          ),
-        );
-      const answersByMessage =
-        runtimeRequests.find((request) => request.id === command.requestId)?.responseCapability
-          .type === "message";
+          turnItemTypes: ["user_input_request", "approval_request"],
+          turnItemRequestIds: [sanitizedCommand.requestId],
+        },
+      );
+      const records = yield* incomingByQuestionId === undefined
+        ? readRecords
+        : readRecords.pipe(
+            Effect.mapError(
+              (cause) =>
+                new AttachmentClaims.AttachmentClaimError({
+                  message: "Failed to read the question.",
+                  cause,
+                }),
+            ),
+          );
+      const pendingRequest = records.runtimeRequests.find(
+        (request) => request.id === sanitizedCommand.requestId,
+      );
+      const requestItem = records.turnItems.findLast(
+        (
+          item,
+        ): item is Extract<
+          OrchestrationV2TurnItem,
+          { readonly type: "user_input_request" | "approval_request" }
+        > =>
+          (item.type === "user_input_request" || item.type === "approval_request") &&
+          item.requestId === sanitizedCommand.requestId,
+      );
+      const verified = yield* verifyRuntimeRequestSignature({
+        command: sanitizedCommand,
+        pendingRequest,
+        requestItem,
+        attachmentsByQuestionId: claimedAttachmentsByQuestionId,
+      });
+      if (claimedAttachmentsByQuestionId === undefined) {
+        return {
+          answers: sanitizedCommand.answers,
+          attachmentsByQuestionId: undefined,
+          verified,
+        };
+      }
+      const answersByMessage = pendingRequest?.responseCapability.type === "message";
       const answers = answersByMessage
-        ? (command.answers ?? {})
+        ? (sanitizedCommand.answers ?? {})
         : yield* appendUserInputAttachmentPaths({
-            answers: command.answers ?? {},
-            attachmentsByQuestionId,
+            answers: sanitizedCommand.answers ?? {},
+            attachmentsByQuestionId: claimedAttachmentsByQuestionId,
             attachmentsDir: config.attachmentsDir,
           }).pipe(
             Effect.mapError(
               (cause) => new AttachmentClaims.AttachmentClaimError({ message: cause.issue }),
             ),
           );
-      return { answers, attachmentsByQuestionId };
+      return { answers, attachmentsByQuestionId: claimedAttachmentsByQuestionId, verified };
     }).pipe(Effect.onError(() => AttachmentClaims.releaseClaimedAttachments(claimedPaths)));
     return yield* threads
       .dispatch({
-        ...command,
-        answers: prepared.answers,
-        attachmentsByQuestionId: prepared.attachmentsByQuestionId,
+        ...sanitizedCommand,
+        ...(prepared.answers === undefined ? {} : { answers: prepared.answers }),
+        ...(prepared.attachmentsByQuestionId === undefined
+          ? {}
+          : { attachmentsByQuestionId: prepared.attachmentsByQuestionId }),
       })
       .pipe(
+        Effect.provideService(Orchestrator.VerifiedMessageSignature, prepared.verified),
         Effect.tap((result) => {
-          // Replayed receipts refer to the first answer; release this attempt's unused copies only with a resolved item.
-          // Missing questionAnswer means no accepted attachments; missing resolution leaves delivery ambiguous.
+          if (claimedPaths.length === 0) return Effect.void;
           const answeredItems = result.storedEvents.flatMap(({ event }) =>
             event.type === "turn-item.updated" &&
             event.payload.type === "user_input_request" &&
-            event.payload.requestId === command.requestId
+            event.payload.requestId === sanitizedCommand.requestId
               ? [event.payload]
               : [],
           );
@@ -472,7 +678,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
             : Effect.void;
         }),
         Effect.tapError((error) =>
-          dispatchWasNotAccepted(error)
+          claimedPaths.length > 0 && dispatchWasNotAccepted(error)
             ? AttachmentClaims.releaseClaimedAttachments(claimedPaths)
             : Effect.void,
         ),

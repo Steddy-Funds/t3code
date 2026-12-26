@@ -899,6 +899,20 @@ describe("BackSigning (Piece 6: A6, A7)", () => {
               updatedAt: utc("2026-12-25T10:13:00.000Z"),
             },
             {
+              id: MessageId.make("approval:excluded"),
+              threadId: threadA,
+              runId: null,
+              nodeId: null,
+              role: "user",
+              createdBy: "user",
+              creationSource: "web",
+              text: "Approve",
+              attachments: [],
+              streaming: false,
+              createdAt: utc("2026-12-25T10:13:30.000Z"),
+              updatedAt: utc("2026-12-25T10:13:30.000Z"),
+            },
+            {
               id: MessageId.make("mail-reply:excluded"),
               threadId: threadA,
               runId: null,
@@ -1026,6 +1040,8 @@ describe("BackSigning (Piece 6: A6, A7)", () => {
             AND json_extract(m.payload_json, '$.text') <> '${escapedBootstrap}'
             AND json_extract(m.payload_json, '$.text') NOT LIKE 'PLEASE IMPLEMENT THIS PLAN:%'
             AND m.message_id NOT LIKE 'async-answer:%'
+            AND m.message_id NOT LIKE 'approval:%'
+            AND m.message_id NOT LIKE 'approval-feedback:%'
             AND m.message_id NOT LIKE 'mail-reply:%'
           `;
           const plan = yield* sql.unsafe<{ readonly detail: string }>(`

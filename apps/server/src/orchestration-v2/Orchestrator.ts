@@ -1,4 +1,12 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
+import {
+  approvalFeedbackMessageId,
+  approvalMessageId,
+  approvalRequestIdFromMessageId,
+  asyncAnswerMessageId,
+  composeUserInputAnswerText,
+  formatApprovalSignedText,
+} from "@t3tools/shared/questionAnswers";
 
 import type {
   ClientSurface,
@@ -110,7 +118,6 @@ import {
   ThreadLinkedPullRequest,
   ThreadId,
   TurnItemId,
-  TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
   AUTONOMY_OFF_THREAD_TAG,
   AUTONOMY_ON_THREAD_TAG,
@@ -338,24 +345,6 @@ import { isBudgetPauseOverdue, limitRecoveryCommand } from "./usageLimitRecovery
 const withoutPinTags = (thread: Pick<OrchestrationV2AppThread, "tags">) =>
   thread.tags === undefined ? {} : { tags: withPinTags(thread.tags, []) };
 
-const isMessageQuestionAnswer = Schema.is(
-  Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
-);
-
-function formatQuestionReplyText(
-  question: {
-    readonly options: ReadonlyArray<{
-      readonly label: string;
-      readonly value?: string | undefined;
-    }>;
-  },
-  answer: string | ReadonlyArray<string>,
-): string {
-  const resolve = (entry: string) =>
-    question.options.find((option) => option.value === entry)?.label ?? entry;
-  return (typeof answer === "string" ? resolve(answer) : answer.map(resolve).join(", ")).trim();
-}
-
 export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDispatchError>()(
   "OrchestratorDispatchError",
   {
@@ -545,6 +534,7 @@ export const VerifiedMessageSignature = Context.Reference<
       readonly messageId: MessageId;
       readonly text: string;
       readonly signature: MessageSignature;
+      readonly templateOnly?: true | undefined;
       readonly previousSignature?: MessageSignature | undefined;
     }
   | undefined
@@ -553,9 +543,11 @@ export const VerifiedMessageSignature = Context.Reference<
 function messageMarks(
   signature: MessageSignature | undefined,
   clientSurface: ClientSurface | undefined,
+  scheduledTaskTemplateSignature?: MessageSignature | undefined,
 ) {
   return {
     ...(signature === undefined ? {} : { signature }),
+    ...(scheduledTaskTemplateSignature === undefined ? {} : { scheduledTaskTemplateSignature }),
     ...(clientSurface === undefined ? {} : { clientSurface }),
   };
 }
@@ -10162,16 +10154,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : projection.messages.find(
             (candidate) => candidate.id === command.messageId && candidate.text === dispatchText,
           );
-    const marks = messageMarks(
+    const matchedChecked =
       checked !== undefined &&
-        (checked.commandId === command.commandId ||
-          `${checked.commandId}:initial-message` === command.commandId) &&
-        checked.messageId === command.messageId &&
-        checked.threadId === command.threadId &&
-        checked.text === dispatchText
-        ? checked.signature
+      (checked.commandId === command.commandId ||
+        `${checked.commandId}:initial-message` === command.commandId) &&
+      checked.messageId === command.messageId &&
+      checked.threadId === command.threadId &&
+      checked.text === dispatchText
+        ? checked
+        : undefined;
+    const marks = messageMarks(
+      matchedChecked !== undefined && matchedChecked.templateOnly !== true
+        ? matchedChecked.signature
         : existingSteerMessage?.signature,
       command.clientSurface ?? existingSteerMessage?.clientSurface,
+      matchedChecked?.templateOnly === true
+        ? matchedChecked.signature
+        : existingSteerMessage?.scheduledTaskTemplateSignature,
     );
     const sourcePlanProjection =
       command.sourcePlanRef === undefined
@@ -14796,65 +14795,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: "The provider for this project is disabled.",
           });
         }
-        const questionIds = new Set(approvalTurnItem.questions.map((question) => question.id));
-        if (
-          !Object.entries(answers ?? {}).every(
-            ([questionId, answer]) =>
-              questionIds.has(questionId) || isMessageQuestionAnswer(answer),
-          )
-        ) {
+        const composed = composeUserInputAnswerText({
+          mode: "message",
+          questions: approvalTurnItem.questions,
+          answers,
+          attachmentsByQuestionId: command.attachmentsByQuestionId,
+        });
+        if (!composed.ok) {
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: "Answer each question before sending.",
+            cause:
+              composed.reason === "empty"
+                ? "Enter an answer before sending."
+                : "Answer each question before sending.",
           });
         }
-        for (const question of approvalTurnItem.questions) {
-          const answer = answers?.[question.id];
-          if (
-            question.multiSelect === true &&
-            question.required !== true &&
-            Array.isArray(answer) &&
-            answer.length === 0
-          ) {
-            replies.push(`${question.question}\nNone selected`);
-            typedLength = 0;
-            continue;
-          }
-          const answered = isMessageQuestionAnswer(answer);
-          // Clients send "" for a skipped optional question or an attachment-only answer.
-          if (!answered && !command.attachmentsByQuestionId?.[question.id]?.length) {
-            if (question.required === false) continue;
-            return yield* new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: "Answer each question before sending.",
-            });
-          }
-          if (!answered) {
-            replies.push(question.question);
-            typedLength = 0;
-            continue;
-          }
-          const reply = formatQuestionReplyText(question, answer);
-          replies.push(`${question.question}\n${reply}`);
-          // So is an option's label, except for what was typed after it.
-          const entries = [answer].flat();
-          const lastPicked = entries.findLastIndex((entry) =>
-            question.options.some(({ label, value }) => entry === label || entry === value),
-          );
-          typedLength = entries
-            .slice(lastPicked + 1)
-            .join(", ")
-            .trim().length;
-        }
-        if (replies.length === 0) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "Enter an answer before sending.",
-          });
-        }
+        replies.push(...composed.replies);
+        typedLength = composed.typedLength;
       }
 
       if (
@@ -14862,12 +14820,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         approvalTurnItem?.type === "user_input_request" &&
         resolvedNodeStatus === "completed"
       ) {
-        for (const question of approvalTurnItem.questions) {
-          const answer = answers?.[question.id];
-          if (!isMessageQuestionAnswer(answer)) continue;
-          replies.push(`${question.question}\n${formatQuestionReplyText(question, answer)}`);
+        const composed = composeUserInputAnswerText({
+          mode: "live",
+          questions: approvalTurnItem.questions,
+          answers,
+        });
+        if (composed.ok) {
+          replies.push(...composed.replies);
         }
       }
+
+      const checked = yield* VerifiedMessageSignature;
+      const verifiedApprovalSignature =
+        runtimeRequest.kind !== "user_input" &&
+        checked !== undefined &&
+        checked.commandId === command.commandId &&
+        checked.threadId === command.threadId &&
+        checked.messageId === approvalMessageId(command.requestId)
+          ? checked.signature
+          : undefined;
+      const verifiedLiveAnswer =
+        runtimeRequest.kind === "user_input" &&
+        runtimeRequest.responseCapability.type === "live" &&
+        resolvedNodeStatus === "completed" &&
+        checked !== undefined &&
+        checked.commandId === command.commandId &&
+        checked.threadId === command.threadId &&
+        checked.messageId === asyncAnswerMessageId(command.requestId)
+          ? checked
+          : undefined;
 
       const now = yield* DateTime.now;
       const resolvedRequest = {
@@ -14877,26 +14858,38 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.decision === undefined ? {} : { decision: command.decision }),
         ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
         ...(answers === undefined ? {} : { answers }),
+        ...(verifiedApprovalSignature === undefined
+          ? {}
+          : { signature: verifiedApprovalSignature }),
       };
       const emitEvent = emit(events, command);
       const requestNode = context.node;
       // A live answer already reached the agent; clients fold its record into the question card.
       // Without a stamped responder the answer stays only on the question, not as anyone's message.
+      const liveAttachments =
+        verifiedLiveAnswer === undefined
+          ? []
+          : Object.values(command.attachmentsByQuestionId ?? {}).flat();
       const userReply =
         command.feedback !== undefined
           ? {
-              messageId: MessageId.make(`approval-feedback:${command.requestId}`),
+              messageId: approvalFeedbackMessageId(command.requestId),
               text: command.feedback,
+              attachments: [] as Array<ChatAttachment>,
+              signature: undefined as MessageSignature | undefined,
               createdBy: "user" as const,
               creationSource: "server" as const,
             }
           : runtimeRequest.responseCapability.type === "live" &&
-              replies.length > 0 &&
-              command.createdBy !== undefined
+              (verifiedLiveAnswer !== undefined ||
+                (replies.length > 0 && command.createdBy !== undefined))
             ? {
-                messageId: MessageId.make(`async-answer:${command.requestId}`),
-                text: replies.join("\n\n"),
-                createdBy: command.createdBy,
+                messageId: asyncAnswerMessageId(command.requestId),
+                text:
+                  verifiedLiveAnswer !== undefined ? verifiedLiveAnswer.text : replies.join("\n\n"),
+                attachments: liveAttachments,
+                signature: verifiedLiveAnswer?.signature,
+                createdBy: command.createdBy ?? ("user" as const),
                 creationSource: command.creationSource ?? "server",
               }
             : undefined;
@@ -14916,8 +14909,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             nodeId: runtimeRequest.nodeId,
             role: "user",
             text: userReply.text,
-            attachments: [],
-
+            attachments: userReply.attachments,
+            ...(userReply.signature === undefined ? {} : { signature: userReply.signature }),
             ...(command.clientSurface === undefined
               ? {}
               : { clientSurface: command.clientSurface }),
@@ -14960,8 +14953,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             messageId,
             inputIntent: "steer",
             text: userReply.text,
-            attachments: [],
-
+            attachments: userReply.attachments,
+            ...(userReply.signature === undefined ? {} : { signature: userReply.signature }),
             ...(command.clientSurface === undefined
               ? {}
               : { clientSurface: command.clientSurface }),
@@ -15797,6 +15790,57 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       >,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     ) {
+      const approvalRequestId = approvalRequestIdFromMessageId(command.messageId);
+      if (approvalRequestId !== undefined) {
+        const projection = yield* loadProjectionForCommand(
+          command,
+          ["runtimeRequests", "turnItems"],
+          { turnItemTypes: ["approval_request"] },
+        );
+        const request = projection.runtimeRequests.find(
+          (candidate) => candidate.id === approvalRequestId,
+        );
+        const approvalItem = projection.turnItems.findLast(
+          (item) => item.type === "approval_request" && item.requestId === approvalRequestId,
+        );
+        const expected = command.expectedSignature;
+        if (
+          expected &&
+          (!request?.signature ||
+            request.decision === undefined ||
+            formatApprovalSignedText({
+              decision: request.decision,
+              options: approvalItem?.type === "approval_request" ? approvalItem.options : undefined,
+              feedback: request.feedback,
+            }) !== expected.text ||
+            request.signature.armored !== expected.armored ||
+            !statementsEqual(request.signature.statement, expected.statement) ||
+            !verdictsEqual(request.signature.verdict, expected.verdict))
+        )
+          return;
+        if (request === undefined) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: `Runtime request ${approvalRequestId} not found.`,
+          });
+        }
+        const now = yield* DateTime.now;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "message.signature-attached",
+          threadId: command.threadId,
+          nodeId: request.nodeId,
+          occurredAt: now,
+          payload: {
+            messageId: command.messageId,
+            signature: command.signature,
+          },
+        });
+        return;
+      }
       const projection = yield* loadProjectionForCommand(command, ["messages"], {
         messageIds: [command.messageId],
       });

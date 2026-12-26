@@ -161,6 +161,38 @@ function taskSummary(
     : schedule;
 }
 
+function taskPromptSignatureLine(
+  task: ScheduledTask,
+  supportsSignedMessages: boolean,
+  resolve: MessageResolver,
+): { readonly label: string; readonly warning: boolean } | null {
+  if (!supportsSignedMessages || task.signature === undefined) return null;
+  const signer = task.signature.statement.signers[0] ?? task.signature.fingerprint.slice(0, 12);
+  if (task.signature.verdict.is === "valid") {
+    const parsed = new Date(task.signature.statement.date);
+    const date = Number.isNaN(parsed.getTime())
+      ? task.signature.statement.date
+      : parsed.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+    return {
+      label: resolve(msg`Prompt signed by ${{ signer }} on ${{ date }}`),
+      warning: false,
+    };
+  }
+  if (task.signature.verdict.is === "bad" && task.signature.verdict.why === "key_removed") {
+    return {
+      label: resolve(msg`Prompt signed by ${{ signer }}; key was removed`),
+      warning: true,
+    };
+  }
+  return {
+    label:
+      task.signature.verdict.is === "unknown_key"
+        ? resolve(msg("Prompt signed with a key not in this environment's roster"))
+        : resolve(msg("Prompt signature is invalid")),
+    warning: true,
+  };
+}
+
 function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now: number }) {
   const m = useMessages();
   const locale = useLocale();
@@ -240,6 +272,22 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
             <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
               {taskSummary(task, data?.timeZone, props.now, m, locale)}
             </Text>
+            {(() => {
+              const sigLine = taskPromptSignatureLine(
+                task,
+                props.target.serverConfig?.environment.capabilities.signedMessages === true,
+                m,
+              );
+              return sigLine !== null ? (
+                <Text
+                  fontSize={13}
+                  color={sigLine.warning ? theme.danger : theme.secondary}
+                  numberOfLines={1}
+                >
+                  {sigLine.label}
+                </Text>
+              ) : null;
+            })()}
             {task.blockedByPolicy ? (
               <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
                 {task.blockedByPolicy}
@@ -843,6 +891,14 @@ function ScheduledTaskEditor(props: {
           multiline
           onChange={(prompt) => updateDraft((current) => ({ ...current, prompt }))}
         />
+        {config?.environment.capabilities.signedMessages === true &&
+        task?.signature?.verdict.is === "valid" ? (
+          <Caption tone="danger">
+            {draft.prompt.trim() !== task.prompt
+              ? m(msg("Saving this prompt edit from this client will drop its signature."))
+              : m(msg("Editing the prompt from this client will drop its signature."))}
+          </Caption>
+        ) : null}
       </GroupedSection>
       <GroupedSection title={m(msg({ context: "section heading: project and model" })`Context`)}>
         <ValueRow

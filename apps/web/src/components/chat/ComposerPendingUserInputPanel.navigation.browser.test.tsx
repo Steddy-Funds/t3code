@@ -2,15 +2,51 @@ import {
   EnvironmentId,
   NodeId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  ProviderSessionId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { MessageSigningFailedError } from "@t3tools/client-runtime/operations";
 import { makeThreadRequestsResolvedAnnouncer } from "@t3tools/client-runtime/state/thread-requests";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import { useLayoutEffect, useRef, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+
+const orchestrationCommandMock = vi.hoisted(() => ({
+  handler: null as ((command: unknown, value: unknown) => Promise<unknown>) | null,
+}));
+
+vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    useOrchestrationCommand: (command, options, permitted) => {
+      const real = actual.useOrchestrationCommand(command, options, permitted);
+      return async (value) => {
+        if (orchestrationCommandMock.handler !== null) {
+          return (await orchestrationCommandMock.handler(command, value)) as never;
+        }
+        return real(value as never);
+      };
+    },
+  };
+});
+
+vi.mock(import("../../state/session"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    readEnvironmentScope: (environmentId, scope) =>
+      orchestrationCommandMock.handler !== null
+        ? true
+        : actual.readEnvironmentScope(environmentId, scope),
+  };
+});
 
 vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -23,7 +59,11 @@ import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { threadContextReference } from "../../lib/composerContextRecords";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { questionAttachmentDraftId } from "../../questionAttachments";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { composerSigningNoticeAtom, setComposerSigningNotice } from "../../state/signedMessages";
+import { threadEnvironment } from "../../state/threads";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
+import type { ChatComposerHandle } from "./ChatComposer";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { usePendingThreadRequests, usePendingUserInputDraft } from "./usePendingThreadRequests";
@@ -87,11 +127,22 @@ interface ProbeProps {
   projection: OrchestrationV2ThreadProjection;
   loading?: boolean;
   draftTarget?: DraftId;
+  promptRef?: { current: string };
+  composerRef?: { current: ChatComposerHandle | null };
 }
 
-function useProbeRequests({ environmentId, projection, loading = false, draftTarget }: ProbeProps) {
-  const promptRef = useRef("");
-  const composerRef = useRef(null);
+function useProbeRequests({
+  environmentId,
+  projection,
+  loading = false,
+  draftTarget,
+  promptRef: externalPromptRef,
+  composerRef: externalComposerRef,
+}: ProbeProps) {
+  const internalPromptRef = useRef("");
+  const promptRef = externalPromptRef ?? internalPromptRef;
+  const internalComposerRef = useRef<ChatComposerHandle | null>(null);
+  const composerRef = externalComposerRef ?? internalComposerRef;
   const requests = usePendingThreadRequests({
     environmentId,
     activeThreadId: projection.thread.id,
@@ -416,4 +467,233 @@ it("gives the image back to a custom answer restored with undo, which keeps its 
     images: [expect.objectContaining({ id: "shade", previewUrl: "blob:shade" })],
     threadContexts: [reference],
   });
+});
+
+it("retries and sends unsigned question answers and approval feedback from live draft and clears composer on success", async () => {
+  const environmentId = EnvironmentId.make("retry-live-draft-environment");
+  const baseProjection = makeThreadProjectionFixture();
+  const threadId = ThreadId.make("retry-live-draft-thread");
+  const questionReqId = RuntimeRequestId.make("retry-question-1");
+  const approvalReqId = RuntimeRequestId.make("retry-approval-1");
+  const singleQuestion = [
+    {
+      id: "q1",
+      header: "Target",
+      question: "Which target?",
+      options: [
+        { label: "Staging", description: "Safe" },
+        { label: "Production", description: "Live" },
+      ],
+      multiSelect: false,
+    },
+  ];
+  const projection: OrchestrationV2ThreadProjection = {
+    ...baseProjection,
+    thread: { ...baseProjection.thread, id: threadId },
+    runtimeRequests: [
+      {
+        id: questionReqId,
+        nodeId: NodeId.make("node-q"),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: baseProjection.updatedAt,
+        resolvedAt: null,
+      },
+      {
+        id: approvalReqId,
+        nodeId: NodeId.make("node-a"),
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: {
+          type: "live",
+          providerSessionId: ProviderSessionId.make("sess-retry"),
+          supportsFeedback: true,
+        },
+        createdAt: baseProjection.updatedAt,
+        resolvedAt: null,
+      },
+    ],
+    turnItems: [
+      {
+        id: TurnItemId.make("item-q"),
+        threadId,
+        runId: null,
+        nodeId: NodeId.make("node-q"),
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed",
+        title: null,
+        startedAt: baseProjection.updatedAt,
+        completedAt: baseProjection.updatedAt,
+        updatedAt: baseProjection.updatedAt,
+        type: "user_input_request",
+        requestId: questionReqId,
+        questions: singleQuestion,
+      },
+      {
+        id: TurnItemId.make("item-a"),
+        threadId,
+        runId: null,
+        nodeId: NodeId.make("node-a"),
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "running",
+        title: "Run deploy",
+        startedAt: baseProjection.updatedAt,
+        completedAt: null,
+        updatedAt: baseProjection.updatedAt,
+        type: "approval_request",
+        requestId: approvalReqId,
+        requestKind: "command",
+        prompt: "pnpm deploy",
+        options: [
+          { decision: "accept", label: "Allow" },
+          { decision: "decline", label: "Deny" },
+        ],
+      },
+    ],
+  };
+
+  const userInputCalls: Array<{
+    readonly answers: Record<string, unknown>;
+    readonly sendUnsigned?: boolean;
+  }> = [];
+  const approvalCalls: Array<{
+    readonly decision: string;
+    readonly feedback?: string;
+    readonly sendUnsigned?: boolean;
+  }> = [];
+  let failUserInputCount = 2;
+  let failApprovalCount = 1;
+  orchestrationCommandMock.handler = async (command, value) => {
+    if (command === threadEnvironment.respondToUserInput) {
+      const payload = (
+        value as { input: { answers: Record<string, unknown>; sendUnsigned?: boolean } }
+      ).input;
+      userInputCalls.push({
+        answers: payload.answers,
+        ...(payload.sendUnsigned === undefined ? {} : { sendUnsigned: payload.sendUnsigned }),
+      });
+      if (failUserInputCount > 0) {
+        failUserInputCount -= 1;
+        return AsyncResult.failure(
+          Cause.fail(
+            new MessageSigningFailedError({
+              message: "English fallback",
+              i18nMessage: ["Keychain locked"],
+            }),
+          ),
+        );
+      }
+      return AsyncResult.success(undefined);
+    }
+    if (command === threadEnvironment.respondToApproval) {
+      const payload = (
+        value as { input: { decision: string; feedback?: string; sendUnsigned?: boolean } }
+      ).input;
+      approvalCalls.push({
+        decision: payload.decision,
+        ...(payload.feedback === undefined ? {} : { feedback: payload.feedback }),
+        ...(payload.sendUnsigned === undefined ? {} : { sendUnsigned: payload.sendUnsigned }),
+      });
+      if (failApprovalCount > 0) {
+        failApprovalCount -= 1;
+        return AsyncResult.failure(
+          Cause.fail(new MessageSigningFailedError({ message: "Keychain locked" })),
+        );
+      }
+      return AsyncResult.success(undefined);
+    }
+    return AsyncResult.success(undefined);
+  };
+
+  const promptRef = { current: "Old feedback" };
+  const resetCursorState = vi.fn();
+  const composerRef = {
+    current: { resetCursorState } as unknown as ChatComposerHandle,
+  };
+  const threadDraft = { environmentId, threadId };
+  const routeKey = scopedThreadKey(threadDraft);
+  try {
+    setComposerSigningNotice(routeKey, {
+      kind: "signing_failed",
+      message: "Stale composer signing failure",
+      canSendUnsigned: true,
+    });
+    await using _screen = await render(
+      <PendingRequestsProbe
+        environmentId={environmentId}
+        projection={projection}
+        promptRef={promptRef}
+        composerRef={composerRef}
+      />,
+    );
+
+    await act(() => requests.onChangeActivePendingUserInputCustomAnswer("q1", "First answer"));
+    await act(async () => {
+      requests.onAdvanceActivePendingUserInput();
+      await Promise.resolve();
+    });
+    expect(requests.signingFailures[questionReqId]?.message).toBe("Keychain locked");
+    expect(appAtomRegistry.get(composerSigningNoticeAtom).get(routeKey)).toBeUndefined();
+
+    await act(() => requests.onChangeActivePendingUserInputCustomAnswer("q1", "Updated answer"));
+    await act(async () => {
+      requests.signingFailures[questionReqId]?.onRetry();
+      await Promise.resolve();
+    });
+    await act(() => requests.onChangeActivePendingUserInputCustomAnswer("q1", "Final unsigned"));
+    await act(async () => {
+      requests.signingFailures[questionReqId]?.onSendUnsigned();
+      await Promise.resolve();
+    });
+
+    expect(userInputCalls).toEqual([
+      { answers: { q1: "First answer" } },
+      { answers: { q1: "Updated answer" } },
+      { answers: { q1: "Final unsigned" }, sendUnsigned: true },
+    ]);
+
+    setComposerSigningNotice(routeKey, {
+      kind: "signing_failed",
+      message: "Stale composer signing failure",
+      canSendUnsigned: true,
+    });
+    useComposerDraftStore.getState().setPrompt(threadDraft, "Old feedback");
+    await act(async () => {
+      await requests.onRespondToApproval(approvalReqId, "decline", "Old feedback");
+    });
+    expect(requests.signingFailures[approvalReqId]?.message).toBe("Keychain locked");
+    expect(appAtomRegistry.get(composerSigningNoticeAtom).get(routeKey)).toBeUndefined();
+
+    useComposerDraftStore.getState().setPrompt(threadDraft, "Revised feedback");
+    promptRef.current = "Revised feedback";
+    await act(async () => {
+      requests.signingFailures[approvalReqId]?.onRetry();
+      await Promise.resolve();
+    });
+
+    expect(approvalCalls).toEqual([
+      { decision: "decline", feedback: "Old feedback" },
+      { decision: "decline", feedback: "Revised feedback" },
+    ]);
+    expect(promptRef.current).toBe("");
+    expect(useComposerDraftStore.getState().getComposerDraft(threadDraft)?.prompt ?? "").toBe("");
+    expect(resetCursorState).toHaveBeenCalledTimes(1);
+  } finally {
+    orchestrationCommandMock.handler = null;
+    setComposerSigningNotice(routeKey, null);
+    useComposerDraftStore.getState().clearComposerContent(threadDraft);
+  }
 });

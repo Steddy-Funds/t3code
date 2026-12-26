@@ -10031,6 +10031,7 @@
     }
   ],
   "1b1131295f62c44c": "Der Anbieterprozess ist beendet. Unterbrich den untergeordneten Thread oder starte ihn neu, um zu antworten.",
+  "a2275bcd62ba9730": "Unsigniert senden",
   "410ca2b79a82f31f": [
     "Ausgabe konnte nicht geladen werden: ",
     {
@@ -19833,6 +19834,13 @@
   "6b8a454421a668d0": ["Verbinde ", ["label"], " erneut, um die geplanten Aufgaben zu sehen."],
   "fc29cdce9f0c7403": "Geplante Aufgaben konnten nicht geladen werden",
   "cb7082b43eca91e3": "Geplante Aufgaben werden geladen…",
+  "c2316d51c8ec08a3": "Prompt ist nicht signiert",
+  "2d3598e8d1146f50": "Unbekannter Unterzeichner",
+  "a6595affbbfb0d68": ["Prompt signiert von ", ["signer"], " am ", ["date"]],
+  "4dbda77bf7e78877": ["Prompt signiert von ", ["signer"], "; Schlüssel entfernt am ", ["date"]],
+  "2c82068ffc542815": ["Prompt signiert von ", ["signer"], "; Schlüssel wurde entfernt"],
+  "a3df8c76afc75162": "Prompt mit einem Schlüssel signiert, der nicht im Verzeichnis dieser Umgebung steht",
+  "4f361da09f2cf468": "Prompt-Signatur ist ungültig",
   "5c31830a0107114a": ["„", ["title"], "“ löschen?"],
   "916cac37cfe13e64": "Das kann nicht rückgängig gemacht werden.",
   "b0526919863fa87e": "Geplante Aufgabe konnte nicht aktualisiert werden",
@@ -19999,6 +20007,9 @@
   "5a3f881a6bc1c4ff": "Neuen Worktree erstellen",
   "3b91d2c532294f88": "Projekt-Checkout verwenden",
   "08dfe6dcf5ae8c40": "Bestimmten Checkout verwenden",
+  "19020a22474bf864": "Das Speichern dieser Prompt-Änderung von diesem Client entfernt seine Signatur.",
+  "b36288d860ec4625": "Das Bearbeiten des Prompts von diesem Client entfernt seine Signatur.",
+  "84062051e9897366": "Unsigniert speichern",
   "038b86fd8ba9a6aa": "Diese Aufgabe verwendet ein veraltetes Intervall unter einer Minute. Beim Speichern wird es auf mindestens eine Minute gesetzt.",
   "2f3f300a16007bd8": "Zeitplan",
   "ce1b005dfc83db03": "Zu einer Uhrzeit",

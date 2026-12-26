@@ -10968,6 +10968,7 @@
     }
   ],
   "1b1131295f62c44c": "Proces dostawcy zniknął. Przerwij albo uruchom ponownie wątek podrzędny, aby odpowiedzieć.",
+  "a2275bcd62ba9730": "Wyślij bez podpisu",
   "410ca2b79a82f31f": [
     "Nie udało się wczytać wyjścia: ",
     {
@@ -21304,6 +21305,13 @@
   "6b8a454421a668d0": ["Połącz ponownie ", ["label"], ", aby wyświetlić jego zaplanowane zadania."],
   "fc29cdce9f0c7403": "Nie udało się wczytać zaplanowanych zadań",
   "cb7082b43eca91e3": "Ładowanie zaplanowanych zadań…",
+  "c2316d51c8ec08a3": "Prompt nie jest podpisany",
+  "2d3598e8d1146f50": "Nieznany sygnatariusz",
+  "a6595affbbfb0d68": ["Prompt podpisany przez ", ["signer"], " dnia ", ["date"]],
+  "4dbda77bf7e78877": ["Prompt podpisany przez ", ["signer"], "; klucz usunięto dnia ", ["date"]],
+  "2c82068ffc542815": ["Prompt podpisany przez ", ["signer"], "; klucz został usunięty"],
+  "a3df8c76afc75162": "Prompt podpisany kluczem spoza listy tego środowiska",
+  "4f361da09f2cf468": "Podpis promptu jest nieprawidłowy",
   "5c31830a0107114a": ["Usunąć „", ["title"], "”?"],
   "916cac37cfe13e64": "Tego nie można cofnąć.",
   "b0526919863fa87e": "Nie udało się zaktualizować zaplanowanego zadania",
@@ -21474,6 +21482,9 @@
   "5a3f881a6bc1c4ff": "Utwórz nowy worktree",
   "3b91d2c532294f88": "Użyj checkoutu projektu",
   "08dfe6dcf5ae8c40": "Użyj konkretnego checkoutu",
+  "19020a22474bf864": "Zapisanie tej edycji promptu z tego klienta usunie jego podpis.",
+  "b36288d860ec4625": "Edycja promptu z tego klienta usunie jego podpis.",
+  "84062051e9897366": "Zapisz bez podpisu",
   "038b86fd8ba9a6aa": "To zadanie używa starszego interwału poniżej minuty. Zapisanie zaktualizuje go do co najmniej minuty.",
   "2f3f300a16007bd8": "Harmonogram",
   "ce1b005dfc83db03": "O stałej godzinie",

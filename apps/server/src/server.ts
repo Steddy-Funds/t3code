@@ -307,6 +307,7 @@ import * as TurnUsageCorrections from "./usage/TurnUsageCorrections.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
+import * as PromptIdentity from "./orchestration-v2/PromptIdentity.ts";
 import * as AcceptedReplacement from "./orchestration-v2/AcceptedReplacement.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
@@ -1078,7 +1079,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ),
 ).pipe(
-  Layer.provideMerge(layerOrchestrationApplication.pipe(Layer.provideMerge(Identity.layer))),
+  Layer.provideMerge(
+    layerOrchestrationApplication.pipe(
+      Layer.provideMerge(PromptIdentity.layer),
+      Layer.provideMerge(Identity.layer),
+    ),
+  ),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
   Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),

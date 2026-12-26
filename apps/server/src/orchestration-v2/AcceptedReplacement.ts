@@ -1,5 +1,6 @@
 import {
   messageStanding,
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   OrchestrationV2ConversationMessageJson,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2StoredEvent,
@@ -24,17 +25,19 @@ const record = Effect.fn("AcceptedReplacement.record")(
       signature.statement.to.threadId !== message.threadId
     )
       return;
-    const roster = yield* Effect.serviceOption(IdentityRoster.IdentityRoster);
-    const overrides = yield* Effect.serviceOption(Overrides.Overrides);
-    if (Option.isNone(roster) || Option.isNone(overrides)) return;
-    if (messageStanding(message, yield* roster.value.current) !== "person") return;
-    const { statement, armored } = signature;
+    const roster = yield* IdentityRoster.IdentityRoster;
+    const overrides = yield* Overrides.Overrides;
     if (
-      recovering &&
-      (yield* overrides.value.of(signature.statement.overrides))?.armored === armored
+      messageStanding(
+        message,
+        yield* roster.current.pipe(Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT)),
+      ) !== "person"
     )
       return;
-    yield* overrides.value.record({ statement, armored, text });
+    const { statement, armored } = signature;
+    if (recovering && (yield* overrides.of(signature.statement.overrides))?.armored === armored)
+      return;
+    yield* overrides.record({ statement, armored, text });
   },
   Effect.catch((error) => Effect.logDebug("Replacement not recorded", { code: error.code })),
 );
@@ -53,18 +56,27 @@ const decodeMessage = Schema.decodeUnknownEffect(
 );
 export const recover = Effect.gen(function* () {
   const roster = yield* IdentityRoster.IdentityRoster;
-  if (!(yield* roster.current).keys.length) return;
+  if (
+    !(yield* roster.current.pipe(Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT))).keys
+      .length
+  )
+    return;
   const sql = yield* SqlClient.SqlClient;
   let cursor = 0;
   while (true) {
-    const rows = yield* sql<{ rowid: number; payload_json: string }>`
-      SELECT rowid, payload_json FROM orchestration_v2_projection_messages
-      WHERE rowid > ${cursor} AND role = 'user' AND instr(payload_json, '"overrides"') > 0
-        AND json_extract(payload_json, '$.signature.statement.overrides') IS NOT NULL
-      ORDER BY rowid LIMIT 64`;
+    const rows = yield* sql<{ rowid: number; payload_json: string; armored: string }>`
+      SELECT signed.rowid AS rowid, message.payload_json, signed.armored
+      FROM signed_messages AS signed
+      CROSS JOIN orchestration_v2_projection_messages AS message
+      WHERE signed.rowid > ${cursor} AND signed.verdict_is = 'valid'
+        AND json_valid(signed.statement_json)
+        AND json_extract(signed.statement_json, '$.overrides') IS NOT NULL
+        AND message.message_id = signed.message_id AND message.thread_id = signed.thread_id
+      ORDER BY signed.rowid LIMIT 64`;
     for (const row of rows) {
       const message = yield* decodeMessage(row.payload_json).pipe(Effect.option);
-      if (Option.isSome(message)) yield* record(message.value, true);
+      if (Option.isSome(message) && message.value.signature?.armored === row.armored)
+        yield* record(message.value, true);
       cursor = row.rowid;
     }
     if (rows.length < 64) return;

@@ -488,13 +488,16 @@ export function applyOrchestrationV2ProjectionEvent(
             : message,
         ),
         turnItems: projection.turnItems.map((item) =>
-          item.type === "user_message" && item.messageId === event.payload.messageId
+          (item.type === "user_message" && item.messageId === event.payload.messageId) ||
+          (item.type === "notification" && item.resumeMessageId === event.payload.messageId)
             ? { ...item, signature: event.payload.signature }
             : item,
         ),
         visibleTurnItems: projection.visibleTurnItems.map((projected) =>
-          projected.item.type === "user_message" &&
-          projected.item.messageId === event.payload.messageId
+          (projected.item.type === "user_message" &&
+            projected.item.messageId === event.payload.messageId) ||
+          (projected.item.type === "notification" &&
+            projected.item.resumeMessageId === event.payload.messageId)
             ? {
                 ...projected,
                 item: { ...projected.item, signature: event.payload.signature },

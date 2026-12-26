@@ -6,7 +6,7 @@ import {
   type OrchestrationV2DelegatedCompletionDelivery,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-  withMessageSenderNote,
+  LEADING_COMMAND,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
@@ -56,7 +56,7 @@ function isThreadMessage(message: PromptMessage, opensThread: boolean) {
     !message.context?.records.length &&
     message.createdBy === "agent" &&
     (message.senderThreadId !== undefined || message.linkedSender !== undefined) &&
-    withMessageSenderNote(message, message.text) !== message.text
+    !LEADING_COMMAND.test(message.text)
   );
 }
 

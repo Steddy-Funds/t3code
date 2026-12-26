@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 
 import { isSlashCommandMessage, messageTextForProvider } from "./ContextHandoffDelivery.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
+import { ReadPromptIdentity } from "./PromptIdentity.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { mergedTurnText } from "./QueuedRunOrder.ts";
 import { isProviderCommand } from "./runOutput.ts";
@@ -58,8 +59,10 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
             )
             .toSorted((a, b) => a.ordinal - b.ordinal)
         : [];
+    const readIdentity = yield* ReadPromptIdentity;
+    const identity = yield* readIdentity([...carriedSteers, providerMessage, ...input.mergedItems]);
     const renderPart = (part: Parameters<typeof messageTextForProvider>[0]) =>
-      messageTextForProvider(part, { reviewReplies: input.reviewReplies });
+      messageTextForProvider(part, { reviewReplies: input.reviewReplies, identity });
     const promptMessages = [...carriedSteers, providerMessage];
     const promptText = promptMessages
       .map((part, index) => {

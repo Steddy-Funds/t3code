@@ -5,6 +5,7 @@ import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments
 import {
   AuthProvidersManageScope,
   IdentityError,
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   MessageId,
   ThreadId,
   messageStanding,
@@ -22,6 +23,7 @@ import {
   SignedOnlyRejection,
 } from "@t3tools/contracts";
 import * as Stream from "effect/Stream";
+import * as Overrides from "../identity/Overrides.ts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -115,13 +117,9 @@ function requiresSignedPersonForLaunch(input: ThreadLaunch.ThreadLaunchInput): b
   );
 }
 
-const readLocalEnvironmentId = Effect.gen(function* () {
-  const envOption = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
-  if (Option.isSome(envOption)) return yield* envOption.value.getEnvironmentId;
-  const identityOption = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironmentIdentity);
-  if (Option.isSome(identityOption)) return yield* identityOption.value.getEnvironmentId;
-  return undefined;
-});
+const readLocalEnvironmentId = ServerEnvironment.ServerEnvironmentIdentity.pipe(
+  Effect.flatMap((identity) => identity.getEnvironmentId),
+);
 
 const resolveQuoteChips = Effect.fn("ThreadMessageIntake.resolveQuoteChips")(function* (
   context: OrchestrationMessageContext | undefined,
@@ -137,13 +135,12 @@ const resolveQuoteChips = Effect.fn("ThreadMessageIntake.resolveQuoteChips")(fun
     }
   }
   if (requests.length === 0) return context;
-  const resolverOption = yield* Effect.serviceOption(QuoteResolver.QuoteResolver);
-  if (Option.isNone(resolverOption)) return context;
+  const resolver = yield* QuoteResolver.QuoteResolver;
   const environmentId = yield* readLocalEnvironmentId;
-  const resolved = yield* resolverOption.value
+  const resolved = yield* resolver
     .fromRequests(
       {
-        ...(environmentId === undefined ? {} : { environmentId }),
+        environmentId,
         ...(threadId === undefined ? {} : { threadId }),
       },
       requests,
@@ -218,16 +215,10 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
         return yield* new SignedOnlyRejectionError({ signedOnly: { reason: "unsigned" } });
       return undefined;
     }
-    const checker = yield* Effect.serviceOption(SignatureCheck.SignatureCheck);
-    const roster = yield* Effect.serviceOption(IdentityRoster.IdentityRoster);
+    const checker = yield* SignatureCheck.SignatureCheck;
+    const roster = yield* IdentityRoster.IdentityRoster;
     const environmentId = yield* readLocalEnvironmentId;
-    if (
-      Option.isNone(checker) ||
-      Option.isNone(roster) ||
-      !environmentId ||
-      !threadId ||
-      !messageId
-    ) {
+    if (!threadId || !messageId) {
       return yield* new IdentityError({
         code: "not_available",
         message: "Cannot check this message's signature.",
@@ -239,22 +230,23 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
       catch: () => "context_changed" as const,
     }).pipe(Effect.option);
     const contextSha256 = Option.getOrUndefined(digest);
-    const checked = yield* checker.value.check(signature, text, {
-      expectedTo: { environmentId, threadId },
-      expectedMessageId: messageId,
-      files,
-      ...(contextSha256 === undefined ? {} : { contextSha256 }),
-      ...(editing?.signature ? { previousDate: editing.signature.statement.date } : {}),
-      checkReplay: true,
-    });
     const problem =
       files.length !== input.attachments.length
         ? "file_changed"
-        : Option.isNone(digest)
+        : Option.isNone(digest) || signature.statement.contextSha256 !== contextSha256
           ? "context_changed"
           : signature.statement.kind !== (editing ? "edit" : "message")
             ? "mismatch"
             : undefined;
+    const checked = yield* checker.check(signature, text, {
+      expectedTo: { environmentId, threadId },
+      expectedMessageId: messageId,
+      files,
+      hasContextExpectation: true,
+      ...(contextSha256 === undefined ? {} : { contextSha256 }),
+      ...(editing?.signature ? { previousDate: editing.signature.statement.date } : {}),
+      checkReplay: problem === undefined,
+    });
     const verified: MessageSignature = problem
       ? { ...checked, verdict: { is: "bad", why: problem } }
       : checked;
@@ -266,7 +258,7 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
         });
       const standing = messageStanding(
         { createdBy: "user", signature: verified },
-        yield* roster.value.current,
+        yield* roster.current.pipe(Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT)),
       );
       if (standing !== "person")
         return yield* new SignedOnlyRejectionError({
@@ -382,6 +374,12 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   picked: OrchestrationV2Command | MessageDispatchCommand,
   sender: { readonly managesProviders: boolean },
 ) {
+  if (
+    picked.type === "delegated_task.request" &&
+    (yield* (yield* ServerSettings.ServerSettingsService).getSettings).signedMessagesOnly
+  ) {
+    return yield* new SignedOnlyRejectionError({ signedOnly: { reason: "unsigned" } });
+  }
   const incoming = yield* UserInstanceRouting.routeUserCommand(picked);
   const command =
     incoming.type === "message.dispatch"
@@ -626,29 +624,27 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
   if (initialMessage === undefined) {
     return yield* launches.launch(input);
   }
+  const replacements = yield* Effect.context<IdentityRoster.IdentityRoster | Overrides.Overrides>();
+  const onMessageAccepted = (result: Orchestrator.OrchestratorV2DispatchResult) =>
+    AcceptedReplacement.recordAccepted(result).pipe(Effect.provide(replacements));
   const fallbackId = CommandId.make(`${input.commandId}:initial-message`);
-  const replayId =
-    !input.reuseExistingThread && (yield* threads.hasReceipt(input.commandId))
-      ? input.commandId
-      : fallbackId;
-  if (
-    replayId === input.commandId ||
-    (input.reuseExistingThread && (yield* threads.hasReceipt(fallbackId)))
-  ) {
-    const sink = yield* Effect.serviceOption(EventSink.EventSinkV2);
-    if (Option.isSome(sink)) {
-      const accepted = yield* sink.value.readByCommandId({ commandId: replayId }).pipe(
-        Stream.runCollect,
-        Effect.map((events) =>
-          events.some(
-            ({ event }) =>
-              event.type === "run.created" &&
-              (!input.threadId || event.threadId === input.threadId),
-          ),
+  if (yield* threads.hasReceipt(input.commandId)) {
+    const sink = yield* EventSink.EventSinkV2;
+    const hasRun = (commandId: CommandId) =>
+      sink.readByCommandId({ commandId }).pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type === "run.created" && (!input.threadId || event.threadId === input.threadId),
         ),
+        Stream.runHead,
+        Effect.map(Option.isSome),
         Effect.orElseSucceed(() => false),
       );
-      if (accepted) return yield* launches.launch(input);
+    if (
+      (!input.reuseExistingThread && (yield* hasRun(input.commandId))) ||
+      ((yield* threads.hasReceipt(fallbackId)) && (yield* hasRun(fallbackId)))
+    ) {
+      return yield* launches.launch({ ...input, onMessageAccepted });
     }
   }
   const targetThreadId =
@@ -695,6 +691,7 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
   return yield* launches
     .launch({
       ...input,
+      onMessageAccepted,
       ...(targetThreadId ? { threadId: targetThreadId } : {}),
       initialMessage: {
         ...initialMessage,

@@ -2,7 +2,6 @@ import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import type {
   ClientSurface,
-  MessageSignature,
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
   OrchestrationV2SearchThreadInput,
@@ -35,6 +34,7 @@ import {
   applyThreadPromotion,
   type ChatAttachment,
   CommandId,
+  MessageSignature,
   type GuestMessageId,
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
@@ -853,6 +853,8 @@ function wakeWorkStartedAt(
   return previous === undefined ? {} : { workStartedAt: orchestrationV2RunWorkStartedAt(previous) };
 }
 
+const statementsEqual = Schema.toEquivalence(MessageSignature.fields.statement);
+const verdictsEqual = Schema.toEquivalence(MessageSignature.fields.verdict);
 const threadPullRequestLinksEqual = Schema.toEquivalence(Schema.NullOr(ThreadLinkedPullRequest));
 
 /** Unfinished runs (including queued) or open requests block moving a thread to another project. */
@@ -15683,6 +15685,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageIds: [command.messageId],
       });
       const message = projection.messages.find((candidate) => candidate.id === command.messageId);
+      const expected = command.expectedSignature;
+      if (
+        expected &&
+        (!message?.signature ||
+          message.text !== expected.text ||
+          message.signature.armored !== expected.armored ||
+          !statementsEqual(message.signature.statement, expected.statement) ||
+          !verdictsEqual(message.signature.verdict, expected.verdict))
+      )
+        return;
       if (message === undefined) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -21023,6 +21035,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Effect.filterOrFail(
         (planned) =>
           planned.events.length > 0 ||
+          (command.type === "message.signature.attach" &&
+            command.expectedSignature !== undefined) ||
           // A pending restart may already have a stop marker from another command.
           pendingRestartStop !== undefined ||
           isUnobservedAcknowledgement(command) ||

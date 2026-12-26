@@ -77,7 +77,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { isByPerson, sentByPerson } from "../compute/Authority.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
-import * as AcceptedReplacement from "./AcceptedReplacement.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
@@ -139,6 +138,9 @@ export interface ThreadLaunchInitialMessage {
 }
 
 export interface ThreadLaunchInput {
+  readonly onMessageAccepted?: (
+    result: Orchestrator.OrchestratorV2DispatchResult,
+  ) => Effect.Effect<void>;
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
@@ -1986,7 +1988,7 @@ const make = Effect.gen(function* () {
               Effect.mapError(mapError(input, "dispatch-message", threadId)),
             );
         }
-        yield* AcceptedReplacement.recordAccepted(accepted);
+        if (input.onMessageAccepted) yield* input.onMessageAccepted(accepted);
         // A concurrent retry can read no receipt and still replay the dispatch.
         messageWasAlreadyAccepted ||= accepted.replayed === true;
         messageSequence = accepted.sequence;

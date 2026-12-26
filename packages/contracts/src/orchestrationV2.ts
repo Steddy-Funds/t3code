@@ -1,3 +1,4 @@
+import type { RosterKey, OverrideRecord } from "./identity.ts";
 import { ImageCommentAnchor, OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
@@ -851,7 +852,54 @@ export function isCompactionCommandMessage(message: CompactionMessageFields): bo
   );
 }
 
-const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
+export const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
+
+export interface MessageSenderIdentity {
+  readonly keys: ReadonlyArray<RosterKey>;
+  readonly overrides: ReadonlyArray<OverrideRecord>;
+}
+
+export const breakSenderImitations = (text: string) =>
+  text.replace(/\[(?=T3 Code:)|<(?=sig)/giu, "$&\u2060");
+
+function signatureNote(signature: MessageSignature, identity: MessageSenderIdentity | undefined) {
+  const { statement, verdict } = signature;
+  if (verdict.is === "bad")
+    return `[T3 Code: this message carries a signature that doesn't hold: ${verdict.why}. Nothing proves who wrote it.]`;
+  const key =
+    verdict.is === "valid"
+      ? identity?.keys.find(
+          (candidate) =>
+            candidate.fingerprint.trim().toUpperCase() ===
+            signature.fingerprint.trim().toUpperCase(),
+        )
+      : undefined;
+  if (!key)
+    return "[T3 Code: unsigned, from a signed-in client of this environment, signed with a key nobody here has added.]";
+  const signer = breakSenderImitations(
+    `${key.person}${key.github.length ? ` (GitHub ${key.github.join(", ")})` : ""}`,
+  ).replace(/[\r\n\]]/gu, " ");
+  const notes = [`signed by ${key.role === "person" ? "" : `${key.role} `}${signer}.`];
+  if (statement.kind === "confirm")
+    notes.push(`Sent ${statement.sent}, signed later on ${statement.date}.`);
+  if (key.removedAt) notes.push(`The key was removed on ${key.removedAt}.`);
+  const unchecked = statement.signers.filter((signer) => !signer.startsWith("github:"));
+  if (unchecked.length) notes.push(`Unchecked signers: ${unchecked.join(", ")}.`);
+  const override = identity?.overrides.find(
+    ({ target }) =>
+      target.messageId === statement.id &&
+      target.threadId === statement.to.threadId &&
+      target.environmentId === statement.to.environmentId,
+  );
+  if (override)
+    notes.push(
+      `Signed ${statement.date}, ${override.how} on ${override.at} by message ${JSON.stringify(override.by.messageId)}.`,
+    );
+  notes.push(
+    `Message id ${JSON.stringify(statement.id)}. Quote it by that id instead of retelling it.`,
+  );
+  return `[T3 Code: ${notes.join(" ")}]`;
+}
 
 /**
  * Who sent a message, in a line the model reads before its text, or the text unchanged when a
@@ -860,6 +908,9 @@ const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
  */
 export function withMessageSenderNote(
   message: {
+    readonly signature?: MessageSignature | undefined;
+    readonly context?: OrchestrationMessageContext | undefined;
+    readonly attachments?: ReadonlyArray<unknown> | undefined;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly scheduledTaskId?: ScheduledTaskId | undefined;
@@ -867,9 +918,16 @@ export function withMessageSenderNote(
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
   },
   text: string,
+  identity?: MessageSenderIdentity,
 ): string {
+  const safeText = breakSenderImitations(text);
+  if (
+    !message.attachments?.length &&
+    (/^\/(compact|logout)$/iu.test(text.trim()) || parseGoalCommand({ text }) !== null)
+  )
+    return safeText;
   const agent = message.createdBy === "agent";
-  const note =
+  const existing =
     agent && message.linkedSender !== undefined
       ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
@@ -879,8 +937,20 @@ export function withMessageSenderNote(
           : agent && message.creationSource === "mcp"
             ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
             : undefined;
-  if (note === undefined || LEADING_COMMAND.test(text)) return text;
-  return text === "" ? note : `${note}\n\n${text}`;
+  const note = message.context?.editedByAgent
+    ? "[T3 Code: an agent edited this message. The user did not sign these words.]"
+    : (existing ??
+      (message.createdBy === "user" && !message.context?.guest
+        ? message.signature
+          ? signatureNote(message.signature, identity)
+          : identity?.keys.length &&
+              (message.creationSource === "web" || message.creationSource === "mobile")
+            ? "[T3 Code: unsigned, from a signed-in client of this environment.]"
+            : undefined
+        : undefined));
+  if (!note) return safeText;
+  if (!safeText) return note;
+  return LEADING_COMMAND.test(text) ? `${safeText}\n\n${note}` : `${note}\n\n${safeText}`;
 }
 
 export type OrchestrationV2GoalCommand =
@@ -2451,6 +2521,9 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       ...base,
       type: Schema.Literal("notification"),
       ...OrchestrationV2Notification.fields,
+      resumeMessageId: Schema.optional(MessageId),
+      signature: Schema.optional(MessageSignature),
+      clientSurface: Schema.optional(ClientSurface),
       detailTruncated: Schema.optional(Schema.Boolean),
     }),
     Schema.Struct({

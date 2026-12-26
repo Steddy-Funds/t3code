@@ -166,6 +166,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import * as EventSink from "./orchestration-v2/EventSink.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
@@ -2297,7 +2298,7 @@ export const layerServerConfigWsRpc = (options: {
       const hostResources = yield* HostResources.HostResources;
       const gatewayLoginsState = yield* GatewayLoginsState.GatewayLoginsState;
       const processOwnership = yield* ProcessOwnership.ProcessOwnership;
-      const identityRosterOption = yield* Effect.serviceOption(IdentityRoster.IdentityRoster);
+      const identityRoster = yield* IdentityRoster.IdentityRoster;
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const canManageProviders = currentSession.scopes.includes(AuthProvidersManageScope);
@@ -2490,19 +2491,9 @@ export const layerServerConfigWsRpc = (options: {
             settingsDefaultsDigest,
           }) {
             if (patch.signedMessagesOnly === true) {
-              const roster = Option.isSome(identityRosterOption)
-                ? yield* identityRosterOption.value.current.pipe(
-                    Effect.mapError(
-                      (cause) =>
-                        new ServerSettingsError({
-                          settingsPath: config.settingsPath,
-                          operation: "normalize",
-                          missingSigningKey: true,
-                          cause,
-                        }),
-                    ),
-                  )
-                : EMPTY_IDENTITY_ROSTER_SNAPSHOT;
+              const roster = yield* identityRoster.current.pipe(
+                Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT),
+              );
               const hasActivePersonKey = roster.keys.some(
                 (key) => key.removedAt === undefined && key.role === "person",
               );
@@ -3259,6 +3250,10 @@ function sanitizeClientCommand(
 ): OrchestrationV2Command {
   const surfaceFields = clientSurface === undefined ? {} : { clientSurface };
   switch (command.type) {
+    case "thread.create": {
+      const { initialMessage: _initialMessage, ...rest } = command;
+      return rest;
+    }
     case "message.dispatch": {
       const {
         clientSurface: _clientSurface,
@@ -3316,6 +3311,11 @@ export const layerOrchestrationDispatchWsRpc = (options: {
     Effect.gen(function* () {
       const { currentSession, clientAnalyticsProps: originProps } = options;
       const intakeContext = yield* Effect.context<
+        | IdentityRoster.IdentityRoster
+        | Identity.SignatureCheck.SignatureCheck
+        | Identity.QuoteResolver.QuoteResolver
+        | Identity.Overrides.Overrides
+        | ServerEnvironment.ServerEnvironmentIdentity
         | ThreadManagementService.ThreadManagementService
         | ThreadLaunchService.ThreadLaunchService
         | FileSystem.FileSystem
@@ -3548,6 +3548,12 @@ const layerWsRpc = (
         const sql = yield* SqlClient.SqlClient;
         const threadManagement = yield* ThreadManagementService.ThreadManagementService;
         const intakeContext = yield* Effect.context<
+          | IdentityRoster.IdentityRoster
+          | Identity.SignatureCheck.SignatureCheck
+          | Identity.QuoteResolver.QuoteResolver
+          | Identity.Overrides.Overrides
+          | EventSink.EventSinkV2
+          | ServerEnvironment.ServerEnvironmentIdentity
           | ThreadManagementService.ThreadManagementService
           | ThreadLaunchService.ThreadLaunchService
           | FileSystem.FileSystem

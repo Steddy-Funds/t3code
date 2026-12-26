@@ -1,5 +1,8 @@
 import {
   type OrchestrationV2AppThread,
+  type MessageSenderIdentity,
+  breakSenderImitations,
+  withMessageSenderNote,
   OrchestrationV2ContextHandoff,
   type OrchestrationV2TurnItem,
   type OrchestrationV2Run,
@@ -15,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { ReadPromptIdentity } from "./PromptIdentity.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 
 import {
@@ -115,7 +119,7 @@ export class ContextHandoffServiceV2 extends Context.Service<
 >()("t3/orchestration-v2/ContextHandoffService/ContextHandoffServiceV2") {}
 
 function compactText(text: string, maxLength = 240): string {
-  const compacted = text.replace(/\s+/g, " ").trim();
+  const compacted = breakSenderImitations(text).replace(/\s+/g, " ").trim();
   if (compacted.length <= maxLength) {
     return compacted;
   }
@@ -230,10 +234,13 @@ export const readForkHistoryItems = Effect.fn(
   return [...(yield* readInheritedHandoffItems(projectionStore, source.thread)), ...own.items];
 });
 
-function summarizeDeltaItem(item: OrchestrationV2TurnItem): string | null {
+function summarizeDeltaItem(
+  item: OrchestrationV2TurnItem,
+  identity?: MessageSenderIdentity,
+): string | null {
   switch (item.type) {
     case "user_message":
-      return `- User: ${compactText(item.text)}`;
+      return `- User: ${withMessageSenderNote(item, compactText(item.text), identity)}`;
     case "assistant_message":
       return `- Assistant: ${compactText(item.text)}`;
     case "command_execution":
@@ -250,13 +257,14 @@ function summarizeDeltaItem(item: OrchestrationV2TurnItem): string | null {
 }
 
 function makeForkDeltaSummary(input: {
+  readonly identity: MessageSenderIdentity;
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
   readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
   readonly deltaItems: ReadonlyArray<OrchestrationV2TurnItem>;
 }): string {
   const itemLines = input.deltaItems.flatMap((item) => {
-    const line = summarizeDeltaItem(item);
+    const line = summarizeDeltaItem(item, input.identity);
     return line === null ? [] : [line];
   });
   return [
@@ -309,8 +317,10 @@ export const readSideChatDigest = Effect.fn("orchestrationV2.contextHandoff.read
         limit: SIDE_CHAT_DIGEST_PAGE_SIZE,
         before,
       });
+      const readIdentity = yield* ReadPromptIdentity;
+      const identity = yield* readIdentity(page.filter((item) => item.type === "user_message"));
       for (const item of visibleConversationItems(source, page)) {
-        const line = summarizeDeltaItem(item);
+        const line = summarizeDeltaItem(item, identity);
         if (line === null) continue;
         // A truncated line is a V8 slice that keeps the item's whole text alive. The copy lets the
         // page go, so large messages do not pile up across pages.
@@ -369,13 +379,16 @@ export function makeSideChatContext(input: {
 export const isSideChatContextHandoff = (handoff: OrchestrationV2ContextHandoff): boolean =>
   handoff.strategy === "manual_context" && handoff.transferId != null;
 
-function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>): string {
+function makeLegacyImportSummary(
+  items: ReadonlyArray<OrchestrationV2TurnItem>,
+  identity: MessageSenderIdentity,
+): string {
   const sections = items.flatMap((item) => {
     switch (item.type) {
       case "user_message":
-        return [{ label: "User", body: item.text }];
+        return [{ label: "User", body: withMessageSenderNote(item, item.text, identity) }];
       case "assistant_message":
-        return [{ label: "Assistant", body: item.text }];
+        return [{ label: "Assistant", body: breakSenderImitations(item.text) }];
       default:
         return [];
     }
@@ -470,6 +483,7 @@ function withContextSources(item: OrchestrationV2TurnItem): OrchestrationV2TurnI
 
 const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffService.layer")(
   function* () {
+    const readIdentity = yield* ReadPromptIdentity;
     const observe = yield* HistoryReads.HistoryReads;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const historyBudget = handoffByteCap(
@@ -504,9 +518,14 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
             ),
           );
         const coverage = handoffCoverage({ ...input, coveredRunOrdinals: { from: 1, to: 1 } });
+        const identity = yield* readIdentity(
+          input.items.flatMap((item) =>
+            !("skipped" in item) && item.type === "user_message" ? [item] : [],
+          ),
+        );
         const selected = selectHistory({
           messages: input.items.flatMap((item) => {
-            const message = historicalMessage(limitCommandOutput(item));
+            const message = historicalMessage(limitCommandOutput(item), identity);
             return message === null ? [] : [message];
           }),
           coverage,
@@ -524,7 +543,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           strategy: "manual_context",
           status: "ready",
           summaryMessageId: null,
-          summaryText: makeLegacyImportSummary(input.items),
+          summaryText: makeLegacyImportSummary(input.items, identity),
           history: {
             messages: selected.messages,
             coverage,
@@ -575,9 +594,17 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           coveredRunOrdinals: input.coveredRunOrdinals,
           items: input.deltaItems,
         });
+        const identity = yield* readIdentity(
+          input.deltaItems.flatMap((item) =>
+            !("skipped" in item) && item.type === "user_message" ? [item] : [],
+          ),
+        );
         const selected = selectHistory({
           messages: input.deltaItems.flatMap((item) => {
-            const message = historicalMessage(limitCommandOutput(withContextSources(item)));
+            const message = historicalMessage(
+              limitCommandOutput(withContextSources(item)),
+              identity,
+            );
             return message === null ? [] : [message];
           }),
           coverage,
@@ -595,7 +622,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           strategy: "fork_delta_summary",
           status: "ready",
           summaryMessageId: null,
-          summaryText: makeForkDeltaSummary(input),
+          summaryText: makeForkDeltaSummary({ ...input, identity }),
           history: {
             messages: selected.messages,
             coverage,
@@ -652,10 +679,15 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         ...input,
         threadId: input.sourceThreadId ?? input.threadId,
       });
+      const identity = yield* readIdentity(
+        input.items.flatMap((item) =>
+          !("skipped" in item) && item.type === "user_message" ? [item] : [],
+        ),
+      );
       const selected = selectHistory({
         messages: input.items.flatMap((item) => {
           if ("skipped" in item) return [];
-          const message = historicalMessage(limitCommandOutput(withContextSources(item)));
+          const message = historicalMessage(limitCommandOutput(withContextSources(item)), identity);
           if (message === null) return [];
           const run = item.runId === null ? undefined : runsById.get(item.runId);
           if (!run) return [message];

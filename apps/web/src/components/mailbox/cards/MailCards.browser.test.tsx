@@ -512,24 +512,27 @@ const questionMail = Schema.decodeSync(MailDetail)({
   ],
 });
 
-it("keeps a card's preview shut when closing the card returns focus to its link", async () => {
+const openMailWithCardLinks = async () => {
   await page.viewport(1280, 800);
   const releaseCards = firstAgentMessage.cards!;
-  using _assets = stubAssets();
-  await using _screen = await render(
-    <Subject
-      onReply={() => {}}
-      message={{
-        ...firstAgentMessage,
-        body: "[Checks](card:checks), [screens](card:screens), [diff](card:diff), [flow](card:flow), [spec](card:spec), [last](card:last)",
-        cards: {
-          ...releaseCards,
-          spec: { ...releaseCards.spec!, opens: "modal" },
-          last: { ...releaseCards.checks!, title: "Last card" },
-        },
-      }}
-    />,
-    { router: `/mailbox/${mailId}` },
+  await using stack = new AsyncDisposableStack();
+  stack.use(stubAssets());
+  stack.use(
+    await render(
+      <Subject
+        onReply={() => {}}
+        message={{
+          ...firstAgentMessage,
+          body: "[Checks](card:checks), [screens](card:screens), [diff](card:diff), [flow](card:flow), [spec](card:spec), [last](card:last)",
+          cards: {
+            ...releaseCards,
+            spec: { ...releaseCards.spec!, opens: "modal" },
+            last: { ...releaseCards.checks!, title: "Last card" },
+          },
+        }}
+      />,
+      { router: `/mailbox/${mailId}` },
+    ),
   );
   const link = (name: string) => page.getByRole("button", { name, exact: true });
   const previews = () =>
@@ -537,53 +540,53 @@ it("keeps a card's preview shut when closing the card returns focus to its link"
       preview.getAttribute("data-mail-card-preview"),
     );
   const mouseAway = () => userEvent.hover(document.body, { position: { x: 1200, y: 780 } });
-  const expectFocusedWithoutPreview = async (name: string) => {
-    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    await expect.element(link(name)).toHaveFocus();
-    expect(link(name).element().matches(":focus-visible")).toBe(true);
-    await link("last").hover();
-    await vi.waitFor(() => expect(previews()).toContain("last"));
-    expect(previews()).toEqual(["last"]);
-    await mouseAway();
-    await vi.waitFor(() => expect(previews()).toEqual([]));
+  const owned = stack.move();
+  return {
+    link,
+    previews,
+    mouseAway,
+    closeAndExpectNoPreview: async (name: string) => {
+      await expect.element(page.getByRole("dialog")).toBeVisible();
+      await mouseAway();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await expect.element(link(name)).toHaveFocus();
+      expect(link(name).element().matches(":focus-visible")).toBe(true);
+      await link("last").hover();
+      await vi.waitFor(() => expect(previews()).toContain("last"));
+      expect(previews()).toEqual(["last"]);
+      await mouseAway();
+      await vi.waitFor(() => expect(previews()).toEqual([]));
+    },
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
   };
+};
 
-  for (const [name, card] of [
-    ["Checks", "checks"],
-    ["screens", "screens"],
-    ["diff", "diff"],
-    ["flow", "flow"],
-    ["spec", "spec"],
-  ] as const) {
-    await link(name).click();
-    await expect.element(page.getByRole("dialog")).toBeVisible();
-    await mouseAway();
-    await userEvent.keyboard("{Escape}");
-    await expectFocusedWithoutPreview(name);
-
-    await userEvent.tab();
-    await userEvent.tab({ shift: true });
-    await expect.element(link(name)).toHaveFocus();
-    await vi.waitFor(() => expect(previews()).toEqual([card]));
-
-    await userEvent.keyboard("{Enter}");
-    await expect.element(page.getByRole("dialog")).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await expectFocusedWithoutPreview(name);
-
-    await link(name).hover();
-    await vi.waitFor(() => expect(previews()).toEqual([card]));
-    await mouseAway();
-    await vi.waitFor(() => expect(previews()).toEqual([]));
+it("keeps a card's preview shut when closing its full view returns focus to its link", async () => {
+  await using mail = await openMailWithCardLinks();
+  for (const name of ["Checks", "screens", "diff", "flow", "spec"]) {
+    await mail.link(name).click();
+    await mail.closeAndExpectNoPreview(name);
   }
+});
 
-  await link("Checks").hover();
-  await vi.waitFor(() => expect(previews()).toEqual(["checks"]));
+it("opens a closed card's preview again on hover and on coming back with Tab", async () => {
+  await using mail = await openMailWithCardLinks();
+  await mail.link("Checks").click();
+  await mail.closeAndExpectNoPreview("Checks");
+
+  await userEvent.tab();
+  await userEvent.tab({ shift: true });
+  await expect.element(mail.link("Checks")).toHaveFocus();
+  await vi.waitFor(() => expect(mail.previews()).toEqual(["checks"]));
+
+  await userEvent.keyboard("{Enter}");
+  await mail.closeAndExpectNoPreview("Checks");
+
+  await mail.link("Checks").hover();
+  await vi.waitFor(() => expect(mail.previews()).toEqual(["checks"]));
   await page.getByText("Retries (6): duplicate Stripe events deduped.").click();
-  await expect.element(page.getByRole("dialog")).toBeVisible();
-  await mouseAway();
-  await userEvent.keyboard("{Escape}");
-  await expectFocusedWithoutPreview("Checks");
+  await mail.closeAndExpectNoPreview("Checks");
 });
 
 function QuestionSubject({

@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 
 import {
+  MailFileHash,
+  MailId,
   NonNegativeInt,
   RunAttemptId,
   ThreadId,
@@ -69,6 +71,11 @@ export const AssetResource = Schema.Union([
     threadId: ThreadId,
     attemptId: RunAttemptId,
     file: Schema.Literals(["log", "instructions"]),
+  }),
+  Schema.TaggedStruct("mail-file", {
+    mailId: MailId,
+    sha256: MailFileHash,
+    disposition: Schema.optionalKey(Schema.Literal("attachment")),
   }),
   Schema.TaggedStruct("project-favicon", {
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),

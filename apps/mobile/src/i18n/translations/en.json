@@ -5996,6 +5996,88 @@
   "6783923ca6581fcb": "Tried to read TalkTo",
   "75d7bfffbbe16453": "Left TalkTo",
   "519f58bd17a2e607": "Tried to leave TalkTo",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sent ", ["count"], " mail"],
+        "other": ["Sent ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to send ", ["count"], " mail"],
+        "other": ["Tried to send ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Listed mail",
+  "3c16b46f6baa45a2": "Tried to list mail",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read ", ["count"], " mail"],
+        "other": ["Read ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read ", ["count"], " mail"],
+        "other": ["Tried to read ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Replied to ", ["count"], " mail"],
+        "other": ["Replied to ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to reply to ", ["count"], " mail"],
+        "other": ["Tried to reply to ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Withdrew ", ["count"], " mail"],
+        "other": ["Withdrew ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to withdraw ", ["count"], " mail"],
+        "other": ["Tried to withdraw ", ["count"], " mails"]
+      }
+    ]
+  ],
   "e4a7f1518d581cbb": "Offered quick actions",
   "bc2470c18eff3d91": "Tried to offer quick actions",
   "2fdb19ea67ff5c1b": [
@@ -10656,6 +10738,12 @@
   "80aef62df7099103": "Preview an HTML page",
   "adc1435d48c7bf60": "Render an HTML page",
   "badd5d18a9ce67c5": "Send a message",
+  "852432dcf5037edc": "Send a mail",
+  "10501b2cd3dcfe70": "Check mail",
+  "e167afd759e33c58": "List mail",
+  "04884b7e5b417233": "Read a mail",
+  "845e465e5c37631b": "Reply to a mail",
+  "46e5832c32461557": "Withdraw a mail",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "ad2f325760285323": [
     "The color for \"",

@@ -171,6 +171,8 @@ export function commentedImageKey(image: CommentedImage): string {
       return `tool-output:${image.itemId}:${image.index}`;
     case "url":
       return `url:${image.url}`;
+    case "mail-file":
+      return `mail-file:${image.mailId}:${image.seq}:${image.file}`;
   }
 }
 

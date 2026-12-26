@@ -573,9 +573,14 @@ it.effect("reads the user's comments and quotes, which sit beside the message te
             seen.push(messages);
             return {
               ...NO_CHANGES,
-              remarks: ["remove the caveat", "Totals use the labeller", "Too much blue here"].map(
-                (text) => ({ message: "m1", summary: `About: ${text}`, quote: text }),
-              ),
+              remarks: [
+                "remove the caveat",
+                "Totals use the labeller",
+                "Too much blue here",
+                "Drop the owner tabs?",
+                "Keep them until March",
+                "Go on, but slowly",
+              ].map((text) => ({ message: "m1", summary: `About: ${text}`, quote: text })),
             };
           }),
         ),
@@ -595,9 +600,27 @@ it.effect("reads the user's comments and quotes, which sit beside the message te
         guest: { guestMessageId: GuestMessageId.make("guest-1"), name: "Sam", text: "Blue" },
       },
     });
+    const typed = "Go on, but slowly";
+    yield* thread.says(
+      1,
+      2,
+      [
+        "The user answered your mail.",
+        'Their answers:\n- "Drop the owner tabs?", in their own words:\n  > Keep them until March',
+        `They say:\n\n${typed}`,
+      ].join("\n\n"),
+      {
+        id: MessageId.make("mail-reply:1"),
+        context: { version: 1, records: [], typedLength: typed.length },
+      },
+    );
     yield* worker.observe(yield* thread.says(1, 3, "Second message"));
     yield* TestClock.adjust("61 seconds");
     yield* worker.updateNext();
+    assert.include(
+      seen[0],
+      "user answered, 2026-11-12T10:02\nQ: Drop the owner tabs?\nA: Keep them until March\n\nGo on, but slowly",
+    );
     assert.include(seen[0], "⟦comment on home.png, pin 1⟧\nremove the caveat");
     assert.include(seen[0], "> Totals use the labeller\nYes, next release");
     assert.include(seen[0], "page comments, 2026-11-12T10:02");
@@ -605,8 +628,15 @@ it.effect("reads the user's comments and quotes, which sit beside the message te
     const stored = Option.getOrThrow(yield* artifacts.get(threadId));
     assert.deepEqual(
       stored.record?.remarks.map(({ quote }) => quote),
-      ["remove the caveat", null, "Too much blue here"],
-      "the quoted passage is the agent's",
+      [
+        "remove the caveat",
+        null,
+        "Too much blue here",
+        null,
+        "Keep them until March",
+        "Go on, but slowly",
+      ],
+      "the quoted passage and the question are the agent's",
     );
   }).pipe(Effect.provide(testLayer())),
 );

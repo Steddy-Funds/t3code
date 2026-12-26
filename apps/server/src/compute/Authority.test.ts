@@ -1408,6 +1408,8 @@ it.effect(
         "t3_thread_launch",
         "create_threads",
         "schedule_task",
+        "t3_mail_send",
+        "t3_mail",
         "t3_thread_handoff",
         "preview_status",
         "preview_act",
@@ -1430,9 +1432,14 @@ it.effect(
         for (const access of ["bound_root", "bound_ask"] as const)
           assert.equal(
             permitted(access, "tools/call", name),
-            ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task"].includes(
-              name,
-            ),
+            [
+              "t3_thread_send",
+              "t3_thread_launch",
+              "create_threads",
+              "schedule_task",
+              "t3_mail_send",
+              "t3_mail",
+            ].includes(name),
           );
       }
       for (const name of [

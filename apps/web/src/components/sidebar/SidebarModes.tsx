@@ -13,6 +13,7 @@ import {
   restoreFocusAfterTree,
 } from "~/components/project/projectPaneFocus";
 import { useProjectPaneStore } from "~/components/project/projectPaneStore";
+import { SidebarMailPane } from "~/components/mailbox/SidebarMailPane";
 import { Badge } from "~/components/ui/badge";
 import { useSidebar } from "~/components/ui/sidebar";
 import { Button } from "~/components/ui/button";
@@ -24,6 +25,8 @@ import { cn } from "~/lib/utils";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { environmentSession, sessionHasScope } from "~/state/session";
+
+import { useShowsMail } from "./mainAppLocation";
 
 function consume(event: KeyboardEvent) {
   event.preventDefault();
@@ -98,7 +101,8 @@ export function SidebarModes({
 }) {
   const gt = useGT();
   const mode = useProjectPaneStore((state) => state.mode);
-  const projectMode = mode === "project";
+  const showsMail = useShowsMail();
+  const projectMode = mode === "project" && !showsMail;
   const target = useProjectPaneTarget();
   const sidebar = useSidebar();
   // Mounted on first use, then kept, so its expanded folders survive switching back and forth.
@@ -168,8 +172,8 @@ export function SidebarModes({
       ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
-          className={cn("flex min-h-0 flex-1 flex-col", projectMode && "invisible")}
-          inert={projectMode}
+          className={cn("flex min-h-0 flex-1 flex-col", (projectMode || showsMail) && "invisible")}
+          inert={projectMode || showsMail}
         >
           {children}
         </div>
@@ -179,6 +183,11 @@ export function SidebarModes({
             inert={!projectMode}
           >
             <ProjectPane target={target} active={projectMode} />
+          </div>
+        ) : null}
+        {showsMail ? (
+          <div className="absolute inset-0 flex flex-col">
+            <SidebarMailPane />
           </div>
         ) : null}
       </div>

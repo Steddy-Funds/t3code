@@ -24,6 +24,7 @@ import {
   leadMailIdForOpenMail,
   mailQueueRows,
   nextMailAfterBundle,
+  offeredBundleRowActions,
   openBundleForMail,
   splitBundleDraftTexts,
 } from "./mailBundle.logic";
@@ -576,5 +577,69 @@ describe("mailBundle.logic", () => {
       mailId: r2.summary.id,
       title: "Run CI",
     });
+  });
+
+  it("drops offered row actions when an agent question is open or it is not the user's turn", () => {
+    const policyQuestion: OpenMailQuestion = {
+      ...yesNoQuestion("policy-1", "Always allow?"),
+      askedBy: "policy_agent",
+    };
+    const rWithAction = makeSource("11111111-1111-4111-8111-111111111111", {
+      questions: [],
+      draft: { text: "" },
+    });
+    const [firstMsg] = rWithAction.mail.messages;
+    const msgWithAction = {
+      ...firstMsg,
+      actions: [{ id: "approve", label: "Approve" }],
+    };
+    const mailWithAction: MailDetail = {
+      ...rWithAction.mail,
+      actions: [{ id: "approve", label: "Approve" }],
+      messages: [msgWithAction],
+    };
+
+    expect(offeredBundleRowActions(mailWithAction, mailWithAction.messages, [])).toEqual([
+      { id: "approve", label: "Approve" },
+    ]);
+    expect(
+      offeredBundleRowActions(mailWithAction, mailWithAction.messages, [policyQuestion]),
+    ).toEqual([{ id: "approve", label: "Approve" }]);
+    expect(
+      offeredBundleRowActions(mailWithAction, mailWithAction.messages, [yesNoQuestion()]),
+    ).toEqual([]);
+    expect(
+      offeredBundleRowActions(
+        { status: { state: "closed", outcome: "answered", closedAt: "2026-12-26T10:05:00.000Z" } },
+        mailWithAction.messages,
+        [],
+      ),
+    ).toEqual([]);
+
+    const followUpMessages = [
+      msgWithAction,
+      {
+        id: MailMessageId.make("22222222-2222-4222-8222-222222222222"),
+        seq: 2,
+        at: "2026-12-26T10:05:00.000Z",
+        by: "agent" as const,
+        body: "Please confirm.",
+        questions: [yesNoQuestion()],
+        files: [],
+      },
+    ] as const;
+    const built = buildBundleReplyEntries([
+      {
+        mail: { ...mailWithAction, messages: followUpMessages },
+        shownMessages: followUpMessages,
+        lastSeen: 2,
+        draft: { text: "", answers: { proceed: { picked: ["no"] } }, comments: [], files: [] },
+        action: { id: "approve", label: "Approve" },
+        openQuestions: [yesNoQuestion()],
+      },
+    ]);
+    expect(built.ok).toBe(true);
+    if (!built.ok) throw new Error("expected ok");
+    expect(built.entries[0]!.reply.action).toBeUndefined();
   });
 });

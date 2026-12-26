@@ -1472,3 +1472,286 @@ it("a composer panel in an open mail only fills the visible reply", async () => 
   });
   expect(reply).not.toHaveBeenCalled();
 });
+
+it("a composer panel fill stays plain text, collapses blank lines, and scrolls to the end", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1280, 800);
+  await import("~/index.css");
+  const history = threadWithHistory("panel-plain-fill", 1);
+  const runId = history.runs[0]!.id;
+  const thread = {
+    ...history,
+    composerPanel: {
+      runId,
+      panel: { title: "Picker", height: 180, page: { attachmentId: "picker" } },
+    },
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  const fills = {
+    quote:
+      "[Assistant quote](t3-citation://v1/env/t/m?text=ok&start=0&end=2&prefix=&suffix=&comment=extra)",
+    context: "[Release](t3-context://v1/thread/thread_1)",
+    quotedMention: '@"dir/two lines\nsecond line.md" ',
+    markdownLink: "[notes.md](dir/notes.md) ",
+    bareMention: "@notes.md ",
+    secret:
+      "API_KEY (saved in `/tmp/secrets/files/0123456789abcdef0123456789abcdef`; read it inside commands and never print it)",
+    long: [
+      "\u2800",
+      "Line 1: ops@acme.com",
+      "   ",
+      "\t",
+      "\u00A0",
+      "\u3000",
+      "\u2800",
+      "\u180E",
+      ...Array.from({ length: 24 }, (_, index) => `Line ${index + 2}: Meet @ 3pm`),
+      "Final line: deploy tonight",
+      "\u2800",
+    ].join("\n"),
+  };
+  const expectedLong = [
+    "Line 1: ops@acme.com",
+    "",
+    ...Array.from({ length: 24 }, (_, index) => `Line ${index + 2}: Meet @ 3pm`),
+    "Final line: deploy tonight",
+  ].join("\n");
+  const html = injectHtmlRenderBootstrap(
+    `<!doctype html><html><body>
+      <button type="button" data-fill="quote">Quote</button>
+      <button type="button" data-fill="context">Context</button>
+      <button type="button" data-fill="quotedMention">Quoted</button>
+      <button type="button" data-fill="markdownLink">Link</button>
+      <button type="button" data-fill="bareMention">Mention</button>
+      <button type="button" data-fill="secret">Secret</button>
+      <button type="button" data-fill="long">Long</button>
+      <script>
+        const fills = ${JSON.stringify(fills).replaceAll("<", "\\u003c")};
+        document.addEventListener("click", (event) => {
+          const key = event.target?.getAttribute?.("data-fill");
+          if (key) window.t3Fill(fills[key]);
+        });
+      </script>
+    </body></html>`,
+    { composerPanel: true },
+  );
+  const { url: panelPath } = (await (
+    await fetch("/__test-panel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ html }),
+    })
+  ).json()) as { url: string };
+  const panelUrl = new URL(panelPath, window.location.href).href;
+  using _asset = answerRpc(WS_METHODS.assetsCreateUrl, () =>
+    Effect.succeed({ relativeUrl: panelUrl, expiresAt: 4102444800000 }),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  const frame = page.getByTitle("Picker", { exact: true });
+  await expect.element(frame).toBeVisible();
+  const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Picker", { exact: true }));
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const draft = () => readComposerDraftPrompt(threadRef);
+
+  for (const label of ["Quote", "Context", "Quoted", "Link", "Mention", "Secret"]) {
+    await picker.getByRole("button", { name: label, exact: true }).click();
+    expect(draft()).toBe("");
+    expect(editor.element().querySelectorAll('[contenteditable="false"]')).toHaveLength(0);
+  }
+
+  await picker.getByRole("button", { name: "Long", exact: true }).click();
+  await vi.waitFor(() => expect(draft()).toBe(expectedLong));
+  const editorEl = editor.element() as HTMLElement;
+  await vi.waitFor(() => {
+    expect(editorEl.scrollHeight).toBeGreaterThan(editorEl.clientHeight);
+    expect(editorEl.scrollTop + editorEl.clientHeight).toBeGreaterThanOrEqual(
+      editorEl.scrollHeight - 4,
+    );
+  });
+  expect(document.activeElement).not.toBe(editorEl);
+  expect(editorEl.querySelectorAll('[contenteditable="false"]')).toHaveLength(0);
+  const shown = Array.from(editorEl.querySelectorAll("p"), (p) => p.textContent ?? "").join("\n");
+  expect(shown).toBe(expectedLong);
+
+  await page.getByRole("button", { name: "Submit message", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "message.dispatch", threadId: thread.id, text: shown }),
+    ),
+  );
+});
+
+it("a composer panel fill in an open mail stays plain text, collapses blank lines, and scrolls to the end", async () => {
+  await import("~/index.css");
+  const id = MailId.make("22b67bcd-cfbf-4e80-a5d3-26153e3cf161");
+  const ref = { environmentId: ENVIRONMENT_ID, mailId: id };
+  const at = "2026-12-25T00:00:00.000Z";
+  const panel = { title: "Picker", height: 140, page: { file: "picker.html" } };
+  const mail = decodeMailDetail({
+    id,
+    revision: 1,
+    kind: "decision",
+    title: "Run time",
+    originalTitle: "Run time",
+    written: null,
+    origin: {
+      arrivedOver: { via: "this_machine", machine: "Office" },
+      claimed: {
+        environmentId: ENVIRONMENT_ID,
+        machine: "Office",
+        origin: "internal",
+        thread: { threadId: "thread:1", title: "Release" },
+      },
+    },
+    sentAt: at,
+    queuedAt: at,
+    status: { state: "open" },
+    opened: true,
+    questionCount: 0,
+    fileCount: 0,
+    questions: [],
+    combined: [],
+    actions: [],
+    panel: { ...panel, seq: 1 },
+    predictions: {},
+    draft: null,
+    messages: [
+      {
+        id,
+        seq: 1,
+        at,
+        by: "agent",
+        body: "When should I run it?",
+        actions: [],
+        panel,
+        files: [
+          {
+            name: panel.page.file,
+            sha256: "b".repeat(64),
+            bytes: 320,
+            mimeType: "text/html",
+            state: "here",
+            page: { title: panel.title, height: panel.height },
+          },
+        ],
+      },
+    ],
+    about: [],
+    closing: null,
+  });
+  using _environment = installFakeEnvironment([], { mailbox: true });
+  using _mailbox = answerRpc(WS_METHODS.mailboxSubscribe, () =>
+    Stream.make({
+      now: at,
+      mails: [mail],
+      newIcons: {},
+      counts: { open: 1, incoming: 0 },
+      closedRevision: 0,
+      stuck: [],
+    }).pipe(Stream.concat(Stream.never)),
+  );
+  using _read = answerRpc(WS_METHODS.mailboxGet, () => Effect.succeed(mail));
+  const sentReplies: Array<string> = [];
+  using _send = answerRpc(WS_METHODS.mailboxReply, (input: unknown) => {
+    const entry = (input as { mails: ReadonlyArray<{ reply: { text?: string } }> }).mails[0];
+    if (typeof entry?.reply.text === "string") sentReplies.push(entry.reply.text);
+    return Effect.never;
+  });
+  using _save = answerRpc(WS_METHODS.mailboxSaveDraft, () => Effect.void);
+  using _draft = { [Symbol.dispose]: () => clearSentMailDraft(ref, mail) };
+  const fills = {
+    quote:
+      "[Assistant quote](t3-citation://v1/env/t/m?text=ok&start=0&end=2&prefix=&suffix=&comment=extra)",
+    context: "[Release](t3-context://v1/thread/thread_1)",
+    quotedMention: '@"dir/two lines\nsecond line.md" ',
+    markdownLink: "[notes.md](dir/notes.md) ",
+    bareMention: "@notes.md ",
+    long: [
+      "\u2800",
+      "Line 1: ops@acme.com",
+      "   ",
+      "\u00A0",
+      "\u3000",
+      "\u2800",
+      ...Array.from({ length: 24 }, (_, index) => `Line ${index + 2}: Meet @ 3pm`),
+      "Final mail line: Monday at 9",
+      "\u2800",
+    ].join("\n"),
+  };
+  const expectedLong = [
+    "Line 1: ops@acme.com",
+    "",
+    ...Array.from({ length: 24 }, (_, index) => `Line ${index + 2}: Meet @ 3pm`),
+    "Final mail line: Monday at 9",
+  ].join("\n");
+  const html = injectHtmlRenderBootstrap(
+    `<!doctype html><html><body>
+      <button type="button" data-fill="quote">Quote</button>
+      <button type="button" data-fill="context">Context</button>
+      <button type="button" data-fill="quotedMention">Quoted</button>
+      <button type="button" data-fill="markdownLink">Link</button>
+      <button type="button" data-fill="bareMention">Mention</button>
+      <button type="button" data-fill="long">Long</button>
+      <script>
+        const fills = ${JSON.stringify(fills).replaceAll("<", "\\u003c")};
+        document.addEventListener("click", (event) => {
+          const key = event.target?.getAttribute?.("data-fill");
+          if (key) window.t3Fill(fills[key]);
+        });
+      </script>
+    </body></html>`,
+    { composerPanel: true },
+  );
+  const { url: panelPath } = (await (
+    await fetch("/__test-panel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ html }),
+    })
+  ).json()) as { url: string };
+  const panelUrl = new URL(panelPath, window.location.href).href;
+  using _asset = answerRpc(WS_METHODS.assetsCreateUrl, () =>
+    Effect.succeed({ relativeUrl: panelUrl, expiresAt: 4102444800000 }),
+  );
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, onboardingCompletedAt: at });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/mailbox/${id}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByRole("textbox", { name: /Reply to/ });
+  const frame = page.getByTitle("Picker", { exact: true });
+  await expect.element(frame).toBeVisible();
+  const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Picker", { exact: true }));
+
+  for (const label of ["Quote", "Context", "Quoted", "Link", "Mention"]) {
+    await picker.getByRole("button", { name: label, exact: true }).click();
+    await expect.element(editor).toHaveValue("");
+  }
+
+  await picker.getByRole("button", { name: "Long", exact: true }).click();
+  await expect.element(editor).toHaveValue(expectedLong);
+  const textarea = editor.element() as HTMLTextAreaElement;
+  await vi.waitFor(() => {
+    expect(textarea.scrollHeight).toBeGreaterThan(textarea.clientHeight);
+    expect(textarea.scrollTop + textarea.clientHeight).toBeGreaterThanOrEqual(
+      textarea.scrollHeight - 4,
+    );
+  });
+  expect(document.activeElement).not.toBe(textarea);
+  const shown = textarea.value;
+  expect(shown).toBe(expectedLong);
+
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await vi.waitFor(() => expect(sentReplies).toEqual([shown]));
+});

@@ -3975,7 +3975,11 @@ export default function ChatView(props: ChatViewProps) {
       if (live === null) return false;
       promptRef.current = nextPrompt;
       setComposerDraftPrompt(live, nextPrompt);
-      composerRef.current?.resetCursorState({ prompt: nextPrompt, cursor: nextPrompt.length });
+      composerRef.current?.resetCursorState({
+        prompt: nextPrompt,
+        cursor: nextPrompt.length,
+        revealCaret: true,
+      });
       return true;
     },
   );

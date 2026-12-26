@@ -193,12 +193,41 @@ describe("readHtmlRenderComposerFill", () => {
     expect(readHtmlRenderComposerFill("fill in: x")).toBeUndefined();
   });
 
-  it("strips hidden formatting characters and collapses long blank-line runs", () => {
+  it("strips hidden formatting characters and collapses blank-looking line runs", () => {
     expect(readHtmlRenderComposerFill(fill({ text: "Run\u200B\u202E\uFEFF now\u{E0041}" }))).toBe(
       "Run now",
     );
     expect(readHtmlRenderComposerFill(fill({ text: "\u200B\u{E0041}" }))).toBeUndefined();
     expect(readHtmlRenderComposerFill(fill({ text: "Top\n\n\n\n\nBottom" }))).toBe("Top\n\nBottom");
+    expect(
+      readHtmlRenderComposerFill(
+        fill({ text: "\u2800\nTop\n   \n\t\n\u00A0\n\u3000\n\u2800\n\u180E\nBottom\n\u2800\n" }),
+      ),
+    ).toBe("Top\n\nBottom");
+    expect(readHtmlRenderComposerFill(fill({ text: "Contact ops@acme.com" }))).toBe(
+      "Contact ops@acme.com",
+    );
+    expect(readHtmlRenderComposerFill(fill({ text: "Meet @ 3pm with [Option A] (fast)" }))).toBe(
+      "Meet @ 3pm with [Option A] (fast)",
+    );
+  });
+
+  it("refuses fills containing citation, context, file mention, link, or secret-file tokens", () => {
+    const disallowed = [
+      "[Assistant quote](t3-citation://v1/env/t/m?text=ok&start=0&end=2&prefix=&suffix=&comment=extra)",
+      "[Assistant quote](t3-\u200Bcitation://v1/env/t/m?text=ok&start=0&end=2&prefix=&suffix=)",
+      "[Release](t3-context://v1/thread/thread_1)",
+      '@"dir/two lines\nsecond line.md" ',
+      "@\u200Bnotes.md",
+      "Check @src/index.ts",
+      "[notes.md](dir/notes.md)",
+      "[a\nb](a%0Ab)",
+      "[click](https://example.com)",
+      "API_KEY (saved in `/tmp/secrets/files/0123456789abcdef0123456789abcdef`; read it inside commands and never print it)",
+    ];
+    for (const text of disallowed) {
+      expect(readHtmlRenderComposerFill(fill({ text })), text).toBeUndefined();
+    }
   });
 });
 

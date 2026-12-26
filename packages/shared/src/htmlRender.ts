@@ -424,6 +424,10 @@ export function readHtmlRenderImageRequest(
     : { images: [clicked], index: 0 };
 }
 
+const COMPOSER_FILL_BLANK_LINE = /^(?:[^\S\n]|[\u180E\u2800])*$/;
+const COMPOSER_FILL_DISALLOWED_TOKEN =
+  /t3-citation:|t3-context:|(?:^|\s)@(?!\s)|\]\([^\s)]+\)|\b[A-Za-z_][A-Za-z0-9_]{0,63} \(saved in `[^`\r\n]+[\\/]secrets[\\/]files[\\/][0-9a-f]{32}`; read it inside commands and never print it\)/i;
+
 export function readHtmlRenderComposerFill(data: unknown): string | undefined {
   if (typeof data !== "object" || data === null) return undefined;
   const { jsonrpc, method, params } = data as Record<string, unknown>;
@@ -439,7 +443,14 @@ export function readHtmlRenderComposerFill(data: unknown): string | undefined {
   }
   const sanitized = sanitizeLinkedPrompt(text);
   if (sanitized.text === "" && sanitized.hiddenCharacters > 0) return undefined;
-  return sanitized.text.replace(/\n{3,}/g, "\n\n");
+  const collapsed = sanitized.text
+    .split("\n")
+    .map((line) => (COMPOSER_FILL_BLANK_LINE.test(line) ? "" : line))
+    .join("\n")
+    .replace(/^\n+|\n+$/g, "")
+    .replace(/\n{3,}/g, "\n\n");
+  if (COMPOSER_FILL_DISALLOWED_TOKEN.test(collapsed)) return undefined;
+  return collapsed;
 }
 
 export function readHtmlRenderKeyDown(data: unknown):

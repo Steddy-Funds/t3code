@@ -74,6 +74,10 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     (next) => {
       if (next.length > MAIL_REPLY_MAX_CHARS) return false;
       control.setText(next);
+      (textareaRef.current?.ownerDocument.defaultView ?? window).requestAnimationFrame(() => {
+        const box = textareaRef.current;
+        if (box) box.scrollTop = box.scrollHeight;
+      });
       return true;
     },
   );

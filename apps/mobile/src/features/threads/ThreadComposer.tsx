@@ -1149,6 +1149,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               );
               previousFill.current = { key, state: next.state };
               onChangeDraftMessage(next.text);
+              const end = next.text.length;
+              requestAnimationFrame(() => inputRef.current?.setSelection({ start: end, end }));
             }}
           />
         ) : null}

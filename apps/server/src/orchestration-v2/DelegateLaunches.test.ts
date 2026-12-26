@@ -1783,29 +1783,56 @@ it.effect("a plan's usage limit is one outage after a restart, until its report 
   }),
 );
 
-it.effect("Gemini's used-up quota on a Google login is out for Gemini's models alone", () =>
-  Effect.gen(function* () {
-    const { layer, outages, publish, refuse, check } = yield* makeLogin(plan, {
+describe("a used-up Gemini quota on a Google login", () => {
+  const googleLogin = (limited: ReadonlyArray<ProviderOutage>) =>
+    makeLogin(plan, {
       driver: "antigravity",
-      names: ["gemini-4-neon", "claude-opus-5-5"],
-      known: { limited: [] },
+      names: ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "claude-opus-5-5"],
+      known: { limited },
     });
-    yield* Effect.gen(function* () {
-      yield* publish(90, week, "gemini-weekly");
-      yield* refuse("gemini-4-neon", week);
-      yield* TestClock.adjust("1 minute");
-      yield* publish(100, week, "gemini-weekly");
-      yield* settle;
-      const shown = outages().map(({ kind, model, resetsAt }) => [kind, model, resetsAt]);
-      assert.deepEqual(shown, [["usage_limit", "gemini-4-neon", week]]);
-      assert.propertyVal(yield* check("gemini-4-neon"), "kind", "usage_limit");
-      assert.isUndefined(yield* check("claude-opus-5-5"));
-      yield* publish(20, week, "gemini-weekly");
-      yield* settle;
-      assert.isEmpty(outages());
-    }).pipe(Effect.provide(layer));
-  }),
-);
+  const isOutForItsModels = Effect.fnUntraced(function* ({ outages, check }: Login) {
+    yield* settle;
+    assert.deepEqual(
+      outages().map(({ kind, model, resetsAt }) => [kind, model, resetsAt]),
+      ["gemini-4-neon", "gemini-4-hydrogen"].map((model) => ["usage_limit", model, week]),
+    );
+    assert.propertyVal(yield* check("gemini-4-hydrogen"), "kind", "usage_limit");
+    for (const model of ["gemini-4-carbon", "claude-opus-5-5"])
+      assert.isUndefined(yield* check(model));
+  });
+
+  it.effect("is out for its models alone, from the refusal to the refill", () =>
+    Effect.gen(function* () {
+      const login = yield* googleLogin([]);
+      const { outages, publish, refuse, answer } = login;
+      yield* Effect.gen(function* () {
+        yield* publish(90, week, "gemini-weekly");
+        yield* refuse("gemini-4-neon", week);
+        yield* isOutForItsModels(login);
+        yield* answer("claude-opus-5-5");
+        yield* isOutForItsModels(login);
+        yield* publish(100, week, "gemini-weekly");
+        yield* isOutForItsModels(login);
+        yield* publish(20, week, "gemini-weekly");
+        yield* settle;
+        assert.isEmpty(outages());
+      }).pipe(Effect.provide(login.layer));
+    }),
+  );
+
+  it.effect("is out for its models again after a restart, once Google's report is in", () =>
+    Effect.gen(function* () {
+      const login = yield* googleLogin([
+        { ...knownLogin, kind: "usage_limit", model: "gemini-4-neon", resetsAt: week },
+      ]);
+      yield* Effect.gen(function* () {
+        yield* TestClock.adjust("1 minute");
+        yield* login.publish(100, week, "gemini-weekly");
+        yield* isOutForItsModels(login);
+      }).pipe(Effect.provide(login.layer));
+    }),
+  );
+});
 
 it.effect("a look that a plan's limit refuses adds no second outage", () =>
   Effect.gen(function* () {

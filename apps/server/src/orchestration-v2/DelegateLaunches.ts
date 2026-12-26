@@ -342,6 +342,12 @@ const metersModel = (
     ? windowLimitsModel(window, model)
     : model !== null && window.modelIds.includes(model);
 
+const windowMetering = (reports: readonly UsageReport[], model: string | undefined) =>
+  reports
+    .filter(({ driver }) => driver === "antigravity")
+    .flatMap(({ usageLimits }) => usageLimits?.windows ?? [])
+    .find(({ modelIds }) => model !== undefined && modelIds?.includes(model));
+
 function limitingWindow(provider: UsageReport, model: QuotaHold["model"], now: number) {
   return model === undefined
     ? exhaustedUsageWindow(provider, now, null)
@@ -2421,19 +2427,26 @@ const make = Effect.gen(function* () {
         reset: restoring ? 0 : reset,
         ...(!restoring && isReported({ reset }, current ?? [], now) && { reported: true }),
       };
-      if (modelCooldown?.resetAt) {
-        const { model, resetAt, windowId } = modelCooldown;
-        const end = Date.parse(resetAt);
-        const id = windowId ?? model;
+      const metering =
+        restoring || modelCooldown || reset <= now
+          ? undefined
+          : windowMetering(current ?? [], model);
+      const holdModel = (id: string, held: Required<Pick<QuotaHold, "model" | "reset">>) => {
         const previous = account.modelResets.get(id);
-        const held = { model: windowId ? { id } : model, reset: end };
         const reported =
           (previous?.reported && previous.reset > now) || isReported(held, current ?? [], now);
-        if (end > Math.max(now, previous?.reset ?? 0))
+        if (held.reset > Math.max(now, previous?.reset ?? 0))
           account.modelResets.set(id, { ...held, at, auth, ...(reported && { reported: true }) });
-      }
+      };
+      if (modelCooldown?.resetAt) {
+        const { model, resetAt, windowId } = modelCooldown;
+        const reset = Date.parse(resetAt);
+        if (windowId) holdModel(windowId, { model: { id: windowId }, reset });
+        else holdModel(model, { model, reset });
+      } else if (metering) holdModel(metering.id, { model: metering, reset });
       if (current) reconcileModels(account, current, now, at);
-      if (!checkQuota) return yield* signal;
+      if (metering) limit(account, now, until);
+      if (metering || !checkQuota) return yield* signal;
       const quota = current ? reconcileQuota(hold, current, now) : hold;
       if (quota) {
         const previous = account.quota;

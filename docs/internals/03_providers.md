@@ -117,5 +117,9 @@ Traps that have broken multiple adapters:
 - **Gateway keys.** The threads of an instance that gives an `apiAddress` can run on several keys of
   that gateway. Its sessions and its text generation must both take `gatewayKey`: T3 asks a refused
   model through text generation, and on the wrong key one key's answer would count for another.
+- **Refusals worded as replies.** Antigravity writes a refused call as a chat message, ends the
+  prompt normally, and retries some refusals for minutes. The error itself is only in its session
+  log, so its turns and its text generation both read that. Taken for the model's reply, the message
+  would tell T3 that a model which is out still answers.
 - **Symlinked workspaces.** Test symlinked paths (such as macOS `/tmp`); providers that compare
   canonical paths break if cwd handling disagrees.

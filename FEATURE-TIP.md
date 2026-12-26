@@ -220,6 +220,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | T3 lists a model as out once its quota is used up on Antigravity: behind a gateway, and on a Google plan, where only the models on that quota wait (builds on #299, #320)                        | #404                                                             | 46d006c |
 | A new Antigravity thread names the reason when its gateway login needs a sign-in or is switched off, and T3 lists the model as out (builds on #323, #404)                                        | #419                                                             | b80b6d4 |
 | The Mac app signs what the user writes (PGP), each server checks it against keys pinned there, and agents quote it with its proof: Settings → Identity. Without a pinned key nothing changes     | #365                                                             | 0863d53 |
+| A page or HTML file in a chat is a still copy until you click, tap or Tab into it; leaving it, or switching to another window, puts the copy back. PDFs open in T3's viewer                      | #409                                                             | 0e63bbd |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

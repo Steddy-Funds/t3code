@@ -1,9 +1,11 @@
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { isMessageSigningFailedError } from "@t3tools/client-runtime/operations";
 
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import {
   AuthOrchestrationOperateScope,
+  type ChatAttachment,
   type EnvironmentId,
   type ProviderApprovalDecision,
   type RuntimeRequestId,
@@ -30,6 +32,7 @@ import {
 } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
+  computeComposerAttachmentHashes,
   getUploadedAttachments,
   refreshExpiredAttachmentUploads,
   useAttachmentUploadStore,
@@ -65,6 +68,8 @@ import {
   type PendingUserInput,
 } from "../../session-logic";
 import { readEnvironmentScope } from "../../state/session";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -73,6 +78,14 @@ import { toastManager } from "../ui/toast";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { returnPreparingComposerImagesFromThread } from "./preparingComposerImages";
 import { notifyIfDraftWorkPending } from "./pendingDraftWork";
+
+export interface PendingRequestSigningFailure {
+  readonly requestId: RuntimeRequestId;
+  readonly message: string;
+  readonly canSendUnsigned: boolean;
+  readonly onRetry: () => void;
+  readonly onSendUnsigned: () => void;
+}
 
 const EMPTY_PENDING_USER_INPUT_ANSWERS: Record<string, PendingUserInputDraftAnswer> = {};
 const NO_PENDING_REQUESTS = { approvals: [], userInputs: [] } as const;
@@ -330,6 +343,33 @@ export function usePendingThreadRequests(input: {
   const [respondingUserInputRequestIds, setRespondingUserInputRequestIds] = useState<
     RuntimeRequestId[]
   >([]);
+  type PendingSigningFailureEntry =
+    | {
+        readonly kind: "approval";
+        readonly requestId: RuntimeRequestId;
+        readonly decision: ProviderApprovalDecision;
+        readonly feedback: string | undefined;
+        readonly message: string;
+        readonly canSendUnsigned: boolean;
+      }
+    | {
+        readonly kind: "user_input";
+        readonly requestId: RuntimeRequestId;
+        readonly answers: Record<string, unknown>;
+        readonly message: string;
+        readonly canSendUnsigned: boolean;
+      };
+  const [signingFailureEntries, setSigningFailureEntries] = useState<
+    Record<string, PendingSigningFailureEntry>
+  >({});
+  const clearSigningFailure = (requestId: RuntimeRequestId) => {
+    setSigningFailureEntries((existing) => {
+      if (!(requestId in existing)) return existing;
+      const next = { ...existing };
+      delete next[requestId];
+      return next;
+    });
+  };
   const setPendingUserInputAnswersByRequestId = usePendingUserInputAnswers.setState;
   const setPendingUserInputQuestionIndexByRequestId = usePendingUserInputQuestionIndex.setState;
   const pendingRequests =
@@ -368,15 +408,14 @@ export function usePendingThreadRequests(input: {
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,
     feedback?: string,
+    options?: { readonly sendUnsigned?: boolean },
   ) => {
     if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
       return;
-    if (
-      pendingApprovals.find((approval) => approval.requestId === requestId)?.responseCapability !==
-      "live"
-    )
-      return;
+    const pendingApproval = pendingApprovals.find((approval) => approval.requestId === requestId);
+    if (pendingApproval?.responseCapability !== "live") return;
 
+    clearSigningFailure(requestId);
     setRespondingRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
     );
@@ -387,14 +426,48 @@ export function usePendingThreadRequests(input: {
         requestId,
         decision,
         ...(feedback === undefined ? {} : { feedback }),
+        ...(serverProjection?.thread.projectId === undefined
+          ? {}
+          : { projectId: serverProjection.thread.projectId }),
+        approval: {
+          requestKind: pendingApproval.requestKind,
+          ...(pendingApproval.detail === undefined ? {} : { prompt: pendingApproval.detail }),
+          ...(pendingApproval.reason === undefined ? {} : { reason: pendingApproval.reason }),
+          ...(pendingApproval.appName === undefined ? {} : { appName: pendingApproval.appName }),
+          ...(pendingApproval.pushHooks === undefined
+            ? {}
+            : { pushHooks: pendingApproval.pushHooks }),
+          ...(pendingApproval.options === undefined ? {} : { options: pendingApproval.options }),
+        },
+        ...(options?.sendUnsigned === true ? { sendUnsigned: true } : {}),
       },
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
-      setThreadError(
-        activeThreadId,
-        thrownErrorMessage(error, m) ?? m(msg("Failed to submit approval decision.")),
-      );
+      if (isMessageSigningFailedError(error)) {
+        const signedMessagesOnly =
+          appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.settings
+            .signedMessagesOnly === true;
+        const isPlainStop =
+          (decision === "decline" || decision === "cancel") &&
+          (feedback === undefined || feedback.trim().length === 0);
+        setSigningFailureEntries((existing) => ({
+          ...existing,
+          [requestId]: {
+            kind: "approval",
+            requestId,
+            decision,
+            feedback,
+            message: error.message,
+            canSendUnsigned: !signedMessagesOnly || isPlainStop,
+          },
+        }));
+      } else {
+        setThreadError(
+          activeThreadId,
+          thrownErrorMessage(error, m) ?? m(msg("Failed to submit approval decision.")),
+        );
+      }
     }
     setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
     return result;
@@ -404,6 +477,7 @@ export function usePendingThreadRequests(input: {
   const onRespondToUserInput = async (
     requestId: RuntimeRequestId,
     answers: Record<string, unknown>,
+    options?: { readonly sendUnsigned?: boolean },
   ) => {
     if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
       return;
@@ -412,6 +486,7 @@ export function usePendingThreadRequests(input: {
     const responseKey = JSON.stringify([environmentId, activeThreadId, requestId]);
     if (userInputResponsesInFlight.current.has(responseKey)) return;
     userInputResponsesInFlight.current.add(responseKey);
+    clearSigningFailure(requestId);
     const answerDraftKey = userInputDraftKey(environmentId, activeThreadId, requestId);
     const answerDraftBeforePreparation = usePendingUserInputAnswers.getState()[answerDraftKey];
     setRespondingUserInputRequestIds((existing) =>
@@ -419,6 +494,10 @@ export function usePendingThreadRequests(input: {
     );
     const prepareAndRespond = async () => {
       const attachmentsByQuestionId = new Map<string, UserInputAttachments[string]>();
+      const attachmentPairs: Array<{
+        readonly persisted: ChatAttachment;
+        readonly source: ComposerThreadDraftState["images"][number] | ComposerThreadDraftState["files"][number] | undefined;
+      }> = [];
       const providerAnswers = { ...answers };
       const threadDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
       const pick =
@@ -439,7 +518,6 @@ export function usePendingThreadRequests(input: {
       });
       for (const { question, target, draft } of questionDrafts) {
         if ((useQuestionAttachmentPreparation.getState().counts[target] ?? 0) > 0) return;
-        // A skipped optional question has no entry and must not gain an undefined one.
         if (Object.hasOwn(answers, question.id)) {
           providerAnswers[question.id] = projectPendingUserInputAnswer(
             answers[question.id],
@@ -474,6 +552,9 @@ export function usePendingThreadRequests(input: {
           return;
         }
         attachmentsByQuestionId.set(question.id, uploaded as UserInputAttachments[string]);
+        for (const [index, persisted] of uploaded.entries()) {
+          attachmentPairs.push({ persisted, source: attachments[index] });
+        }
       }
       if (
         usePendingUserInputAnswers.getState()[answerDraftKey] !== answerDraftBeforePreparation ||
@@ -499,18 +580,48 @@ export function usePendingThreadRequests(input: {
           threadId: activeThreadId,
           requestId,
           answers: providerAnswers,
+          ...(serverProjection?.thread.projectId === undefined
+            ? {}
+            : { projectId: serverProjection.thread.projectId }),
+          questions: pendingInput.questions,
+          responseMode: pendingInput.responseCapability === "message" ? "message" : "live",
           ...questionAnswerModel(pendingInput, serverProjection?.thread.modelSelection, pick),
           ...(attachmentsByQuestionId.size > 0
-            ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
+            ? {
+                attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId),
+                attachmentHashes: () =>
+                  computeComposerAttachmentHashes(
+                    attachmentPairs.map((pair) => pair.persisted),
+                    attachmentPairs.map((pair) => pair.source),
+                    environmentId,
+                  ),
+              }
             : {}),
+          ...(options?.sendUnsigned === true ? { sendUnsigned: true } : {}),
         },
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
-        setThreadError(
-          activeThreadId,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to submit user input.")),
-        );
+        if (isMessageSigningFailedError(error)) {
+          const signedMessagesOnly =
+            appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.settings
+              .signedMessagesOnly === true;
+          setSigningFailureEntries((existing) => ({
+            ...existing,
+            [requestId]: {
+              kind: "user_input",
+              requestId,
+              answers,
+              message: error.message,
+              canSendUnsigned: !signedMessagesOnly,
+            },
+          }));
+        } else {
+          setThreadError(
+            activeThreadId,
+            thrownErrorMessage(error, m) ?? m(msg("Failed to submit user input.")),
+          );
+        }
       }
       return result;
     };
@@ -519,6 +630,40 @@ export function usePendingThreadRequests(input: {
       setRespondingUserInputRequestIds((existing) => existing.filter((id) => id !== requestId));
     });
   };
+  const onRespondToUserInputStable = useStableCallback(onRespondToUserInput);
+
+  const signingFailures: Record<string, PendingRequestSigningFailure> = Object.fromEntries(
+    Object.entries(signingFailureEntries).map(([requestId, entry]) => [
+      requestId,
+      entry.kind === "approval"
+        ? {
+            requestId: entry.requestId,
+            message: entry.message,
+            canSendUnsigned: entry.canSendUnsigned,
+            onRetry: () => {
+              void onRespondToApprovalStable(entry.requestId, entry.decision, entry.feedback);
+            },
+            onSendUnsigned: () => {
+              void onRespondToApprovalStable(entry.requestId, entry.decision, entry.feedback, {
+                sendUnsigned: true,
+              });
+            },
+          }
+        : {
+            requestId: entry.requestId,
+            message: entry.message,
+            canSendUnsigned: entry.canSendUnsigned,
+            onRetry: () => {
+              void onRespondToUserInputStable(entry.requestId, entry.answers);
+            },
+            onSendUnsigned: () => {
+              void onRespondToUserInputStable(entry.requestId, entry.answers, {
+                sendUnsigned: true,
+              });
+            },
+          },
+    ]),
+  );
 
   const onDismissUserInput = async (requestId: RuntimeRequestId) => {
     if (!activeThreadId) return;
@@ -757,6 +902,7 @@ export function usePendingThreadRequests(input: {
     activePendingUserInput,
     activePendingIsResponding,
     respondingRequestIds,
+    signingFailures,
     onRespondToApproval: onRespondToApprovalStable,
     onDismissUserInput: onDismissUserInputStable,
     onSelectActivePendingUserInputOption: onSelectActivePendingUserInputOptionStable,

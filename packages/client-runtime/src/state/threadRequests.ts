@@ -1,6 +1,7 @@
 import type {
   EnvironmentId,
   ModelSelection,
+  ProjectId,
   ScopedThreadRef,
   ThreadId,
   OrchestrationV2ThreadProjection,
@@ -677,6 +678,7 @@ export function createQuestionHistoryProjector<
 
 export interface ChildThreadApproval {
   readonly thread: ScopedThreadRef;
+  readonly projectId?: ProjectId;
   readonly title: string;
   readonly approval: ThreadPendingApproval;
 }
@@ -693,9 +695,9 @@ export function createChildThreadApprovalsAtom(input: {
       const next = get(input.childThreadInputsAtom(parseThreadKey(key))).flatMap((child) => {
         if (!child.hasPendingApprovals) return [];
         const thread = { environmentId: child.environmentId, threadId: child.id };
-        // Only children asking for approval need a detail subscription.
         return (get(input.pendingRequestsAtom(thread))?.approvals ?? []).map((approval) => ({
           thread,
+          projectId: child.projectId,
           title: child.title,
           approval,
         }));

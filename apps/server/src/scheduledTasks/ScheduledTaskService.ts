@@ -1,11 +1,13 @@
 import {
   CommandId,
   MessageId,
+  MessageSignature,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProjectId,
   ScheduledTask,
   ScheduledTaskError,
   ScheduledTaskId,
+  SignedMessageSubmission,
   ThreadId,
   ScheduledTaskWebhookDeliveryId,
   type ScheduledTaskDeleteInput,
@@ -69,7 +71,11 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import {
   OrchestratorDispatchError,
   OrchestratorThreadMovedError,
+  VerifiedMessageSignature,
 } from "../orchestration-v2/Orchestrator.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as IdentityRoster from "../identity/IdentityRoster.ts";
+import * as SignatureCheck from "../identity/SignatureCheck.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -221,6 +227,18 @@ const webhookFilters = (filters: ReadonlyArray<ScheduledTaskWebhookFilter> | und
 
 const decodeTask = Schema.decodeUnknownEffect(ScheduledTask);
 const decodeTaskId = Schema.decodeUnknownOption(ScheduledTaskId);
+const decodeSignedSubmissionJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(SignedMessageSubmission),
+);
+const encodeSignedSubmissionJson = Schema.encodeEffect(
+  Schema.fromJsonString(SignedMessageSubmission),
+);
+const decodeMessageSignatureJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(MessageSignature),
+);
+const encodeMessageSignatureJson = Schema.encodeEffect(
+  Schema.fromJsonString(MessageSignature),
+);
 const decodeScheduleJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.schedule),
 );
@@ -281,6 +299,15 @@ interface ScheduledTaskRow {
   readonly gate_script: string | null;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
+  readonly signature_json?: string | null;
+}
+
+interface ScheduledTaskSignatureRow {
+  readonly task_id: string;
+  readonly prompt: string;
+  readonly submission_json: string;
+  readonly signature_json: string;
+  readonly updated_at: string;
 }
 
 interface WebhookDeliveryRow {
@@ -533,6 +560,12 @@ const decodeRow = Effect.fnUntraced(
     const { place } = yield* decodeStoredPlaceJson(row.workspace_strategy_json);
     const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
     const builtIn = BUILT_IN_TASKS.get(row.task_id);
+    const signature =
+      row.signature_json == null
+        ? undefined
+        : yield* decodeMessageSignatureJson(row.signature_json).pipe(
+            Effect.orElseSucceed(() => undefined),
+          );
     return yield* decodeTask({
       id: row.task_id,
       title: row.title,
@@ -562,6 +595,7 @@ const decodeRow = Effect.fnUntraced(
       ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
       ...(webhook === undefined ? {} : { webhook }),
       ...(builtIn === undefined ? {} : { builtIn }),
+      ...(signature === undefined ? {} : { signature }),
     });
   },
   (effect, row, _origin?) =>
@@ -639,6 +673,24 @@ export const layer = Layer.effect(
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
     const compute = yield* ComputeService;
+    const maybeSignatureCheck = yield* Effect.serviceOption(SignatureCheck.SignatureCheck);
+    const maybeIdentityRoster = yield* Effect.serviceOption(IdentityRoster.IdentityRoster);
+    const maybeServerEnvironment = yield* Effect.serviceOption(
+      ServerEnvironment.ServerEnvironmentIdentity,
+    );
+    yield* sql`
+      CREATE TABLE IF NOT EXISTS scheduled_task_signatures (
+        task_id TEXT PRIMARY KEY,
+        prompt TEXT NOT NULL,
+        submission_json TEXT NOT NULL,
+        signature_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    `.pipe(
+      Effect.mapError((cause) =>
+        taskError("Could not initialize scheduled_task_signatures table.", { cause }),
+      ),
+    );
     // Scratch, and a plain folder holding no repository, cannot hold a worktree; a plain
     // folder that holds repositories gets a task folder, as a hand-started thread does.
     // Checked at fire time too: rows saved before this fallback, or whose folder has
@@ -702,40 +754,201 @@ export const layer = Layer.effect(
       Effect.asVoid,
     );
 
+    const verifyScheduledTaskSignature = Effect.fn(
+      "ScheduledTaskService.verifyScheduledTaskSignature",
+    )(function* (
+      taskId: ScheduledTaskId,
+      prompt: string,
+      submission: SignedMessageSubmission,
+    ): Effect.fn.Return<MessageSignature | undefined, ScheduledTaskError> {
+      if (Option.isNone(maybeSignatureCheck) || Option.isNone(maybeServerEnvironment)) {
+        return undefined;
+      }
+      const environmentId = yield* maybeServerEnvironment.value.getEnvironmentId;
+      const checked = yield* maybeSignatureCheck.value
+        .check(submission, prompt, {
+          expectedTo: { environmentId, threadId: ThreadId.make(taskId) },
+          expectedMessageId: MessageId.make(taskId),
+          files: [],
+          hasContextExpectation: true,
+          checkReplay: false,
+        })
+        .pipe(
+          Effect.mapError((cause) =>
+            taskError("Could not verify scheduled task signature.", { taskId, cause }),
+          ),
+        );
+      if (checked.verdict.is !== "bad" && submission.statement.kind !== "schedule") {
+        return { ...checked, verdict: { is: "bad", why: "mismatch" } };
+      }
+      return checked;
+    });
+
+    const readTaskSignatureRow = (id: ScheduledTaskId) =>
+      sql<ScheduledTaskSignatureRow>`
+        SELECT task_id, prompt, submission_json, signature_json, updated_at
+        FROM scheduled_task_signatures
+        WHERE task_id = ${id}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.map((rows) => rows[0] ?? null),
+        Effect.mapError((cause) =>
+          taskError("Could not load scheduled task signature.", { taskId: id, cause }),
+        ),
+      );
+
+    const saveTaskSignature = Effect.fn("ScheduledTaskService.saveTaskSignature")(function* (
+      taskId: ScheduledTaskId,
+      prompt: string,
+      submission: SignedMessageSubmission,
+      signature: MessageSignature,
+      updatedAtIso: string,
+    ) {
+      const submissionJson = yield* encodeSignedSubmissionJson(submission).pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not encode scheduled task signature submission.", { taskId, cause }),
+        ),
+      );
+      const signatureJson = yield* encodeMessageSignatureJson(signature).pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not encode scheduled task signature.", { taskId, cause }),
+        ),
+      );
+      yield* sql`
+        INSERT INTO scheduled_task_signatures (
+          task_id,
+          prompt,
+          submission_json,
+          signature_json,
+          updated_at
+        )
+        VALUES (
+          ${taskId},
+          ${prompt},
+          ${submissionJson},
+          ${signatureJson},
+          ${updatedAtIso}
+        )
+        ON CONFLICT(task_id) DO UPDATE SET
+          prompt = excluded.prompt,
+          submission_json = excluded.submission_json,
+          signature_json = excluded.signature_json,
+          updated_at = excluded.updated_at
+      `.pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not save scheduled task signature.", { taskId, cause }),
+        ),
+      );
+    });
+
+    const deleteTaskSignature = (taskId: ScheduledTaskId) =>
+      sql`DELETE FROM scheduled_task_signatures WHERE task_id = ${taskId}`.pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not delete scheduled task signature.", { taskId, cause }),
+        ),
+      );
+
+    const sameSignatureState = (left: MessageSignature, right: MessageSignature): boolean => {
+      if (left.fingerprint !== right.fingerprint || left.verdict.is !== right.verdict.is) {
+        return false;
+      }
+      if (left.verdict.is === "bad" && right.verdict.is === "bad") {
+        return left.verdict.why === right.verdict.why;
+      }
+      return true;
+    };
+
+    const recheckStoredTaskSignatures = Effect.fn(
+      "ScheduledTaskService.recheckStoredTaskSignatures",
+    )(function* () {
+      if (Option.isNone(maybeSignatureCheck) || Option.isNone(maybeServerEnvironment)) {
+        return;
+      }
+      const rows = yield* sql<ScheduledTaskSignatureRow>`
+        SELECT task_id, prompt, submission_json, signature_json, updated_at
+        FROM scheduled_task_signatures
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.orElseSucceed(() => [] as ReadonlyArray<ScheduledTaskSignatureRow>),
+      );
+      let changed = false;
+      for (const row of rows) {
+        const taskId = ScheduledTaskId.make(row.task_id);
+        const decodedSubmission = yield* decodeSignedSubmissionJson(row.submission_json).pipe(
+          Effect.option,
+        );
+        if (Option.isNone(decodedSubmission)) continue;
+        const next = yield* verifyScheduledTaskSignature(
+          taskId,
+          row.prompt,
+          decodedSubmission.value,
+        ).pipe(Effect.option);
+        if (Option.isNone(next) || next.value === undefined) continue;
+        const previous = yield* decodeMessageSignatureJson(row.signature_json).pipe(Effect.option);
+        const verdictChanged =
+          Option.isNone(previous) || !sameSignatureState(previous.value, next.value);
+        if (!verdictChanged) continue;
+        const signatureJson = yield* encodeMessageSignatureJson(next.value).pipe(Effect.option);
+        if (Option.isNone(signatureJson)) continue;
+        yield* sql`
+          UPDATE scheduled_task_signatures
+          SET signature_json = ${signatureJson.value}, updated_at = ${next.value.checkedAt}
+          WHERE task_id = ${row.task_id} AND prompt = ${row.prompt} AND submission_json = ${row.submission_json}
+        `.pipe(Effect.ignore);
+        changed = true;
+      }
+      if (changed) {
+        yield* notifyChanged;
+      }
+    });
+
+    if (Option.isSome(maybeIdentityRoster) && Option.isSome(maybeSignatureCheck)) {
+      yield* maybeIdentityRoster.value.changes.pipe(
+        Stream.drop(1),
+        Stream.runForEach(() => recheckStoredTaskSignatures()),
+        Effect.ignore,
+        Effect.forkIn(serviceScope),
+      );
+    }
+
     const selectAllRows = () =>
       sql<ScheduledTaskRow>`
       SELECT
-        task_id,
-        title,
-        prompt,
-        enabled,
-        schedule_json,
-        project_id,
-        thread_id,
-        thread_mode,
-        send_mode,
-        workspace_strategy_json,
-        model_selection_json,
-        runtime_mode,
-        interaction_mode,
-        created_by,
-        creation_source,
-        created_at,
-        updated_at,
-        next_run_at,
-        last_run_at,
-        last_run_status,
-        last_run_error,
-        last_run_queued,
-        pending_outcome_message_id,
-        run_count,
-        gate_script,
-        webhook_token,
-        webhook_secret
+        scheduled_tasks.task_id,
+        scheduled_tasks.title,
+        scheduled_tasks.prompt,
+        scheduled_tasks.enabled,
+        scheduled_tasks.schedule_json,
+        scheduled_tasks.project_id,
+        scheduled_tasks.thread_id,
+        scheduled_tasks.thread_mode,
+        scheduled_tasks.send_mode,
+        scheduled_tasks.workspace_strategy_json,
+        scheduled_tasks.model_selection_json,
+        scheduled_tasks.runtime_mode,
+        scheduled_tasks.interaction_mode,
+        scheduled_tasks.created_by,
+        scheduled_tasks.creation_source,
+        scheduled_tasks.created_at,
+        scheduled_tasks.updated_at,
+        scheduled_tasks.next_run_at,
+        scheduled_tasks.last_run_at,
+        scheduled_tasks.last_run_status,
+        scheduled_tasks.last_run_error,
+        scheduled_tasks.last_run_queued,
+        scheduled_tasks.pending_outcome_message_id,
+        scheduled_tasks.run_count,
+        scheduled_tasks.gate_script,
+        scheduled_tasks.webhook_token,
+        scheduled_tasks.webhook_secret,
+        scheduled_task_signatures.signature_json
       FROM scheduled_tasks
+      LEFT JOIN scheduled_task_signatures
+        ON scheduled_task_signatures.task_id = scheduled_tasks.task_id
+        AND scheduled_task_signatures.prompt = scheduled_tasks.prompt
       -- Not updated_at: toggles, runs and edits rewrite it, and clients render
       -- this order as-is, so rows would move under the pointer.
-      ORDER BY created_at DESC, task_id ASC
+      ORDER BY scheduled_tasks.created_at DESC, scheduled_tasks.task_id ASC
     `.pipe(NodeSqliteClient.readOnly);
 
     const listRows = Effect.fn("ScheduledTaskService.listRows")(function* () {
@@ -754,35 +967,39 @@ export const layer = Layer.effect(
     const getRows = (id: ScheduledTaskId) =>
       sql<ScheduledTaskRow>`
       SELECT
-        task_id,
-        title,
-        prompt,
-        enabled,
-        schedule_json,
-        project_id,
-        thread_id,
-        thread_mode,
-        send_mode,
-        workspace_strategy_json,
-        model_selection_json,
-        runtime_mode,
-        interaction_mode,
-        created_by,
-        creation_source,
-        created_at,
-        updated_at,
-        next_run_at,
-        last_run_at,
-        last_run_status,
-        last_run_error,
-        last_run_queued,
-        pending_outcome_message_id,
-        run_count,
-        gate_script,
-        webhook_token,
-        webhook_secret
+        scheduled_tasks.task_id,
+        scheduled_tasks.title,
+        scheduled_tasks.prompt,
+        scheduled_tasks.enabled,
+        scheduled_tasks.schedule_json,
+        scheduled_tasks.project_id,
+        scheduled_tasks.thread_id,
+        scheduled_tasks.thread_mode,
+        scheduled_tasks.send_mode,
+        scheduled_tasks.workspace_strategy_json,
+        scheduled_tasks.model_selection_json,
+        scheduled_tasks.runtime_mode,
+        scheduled_tasks.interaction_mode,
+        scheduled_tasks.created_by,
+        scheduled_tasks.creation_source,
+        scheduled_tasks.created_at,
+        scheduled_tasks.updated_at,
+        scheduled_tasks.next_run_at,
+        scheduled_tasks.last_run_at,
+        scheduled_tasks.last_run_status,
+        scheduled_tasks.last_run_error,
+        scheduled_tasks.last_run_queued,
+        scheduled_tasks.pending_outcome_message_id,
+        scheduled_tasks.run_count,
+        scheduled_tasks.gate_script,
+        scheduled_tasks.webhook_token,
+        scheduled_tasks.webhook_secret,
+        scheduled_task_signatures.signature_json
       FROM scheduled_tasks
-      WHERE task_id = ${id}
+      LEFT JOIN scheduled_task_signatures
+        ON scheduled_task_signatures.task_id = scheduled_tasks.task_id
+        AND scheduled_task_signatures.prompt = scheduled_tasks.prompt
+      WHERE scheduled_tasks.task_id = ${id}
     `.pipe(NodeSqliteClient.readOnly);
 
     const findTaskWithOutcome = Effect.fn("ScheduledTaskService.findTask")(function* (
@@ -974,6 +1191,7 @@ export const layer = Layer.effect(
       sql
         .withTransaction(
           sql`DELETE FROM scheduled_task_webhook_deliveries WHERE task_id = ${id}`.pipe(
+            Effect.andThen(sql`DELETE FROM scheduled_task_signatures WHERE task_id = ${id}`),
             Effect.andThen(sql`DELETE FROM scheduled_tasks WHERE task_id = ${id}`),
           ),
         )
@@ -1666,6 +1884,39 @@ export const layer = Layer.effect(
         const prompt = webhook?.prompt ?? active.prompt;
         const threadMode = scheduledTaskThreadMode(active);
 
+        let verifiedRunSignature: MessageSignature | undefined;
+        const storedSignatureRow = yield* readTaskSignatureRow(active.id).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        if (storedSignatureRow !== null && storedSignatureRow.prompt === prompt) {
+          const decodedSubmission = yield* decodeSignedSubmissionJson(
+            storedSignatureRow.submission_json,
+          ).pipe(Effect.option);
+          if (Option.isSome(decodedSubmission)) {
+            const checked = yield* verifyScheduledTaskSignature(
+              active.id,
+              prompt,
+              decodedSubmission.value,
+            ).pipe(Effect.option);
+            if (Option.isSome(checked) && checked.value !== undefined) {
+              verifiedRunSignature = checked.value;
+              const previous = yield* decodeMessageSignatureJson(
+                storedSignatureRow.signature_json,
+              ).pipe(Effect.option);
+              if (Option.isNone(previous) || !sameSignatureState(previous.value, checked.value)) {
+                yield* saveTaskSignature(
+                  active.id,
+                  prompt,
+                  decodedSubmission.value,
+                  checked.value,
+                  checked.value.checkedAt,
+                ).pipe(Effect.ignore);
+                yield* notifyChanged;
+              }
+            }
+          }
+        }
+
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);
         // The orchestrator queues a steer-or-start prompt that would not join the running turn as is.
         const boundMode = scheduledTaskEffectiveSendMode(active);
@@ -1692,6 +1943,18 @@ export const layer = Layer.effect(
               creationSource: active.creationSource,
             })
             .pipe(
+              Effect.provideService(
+                VerifiedMessageSignature,
+                verifiedRunSignature === undefined
+                  ? undefined
+                  : {
+                      commandId,
+                      threadId,
+                      messageId,
+                      text: prompt,
+                      signature: verifiedRunSignature,
+                    },
+              ),
               Effect.catchTags({
                 ThreadManagementThreadNotFoundError: (error) =>
                   retries === 0
@@ -1764,24 +2027,48 @@ export const layer = Layer.effect(
                   ? launchMachineBuckets
                   : resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
                       Effect.flatMap((workspaceStrategy) =>
-                        threadLaunch.launch({
-                          commandId,
-                          projectId: active.projectId,
-                          title: active.title,
-                          titleRenamed: true,
-                          modelSelection: active.modelSelection,
-                          runtimeMode: active.runtimeMode,
-                          interactionMode: active.interactionMode,
-                          workspaceStrategy,
-                          place: active.place ?? "machine",
-                          initialMessage: {
-                            messageId,
-                            scheduledTaskId: active.id,
-                            text: prompt,
-                            attachments: [],
-                          },
-                          createdBy: active.createdBy,
-                          creationSource: active.creationSource,
+                        Effect.gen(function* () {
+                          const launchThreadId =
+                            verifiedRunSignature === undefined
+                              ? undefined
+                              : ThreadId.make(
+                                  `thread:${yield* random.uuidV4().pipe(Effect.orDie)}`,
+                                );
+                          return yield* threadLaunch
+                            .launch({
+                              commandId,
+                              ...(launchThreadId === undefined ? {} : { threadId: launchThreadId }),
+                              projectId: active.projectId,
+                              title: active.title,
+                              titleRenamed: true,
+                              modelSelection: active.modelSelection,
+                              runtimeMode: active.runtimeMode,
+                              interactionMode: active.interactionMode,
+                              workspaceStrategy,
+                              place: active.place ?? "machine",
+                              initialMessage: {
+                                messageId,
+                                scheduledTaskId: active.id,
+                                text: prompt,
+                                attachments: [],
+                              },
+                              createdBy: active.createdBy,
+                              creationSource: active.creationSource,
+                            })
+                            .pipe(
+                              Effect.provideService(
+                                VerifiedMessageSignature,
+                                verifiedRunSignature === undefined || launchThreadId === undefined
+                                  ? undefined
+                                  : {
+                                      commandId,
+                                      threadId: launchThreadId,
+                                      messageId,
+                                      text: prompt,
+                                      signature: verifiedRunSignature,
+                                    },
+                              ),
+                            );
                         }),
                       ),
                       Effect.map((launched) => launched.threadId),
@@ -2413,6 +2700,19 @@ export const layer = Layer.effect(
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
         webhook,
       );
+      const isAgentEdit = input.createdBy === "agent" || input.creationSource === "mcp";
+      if (isAgentEdit) {
+        yield* deleteTaskSignature(id);
+      } else if (input.signature !== undefined) {
+        const verified = yield* verifyScheduledTaskSignature(id, input.prompt, input.signature);
+        if (verified !== undefined) {
+          yield* saveTaskSignature(id, input.prompt, input.signature, verified, iso(now));
+        } else {
+          yield* deleteTaskSignature(id);
+        }
+      } else if (existingTask === null || existingTask.prompt !== input.prompt) {
+        yield* deleteTaskSignature(id);
+      }
       yield* notifyChanged;
       return { task: (yield* findTask(id)) ?? task };
     });
@@ -2520,6 +2820,10 @@ export const layer = Layer.effect(
           Effect.gen(function* () {
             yield* sql`
             DELETE FROM scheduled_task_webhook_deliveries
+            WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id = ${threadId})
+          `;
+            yield* sql`
+            DELETE FROM scheduled_task_signatures
             WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id = ${threadId})
           `;
             return yield* sql<{ task_id: ScheduledTaskId }>`

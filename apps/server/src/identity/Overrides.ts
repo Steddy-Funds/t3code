@@ -24,6 +24,7 @@ import {
   type QuotedSigner,
   type RosterKey,
 } from "@t3tools/contracts";
+import { isOverridableMessageId } from "@t3tools/shared/questionAnswers";
 import { compareIsoInstants, normalizeFingerprint } from "@t3tools/shared/signatureVerify";
 import { extractSignatureBody, sha256Hex } from "@t3tools/shared/signedText";
 import * as Context from "effect/Context";
@@ -1185,6 +1186,13 @@ const make = Effect.gen(function* () {
         status: "rejected" as const,
         code: "invalid_input" as const,
         message: "A message cannot override itself.",
+      };
+    }
+    if (!isOverridableMessageId(target.messageId)) {
+      return {
+        status: "rejected" as const,
+        code: "invalid_input" as const,
+        message: "Answered questions and approvals cannot be withdrawn or replaced.",
       };
     }
     if (Option.isNone(DateTime.make(input.statement.date))) {

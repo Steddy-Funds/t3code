@@ -331,7 +331,10 @@ import {
   type ComposerPromptHistory,
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
-import { usePendingUserInputDraft } from "./usePendingThreadRequests";
+import {
+  usePendingUserInputDraft,
+  type PendingRequestSigningFailure,
+} from "./usePendingThreadRequests";
 import type { PendingApproval, PendingUserInput } from "../../session-logic";
 import {
   composerRunsDraftLocally,
@@ -564,6 +567,7 @@ export interface ChatComposerProps {
   pendingUserInputs: PendingUserInput[];
   activePendingIsResponding: boolean;
   respondingRequestIds: RuntimeRequestId[];
+  userInputSigningFailure?: PendingRequestSigningFailure | undefined;
 
   runtimeMode: RuntimeMode;
   defaultRuntimeMode?: RuntimeMode;
@@ -781,6 +785,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     pendingUserInputs: incomingPendingUserInputs,
     activePendingIsResponding: incomingPendingIsResponding,
     respondingRequestIds,
+    userInputSigningFailure,
     runtimeMode,
     lockedProvider,
     providerStatuses,
@@ -4998,6 +5003,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         ? [...respondingRequestIds, activePendingUserInput.requestId]
                         : respondingRequestIds
                     }
+                    signingFailure={userInputSigningFailure}
                     answers={activePendingDraftAnswers}
                     questionIndex={activePendingQuestionIndex}
                     onToggleOption={onSelectActivePendingUserInputOption}

@@ -36,6 +36,14 @@ import {
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import {
+  approvalFeedbackRequestId,
+  approvalMessageId,
+  approvalRequestAnswerValue,
+  approvalRequestIdFromMessageId,
+  formatApprovalSignedText,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
+import {
   canonicalAnswerSha256,
   extractSignatureBody,
   sha256Hex,
@@ -526,16 +534,9 @@ const turnItemRequestAnswerValue = (
   >,
 ): { readonly text: string; readonly hashValue: unknown } => {
   if (item.type === "user_input_request") {
-    const lines = item.questions.map((question) => {
-      const opts = question.options.map((option) => `- ${option.label}: ${option.description}`);
-      return [question.header, question.question, ...opts].filter(Boolean).join("\n");
-    });
-    return { text: lines.join("\n\n"), hashValue: item.questions };
+    return userInputRequestAnswerValue(item.questions);
   }
-  const approvalText = [item.requestKind, item.prompt ?? item.title ?? "", item.reason ?? ""]
-    .filter(Boolean)
-    .join("\n");
-  return { text: approvalText, hashValue: approvalText };
+  return approvalRequestAnswerValue(item);
 };
 
 const resolveAnswersForMessage = (input: {
@@ -1145,11 +1146,55 @@ const make = Effect.gen(function* () {
       .getProjectThreadRecords({ projectId: shell.projectId, threadId: shell.id }, [
         "messages",
         "turnItems",
+        "runtimeRequests",
       ])
       .pipe(Effect.orElseSucceed(() => null));
     if (records === null) return null;
 
-    const direct = records.messages.find((candidate) => candidate.id === messageId);
+    const approvalRequestId =
+      approvalRequestIdFromMessageId(messageId) ?? approvalFeedbackRequestId(messageId);
+    const approvalRequest =
+      approvalRequestId === undefined
+        ? undefined
+        : records.runtimeRequests.find(
+            (candidate) =>
+              candidate.id === approvalRequestId &&
+              candidate.status === "resolved" &&
+              candidate.decision !== undefined,
+          );
+    const approvalItem =
+      approvalRequest === undefined
+        ? undefined
+        : records.turnItems.findLast(
+            (item) => item.type === "approval_request" && item.requestId === approvalRequest.id,
+          );
+    const approvalMessage =
+      approvalRequest !== undefined && approvalRequest.decision !== undefined
+        ? ({
+            id: approvalMessageId(approvalRequest.id),
+            threadId: shell.id,
+            runId: null,
+            nodeId: approvalRequest.nodeId,
+            role: "user" as const,
+            text: formatApprovalSignedText({
+              decision: approvalRequest.decision,
+              options: approvalItem?.type === "approval_request" ? approvalItem.options : undefined,
+              feedback: approvalRequest.feedback,
+            }),
+            attachments: [],
+            streaming: false,
+            createdBy: "user" as const,
+            creationSource: "server" as const,
+            createdAt: approvalRequest.resolvedAt ?? approvalRequest.createdAt,
+            updatedAt: approvalRequest.resolvedAt ?? approvalRequest.createdAt,
+            ...(approvalRequest.signature === undefined
+              ? {}
+              : { signature: approvalRequest.signature }),
+          } satisfies OrchestrationV2ConversationMessage)
+        : undefined;
+
+    const direct =
+      approvalMessage ?? records.messages.find((candidate) => candidate.id === messageId);
     if (direct !== undefined) {
       const embedded = (direct.context?.records ?? []).filter(
         (record): record is QuoteContextRecord => record.kind === "quote" && "request" in record,

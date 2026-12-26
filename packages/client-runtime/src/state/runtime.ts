@@ -1212,6 +1212,7 @@ export function createEnvironmentRpcCommand<
   TTag extends EnvironmentUnaryRpcTag,
   Input extends EnvironmentRpcInput<TTag> = EnvironmentRpcInput<TTag>,
   Started = undefined,
+  ExtraError = never,
 >(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   options: {
@@ -1231,7 +1232,7 @@ export function createEnvironmentRpcCommand<
       environmentId: EnvironmentIdType,
     ) => Effect.Effect<
       EnvironmentRpcSuccess<TTag>,
-      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError,
+      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError | ExtraError,
       EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
     >;
     readonly scheduler?: AtomCommandScheduler;
@@ -1272,11 +1273,15 @@ export function createEnvironmentRpcCommand<
       // Routing requires consent on the origin as well as the actual destination.
       // The transport check below deliberately checks the destination again.
       return permissions.authorize(registry, environmentId, input).pipe(
-        Effect.andThen(() => {
+        Effect.flatMap((): Effect.Effect<
+          EnvironmentRpcSuccess<TTag>,
+          EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError | ExtraError,
+          EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
+        > => {
           started = options.onStart?.(target, registry);
-          return (
-            options.execute?.(input, registry, environmentId) ?? requestGuarded(options.tag, input)
-          );
+          return options.execute !== undefined
+            ? options.execute(input, registry, environmentId)
+            : requestGuarded(options.tag, input);
         }),
         Effect.tap(
           (result) => options.onSuccess?.(target, registry, result, started) ?? Effect.void,

@@ -905,6 +905,49 @@ function signatureNote(
   return `[T3 Code: ${breakSenderImitations(notes.join(" ")).replace(/[\r\n\]]/gu, " ")}]`;
 }
 
+function scheduledTaskSignatureNote(
+  scheduledTaskId: ScheduledTaskId,
+  signature: MessageSignature,
+  identity: MessageSenderIdentity | undefined,
+) {
+  const base = `scheduled task ${JSON.stringify(scheduledTaskId)} sent this prompt, not the user typing in this chat.`;
+  const { statement, verdict } = signature;
+  const normalizedFingerprint = signature.fingerprint.trim().toUpperCase();
+  const key =
+    normalizedFingerprint.length > 0
+      ? identity?.keys.find(
+          (candidate) => candidate.fingerprint.trim().toUpperCase() === normalizedFingerprint,
+        )
+      : undefined;
+  const signerLabel = key
+    ? `${key.person}${key.github.length ? ` (GitHub ${key.github.join(", ")})` : ""}`
+    : undefined;
+  const notes = [base];
+  if (verdict.is === "bad") {
+    if (verdict.why === "key_removed") {
+      notes.push(
+        key?.removedAt !== undefined && signerLabel !== undefined
+          ? `The key that signed this prompt (${signerLabel}) was removed on ${key.removedAt}.`
+          : "The key that signed this prompt was removed.",
+      );
+    } else {
+      notes.push(`Its prompt carries a signature that doesn't hold: ${verdict.why}.`);
+    }
+  } else if (verdict.is === "unknown_key" || !key) {
+    notes.push("Its prompt was signed with a key nobody here has added.");
+  } else if (key.removedAt !== undefined) {
+    notes.push(`The key that signed this prompt (${signerLabel}) was removed on ${key.removedAt}.`);
+  } else {
+    notes.push(
+      `Its prompt text was signed on ${statement.date} by ${key.role === "person" ? "" : `${key.role} `}${signerLabel}; the schedule, timing, and thread are not covered by the signature.`,
+    );
+    const unchecked = statement.signers.filter((signer) => !signer.startsWith("github:"));
+    if (unchecked.length) notes.push(`Unchecked signers: ${unchecked.join(", ")}.`);
+    notes.push(`Message id ${JSON.stringify(statement.id)}.`);
+  }
+  return `[T3 Code: ${breakSenderImitations(notes.join(" ")).replace(/[\r\n\]]/gu, " ")}]`;
+}
+
 /**
  * Who sent a message, in a line the model reads before its text, or the text unchanged when a
  * person typed it. Providers parse slash commands and skill mentions such as `$deploy` from the
@@ -948,7 +991,9 @@ export function withMessageSenderNote(
       : agent && message.senderThreadId !== undefined
         ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
         : message.scheduledTaskId !== undefined
-          ? `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
+          ? message.signature !== undefined
+            ? scheduledTaskSignatureNote(message.scheduledTaskId, message.signature, identity)
+            : `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
             ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
             : undefined;
@@ -1842,6 +1887,7 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  signature: Schema.optional(MessageSignature),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 

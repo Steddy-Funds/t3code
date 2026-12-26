@@ -8,7 +8,7 @@ import { msg, T, useMessages, type Msg } from "gt-react";
 import { ShieldIcon } from "lucide-react";
 import { memo, use } from "react";
 import { type PendingApproval } from "../../session-logic";
-import { InlineButton } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
@@ -32,9 +32,15 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }: {
   approval: PendingApproval;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval, activeThreadEnvironmentId } =
-    use(TimelineRowCtx);
+  const {
+    respondingRequestIds,
+    signingFailures,
+    canOperateThread,
+    onRespondToApproval,
+    activeThreadEnvironmentId,
+  } = use(TimelineRowCtx);
   const m = useMessages();
+  const signingFailure = signingFailures?.[approval.requestId];
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = approval;
@@ -97,6 +103,34 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       </div>
       {approval.reason ? (
         <p className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>
+      ) : null}
+      {signingFailure !== undefined ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs text-destructive"
+        >
+          <span className="min-w-0 flex-1 wrap-anywhere">{signingFailure.message}</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={respondingRequestIds.includes(approval.requestId)}
+              onClick={signingFailure.onRetry}
+            >
+              <T>Try again</T>
+            </Button>
+            {signingFailure.canSendUnsigned ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={respondingRequestIds.includes(approval.requestId)}
+                onClick={signingFailure.onSendUnsigned}
+              >
+                <T>Send unsigned</T>
+              </Button>
+            ) : null}
+          </div>
+        </div>
       ) : null}
       {canRespond ? (
         onRespondToApproval ? (

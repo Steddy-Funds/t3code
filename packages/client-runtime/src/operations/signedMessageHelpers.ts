@@ -2,14 +2,44 @@ import * as Base64 from "effect/encoding/Base64";
 import * as Result from "effect/Result";
 import type {
   ChatAttachment,
+  MessageId,
+  MessageSignature,
   OrchestrationMessageContext,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2RuntimeRequest,
+  RuntimeRequestId,
   Sha256Hex,
   SignedAnswerRef,
   SignedFileRef,
   UploadChatAttachment,
 } from "@t3tools/contracts";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import {
+  approvalFeedbackRequestId,
+  asyncAnswerMessageId,
+  isOverridableMessageId,
+} from "@t3tools/shared/questionAnswers";
 import { canonicalAnswerSha256, sha256Hex } from "@t3tools/shared/signedText";
+
+export { isOverridableMessageId };
+
+export function resolveMessageSignature(
+  message: Pick<OrchestrationV2ConversationMessage, "id" | "signature">,
+  runtimeRequests?: ReadonlyArray<Pick<OrchestrationV2RuntimeRequest, "id" | "signature">>,
+): MessageSignature | undefined {
+  if (message.signature !== undefined) return message.signature;
+  const requestId = approvalFeedbackRequestId(message.id);
+  if (requestId === null || runtimeRequests === undefined) return undefined;
+  return runtimeRequests.find((request) => request.id === requestId)?.signature;
+}
+
+export function resolveQuestionAnswerSignature(
+  requestId: RuntimeRequestId,
+  messages: ReadonlyArray<Pick<OrchestrationV2ConversationMessage, "id" | "signature">>,
+): MessageSignature | undefined {
+  const answerMessageId: MessageId = asyncAnswerMessageId(requestId);
+  return messages.find((message) => message.id === answerMessageId)?.signature;
+}
 
 export interface AnswerableMessage {
   readonly id: string;

@@ -299,10 +299,7 @@ describe("putting mail off", () => {
 
     expect(harness.delays).toEqual([{ mailIds: [first.id], until: "2026-12-25T14:00:00.000Z" }]);
     await expect.element(screen.getByRole("heading", { name: "Deployment" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Undo" })).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("link", { name: /Review/ }));
-    await expect.element(screen.getByRole("heading", { name: "Review" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Undo" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
 
     await expect.element(screen.getByRole("heading", { name: "Deployment" })).toBeVisible();

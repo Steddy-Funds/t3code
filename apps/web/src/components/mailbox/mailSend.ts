@@ -76,7 +76,10 @@ const delayWatchers = new Map<EnvironmentId, () => void>();
 export const useNewestHeldMail = (openMailId: string | null = null): HeldMail | null =>
   useHeldMails(
     ({ held }) =>
-      held.findLast((entry) => !(entry.kind === "delay" && entry.mailId === openMailId)) ?? null,
+      held.findLast(
+        (entry) =>
+          !(entry.kind === "delay" && entry.previousUntil === null && entry.mailId === openMailId),
+      ) ?? null,
   );
 
 export const useHeldMailIds = (): ReadonlySet<string> => {

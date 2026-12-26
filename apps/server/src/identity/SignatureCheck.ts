@@ -1,5 +1,6 @@
 import {
   CommandId,
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   EnvironmentId,
   IdentityError,
   IsoDateTime,
@@ -38,7 +39,8 @@ export interface SignatureCheckContext {
   };
   readonly expectedMessageId?: MessageId;
   readonly files?: ReadonlyArray<SignedFileRef>;
-  readonly contextSha256?: Sha256Hex;
+  readonly contextSha256?: Sha256Hex | undefined;
+  readonly hasContextExpectation?: boolean;
   readonly previousDate?: IsoDateTime;
   readonly sentAt?: IsoDateTime;
   readonly checkReplay?: boolean;
@@ -105,6 +107,7 @@ const StoredCheckContext = Schema.Struct({
   expectedMessageId: Schema.optional(MessageId),
   files: Schema.optional(Schema.Array(SignedFileRef)),
   contextSha256: Schema.optional(Sha256Hex),
+  hasContextExpectation: Schema.optional(Schema.Boolean),
   previousDate: Schema.optional(IsoDateTime),
   sentAt: Schema.optional(IsoDateTime),
 });
@@ -158,12 +161,15 @@ function toStoredContext(context?: SignatureCheckContext): StoredCheckContext | 
     expectedMessageId?: MessageId;
     files?: ReadonlyArray<SignedFileRef>;
     contextSha256?: Sha256Hex;
+    hasContextExpectation?: boolean;
     previousDate?: IsoDateTime;
     sentAt?: IsoDateTime;
   } = {};
   if (context.expectedTo !== undefined) stored.expectedTo = context.expectedTo;
   if (context.expectedMessageId !== undefined) stored.expectedMessageId = context.expectedMessageId;
   if (context.files !== undefined) stored.files = context.files;
+  if (context.hasContextExpectation || "contextSha256" in context)
+    stored.hasContextExpectation = true;
   if (context.contextSha256 !== undefined) stored.contextSha256 = context.contextSha256;
   if (context.previousDate !== undefined) stored.previousDate = context.previousDate;
   if (context.sentAt !== undefined) stored.sentAt = context.sentAt;
@@ -220,9 +226,10 @@ const make = Effect.gen(function* () {
       ? { expectedMessageId: context.expectedMessageId }
       : {}),
     ...(context?.files !== undefined ? { files: context.files } : {}),
-    ...(context?.contextSha256 !== undefined
-      ? { hasContextExpectation: true, contextSha256: context.contextSha256 }
-      : {}),
+    hasContextExpectation:
+      context?.hasContextExpectation === true ||
+      (context !== undefined && "contextSha256" in context),
+    ...(context?.contextSha256 !== undefined ? { contextSha256: context.contextSha256 } : {}),
     ...(context?.previousDate !== undefined ? { previousDate: context.previousDate } : {}),
     ...(context?.sentAt !== undefined ? { sentAt: context.sentAt } : {}),
     checkedAt,
@@ -232,7 +239,9 @@ const make = Effect.gen(function* () {
   const check: SignatureCheck["Service"]["check"] = Effect.fn("SignatureCheck.check")(
     function* (signature, text, context) {
       const checkedAt = DateTime.formatIso(yield* DateTime.now);
-      const roster = yield* identityRoster.current;
+      const roster = yield* identityRoster.current.pipe(
+        Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT),
+      );
       const ownerEnvId = context?.expectedTo?.environmentId ?? signature.statement.to.environmentId;
       const ownerThreadId = context?.expectedTo?.threadId ?? signature.statement.to.threadId;
       const claimMessageId = context?.expectedMessageId ?? signature.statement.id;
@@ -445,6 +454,12 @@ const make = Effect.gen(function* () {
           ),
           threadId: ThreadId.make(row.thread_id),
           messageId: MessageId.make(row.message_id),
+          expectedSignature: {
+            statement,
+            armored: row.armored,
+            text: row.text,
+            verdict: { is: previous },
+          },
           signature: {
             statement,
             armored: row.armored,

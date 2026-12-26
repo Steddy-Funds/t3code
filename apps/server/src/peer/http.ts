@@ -3,14 +3,9 @@ import {
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
-  type OverrideRecord,
-  type Sha256Hex,
-  type SignedRosterEntry,
 } from "@t3tools/contracts";
-import { rosterEntryContentHash } from "@t3tools/shared/signatureVerify";
+import { answerExchange } from "./PeerIdentitySync.ts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -26,20 +21,6 @@ const noStore = HttpEffect.appendPreResponseHandler((_request, response) =>
     HttpServerResponse.setHeaders(response, { "cache-control": "no-store", pragma: "no-cache" }),
   ),
 );
-
-function readLocalOverrides(
-  overrides: Overrides.Overrides["Service"],
-): Effect.Effect<ReadonlyArray<OverrideRecord>> {
-  return Stream.runHead(overrides.changes).pipe(
-    Effect.map(
-      Option.match({
-        onNone: (): ReadonlyArray<OverrideRecord> => [],
-        onSome: (snapshot) => snapshot.overrides,
-      }),
-    ),
-    Effect.orElseSucceed((): ReadonlyArray<OverrideRecord> => []),
-  );
-}
 
 /**
  * A link session is accepted on `/mcp` and here, nowhere else. This is a route and not an MCP
@@ -113,59 +94,17 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.peerLink.identitySync")(function* (args) {
           yield* authenticatePeerLink();
 
-          const rosterResult = yield* identityRoster.sync(args.payload.rosterEntries).pipe(
-            Effect.tapError((cause) =>
-              Effect.logError("Could not sync identity roster entries from a linked environment.", {
-                cause,
-              }),
+          return yield* answerExchange(identityRoster, overrides, args.payload).pipe(
+            Effect.tapError((error) =>
+              Effect.logError("Identity exchange failed.", { code: error.code }),
             ),
             Effect.mapError(
               () =>
                 new EnvironmentHttpInternalServerError({
-                  message: "Could not sync identity roster entries.",
+                  message: "Could not exchange identity records.",
                 }),
             ),
           );
-
-          yield* overrides.sync(args.payload.overrides).pipe(
-            Effect.catchIf(
-              (error) => error._tag === "IdentityError" && error.code === "not_available",
-              () => Effect.succeed({ added: 0, rejected: 0 }),
-            ),
-            Effect.tapError((cause) =>
-              Effect.logError("Could not sync override records from a linked environment.", {
-                cause,
-              }),
-            ),
-            Effect.mapError(
-              () =>
-                new EnvironmentHttpInternalServerError({
-                  message: "Could not sync override records.",
-                }),
-            ),
-          );
-
-          const acceptedHashes = new Set<string>(
-            rosterResult.roster.log.map((entry) => rosterEntryContentHash(entry)),
-          );
-          const rejectedRosterHashes: Sha256Hex[] = [];
-          for (const entry of args.payload.rosterEntries) {
-            const hash = rosterEntryContentHash(entry);
-            if (!acceptedHashes.has(hash)) {
-              rejectedRosterHashes.push(hash);
-            }
-          }
-
-          const localRosterEntries = rosterResult.roster.log.filter(
-            (entry): entry is SignedRosterEntry => entry.pinned !== true,
-          );
-          const localOverrides = yield* readLocalOverrides(overrides);
-
-          return {
-            rosterEntries: localRosterEntries,
-            overrides: [...localOverrides],
-            rejectedRosterHashes,
-          };
         }),
       );
   }),

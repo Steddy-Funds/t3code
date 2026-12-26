@@ -87,6 +87,10 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
   tools: Layer.Layer<never, E, R>,
   /** More of its HTTP routes, whose handlers get the same auth and settings. */
   routes: Layer.Layer<never, E2, R2> = Layer.empty,
+  identity?: {
+    roster: IdentityRoster.IdentityRoster["Service"];
+    overrides: Overrides.Overrides["Service"];
+  },
 ) =>
   Effect.gen(function* () {
     const descriptor = yield* Ref.make(initial);
@@ -130,8 +134,14 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
         Layer.provide(
           PeerHttp.layer.pipe(
             Layer.provide(PeerClientPairing.layerIssuer),
-            Layer.provide(IdentityRoster.layer),
-            Layer.provide(Overrides.layer),
+            Layer.provide(
+              identity
+                ? Layer.succeed(IdentityRoster.IdentityRoster, identity.roster)
+                : IdentityRoster.layer,
+            ),
+            Layer.provide(
+              identity ? Layer.succeed(Overrides.Overrides, identity.overrides) : Overrides.layer,
+            ),
           ),
         ),
         Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),

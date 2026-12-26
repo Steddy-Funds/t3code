@@ -1,7 +1,13 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import { expect, it } from "@effect/vitest";
 import type { SignedRosterEntry } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import { watchRoster } from "./index.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Roster from "./IdentityRoster.ts";
@@ -10,7 +16,7 @@ import { at, clock, entry, key, signed, text } from "./signing.testkit.ts";
 
 const services = Check.layer.pipe(
   Layer.provideMerge(Roster.layer),
-  Layer.provide(Check.layerAttachBridge),
+  Layer.provideMerge(Check.layerAttachBridge),
 );
 const fresh = Roster.layer.pipe(Layer.provide(Sqlite.layerMemory), Layer.fresh);
 const refuse = (roster: Roster.IdentityRoster["Service"], change: SignedRosterEntry) =>
@@ -25,29 +31,40 @@ it.effect(
   "adds both tables without disturbing existing rows and rebuilds the roster after restart",
   () =>
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`CREATE TABLE existing (v TEXT)`;
-      yield* sql`INSERT INTO existing VALUES ('kept')`;
-      const tables = sql`SELECT name FROM sqlite_schema WHERE name IN ('identity_log','signed_messages')`;
-      expect(yield* tables).toHaveLength(0);
-      const a = yield* key("ash");
-      const b = yield* key("brook");
-      const result = yield* Effect.gen(function* () {
-        const roster = yield* Roster.IdentityRoster;
-        expect(yield* tables).toHaveLength(2);
-        expect((yield* roster.current).log).toHaveLength(0);
-        yield* clock(10);
-        yield* roster.pinFirst(a);
-        expect((yield* Effect.flip(roster.pinFirst(b))).code).toBe("already_pinned");
-        yield* clock(12);
-        return yield* roster.pinFirst({ ...b, allowRecovery: true });
-      }).pipe(Effect.provide(services));
-      expect(result.hasRecoveryBreak).toBe(true);
-      expect(
-        yield* Roster.IdentityRoster.use((r) => r.current).pipe(Effect.provide(services)),
-      ).toEqual(result);
-      expect(yield* sql`SELECT * FROM existing`).toEqual([{ v: "kept" }]);
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-roster-" });
+      const original = path.join(temp, "source.sqlite");
+      const copy = path.join(temp, "copy.sqlite");
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TABLE existing (v TEXT)`;
+        yield* sql`INSERT INTO existing VALUES ('kept')`;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: original })));
+      yield* fs.copyFile(original, copy);
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const tables = sql`SELECT name FROM sqlite_schema WHERE name IN ('identity_log','signed_messages')`;
+        expect(yield* tables).toHaveLength(0);
+        const a = yield* key("ash");
+        const b = yield* key("brook");
+        const result = yield* Effect.gen(function* () {
+          const roster = yield* Roster.IdentityRoster;
+          expect(yield* tables).toHaveLength(2);
+          expect((yield* roster.current).log).toHaveLength(0);
+          yield* clock(10);
+          yield* roster.pinFirst(a);
+          expect((yield* Effect.flip(roster.pinFirst(b))).code).toBe("already_pinned");
+          yield* clock(12);
+          return yield* roster.pinFirst({ ...b, allowRecovery: true });
+        }).pipe(Effect.provide(services));
+        expect(result.hasRecoveryBreak).toBe(true);
+        expect(
+          yield* Roster.IdentityRoster.use((r) => r.current).pipe(Effect.provide(services)),
+        ).toEqual(result);
+        expect(yield* sql`SELECT * FROM existing`).toEqual([{ v: "kept" }]);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: copy })));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("refuses unchained, altered, wrongly dated and replayed entries on append and sync", () =>
@@ -124,12 +141,28 @@ it.effect("an unreadable removal disables trust, not server startup", () =>
       yield* roster.append(yield* entry(a, b, 11));
       yield* roster.append(yield* entry(a, b, 14, "key-remove"));
     }).pipe(Effect.provide(services));
+    const [saved] = yield* sql<{
+      entry_json: string;
+    }>`SELECT entry_json FROM identity_log WHERE created_at=${at(14)}`;
+    const sig = yield* signed(a);
     yield* sql`UPDATE identity_log SET entry_json='{' WHERE created_at=${at(14)}`;
     yield* Effect.gen(function* () {
       const roster = yield* Roster.IdentityRoster;
       expect((yield* Effect.flip(roster.current)).code).toBe("storage_error");
       const check = yield* Check.SignatureCheck;
-      expect((yield* Effect.flip(check.check(yield* signed(b), text))).code).toBe("storage_error");
+      expect((yield* check.check(sig, text)).verdict.is).toBe("unknown_key");
+      expect((yield* Effect.flip(check.recheckUnknown(a.fingerprint))).code).toBe("storage_error");
+    }).pipe(Effect.provide(services));
+    yield* sql`UPDATE identity_log SET entry_json=${saved!.entry_json} WHERE created_at=${at(14)}`;
+    yield* Effect.gen(function* () {
+      const bridge = yield* Check.SignatureAttachBridge;
+      const seen = yield* Queue.unbounded<Check.MessageSignatureAttachCommand>();
+      yield* bridge.bind((command) => Queue.offer(seen, command).pipe(Effect.asVoid));
+      yield* watchRoster;
+      expect(yield* Queue.take(seen)).toMatchObject({
+        messageId: sig.statement.id,
+        signature: { verdict: { is: "valid" } },
+      });
     }).pipe(Effect.provide(services));
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

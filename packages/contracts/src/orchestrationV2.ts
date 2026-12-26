@@ -4864,6 +4864,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     messageId: MessageId,
     signature: MessageSignature,
+    expectedSignature: Schema.optional(
+      Schema.Struct({
+        ...SignedMessageSubmission.fields,
+        text: Schema.String,
+        verdict: MessageSignature.fields.verdict,
+      }),
+    ),
   }),
 ]);
 export type OrchestrationV2InternalCommand = typeof OrchestrationV2InternalCommand.Type;

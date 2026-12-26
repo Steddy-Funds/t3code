@@ -13,7 +13,11 @@ import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { ListSearchToolbar } from "./ListSearchToolbar.android";
 import { IssuesScreen } from "../../issues/IssuesScreen";
 import { selectedIssueKey } from "../../issues/issueParams";
+import { MailboxScreen } from "../../mailbox/MailboxScreen";
+import { selectedMailKey } from "../../mailbox/mailRouteParams";
 import { selectedPullRequestKey } from "../../pull-requests/pullRequestSelection";
+import { AppBar } from "../../../components/ui/AppBar";
+import { useGT } from "gt-react-native";
 import { AndroidHomeFabLayout } from "../../home/AndroidHomeFab";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useAndroidWorkspaceRoot } from "./AndroidWorkspaceTabsProvider";
@@ -28,6 +32,7 @@ import { WorkspaceAppBarScope } from "../../../components/ui/WorkspaceAppBar.and
 
 /** The Home route in the sidebar column: the selected tab's list. */
 export function AndroidWorkspaceSidebar() {
+  const gt = useGT();
   const floatingTabsEnabled = useAndroidFloatingTabs();
   const controls = useWorkspaceTabControls()!;
   const selectedTab = useWorkspaceTabsSelector((state) => state.selectedTab)!;
@@ -37,6 +42,7 @@ export function AndroidWorkspaceSidebar() {
   const { revealPrimarySidebar, startNewTask } = useAdaptiveWorkspaceLayout();
   const selectedPullRequest = useNavigationState(selectedPullRequestKey);
   const selectedIssue = useNavigationState(selectedIssueKey);
+  const selectedMail = useNavigationState(selectedMailKey);
   // Settings and the one-page tabs cover the sidebar.
   const coveredByPage =
     (useAndroidWorkspaceRoot()?.settingsOpen ?? false) || !workspaceUsesColumns(selectedTab);
@@ -46,13 +52,26 @@ export function AndroidWorkspaceSidebar() {
   const context = { ...controls, bottomClearance };
   if (enabled.length === 0) return <WorkspaceNoTabs />;
   return (
-    <AndroidHomeFabLayout sidebar disabled={coveredByPage} onStartNewTask={startNewTask}>
+    <AndroidHomeFabLayout
+      sidebar
+      disabled={coveredByPage || selectedTab === "mail"}
+      onStartNewTask={startNewTask}
+    >
       <WorkspaceAppBarScope>
         <WorkspaceTabPanes
           tabs={NAVIGATION_TAB_ORDER}
           selected={selectedTab}
           renderTab={(tab) =>
-            tab === "threads" ? (
+            tab === "mail" ? (
+              <WorkspaceTabsContext value={context}>
+                <View className="flex-1 bg-header">
+                  <AppBar embedded title={gt({ context: "navigation tab, human mailbox" })`Mail`} />
+                  <ScreenContent insetHorizontal>
+                    <MailboxScreen sidebar selectedMailKey={selectedMail} />
+                  </ScreenContent>
+                </View>
+              </WorkspaceTabsContext>
+            ) : tab === "threads" ? (
               <WorkspaceThreadSidebar />
             ) : tab === "usage" || tab === "workflows" ? (
               <View className="flex-1 bg-screen" />

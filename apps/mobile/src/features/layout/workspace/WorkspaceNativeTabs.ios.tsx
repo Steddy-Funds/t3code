@@ -1,4 +1,4 @@
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, part, plural } from "gt-react-native";
 import {
   WORKSPACE_TAB_LABELS,
   NAVIGATION_TAB_ICONS,
@@ -37,6 +37,7 @@ import { useDeviceType } from "../../../native/native-layout-metrics";
 import { WorkspaceTabDock } from "./WorkspaceTabDock";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { useWaitingMailCount } from "../../mailbox/mailboxState";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
@@ -163,6 +164,7 @@ export function WorkspaceNativeTabs(props: {
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
   const order = useEnabledNavigationTabs();
+  const mailCount = useWaitingMailCount();
   const primaryTabs = order.slice(0, 4);
   const overflow = order[4];
   const selectTab = useSelectWorkspaceTab();
@@ -245,8 +247,21 @@ export function WorkspaceNativeTabs(props: {
                 key={slot}
                 screenKey={slot}
                 title=""
+                badgeValue={
+                  !settings && tab === "mail" && mailCount > 0 ? String(mailCount) : undefined
+                }
                 tabBarItemAccessibilityLabel={
-                  settings ? gt`Settings` : m(WORKSPACE_TAB_LABELS[tab])
+                  settings
+                    ? gt`Settings`
+                    : tab === "mail" && mailCount > 0
+                      ? gt`${plural(
+                          { count: mailCount },
+                          {
+                            one: part`Mail, ${{ count: mailCount }} waiting`,
+                            other: part`Mail, ${{ count: mailCount }} waiting`,
+                          },
+                        )}`
+                      : m(WORKSPACE_TAB_LABELS[tab])
                 }
                 ios={{
                   prewarmRequest: prewarmRequests.get(slot) ?? 0,
@@ -269,7 +284,9 @@ export function WorkspaceNativeTabs(props: {
                   selectedIcon:
                     !settings && tab === "threads"
                       ? { type: "sfSymbol", name: "text.bubble.fill" }
-                      : undefined,
+                      : !settings && tab === "mail"
+                        ? { type: "sfSymbol", name: "tray.fill" }
+                        : undefined,
                   overrideScrollViewContentInsetAdjustmentBehavior: false,
                 }}
               >

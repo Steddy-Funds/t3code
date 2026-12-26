@@ -1,0 +1,484 @@
+import {
+  isMailWaiting,
+  mailMachine,
+  mailQueue,
+  mailToOpenNext,
+} from "@t3tools/client-runtime/state/mailbox";
+import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
+import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { T, useGT } from "gt-react-native";
+import { use, useCallback, useRef, useState, type ReactNode } from "react";
+import {
+  AppState,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+  type ViewInstance,
+} from "react-native";
+import { KeyboardStickyView } from "react-native-keyboard-controller";
+
+import { useComposerBottomInset } from "../../components/ComposerSurface";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { RefreshControl } from "../../components/ui/RefreshControl";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useContentTopInset } from "../../components/ui/useBarInset";
+import { cn } from "../../lib/cn";
+import { rootNavigationRef } from "../../lib/rootNavigation";
+import { useDeviceType } from "../../native/native-layout-metrics";
+import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
+import { useEnvironmentConnection } from "../../state/presentation";
+import { useEnvironmentQuery } from "../../state/query";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { Inspector, useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
+import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { MailboxAwayNotice } from "./MailboxAwayNotice";
+import { MailboxErrorCard } from "./MailboxScreen";
+import { mailboxEnvironment, useMailboxEnvironmentId, useMailboxState } from "./mailboxState";
+import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
+import { MailComposer } from "./MailComposer";
+import { MailConversation } from "./MailConversation";
+import { MailDetailsPane } from "./MailDetailsPane";
+import { changeMailDraft } from "./mailDraft";
+import { MailGuidelines } from "./MailGuidelines";
+import { MailHeading } from "./MailHeading";
+import { MailIcon } from "./MailIcon";
+import { MailViewportProvider } from "./MailPictures";
+import { MailPinsProvider } from "./MailPins";
+import { MailQuestions } from "./MailQuestions";
+import { isShowingMail, type MailRouteParams } from "./mailRouteParams";
+import { isMailSending, MAIL_SURFACE } from "./mailSend";
+import { MailText } from "./MailText";
+import { MailUndoNotice } from "./MailUndoNotice";
+import { type MailReplyControl, useMailReply } from "./useMailReply";
+
+const MAIL_CONTENT_MAX_WIDTH = 720;
+const MAIL_VIEWPORT_BUFFER_PX = 400;
+const MAIL_SCROLL_BAND_PX = 200;
+
+const isGone = (failure: unknown): boolean =>
+  typeof failure === "object" &&
+  failure !== null &&
+  "_tag" in failure &&
+  failure._tag === "MailNotFoundError";
+
+export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
+  const gt = useGT();
+  const returnToList = useAndroidWorkspaceBack();
+  const activeMailboxEnv = useMailboxEnvironmentId();
+  const mailbox = useMailboxState();
+  const environmentId =
+    (props.route.params.environmentId as EnvironmentId | undefined) ?? activeMailboxEnv;
+  const mailId = props.route.params.mailId as MailId;
+  const queue = mailbox.state === "ready" ? mailQueue(mailbox.view.mails) : [];
+  const summaryTitle =
+    mailbox.state === "ready"
+      ? mailbox.view.mails.find(({ id }) => id === mailId)?.title
+      : undefined;
+
+  const { data, error, failure, isPending, refresh } = useEnvironmentQuery(
+    environmentId === null ? null : mailboxEnvironment.mail({ environmentId, input: { mailId } }),
+  );
+
+  if (environmentId !== null && data !== null) {
+    return (
+      <MailPage
+        key={`${environmentId}:${mailId}`}
+        environmentId={environmentId}
+        mail={data}
+        queue={queue}
+        isRefreshing={isPending}
+        returnToList={returnToList}
+        refresh={refresh}
+      />
+    );
+  }
+
+  return (
+    <View className="flex-1 bg-screen">
+      <AppBar
+        title={summaryTitle ?? gt({ context: "mailbox" })`Mail`}
+        onBackToList={returnToList}
+      />
+      <ScreenContent>
+        {environmentId === null || error === null ? (
+          <View className="flex-1 items-center justify-center">
+            <AppActivityIndicator />
+          </View>
+        ) : failure !== null && isGone(failure) ? (
+          <View className="flex-1 items-center justify-center px-6">
+            <Text textRole="title" className="text-center font-t3-bold text-foreground">
+              <T>This mail isn't in the mailbox any more</T>
+            </Text>
+          </View>
+        ) : (
+          <View className="flex-1 px-4">
+            <MailboxErrorCard
+              title={gt`This mail couldn't be opened`}
+              detail={gt`The mailbox didn't answer.`}
+              actionLabel={gt`Retry`}
+              onAction={refresh}
+            />
+          </View>
+        )}
+      </ScreenContent>
+    </View>
+  );
+}
+
+function useTellMailIsOpen(environmentId: EnvironmentId, mailId: MailId, canTell: boolean) {
+  const opened = useAtomCommand(mailboxEnvironment.opened, { reportFailure: false });
+  const left = useAtomCommand(mailboxEnvironment.left, { reportFailure: false });
+  useFocusEffect(
+    useCallback(() => {
+      if (!canTell) return;
+      let isOpen = true;
+      const sendOpened = () => {
+        if (isOpen) return;
+        isOpen = true;
+        void opened({ environmentId, input: { mailId, surface: MAIL_SURFACE } });
+      };
+      const sendLeft = () => {
+        if (!isOpen) return;
+        isOpen = false;
+        void left({ environmentId, input: { mailId, surface: MAIL_SURFACE } });
+      };
+      void opened({ environmentId, input: { mailId, surface: MAIL_SURFACE } });
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") sendOpened();
+        else sendLeft();
+      });
+      return () => {
+        subscription.remove();
+        sendLeft();
+      };
+    }, [canTell, environmentId, left, mailId, opened]),
+  );
+}
+
+function MailPage(props: {
+  readonly environmentId: EnvironmentId;
+  readonly mail: MailDetail;
+  readonly queue: ReadonlyArray<MailSummary>;
+  readonly isRefreshing: boolean;
+  readonly returnToList: (() => void) | undefined;
+  readonly refresh: () => void;
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const tabActivity = use(NativeWorkspaceTabActivityContext);
+  const selectDetail = useSelectWorkspaceDetail();
+  const { layout, showInspector } = useAdaptiveWorkspaceLayout();
+  const deviceType = useDeviceType();
+  const { height: windowHeight } = useWindowDimensions();
+  const contentTopInset = useContentTopInset();
+  const composerBottomInset = useComposerBottomInset();
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const contentRef = useRef<ViewInstance>(null);
+  const [composerHeight, setComposerHeight] = useState(110);
+  const [composerFocused, setComposerFocused] = useState(false);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState(windowHeight);
+  const [scrollBand, setScrollBand] = useState(0);
+  const [layoutVersion, setLayoutVersion] = useState(0);
+
+  const { environmentId, mail, queue, isRefreshing, returnToList, refresh } = props;
+  if (pullRefreshing && !isRefreshing) setPullRefreshing(false);
+  const mailRef = { environmentId, mailId: mail.id };
+  const machine = mailMachine(mail.origin);
+
+  const isStillShowing = () => {
+    if (tabActivity?.isActive() === false) return false;
+    const state = rootNavigationRef.isReady()
+      ? rootNavigationRef.getRootState()
+      : navigation.getState();
+    return isShowingMail(state, {
+      environmentId: String(environmentId),
+      mailId: String(mail.id),
+    });
+  };
+
+  const goOn = () => {
+    if (!isStillShowing()) return;
+    const next = layout.usesSplitView ? mailToOpenNext(queue, mail) : null;
+    if (next !== null) {
+      selectDetail({
+        name: "Mail",
+        params: { environmentId: String(environmentId), mailId: String(next.id) },
+      });
+      return;
+    }
+    if (returnToList) returnToList();
+    else if (navigation.canGoBack()) navigation.goBack();
+  };
+
+  const control = useMailReply(mailRef, mail, {
+    refresh,
+    onSent: () => {
+      if (!isStillShowing()) return;
+      if (control.usersTurn) {
+        goOn();
+      } else {
+        requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+      }
+    },
+  });
+  const closed = useMailClosedMeanwhile(mail);
+  useTellMailIsOpen(environmentId, mail.id, control.canReply);
+
+  const handleRefresh = () => {
+    setPullRefreshing(true);
+    refresh();
+  };
+
+  const contentMaxWidth = layout.usesSplitView ? MAIL_CONTENT_MAX_WIDTH : undefined;
+  const ScrollComponent = Platform.OS === "ios" ? NativeScrollView : ScrollView;
+  const viewport = {
+    top: Math.max(0, scrollBand - MAIL_VIEWPORT_BUFFER_PX),
+    bottom: scrollBand + viewportHeight + MAIL_VIEWPORT_BUFFER_PX,
+    contentRef,
+    layoutVersion,
+  };
+
+  return (
+    <View className="flex-1 bg-screen">
+      <AppBar
+        title={mail.title}
+        onBackToList={returnToList}
+        actions={[
+          {
+            accessibilityLabel: gt`Request details`,
+            icon: "info.circle",
+            onPress: showInspector,
+          },
+        ]}
+      />
+      <Inspector
+        content={{
+          active: "details",
+          resetKeys: [mail.id],
+          panes: [
+            {
+              key: "details",
+              render: () => (
+                <MailDetailsPane
+                  environmentId={environmentId}
+                  mail={mail}
+                  showOriginal={showOriginal}
+                  onToggleOriginal={() => setShowOriginal((current) => !current)}
+                />
+              ),
+            },
+          ],
+        }}
+      />
+      <MailPinsProvider
+        mailRef={mailRef}
+        machine={machine}
+        messages={mail.messages}
+        comments={control.reply.comments}
+        canComment={control.canReply && !control.sending}
+        onChange={(update) => {
+          if (!control.canReply || isMailSending(mailRef)) return false;
+          return changeMailDraft(mailRef, update);
+        }}
+      >
+        <ScreenContent surface="screen">
+          <MailViewportProvider viewport={viewport}>
+            <ScrollComponent
+              ref={scrollRef}
+              className="flex-1"
+              contentInsetAdjustmentBehavior="never"
+              contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="interactive"
+              scrollEventThrottle={120}
+              onLayout={(event) => {
+                const nextHeight = event.nativeEvent.layout.height;
+                if (nextHeight > 0 && Math.abs(nextHeight - viewportHeight) >= 1) {
+                  setViewportHeight(nextHeight);
+                }
+              }}
+              onContentSizeChange={() => setLayoutVersion((version) => version + 1)}
+              onScroll={(event) => {
+                const nextBand =
+                  Math.floor(Math.max(0, event.nativeEvent.contentOffset.y) / MAIL_SCROLL_BAND_PX) *
+                  MAIL_SCROLL_BAND_PX;
+                if (nextBand !== scrollBand) setScrollBand(nextBand);
+              }}
+              refreshControl={
+                <RefreshControl
+                  refreshing={pullRefreshing && isRefreshing}
+                  onRefresh={handleRefresh}
+                  progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
+                />
+              }
+              contentContainerStyle={{
+                paddingHorizontal: 16,
+                paddingTop: 12,
+                paddingBottom: composerHeight + 28,
+              }}
+            >
+              <View
+                ref={contentRef}
+                collapsable={false}
+                className="w-full self-center"
+                style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+              >
+                {closed ? (
+                  <View className="mb-4">
+                    <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
+                  </View>
+                ) : null}
+                <View className={cn(closed !== null && "opacity-60")}>
+                  <MailBody
+                    mail={mail}
+                    control={control}
+                    machine={machine}
+                    showOriginal={showOriginal}
+                    onShowSummary={() => setShowOriginal(false)}
+                  />
+                </View>
+                <MailConversation control={control} machine={machine} />
+              </View>
+            </ScrollComponent>
+          </MailViewportProvider>
+
+          <KeyboardStickyView
+            enabled={deviceType !== "duo-unfolded" || composerFocused}
+            pointerEvents="box-none"
+            style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+            offset={{ closed: 0, opened: composerBottomInset }}
+          >
+            <View
+              pointerEvents="box-none"
+              style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
+              onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
+            >
+              <View
+                pointerEvents="box-none"
+                className="w-full gap-1.5 self-center px-3 pb-1"
+                style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
+              >
+                <MailboxAwayNotice />
+                {layout.usesSplitView ? null : <MailUndoNotice />}
+              </View>
+              <MailComposer
+                control={control}
+                bottomInset={composerBottomInset}
+                contentMaxWidth={contentMaxWidth}
+                onFocusChange={setComposerFocused}
+              />
+            </View>
+          </KeyboardStickyView>
+        </ScreenContent>
+      </MailPinsProvider>
+    </View>
+  );
+}
+
+function MailBody(props: {
+  readonly mail: MailDetail;
+  readonly control: MailReplyControl;
+  readonly machine: string;
+  readonly showOriginal: boolean;
+  readonly onShowSummary: () => void;
+}) {
+  const { mail, control, machine, showOriginal, onShowSummary } = props;
+  const { environmentId } = control.mailRef;
+  const [first] = mail.messages;
+  const isBeingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
+  const bodyText =
+    first.by === "agent"
+      ? showOriginal || mail.written === null
+        ? first.body
+        : mail.written.message
+      : "";
+
+  return (
+    <View>
+      <View
+        style={{ borderBottomWidth: StyleSheet.hairlineWidth }}
+        className="flex-row items-start gap-3 border-border pb-4"
+      >
+        <View className="mt-1 shrink-0">
+          <MailIcon icon={mail.icon} origin={mail.origin} size={24} />
+        </View>
+        <MailHeading mail={mail} />
+      </View>
+
+      <View className="gap-4 pt-4">
+        {isBeingWritten ? (
+          <QuietLine icon="pencil">
+            <T>Being summarized. Until then, this is the agent's own message.</T>
+          </QuietLine>
+        ) : null}
+        {showOriginal && mail.written !== null ? (
+          <View className="flex-row items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
+            <Text textRole="caption" className="text-foreground-muted">
+              <T>Showing original message</T>
+            </Text>
+            <Text
+              accessibilityRole="button"
+              textRole="caption"
+              onPress={onShowSummary}
+              className="font-t3-semibold text-primary-text"
+            >
+              <T>View summarized message</T>
+            </Text>
+          </View>
+        ) : null}
+        {first.by === "agent" ? (
+          <>
+            <MailText message={first} text={bodyText} />
+            {mail.kind === "money" ? <MailGuidelines environmentId={environmentId} /> : null}
+            <MailQuestions control={control} message={first} />
+          </>
+        ) : null}
+        <SenderAway mail={mail} machine={machine} />
+      </View>
+    </View>
+  );
+}
+
+function SenderAway(props: { readonly mail: MailDetail; readonly machine: string }) {
+  const gt = useGT();
+  const { mail, machine } = props;
+  const { arrivedOver, claimed } = mail.origin;
+  const { connection } = useEnvironmentConnection(
+    arrivedOver.via === "link" ? claimed.environmentId : null,
+  );
+  const phase = connection?.phase;
+  const isAway = phase === "offline" || phase === "error" || phase === "reconnecting";
+  if (!isAway || !isMailWaiting(mail)) return null;
+
+  return (
+    <QuietLine icon="wifi.slash">
+      {gt`${{ machine }} can't be reached. It gets your answer when it's back.`}
+    </QuietLine>
+  );
+}
+
+function QuietLine(props: {
+  readonly icon: "pencil" | "wifi.slash";
+  readonly children: ReactNode;
+}) {
+  return (
+    <View accessibilityLiveRegion="polite" className="flex-row items-center gap-2">
+      <View accessible={false} importantForAccessibility="no-hide-descendants">
+        <SymbolView name={props.icon} size={14} tintColorClassName="accent-icon-muted" />
+      </View>
+      <Text textRole="caption" className="min-w-0 flex-1 text-foreground-muted">
+        {props.children}
+      </Text>
+    </View>
+  );
+}

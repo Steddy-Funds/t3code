@@ -6,6 +6,7 @@ import { setAndroidThreadOnScreen, setAndroidThreadsRingingHere } from "./androi
 import { foregroundNotificationBehavior } from "./foregroundNotificationBehavior";
 import {
   encodeThreadDeepLink,
+  mailDeepLinkOnScreen,
   routeAgentNotificationResponseOnce,
   threadDeepLinkOnScreen,
 } from "./notificationPayload";
@@ -14,10 +15,14 @@ import { consumeLastAgentNotificationResponse } from "./notificationResponseCons
 let deepLinkOnScreen: string | null = null;
 let deepLinksRingingHere: ReadonlySet<string> = new Set();
 
-/** Called with the workspace pathname on every root navigation state change. */
+export function getAgentNotificationDeepLinkOnScreen(): string | null {
+  return deepLinkOnScreen;
+}
+
 export function setAgentNotificationPathname(pathname: string): void {
-  deepLinkOnScreen = threadDeepLinkOnScreen(pathname);
-  setAndroidThreadOnScreen(deepLinkOnScreen);
+  const threadOnScreen = threadDeepLinkOnScreen(pathname);
+  deepLinkOnScreen = threadOnScreen ?? mailDeepLinkOnScreen(pathname);
+  setAndroidThreadOnScreen(threadOnScreen);
 }
 
 /** The threads whose sounds the app plays itself: their notifications come without one while it is open. */

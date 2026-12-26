@@ -8,6 +8,7 @@ import {
   type ActiveOrder,
   toSortableTimestamp,
 } from "./threadSort.ts";
+import { runsUnderStop } from "./stoppedAgents.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 
 type WorkingThreadInput = Pick<
@@ -23,14 +24,8 @@ type WorkingThreadInput = Pick<
   | "remoteWorking"
 >;
 
-const RUNNING_STATUSES: ReadonlySet<string | undefined> = new Set([
-  "preparing",
-  "starting",
-  "running",
-]);
-
 const waitsForMoreBudget = (thread: Pick<EnvironmentThreadShell, "pause" | "runtime">) =>
-  isStoppedByBudget(thread) && !RUNNING_STATUSES.has(thread.runtime?.status);
+  isStoppedByBudget(thread) && !runsUnderStop(thread.runtime);
 
 export function isThreadWorking(thread: WorkingThreadInput): boolean {
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;

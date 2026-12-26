@@ -79,6 +79,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadPause,
   type OrchestrationV2ThreadProjection,
+  BUDGET_PAUSE_INTERRUPT_REASON,
   type OrchestrationV2ReviewNote,
   type OrchestrationV2ReviewReply,
   type OrchestrationV2TurnItem,
@@ -17959,7 +17960,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         completedAt: now,
         updatedAt: now,
         type: "run_interrupt_result",
-        message: "Run interrupted before provider start",
+        message:
+          command.reason === BUDGET_PAUSE_INTERRUPT_REASON && run.workspacePreparation === undefined
+            ? command.reason
+            : "Run interrupted before provider start",
       };
       yield* emitEvent({
         type: "turn-item.updated",

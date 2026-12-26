@@ -1258,8 +1258,10 @@ describe("what a due date does", () => {
         );
         yield* TestClock.adjust("1 minute");
         yield* server.refresh;
-        assert.equal(yield* isStopped(threadId), stops);
-        assert.equal(yield* isStopped(under), stops);
+        for (const id of [threadId, under]) {
+          const [cause] = pauseOf(yield* threadOf(id))?.causes ?? [];
+          assert.equal(cause?.type === "budget" && cause.stoppedAtDueDate, stops);
+        }
         const stopLines = (yield* linesOf(under)).filter(({ message }) =>
           message?.includes("it was due 8:00 PM America/New_York"),
         );

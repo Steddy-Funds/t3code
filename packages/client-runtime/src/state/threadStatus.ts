@@ -3,7 +3,7 @@ import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2Pe
 import { unseenBudgetAlert } from "@t3tools/shared/threadBudgetAlert";
 import type { OrchestrationV2BudgetStop } from "@t3tools/contracts";
 import { type M, msg } from "gt-i18n";
-import { stopHoldsCompletion } from "./stoppedAgents.ts";
+import { runsUnderStop, stopHoldsCompletion } from "./stoppedAgents.ts";
 import { type BudgetedThread, budgetStopCause } from "./threadBudgetStop.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
@@ -105,7 +105,13 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   if (connectionStatus !== null) return connectionStatus;
   const budgetStop = thread.source?.budgetStop?.state;
   if (budgetStop === "paused" || budgetStop === "checking") return budgetStop;
-  if (thread.source && budgetStopCause(thread.source)?.by === "own") return "stopped";
+  if (
+    thread.source &&
+    budgetStopCause(thread.source)?.by === "own" &&
+    !runsUnderStop(thread.runtime)
+  ) {
+    return "stopped";
+  }
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
     return "waiting";
   }

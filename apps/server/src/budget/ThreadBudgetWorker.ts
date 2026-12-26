@@ -321,7 +321,7 @@ export const make = Effect.gen(function* () {
               level: "warning",
               notice,
             });
-          yield* pauses.stop(at);
+          yield* pauses.stop({ ...at, isAtDueDate: notice.money === null && notice.due !== null });
         }).pipe(quietly(at.threadId)),
       { discard: true },
     );

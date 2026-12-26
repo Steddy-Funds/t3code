@@ -32,7 +32,15 @@ type AgentsOfThread = Pick<OrchestrationV2ThreadProjection, "runs" | "subagents"
   readonly thread: MaybeStopped;
 };
 
-const RUNNING_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
+const RUNNING_STATUSES: ReadonlySet<string | null | undefined> = new Set([
+  "preparing",
+  "starting",
+  "running",
+]);
+
+export const runsUnderStop = (
+  runtime: { readonly status?: string | null | undefined } | null,
+): boolean => RUNNING_STATUSES.has(runtime?.status);
 
 export type WorksElsewhere = (child: OrchestrationV2RemoteTaskChild) => boolean;
 
@@ -49,7 +57,7 @@ export function makeShownSubagentsSelector() {
     const stop = pauseOf(source.thread)?.causes.find((cause) => cause.type === "budget");
     if (stop === undefined) return source.subagents;
     const runningRunIds = new Set(
-      source.runs.filter((run) => RUNNING_RUN_STATUSES.has(run.status)).map((run) => run.id),
+      source.runs.filter((run) => runsUnderStop(run)).map((run) => run.id),
     );
     const running = new Set(
       source.subagents

@@ -11,14 +11,15 @@ import { isPullRequestWatchTask } from "@t3tools/shared/orchestrationV2PendingBa
 import * as DateTime from "effect/DateTime";
 
 import type { ThreadStructure } from "./models.ts";
-import { workingBackgroundTasks, type MaybeStopped } from "./stoppedAgents.ts";
+import { runsUnderStop, workingBackgroundTasks, type MaybeStopped } from "./stoppedAgents.ts";
+import { type BudgetedThread, budgetStopCause, stopReason } from "./threadBudgetStop.ts";
 
 export type ThreadRelationshipKind = "parent" | "fork" | "subagent" | "transfer";
 
 /** A settled thread whose own subagents still run: a kind of working, not done. */
 export const AWAITING_CHILDREN_STATUS = "awaiting_children";
 
-type ThreadStatusSource = MaybeStopped & {
+type ThreadStatusSource = BudgetedThread & {
   readonly activityRunStatus?: string | null | undefined;
   readonly pendingBackgroundTasks?: ReadonlyArray<{ readonly kind: string }> | undefined;
 };
@@ -195,9 +196,19 @@ export function flattenAgentTree<Node extends { readonly key: string }>(
   return rows;
 }
 
+function budgetStopStatus(thread: ThreadStatusSource): string | null {
+  const stop = budgetStopCause(thread);
+  if (stop === null || runsUnderStop({ status: thread.activityRunStatus })) return null;
+  if (stop.by === "own" && thread.budget) return stopReason(thread.budget);
+  const isCutFromItsAgents = thread.pendingBackgroundTasks?.some(({ kind }) => kind === "subagent");
+  return isCutFromItsAgents ? "interrupted" : null;
+}
+
 function shellRelationshipStatus(thread: ThreadStatusSource, settled: string | null) {
   return (
-    thread.activityRunStatus ?? (threadAwaitsChildren(thread) ? AWAITING_CHILDREN_STATUS : settled)
+    budgetStopStatus(thread) ??
+    thread.activityRunStatus ??
+    (threadAwaitsChildren(thread) ? AWAITING_CHILDREN_STATUS : settled)
   );
 }
 

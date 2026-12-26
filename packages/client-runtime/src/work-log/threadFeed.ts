@@ -15,6 +15,9 @@ import {
 } from "../turnFoldReplies.ts";
 import {
   turnItemIsWithdrawnReply,
+  turnItemIsBudgetInterrupt,
+  turnItemIsBudgetStopLine,
+  turnItemRepeatsBudgetStop,
   turnItemIsWorkspacePreparation,
 } from "../state/turnItemPresentation.ts";
 import { formatSubagentDisplayTitle, subagentGroupSummary } from "../state/subagentDisplay.ts";
@@ -1810,11 +1813,14 @@ function deriveThreadFeedRunFolds(
           entry.activities.some((activity) => matches(activity.projectedItem.item)),
       );
     const stopped = hasItem((item) => item.type === "run_interrupt_result");
+    const isBudgetStop = hasItem(turnItemIsBudgetInterrupt);
     if (
       runId === activeRunId ||
       (runlessWorkActive && runId === runlessKey) ||
       // A stopped run stays itemized only until a newer run starts.
-      (stopped && (latestRun === null || latestRun.runId === runId)) ||
+      (latestRun === null
+        ? stopped
+        : latestRun.runId === runId && (stopped || latestRun.status === "interrupted")) ||
       feedRunGroupIsStreaming(group)
     ) {
       continue;
@@ -1896,9 +1902,7 @@ function deriveThreadFeedRunFolds(
     }, 0);
     const duration = elapsedMs === null ? null : formatDuration(elapsedMs, resolve);
     const interrupted =
-      stopped ||
-      (latestRunMatches &&
-        (latestRun.status === "interrupted" || latestRun.status === "cancelled"));
+      (stopped && !isBudgetStop) || (latestRunMatches && latestRun.status === "cancelled");
     const label = interrupted
       ? duration
         ? resolve(msg`You stopped after ${{ duration }}`)
@@ -2147,6 +2151,7 @@ function zenKeepsActivity(activity: ThreadFeedActivity): boolean {
     item.type === "compaction" ||
     item.type === "handoff" ||
     item.type === "notification" ||
+    turnItemIsBudgetStopLine(item) ||
     (item.type === "error" && item.status !== "completed")
   );
 }
@@ -3372,6 +3377,7 @@ interface ThreadFeedBuild {
   readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt> | undefined;
   readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode> | undefined;
   readonly foldedAnswerRunIdByMessageId: ReadonlyMap<string, RunId | null>;
+  readonly budgetStopLineRunIds: ReadonlySet<RunId | null>;
   readonly delegatedChildrenByRun: ReadonlyMap<RunId, ReadonlySet<string>>;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   /** Grouping is empty before `row`: the rows before it produced `feed.slice(0, feedLength)`. */
@@ -3500,6 +3506,7 @@ export function buildThreadFeed(
   // before its provider started has no such row, so it keeps the interrupted one.
   const compactPromptRunIds = new Set<RunId>();
   const compactedRunIds = new Set<RunId>();
+  const budgetStopLineRunIds = new Set<RunId | null>();
   for (let i = 0; i < visibleTurnItems.length; i += 1) {
     const item = visibleTurnItems[i]!.item;
     if (item.type === "user_input_request" && item.questionAnswer) {
@@ -3517,6 +3524,8 @@ export function buildThreadFeed(
       compactPromptRunIds.add(item.runId);
     } else if (item.type === "compaction" && item.runId !== null) {
       compactedRunIds.add(item.runId);
+    } else if (turnItemIsBudgetStopLine(item)) {
+      budgetStopLineRunIds.add(item.runId);
     }
   }
 
@@ -3528,6 +3537,7 @@ export function buildThreadFeed(
     previous.attempts === options?.attempts &&
     previous.nodes === options?.nodes &&
     mapsEqual(previous.foldedAnswerRunIdByMessageId, foldedAnswerRunIdByMessageId) &&
+    setsEqual(previous.budgetStopLineRunIds, budgetStopLineRunIds) &&
     setMapsEqual(previous.delegatedChildrenByRun, delegatedChildrenByRun)
   ) {
     const firstChanged =
@@ -3551,7 +3561,8 @@ export function buildThreadFeed(
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork && !row.workAnchorId) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
-    if (turnItemIsWithdrawnReply(item)) continue;
+    if (turnItemIsWithdrawnReply(item) || turnItemRepeatsBudgetStop(item, budgetStopLineRunIds))
+      continue;
     if (
       item.type === "user_message" &&
       item.inputIntent === "queued_turn" &&
@@ -3806,6 +3817,7 @@ export function buildThreadFeed(
             attempts: options?.attempts,
             nodes: options?.nodes,
             foldedAnswerRunIdByMessageId,
+            budgetStopLineRunIds,
             delegatedChildrenByRun,
             feed,
             restarts,

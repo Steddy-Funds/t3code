@@ -13026,6 +13026,7 @@
   "924d45f1b5ad9588": [["error"], " Guárdala para abrirla en otra app."],
   "e26efca047ed0020": "Vista previa de la fuente",
   "570fc00b92df0235": "El veloz murciélago hindú comía feliz cardillo y kiwi.",
+  "337a0d2bde47e1c7": "Responde primero a la solicitud pendiente",
   "cc8b5716a766fe74": "El archivo aún se está cargando. Inténtalo de nuevo en un momento.",
   "c4a5b06fc0f4f2b0": "El visor de texto se detuvo.",
   "1b8673101ad26dfd": "No se pudo cargar el visor de texto. Cierra el archivo y vuelve a intentarlo.",
@@ -25994,6 +25995,13 @@
   ],
   "c9169a905a42948d": "rellena la respuesta",
   "73df6722218dbeb4": "No se pudo añadir esa selección a la respuesta.",
+  "a31ffa43b01c6830": [
+    "Reemplazado: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "19a7b6f8762a68e7": "Salir del sandbox…",
   "d931c768e122a656": "Ejecutar un comando en un sandbox",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",

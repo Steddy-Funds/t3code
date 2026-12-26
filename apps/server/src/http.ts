@@ -16,10 +16,11 @@ import {
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
 import {
-  COMPOSER_PANEL_META_CSP,
+  COMPOSER_PANEL_POLICY,
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_STILL_PARAM,
 } from "@t3tools/shared/htmlRender";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import {
@@ -71,6 +72,7 @@ import {
 } from "./assets/AttachmentUpload.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as StillCopies from "./htmlRender/StillCopies.ts";
 import { isDirectRouteRequest } from "./auth/utils.ts";
 import { traceRelayRequest } from "./cloud/traceRelayRequest.ts";
 import {
@@ -98,7 +100,6 @@ const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inlin
 // Agent HTML can open without a click, so disallow blocking modals.
 const HTML_CONTENT_SECURITY_POLICY =
   "sandbox allow-scripts allow-forms allow-popups allow-downloads";
-const COMPOSER_PANEL_CONTENT_SECURITY_POLICY = `${COMPOSER_PANEL_META_CSP}; sandbox allow-scripts`;
 
 const XML_DOCUMENT_MIME_TYPE_PATTERN = /(?:\/xml(?:$|-)|\+xml$)/i;
 // Proxies may strip disposition; force document-capable downloads to octet-stream.
@@ -173,7 +174,7 @@ export function assetResponseHeaders(
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy":
         options?.renderIntent === "composer-panel"
-          ? COMPOSER_PANEL_CONTENT_SECURITY_POLICY
+          ? COMPOSER_PANEL_POLICY
           : HTML_CONTENT_SECURITY_POLICY,
     };
   }
@@ -922,6 +923,21 @@ export const layerAssetRoute = HttpRouter.add(
         ),
       );
     }
+    const isThreadPage =
+      !("download" in asset) &&
+      (!("renderIntent" in asset) || asset.renderIntent === "composer-panel");
+    const isMailFile = "isMailPage" in asset;
+    if ((isThreadPage || isMailFile) && url.value.searchParams.has(HTML_RENDER_STILL_PARAM)) {
+      return yield* StillCopies.stillResponse(
+        asset.path,
+        url.value.searchParams,
+        isMailFile && asset.isMailPage
+          ? asset.renderIntent === "composer-panel"
+            ? "mail-panel"
+            : "mail"
+          : "thread",
+      );
+    }
     return yield* assetFileResponse(
       { ...asset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },
       request.method === "GET" ? request.headers.range : undefined,
@@ -1064,10 +1080,7 @@ const streamStaticFile = (file: FileSystem.File, size: bigint) =>
   );
 
 // The app can approve agents and start threads in one click, so no other site may frame it.
-const SPA_FRAME_HEADERS = {
-  "Content-Security-Policy": "frame-ancestors 'none'",
-  "X-Frame-Options": "DENY",
-};
+const SPA_FRAME_HEADERS = { "X-Frame-Options": "DENY" };
 
 const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
   function* (

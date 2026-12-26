@@ -72,6 +72,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import * as Runtime from "~/lib/runtime";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 
+import { DAY_AND_TIME, openPanel } from "../../../test/composerPanel";
 import { render } from "../../../test/render";
 import { clearThreadMessageJump, pendingThreadMessageJump } from "../chat/threadMessageJump";
 import { SidebarProvider } from "../ui/sidebar";
@@ -2439,8 +2440,7 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
       .element(policyRegion.getByText("Allow off-peak slot picks without asking next time?"))
       .toBeVisible();
 
-    const frame = page.getByTitle("Pick slot", { exact: true });
-    await expect.element(frame).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Open Pick slot" })).toBeVisible();
 
     await userEvent.click(policyRegion.getByRole("button", { name: "Always allow" }));
     const sendButton = view.screen.getByRole("button", { name: "Send", exact: true });
@@ -2456,10 +2456,7 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
     expect(view.router.state.location.pathname).toBe(`/mailbox/${mailId}`);
     expect(getHeldMailIds().has(mailId)).toBe(false);
 
-    await expect.element(frame).toBeVisible();
-    const picker = page.frameLocator(
-      page.frameLocator(frame).getByTitle("Pick slot", { exact: true }),
-    );
+    const picker = await openPanel("Pick slot");
     await picker.getByRole("button", { name: "Slot B", exact: true }).click();
     const editor = view.screen.getByRole("textbox", { name: /Reply to/u });
     await expect.element(editor).toHaveValue("Slot B");
@@ -2469,5 +2466,84 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
       expect(run.replyCalls()).toHaveLength(2);
     });
     expect(run.replyCalls()[1]?.mails[0]?.reply.text).toBe("Slot B");
+  });
+
+  it("gives an undone reply its picks back, and starts the panel anew once the agent has answered", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000611");
+    const panel = { title: "Pick slot", height: 140, page: { file: "slots.html" } };
+    const file = {
+      name: panel.page.file,
+      sha256: MailFileHash.make("d".repeat(64)),
+      bytes: 240,
+      mimeType: "text/html",
+      state: "here",
+      page: { title: panel.title, height: panel.height },
+    } as const;
+    const detail = makeMail(mailId, {
+      panel: { ...panel, seq: 1 },
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000642"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "When shall we meet?",
+          panel,
+          files: [file],
+        },
+      ],
+    });
+    const html = injectHtmlRenderBootstrap(
+      `<!doctype html><html><body>${DAY_AND_TIME}</body></html>`,
+      { composerPanel: true },
+    );
+    const registered = await fetch("/__test-panel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ html }),
+    });
+    const { url } = (await registered.json()) as { url: string };
+    using run = controller.start([detail], { assetUrl: new URL(url, location.href).href });
+    await using view = await openMail(mailId);
+    const editor = view.screen.getByRole("textbox", { name: /Reply to/u });
+    const send = view.screen.getByRole("button", { name: "Send", exact: true });
+
+    await (await openPanel("Pick slot")).getByRole("button", { name: "Friday" }).click();
+    await expect.element(editor).toHaveValue("Friday");
+    await send.click();
+    await view.screen.getByRole("button", { name: "Undo", exact: true }).first().click();
+    await expect.element(editor).toHaveValue("Friday");
+    await (await openPanel("Pick slot")).getByRole("button", { name: "09:00" }).click();
+    await expect.element(editor).toHaveValue("Friday at 09:00");
+
+    run.updateMail({
+      ...detail,
+      revision: 9,
+      messages: [
+        ...detail.messages,
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000643"),
+          seq: 2,
+          at: BASE_TIME,
+          by: "user",
+          lastSeen: 1,
+          surface: "mobile",
+          reply: { ...EMPTY_MAIL_REPLY, text: "Friday at 09:00" },
+          delivery: { reached: "not_yet" },
+        },
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000644"),
+          seq: 3,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Friday is full.",
+          files: [],
+        },
+      ],
+    });
+    await editor.fill("");
+    await expect.element(view.screen.getByText("Friday is full.")).toBeVisible();
+    await (await openPanel("Pick slot")).getByRole("button", { name: "09:00" }).click();
+    await expect.element(editor).toHaveValue("at 09:00");
   });
 });

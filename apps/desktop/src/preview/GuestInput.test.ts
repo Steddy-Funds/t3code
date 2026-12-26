@@ -3,6 +3,7 @@ import * as NodeVM from "node:vm";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  reportPressToHost,
   routeKeysToFrame,
   routeMouseToFrame,
   sendPageCommand,
@@ -36,6 +37,28 @@ const makeGuest = ({ focused }: { readonly focused: boolean }) => {
 };
 
 describe("preview guest input", () => {
+  it("reports a press to the webview of the pressed guest", async () => {
+    const pressed: Array<string> = [];
+    const webview = (name: string, id: () => number) => ({
+      getWebContentsId: id,
+      dispatchEvent: (event: Event) => pressed.push(`${name} ${event.type}`),
+    });
+    const detached = webview("detached", () => {
+      throw new Error("The WebView must be attached to the DOM");
+    });
+    const views = [detached, webview("other", () => 6), webview("site", () => 7)];
+    const context = NodeVM.createContext({
+      document: { querySelectorAll: () => views },
+      PointerEvent: Event,
+    });
+    const host = {
+      isDestroyed: () => false,
+      executeJavaScript: async (script: string) => NodeVM.runInContext(script, context),
+    };
+    reportPressToHost({ id: 7, hostWebContents: host } as unknown as Electron.WebContents);
+    expect(pressed).toEqual(["site pointerdown"]);
+  });
+
   it("types into an unfocused guest's own page, not the app's focused field", async () => {
     const guest = makeGuest({ focused: false });
     await guest.send("Input.insertText", { text: "pairing-code" });

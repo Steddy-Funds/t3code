@@ -13,6 +13,7 @@ import {
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
   COMPOSER_FILL_METHOD,
+  COMPOSER_PANEL_OPENING_CLICK_METHOD,
   COMMENT_PART_METHOD,
   COMMENT_PART_FRAGMENT_KEY,
   COMMENT_PART_LIMIT,
@@ -22,6 +23,10 @@ import {
   FILE_PREVIEW_SCROLL_METHOD,
   FILE_PREVIEW_RESTORE_SCROLL_METHOD,
   FILE_PREVIEW_SCROLL_RESTORED_METHOD,
+  FILE_WINDOW_METHOD,
+  PAGE_ENTERED_METHOD,
+  STILL_PARAM,
+  STILL_THEME_PARAM,
 } from "./htmlRender/protocol.ts";
 import {
   base as baseCss,
@@ -30,6 +35,9 @@ import {
   escape,
   nativeOpenImage,
   filePreviewScroll,
+  still,
+  stillClean,
+  stillHooks,
 } from "./htmlRender/assets.generated.ts";
 import { collectAssistantCitations } from "./assistantCitations.ts";
 import { collectComposerContextReferences } from "./composerContextReferences.ts";
@@ -38,10 +46,13 @@ import {
   COMPOSER_FILL_LIMIT_METHOD,
   COMPOSER_PANEL_ERROR_METHOD,
   HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
+  HTML_RENDER_MAX_COMPOSER_PANEL_STATE_CHARS,
   normalizeComposerFillText,
 } from "./htmlRender/composerFill.ts";
 import { graphemeCutIndex } from "./String.ts";
 
+export { pagePress } from "./htmlRender/pagePress.ts";
+export { stillCleaner } from "./htmlRender/stillCleaner.ts";
 export { COMPOSER_FILL_METHOD, COMPOSER_PANEL_ERROR_METHOD, HTML_RENDER_MAX_COMPOSER_FILL_CHARS };
 
 export const HTML_RENDER_TOOL_NAME = "html_render";
@@ -53,6 +64,7 @@ export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000;
 export const HTML_RENDER_MAX_TITLE_LENGTH = 200;
 export const COMPOSER_PANEL_META_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; webrtc 'block'";
+export const COMPOSER_PANEL_POLICY = `${COMPOSER_PANEL_META_CSP}; sandbox allow-scripts`;
 export const HTML_RENDER_COMMENT_PART_FRAGMENT = `&${COMMENT_PART_FRAGMENT_KEY}`;
 
 export interface HtmlRenderReference {
@@ -170,6 +182,133 @@ export function htmlRenderFileName(title: string) {
 
 export function clampHtmlRenderHeight(height: number): number {
   return Math.min(HTML_RENDER_MAX_HEIGHT, Math.max(HTML_RENDER_MIN_HEIGHT, Math.round(height)));
+}
+
+export const HTML_RENDER_STILL_LAYOUTS: ReadonlyArray<
+  readonly [appearance: ThemeAppearance, width: number]
+> = [
+  ["dark", HTML_RENDER_COLUMN_WIDTH],
+  ["light", 340],
+  ["light", HTML_RENDER_COLUMN_WIDTH],
+  ["dark", 340],
+  ["dark", 520],
+  ["light", 520],
+  ["dark", 1000],
+  ["light", 1000],
+];
+
+export {
+  still as HTML_RENDER_STILL_SCRIPT,
+  stillClean as HTML_RENDER_STILL_CLEAN_SCRIPT,
+  stillHooks as HTML_RENDER_STILL_HOOKS_SCRIPT,
+};
+
+export const HTML_RENDER_STILL_POLICY = [
+  "default-src 'none'",
+  "script-src 'none'",
+  "style-src 'unsafe-inline'",
+  "img-src data:",
+  "font-src data:",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join("; ");
+
+export {
+  STILL_PARAM as HTML_RENDER_STILL_PARAM,
+  STILL_THEME_PARAM as HTML_RENDER_STILL_THEME_PARAM,
+};
+
+export interface HtmlRenderStill {
+  readonly drawn: ReadonlyArray<
+    readonly [appearance: ThemeAppearance, width: number, copy: number]
+  >;
+  readonly heights: ReadonlyArray<ReadonlyArray<readonly [width: number, height: number]>>;
+}
+
+function readStillHeights(value: unknown) {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const isSize = (size: unknown): size is number => Number.isFinite(size) && (size as number) > 0;
+  return value.every((entry) => Array.isArray(entry) && isSize(entry[0]) && isSize(entry[1]))
+    ? (value as ReadonlyArray<readonly [number, number]>)
+    : undefined;
+}
+
+export function readHtmlRenderStill(data: unknown): HtmlRenderStill | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { drawn, heights } = data as Record<string, unknown>;
+  if (!Array.isArray(drawn) || !Array.isArray(heights)) return undefined;
+  const measured = heights.map(readStillHeights);
+  const layouts = drawn.flatMap((entry) =>
+    Array.isArray(entry) &&
+    (entry[0] === "dark" || entry[0] === "light") &&
+    typeof entry[1] === "number" &&
+    measured[entry[2] as number] !== undefined
+      ? [[entry[0], entry[1], entry[2] as number] as const]
+      : [],
+  );
+  if (layouts.length === 0) return undefined;
+  return { drawn: layouts, heights: measured.map((entry) => entry ?? []) };
+}
+
+export function htmlRenderStillFor(
+  still: HtmlRenderStill,
+  appearance: ThemeAppearance,
+  width: number,
+) {
+  const inAppearance = still.drawn.filter((entry) => entry[0] === appearance);
+  const layouts = [...(inAppearance.length > 0 ? inAppearance : still.drawn)].sort(
+    (left, right) => left[1] - right[1],
+  );
+  const copy = (layouts.findLast((entry) => entry[1] <= width) ?? layouts[0]!)[2];
+  return { copy, height: fitHtmlRenderHeight(measuredHeight(still.heights[copy]!, width)) };
+}
+
+export function htmlRenderStillUrl(
+  src: string,
+  copy: { readonly index: number; readonly theme: HtmlRenderTheme } | undefined,
+): string {
+  const url = `${src.split("#", 1)[0]}`;
+  const index = copy === undefined ? "" : String(copy.index);
+  const theme =
+    copy === undefined
+      ? ""
+      : `&${STILL_THEME_PARAM}=${encodeURIComponent(JSON.stringify(copy.theme))}`;
+  return `${url}${url.includes("?") ? "&" : "?"}${STILL_PARAM}=${index}${theme}`;
+}
+
+export const HTML_RENDER_STILL_THEME_PART = -1;
+
+export function htmlRenderStillDocument(
+  parts: ReadonlyArray<string | number>,
+  pictures: ReadonlyArray<string>,
+  theme: string | null,
+): string {
+  return parts
+    .map((part) => {
+      if (typeof part === "string") return part;
+      return part === HTML_RENDER_STILL_THEME_PART
+        ? rootRule(readStillTheme(theme))
+        : (pictures[part] ?? "");
+    })
+    .join("");
+}
+
+function readStillTheme(theme: string | null): HtmlRenderTheme {
+  try {
+    const { appearance, variables } = JSON.parse(theme ?? "") as Partial<HtmlRenderTheme>;
+    return {
+      appearance: appearance === "light" ? "light" : "dark",
+      variables: Object.fromEntries(
+        Object.entries(variables ?? {}).flatMap(([name, value]) =>
+          /^--[a-z0-9-]+$/.test(name) ? [[name, String(value).replace(/[;{}<>]/g, "")]] : [],
+        ),
+      ),
+    };
+  } catch {
+    return htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark");
+  }
 }
 
 export interface HtmlRenderFonts {
@@ -430,7 +569,7 @@ export function readHtmlRenderImageRequest(
 }
 
 export type HtmlRenderComposerFillResult =
-  | { readonly status: "accepted"; readonly text: string }
+  | { readonly status: "accepted"; readonly text: string; readonly state?: string }
   | { readonly status: "refused" };
 
 export function readHtmlRenderComposerFillResult(
@@ -440,7 +579,7 @@ export function readHtmlRenderComposerFillResult(
   const { jsonrpc, method, params } = data as Record<string, unknown>;
   if (jsonrpc !== "2.0" || method !== COMPOSER_FILL_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
-  const { text } = params as Record<string, unknown>;
+  const { text, state } = params as Record<string, unknown>;
   if (typeof text !== "string") return undefined;
   const normalized = normalizeComposerFillText(text);
   if (normalized.status === "refused") return normalized;
@@ -452,7 +591,9 @@ export function readHtmlRenderComposerFillResult(
   ) {
     return { status: "refused" };
   }
-  return { status: "accepted", text: defused };
+  return typeof state === "string" && state.length <= HTML_RENDER_MAX_COMPOSER_PANEL_STATE_CHARS
+    ? { status: "accepted", text: defused, state }
+    : { status: "accepted", text: defused };
 }
 
 export function readHtmlRenderComposerFill(data: unknown): string | undefined {
@@ -572,8 +713,11 @@ function composerPanelRelayFrameSource(src: string): string {
     return "'none'";
   }
   const path = url.pathname.replaceAll(";", "%3B").replaceAll(",", "%2C").replaceAll("'", "%27");
-  const expression = `${url.origin}${path}`;
-  return /[\s'"<>]/.test(expression) ? "'none'" : expression;
+  if (/[\s'"<>]/.test(path)) return "'none'";
+  const pathComparedUndecodedByFirefox = path.replaceAll("%", "%25");
+  return [...new Set([path, pathComparedUndecodedByFirefox])]
+    .map((each) => `${url.origin}${each}`)
+    .join(" ");
 }
 
 export function composerPanelRelayCsp(src: string): string {
@@ -589,6 +733,19 @@ export function htmlRenderComposerFillLimitMessage(maxChars: number) {
   } as const;
 }
 
+export interface ComposerPanelOpeningClick {
+  readonly x: number;
+  readonly y: number;
+  readonly scrollTop: number;
+  readonly at: number;
+  readonly place: string;
+  readonly placeApartFromPicks: string;
+}
+
+const OPENING_CLICK_LASTS_MS = 3_000;
+const OPENING_FILL_LASTS_MS = 1_500;
+const POINTER_WAITS_AT_MOST_MS = 250;
+
 export function composerPanelRelayDocument(
   src: string,
   options?: {
@@ -596,16 +753,27 @@ export function composerPanelRelayDocument(
     readonly title?: string;
     readonly appearance?: ThemeAppearance;
     readonly maxFillChars?: number;
+    readonly openingClick?: ComposerPanelOpeningClick;
+    readonly state?: string;
   },
 ): string {
   const scriptValue = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
   const cspAttr = composerPanelRelayCsp(src).replaceAll("&", "&amp;");
   const secret = options?.secret ?? null;
   const title = options?.title ?? "";
+  const state = options?.state ?? "";
   const initialFillLimit =
     options?.maxFillChars !== undefined
       ? htmlRenderComposerFillLimitMessage(options.maxFillChars)
       : null;
+  const openingClick =
+    options?.openingClick === undefined
+      ? null
+      : {
+          jsonrpc: "2.0",
+          method: COMPOSER_PANEL_OPENING_CLICK_METHOD,
+          params: options.openingClick,
+        };
   const scheme =
     options?.appearance === "light"
       ? "light"
@@ -616,7 +784,23 @@ export function composerPanelRelayDocument(
 <style>:root{color-scheme:${scheme}}html,body,iframe{margin:0;border:0;display:block;width:100%;height:100%;overflow:hidden;background:transparent}</style></head>
 <body><script>(function(){
 const frame=document.createElement("iframe"),secret=${scriptValue(secret)};
-let ready=false,loaded=false,live=true,theme=null,fillLimit=${scriptValue(initialFillLimit)};
+const openingClick=${scriptValue(openingClick)};
+let ready=false,loaded=false,live=true,theme=null,openingFill=false,fillLimit=${scriptValue(initialFillLimit)};
+function takeOpeningFill(){const allowed=openingFill;openingFill=false;return allowed}
+function takeThePointer(){frame.style.pointerEvents=""}
+if(openingClick){
+frame.style.pointerEvents="none";
+setTimeout(takeThePointer,openingClick.params.at+${OPENING_CLICK_LASTS_MS}-Date.now());
+}
+function passOpeningClickOn(){
+if(!openingClick)return;
+if(!live||!frame.contentWindow||Date.now()-openingClick.params.at>${OPENING_CLICK_LASTS_MS}){takeThePointer();return}
+if(!document.hasFocus()){setTimeout(passOpeningClickOn,16);return}
+frame.focus();
+openingFill=true;
+setTimeout(()=>{openingFill=false},${OPENING_FILL_LASTS_MS});
+frame.contentWindow.postMessage(openingClick,"*");
+}
 function setScheme(m){const s=m?.params?.theme;if((s==="light"||s==="dark")&&document.documentElement?.style)document.documentElement.style.colorScheme=s}
 function send(message){
 if(secret!==null){window.ReactNativeWebView.postMessage(JSON.stringify({secret,message}));return}
@@ -636,6 +820,8 @@ frame.addEventListener("load",()=>{
   loaded=true;
   if(theme&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
   if(fillLimit&&frame.contentWindow)frame.contentWindow.postMessage(fillLimit,"*");
+  if(openingClick)setTimeout(takeThePointer,${POINTER_WAITS_AT_MOST_MS});
+  passOpeningClickOn();
   if(!ready)setTimeout(()=>{if(!ready)fail()},1500);
 });
 window.addEventListener("message",e=>{
@@ -644,6 +830,12 @@ window.addEventListener("message",e=>{
       theme=e.data;
       setScheme(theme);
       if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
+      return;
+    }
+    if(e.data.method===${scriptValue(PAGE_ENTERED_METHOD)}){
+      if(!live||!frame.contentWindow)return;
+      if(document.activeElement!==frame)frame.focus();
+      frame.contentWindow.postMessage(e.data,"*");
       return;
     }
     if(e.data.method===${scriptValue(COMPOSER_FILL_LIMIT_METHOD)}){
@@ -660,12 +852,19 @@ window.addEventListener("message",e=>{
     }
     return;
   }
-  if(e.data.method!==${scriptValue(COMPOSER_FILL_METHOD)}||document.activeElement!==frame||!navigator.userActivation?.isActive)return;
-  if(typeof e.data.params?.text==="string")send({jsonrpc:"2.0",method:e.data.method,params:{text:e.data.params.text}});
+  if(e.data.method===${scriptValue(COMPOSER_PANEL_OPENING_CLICK_METHOD)}){takeThePointer();return}
+  if(e.data.method===${scriptValue(FILE_WINDOW_METHOD)}){
+    if(secret===null)window.parent.postMessage({jsonrpc:"2.0",method:e.data.method},"*",[...e.ports]);
+    else e.ports[0]?.postMessage(null);
+    return;
+  }
+  if(e.data.method!==${scriptValue(COMPOSER_FILL_METHOD)}||!(document.activeElement===frame&&navigator.userActivation?.isActive||takeOpeningFill()))return;
+  if(typeof e.data.params?.text==="string")send({jsonrpc:"2.0",method:e.data.method,params:{text:e.data.params.text,state:e.data.params.state}});
 });
 frame.setAttribute("sandbox","allow-scripts");
 frame.setAttribute("referrerpolicy","no-referrer");
 if(${scriptValue(title)})frame.setAttribute("title",${scriptValue(title)});
+frame.name=${scriptValue(state)};
 frame.src=${scriptValue(src)};
 document.body.append(frame);
 })();</script></body></html>`;
@@ -828,6 +1027,17 @@ export function isFilePreviewScrollRestored(data: unknown): boolean {
     (data as Record<string, unknown>).method === FILE_PREVIEW_SCROLL_RESTORED_METHOD
   );
 }
+
+export function asksForFileWindow(data: unknown): boolean {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    (data as Record<string, unknown>).jsonrpc === "2.0" &&
+    (data as Record<string, unknown>).method === FILE_WINDOW_METHOD
+  );
+}
+
+export const PAGE_ENTERED_MESSAGE = { jsonrpc: "2.0", method: PAGE_ENTERED_METHOD } as const;
 
 export function filePreviewRestoreScrollMessage(scroll: FilePreviewScroll) {
   return {

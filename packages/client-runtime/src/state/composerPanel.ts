@@ -28,6 +28,11 @@ export const offeredComposerPanel = (
 ): ThreadComposerPanel | null =>
   projection ? storedComposerPanel(projection.thread, projection.runs) : null;
 
+export interface ComposerPanelPick {
+  readonly state?: string | undefined;
+  readonly isFirstOfPage: boolean;
+}
+
 export interface ComposerPanelProps {
   readonly environmentId: EnvironmentId;
   readonly panel: ThreadComposerPanelPage | NonNullable<MailDetail["panel"]>;
@@ -38,10 +43,12 @@ export interface ComposerPanelProps {
       | { readonly by: "agent"; readonly seq: number; readonly files: ReadonlyArray<MailFileView> }
     >;
   };
-  readonly onFill: (text: string) => void;
+  readonly onFill: (text: string, pick?: ComposerPanelPick) => boolean | void;
   readonly onRefused?: (() => void) | undefined;
   readonly refused?: boolean | undefined;
   readonly maxFillChars?: number | undefined;
+  readonly state?: string | undefined;
+  readonly replaced?: ReplacedComposerPanelFill | null | undefined;
 }
 
 export type ComposerPanelResolution =
@@ -128,8 +135,14 @@ export interface ComposerPanelDraft {
   readonly write: (next: string) => boolean;
 }
 
+export interface ReplacedComposerPanelFill {
+  readonly text: string;
+  readonly undo: () => void;
+}
+
 interface RememberedComposerPanelFill {
   readonly panel: string;
+  readonly state?: string | undefined;
   readonly fill: ComposerPanelFillState;
 }
 
@@ -159,6 +172,11 @@ export const composerPanelFillFor = (
 ): ComposerPanelFillState | null =>
   remembered !== null && remembered.panel === key?.panel ? remembered.fill : null;
 
+export const composerPanelStateFor = (
+  remembered: RememberedComposerPanelFill | null,
+  key: ComposerPanelKey | null,
+): string | undefined => (remembered?.panel === key?.panel ? remembered?.state : undefined);
+
 const readFill = (registry: AtomRegistry.AtomRegistry, key: ComposerPanelKey) =>
   composerPanelFillFor(registry.get(rememberedComposerPanelFillAtom(key)), key);
 
@@ -166,6 +184,7 @@ function rememberFill(
   registry: AtomRegistry.AtomRegistry,
   key: ComposerPanelKey,
   fill: ComposerPanelFillState | null,
+  state?: string,
 ) {
   const owner = ownerKey(key.owner);
   const others = [...registry.get(rememberedFills)].filter(([each]) => each !== owner);
@@ -176,10 +195,21 @@ function rememberFill(
         ? others
         : [
             ...others.slice(-(REMEMBERED_COMPOSER_PANEL_FILLS - 1)),
-            [owner, { panel: key.panel, fill }],
+            [owner, { panel: key.panel, fill, state }],
           ],
     ),
   );
+}
+
+const endsWithFill = (current: string, fill: ComposerPanelFillState) =>
+  applyComposerPanelFill(current, "", fill).text !== current;
+
+export function holdsWords(text: string, words: string) {
+  const around = text.split(words);
+  return around.some((before, index) => {
+    const after = around[index + 1];
+    return after !== undefined && !/[\p{L}\p{N}]$/u.test(before) && !/^[\p{L}\p{N}]/u.test(after);
+  });
 }
 
 export function pickComposerPanelFill(
@@ -187,10 +217,38 @@ export function pickComposerPanelFill(
   key: ComposerPanelKey,
   rawFill: string,
   draft: ComposerPanelDraft,
+  pick?: ComposerPanelPick,
+): { readonly picked: boolean; readonly replaced: string | null } {
+  const current = draft.read();
+  const earlier = readFill(registry, key);
+  const next = applyComposerPanelFill(current, rawFill, earlier);
+  if (!draft.write(next.text)) return { picked: false, replaced: null };
+  rememberFill(registry, key, next.state, pick?.state);
+  const isLost =
+    pick?.isFirstOfPage === true &&
+    pick.state === undefined &&
+    earlier !== null &&
+    endsWithFill(current, earlier) &&
+    !holdsWords(next.state?.filled ?? "", earlier.filled);
+  return { picked: true, replaced: isLost ? earlier.filled : null };
+}
+
+export function putBackComposerPanelFill(
+  registry: AtomRegistry.AtomRegistry,
+  key: ComposerPanelKey,
+  replaced: string,
+  draft: ComposerPanelDraft,
 ): boolean {
-  const { text, state } = applyComposerPanelFill(draft.read(), rawFill, readFill(registry, key));
-  if (!draft.write(text)) return false;
-  rememberFill(registry, key, state);
+  const current = draft.read();
+  const remembered = registry.get(rememberedComposerPanelFillAtom(key));
+  const latest = composerPanelFillFor(remembered, key);
+  if (latest === null || !endsWithFill(current, latest)) {
+    return draft.write(applyComposerPanelFill(current, replaced, null).text);
+  }
+  const before = applyComposerPanelFill(current, replaced, latest).text;
+  const both = applyComposerPanelFill(before, latest.filled, null);
+  if (!draft.write(both.text)) return false;
+  rememberFill(registry, key, both.state, composerPanelStateFor(remembered, key));
   return true;
 }
 

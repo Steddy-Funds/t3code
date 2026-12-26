@@ -1027,7 +1027,6 @@ describe("workspace browser preview refresh", () => {
     },
   ])("$label", async ({ relativePath, workspaceMutationId, withFileRevision }) => {
     using _settings = setup();
-    using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(true);
     localStorage.setItem("t3code.fileExplorerOpen", "true");
     const isPdf = relativePath.endsWith(".pdf");
     const mediaType = isPdf ? "application/pdf" : "text/html";
@@ -1055,10 +1054,16 @@ describe("workspace browser preview refresh", () => {
 
     await using screen = await render(filePreview(relativePath, workspaceMutationId));
     const shownIframeSrc = () =>
-      screen.container.querySelector('iframe:not([aria-hidden="true"])')?.getAttribute("src");
+      screen.container
+        .querySelector('iframe[sandbox~="allow-forms"]:not([aria-hidden="true"])')
+        ?.getAttribute("src");
+    const press = (name: string) => {
+      (screen.getByRole("button", { name }).element() as HTMLElement).click();
+    };
+    press(`Open ${relativePath}`);
     await vi.waitFor(() => expect(shownIframeSrc()?.startsWith(v1Url)).toBe(true));
 
-    await userEvent.click(screen.getByRole("button", { name: "Refresh workspace files" }));
+    press("Refresh workspace files");
 
     await vi.waitFor(() => expect(shownIframeSrc()?.startsWith(v2Url)).toBe(true));
     expect(seenRevisions.at(-1)).not.toBe(workspaceMutationId);

@@ -41,6 +41,7 @@ import { FreeDiskBytes } from "./AttachmentUpload.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as StillCopies from "../htmlRender/StillCopies.ts";
 import * as MailArrivals from "../mailbox/MailArrivals.ts";
 import * as Mailbox from "../mailbox/Mailbox.ts";
 import * as MailFiles from "../mailbox/MailFiles.ts";
@@ -248,6 +249,7 @@ const layerTest = Layer.mergeAll(
     Layer.provideMerge(ServerSecretStore.layer.pipe(Layer.provide(layerConfig))),
   ),
   WorkspacePreviewRevisions.layer,
+  StillCopies.layerEmpty,
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) => {
@@ -347,6 +349,84 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       if (thumbAsset?.kind !== "file") return expect.fail("expected a file");
       expect(thumbAsset).toMatchObject({ path: file, download: true });
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("gives the still copy of a mail's page or a panel at the page's own address", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { attachmentsDir, stateDir } = yield* ServerConfig.ServerConfig;
+        const attachmentId = "thread-1-00000000-0000-4000-8000-000000000041-html";
+        const panel = path.join(attachmentsDir, `${attachmentId}.html`);
+        const mailPath = path.join(stateDir, "c".repeat(64));
+        for (const file of [panel, mailPath]) {
+          yield* fileSystem.writeFileString(file, "<p>Revenue</p>");
+        }
+        const layouts = { drawn: [["dark", 728, 0]], heights: [[[728, 120]]] } as const;
+        const askedAs: Array<StillCopies.StillPageOrigin> = [];
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const shared = yield* Layer.build(
+          Layer.mergeAll(
+            layerTest,
+            Layer.succeed(Orchestrator.OrchestratorV2, orchestrator),
+            Layer.succeed(StillCopies.StillCopies, {
+              draw: () => Effect.void,
+              layouts: (page, origin = "thread") =>
+                Effect.sync(() => {
+                  askedAs.push(origin);
+                  return page === (origin === "thread" ? panel : mailPath) ? layouts : "never";
+                }),
+              copies: () => Effect.succeedNone,
+            }),
+          ),
+        );
+        const { handler, dispose } = HttpRouter.toWebHandler(
+          layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+          { disableLogger: true },
+        );
+        yield* Effect.addFinalizer(() => Effect.promise(dispose));
+        const still = Effect.fnUntraced(function* (input: Parameters<typeof issueAssetUrl>[0]) {
+          const { relativeUrl } = yield* issueAssetUrl(input).pipe(Effect.provide(shared));
+          return yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${relativeUrl}?t3-still=`)),
+          );
+        });
+        const resource = {
+          _tag: "mail-file" as const,
+          mailId: MailId.make("00000000-0000-4000-8000-000000000041"),
+          sha256: MailFileHash.make("c".repeat(64)),
+        };
+        const mailFile = { path: mailPath, fileName: "page.html", mimeType: "text/html" };
+        const page = { ...mailFile, page: true };
+
+        for (const input of [
+          { resource, mailFile: page },
+          { resource, mailFile: { ...page, composerPanel: true } },
+          {
+            resource: {
+              _tag: "attachment" as const,
+              attachmentId,
+              disposition: "inline" as const,
+              renderIntent: "composer-panel" as const,
+            },
+          },
+        ]) {
+          const answer = yield* still(input);
+          expect(answer.status).toBe(200);
+          expect(yield* Effect.promise(() => answer.json())).toEqual(layouts);
+        }
+        expect(askedAs).toEqual(["mail", "mail-panel", "thread"]);
+        for (const input of [
+          { resource, mailFile },
+          { resource: { ...resource, disposition: "attachment" as const }, mailFile: page },
+        ]) {
+          expect((yield* still(input)).status).toBe(204);
+        }
+        yield* fileSystem.remove(mailPath);
+        expect((yield* still({ resource, mailFile: page })).status).toBe(404);
+      }),
+    ).pipe(Effect.provide(layerTest)),
   );
 
   it.effect.each([

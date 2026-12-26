@@ -4828,6 +4828,8 @@ export default function ChatView(props: ChatViewProps) {
                           onFill={composerPanelFill.onFill}
                           onRefused={composerPanelFill.onRefused}
                           refused={composerPanelFill.refused}
+                          state={composerPanelFill.state}
+                          replaced={composerPanelFill.replaced}
                         />
                       ) : null}
                     </div>

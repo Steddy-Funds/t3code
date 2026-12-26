@@ -89,6 +89,7 @@ import * as Runtime from "~/lib/runtime";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { chooseAudioDestination } from "~/speech/voiceConsent";
 
+import { openPanel } from "../../../../test/composerPanel";
 import { render, stubGlobal } from "../../../../test/render";
 import { GlobalVoiceInputIndicator } from "../../chat/GlobalVoiceInputIndicator";
 import { SharedTooltipProvider } from "../../ui/shared-tooltip";
@@ -4655,10 +4656,7 @@ describe("mailbox bundles", () => {
     await expect.element(opened.screen.getByText("notes.txt")).toBeVisible();
     expect(opened.screen.getByLabelText("Download panel.html").query()).toBeNull();
 
-    const panelFrame = page.frameLocator(
-      page.frameLocator(page.getByTitle("Pick target")).getByTitle("Pick target"),
-    );
-    await panelFrame.getByRole("button", { name: "Pick staging" }).click();
+    await (await openPanel("Pick target")).getByRole("button", { name: "Pick staging" }).click();
     await expect.element(soloComposer).toHaveValue("Run on staging");
     await vi.waitFor(() => {
       expect(env.mail(m1).detail.draft?.reply.text).toBe("Run on staging");

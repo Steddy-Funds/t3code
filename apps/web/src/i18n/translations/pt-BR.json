@@ -13055,6 +13055,7 @@
   "924d45f1b5ad9588": [["error"], " Salve-a para abrir em outro app."],
   "e26efca047ed0020": "Pré-visualização da fonte",
   "570fc00b92df0235": "Um pequeno jabuti xereta viu dez cegonhas felizes.",
+  "337a0d2bde47e1c7": "Responda primeiro ao pedido em aberto",
   "cc8b5716a766fe74": "O arquivo ainda está carregando. Tente novamente em instantes.",
   "c4a5b06fc0f4f2b0": "O visualizador de texto parou.",
   "1b8673101ad26dfd": "Não foi possível carregar o visualizador de texto. Feche o arquivo e tente novamente.",
@@ -25987,6 +25988,13 @@
   ],
   "c9169a905a42948d": "preenche a resposta",
   "73df6722218dbeb4": "Não foi possível adicionar essa escolha à resposta.",
+  "a31ffa43b01c6830": [
+    "Substituído: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "19a7b6f8762a68e7": "Sair do sandbox…",
   "d931c768e122a656": "Executar um comando em um sandbox",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",

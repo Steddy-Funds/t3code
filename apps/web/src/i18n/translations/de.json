@@ -13159,6 +13159,7 @@
   "924d45f1b5ad9588": [["error"], " Speichere sie, um sie in einer anderen App zu öffnen."],
   "e26efca047ed0020": "Schriftvorschau",
   "570fc00b92df0235": "Victor jagt zwölf Boxkämpfer quer über den großen Sylter Deich.",
+  "337a0d2bde47e1c7": "Beantworte zuerst die offene Anfrage",
   "cc8b5716a766fe74": "Die Datei wird noch geladen. Versuche es gleich noch einmal.",
   "c4a5b06fc0f4f2b0": "Der Textbetrachter wurde beendet.",
   "1b8673101ad26dfd": "Der Textbetrachter konnte nicht geladen werden. Schließe die Datei und versuche es erneut.",
@@ -26067,6 +26068,13 @@
   ],
   "c9169a905a42948d": "füllt die Antwort aus",
   "73df6722218dbeb4": "Diese Auswahl konnte nicht in die Antwort eingefügt werden.",
+  "a31ffa43b01c6830": [
+    "Ersetzt: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "19a7b6f8762a68e7": "Sandbox verlassen…",
   "d931c768e122a656": "Befehl in einer Sandbox ausführen",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",

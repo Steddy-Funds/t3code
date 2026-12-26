@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { ComposerPanelProps } from "@t3tools/client-runtime/state/composer-panel";
 import {
   type KeybindingCommand,
   type KeybindingShortcut,
@@ -8,12 +9,14 @@ import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import {
+  type ComposerPanelOpeningClick,
   composerPanelRelayDocument,
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,
   isFilePreviewScrollRestored,
   isHtmlRenderComposerPanelError,
   readFilePreviewScroll,
+  HTML_RENDER_COLUMN_WIDTH,
   type HtmlRenderShortcut,
   htmlRenderComposerFillLimitMessage,
   htmlRenderShortcutsMessage,
@@ -39,6 +42,7 @@ import {
 import {
   lazy,
   type ReactNode,
+  type RefObject,
   Suspense,
   useContext,
   useEffect,
@@ -49,15 +53,21 @@ import {
 } from "react";
 import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
+import { FramedPage, useOpenRequestNotice } from "./FramedPage";
 import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
 import type { PdfViewState } from "./PdfViewer";
 
 import { useOpenLink } from "~/browser/useOpenLink";
-import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
+import { useExpandedImages } from "~/components/chat/useExpandedImages";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
+import { type FramedPageControl, useFramedPage } from "~/hooks/useFramedPage";
+import { useFileStill } from "~/hooks/useFileStill";
+import { useHtmlRenderStill } from "~/hooks/useHtmlRenderStill";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { ruleCanMatch, shortcutConflictKey } from "~/keybindings";
+import { readFileStillReport } from "~/lib/fileStill";
 import { NO_FOCUS_SCOPES } from "~/lib/focusScopes";
+import { observeResize } from "~/lib/observeResize";
 import { useOpenIssueLink } from "~/lib/openIssueLink";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -94,6 +104,11 @@ export const isPdfPreviewFile = (path: string): boolean => /\.pdf$/i.test(path);
 
 const PdfViewer = lazy(() => import("./PdfViewer"));
 
+function pdfPageOfAddress(address: string) {
+  const fragment = address.split("#", 2)[1] ?? "";
+  return Math.max(1, Math.trunc(Number(new URLSearchParams(fragment).get("page"))) || 1) - 1;
+}
+
 // The document stays mounted while each revision gets a fresh PDF.js document.
 function PdfDocument(props: {
   src: string;
@@ -102,8 +117,14 @@ function PdfDocument(props: {
   isLocalFile: boolean;
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
+  saveAs?: string | undefined;
 }) {
-  const [view, setView] = useState<PdfViewState>({ page: 0, offset: 0, zoom: null, left: 0 });
+  const [view, setView] = useState<PdfViewState>(() => ({
+    page: pdfPageOfAddress(props.src),
+    offset: 0,
+    zoom: null,
+    left: 0,
+  }));
   return (
     <PdfDocumentRevision
       key={props.documentKey}
@@ -115,11 +136,11 @@ function PdfDocument(props: {
       onViewChange={setView}
       threadRef={props.threadRef}
       actions={props.actions}
+      saveAs={props.saveAs}
     />
   );
 }
 
-// Keep signed URL renewals from reloading the same revision.
 function PdfDocumentRevision(props: {
   src: string;
   title: string;
@@ -129,25 +150,10 @@ function PdfDocumentRevision(props: {
   onViewChange: (view: PdfViewState) => void;
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
+  saveAs?: string | undefined;
 }) {
-  const [src] = useState(props.src);
   const openLink = useOpenLink(props.threadRef);
-  // The Electron shell does not enable PDF plugins. WebKit embeds on iOS
-  // expose only the first page, even when pdfViewerEnabled reports support.
-  const native =
-    props.isLocalFile &&
-    !isElectron &&
-    navigator.pdfViewerEnabled &&
-    !/iPad|iPhone|iPod/.test(navigator.userAgent) &&
-    !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  return native ? (
-    // oxlint-disable-next-line react/iframe-missing-sandbox -- Chromium's PDF plugin requires an unsandboxed frame; src is an exact-file asset grant.
-    <iframe
-      src={`${src.split("#", 1)[0]}#navpanes=0&view=FitH`}
-      title={props.title}
-      className="block h-full min-h-0 w-full flex-1 border-0 bg-white"
-    />
-  ) : (
+  return (
     <Suspense fallback={<FileSurfaceLoading />}>
       <PdfViewer
         src={props.src}
@@ -160,6 +166,7 @@ function PdfDocumentRevision(props: {
           void openLink(url, { event }).catch((cause: unknown) => console.error(cause));
         }}
         actions={props.actions}
+        saveAs={props.saveAs}
       />
     </Suspense>
   );
@@ -167,7 +174,7 @@ function PdfDocumentRevision(props: {
 
 /**
  * HTML runs in a sandboxed frame with an opaque origin, so a page cannot reach
- * the app's session or storage. PDFs use a native viewer or the lazy PDF.js fallback.
+ * the app's session or storage. PDFs open in the lazy PDF.js viewer.
  */
 export function BrowserDocumentFrame(props: {
   readonly src: string;
@@ -180,8 +187,8 @@ export function BrowserDocumentFrame(props: {
   readonly documentKey?: string | undefined;
   /** Resource identity without its revision, so PDF reloads can retain the reading position. */
   readonly documentId?: string | undefined;
-  /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
   readonly pdfActions?: ReactNode;
+  readonly pdfSaveAs?: string;
 }) {
   const key = props.documentKey ?? props.src;
   return props.pdf ? (
@@ -193,15 +200,10 @@ export function BrowserDocumentFrame(props: {
       title={props.title}
       threadRef={props.threadRef}
       actions={props.pdfActions}
+      saveAs={props.pdfSaveAs}
     />
   ) : props.htmlRender ? (
-    <HtmlRenderDocument
-      key={key}
-      src={props.src}
-      title={props.title}
-      threadRef={props.threadRef}
-      className="min-h-0 flex-1"
-    />
+    <FramedHtmlRender key={key} src={props.src} title={props.title} threadRef={props.threadRef} />
   ) : (
     <FileDocument
       key={props.documentId ?? key}
@@ -266,11 +268,17 @@ function FileDocument(props: {
   readonly src: string;
   readonly title: string;
 }) {
+  const framed = useFramedPage();
   const [frames, setFrames] = useState<FileDocumentFrames>(() => ({
     shown: { key: props.documentKey, src: props.src },
     next: null,
   }));
-  if ((frames.next ?? frames.shown).key !== props.documentKey) {
+  if (!framed.live) {
+    const { shown } = frames;
+    if (frames.next !== null || shown.key !== props.documentKey || shown.src !== props.src) {
+      setFrames({ shown: { key: props.documentKey, src: props.src }, next: null });
+    }
+  } else if ((frames.next ?? frames.shown).key !== props.documentKey) {
     setFrames({
       shown: frames.shown,
       next:
@@ -286,19 +294,51 @@ function FileDocument(props: {
   // scrolls there before it is uncovered, and a remount scrolls there once its page loads.
   const [saved] = useState(() => savedScrolls.get(positionKey) ?? null);
   const scroll = useRef(saved);
-  const restoreOnLoad = useRef(saved);
+  const isPlaced = useRef(false);
+  const showOpenRequestNotice = useOpenRequestNotice();
+  const drawnSrc = useFileStill(props.documentKey, props.src);
+  const [copy, setCopy] = useState({ src: drawnSrc, timesReplaced: 0 });
+  if (copy.src !== drawnSrc) setCopy({ src: drawnSrc, timesReplaced: 0 });
+  const stillSrc = copy.timesReplaced > 1 ? null : drawnSrc;
+  const replaceCopy = () =>
+    setCopy((current) =>
+      current.src === copy.src && current.timesReplaced === copy.timesReplaced
+        ? { ...current, timesReplaced: current.timesReplaced + 1 }
+        : current,
+    );
+  const loadedCopies = useRef(new WeakMap<HTMLIFrameElement, string>());
+  const scrollFrame = (frame: HTMLIFrameElement | null, to: FilePreviewScroll | null) => {
+    const page = frame?.contentWindow;
+    if (page && to !== null) postMessageFrom(view, page, filePreviewRestoreScrollMessage(to));
+  };
   // Two frames let the browser paint the incoming page before it is uncovered.
   const reveal = (revision: FileDocumentRevision) =>
     view.requestAnimationFrame(() =>
       view.requestAnimationFrame(() => setFrames(showRevision(revision))),
     );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a page that was taken out of the document scrolls back once it loads again
+  useLayoutEffect(() => {
+    if (!framed.live) isPlaced.current = false;
+  }, [framed.live]);
   const onFrameMessage = useEffectEvent((event: MessageEvent) => {
     const position = readFilePreviewScroll(event.data);
-    if (position !== undefined) {
+    const still = framed.still();
+    if (still !== null && stillSrc !== null && event.source === still.contentWindow) {
+      const report = readFileStillReport(event.data, stillSrc);
+      if (report === "open") {
+        if (!framed.enter()) showOpenRequestNotice();
+      } else if (report === "left") {
+        replaceCopy();
+      } else if (position !== undefined && !framed.live) {
+        scroll.current = position;
+        savedScrolls.set(positionKey, position);
+      }
+    } else if (position !== undefined) {
       if (event.source === shownFrame.current?.contentWindow) {
         scroll.current = position;
-        restoreOnLoad.current = null;
+        isPlaced.current = true;
         savedScrolls.set(positionKey, position);
+        scrollFrame(still, position);
       }
     } else if (
       next !== null &&
@@ -322,34 +362,118 @@ function FileDocument(props: {
   }, [next]);
   // The shown frame stays last so it paints on top and is never moved, which would reload it.
   return (
-    <div className="relative min-h-0 flex-1">
+    <FramedPage
+      page={framed}
+      title={props.title}
+      still={
+        stillSrc === null
+          ? null
+          : {
+              src: stillSrc,
+              background: "Canvas",
+              scrolls: {
+                frameKey: copy.timesReplaced,
+                onLoad: (frame) => {
+                  if (loadedCopies.current.get(frame) === stillSrc) return replaceCopy();
+                  loadedCopies.current.set(frame, stillSrc);
+                  scrollFrame(frame, scroll.current);
+                },
+              },
+            }
+      }
+      className="min-h-0 min-w-0 flex-1"
+    >
       {[next, frames.shown].map((revision) =>
         revision === null ? null : (
-          <iframe
+          <FileDocumentFrame
             key={revision.key}
-            ref={revision === next ? nextFrame : shownFrame}
+            frameRef={revision === next ? nextFrame : shownFrame}
+            attach={framed.attach}
             src={revision.src}
             title={props.title}
-            className="absolute inset-0 size-full border-0"
-            style={{ backgroundColor: "Canvas" }}
-            sandbox="allow-scripts allow-forms allow-popups allow-downloads"
-            inert={revision === next}
-            aria-hidden={revision === next ? true : undefined}
-            onLoad={(event) => {
-              const restore = revision === next ? scroll.current : restoreOnLoad.current;
-              restoreOnLoad.current = null;
-              if (restore === null) {
-                if (revision === next) reveal(revision);
-                return;
+            incoming={revision === next}
+            onLoad={(frame) => {
+              if (revision === next) {
+                if (scroll.current === null) reveal(revision);
+                else scrollFrame(frame, scroll.current);
+              } else if (!isPlaced.current) {
+                scrollFrame(frame, scroll.current);
               }
-              const page = event.currentTarget.contentWindow;
-              if (page !== null) {
-                postMessageFrom(view, page, filePreviewRestoreScrollMessage(restore));
-              }
+              isPlaced.current = true;
             }}
           />
         ),
       )}
+    </FramedPage>
+  );
+}
+
+function FileDocumentFrame(props: {
+  readonly frameRef: RefObject<HTMLIFrameElement | null>;
+  readonly attach: FramedPageControl["attach"];
+  readonly src: string;
+  readonly title: string;
+  readonly incoming: boolean;
+  readonly onLoad: (frame: HTMLIFrameElement) => void;
+}) {
+  const { attach, frameRef, incoming } = props;
+  const ownRef = useRef<HTMLIFrameElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the mounted frame to its window's focus guard
+  useLayoutEffect(() => {
+    const frame = ownRef.current;
+    return frame === null ? undefined : attach(frame, incoming);
+  }, [attach, incoming]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows this frame from the incoming place to the shown one without remounting it
+  useLayoutEffect(() => {
+    const frame = ownRef.current;
+    frameRef.current = frame;
+    return () => {
+      if (frameRef.current === frame) frameRef.current = null;
+    };
+  }, [frameRef]);
+  return (
+    <iframe
+      ref={ownRef}
+      src={props.src}
+      title={props.title}
+      className="absolute inset-0 size-full border-0"
+      style={{ backgroundColor: "Canvas" }}
+      sandbox="allow-scripts allow-forms allow-popups allow-downloads"
+      inert={incoming}
+      aria-hidden={incoming ? true : undefined}
+      onLoad={(event) => props.onLoad(event.currentTarget)}
+    />
+  );
+}
+
+function FramedHtmlRender(props: {
+  readonly src: string;
+  readonly title: string;
+  readonly threadRef: ScopedThreadRef | undefined;
+}) {
+  const page = useFramedPage();
+  const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
+  const observeBox = (box: HTMLDivElement) => {
+    setWidth(box.clientWidth);
+    return observeResize(box, ([entry]) => {
+      if (entry) setWidth(entry.contentRect.width);
+    });
+  };
+  const still = useHtmlRenderStill(props.src, props.src, width);
+  const { expandImages, expandedImages } = useExpandedImages();
+  return (
+    <div ref={observeBox} className="flex min-h-0 flex-1">
+      <FramedPage page={page} title={props.title} still={still} className="min-w-0 flex-1">
+        <HtmlRenderDocument
+          frameRef={page.frameRef}
+          src={props.src}
+          title={props.title}
+          threadRef={props.threadRef}
+          className="block size-full"
+          onExpandImages={expandImages}
+        />
+      </FramedPage>
+      {expandedImages}
     </div>
   );
 }
@@ -371,22 +495,22 @@ export function HtmlRenderDocument(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
-  readonly onComposerFill?: ((text: string) => void) | undefined;
+  readonly onComposerFill?: ComposerPanelProps["onFill"] | undefined;
   readonly onComposerFillRefused?: (() => void) | undefined;
   readonly maxComposerFillChars?: number | undefined;
+  readonly openingClick?: ComposerPanelOpeningClick | undefined;
+  readonly composerPanelState?: string | undefined;
   readonly onCommentPart?: ((context: HtmlRenderCommentPart) => void) | undefined;
   readonly onLoadError?: (() => void) | undefined;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
-  /** Reports fullscreen changes so virtualized rows can stay mounted. */
-  readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
+  readonly onExpandImages?: (images: ExpandedImagePreview) => void;
 }) {
   const theme = useHtmlRenderTheme();
   const ownerWindow = useOwnerWindow();
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? internalFrameRef;
   const isComposerPanel = props.onComposerFill !== undefined;
-  const trackPageInput = isComposerPanel || props.onCommentPart !== undefined;
   const [frameSource] = useState<{ readonly src?: string; readonly srcDoc?: string }>(() => {
     const base = props.src.split("#", 1)[0] ?? "";
     const fragments = `${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}${props.onCommentPart ? HTML_RENDER_COMMENT_PART_FRAGMENT : ""}`;
@@ -399,11 +523,12 @@ export function HtmlRenderDocument(props: {
         ...(props.maxComposerFillChars !== undefined
           ? { maxFillChars: props.maxComposerFillChars }
           : {}),
+        ...(props.openingClick !== undefined ? { openingClick: props.openingClick } : {}),
+        ...(props.composerPanelState !== undefined ? { state: props.composerPanelState } : {}),
       }),
     };
   });
   const [loaded, setLoaded] = useState(false);
-  const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [followHeight] = useState(htmlRenderHeightFollower);
   const postTheme = () => {
     const frame = frameRef.current;
@@ -512,22 +637,11 @@ export function HtmlRenderDocument(props: {
     }
     void openLink(url, { event: modifiers }).catch((cause: unknown) => console.error(cause));
   });
-  const { onFullscreenChange } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports fullscreen to the parent while the image viewer is open, and clears it on unmount
-  useEffect(() => {
-    if (expandedImage === null) return;
-    onFullscreenChange?.(true);
-    return () => onFullscreenChange?.(false);
-  }, [expandedImage, onFullscreenChange]);
-  // Links, keys and images require frame focus and recent reader activity: a page can take
-  // focus by script, so this blocks opens on load, though not a page that waits for the
-  // reader's next input.
-  const pointerOverFrameRef = useRef(false);
-  const frameInteractedRef = useRef(false);
-  const lastHostPointerDownAtRef = useRef(-Infinity);
-  const lastTabRef = useRef<{ readonly event: KeyboardEvent; readonly at: number } | null>(null);
   const loadedOnceRef = useRef(false);
   const navigatedRef = useRef(false);
+  const hasPickedRef = useRef(false);
+  // Links, keys and images require frame focus and recent reader activity, which includes the
+  // click that opened the page.
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
     if (isComposerPanel && navigatedRef.current) return;
     if (isComposerPanel && isHtmlRenderComposerPanelError(event.data)) {
@@ -544,36 +658,24 @@ export function HtmlRenderDocument(props: {
     const view = frame.ownerDocument.defaultView ?? window;
     if (props.onComposerFill !== undefined) {
       if (!view.navigator.userActivation?.isActive) return;
-      const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
-      const pointerOnFrame =
-        hoverCapable && (pointerOverFrameRef.current || frame.matches(":hover"));
-      if (!frameInteractedRef.current && !pointerOnFrame) {
-        return;
-      }
       const fill = readHtmlRenderComposerFillResult(event.data);
-      if (fill?.status === "accepted") props.onComposerFill(fill.text);
-      else if (fill?.status === "refused") props.onComposerFillRefused?.();
+      if (fill?.status === "accepted") {
+        const pick = { state: fill.state, isFirstOfPage: !hasPickedRef.current };
+        if (props.onComposerFill(fill.text, pick) !== false) hasPickedRef.current = true;
+      } else if (fill?.status === "refused") props.onComposerFillRefused?.();
       return;
     }
     const key = readHtmlRenderKeyDown(event.data);
     // Escape does not grant transient user activation.
     if (key?.key === "Escape") {
-      if (expandedImage === null) props.onUnhandledEscape?.();
+      props.onUnhandledEscape?.();
       return;
     }
     if (view.navigator.userActivation?.isActive === false) return;
     if (props.onCommentPart !== undefined) {
       const context = readHtmlRenderCommentPart(event.data);
       if (context !== undefined) {
-        const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
-        if (
-          !hoverCapable ||
-          pointerOverFrameRef.current ||
-          frame.matches(":hover") ||
-          frameInteractedRef.current
-        ) {
-          props.onCommentPart(context);
-        }
+        props.onCommentPart(context);
         return;
       }
     }
@@ -593,7 +695,7 @@ export function HtmlRenderDocument(props: {
     }
     const imageRequest = readHtmlRenderImageRequest(event.data);
     if (imageRequest !== undefined) {
-      setExpandedImage({ images: [...imageRequest.images], index: imageRequest.index });
+      props.onExpandImages?.({ images: [...imageRequest.images], index: imageRequest.index });
     }
   });
   // Attach at commit because a fast page may post its initial height before passive effects run.
@@ -604,121 +706,47 @@ export function HtmlRenderDocument(props: {
     const onMessage = (event: MessageEvent) => {
       if (event.source === frame.contentWindow) onFrameMessage(frame, event);
     };
-    const onPointerEnter = () => {
-      pointerOverFrameRef.current = true;
-    };
-    const onPointerLeave = () => {
-      pointerOverFrameRef.current = false;
-    };
     // A frame in a thread pop-out posts to the pop-out's window.
-    const doc = frame.ownerDocument;
-    const view = doc.defaultView ?? window;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.isTrusted &&
-        event.key === "Tab" &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        !event.metaKey
-      ) {
-        lastTabRef.current = { event, at: view.performance.now() };
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.isTrusted && event.target !== frame) {
-        lastHostPointerDownAtRef.current = view.performance.now();
-        frameInteractedRef.current = false;
-      }
-    };
-    const onFocusIn = (event: FocusEvent) => {
-      if (event.target !== frame) {
-        frameInteractedRef.current = false;
-      }
-    };
-    const onWindowBlur = () => {
-      if (doc.activeElement !== frame) return;
-      const now = view.performance.now();
-      const lastTab = lastTabRef.current;
-      const tabbedIn =
-        lastTab !== null && !lastTab.event.defaultPrevented && now - lastTab.at < 250;
-      const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
-      const pointerIn = hoverCapable
-        ? pointerOverFrameRef.current || frame.matches(":hover")
-        : now - lastHostPointerDownAtRef.current >= 250;
-      if (tabbedIn || pointerIn) {
-        frameInteractedRef.current = true;
-      }
-    };
-    const onWindowFocus = () => {
-      frameInteractedRef.current = false;
-    };
+    const view = frame.ownerDocument.defaultView ?? window;
     view.addEventListener("message", onMessage);
-    if (trackPageInput) {
-      frame.addEventListener("pointerenter", onPointerEnter);
-      frame.addEventListener("pointerleave", onPointerLeave);
-      view.addEventListener("keydown", onKeyDown, true);
-      doc.addEventListener("pointerdown", onPointerDown, true);
-      doc.addEventListener("focusin", onFocusIn);
-      view.addEventListener("blur", onWindowBlur);
-      view.addEventListener("focus", onWindowFocus);
-    }
-    return () => {
-      view.removeEventListener("message", onMessage);
-      if (trackPageInput) {
-        frame.removeEventListener("pointerenter", onPointerEnter);
-        frame.removeEventListener("pointerleave", onPointerLeave);
-        view.removeEventListener("keydown", onKeyDown, true);
-        doc.removeEventListener("pointerdown", onPointerDown, true);
-        doc.removeEventListener("focusin", onFocusIn);
-        view.removeEventListener("blur", onWindowBlur);
-        view.removeEventListener("focus", onWindowFocus);
-      }
-    };
-  }, [frameRef, trackPageInput]);
+    return () => view.removeEventListener("message", onMessage);
+  }, [frameRef]);
   return (
-    <>
-      <iframe
-        ref={frameRef}
-        src={frameSource.src}
-        srcDoc={frameSource.srcDoc}
-        title={props.title}
-        // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
-        sandbox={isComposerPanel ? "allow-scripts" : "allow-scripts allow-forms"}
-        referrerPolicy={isComposerPanel ? "no-referrer" : undefined}
-        // Lets a page's video or image viewer take the screen.
-        allow={isComposerPanel ? undefined : "fullscreen"}
-        loading={props.onUnhandledEscape !== undefined || isComposerPanel ? "eager" : "lazy"}
-        onError={props.onLoadError}
-        onLoad={(event) => {
-          if (isComposerPanel) {
-            if (loadedOnceRef.current) {
-              navigatedRef.current = true;
-              props.onLoadError?.();
-              return;
-            }
-            loadedOnceRef.current = true;
+    <iframe
+      ref={frameRef}
+      src={frameSource.src}
+      srcDoc={frameSource.srcDoc}
+      title={props.title}
+      // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
+      sandbox={isComposerPanel ? "allow-scripts" : "allow-scripts allow-forms"}
+      referrerPolicy={isComposerPanel ? "no-referrer" : undefined}
+      // Lets a page's video or image viewer take the screen.
+      allow={isComposerPanel ? undefined : "fullscreen"}
+      loading={props.onUnhandledEscape !== undefined || isComposerPanel ? "eager" : "lazy"}
+      onError={props.onLoadError}
+      onLoad={(event) => {
+        if (isComposerPanel) {
+          if (loadedOnceRef.current) {
+            navigatedRef.current = true;
+            props.onLoadError?.();
+            return;
           }
-          setLoaded(true);
-          const frame = event.currentTarget;
-          // A navigation can leave the frame element focused while keys still go to the old document.
-          if (
-            props.onUnhandledEscape !== undefined &&
-            frame.ownerDocument.activeElement === frame
-          ) {
-            frame.contentWindow?.focus();
-          }
-          // Covers a theme change that landed while the page was loading.
-          postTheme();
-          postMaxFillChars();
-          postShortcuts();
-        }}
-        // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-        className={cn("border-0", !isComposerPanel && "scheme-light", props.className)}
-        style={loaded || isComposerPanel ? { colorScheme: theme.appearance } : undefined}
-      />
-      {expandedImage !== null ? (
-        <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
-      ) : null}
-    </>
+          loadedOnceRef.current = true;
+        }
+        setLoaded(true);
+        const frame = event.currentTarget;
+        // A navigation can leave the frame element focused while keys still go to the old document.
+        if (props.onUnhandledEscape !== undefined && frame.ownerDocument.activeElement === frame) {
+          frame.contentWindow?.focus();
+        }
+        // Covers a theme change that landed while the page was loading.
+        postTheme();
+        postMaxFillChars();
+        postShortcuts();
+      }}
+      // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
+      className={cn("border-0", !isComposerPanel && "scheme-light", props.className)}
+      style={loaded || isComposerPanel ? { colorScheme: theme.appearance } : undefined}
+    />
   );
 }

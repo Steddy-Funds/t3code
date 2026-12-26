@@ -12795,6 +12795,7 @@
   "924d45f1b5ad9588": [["error"], " Save it to open in another app."],
   "e26efca047ed0020": "Font preview",
   "570fc00b92df0235": "The quick brown fox jumps over the lazy dog.",
+  "337a0d2bde47e1c7": "Answer the open request first",
   "cc8b5716a766fe74": "The file is still loading. Try again in a moment.",
   "c4a5b06fc0f4f2b0": "The text viewer stopped.",
   "1b8673101ad26dfd": "Could not load the text viewer. Close the file and try again.",
@@ -25636,6 +25637,13 @@
   ],
   "c9169a905a42948d": "fills reply",
   "73df6722218dbeb4": "That pick couldn't be added to the reply.",
+  "a31ffa43b01c6830": [
+    "Replaced: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "19a7b6f8762a68e7": "Leave the sandbox…",
   "d931c768e122a656": "Run a command in a sandbox",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",

@@ -5,6 +5,7 @@ import {
   type MailArrival,
   mailAsks,
   MailBundle,
+  type MailCards,
   type MailDelivery,
   type MailDetail,
   type MailEnvelope,
@@ -137,6 +138,30 @@ export const messagesOf = ({ said }: Pick<MailRecord, "said">) =>
 
 export const agentMessagesOf = ({ said }: Pick<MailRecord, "said">) =>
   said.flatMap((each) => (each.by === "agent" ? [each.message] : []));
+
+export const cardPageNames = (cards: MailCards | undefined): ReadonlySet<string> =>
+  new Set(
+    Object.values(cards ?? {}).flatMap(({ preview, full }) => [
+      ...(preview.show === "drawing" ? [preview.html] : []),
+      ...(full.preset === "html" ? [full.file] : []),
+    ]),
+  );
+
+export const agentPagesOf = ({
+  files,
+  cards,
+}: Pick<MailAgentMessage, "files" | "cards">): ReadonlyArray<MailFile> => {
+  const shownByCards = cardPageNames(cards);
+  return files.filter(
+    ({ name, page, mimeType }) =>
+      mimeType === "text/html" && (page !== undefined || shownByCards.has(name)),
+  );
+};
+
+export const agentPanelsOf = (
+  message: Pick<MailAgentMessage, "files" | "cards" | "panel">,
+): ReadonlyArray<MailFile> =>
+  agentPagesOf(message).filter(({ name }) => name === message.panel?.page.file);
 
 export const asTheUserSeesIt = <Mail extends Pick<MailRecord, "said" | "policyQuestion">>(
   mail: Mail,

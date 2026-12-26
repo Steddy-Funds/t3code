@@ -135,7 +135,10 @@ function composerPanelTestPlugin(): Plugin {
       let nextStunId = 0;
       let hits204 = 0;
       let hitsHanging = 0;
-      const docs = new Map<string, { readonly html: string; readonly csp?: string }>();
+      const docs = new Map<
+        string,
+        { readonly html: string; readonly csp?: string; readonly still?: string }
+      >();
       const stunSockets = new Map<string, { readonly socket: NodeDgram.Socket; packets: number }>();
 
       server.httpServer?.once("close", () => {
@@ -166,7 +169,11 @@ function composerPanelTestPlugin(): Plugin {
               const id = String(++nextDocId);
               const html = typeof body.html === "string" ? body.html : "";
               const csp = typeof body.csp === "string" ? body.csp : undefined;
-              docs.set(id, csp === undefined ? { html } : { html, csp });
+              docs.set(id, {
+                html,
+                ...(csp === undefined ? {} : { csp }),
+                ...(typeof body.still === "string" ? { still: body.still } : {}),
+              });
               res.setHeader("Content-Type", "application/json");
               res.end(JSON.stringify({ url: `/__test-panel/doc/${id}.html` }));
             },
@@ -185,8 +192,18 @@ function composerPanelTestPlugin(): Plugin {
             res.end();
             return;
           }
-          res.setHeader("Content-Type", "text/html; charset=utf-8");
           res.setHeader("Cache-Control", "no-store");
+          const askedCopy = new URLSearchParams((req.url ?? "").split("?")[1]).get("t3-still");
+          if (askedCopy === "" && doc.still !== undefined) {
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ drawn: [["light", 728, 0]], heights: [[[728, 400]]] }));
+            return;
+          }
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          if (askedCopy === "0") {
+            res.end(doc.still);
+            return;
+          }
           if (doc.csp) res.setHeader("Content-Security-Policy", doc.csp);
           res.end(doc.html);
           return;

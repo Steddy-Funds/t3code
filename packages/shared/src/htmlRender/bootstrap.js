@@ -1,4 +1,6 @@
+import { askBeforeFileWindow } from "./fileWindow.js";
 import { listenForImages } from "./openImage.js";
+import { takeKeysOnceEntered } from "./pageKeys.js";
 import { containedScrollIntoView } from "./scrollIntoView.js";
 import { listenForShortcuts } from "./shortcuts.js";
 import {
@@ -213,8 +215,10 @@ if (sheet) {
   );
   if (window.parent !== window) {
     if (containScroll) Element.prototype.scrollIntoView = containedScrollIntoView;
+    takeKeysOnceEntered();
     reportHeight();
     listenForImages((message) => window.parent.postMessage(message, "*"));
     listenForShortcuts();
+    askBeforeFileWindow();
   }
 }

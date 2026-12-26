@@ -24,6 +24,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as StillCopies from "../htmlRender/StillCopies.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as MailArrivals from "./MailArrivals.ts";
 import * as Mailbox from "./Mailbox.ts";
@@ -906,7 +907,9 @@ describe("Mailbox.notify message text", () => {
         const services = yield* Layer.build(
           Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
             Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
-            Layer.provide(Layer.mergeAll(writerLayer, layerNoScreener, pushLayer)),
+            Layer.provide(
+              Layer.mergeAll(writerLayer, layerNoScreener, pushLayer, StillCopies.layerEmpty),
+            ),
           ),
         );
         const mailbox = Context.get(services, Mailbox.Mailbox);

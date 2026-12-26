@@ -7,18 +7,26 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import { HttpServerResponse } from "effect/http";
+import * as SqlClient from "effect/sql/SqlClient";
+import { TestClock } from "effect/testing";
 import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
 import * as NodeURL from "node:url";
 
-import { resolveAttachmentPathById } from "../attachmentStore.ts";
+import { stillCopyPath } from "../attachmentPaths.ts";
+import { removeAttachmentFiles, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as HtmlRender from "./HtmlRender.ts";
+import * as StillCopies from "./StillCopies.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 
 const TEST_BROWSER_ENV = "T3CODE_TEST_HEADLESS_SHELL";
@@ -29,7 +37,7 @@ const layerHtmlRender = (
     Option.fromUndefinedOr(executable),
   ),
 ) =>
-  HtmlRender.layer.pipe(
+  Layer.mergeAll(HtmlRender.layer, StillCopies.layer).pipe(
     Layer.provideMerge(ThreadViewers.layer),
     Layer.provide(
       Layer.succeed(
@@ -44,10 +52,41 @@ const layerHtmlRender = (
       ),
     ),
     Layer.provideMerge(McpProviderSessions.layer),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-html-render-" })),
     Layer.provideMerge(NodeServices.layer),
   );
 const layerTest = layerHtmlRender();
+
+const PAGE_ID = "11111111-1111-4111-8111-111111111111";
+
+const recordPage = Effect.fnUntraced(function* (threadId: string, attachmentId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const at = "2026-01-01T00:00:00.000Z";
+  yield* sql`INSERT INTO orchestration_v2_projection_threads ${sql.insert({
+    thread_id: threadId,
+    project_id: "project-1",
+    title: threadId,
+    default_provider: "codex",
+    runtime_mode: "full-access",
+    interaction_mode: "default",
+    created_at: at,
+    updated_at: at,
+    payload_json: "{}",
+  })}`;
+  yield* sql`INSERT INTO orchestration_v2_projection_turn_items ${sql.insert({
+    turn_item_id: `item:${threadId}`,
+    thread_id: threadId,
+    ordinal: 0,
+    type: "dynamic_tool",
+    status: "completed",
+    updated_at: at,
+    payload_json: JSON.stringify({
+      toolName: "mcp__t3-code__html_render",
+      output: { htmlRender: { attachmentId, title: "Revenue", height: 200 } },
+    }),
+  })}`;
+});
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -551,6 +590,228 @@ describe("HtmlRender", () => {
 
       expect(error).toBeInstanceOf(HtmlRender.HtmlRenderFileError);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("serves a page's still copy closed off, and drops it with the page", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const page = path.join(config.attachmentsDir, "thread-1-html.html");
+      const picture = `data:image/png;base64,${"A".repeat(1_100)}`;
+      yield* fileSystem.writeFileString(page, "<p>Revenue</p>");
+      yield* fileSystem.writeFileString(
+        stillCopyPath(page),
+        [
+          { drawn: [["dark", 728, 0]], heights: [[[728, 120]]] },
+          { copies: [["<style>", -1, '</style><img src="', 0, '">']], pictures: [picture] },
+        ]
+          .map((line) => JSON.stringify(line))
+          .join("\n"),
+      );
+      const ask = (query: string) =>
+        StillCopies.stillResponse(page, new URLSearchParams(query)).pipe(
+          Effect.map(HttpServerResponse.toWeb),
+        );
+
+      const layouts = yield* ask("t3-still=");
+      expect(yield* Effect.promise(() => layouts.json())).toEqual({
+        drawn: [["dark", 728, 0]],
+        heights: [[[728, 120]]],
+      });
+      const copy = yield* ask("t3-still=0");
+      const markup = yield* Effect.promise(() => copy.text());
+      expect(markup).toContain(`<img src="${picture}">`);
+      expect(markup).toContain("color-scheme");
+      expect(copy.headers.get("content-security-policy")?.split("; ")).toEqual(
+        expect.arrayContaining([
+          "default-src 'none'",
+          "frame-src 'none'",
+          "object-src 'none'",
+          "form-action 'none'",
+          "sandbox",
+        ]),
+      );
+      expect((yield* ask("t3-still=1")).status).toBe(404);
+
+      yield* removeAttachmentFiles(fileSystem, page);
+      expect(yield* fileSystem.exists(stillCopyPath(page))).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("draws a still copy again after a failure, and only of published pages", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const stillCopies = yield* StillCopies.StillCopies;
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const published = path.join(config.attachmentsDir, `thread-1-${PAGE_ID}-html.html`);
+      const sent = path.join(config.attachmentsDir, `thread-2-${PAGE_ID}-html.html`);
+      for (const file of [published, sent]) {
+        yield* fileSystem.writeFileString(file, yield* htmlRender.prepare("<p>Revenue</p>", false));
+      }
+      yield* recordPage("thread-1", path.basename(published, ".html"));
+      expect(yield* stillCopies.layouts(published)).toBe("later");
+      expect(yield* stillCopies.layouts(published)).toBe("later");
+      for (const pause of ["30 seconds", "2 minutes", "8 minutes"] as const) {
+        yield* TestClock.adjust(pause);
+        expect(yield* stillCopies.layouts(published)).toBe(
+          pause === "8 minutes" ? "never" : "later",
+        );
+      }
+      expect(yield* stillCopies.layouts(sent)).toBe("never");
+      yield* stillCopies.draw(sent);
+      expect(yield* stillCopies.layouts(sent)).toBe("later");
+    }).pipe(Effect.scoped, Effect.provide(layerHtmlRender("/t3-missing/browser"))),
+  );
+
+  it.effect("draws a mail's page, and a panel while a thread holds it", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const sql = yield* SqlClient.SqlClient;
+      const stillCopies = yield* StillCopies.StillCopies;
+      const panel = path.join(config.attachmentsDir, `thread-1-${PAGE_ID}-html.html`);
+      const mailFile = path.join(config.stateDir, "a".repeat(64));
+      for (const file of [panel, mailFile]) yield* fileSystem.writeFileString(file, "<p>Red</p>");
+
+      yield* recordPage("thread-1", "thread-1-another-html");
+      expect(yield* stillCopies.layouts(panel)).toBe("never");
+      yield* sql`
+        UPDATE orchestration_v2_projection_threads SET payload_json = ${JSON.stringify({
+          composerPanel: { panel: { page: { attachmentId: path.basename(panel, ".html") } } },
+        })}
+      `;
+      expect(yield* stillCopies.layouts(panel)).toBe("later");
+
+      expect(yield* stillCopies.layouts(mailFile)).toBe("never");
+      expect(yield* stillCopies.layouts(mailFile, "mail")).toBe("later");
+      yield* TestClock.adjust("30 seconds");
+      yield* fileSystem.truncate(mailFile, 33 * 1024 * 1024);
+      expect(yield* stillCopies.layouts(mailFile, "mail")).toBe("never");
+    }).pipe(Effect.scoped, Effect.provide(layerHtmlRender("/t3-missing/browser"))),
+  );
+
+  it.effect("does not try a drawing again that ended in a defect", () => {
+    let tries = 0;
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const stillCopies = yield* StillCopies.StillCopies;
+      const page = path.join(config.attachmentsDir, `thread-1-${PAGE_ID}-html.html`);
+      yield* stillCopies.draw(page);
+      expect(yield* stillCopies.layouts(page)).toBe("never");
+      yield* stillCopies.draw(page);
+      yield* Effect.yieldNow;
+      expect(tries).toBe(1);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        layerHtmlRender(
+          undefined,
+          Effect.suspend(() => {
+            tries += 1;
+            return Effect.die("The drawing broke.");
+          }),
+        ),
+      ),
+    );
+  });
+
+  it.effect("draws the page that someone looks at before the others that wait", () =>
+    Effect.gen(function* () {
+      const turns = yield* Queue.unbounded<void>();
+      yield* Effect.gen(function* () {
+        const stillCopies = yield* StillCopies.StillCopies;
+        for (const page of ["first", "second", "third"]) yield* stillCopies.draw(page, "mail");
+        const answered: Array<string> = [];
+        const looks = yield* Effect.forEach(["third", "second"], (page) =>
+          stillCopies.layouts(page, "mail").pipe(
+            Effect.tap(() => Effect.sync(() => answered.push(page))),
+            Effect.forkScoped,
+          ),
+        );
+        yield* Effect.yieldNow;
+        yield* Queue.offerAll(turns, [undefined, undefined, undefined]);
+        yield* Fiber.joinAll(looks);
+        expect(answered).toEqual(["third", "second"]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerHtmlRender(undefined, Effect.as(Queue.take(turns), Option.none()))),
+      );
+    }),
+  );
+
+  it.live("draws a page's still copy without its scripts, frames and links", (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+      yield* Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const stillCopies = yield* StillCopies.StillCopies;
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        const page = path.join(config.attachmentsDir, "thread-1-html.html");
+        const photo = Buffer.alloc(5 * 1024 * 1024, 7).toString("base64");
+        const html = `<p>Revenue</p><pre>\n\n\n\n\n\nTotal</pre>
+          <img alt="" src="data:image/bmp;base64,${photo}"><iframe srcdoc="<p>Inner</p>"></iframe>
+          <a href="https://example.com/a">Link</a><i id="written"></i>
+          <script>
+            document.getElementById("written").textContent = "Written";
+            Element.prototype.getHTML = () => "<script>1<\\/script>";
+          </script>`;
+        yield* fileSystem.writeFileString(page, yield* htmlRender.prepare(html, false));
+        yield* stillCopies.draw(page);
+        yield* stillCopies.layouts(page);
+        const still = Option.getOrThrow(yield* stillCopies.copies(page));
+        expect(still.pictures).toContain(`data:image/bmp;base64,${photo}`);
+        for (const copy of still.copies) {
+          const markup = copy.join("");
+          expect(markup).toContain("<pre>\n\n\n\n\n\nTotal</pre>");
+          expect(markup).toContain("Revenue");
+          expect(markup).toContain("Written");
+          expect(markup).toMatch(/<img[^>]*src="/);
+          expect(markup).not.toMatch(/<script|<iframe|example\.com/);
+        }
+        return undefined;
+      }).pipe(Effect.scoped, Effect.provide(layerHtmlRender(executable)));
+      return undefined;
+    }),
+  );
+
+  it.live("draws a mail's panel under the policy it has when open", (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+      yield* Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const stillCopies = yield* StillCopies.StillCopies;
+        const html = `<!doctype html><p>Pick a day</p><i id="refused"></i><script>
+          document.addEventListener("securitypolicyviolation", (event) => {
+            document.getElementById("refused").textContent += event.effectiveDirective + " ";
+          });
+          fetch("https://t3-missing.invalid/").catch(() => {});
+        </script><img alt="" src="https://t3-missing.invalid/a.png">`;
+        const refusedAs = Effect.fnUntraced(function* (origin: "mail" | "mail-panel") {
+          const page = path.join(stateDir, origin);
+          yield* fileSystem.writeFileString(page, html);
+          yield* stillCopies.layouts(page, origin);
+          const { copies } = Option.getOrThrow(yield* stillCopies.copies(page, origin));
+          return copies.map((copy) => {
+            const written = /<i id="refused">([^<]*)<\/i>/.exec(copy.join(""))?.[1];
+            return written?.trim().split(" ").toSorted();
+          });
+        });
+        expect(yield* refusedAs("mail-panel")).toEqual([["connect-src", "img-src"]]);
+        expect(yield* refusedAs("mail")).toEqual([[""]]);
+      }).pipe(Effect.scoped, Effect.provide(layerHtmlRender(executable)));
+      return undefined;
+    }),
   );
 
   it.live("keeps every local file but the page itself out of the browser", (ctx) =>

@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import {
+  COMPOSER_FILL_METHOD,
   COMPOSER_PANEL_ERROR_METHOD,
   COMPOSER_PANEL_META_CSP,
   composerPanelRelayCsp,
@@ -15,7 +16,11 @@ import {
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
 } from "./htmlRender.ts";
-import { isComposerFillAllowed } from "./htmlRender/composerFill.ts";
+import {
+  HTML_RENDER_MAX_COMPOSER_PANEL_STATE_CHARS,
+  isComposerFillAllowed,
+} from "./htmlRender/composerFill.ts";
+import { COMPOSER_PANEL_OPENING_CLICK_METHOD } from "./htmlRender/protocol.ts";
 import { collectAssistantCitations } from "./assistantCitations.ts";
 import { collectComposerContextReferences } from "./composerContextReferences.ts";
 import { collectComposerInlineTokens } from "./composerInlineTokens.ts";
@@ -231,6 +236,14 @@ describe("readHtmlRenderComposerFill", () => {
   it("accepts bounded strings without NUL bytes and rejects malformed messages", () => {
     expect(readHtmlRenderComposerFill(fill({ text: "Run on 1x A100" }))).toBe("Run on 1x A100");
     expect(readHtmlRenderComposerFill(fill({ text: "" }))).toBe("");
+    const readState = (state: unknown) => {
+      const result = readHtmlRenderComposerFillResult(fill({ text: "Monday", state }));
+      return result?.status === "accepted" ? result.state : result;
+    };
+    const longest = "1".repeat(HTML_RENDER_MAX_COMPOSER_PANEL_STATE_CHARS);
+    expect(readState(longest)).toBe(longest);
+    expect(readState(`${longest}1`)).toBeUndefined();
+    expect(readState({ day: 1 })).toBeUndefined();
     expect(
       readHtmlRenderComposerFill(fill({ text: "a".repeat(HTML_RENDER_MAX_COMPOSER_FILL_CHARS) })),
     ).toBe("a".repeat(HTML_RENDER_MAX_COMPOSER_FILL_CHARS));
@@ -450,6 +463,80 @@ describe("composerPanelRelayCsp", () => {
     expect(csp).toContain("webrtc 'block'");
     expect(csp).not.toContain("token=abc");
     expect(csp).not.toContain("t3-theme");
+  });
+
+  it("names a path with an escaped character in both spellings that browsers compare", () => {
+    expect(composerPanelRelayCsp("https://t3.example/api/assets/Two%20days.html")).toContain(
+      "frame-src https://t3.example/api/assets/Two%20days.html https://t3.example/api/assets/Two%2520days.html;",
+    );
+  });
+
+  it("passes the opening click on once the page has the focus, and lets one fill through", () => {
+    const now = 1_000;
+    vi.useFakeTimers({ now });
+    onTestFinished(() => void vi.useRealTimers());
+    const click = {
+      x: 10,
+      y: 20,
+      scrollTop: 0,
+      at: now,
+      place: "Tuesday",
+      placeApartFromPicks: "Tuesday",
+    };
+    const markup = composerPanelRelayDocument("https://t3.example/api/assets/panel.html", {
+      openingClick: click,
+    });
+    const passedOn: unknown[] = [];
+    const sent: unknown[] = [];
+    const listeners = new Map<string, (event: unknown) => void>();
+    const page = { postMessage: (message: unknown) => passedOn.push(message) };
+    const frame = {
+      contentWindow: page,
+      style: { pointerEvents: "" },
+      setAttribute: () => {},
+      focus: () => {},
+      addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+    };
+    let hasFocus = false;
+    const relay = {
+      parent: { postMessage: (message: unknown) => sent.push(message) },
+      addEventListener: (type: string, listener: (event: unknown) => void) =>
+        listeners.set(type, listener),
+    };
+    const document = {
+      createElement: () => frame,
+      hasFocus: () => hasFocus,
+      activeElement: null,
+      body: { append: () => {} },
+    };
+    const script = /<script>([\s\S]*)<\/script>/.exec(markup)![1]!;
+    const openPage = () =>
+      new Function("window", "document", "navigator", script)(relay, document, {});
+    openPage();
+    expect(frame.style.pointerEvents).toBe("none");
+    vi.advanceTimersByTime(3_000);
+    expect(frame.style.pointerEvents).toBe("");
+
+    vi.setSystemTime(now);
+    openPage();
+    listeners.get("load")!({});
+    vi.advanceTimersByTime(100);
+    expect(passedOn).toEqual([]);
+    expect(frame.style.pointerEvents).toBe("none");
+    hasFocus = true;
+    vi.advanceTimersByTime(100);
+    expect(passedOn).toEqual([
+      { jsonrpc: "2.0", method: COMPOSER_PANEL_OPENING_CLICK_METHOD, params: click },
+    ]);
+
+    const landed = { jsonrpc: "2.0", method: COMPOSER_PANEL_OPENING_CLICK_METHOD };
+    listeners.get("message")!({ source: page, data: landed });
+    expect(frame.style.pointerEvents).toBe("");
+
+    const fill = { jsonrpc: "2.0", method: COMPOSER_FILL_METHOD, params: { text: "Tuesday" } };
+    listeners.get("message")!({ source: page, data: fill });
+    listeners.get("message")!({ source: page, data: fill });
+    expect(sent).toEqual([fill]);
   });
 
   it("sets color-scheme on the relay document to match the host appearance", () => {

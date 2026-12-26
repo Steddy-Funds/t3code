@@ -6,7 +6,7 @@ import {
   type MailId,
   type MailPreview,
 } from "@t3tools/contracts";
-import { clampHtmlRenderHeight } from "@t3tools/shared/htmlRender";
+import { clampHtmlRenderHeight, HTML_RENDER_COLUMN_WIDTH } from "@t3tools/shared/htmlRender";
 import { useGT } from "gt-react";
 import {
   AppWindowIcon,
@@ -19,12 +19,13 @@ import {
 import { type ComponentProps, type ReactNode, useRef, useState } from "react";
 
 import { useAssetUrlState, useShownImageAssetUrlState } from "~/assets/assetUrls";
-import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
+import { useBoxWidth } from "~/hooks/useBoxWidth";
+import { useHtmlRenderStill } from "~/hooks/useHtmlRenderStill";
+import { usePageAddress } from "~/hooks/usePageAddress";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
 import ChatMarkdown from "../../ChatMarkdown";
-import { HtmlRenderDocument } from "../../files/BrowserDocumentFrame";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../../ui/preview-card";
 import { Skeleton } from "../../ui/skeleton";
 import { useMailCards } from "./MailCardsContext";
@@ -429,47 +430,50 @@ function DrawingPreviewFrame({
   readonly file: MailFileView;
 }) {
   const gt = useGT();
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const asset = useLongLivedAssetUrl(loadedSrc === null ? environmentId : null, {
-    _tag: "mail-file",
-    mailId,
-    sha256: file.sha256,
-  });
-  if (loadedSrc === null && asset._tag === "Success") {
-    setLoadedSrc(asset.url);
-  }
-  const [contentHeight, setContentHeight] = useState<number>();
-  const rawHeight = clampHtmlRenderHeight(
-    contentHeight ?? file.page?.height ?? DRAWING_PREVIEW_DEFAULT_HEIGHT,
+  const resource = { _tag: "mail-file", mailId, sha256: file.sha256 } as const;
+  const { src, failed, renewSrc } = usePageAddress(environmentId, resource);
+  const { width, boxRef } = useBoxWidth(HTML_RENDER_COLUMN_WIDTH);
+  const still = useHtmlRenderStill(JSON.stringify(resource), src, width, renewSrc);
+  const drawnHeight = clampHtmlRenderHeight(
+    still?.height ?? file.page?.height ?? DRAWING_PREVIEW_DEFAULT_HEIGHT,
   );
   const height = Math.min(
     DRAWING_PREVIEW_MAX_HEIGHT,
-    Math.max(DRAWING_PREVIEW_MIN_HEIGHT, rawHeight),
+    Math.max(DRAWING_PREVIEW_MIN_HEIGHT, drawnHeight),
   );
 
-  if (loadedSrc === null && asset._tag === "Failure") {
+  if (failed) {
     return (
       <div className="flex h-28 items-center justify-center rounded-md border border-border bg-muted/30 text-xs text-muted-foreground">
         {gt`Preview unavailable`}
       </div>
     );
   }
-  if (loadedSrc === null) {
-    return <Skeleton className="h-28 w-full" />;
-  }
+  const pageTitle = file.page?.title ?? title;
   return (
     <div
+      ref={boxRef}
       inert
       className="overflow-hidden rounded-md border border-border bg-background"
       style={{ height }}
     >
-      <HtmlRenderDocument
-        src={loadedSrc}
-        title={file.page?.title ?? title}
-        className="block size-full"
-        containScroll
-        onContentHeight={setContentHeight}
-      />
+      {still === null ? (
+        <div className="flex size-full items-center justify-center gap-2 bg-muted/30 px-4 text-xs text-muted-foreground">
+          <AppWindowIcon aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0 truncate" dir={textDirection(pageTitle)}>
+            {pageTitle}
+          </span>
+        </div>
+      ) : (
+        <iframe
+          src={still.src}
+          title={pageTitle}
+          sandbox=""
+          tabIndex={-1}
+          className="block w-full border-0"
+          style={{ height: still.height, colorScheme: still.appearance }}
+        />
+      )}
     </div>
   );
 }

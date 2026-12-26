@@ -19,6 +19,7 @@ import { FreeDiskBytes } from "../assets/AttachmentUpload.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
+import * as StillCopies from "../htmlRender/StillCopies.ts";
 import * as Identity from "../identity/index.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -240,7 +241,9 @@ export const senderMachine = ({
     const start = Effect.gen(function* () {
       const scope = yield* Scope.fork(yield* Effect.scope);
       const services = yield* Layer.buildWithScope(
-        Layer.fresh(MailboxServices.layerWithoutHtmlRender),
+        Layer.fresh(MailboxServices.layerWithoutHtmlRender).pipe(
+          Layer.provide(StillCopies.layerEmpty),
+        ),
         scope,
       ).pipe(Effect.provide(machine));
       const outbox = Context.get(services, MailOutbox.MailOutbox);

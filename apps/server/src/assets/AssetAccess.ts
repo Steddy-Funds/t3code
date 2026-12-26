@@ -184,6 +184,7 @@ const AssetClaimsSchema = Schema.Union([
     download: Schema.optionalKey(Schema.Boolean),
     variant: Schema.optionalKey(Schema.Literal("thumbnail")),
     renderIntent: Schema.optionalKey(Schema.Literal("composer-panel")),
+    page: Schema.optionalKey(Schema.Boolean),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -247,6 +248,7 @@ export type ResolvedAsset =
       readonly file?: OpenMediaFile;
       readonly renderIntent?: "mcp-app" | "file-preview" | "composer-panel";
       readonly mcpAppDocumentProof?: string;
+      readonly isMailPage?: boolean;
     }
   | {
       readonly kind: "bytes";
@@ -891,6 +893,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
         ...(download ? { download: true } : {}),
         ...(variant !== undefined ? { variant } : {}),
         ...(isComposerPanel ? { renderIntent: "composer-panel" as const } : {}),
+        ...(input.mailFile.page === true && !download ? { page: true } : {}),
         expiresAt,
       };
       break;
@@ -1214,6 +1217,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
         ? { renderIntent: "composer-panel" as const }
         : {}),
       ...(pendingThumbnail ? { cacheControl: "no-store" as const } : {}),
+      isMailPage: claims.page === true,
     } satisfies ResolvedAsset;
   }
 

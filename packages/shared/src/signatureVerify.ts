@@ -292,27 +292,26 @@ function isPinnedEntry(entry: RosterEntry): entry is PinnedRosterEntry {
 }
 
 export function rosterEntryContentHash(entry: RosterEntry): Sha256Hex {
-  const normalizedKey = entry.publicKey.replace(/\r\n/g, "\n").trim();
-  const payload = JSON.stringify([
-    entry.kind,
-    entry.pinned === true ? "pin" : "signed",
-    entry.person,
-    entry.github,
-    entry.role,
-    normalizedKey,
-    entry.createdAt,
-    entry.signedBy === null ? null : normalizeFingerprint(entry.signedBy),
-    entry.armored === null ? null : extractSignatureBodySafe(entry.armored),
-  ]);
-  return sha256Hex(payload);
-}
-
-function extractSignatureBodySafe(armored: string): string {
-  try {
-    return extractSignatureBody(armored);
-  } catch {
-    return armored.trim();
+  if (!isPinnedEntry(entry)) {
+    try {
+      return sha256Hex(buildRosterEntrySignedBytes(entry));
+    } catch {
+      return sha256Hex(JSON.stringify(entry));
+    }
   }
+  return sha256Hex(
+    JSON.stringify([
+      entry.kind,
+      "pin",
+      entry.person,
+      entry.github,
+      entry.role,
+      entry.publicKey.replace(/\r\n/g, "\n").trim(),
+      entry.createdAt,
+      null,
+      null,
+    ]),
+  );
 }
 
 export function rosterEntrySignatureHash(armored: string): Sha256Hex | null {
@@ -357,7 +356,7 @@ function extractIssuerFromSignaturePacket(packet: unknown): {
   return { signatureType, issuerFingerprint, created };
 }
 
-export async function verifyRosterEntrySignature(
+async function verifyRosterEntrySignature(
   entry: SignedRosterEntry,
   signerPublicKey: string,
   options?: VerifyRosterEntryOptions,
@@ -658,7 +657,7 @@ export async function validateRosterAdmission(
   const replayOptions: VerifyRosterEntryOptions | undefined =
     options?.maxClockSkewMs !== undefined ? { maxClockSkewMs: options.maxClockSkewMs } : undefined;
   const base = await replayEntries(existingLog, replayOptions);
-  const baseAccepted = [...base.state.accepted];
+  for (const entry of existingLog) base.state.seenContentHashes.add(rosterEntryContentHash(entry));
 
   const validIncoming: SignedRosterEntry[] = [];
   const rejected: Array<{ readonly entry: SignedRosterEntry; readonly reason: string }> = [];
@@ -699,7 +698,7 @@ export async function validateRosterAdmission(
     };
   }
 
-  const final = await replayEntries([...baseAccepted, ...added], replayOptions);
+  const final = await replayEntries([...existingLog, ...added], replayOptions);
   const survivingAdded: SignedRosterEntry[] = [];
   const rejectedReasons = new Map<string, string>();
   for (const item of final.rejected) {
@@ -814,6 +813,24 @@ export async function verifyMessageSignature(
 
   const signingKeyIds = signature.getSigningKeyIDs().map((id) => id.toHex().toUpperCase());
   const extractedFingerprint = packetInfo.issuerFingerprint ?? signingKeyIds[0] ?? "";
+
+  if (
+    (options?.expectedTo !== undefined &&
+      (submission.statement.to.environmentId !== options.expectedTo.environmentId ||
+        submission.statement.to.threadId !== options.expectedTo.threadId)) ||
+    (options?.expectedMessageId !== undefined &&
+      submission.statement.id !== options.expectedMessageId)
+  ) {
+    return {
+      signatureHash,
+      fingerprint: extractedFingerprint,
+      checkedAt,
+      verdict: { is: "bad", why: "wrong_address" },
+      checkedSigners: [],
+      uncheckedSigners: [],
+      keyRemovedLater: false,
+    };
+  }
 
   const candidates: Array<{ readonly rosterKey: RosterKey; readonly cached: CachedParsedKey }> = [];
   for (const rosterKey of roster.keys) {
@@ -932,42 +949,7 @@ export async function verifyMessageSignature(
     }
   }
 
-  if (options?.expectedTo !== undefined) {
-    if (
-      submission.statement.to.environmentId !== options.expectedTo.environmentId ||
-      submission.statement.to.threadId !== options.expectedTo.threadId
-    ) {
-      return {
-        signatureHash,
-        fingerprint: matchedKey.fingerprint,
-        checkedAt,
-        verdict: { is: "bad", why: "wrong_address" },
-        signerKey: matchedKey,
-        checkedSigners,
-        uncheckedSigners,
-        keyRemovedLater,
-      };
-    }
-  }
-
   if (
-    options?.expectedMessageId !== undefined &&
-    submission.statement.id !== options.expectedMessageId
-  ) {
-    return {
-      signatureHash,
-      fingerprint: matchedKey.fingerprint,
-      checkedAt,
-      verdict: { is: "bad", why: "wrong_address" },
-      signerKey: matchedKey,
-      checkedSigners,
-      uncheckedSigners,
-      keyRemovedLater,
-    };
-  }
-
-  if (
-    submission.statement.kind === "edit" &&
     options?.previousDate !== undefined &&
     compareIsoInstants(submission.statement.date, options.previousDate) <= 0
   ) {

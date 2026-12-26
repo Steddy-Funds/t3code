@@ -199,6 +199,7 @@ function makeHarness() {
             };
           }),
         recheckUnknown: () => Effect.succeed(0),
+        recheckRemoved: () => Effect.succeed(0),
       }),
     );
 

@@ -203,6 +203,7 @@ function makeHarness(initialKeys: ReadonlyArray<RosterKey>) {
             };
           }),
         recheckUnknown: () => Effect.succeed(0),
+        recheckRemoved: () => Effect.succeed(0),
       }),
     );
 

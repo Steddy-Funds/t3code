@@ -10,6 +10,7 @@ import {
   COMPOSER_CONTEXT_MAX_RECORDS,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { extractPastedSignedQuotes } from "@t3tools/client-runtime/signed-message-ui";
 import {
   decodeComposerContextClipboardHtml,
   decodeComposerContextFragment,
@@ -120,9 +121,19 @@ export async function importComposerContextClipboard(
         ? record.contextId
         : undefined,
   );
+  const pastedSigned = extractPastedSignedQuotes({
+    text: threads.text,
+    fragment: copied,
+    plainTextOnly: false,
+    makeContextId: uuidv4,
+  });
+  const textWithQuotes = pastedSigned.matched ? pastedSigned.text : threads.text;
   const source =
     copied?.source ??
-    (threads.records[0] ? { environmentId: threads.records[0].environmentId } : null);
+    (threads.records[0] ? { environmentId: threads.records[0].environmentId } : null) ??
+    (pastedSigned.matched && destinationEnvironmentId !== undefined
+      ? { environmentId: destinationEnvironmentId }
+      : null);
   if (!source) return null;
   const fragment = {
     source,
@@ -131,13 +142,14 @@ export async function importComposerContextClipboard(
         threads.records.every((thread) => thread.contextId !== record.contextId),
       ),
       ...threads.records,
+      ...pastedSigned.records,
     ],
   };
-  const selected = referencedComposerContext(threads.text, {
+  const selected = referencedComposerContext(textWithQuotes, {
     version: 1,
     records: fragment.records,
   });
-  const imported = reidentifyComposerContext(threads.text, selected?.records ?? [], uuidv4);
+  const imported = reidentifyComposerContext(textWithQuotes, selected?.records ?? [], uuidv4);
   const skippedThreads =
     destinationEnvironmentId === undefined
       ? []

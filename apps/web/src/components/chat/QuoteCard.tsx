@@ -2,6 +2,7 @@ import {
   parseQuoteRequestPreview,
   quoteCardStanding,
   resolveMessageStandingDisplay,
+  signatureProblemMessage,
   type MessageStandingDisplay,
 } from "@t3tools/client-runtime/signed-message-ui";
 import type {
@@ -13,7 +14,7 @@ import type {
   QuoteContextRecord,
   ThreadId,
 } from "@t3tools/contracts";
-import { part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   ChevronDownIcon,
   CornerDownRightIcon,
@@ -165,6 +166,7 @@ export function QuoteCard({
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const offersSignedMessages = useOffersSignedMessages(ctx.activeThreadEnvironmentId);
   const roster = useEnvironmentRoster(ctx.activeThreadEnvironmentId);
   const [wordsExpanded, setWordsExpanded] = useState(false);
@@ -271,6 +273,10 @@ export function QuoteCard({
     quote,
     roster,
   );
+  const quoteProblem =
+    proofSignature?.verdict.is === "bad"
+      ? m(signatureProblemMessage(proofSignature.verdict.why, proofDisplay.rosterKey, locale))
+      : null;
 
   const statusBadge = (() => {
     if (override?.how === "withdrawn") {
@@ -410,6 +416,8 @@ export function QuoteCard({
 
         {statusBadge ? <span className="ms-auto shrink-0">{statusBadge}</span> : null}
       </div>
+
+      {quoteProblem ? <div className="text-destructive font-medium">{quoteProblem}</div> : null}
 
       {primaryAnswer ? (
         <div className="space-y-1 border-s border-border/80 ps-2 text-muted-foreground">

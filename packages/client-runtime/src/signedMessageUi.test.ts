@@ -1,0 +1,428 @@
+import {
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+  type DesktopLocalCheckResult,
+  type IdentityRosterSnapshot,
+  type MessageRef,
+  type MessageSignature,
+  type OverrideRecord,
+  type Quote,
+  type RosterKey,
+  type SignedStatement,
+  type Signer,
+} from "@t3tools/contracts";
+import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+import { armorSignature, signedBlock } from "@t3tools/shared/signedText";
+import * as DateTime from "effect/DateTime";
+import { mSource } from "gt-i18n";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  buildGpgBlock,
+  buildSignedMessageClipboard,
+  checkedOverrides,
+  extractPastedSignedQuotes,
+  findOverriddenByMessage,
+  findOverrideForMessage,
+  formatFingerprint,
+  quoteCardStanding,
+  resolveMessageStandingDisplay,
+  signatureProblemMessage,
+  signedOnlyRejectionMessage,
+  splitUserMessageQuotes,
+} from "./signedMessageUi.ts";
+
+const ENV_ID = EnvironmentId.make("env-1");
+const THREAD_ID = ThreadId.make("thread-1");
+const MSG_ID = MessageId.make("msg-1");
+const REPLACEMENT_MSG_ID = MessageId.make("msg-2");
+const FP_MARA = "AABBCCDD11223344556677889900AABBCCDD1122";
+const FP_OTHER = "11223344556677889900AABBCCDD112233445566";
+const SAMPLE_SIG_BYTES = Uint8Array.from({ length: 64 }, (_, index) => (index * 29 + 7) & 0xff);
+const SAMPLE_ARMORED = armorSignature(Buffer.from(SAMPLE_SIG_BYTES).toString("base64"));
+
+const MARA_KEY: RosterKey = {
+  fingerprint: FP_MARA,
+  person: "Mara Vance",
+  github: ["maravance"],
+  role: "person",
+  publicKey: "-----BEGIN PGP PUBLIC KEY BLOCK-----\n...\n-----END PGP PUBLIC KEY BLOCK-----",
+  pinnedAt: "2026-12-01T10:00:00.000Z",
+  manuallyPinned: true,
+};
+
+const REMOVED_KEY: RosterKey = {
+  ...MARA_KEY,
+  removedAt: "2026-12-20T15:30:00.000Z",
+};
+
+const ROSTER: IdentityRosterSnapshot = {
+  keys: [MARA_KEY],
+  log: [],
+  hasRecoveryBreak: false,
+  updatedAt: "2026-12-20T15:30:00.000Z",
+};
+
+const EMPTY_ROSTER: IdentityRosterSnapshot = {
+  keys: [],
+  log: [],
+  hasRecoveryBreak: false,
+  updatedAt: null,
+};
+
+function makeStatement(overrides: Partial<SignedStatement> = {}): SignedStatement {
+  return {
+    version: 1,
+    signers: ["github:maravance" as Signer],
+    to: { environmentId: ENV_ID, threadId: THREAD_ID },
+    id: MSG_ID,
+    date: "2026-12-25T19:32:15.747Z",
+    kind: "message",
+    files: [],
+    ...overrides,
+  };
+}
+
+function makeSignature(overrides: Partial<MessageSignature> = {}): MessageSignature {
+  return {
+    statement: makeStatement(),
+    armored: SAMPLE_ARMORED,
+    fingerprint: FP_MARA,
+    verdict: { is: "valid" },
+    checkedAt: "2026-12-25T19:32:16.000Z",
+    ...overrides,
+  };
+}
+
+const TARGET_REF: MessageRef = {
+  environmentId: ENV_ID,
+  threadId: THREAD_ID,
+  messageId: MSG_ID,
+};
+
+const REPLACEMENT_REF: MessageRef = {
+  environmentId: ENV_ID,
+  threadId: THREAD_ID,
+  messageId: REPLACEMENT_MSG_ID,
+};
+
+describe("resolveMessageStandingDisplay", () => {
+  it("hides marks when the roster is unknown (null) or empty", () => {
+    const sig = makeSignature();
+    expect(
+      resolveMessageStandingDisplay({
+        message: { createdBy: "user", signature: sig },
+        roster: null,
+      }).visible,
+    ).toBe(false);
+
+    expect(
+      resolveMessageStandingDisplay({
+        message: { createdBy: "user", signature: sig },
+        roster: EMPTY_ROSTER,
+      }).visible,
+    ).toBe(false);
+  });
+
+  it("resolves person, agent, unsigned, and bad_signature standings on a non-empty roster", () => {
+    const personDisplay = resolveMessageStandingDisplay({
+      message: { createdBy: "user", signature: makeSignature() },
+      roster: ROSTER,
+    });
+    expect(personDisplay.visible).toBe(true);
+    expect(personDisplay.effectiveStanding).toBe("person");
+    expect(personDisplay.rosterKey?.person).toBe("Mara Vance");
+
+    const agentDisplay = resolveMessageStandingDisplay({
+      message: { createdBy: "agent" },
+      roster: ROSTER,
+    });
+    expect(agentDisplay.visible).toBe(true);
+    expect(agentDisplay.effectiveStanding).toBe("agent");
+
+    const unsignedDisplay = resolveMessageStandingDisplay({
+      message: { createdBy: "user" },
+      roster: ROSTER,
+    });
+    expect(unsignedDisplay.visible).toBe(true);
+    expect(unsignedDisplay.effectiveStanding).toBe("unsigned");
+
+    const badDisplay = resolveMessageStandingDisplay({
+      message: {
+        createdBy: "user",
+        signature: makeSignature({ verdict: { is: "bad", why: "mismatch" } }),
+      },
+      roster: ROSTER,
+    });
+    expect(badDisplay.visible).toBe(true);
+    expect(badDisplay.effectiveStanding).toBe("bad_signature");
+  });
+
+  it("implements all 4 rows of the Mac local check comparison table", () => {
+    const validSig = makeSignature();
+    const badSig = makeSignature({ verdict: { is: "bad", why: "mismatch" } });
+
+    const macOk: DesktopLocalCheckResult = {
+      checkedAt: "2026-12-25T19:33:00.000Z",
+      verdict: { is: "valid" },
+      fingerprint: FP_MARA,
+      signerName: "Mara Vance",
+      signerGithub: ["maravance"],
+    };
+    const macBad: DesktopLocalCheckResult = {
+      checkedAt: "2026-12-25T19:33:00.000Z",
+      verdict: { is: "bad", why: "mismatch" },
+      fingerprint: FP_MARA,
+    };
+    const macUnknown: DesktopLocalCheckResult = {
+      checkedAt: "2026-12-25T19:33:00.000Z",
+      verdict: { is: "unknown_key" },
+      fingerprint: FP_OTHER,
+    };
+
+    const okOk = resolveMessageStandingDisplay({
+      message: { createdBy: "user", signature: validSig },
+      roster: ROSTER,
+      localCheck: macOk,
+    });
+    expect(okOk.macComparison).toBe("matches");
+    expect(okOk.effectiveStanding).toBe("person");
+
+    const okBad = resolveMessageStandingDisplay({
+      message: { createdBy: "user", signature: validSig },
+      roster: ROSTER,
+      localCheck: macBad,
+    });
+    expect(okBad.macComparison).toBe("mac_disagrees_bad");
+    expect(okBad.effectiveStanding).toBe("bad_signature");
+
+    const badOk = resolveMessageStandingDisplay({
+      message: { createdBy: "user", signature: badSig },
+      roster: ROSTER,
+      localCheck: macOk,
+    });
+    expect(badOk.macComparison).toBe("server_disagrees_bad");
+    expect(badOk.effectiveStanding).toBe("bad_signature");
+
+    const okUnknown = resolveMessageStandingDisplay({
+      message: { createdBy: "user", signature: validSig },
+      roster: ROSTER,
+      localCheck: macUnknown,
+    });
+    expect(okUnknown.macComparison).toBe("mac_unknown_key");
+    expect(okUnknown.effectiveStanding).toBe("person");
+  });
+});
+
+describe("unchecked override filtering (targetUnchecked)", () => {
+  const checkedRecord: OverrideRecord = {
+    target: TARGET_REF,
+    how: "replaced",
+    by: REPLACEMENT_REF,
+    at: "2026-12-25T20:00:00.000Z",
+    text: "Clarified scope",
+    statement: makeStatement({ id: REPLACEMENT_MSG_ID, overrides: TARGET_REF }),
+    armored: SAMPLE_ARMORED,
+  };
+  const uncheckedRecord: OverrideRecord = {
+    ...checkedRecord,
+    targetUnchecked: true,
+  };
+
+  it("ignores override records marked targetUnchecked across all helpers", () => {
+    expect(checkedOverrides([uncheckedRecord])).toEqual([]);
+    expect(findOverrideForMessage([uncheckedRecord], TARGET_REF)).toBeNull();
+    expect(findOverriddenByMessage([uncheckedRecord], REPLACEMENT_REF)).toBeNull();
+
+    const display = resolveMessageStandingDisplay({
+      message: { createdBy: "user", signature: makeSignature() },
+      roster: ROSTER,
+      override: uncheckedRecord,
+      replaces: uncheckedRecord,
+    });
+    expect(display.override).toBeNull();
+    expect(display.replaces).toBeNull();
+  });
+
+  it("applies the same override record when targetUnchecked is absent", () => {
+    expect(checkedOverrides([checkedRecord])).toEqual([checkedRecord]);
+    expect(findOverrideForMessage([checkedRecord], TARGET_REF)).toEqual(checkedRecord);
+    expect(findOverriddenByMessage([checkedRecord], REPLACEMENT_REF)).toEqual(checkedRecord);
+
+    const display = resolveMessageStandingDisplay({
+      message: { createdBy: "user", signature: makeSignature() },
+      roster: ROSTER,
+      override: checkedRecord,
+      replaces: checkedRecord,
+    });
+    expect(display.override).toEqual(checkedRecord);
+    expect(display.replaces).toEqual(checkedRecord);
+  });
+});
+
+describe("signatureProblemMessage for key_removed (design v7)", () => {
+  it("uses the roster key person and formatted removal date when available", () => {
+    const expectedDate = DateTime.formatIntl(
+      DateTime.makeUnsafe(REMOVED_KEY.removedAt!),
+      new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }),
+    );
+    const resolved = mSource(signatureProblemMessage("key_removed", REMOVED_KEY, "en-US"));
+    expect(resolved).toBe(
+      `Signed with a key of Mara Vance's that was removed on ${expectedDate}; this machine hadn't checked it before then.`,
+    );
+  });
+
+  it("falls back cleanly when no roster key or no removedAt date is available", () => {
+    const fallback =
+      "Signed with a key that was removed; this machine hadn't checked it before then.";
+    expect(mSource(signatureProblemMessage("key_removed"))).toBe(fallback);
+    expect(mSource(signatureProblemMessage("key_removed", null))).toBe(fallback);
+    expect(mSource(signatureProblemMessage("key_removed", MARA_KEY, "en-US"))).toBe(fallback);
+    expect(
+      mSource(signedOnlyRejectionMessage({ reason: "bad_signature", problem: "key_removed" })),
+    ).toBe(fallback);
+  });
+});
+
+describe("signed clipboard, paste extraction, and Gate 8 nested <sig> round-trip", () => {
+  it("builds 3-layer signed clipboard payload and gpg block for signed messages, null for unsigned", () => {
+    expect(
+      buildSignedMessageClipboard({
+        text: "Ship it",
+        signature: undefined,
+        environmentId: ENV_ID,
+        threadId: THREAD_ID,
+        messageId: MSG_ID,
+      }),
+    ).toBeNull();
+
+    const sig = makeSignature();
+    const clip = buildSignedMessageClipboard({
+      text: "Ship it",
+      signature: sig,
+      environmentId: ENV_ID,
+      threadId: THREAD_ID,
+      messageId: MSG_ID,
+    });
+    expect(clip).not.toBeNull();
+    expect(clip!.plain).toContain("<sig");
+    expect(clip!.plain).toContain("Ship it");
+    expect(clip!.fragment).not.toBeNull();
+
+    const decoded = decodeComposerContextFragment(clip!.fragment!);
+    expect(decoded?.quote).toBeDefined();
+    if (decoded?.quote && "messageId" in decoded.quote) {
+      expect(decoded.quote.carried).toBe(clip!.plain);
+      expect(decoded.quote.messageId).toBe(MSG_ID);
+    } else {
+      throw new Error("Expected carried quote in clipboard fragment");
+    }
+
+    const gpg = buildGpgBlock({ text: "Ship it", signature: sig });
+    expect(gpg).toContain("-----BEGIN PGP SIGNED MESSAGE-----");
+    expect(gpg).toContain("Ship it");
+    expect(gpg).toContain("-----END PGP SIGNATURE-----");
+  });
+
+  it("extracts a pasted <sig> or gpg block (even inside prose) into an inline quote chip", () => {
+    const sig = makeSignature();
+    const block = signedBlock.render(
+      { statement: sig.statement, text: "Approve the release", armored: sig.armored },
+      "sig",
+    );
+    let seq = 0;
+    const extracted = extractPastedSignedQuotes({
+      text: `Please follow this:\n${block}\nThanks!`,
+      fragment: null,
+      plainTextOnly: false,
+      makeContextId: () => `ctx-${++seq}`,
+    });
+    expect(extracted.matched).toBe(true);
+    expect(extracted.records).toHaveLength(1);
+    expect(extracted.text).toContain("Please follow this:");
+    expect(extracted.text).toContain("Thanks!");
+
+    const split = splitUserMessageQuotes(extracted.text, extracted.records);
+    expect(split.quotes).toHaveLength(1);
+    expect(split.quotes[0]?.source.length).toBeGreaterThan(0);
+
+    const gpg = buildGpgBlock({ text: "Approve the release", signature: sig })!;
+    const fromGpg = extractPastedSignedQuotes({
+      text: gpg,
+      fragment: null,
+      plainTextOnly: false,
+      makeContextId: () => `gpg-${++seq}`,
+    });
+    expect(fromGpg.matched).toBe(true);
+    expect(fromGpg.records).toHaveLength(1);
+
+    const stripped = extractPastedSignedQuotes({
+      text: `Note:\n${block}`,
+      fragment: null,
+      plainTextOnly: true,
+      makeContextId: () => `plain-${++seq}`,
+    });
+    expect(stripped.matched).toBe(true);
+    expect(stripped.records).toHaveLength(0);
+    expect(stripped.text).toBe("Note:\nApprove the release");
+  });
+
+  it("Gate 8: preserves a <sig> whose own words contain a nested <sig> as one single valid chip", () => {
+    const innerSig = makeSignature({
+      statement: makeStatement({ id: MessageId.make("inner-msg") }),
+    });
+    const innerBlock = signedBlock.render(
+      { statement: innerSig.statement, text: "Inner words", armored: innerSig.armored },
+      "sig",
+    );
+    const outerSig = makeSignature({
+      statement: makeStatement({ id: MessageId.make("outer-msg") }),
+    });
+    const outerBlock = signedBlock.render(
+      { statement: outerSig.statement, text: innerBlock, armored: outerSig.armored },
+      "sig",
+    );
+
+    const extracted = extractPastedSignedQuotes({
+      text: outerBlock,
+      fragment: null,
+      plainTextOnly: false,
+      makeContextId: () => "outer-chip",
+    });
+    expect(extracted.matched).toBe(true);
+    expect(extracted.records).toHaveLength(1);
+    const record = extracted.records[0]!;
+    expect("carried" in record.request).toBe(true);
+    if ("carried" in record.request && record.request.carried !== undefined) {
+      const parsed = signedBlock.find(record.request.carried);
+      expect(parsed).toHaveLength(1);
+      expect(parsed[0]?.words).toBe(innerBlock);
+      expect(parsed[0]?.statement.id).toBe("outer-msg");
+    } else {
+      throw new Error("Expected carried signed block on pasted quote record");
+    }
+  });
+});
+
+describe("formatting and quoteCardStanding helpers", () => {
+  it("formats fingerprints in 4-char uppercase groups", () => {
+    expect(formatFingerprint("aabbccdd11223344")).toBe("AABB CCDD 1122 3344");
+  });
+
+  it("computes quote card standing from quote state and roster", () => {
+    const notFound: Quote = { found: "not_found", text: "Missing message" };
+    expect(quoteCardStanding(notFound, ROSTER)).toBe("not_found");
+
+    const signedOriginal: Quote = {
+      found: "original",
+      source: TARGET_REF,
+      text: "Hello",
+      author: { createdBy: "user" },
+      signature: makeSignature(),
+      sentAt: "2026-12-25T19:32:15.747Z",
+      laterFromSigner: { signed: 0, unsigned: 0 },
+    };
+    expect(quoteCardStanding(signedOriginal, ROSTER)).toBe("person");
+  });
+});

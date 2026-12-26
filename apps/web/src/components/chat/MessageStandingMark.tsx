@@ -20,7 +20,7 @@ import type {
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   BotIcon,
   CheckIcon,
@@ -185,6 +185,7 @@ export function ProofDetailsContent({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const navigate = useNavigate();
   const environment = useEnvironment(environmentId);
   const machines = useEnvironmentMachines();
@@ -255,10 +256,18 @@ export function ProofDetailsContent({
   const sentAt = signature?.statement.sent ?? createdAt;
   const signedLater = isSignedLater(sentAt, signedAt);
   const serverProblem =
-    signature?.verdict.is === "bad" ? m(signatureProblemMessage(signature.verdict.why)) : null;
+    signature?.verdict.is === "bad"
+      ? m(signatureProblemMessage(signature.verdict.why, display.rosterKey, locale))
+      : null;
   const macProblem =
     display.localCheck?.verdict.is === "bad"
-      ? m(signatureProblemMessage(display.localCheck.verdict.why))
+      ? m(
+          signatureProblemMessage(
+            display.localCheck.verdict.why,
+            findRosterKey(roster, display.localCheck.fingerprint),
+            locale,
+          ),
+        )
       : null;
 
   const localPerson =

@@ -6,6 +6,13 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import {
+  buildGpgBlock,
+  buildSignedMessageClipboard,
+  findOverriddenByMessage,
+  findOverrideForMessage,
+  splitUserMessageQuotes,
+} from "@t3tools/client-runtime/signed-message-ui";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import { commandNotificationLabel } from "@t3tools/shared/toolActivity";
@@ -52,8 +59,11 @@ import {
   type EnvironmentId,
   isThreadMoveMessage,
   MessageId,
+  type MessageRef,
+  type MessageSignature,
   type OrchestrationMessageContext,
   type OrchestrationV2ProjectedTurnItem,
+  type QuoteContextRecord,
   type ReviewCommentContextRecord,
   type RunId,
   type ScopedThreadRef,
@@ -87,14 +97,17 @@ import type { DraftAttachment } from "../../state/composerAttachments.ts";
 import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { useScheduledTaskTitle } from "../../state/server.ts";
+import { identityEnvironment, useScheduledTaskTitle } from "../../state/server.ts";
+import { useEnvironmentOverrides, useEnvironmentRoster } from "../../state/signedMessages.ts";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Shimmer } from "../../ui/Shimmer.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
-import { alert, prompt } from "../../ui/uikit.ts";
+import { alert, chooseOption, prompt } from "../../ui/uikit.ts";
+import { MessageStandingMark } from "./MessageStanding.tsx";
+import { QuoteCard } from "./QuoteCard.tsx";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
 import { VoiceMessage } from "./AttachmentStrip.tsx";
 import {
@@ -464,6 +477,88 @@ export const CopyButton = memo(function CopyButton(props: {
   );
 });
 
+const SignedUserCopyButton = memo(function SignedUserCopyButton(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly messageId: MessageId;
+  readonly rawText: string;
+  readonly plainText: string;
+  readonly signature: MessageSignature;
+  readonly records?: ReadonlyArray<import("@t3tools/contracts").ComposerContextRecord> | undefined;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const [copied, setCopied] = useState(false);
+
+  const signedClipboard = buildSignedMessageClipboard({
+    text: props.rawText,
+    signature: props.signature,
+    environmentId: props.threadRef.environmentId,
+    threadId: props.threadRef.threadId,
+    messageId: props.messageId,
+    records: props.records,
+  });
+
+  const markCopied = () => {
+    setCopied(true);
+    setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
+  };
+
+  const copySigned = () => {
+    const value = signedClipboard ? signedClipboard.plain : props.plainText;
+    if (value.length === 0) return;
+    copyText(value);
+    markCopied();
+  };
+
+  const openCopyOptions = () => {
+    void (async () => {
+      const picked = await chooseOption(m(msg("Copy message")), [
+        { title: m(msg("Copy signed message")), selected: false },
+        { title: m(msg("Copy text only")), selected: false },
+        { title: m(msg("Copy for gpg")), selected: false },
+      ]);
+      if (picked === 0) {
+        copySigned();
+      } else if (picked === 1) {
+        if (props.plainText.length > 0) {
+          copyText(props.plainText);
+          markCopied();
+        }
+      } else if (picked === 2) {
+        let gpgBlock = buildGpgBlock({ text: props.rawText, signature: props.signature });
+        if (!gpgBlock) {
+          const result = await runAtomCommand(
+            appAtomRegistry,
+            identityEnvironment.getSignedBlock,
+            {
+              environmentId: props.threadRef.environmentId,
+              input: {
+                threadId: props.threadRef.threadId,
+                messageId: props.messageId,
+                format: "gpg",
+              },
+            },
+            { reportFailure: false },
+          );
+          if (result._tag === "Success") gpgBlock = result.value.block;
+        }
+        if (gpgBlock) {
+          copyText(gpgBlock);
+          markCopied();
+        } else {
+          void alert(m(msg("Could not format signature for gpg.")), "");
+        }
+      }
+    })();
+  };
+
+  return (
+    <Pressable onPress={copySigned} onLongPress={openCopyOptions} layout={COPY_LAYOUT_28}>
+      <Icon name={copied ? "checkmark" : "doc.on.doc"} size={13} color={theme.iconSubtle} />
+    </Pressable>
+  );
+});
+
 /** Attachments the message's text references as inline chips, which apps/mobile leaves out of its bubble. */
 function inlineReferencedAttachmentIds(message: {
   readonly text: string;
@@ -510,6 +605,12 @@ function UserMessageBubbleContent(props: {
     readonly record: ReviewCommentContextRecord;
     readonly start: number;
   }>;
+  readonly signedQuotes?: ReadonlyArray<{
+    readonly record: QuoteContextRecord;
+    readonly start: number;
+  }>;
+  readonly overridden?: boolean;
+  readonly onOpenMessageRef?: ((ref: MessageRef) => void) | undefined;
 }) {
   const { workspaceRoot } = useActions();
   const theme = useTheme();
@@ -586,12 +687,24 @@ function UserMessageBubbleContent(props: {
           variant="userBubble"
         />
       ) : props.text.length > 0 ? (
-        <Text fontSize={16} lineHeight={22} color={theme.userBubbleForeground}>
+        <Text
+          fontSize={16}
+          lineHeight={22}
+          color={props.overridden ? theme.secondary : theme.userBubbleForeground}
+        >
           {props.shown}
         </Text>
       ) : null}
       {props.quotes.map(({ record, start }) => (
         <FileQuoteCard key={start} record={record} />
+      ))}
+      {(props.signedQuotes ?? []).map(({ record, start }) => (
+        <QuoteCard
+          key={`quote-${start}`}
+          environmentId={props.threadRef.environmentId}
+          record={record}
+          onOpenMessageRef={props.onOpenMessageRef}
+        />
       ))}
     </>
   );
@@ -723,6 +836,25 @@ const UserMessage = memo(function UserMessage(props: {
   const { threadRef } = useActions();
   const { message } = props.entry;
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const roster = useEnvironmentRoster(threadRef.environmentId);
+  const overrides = useEnvironmentOverrides(threadRef.environmentId);
+  const messageRef: MessageRef = {
+    environmentId: threadRef.environmentId,
+    threadId: threadRef.threadId,
+    messageId: message.id,
+  };
+  const messageOverride = overrides
+    ? findOverrideForMessage(overrides.overrides, messageRef)
+    : null;
+  const messageReplaces = overrides
+    ? findOverriddenByMessage(overrides.overrides, messageRef)
+    : null;
+  const openMessageRef = (ref: MessageRef) => {
+    openThreadLink(navigation, threadRef, {
+      environmentId: ref.environmentId,
+      threadId: ref.threadId,
+    });
+  };
   // The column right of USER_OUTER_LAYOUT's 56 pt inset.
   const mediaWidth = Math.max(0, useTimelineEmbedWidth() - 40);
   const bubbleViews = useState(() => new Map<string, NativeView>())[0];
@@ -743,10 +875,12 @@ const UserMessage = memo(function UserMessage(props: {
       ? message.projectedItem.item.fromRun
       : undefined;
   const presentation = resolveUserMessagePresentation(message);
-  const body = splitUserMessageFileQuotes(
+  const fileQuoteSplit = splitUserMessageFileQuotes(
     withoutVoiceReferences(presentation.text, message.context, message.attachments ?? []),
     message.context?.records,
   );
+  const signedQuoteSplit = splitUserMessageQuotes(fileQuoteSplit.text, message.context?.records);
+  const body = { text: signedQuoteSplit.text, quotes: fileQuoteSplit.quotes };
   const citations = collectAssistantCitations(body.text);
   // Context chips, such as review comments, read as their labels.
   const withoutRefs = replaceComposerContextReferences(
@@ -834,7 +968,11 @@ const UserMessage = memo(function UserMessage(props: {
           />
         ))}
         {fileCards === null &&
-        (text.length > 0 || hasAttachments || citations.length > 0 || body.quotes.length > 0) ? (
+        (text.length > 0 ||
+          hasAttachments ||
+          citations.length > 0 ||
+          body.quotes.length > 0 ||
+          signedQuoteSplit.quotes.length > 0) ? (
           <View
             layout={voiceOnly ? { gap: 8 } : USER_BUBBLE_LAYOUT}
             style={voiceOnly ? undefined : styles.userBubble}
@@ -881,6 +1019,9 @@ const UserMessage = memo(function UserMessage(props: {
               text={text}
               shown={shown}
               quotes={body.quotes}
+              signedQuotes={signedQuoteSplit.quotes}
+              overridden={messageOverride !== null}
+              onOpenMessageRef={openMessageRef}
             />
           </View>
         ) : null}
@@ -888,7 +1029,32 @@ const UserMessage = memo(function UserMessage(props: {
           <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
             {formatMessageTime(message.createdAt)}
           </Text>
-          {text.length > 0 ? <CopyButton text={shown} /> : null}
+          {text.length > 0 ? (
+            presentation.attribution === null && message.signature !== undefined ? (
+              <SignedUserCopyButton
+                threadRef={threadRef}
+                messageId={message.id}
+                rawText={message.text}
+                plainText={shown}
+                signature={message.signature}
+                records={message.context?.records}
+              />
+            ) : (
+              <CopyButton text={shown} />
+            )
+          ) : null}
+          <MessageStandingMark
+            environmentId={threadRef.environmentId}
+            createdBy={presentation.attribution === "agent" ? "agent" : "user"}
+            createdAt={message.createdAt}
+            signature={message.signature}
+            clientSurface={message.clientSurface}
+            creationSource={message.creationSource}
+            roster={roster}
+            override={messageOverride}
+            replaces={messageReplaces}
+            onOpenMessageRef={openMessageRef}
+          />
         </View>
       </View>
     </View>

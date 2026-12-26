@@ -12,6 +12,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { saveMobilePreferences } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
+import { extractPastedSignedQuotes } from "@t3tools/client-runtime/signed-message-ui";
 import { pastedTextDisposition, replaceTextSelection } from "@t3tools/client-runtime/text-paste";
 import {
   AuthOrchestrationOperateScope,
@@ -68,6 +69,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   captureComposerDraftInsertion,
   getComposerDraftSnapshot,
+  insertComposerDraftContext,
   rememberComposerDraftSelection,
   setComposerDraftText,
   composerContextImportsAtom,
@@ -88,6 +90,8 @@ import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useOutageFormat } from "../../state/providerOutages";
 import { useEnvironmentScopeDenied } from "../../state/session";
+import { useSignedMessagesOnly } from "../../state/signedMessages";
+import { uuidv4 } from "../../lib/uuid";
 import type { QueuedQuickAction } from "../../state/thread-outbox-model";
 import {
   messageRoute,
@@ -692,10 +696,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     },
     messages,
   );
+  const signedMessagesOnly = useSignedMessagesOnly(props.environmentId);
+  const signedOnlyReason = signedMessagesOnly
+    ? gt`This server only accepts signed messages. Send from the Mac app to sign.`
+    : null;
   const contextImports = useAtomValue(composerContextImportsAtom);
   const sendBlockedReason =
     (queuedEdit?.saving === true ? gt`Saving…` : null) ??
     props.sendBlockedReason ??
+    signedOnlyReason ??
     (pendingPastedTextAttachmentCount > 0 ? gt`Attaching pasted text` : null) ??
     attachmentBlockReason;
   // Dictation adds the content and lifts its own lock before the queued send runs.
@@ -1148,6 +1157,22 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               </Text>
             </View>
           ) : null}
+          {signedOnlyReason !== null ? (
+            <View className="flex-row items-center gap-1.5 px-4 py-1.5">
+              <SymbolView
+                name="exclamationmark.shield"
+                size={13}
+                tintColorClassName="accent-warning-foreground"
+                type="monochrome"
+              />
+              <Text
+                accessibilityRole="alert"
+                className="min-w-0 flex-1 text-xs text-warning-foreground"
+              >
+                {signedOnlyReason}
+              </Text>
+            </View>
+          ) : null}
           <View
             onLayout={(event) => {
               compactEditor.onRowLayout(event);
@@ -1252,6 +1277,24 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   onPasteImagesPending={nativePasteSubmit.imagesPending}
                   onPasteText={(paste) => {
                     if (composerLocked || !ownsActiveDraft()) return;
+                    const pastedSigned = extractPastedSignedQuotes({
+                      text: paste.text,
+                      fragment: null,
+                      plainTextOnly: false,
+                      makeContextId: uuidv4,
+                    });
+                    if (pastedSigned.matched) {
+                      const inserted = insertComposerDraftContext(
+                        composerDraftKey,
+                        {
+                          text: pastedSigned.text,
+                          context: { version: 1, records: pastedSigned.records },
+                          attachments: [],
+                        },
+                        { text: paste.value, ...paste.selection },
+                      );
+                      if (inserted) return;
+                    }
                     const insertPaste = () => {
                       const insertion = replaceTextSelection({
                         value: paste.value,

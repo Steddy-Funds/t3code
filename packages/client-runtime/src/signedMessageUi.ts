@@ -29,7 +29,9 @@ import {
   formatComposerContextReference,
 } from "@t3tools/shared/composerContextReferences";
 import { signedBlock } from "@t3tools/shared/signedText";
-import { msg } from "gt-i18n";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import { msg, type Msg } from "gt-i18n";
 
 export type LocalMacCheckComparison =
   | "matches"
@@ -195,7 +197,24 @@ export function resolveMessageStandingDisplay(input: {
   };
 }
 
-export function signatureProblemMessage(problem: SignatureProblem): string {
+function formatRemovedDate(iso: string, locale?: string): string {
+  const parsed = DateTime.make(iso);
+  if (Option.isNone(parsed)) return iso;
+  try {
+    return DateTime.formatIntl(
+      parsed.value,
+      new Intl.DateTimeFormat(locale, { dateStyle: "medium" }),
+    );
+  } catch {
+    return iso;
+  }
+}
+
+export function signatureProblemMessage(
+  problem: SignatureProblem,
+  rosterKey?: Pick<RosterKey, "person" | "removedAt"> | null,
+  locale?: string,
+): string | Msg {
   switch (problem) {
     case "unreadable":
       return msg("The signature could not be read.");
@@ -212,7 +231,11 @@ export function signatureProblemMessage(problem: SignatureProblem): string {
     case "context_changed":
       return msg("Attached context does not match what was signed.");
     case "key_removed":
-      return msg("Signed after this key was removed.");
+      if (rosterKey?.removedAt && rosterKey.person.trim().length > 0) {
+        const date = formatRemovedDate(rosterKey.removedAt, locale);
+        return msg`Signed with a key of ${{ person: rosterKey.person }}'s that was removed on ${{ date }}; this machine hadn't checked it before then.`;
+      }
+      return msg("Signed with a key that was removed; this machine hadn't checked it before then.");
     case "wrong_signer":
       return msg("The signing key does not match the claimed signer.");
   }
@@ -251,8 +274,12 @@ export function unsignedSourceMessage(
 
 export function signedOnlyRejectionMessage(
   rejection: SignedOnlyRejection,
-  options?: { readonly isMobile?: boolean },
-): string {
+  options?: {
+    readonly isMobile?: boolean;
+    readonly rosterKey?: Pick<RosterKey, "person" | "removedAt"> | null;
+    readonly locale?: string;
+  },
+): string | Msg {
   switch (rejection.reason) {
     case "unsigned":
       return options?.isMobile
@@ -261,7 +288,7 @@ export function signedOnlyRejectionMessage(
     case "unknown_key":
       return msg("Your signing key is not pinned on this server.");
     case "bad_signature":
-      return signatureProblemMessage(rejection.problem);
+      return signatureProblemMessage(rejection.problem, options?.rosterKey, options?.locale);
   }
 }
 

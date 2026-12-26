@@ -270,7 +270,7 @@ const environmentLinkCommand = Command.make("link", {
             access: flags.access,
           });
           yield* Console.log(
-            `Linked ${linked.label} (${linked.environmentId}) with ${linked.access} access, until ${DateTime.formatIso(linked.expiresAt)}.\n`,
+            `Linked ${linked.label} (${linked.environmentId}) with ${linked.access} access, until ${DateTime.formatIso(linked.expiresAt)}.${linked.oldLinkLeftThere ? ` ${PeerLinks.oldLinkLeftText(linked.label)}` : ""}\n`,
           );
         }),
       );

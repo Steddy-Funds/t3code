@@ -20,6 +20,7 @@ import {
   subagentUserWait,
   turnItemCanChangeUserWait,
 } from "@t3tools/shared/agentAwareness";
+import { unseenBudgetAlert } from "@t3tools/shared/threadBudgetAlert";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
@@ -380,9 +381,18 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     ...awarenessInput,
     pendingSubagentRequest: input.pendingSubagentRequest,
   });
+  const withoutBudget = {
+    ...awarenessInput,
+    thread: { ...awarenessInput.thread, budget: null },
+  };
+  const waitOrWork = projectThreadAwarenessV2({
+    ...withoutBudget,
+    pendingSubagentRequest: input.pendingSubagentRequest,
+  });
+  const budgetDrivesWait = state?.phase !== waitOrWork?.phase;
   const childDrivesWait =
     input.pendingSubagentRequest !== null &&
-    state?.phase !== projectThreadAwarenessV2(awarenessInput)?.phase;
+    waitOrWork?.phase !== projectThreadAwarenessV2(withoutBudget)?.phase;
   const ownRequest = input.thread.value.pendingRuntimeRequest;
   const subagentWait = childDrivesWait ? input.pendingSubagentRequest : null;
   return {
@@ -393,7 +403,11 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     subagentWait,
     waitRequestId:
       subagentWait?.requestId ??
-      (ownRequest !== null && ownRequest.kind !== "auth_refresh" ? ownRequest.id : null),
+      (ownRequest !== null && ownRequest.kind !== "auth_refresh"
+        ? ownRequest.id
+        : budgetDrivesWait
+          ? (unseenBudgetAlert(input.thread.value)?.key ?? null)
+          : null),
     reason: "snapshot",
   };
 }
@@ -1188,7 +1202,13 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       yield* forkParked(
         Stream.runForEach(threads.streamDomainEvents, (event) => {
           const threadId = eventThreadId(event);
-          if (!shouldPublishAgentAwarenessEvent(event, isForegroundItem(event))) {
+          const mayEndPublishedAlert =
+            (event.type === "thread.visited" || event.type === "thread.visit-recorded") &&
+            publishedWaitByThread.has(threadId);
+          if (
+            !shouldPublishAgentAwarenessEvent(event, isForegroundItem(event)) &&
+            !mayEndPublishedAlert
+          ) {
             return Effect.void;
           }
           return Effect.logDebug("agent activity publishing queued thread publish", {

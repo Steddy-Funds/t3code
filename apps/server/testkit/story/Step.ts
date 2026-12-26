@@ -11,6 +11,7 @@ import type * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
 import type * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
+import type { StoryBudgets } from "./Budgets.ts";
 import type { CallMatcher, CallOutcome, Calls } from "./Calls.ts";
 import { summarize } from "./Match.ts";
 import { type ProviderEventBuilder, ProviderEvents } from "./ProviderEvents.ts";
@@ -70,6 +71,12 @@ export type Step =
       readonly expected: boolean;
     }
   | { readonly _tag: "ResumeQueuedRuns" }
+  | {
+      readonly _tag: "Budget";
+      readonly label: string;
+      readonly threadId: ThreadId;
+      readonly act: (world: StoryBudgets, threadId: ThreadId) => Effect.Effect<void, StepFailed>;
+    }
   | { readonly _tag: "Advance"; readonly by: Duration.Input; readonly asleep?: true }
   | {
       readonly _tag: "Reconcile";

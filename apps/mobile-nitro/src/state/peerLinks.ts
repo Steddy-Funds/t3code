@@ -53,6 +53,29 @@ export function useCanMoveThreads(environmentId: EnvironmentId | null): boolean 
   );
 }
 
+export function useMachineName(
+  environmentId: EnvironmentId | null,
+  viaEnvironmentId: EnvironmentId,
+): string | null {
+  const ownName = useAtomValue(environmentPresentations.presentationsAtom, (presentations) =>
+    environmentId === null ? null : (presentations.get(environmentId)?.entry.target.label ?? null),
+  );
+  const isLinked = useAtomValue(
+    environmentServerConfigsAtom,
+    (configs) =>
+      environmentId !== null &&
+      ownName === null &&
+      offersLinkedEnvironments(configs.get(viaEnvironmentId)),
+  );
+  const links = useAtomValue(
+    isLinked ? peerLinkEnvironment.names({ environmentId: viaEnvironmentId, input: {} }) : NO_LINKS,
+  );
+  const linked = AsyncResult.getOrElse(links, () => null)?.links.find(
+    (link) => link.environmentId === environmentId,
+  );
+  return ownName ?? linked?.label ?? null;
+}
+
 /** apps/mobile's useLinkableMachines: the user's other machines, Connect-only ones included. */
 export function useLinkableMachines(
   environmentId: EnvironmentId,

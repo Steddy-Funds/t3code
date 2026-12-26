@@ -1962,14 +1962,19 @@ describe("v2 run and attempt history", () => {
   });
 
   it.each([
-    [false, "interrupted", 5, "You stopped after 5s"],
+    [false, "interrupted", 5, "You stopped after 5s", "Stopped by user"],
+    [true, "interrupted", 5, "You stopped after 5s", "Paused: this machine is under load"],
+    [true, "interrupted", 5, "Worked for 5s", "Paused by a budget", "turn-1"],
+    [true, "interrupted", 5, "Worked for 5s", "Paused by a budget", "turn-2"],
+    [true, "interrupted", 5, "Worked for 5s", "Paused by a budget"],
+    [true, "completed", 5, "Worked for 4s", "Paused by a budget", "turn-1", "background only"],
     // The turn runs until its stop lands; a background command that finished later adds nothing.
-    [false, "completed", 9, "You stopped after 5s"],
+    [false, "completed", 9, "You stopped after 5s", "Stopped by user"],
     // A restart cancels the command without a stop event.
-    [false, "cancelled", 7, "Worked for 7s"],
+    [false, "cancelled", 7, "Worked for 7s", null],
   ] as const)(
-    "folds a stopped turn once a newer turn has run after it (stop requested first: %s, last work %s)",
-    (requestedFirst, lastWorkStatus, lastWorkEnd, expectedLabel) => {
+    "folds a stopped turn once a newer turn has run after it (stop requested first: %s, last work %s until %s: %s, %s, budget line on %s, cut %s)",
+    (requestedFirst, lastWorkStatus, lastWorkEnd, expectedLabel, reason, lineRunId?, cut?) => {
       const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
       const work = (id: string, runId: string, second: number, endedSecond?: number) => ({
         id,
@@ -2041,31 +2046,45 @@ describe("v2 run and attempt history", () => {
             completedAt: null,
             updatedAt: {},
             type,
-            message: "Stopped",
+            message: reason,
           },
         } as never,
       });
-      const rows = deriveMessagesTimelineRows({
+      const budgetLine = (runId: string) => ({
+        ...work("budget-line", runId, 5),
+        entry: {
+          ...work("budget-line", runId, 5).entry,
+          tone: "info" as const,
+          itemType: "system_notice" as const,
+          projectedItem: {
+            item: { type: "system_notice", runId, budget: { kind: "stopped" } },
+          } as never,
+        },
+      });
+      const hasResult = reason !== null && cut !== "background only";
+      const input = {
         timelineEntries: [
           message("prompt-1", "user", null, 0),
           ...(requestedFirst ? [interrupt("run_interrupt_request", 1)] : []),
           work("stopped-work-1", "turn-1", 2),
           work("stopped-work-2", "turn-1", 4, lastWorkEnd),
-          ...(lastWorkStatus === "cancelled" ? [] : [interrupt("run_interrupt_result", 5)]),
+          ...(lineRunId === undefined ? [] : [budgetLine(lineRunId)]),
+          ...(hasResult ? [interrupt("run_interrupt_result", 5)] : []),
           message("prompt-2", "user", null, 10),
           work("next-work", "turn-2", 12),
           message("next-reply", "assistant", "turn-2", 14),
         ],
         latestRun: {
           runId: "turn-2" as never,
-          status: "completed",
+          status: "completed" as const,
           startedAt: time(10),
           completedAt: time(14),
         },
         isWorking: false,
         turnDiffSummaries: [],
         supportsConversationRollback: false,
-      });
+      };
+      const rows = deriveMessagesTimelineRows(input);
 
       const foldedRunIds = rows.flatMap((row) => (row.kind === "turn-fold" ? [row.runId] : []));
       expect(foldedRunIds).toContain("turn-2");
@@ -2074,6 +2093,17 @@ describe("v2 run and attempt history", () => {
       expect(rows.find((row) => row.id === "turn-fold:turn-1")).toMatchObject({
         label: expectedLabel,
       });
+      const zenRows = deriveMessagesTimelineRows({ ...input, toolCallVisibility: "zen" });
+      for (const shown of [rows, zenRows]) {
+        expect(shown.some((row) => row.id === "run_interrupt_result")).toBe(
+          hasResult && lineRunId !== "turn-1",
+        );
+      }
+      expect(
+        zenRows.some(
+          (row) => row.kind === "work" && row.groupedEntries.some(({ id }) => id === "budget-line"),
+        ),
+      ).toBe(lineRunId !== undefined);
     },
   );
 });

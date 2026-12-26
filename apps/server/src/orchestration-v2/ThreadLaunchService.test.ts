@@ -1616,13 +1616,16 @@ it.effect.each([
     });
     const started = yield* awaitRunStatus(threadId, "starting");
     yield* threads.dispatch({
-      type: "thread.load-pause.set",
-      commandId: CommandId.make("command:launch:paused:set"),
+      type: "thread.pause.add",
+      commandId: CommandId.make("command:launch:paused:add"),
       threadId,
-      runId: started.runs[0]!.id,
-      episodeId: "episode",
-      reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.5 },
-      containersPaused: [],
+      cause: {
+        type: "load",
+        id: "episode",
+        at: "1970-01-01T00:00:00.000Z",
+        reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.5 },
+        containersPaused: [],
+      },
     });
     ended = true;
     if (stopsPause)
@@ -1633,10 +1636,10 @@ it.effect.each([
         runId: started.runs[0]!.id,
       });
     yield* threads.dispatch({
-      type: "thread.load-pause.clear",
-      commandId: CommandId.make("command:launch:paused:clear"),
+      type: "thread.pause.drop",
+      commandId: CommandId.make("command:launch:paused:drop"),
       threadId,
-      episodeId: "episode",
+      causeId: "episode",
     });
 
     const said = Effect.map(threads.getThreadProjection(threadId), ({ messages }) =>
@@ -1664,7 +1667,7 @@ it.effect.each([
       yield* awaitLatest(refused ? "failed" : "starting", 2);
     }
     const { runs, thread, turnItems } = yield* threads.getThreadProjection(threadId);
-    assert.isNull(thread.loadPause ?? null);
+    assert.isNull(thread.pause ?? null);
     assert.lengthOf(runs, stopsPause ? 1 : 2);
     assert.equal(made, stopsPause ? 1 : 2);
     if (!stopsPause) assert.deepEqual(yield* said, continued);

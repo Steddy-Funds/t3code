@@ -13,6 +13,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
+  ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -72,7 +73,7 @@ function makeParentThread(): OrchestrationV2AppThread {
 }
 
 it.each(["provider", "mcp"] as const)(
-  "a %s child keeps autonomy without inheriting pin classes or settlement protections",
+  "a %s child keeps autonomy without inheriting pin classes, settlement protections or budgets",
   (creationSource) => {
     const parentThread = {
       ...makeParentThread(),
@@ -81,6 +82,20 @@ it.each(["provider", "mcp"] as const)(
       pinOrderKey: "a0",
       autoSettleDisabledAt: parentCreatedAt,
       tags: ["autonomy:on", "pin:incident"],
+      budget: {
+        id: ThreadBudgetId.make("budget:parent"),
+        startedAt: parentCreatedAt,
+        changedAt: parentCreatedAt,
+        offsetUsd: 0,
+        usd: 50,
+        dueAt: null,
+        hard: false,
+        wentOnTo: {},
+        usedUsd: 0,
+        warnedPercent: { usd: 0, due: 0 },
+        linked: [],
+      },
+      budgetsAbove: [],
     };
     const childThread = makeSubagentChildThread({
       parentThread,
@@ -102,8 +117,42 @@ it.each(["provider", "mcp"] as const)(
     assert.isNull(childThread.pinOrderKey);
     assert.deepEqual(childThread.tags, ["autonomy:on"]);
     assert.isNull(childThread.autoSettleDisabledAt);
+    assert.isUndefined(childThread.budget);
+    assert.isUndefined(childThread.budgetsAbove);
   },
 );
+
+it("a child of a thread paused by load and a budget takes only the budget's pause", () => {
+  const at = DateTime.formatIso(snoozedAt);
+  const child = makeSubagentChildThread({
+    parentThread: {
+      ...makeParentThread(),
+      pause: {
+        cutRunId: RunId.make("cut"),
+        causes: [
+          {
+            type: "load",
+            id: "episode",
+            at,
+            reason: { rule: "load", value: 2, threshold: 1, shareOfLoad: 0.5 },
+            containersPaused: [{ id: "container" }],
+          },
+          { type: "budget", id: "budget", at },
+        ],
+      },
+    },
+    childThreadId: ThreadId.make("child"),
+    parentNodeId: NodeId.make("node:subagent-parent"),
+    activeProviderThreadId: null,
+    providerInstanceId: parentProviderInstanceId,
+    modelSelection: parentModelSelection,
+    title: "Child",
+    now: childCreatedAt,
+    createdBy: "agent",
+    creationSource: "mcp",
+  });
+  assert.deepEqual(child.pause, { cutRunId: null, causes: [{ type: "budget", id: "budget", at }] });
+});
 
 function taskFixture() {
   const projection = ProjectionStore.emptyProjection({

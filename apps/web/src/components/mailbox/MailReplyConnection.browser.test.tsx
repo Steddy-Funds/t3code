@@ -39,6 +39,7 @@ import {
   type MailReply,
   type MailReplyInput,
   type MailSaveDraftInput,
+  type MailSaveDraftResult,
   type MailSummary,
   type MailUndoInput,
   type MailboxSnapshot,
@@ -367,6 +368,17 @@ function createMailboxController() {
     return result;
   };
 
+  const putDraft = (stored: StoredTestMail, reply: MailReply) => {
+    saveCounter += 1;
+    stored.detail = {
+      ...stored.detail,
+      draft: {
+        reply: stripAction(reply),
+        savedAt: `2026-12-25T20:00:${String(saveCounter).padStart(2, "0")}.000Z`,
+      },
+    };
+  };
+
   const disconnect = (phase: "backoff" | "offline") => {
     online = false;
     initialOnline = false;
@@ -494,16 +506,22 @@ function createMailboxController() {
           const lastUserSeq = stored.detail.messages
             .filter((msg) => msg.by === "user")
             .reduce((max, { seq }) => Math.max(max, seq), 0);
-          if (input.newest < lastUserSeq) return Effect.void;
-          saveCounter += 1;
-          stored.detail = {
-            ...stored.detail,
-            draft: {
-              reply: stripAction(input.reply),
-              savedAt: `2026-12-25T20:00:${String(saveCounter).padStart(2, "0")}.000Z`,
-            },
-          };
-          return Effect.void;
+          const { draft: current } = stored.detail;
+          const answered = (outcome: MailSaveDraftResult["outcome"]) =>
+            Effect.succeed({
+              outcome,
+              draft: stored.detail.draft,
+            } satisfies MailSaveDraftResult);
+          if (input.newest < lastUserSeq) return answered("already_sent");
+          if (
+            input.basedOn !== undefined &&
+            current !== null &&
+            current.savedAt !== input.basedOn
+          ) {
+            return answered("newer_draft");
+          }
+          putDraft(stored, input.reply);
+          return answered("saved");
         }),
       [WS_METHODS.attachmentsCreateUploadUrl]: (input: AttachmentCreateUploadUrlInput) =>
         Effect.sync(() => {
@@ -776,6 +794,8 @@ function createMailboxController() {
         setUndoWindowMs: (ms: number) => {
           mails.get(mailId)!.undoWindowMs = ms;
         },
+        draftElsewhere: (text: string) =>
+          putDraft(mails.get(mailId)!, { text, answers: {}, comments: [], files: [] }),
         disconnect,
         reconnect,
         replyCalls: () => replyCalls,
@@ -962,6 +982,24 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     expect(mailbox.addFileCalls()).toHaveLength(1);
     expect(mailbox.saveDraftCalls()).toHaveLength(savesBeforeReconnect);
     expect(mailbox.mail().detail.draft).toBeNull();
+  });
+
+  it("shows the newer draft of another device with what is being typed, and saves both", async () => {
+    const mailId = MailId.make("99999999-9999-4999-8999-999999999999");
+    using mailbox = mailboxController.start(mailId);
+    await using opened = await openMailPage(mailId);
+
+    mailbox.draftElsewhere("From the phone");
+    await opened.composer().fill("From here");
+
+    await expect.element(opened.composer()).toHaveValue("From the phone\n\nFrom here");
+    await vi.waitFor(() =>
+      expect(mailbox.mail().detail.draft?.reply.text).toBe("From the phone\n\nFrom here"),
+    );
+    expect(mailbox.saveDraftCalls().map(({ reply }) => reply.text)).toEqual([
+      "From here",
+      "From the phone\n\nFrom here",
+    ]);
   });
 
   it("uses a new messageId, new marked copies, and drops the old action when undone and sent again", async () => {

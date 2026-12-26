@@ -29,7 +29,7 @@ const store = createMailDraftStore({
       { reportFailure: false, reportDefect: false },
     );
     return result._tag === "Success"
-      ? { _tag: "Success" }
+      ? { _tag: "Success", value: result.value }
       : { _tag: "Failure", error: squashAtomCommandFailure(result) };
   },
 });

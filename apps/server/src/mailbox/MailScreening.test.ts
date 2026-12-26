@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Struct from "effect/Struct";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -738,6 +739,50 @@ describe("a mail the policy agent bundles", () => {
   );
 
   const other = mailIdOf("other");
+  type World = Effect.Success<typeof withOpenMails>;
+  const joins = (draft: Partial<MailContent>, from: Partial<MailEnvelope["from"]>) =>
+    Effect.fnUntraced(function* (world: World) {
+      yield* arrives(world, other, draft, from, here);
+      yield* untilMailIs(world.mailbox, "open", other);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        UPDATE mailbox_mail SET summary_json = json_set(summary_json, '$.bundle', json((
+          SELECT json_extract(summary_json, '$.bundle') FROM mailbox_mail WHERE mail_id = ${mailId}
+        ))) WHERE mail_id = ${other}
+      `;
+      return other;
+    });
+  const isPutOff = ({ mailbox }: World) =>
+    Effect.as(mailbox.delay({ mailIds: [lunch], until: "2026-12-26T18:00:00.000Z" }), lunch);
+  const wasAnswered = ({ mailbox }: World) =>
+    Effect.as(mailbox.reply(says("before", words("No"), 1, lunch)), lunch);
+  it.effect.each([
+    ["is put off", isPutOff, "each of them is open"],
+    ["was just answered", wasAnswered, "each of them is open"],
+    ["is about money", joins({ kind: "money" }, {}), "answered alone"],
+    ["is T3's own", joins({}, { origin: "t3" }), "answered alone"],
+  ] as const)("takes no part of a reply when one of its mails %s", ([, prepare, problem]) =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      yield* world.screening.decide({ by: chat, mailId, verdict: meals });
+      const id = yield* prepare(world);
+      const before = (yield* world.mailbox.get({ mailId: id })).messages;
+      const refused = yield* world.mailbox
+        .reply({
+          surface: "web",
+          mails: [
+            says("to-colour", words("Yes")).mails[0],
+            says("to-other", words("Yes"), 1, id).mails[0],
+          ],
+        })
+        .pipe(Effect.flip);
+      assert.deepInclude(refused, { _tag: "MailReplyRefusedError", mailId: id });
+      assert.include(refused.message, problem);
+      assert.strictEqual((yield* world.mailbox.get({ mailId })).messages.length, 1);
+      assert.deepStrictEqual((yield* world.mailbox.get({ mailId: id })).messages, before);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect.each<[string, ReadonlyArray<MailId>, string]>([
     ["no other mail", [mailId], "name another mail"],
     ["a mail that isn't here", [lunch, other], "there is no mail"],

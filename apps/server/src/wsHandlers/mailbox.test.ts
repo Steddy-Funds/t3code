@@ -1,7 +1,15 @@
 import { assert, it } from "@effect/vitest";
-import { AuthSessionId, WS_METHODS } from "@t3tools/contracts";
+import {
+  AuthSessionId,
+  type MailSaveDraftResult,
+  WS_METHODS,
+  WsRpcGroup,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Rpc from "effect/rpc/Rpc";
+import * as Schema from "effect/Schema";
 
 import * as LogoIcons from "../LogoIcons.ts";
 import * as Mailbox from "../mailbox/Mailbox.ts";
@@ -17,6 +25,7 @@ import {
   setTime,
   startMailbox,
   untilMailIs,
+  words,
 } from "../mailbox/Mailbox.testkit.ts";
 import * as MailPush from "../mailbox/MailPush.ts";
 import { mailboxHandlers } from "./mailbox.ts";
@@ -24,7 +33,52 @@ import { mailboxHandlers } from "./mailbox.ts";
 const missingMailId = mailIdOf("missing");
 const otherMailId = mailIdOf("other");
 
+const handlersOf = (
+  mailbox: Mailbox.Mailbox["Service"],
+  logoFor: (domain: string) => string | undefined = () => undefined,
+) =>
+  mailboxHandlers({ sessionId: AuthSessionId.make("session-1") }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.succeed(Mailbox.Mailbox, mailbox),
+        MailPush.layer,
+        Layer.succeed(
+          LogoIcons.LogoIcons,
+          LogoIcons.LogoIcons.of({ logoFor: (domain) => Effect.sync(() => logoFor(domain)) }),
+        ),
+      ),
+    ),
+  );
+
+const saveDraftRpc = WsRpcGroup.requests.get(WS_METHODS.mailboxSaveDraft)!;
+const saveDraftWire = Schema.toCodecJson(Rpc.exitSchema(saveDraftRpc));
+const oldSaveDraftRpc = Rpc.make(WS_METHODS.mailboxSaveDraft, {});
+const oldSaveDraftWire = Schema.toCodecJson(Rpc.exitSchema(oldSaveDraftRpc));
+
 it.layer(layerMachine)("mailboxHandlers", (it) => {
+  it.effect("mailbox.saveDraft answers a page from before its result with nothing", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const { mailbox, arrivals } = yield* startMailbox;
+      const id = mailIdOf("drafted");
+      yield* arrivals.deliver({ envelope: envelopeOf(id), key, arrivedOver: overLink });
+      yield* untilMailIs(mailbox, "open", id);
+      const saveDraft = (yield* handlersOf(mailbox))[WS_METHODS.mailboxSaveDraft];
+      const send = (result: MailSaveDraftResult | undefined) =>
+        Schema.encodeEffect(saveDraftWire)(Exit.succeed(result));
+
+      const input = { mailId: id, newest: 1, reply: words("from a page of last week") };
+      const toOldPage = yield* send(yield* saveDraft(input));
+      const readByOld = yield* Schema.decodeEffect(oldSaveDraftWire)(toOldPage);
+      assert.deepStrictEqual(readByOld, Exit.void);
+
+      const { draft } = yield* mailbox.get({ mailId: id });
+      const toNewPage = yield* send(yield* saveDraft({ ...input, basedOn: null }));
+      const readByNew = yield* Schema.decodeEffect(saveDraftWire)(toNewPage);
+      assert.deepStrictEqual(readByNew, Exit.succeed({ outcome: "newer_draft", draft }));
+    }),
+  );
+
   it.effect(
     "mailbox.logo fetches only domains named by the mail's questions and hides missing mails",
     () =>
@@ -84,28 +138,12 @@ it.layer(layerMachine)("mailboxHandlers", (it) => {
         });
 
         const fetched: Array<string> = [];
-        const handlers = yield* mailboxHandlers({
-          sessionId: AuthSessionId.make("session-1"),
-        }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              Layer.succeed(Mailbox.Mailbox, mailbox),
-              MailPush.layer,
-              Layer.succeed(
-                LogoIcons.LogoIcons,
-                LogoIcons.LogoIcons.of({
-                  logoFor: (domain) =>
-                    Effect.sync(() => {
-                      fetched.push(domain);
-                      return domain.toLowerCase() === "cloudflare.com"
-                        ? "data:image/png;base64,AA=="
-                        : undefined;
-                    }),
-                }),
-              ),
-            ),
-          ),
-        );
+        const handlers = yield* handlersOf(mailbox, (domain) => {
+          fetched.push(domain);
+          return domain.toLowerCase() === "cloudflare.com"
+            ? "data:image/png;base64,AA=="
+            : undefined;
+        });
 
         const logo = handlers[WS_METHODS.mailboxLogo];
         assert.deepStrictEqual(yield* logo({ mailId, domain: "Cloudflare.com" }), {

@@ -67,6 +67,7 @@ const harness = Effect.fnUntraced(function* (options?: {
   readonly title?: () => string;
   readonly deleted?: boolean;
   readonly sandboxFile?: (path: string) => Effect.Effect<Uint8Array, ComputeFailure>;
+  readonly copyLeftByKilledServer?: string;
   readonly outbox?: Partial<MailOutbox.MailOutbox["Service"]>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -149,6 +150,12 @@ const harness = Effect.fnUntraced(function* (options?: {
     Layer.provideMerge(ServerConfig.layerTest(root, path.join(root, "home"))),
     Layer.build,
   );
+  const { secretsDir, stateDir } = Context.get(dependencies, ServerConfig.ServerConfig);
+  if (options?.copyLeftByKilledServer !== undefined) {
+    const left = path.join(stateDir, "mail-from-sandbox", "thread", "mail");
+    yield* fs.makeDirectory(left, { recursive: true });
+    yield* fs.writeFileString(path.join(left, "file"), options.copyLeftByKilledServer);
+  }
   const kit = yield* MailboxToolkit.pipe(
     Effect.provide(
       McpToolAccess.HandlersLayer.layer(MailboxHandlers.layer).pipe(
@@ -166,7 +173,6 @@ const harness = Effect.fnUntraced(function* (options?: {
       Effect.map((results) => results.at(-1)?.result),
       Effect.provide(dependencies),
     );
-  const { secretsDir, stateDir } = Context.get(dependencies, ServerConfig.ServerConfig);
   return { checkout, outside, secretsDir, stateDir, sent, replied, asked, decided, call };
 });
 
@@ -716,6 +722,14 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
     }),
   );
 
+  it.effect("a server's start clears the copies of a sandbox's files that a killed one left", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { stateDir } = yield* harness({ copyLeftByKilledServer: "the sandbox's" });
+      expect(yield* fs.exists(`${stateDir}/mail-from-sandbox`)).toBe(false);
+    }),
+  );
+
   it.effect("an outside client mails as itself; a linked machine and a read-only one can't", () =>
     Effect.gen(function* () {
       const outside = yield* harness({ client: outsideClient });
@@ -809,6 +823,14 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       expect(yield* call("t3_mail", { action: "withdraw", mailId })).toMatchObject({
         message: "This mail is already closed (done).",
       });
+
+      const withdrawn: Array<unknown> = [];
+      const own = yield* harness({
+        outbox: { withdraw: (input) => Effect.sync(() => (withdrawn.push(input), sentMail)) },
+      });
+      const reason = "The check passed on its own.";
+      yield* own.call("t3_mail", { action: "withdraw", mailId, reason });
+      expect(withdrawn).toEqual([{ caller: { origin: "internal", threadId }, mailId, reason }]);
 
       const deleted = yield* harness({ deleted: true });
       for (const args of [{ action: "list" }, { action: "read", mailId }] as const) {

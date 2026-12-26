@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Exit from "effect/Exit";
+import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
@@ -68,6 +69,12 @@ describe("WebSocket RPC contracts", () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it("reads the empty answer of a mailbox that saves drafts without saying what became of them", () => {
+    const saveDraft = WsRpcGroup.requests.get(WS_METHODS.mailboxSaveDraft)!;
+    const read = Schema.decodeUnknownSync(Schema.toCodecJson(Rpc.exitSchema(saveDraft)));
+    expect(read({ _tag: "Success", value: null })).toEqual(Exit.succeed(undefined));
   });
 
   it("lets the server pick a new worktree's folder", () => {

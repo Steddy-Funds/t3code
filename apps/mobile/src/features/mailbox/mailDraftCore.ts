@@ -3,15 +3,21 @@ import {
   isMailReplyEmpty,
   localMailDraftStands,
   type LocalMailDraft,
+  mailDraftAfterSave,
   mailDraftReply,
   newestMailSeq,
   restoredMailDraft,
-  savedMailDraft,
+  savingMailDraft,
   sentMailDraft,
   type StoredMailDraft,
   undoneMailDraft,
 } from "@t3tools/client-runtime/state/mailReply";
-import { type MailDetail, type MailMessageId, MailReply } from "@t3tools/contracts";
+import {
+  type MailDetail,
+  type MailMessageId,
+  MailReply,
+  type MailSaveDraftResult,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { type KeptPerMail, mailKey, type MailRef, mailRefFromKey } from "./mailStorage";
@@ -20,10 +26,11 @@ export const StoredMailDraftSchema = Schema.Struct({
   reply: MailReply,
   newest: Schema.Number,
   basedOn: Schema.NullOr(Schema.String),
+  base: Schema.optionalKey(MailReply),
 });
 
 export type MailDraftSaveResult =
-  | { readonly _tag: "Success" }
+  | { readonly _tag: "Success"; readonly value: MailSaveDraftResult | undefined }
   | { readonly _tag: "Failure"; readonly error: unknown };
 
 export interface MailDraftStoreDeps {
@@ -31,7 +38,11 @@ export interface MailDraftStoreDeps {
   readonly readMail: (ref: MailRef) => MailDetail | null;
   readonly saveDraft: (
     ref: MailRef,
-    input: { readonly newest: number; readonly reply: MailReply },
+    input: {
+      readonly newest: number;
+      readonly reply: MailReply;
+      readonly basedOn: string | null;
+    },
   ) => Promise<MailDraftSaveResult>;
   readonly saveAfterMs?: number;
   readonly retryAfterMs?: number;
@@ -74,7 +85,14 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     drafts = next;
     deps.kept.write(
       key,
-      local?.unsaved ? { reply: local.reply, newest: local.newest, basedOn: local.basedOn } : null,
+      local?.unsaved
+        ? {
+            reply: local.reply,
+            newest: local.newest,
+            basedOn: local.basedOn,
+            base: local.base,
+          }
+        : null,
     );
     notify();
   };
@@ -117,26 +135,29 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     const key = mailKey(ref);
     clearTimeout(timers.get(key));
     timers.delete(key);
-    const local = readLocal(ref);
-    if (!local?.unsaved || saving.has(key)) return;
+    const unsaved = readLocal(ref);
+    if (!unsaved?.unsaved || saving.has(key)) return;
     const mail = deps.readMail(ref);
-    if (local.restored === true && mail === null) return;
-    if (mail !== null && !localMailDraftStands(local, mail)) {
+    if (unsaved.restored === true && mail === null) return;
+    if (mail !== null && !localMailDraftStands(unsaved, mail)) {
       writeLocal(ref, null);
       return;
     }
+    const local = savingMailDraft(unsaved);
+    writeLocal(ref, local);
     saving.add(key);
     const save = {
       newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
       reply: local.reply,
+      basedOn: local.basedOn,
     };
     const result = await deps.saveDraft(ref, save);
     saving.delete(key);
-    if (result._tag === "Failure") {
-      if (isMailGone(result.error)) {
-        writeLocal(ref, null);
-        return;
-      }
+    if (result._tag === "Failure" && isMailGone(result.error)) {
+      writeLocal(ref, null);
+      return;
+    }
+    if (result._tag === "Failure" || result.value?.outcome === "already_sent") {
       const failed = (failures.get(key) ?? 0) + 1;
       failures.set(key, failed);
       saveIn(ref, Math.min(retryAfterMs * 2 ** (failed - 1), retryAtMostMs));
@@ -145,7 +166,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     failures.delete(key);
     const current = readLocal(ref);
     if (!current?.unsaved) return;
-    const next = savedMailDraft(current, save);
+    const next = mailDraftAfterSave(current, save, result.value);
     writeLocal(ref, next);
     if (next.unsaved) saveIn(ref, saveAfterMs);
   };

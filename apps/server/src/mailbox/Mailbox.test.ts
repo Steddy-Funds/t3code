@@ -290,6 +290,75 @@ describe("mail waiting on the writer", () => {
   );
 });
 
+describe("announcing a mail across a restart", () => {
+  type BeforeStop = (mailbox: Mailbox["Service"]) => ReturnType<Mailbox["Service"]["opened"]>;
+  const phone = "https://push.example/phone";
+  const secondMail = mailIdOf("second");
+
+  const stoppedWhileAnnouncing = Effect.fnUntraced(function* (
+    beforeStop: BeforeStop = () => Effect.void,
+  ) {
+    yield* setTime("10:00:00");
+    const announcing = yield* Deferred.make<void>();
+    const { mailbox, arrivals, stop } = yield* startMailboxWith({
+      notify: (_, progress) =>
+        (progress?.onReached(phone) ?? Effect.void).pipe(
+          Effect.andThen(Deferred.succeed(announcing, undefined)),
+          Effect.andThen(Effect.never),
+        ),
+    });
+    yield* arrivals.deliver({ envelope: envelopeOf(), key, arrivedOver: overLink });
+    yield* Deferred.await(announcing);
+    yield* beforeStop(mailbox);
+    yield* stop;
+  });
+
+  const startAnnouncing = Effect.gen(function* () {
+    const announced = yield* Queue.unbounded<{
+      readonly mailId: MailId;
+      readonly reached: ReadonlyArray<string>;
+    }>();
+    const services = yield* startMailboxWith({
+      notify: (notice, { reached } = { reached: [], onReached: () => Effect.void }) =>
+        Queue.offer(announced, { mailId: notice.mailId, reached }).pipe(Effect.as({ reached: 1 })),
+    });
+    return { ...services, announced };
+  });
+
+  const announcesOnlyTheNextMail = Effect.gen(function* () {
+    const { arrivals, announced } = yield* startAnnouncing;
+    yield* arrivals.deliver({
+      envelope: envelopeOf(secondMail),
+      key: keyOf("s"),
+      arrivedOver: overLink,
+    });
+    assert.deepStrictEqual(yield* Queue.take(announced), { mailId: secondMail, reached: [] });
+  });
+
+  it.effect("goes on after the start, past the devices it had reached, and then never again", () =>
+    Effect.gen(function* () {
+      yield* stoppedWhileAnnouncing();
+
+      const { announced, stop } = yield* startAnnouncing;
+      assert.deepStrictEqual(yield* Queue.take(announced), { mailId, reached: [phone] });
+      yield* TestClock.adjust("1 second");
+      yield* stop;
+
+      yield* announcesOnlyTheNextMail;
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect.each<[string, BeforeStop]>([
+    ["is more than an hour old by then", () => setTime("11:00:01")],
+    ["was opened before the stop", (mailbox) => mailbox.opened({ mailId, surface: "web" })],
+  ])("stays quiet about a mail that %s", ([, beforeStop]) =>
+    Effect.gen(function* () {
+      yield* stoppedWhileAnnouncing(beforeStop);
+      yield* announcesOnlyTheNextMail;
+    }).pipe(Effect.provide(layerMachine)),
+  );
+});
+
 describe("what the user sends", () => {
   it.effect("leaves after the ten seconds of Undo, to the key's holder only", () =>
     Effect.gen(function* () {
@@ -383,6 +452,44 @@ describe("what the user sends", () => {
       assert.deepStrictEqual(yield* draft, words("later"));
       yield* mailbox.saveDraft({ mailId, newest: 3, reply: words("", { action }) });
       assert.isUndefined(yield* draft);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("isn't drafted over a newer draft the client hadn't seen", () =>
+    Effect.gen(function* () {
+      const { mailbox } = yield* withOpenMail;
+      const save = (text: string, basedOn?: string | null, newest = 1) =>
+        mailbox.saveDraft({
+          mailId,
+          newest,
+          reply: words(text),
+          ...(basedOn === undefined ? {} : { basedOn }),
+        });
+      const kept = Effect.map(mailbox.get({ mailId }), ({ draft }) => draft);
+
+      const first = yield* save("from the laptop", null);
+      assert.deepStrictEqual(first, { outcome: "saved", draft: yield* kept });
+      yield* TestClock.adjust("1 second");
+      const second = yield* save("from the phone", first.draft!.savedAt);
+      assert.strictEqual(second.outcome, "saved");
+      for (const basedOn of [null, first.draft!.savedAt]) {
+        assert.deepStrictEqual(yield* save("late", basedOn), {
+          outcome: "newer_draft",
+          draft: second.draft,
+        });
+      }
+      assert.deepStrictEqual(yield* kept, second.draft);
+      assert.strictEqual((yield* save("from an older app")).outcome, "saved");
+      assert.deepStrictEqual((yield* kept)?.reply, words("from an older app"));
+
+      yield* save("");
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual((yield* save("again", first.draft!.savedAt)).outcome, "saved");
+      yield* mailbox.reply(says("sent", words("sent")));
+      assert.deepStrictEqual(yield* save("typed before that", null), {
+        outcome: "already_sent",
+        draft: null,
+      });
     }).pipe(Effect.provide(layerMachine)),
   );
 

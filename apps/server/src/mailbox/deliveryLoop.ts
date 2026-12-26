@@ -10,7 +10,7 @@ import type * as Scope from "effect/Scope";
 const HELD_CHECK = Duration.seconds(5);
 const LONGEST_PAUSE_MS = 5 * 60_000;
 
-const growingPause = (failures: number) =>
+export const growingPause = (failures: number) =>
   Duration.millis(Math.min(LONGEST_PAUSE_MS, 1_000 * 2 ** failures));
 
 export type Outcome = "all_arrived" | "held";

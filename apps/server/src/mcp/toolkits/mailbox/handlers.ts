@@ -368,7 +368,7 @@ const make = Effect.gen(function* () {
             const mailId = yield* requireMailId(input.mailId);
             if (input.action === "withdraw") {
               const mail = yield* outbox
-                .withdraw({ caller, mailId })
+                .withdraw({ caller, mailId, ...given({ reason: input.reason }) })
                 .pipe(Effect.mapError(toFailure));
               return { mail: summary(mail) };
             }

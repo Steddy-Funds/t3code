@@ -1,4 +1,9 @@
-import { type MailboxLogoInput, type MailDetail, WS_METHODS } from "@t3tools/contracts";
+import {
+  type MailboxLogoInput,
+  type MailDetail,
+  type MailSaveDraftInput,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -41,13 +46,19 @@ export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (sessio
     return { icon: icon ?? null };
   });
 
+  const saveDraft = Effect.fn("mailbox.saveDraft")(function* (input: MailSaveDraftInput) {
+    const result = yield* mailbox.saveDraft(input);
+    const readsNoResult = input.basedOn === undefined;
+    return readsNoResult ? undefined : result;
+  });
+
   return handlerGroup<`mailbox.${string}`>()({
     [WS_METHODS.mailboxSubscribe]: () => mailbox.changes,
     [WS_METHODS.mailboxGet]: (input) => mailbox.get(input),
     [WS_METHODS.mailboxClosed]: (input) => mailbox.closed(input),
     [WS_METHODS.mailboxDone]: (input) => mailbox.done(input),
     [WS_METHODS.mailboxReply]: (input) => mailbox.reply(input),
-    [WS_METHODS.mailboxSaveDraft]: (input) => mailbox.saveDraft(input),
+    [WS_METHODS.mailboxSaveDraft]: saveDraft,
     [WS_METHODS.mailboxDelay]: (input) => mailbox.delay(input),
     [WS_METHODS.mailboxUndo]: (input) => mailbox.undo(input),
     [WS_METHODS.mailboxAddFile]: (input) => mailbox.addFile(input),

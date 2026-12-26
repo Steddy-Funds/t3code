@@ -13,6 +13,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import { FreeDiskBytes } from "../assets/AttachmentUpload.ts";
 import * as ServerConfig from "../config.ts";
@@ -55,6 +56,7 @@ export const serveMailbox = (
     const machine = yield* Layer.build(Layer.fresh(layerMachine));
     const { mailbox, arrivals } = yield* startMailbox.pipe(Effect.provide(machine));
     const disk = { free: Number.POSITIVE_INFINITY };
+    const older = { knowsNoWaits: false, asked: yield* Queue.unbounded<void>() };
     const onDisk = <A, E>(arriving: Effect.Effect<A, E>) =>
       Effect.provideService(arriving, FreeDiskBytes, () => Effect.sync(() => disk.free));
     const peer = yield* servePeer(
@@ -64,12 +66,18 @@ export const serveMailbox = (
     ).pipe(
       Effect.provideService(MailArrivals.MailArrivals, {
         ...arrivals,
+        answers: ({ waits, ...input }) => {
+          if (waits === undefined || !older.knowsNoWaits) {
+            return arrivals.answers(waits === undefined ? input : { ...input, waits });
+          }
+          return Effect.ensuring(arrivals.answers(input), Queue.offer(older.asked, undefined));
+        },
         deliver: (input) => onDisk(arrivals.deliver(input)),
         receiveFile: (input) => onDisk(arrivals.receiveFile(input)),
       }),
       Effect.provideService(UserWords.UserWords, { find }),
     );
-    return { mailbox, arrivals, disk, peer, machine };
+    return { mailbox, arrivals, disk, older, peer, machine };
   });
 
 export interface Wire {
@@ -100,7 +108,7 @@ type Threads = ThreadManagementService.ThreadManagementService["Service"];
 type Command = Parameters<Threads["dispatch"]>[0];
 
 const threadsTitled = (
-  named: { title: string },
+  named: { title: string; hasQuestion: boolean },
   received: Array<Command>,
   dispatches: Queue.Enqueue<Command>,
 ) =>
@@ -113,7 +121,7 @@ const threadsTitled = (
         modelSelection: { model: "claude-opus-5-6" },
         deletedAt: null,
         archivedAt: null,
-        pendingRuntimeRequest: null,
+        pendingRuntimeRequest: named.hasQuestion ? { kind: "user_input" } : null,
       }),
     dispatch: (command: Command) =>
       Effect.suspend(() => {
@@ -122,12 +130,12 @@ const threadsTitled = (
       }),
   }) as unknown as Threads;
 
+type ReadsTurns = Pick<Threads, "getThreadRecords" | "streamDomainEvents" | "waitForThread">;
+
 interface SenderMachine {
   readonly mailboxIs?: EnvironmentId;
-  readonly threads?: Pick<
-    Threads,
-    "getThreadShell" | "dispatch" | "getMessagesById" | "getThreadRecords"
-  >;
+  readonly threads?: Pick<Threads, "getThreadShell" | "dispatch" | "getMessagesById"> &
+    Partial<ReadsTurns>;
   readonly peers?: PeerMcpClient.PeerMcpClient["Service"];
   readonly receipts?: CommandReceiptStore.CommandReceiptStoreV2["Service"];
   readonly prepareHtml?: HtmlRender.HtmlRender["Service"]["prepare"];
@@ -140,7 +148,10 @@ const layerWorkspace = (
   generateMailMessage?: SenderMachine["generateMailMessage"],
 ) =>
   Layer.mergeAll(
-    Layer.succeed(ThreadManagementService.ThreadManagementService, threads as Threads),
+    Layer.succeed(ThreadManagementService.ThreadManagementService, {
+      streamDomainEvents: Stream.never,
+      ...threads,
+    } as Threads),
     Layer.succeed(DocumentText.DocumentText, { ensure: () => Effect.undefined }),
     Layer.succeed(ProjectService.ProjectService, {
       getById: () => Effect.succeedSome({ title: "House", workspaceRoot: "/nowhere" }),
@@ -171,7 +182,7 @@ export const senderMachine = ({
 }: SenderMachine = {}) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
-    const thread = { title: "Paint the door" };
+    const thread = { title: "Paint the door", hasQuestion: false };
     const received: Array<Command> = [];
     const dispatches = yield* Queue.unbounded<Command>();
     const machine = yield* Layer.build(

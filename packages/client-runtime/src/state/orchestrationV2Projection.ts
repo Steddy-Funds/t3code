@@ -479,6 +479,29 @@ export function applyOrchestrationV2ProjectionEvent(
       return { ...base, runtimeRequests: upsertEntity(base.runtimeRequests, event.payload) };
     case "message.updated":
       return { ...base, messages: upsertEntity(base.messages, event.payload) };
+    case "message.signature-attached":
+      return {
+        ...projection,
+        messages: projection.messages.map((message) =>
+          message.id === event.payload.messageId
+            ? { ...message, signature: event.payload.signature }
+            : message,
+        ),
+        turnItems: projection.turnItems.map((item) =>
+          item.type === "user_message" && item.messageId === event.payload.messageId
+            ? { ...item, signature: event.payload.signature }
+            : item,
+        ),
+        visibleTurnItems: projection.visibleTurnItems.map((projected) =>
+          projected.item.type === "user_message" &&
+          projected.item.messageId === event.payload.messageId
+            ? {
+                ...projected,
+                item: { ...projected.item, signature: event.payload.signature },
+              }
+            : projected,
+        ),
+      };
     case "plan.updated":
       return { ...base, plans: upsertEntity(base.plans, event.payload) };
     case "turn-item.updated": {

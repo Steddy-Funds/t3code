@@ -12396,6 +12396,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         childThreadId,
         nativeTaskRef: null,
         prompt: command.task,
+        ...(command.context === undefined ? {} : { context: command.context }),
         title: command.title ?? null,
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
@@ -12446,6 +12447,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: command.modelSelection.instanceId,
         childThreadId,
         prompt: command.task,
+        ...(command.context === undefined ? {} : { context: command.context }),
         result: null,
       };
       const emitEvent = emit(events, command);
@@ -12498,6 +12500,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         senderThreadId: command.parentThreadId,
         messageId: childMessageId,
         text: command.task,
+        ...(command.context === undefined ? {} : { context: command.context }),
         attachments: [],
         modelSelection: command.modelSelection,
         dispatchMode:
@@ -13104,6 +13107,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         remoteChild: command.remoteChild,
         nativeTaskRef: null,
         prompt: command.task,
+        ...(command.context === undefined ? {} : { context: command.context }),
         title: command.title ?? null,
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
@@ -13141,6 +13145,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         childThreadId: null,
         remoteChild: command.remoteChild,
         prompt: command.task,
+        ...(command.context === undefined ? {} : { context: command.context }),
         result: null,
       },
     });
@@ -15602,6 +15607,50 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       },
     });
   });
+
+  const dispatchMessageSignatureAttach = Effect.fn("Orchestrator.dispatchMessageSignatureAttach")(
+    function* (
+      command: Extract<
+        OrchestrationV2InternalCommand,
+        { readonly type: "message.signature.attach" }
+      >,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const projection = yield* loadProjectionForCommand(command, ["messages"], {
+        messageIds: [command.messageId],
+      });
+      const message = projection.messages.find((candidate) => candidate.id === command.messageId);
+      if (message === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Message ${command.messageId} not found.`,
+        });
+      }
+      if (message.role !== "user") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Message ${command.messageId} is not a user message.`,
+        });
+      }
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "message.signature-attached",
+        threadId: command.threadId,
+        ...(message.runId === null ? {} : { runId: message.runId }),
+        ...(message.nodeId === null ? {} : { nodeId: message.nodeId }),
+        occurredAt: now,
+        payload: {
+          messageId: command.messageId,
+          signature: command.signature,
+        },
+      });
+    },
+  );
 
   const dispatchQueuedRunEdit = Effect.fn("Orchestrator.dispatchQueuedRunEdit")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "queued-run.edit" }>,
@@ -20734,6 +20783,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "elsewhere_command.record":
         yield* dispatchElsewhereCommandRecord(command, events);
+        break;
+      case "message.signature.attach":
+        yield* dispatchMessageSignatureAttach(command, events);
         break;
       default:
         return yield* dispatchUnsupported(command);

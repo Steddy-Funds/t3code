@@ -21,10 +21,13 @@ export interface MailThumbnailWorkerRequest {
   readonly maxResidentBytes: number;
 }
 
-export interface MailThumbnailWorkerReply {
+interface MailThumbnailWorkerReply {
   readonly id: number;
   readonly status: MailThumbnailWorkerStatus;
+  readonly retiring?: true;
 }
+
+export type MailThumbnailWorkerMessage = { readonly ready: true } | MailThumbnailWorkerReply;
 
 export function thumbnailDimensions(
   width: number,
@@ -114,24 +117,38 @@ async function encodeMailThumbnail(
   }
 }
 
+const writeStdoutLine = (line: string): Promise<void> =>
+  new Promise((resolve) => {
+    process.stdout.write(`${line}\n`, () => resolve());
+  });
+
 export async function runMailThumbnailWorker(): Promise<number> {
   const sharp = loadSharp();
   if (sharp === null) return 3;
+  process.stdout.on("error", () => {});
+  await writeStdoutLine(JSON.stringify({ ready: true } satisfies MailThumbnailWorkerMessage));
   const lines = NodeReadline.createInterface({ input: process.stdin });
   for await (const line of lines) {
+    if (line.trim().length === 0) continue;
     const request = JSON.parse(line) as MailThumbnailWorkerRequest;
-    const checkMemory = () => {
+    const watchdog = setInterval(() => {
       if (process.memoryUsage.rss() > request.maxResidentBytes) process.exit(2);
-    };
-    checkMemory();
-    const watchdog = setInterval(checkMemory, 50);
+    }, 50);
+    let status: MailThumbnailWorkerStatus;
     try {
-      const status = await encodeMailThumbnail(sharp, request);
-      checkMemory();
-      const reply: MailThumbnailWorkerReply = { id: request.id, status };
-      process.stdout.write(`${JSON.stringify(reply)}\n`);
+      status = await encodeMailThumbnail(sharp, request);
     } finally {
       clearInterval(watchdog);
+    }
+    const retiring = process.memoryUsage.rss() > request.maxResidentBytes;
+    const reply: MailThumbnailWorkerReply = retiring
+      ? { id: request.id, status, retiring: true }
+      : { id: request.id, status };
+    await writeStdoutLine(JSON.stringify(reply));
+    if (retiring) {
+      lines.close();
+      process.stdin.destroy();
+      process.exit(0);
     }
   }
   return 0;

@@ -6,13 +6,18 @@ import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { MailFileHash } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Scope from "effect/Scope";
+import * as TestClock from "effect/testing/TestClock";
 import type Sharp from "sharp";
 
+import { FreeDiskBytes } from "../assets/AttachmentUpload.ts";
 import * as ServerConfig from "../config.ts";
 import * as MailFiles from "./MailFiles.ts";
 import * as MailThumbnails from "./MailThumbnails.ts";
@@ -60,8 +65,10 @@ const makePngHeaderWithDimensions = (width: number, height: number) => {
   return bytes;
 };
 
+const plentifulDisk = Layer.succeed(FreeDiskBytes, () => Effect.succeed(100 * 1024 ** 3));
+
 const testBase = ServerConfig.layerTest(process.cwd(), { prefix: "t3-mail-thumbnails-" }).pipe(
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer)),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer, plentifulDisk)),
 );
 
 describe("thumbnailDimensions", () => {
@@ -187,6 +194,10 @@ describe("MailThumbnails", () => {
           yield* fileSystem.makeDirectory(filesDir, { recursive: true });
           yield* fileSystem.writeFile(path.join(filesDir, existingHash), existingPng);
           yield* fileSystem.writeFile(path.join(filesDir, `${existingHash}.part`), existingPng);
+          yield* fileSystem.writeFileString(
+            path.join(filesDir, `${existingHash}.thumb.99.part`),
+            "stale",
+          );
           const source = path.join(stateDir, "incoming.png");
           yield* fileSystem.writeFile(source, adoptedPng);
 
@@ -228,9 +239,17 @@ describe("MailThumbnails", () => {
             expect(calls.filter((entry) => entry.endsWith(existingHash))).toHaveLength(1);
             expect(calls.filter((entry) => entry.endsWith(adoptedHash))).toHaveLength(1);
             expect(calls.some((entry) => entry.endsWith(".part"))).toBe(false);
+            expect(
+              yield* fileSystem.exists(path.join(filesDir, `${existingHash}.thumb.99.part`)),
+            ).toBe(false);
+            expect(yield* fileSystem.exists(path.join(filesDir, `${existingHash}.part`))).toBe(
+              true,
+            );
           }).pipe(Effect.provide(runtimeLayer));
         }).pipe(Effect.provide(configLayer));
-      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer))),
+      }).pipe(
+        Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer, plentifulDisk)),
+      ),
   );
 
   it.effect(
@@ -250,40 +269,127 @@ describe("MailThumbnails", () => {
             return "rejected" as const;
           });
 
-        const thumbnails = yield* MailThumbnails.MailThumbnails.pipe(
-          Effect.provide(MailThumbnails.layerWithEncoder(encoder)),
-        );
+        yield* Effect.gen(function* () {
+          const thumbnails = yield* MailThumbnails.MailThumbnails;
 
-        const svgPath = path.join(filesDir, sha256Of(new TextEncoder().encode("<svg/>")));
-        yield* fileSystem.writeFileString(svgPath, "<svg><script>alert(1)</script></svg>");
-        expect(yield* thumbnails.ensure(svgPath, "image/svg+xml")).toBeNull();
+          const svgPath = path.join(filesDir, sha256Of(new TextEncoder().encode("<svg/>")));
+          yield* fileSystem.writeFileString(svgPath, "<svg><script>alert(1)</script></svg>");
+          expect(yield* thumbnails.ensure(svgPath, "image/svg+xml")).toBeNull();
 
-        const textPath = path.join(filesDir, sha256Of(new TextEncoder().encode("plain notes")));
-        yield* fileSystem.writeFileString(textPath, "plain notes");
-        expect(yield* thumbnails.ensure(textPath, "text/plain")).toBeNull();
+          const textPath = path.join(filesDir, sha256Of(new TextEncoder().encode("plain notes")));
+          yield* fileSystem.writeFileString(textPath, "plain notes");
+          expect(yield* thumbnails.ensure(textPath, "text/plain")).toBeNull();
 
-        const bombBytes = makePngHeaderWithDimensions(20_000, 20_000);
-        const bombPath = path.join(filesDir, sha256Of(bombBytes));
-        yield* fileSystem.writeFile(bombPath, bombBytes);
-        expect(yield* thumbnails.ensure(bombPath, "image/png")).toBeNull();
+          const bombBytes = makePngHeaderWithDimensions(20_000, 20_000);
+          const bombPath = path.join(filesDir, sha256Of(bombBytes));
+          yield* fileSystem.writeFile(bombPath, bombBytes);
+          expect(yield* thumbnails.ensure(bombPath, "image/png")).toBeNull();
 
-        expect(workerCalls).toEqual([]);
+          expect(workerCalls).toEqual([]);
 
-        const corruptBytes = new Uint8Array(64);
-        corruptBytes.set(makePngHeaderWithDimensions(400, 300));
-        const corruptPath = path.join(filesDir, sha256Of(corruptBytes));
-        yield* fileSystem.writeFile(corruptPath, corruptBytes);
-        expect(yield* thumbnails.ensure(corruptPath, "image/png")).toBeNull();
-        expect(yield* thumbnails.ensure(corruptPath, "image/png")).toBeNull();
-        expect(workerCalls).toEqual([corruptPath]);
-        expect(yield* fileSystem.exists(MailThumbnails.thumbnailPathOf(corruptPath))).toBe(false);
+          const corruptBytes = new Uint8Array(64);
+          corruptBytes.set(makePngHeaderWithDimensions(400, 300));
+          const corruptPath = path.join(filesDir, sha256Of(corruptBytes));
+          yield* fileSystem.writeFile(corruptPath, corruptBytes);
+          expect(yield* thumbnails.ensure(corruptPath, "image/png")).toBeNull();
+          expect(yield* thumbnails.ensure(corruptPath, "image/png")).toBeNull();
+          expect(workerCalls).toEqual([corruptPath]);
+          expect(yield* fileSystem.exists(MailThumbnails.thumbnailPathOf(corruptPath))).toBe(false);
+        }).pipe(Effect.provide(MailThumbnails.layerWithEncoder(encoder)));
       }).pipe(Effect.provide(testBase)),
   );
 
-  it.effect.each([
-    { limit: "resident memory", options: { maxResidentBytes: 1 } },
-    { limit: "time", options: { jobTimeoutMs: 1 } },
-  ])("keeps originals when a worker exceeds its $limit limit", ({ options }) =>
+  it.live(
+    "puts grid requests ahead of the startup sweep and bounds how long a grid request waits",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const configLayer = ServerConfig.layerTest(process.cwd(), {
+          prefix: "t3-mail-thumbnails-priority-",
+        });
+        const firstStarted = yield* Deferred.make<string>();
+        const gate = yield* Deferred.make<void>();
+        const allDone = yield* Deferred.make<void>();
+        const encodedOrder: Array<string> = [];
+
+        const fixtures = yield* Effect.forEach([10, 20, 30], (width) =>
+          makePng(width, 20).pipe(Effect.map((bytes) => ({ bytes, hash: sha256Of(bytes) }))),
+        );
+
+        yield* Effect.gen(function* () {
+          const { stateDir } = yield* ServerConfig.ServerConfig;
+          const filesDir = path.join(stateDir, "mailbox", "files");
+          yield* fileSystem.makeDirectory(filesDir, { recursive: true });
+          for (const fixture of fixtures) {
+            yield* fileSystem.writeFile(path.join(filesDir, fixture.hash), fixture.bytes);
+          }
+
+          const encoder: MailThumbnails.MailThumbnailEncoderFn = (inputPath, outputPath) =>
+            Effect.gen(function* () {
+              encodedOrder.push(inputPath);
+              if (encodedOrder.length === 1) {
+                yield* Deferred.succeed(firstStarted, inputPath);
+                yield* Deferred.await(gate);
+              }
+              yield* fileSystem.writeFileString(outputPath, "RIFF....WEBP").pipe(Effect.orDie);
+              if (encodedOrder.length === fixtures.length) {
+                yield* Deferred.succeed(allDone, undefined);
+              }
+              return "ok" as const;
+            });
+
+          yield* Effect.gen(function* () {
+            const thumbnails = yield* MailThumbnails.MailThumbnails;
+            const startedPath = yield* Deferred.await(firstStarted);
+            const dirOrder = (yield* fileSystem.readDirectory(filesDir)).map((name) =>
+              path.join(filesDir, name),
+            );
+            const promotedPath = dirOrder.filter((candidate) => candidate !== startedPath).at(-1)!;
+
+            expect(yield* thumbnails.request(promotedPath, "image/png")).toEqual({
+              status: "pending",
+            });
+
+            yield* Deferred.succeed(gate, undefined);
+            yield* Deferred.await(allDone);
+
+            expect(encodedOrder[1]).toBe(promotedPath);
+            expect(yield* thumbnails.request(promotedPath, "image/png")).toEqual({
+              status: "ready",
+              path: MailThumbnails.thumbnailPathOf(promotedPath),
+            });
+          }).pipe(Effect.provide(MailThumbnails.layerWithEncoder(encoder, { requestWaitMs: 50 })));
+        }).pipe(Effect.provide(configLayer));
+      }).pipe(
+        Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer, plentifulDisk)),
+      ),
+  );
+
+  it.effect(
+    "answers before exiting on high resident memory and still encodes the next picture on a fresh worker",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const first = path.join(stateDir, "first.png");
+        const second = path.join(stateDir, "second.png");
+        yield* fs.writeFile(first, yield* makePng(24, 16));
+        yield* fs.writeFile(second, yield* makePng(32, 20));
+        const thumbnails = yield* MailThumbnails.MailThumbnails;
+        expect(yield* thumbnails.ensure(first, "image/png")).toBe(thumbnails.pathOf(first));
+        expect(yield* thumbnails.ensure(second, "image/png")).toBe(thumbnails.pathOf(second));
+      }).pipe(
+        Effect.provide(
+          MailThumbnails.layerWithOptions({ maxResidentBytes: 1 }).pipe(
+            Layer.provideMerge(testBase),
+          ),
+        ),
+      ),
+  );
+
+  it.effect("keeps originals when a worker exceeds its time limit", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -296,7 +402,193 @@ describe("MailThumbnails", () => {
       expect(yield* fs.exists(thumbnails.pathOf(source))).toBe(false);
       expect(yield* fs.readFile(source)).toEqual(bytes);
     }).pipe(
-      Effect.provide(MailThumbnails.layerWithOptions(options).pipe(Layer.provideMerge(testBase))),
+      Effect.provide(
+        MailThumbnails.layerWithOptions({ jobTimeoutMs: 1 }).pipe(Layer.provideMerge(testBase)),
+      ),
     ),
+  );
+
+  it.effect("does not count worker startup into a picture's job timeout", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const source = path.join(stateDir, "small.png");
+      yield* fs.writeFile(source, yield* makePng(24, 16));
+
+      const workerScript = path.join(stateDir, "slow-start-worker.mjs");
+      yield* fs.writeFileString(
+        workerScript,
+        `#!${process.execPath}
+import * as fs from "node:fs";
+import * as readline from "node:readline";
+setTimeout(() => {
+  process.stdout.write(JSON.stringify({ ready: true }) + "\\n");
+  readline.createInterface({ input: process.stdin }).on("line", (line) => {
+    const req = JSON.parse(line);
+    fs.writeFileSync(req.outputPath, "RIFF....WEBP");
+    process.stdout.write(JSON.stringify({ id: req.id, status: "ok" }) + "\\n");
+  });
+}, 200);
+`,
+      );
+      yield* fs.chmod(workerScript, 0o755);
+
+      const thumbnailsLayer = MailThumbnails.layerWithOptions({
+        startupTimeoutMs: 5_000,
+        jobTimeoutMs: 100,
+      }).pipe(
+        Layer.provide(Layer.succeed(HostProcess.ExecutablePath, workerScript)),
+        Layer.provide(Layer.succeed(HostProcess.IsExecutable, true)),
+      );
+
+      yield* Effect.gen(function* () {
+        const thumbnails = yield* MailThumbnails.MailThumbnails;
+        expect(yield* thumbnails.ensure(source, "image/png")).toBe(thumbnails.pathOf(source));
+      }).pipe(Effect.provide(thumbnailsLayer));
+    }).pipe(Effect.provide(testBase)),
+  );
+
+  it.effect(
+    "retries once on a fresh worker after a retryable failure before remembering a rejection",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const recoversPath = path.join(stateDir, "recovers.png");
+        const failsTwicePath = path.join(stateDir, "fails-twice.png");
+        yield* fs.writeFile(recoversPath, yield* makePng(40, 40));
+        yield* fs.writeFile(failsTwicePath, yield* makePng(50, 50));
+
+        const attempts = new Map<string, number>();
+        const encoder: MailThumbnails.MailThumbnailEncoderFn = (inputPath, outputPath) =>
+          Effect.gen(function* () {
+            const count = (attempts.get(inputPath) ?? 0) + 1;
+            attempts.set(inputPath, count);
+            if (inputPath === recoversPath && count === 2) {
+              yield* fs.writeFileString(outputPath, "RIFF....WEBP").pipe(Effect.orDie);
+              return "ok" as const;
+            }
+            return "retryable" as const;
+          });
+
+        yield* Effect.gen(function* () {
+          const thumbnails = yield* MailThumbnails.MailThumbnails;
+          expect(yield* thumbnails.ensure(recoversPath, "image/png")).toBe(
+            thumbnails.pathOf(recoversPath),
+          );
+          expect(attempts.get(recoversPath)).toBe(2);
+
+          expect(yield* thumbnails.ensure(failsTwicePath, "image/png")).toBeNull();
+          expect(attempts.get(failsTwicePath)).toBe(2);
+          expect(yield* thumbnails.ensure(failsTwicePath, "image/png")).toBeNull();
+          expect(attempts.get(failsTwicePath)).toBe(2);
+        }).pipe(Effect.provide(MailThumbnails.layerWithEncoder(encoder)));
+      }).pipe(Effect.provide(testBase)),
+  );
+
+  it.effect("cleans up temporary .part files when encoding is interrupted", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const filesDir = path.join(stateDir, "mailbox", "files");
+      yield* fs.makeDirectory(filesDir, { recursive: true });
+      const png = yield* makePng(48, 48);
+      const source = path.join(filesDir, sha256Of(png));
+      yield* fs.writeFile(source, png);
+
+      const partCreated = yield* Deferred.make<string>();
+      const encoder: MailThumbnails.MailThumbnailEncoderFn = (_inputPath, outputPath) =>
+        fs
+          .writeFileString(outputPath, "partial")
+          .pipe(
+            Effect.orDie,
+            Effect.andThen(Deferred.succeed(partCreated, outputPath)),
+            Effect.andThen(Effect.never),
+          );
+
+      const scope = yield* Scope.make();
+      yield* Layer.buildWithScope(MailThumbnails.layerWithEncoder(encoder), scope);
+      const pendingPath = yield* Deferred.await(partCreated);
+      expect(yield* fs.exists(pendingPath)).toBe(true);
+      yield* Scope.close(scope, Exit.void);
+      expect(yield* fs.exists(pendingPath)).toBe(false);
+    }).pipe(Effect.provide(testBase)),
+  );
+
+  it.effect("retries after a backoff when the worker temporarily fails to start", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const source = path.join(stateDir, "transient.png");
+      yield* fs.writeFile(source, yield* makePng(40, 30));
+
+      let calls = 0;
+      const encoder: MailThumbnails.MailThumbnailEncoderFn = (_inputPath, outputPath) =>
+        Effect.gen(function* () {
+          calls += 1;
+          if (calls === 1) return "spawn_error" as const;
+          yield* fs.writeFileString(outputPath, "RIFF....WEBP").pipe(Effect.orDie);
+          return "ok" as const;
+        });
+
+      yield* Effect.gen(function* () {
+        const thumbnails = yield* MailThumbnails.MailThumbnails;
+        expect(yield* thumbnails.request(source, "image/png")).toEqual({ status: "pending" });
+        expect(calls).toBe(1);
+        expect(yield* thumbnails.request(source, "image/png")).toEqual({ status: "pending" });
+        expect(calls).toBe(1);
+
+        yield* TestClock.adjust("5 seconds");
+        expect(yield* thumbnails.request(source, "image/png")).toEqual({
+          status: "ready",
+          path: thumbnails.pathOf(source),
+        });
+        expect(calls).toBe(2);
+      }).pipe(
+        Effect.provide(MailThumbnails.layerWithEncoder(encoder, { spawnRetryDelayMs: 5_000 })),
+      );
+    }).pipe(Effect.provide(testBase)),
+  );
+
+  it.effect(
+    "skips writing thumbnails below the 10 GB free-space floor without marking pictures rejected",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const source = path.join(stateDir, "low-disk.png");
+        yield* fs.writeFile(source, yield* makePng(40, 30));
+
+        let freeBytes = 9 * 1024 ** 3;
+        let calls = 0;
+        const encoder: MailThumbnails.MailThumbnailEncoderFn = (_inputPath, outputPath) =>
+          Effect.gen(function* () {
+            calls += 1;
+            yield* fs.writeFileString(outputPath, "RIFF....WEBP").pipe(Effect.orDie);
+            return "ok" as const;
+          });
+
+        yield* Effect.gen(function* () {
+          const thumbnails = yield* MailThumbnails.MailThumbnails;
+          expect(yield* thumbnails.request(source, "image/png")).toEqual({ status: "pending" });
+          expect(calls).toBe(0);
+          expect(yield* fs.exists(thumbnails.pathOf(source))).toBe(false);
+
+          freeBytes = 12 * 1024 ** 3;
+          expect(yield* thumbnails.request(source, "image/png")).toEqual({
+            status: "ready",
+            path: thumbnails.pathOf(source),
+          });
+          expect(calls).toBe(1);
+        }).pipe(
+          Effect.provide(MailThumbnails.layerWithEncoder(encoder)),
+          Effect.provideService(FreeDiskBytes, () => Effect.sync(() => freeBytes)),
+        );
+      }).pipe(Effect.provide(testBase)),
   );
 });

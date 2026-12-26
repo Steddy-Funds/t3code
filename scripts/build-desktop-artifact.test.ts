@@ -29,12 +29,16 @@ import {
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
+  resolveSharpNativeDependencies,
+  resolveSharpNativePackages,
+  SharpNativePackageMissingError,
   StagePackageMutationOutsideStageError,
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
   validateWindowsPackagedPayload,
   verifyPackagedBundleIsSelfContained,
+  verifySharpNativePackages,
   WindowsPackagedPayloadValidationError,
   stageCursorSdkPlatformPackages,
   WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT,
@@ -475,6 +479,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         desktopDependencies: { "@crowecawcaw/xa11y": "0.13.0" },
         arch: "x64",
         fffNodeVersion: "0.9.4",
+        sharpOptionalDependencies: {
+          "@img/sharp-linux-x64": "0.35.5",
+          "@img/sharp-libvips-linux-x64": "1.3.4",
+          "@img/sharp-darwin-arm64": "0.35.5",
+        },
       }),
       {
         "@ff-labs/fff-node": "0.9.4",
@@ -482,9 +491,80 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         sharp: "0.35.5",
         "@crowecawcaw/xa11y": "0.13.0",
         "@ff-labs/fff-bin-linux-x64-gnu": "0.9.4",
+        "@img/sharp-linux-x64": "0.35.5",
+        "@img/sharp-libvips-linux-x64": "1.3.4",
       },
     );
   });
+
+  it("resolves target @img/sharp and @img/sharp-libvips dependencies per platform and arch", () => {
+    const optionalDeps = {
+      "@img/sharp-darwin-arm64": "0.35.5",
+      "@img/sharp-libvips-darwin-arm64": "1.3.4",
+      "@img/sharp-darwin-x64": "0.35.5",
+      "@img/sharp-libvips-darwin-x64": "1.3.4",
+      "@img/sharp-linux-x64": "0.35.5",
+      "@img/sharp-libvips-linux-x64": "1.3.4",
+      "@img/sharp-win32-x64": "0.35.5",
+    };
+    assert.deepStrictEqual(resolveSharpNativePackages("mac", "arm64"), [
+      "@img/sharp-darwin-arm64",
+      "@img/sharp-libvips-darwin-arm64",
+    ]);
+    assert.deepStrictEqual(resolveSharpNativeDependencies("mac", "universal", optionalDeps), {
+      "@img/sharp-darwin-arm64": "0.35.5",
+      "@img/sharp-libvips-darwin-arm64": "1.3.4",
+      "@img/sharp-darwin-x64": "0.35.5",
+      "@img/sharp-libvips-darwin-x64": "1.3.4",
+    });
+    assert.deepStrictEqual(resolveSharpNativeDependencies("win", "x64", optionalDeps), {
+      "@img/sharp-win32-x64": "0.35.5",
+    });
+  });
+
+  it.effect("verifies staged @img sharp native packages and rejects missing binaries", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const stageDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sharp-stage-" });
+        yield* fs.makeDirectory(path.join(stageDir, "node_modules/sharp"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(stageDir, "node_modules/sharp/package.json"),
+          '{"name":"sharp"}',
+        );
+        const sharpLibDir = path.join(stageDir, "node_modules/@img/sharp-linux-x64/lib");
+        const libvipsLibDir = path.join(stageDir, "node_modules/@img/sharp-libvips-linux-x64/lib");
+        yield* fs.makeDirectory(sharpLibDir, { recursive: true });
+        yield* fs.makeDirectory(libvipsLibDir, { recursive: true });
+        yield* fs.writeFileString(path.join(sharpLibDir, "sharp-linux-x64-0.35.5.node"), "node");
+        yield* fs.writeFileString(path.join(libvipsLibDir, "libvips-cpp.so.8.17.3"), "so");
+
+        yield* verifySharpNativePackages(stageDir, "linux", "x64");
+
+        yield* fs.remove(path.join(libvipsLibDir, "libvips-cpp.so.8.17.3"));
+        const missing = yield* verifySharpNativePackages(stageDir, "linux", "x64").pipe(
+          Effect.flip,
+        );
+        assert.instanceOf(missing, SharpNativePackageMissingError);
+        assert.equal(missing.packageName, "@img/sharp-libvips-linux-x64");
+
+        const linuxConfig = yield* createBuildConfig(
+          "linux",
+          "AppImage",
+          "0.0.45",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        assert.include(
+          linuxConfig.asarUnpack as ReadonlyArray<string>,
+          "**/node_modules/@img/**/*.{node,dylib,so,so.*}",
+        );
+      }),
+    ),
+  );
 
   it.effect("ships Cursor platform assets outside asar for spawning and native loading", () =>
     Effect.scoped(

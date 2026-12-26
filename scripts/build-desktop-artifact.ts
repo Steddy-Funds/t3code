@@ -275,6 +275,21 @@ export class ClerkPasskeyNativePackageMissingError extends Schema.TaggedError<Cl
   }
 }
 
+export class SharpNativePackageMissingError extends Schema.TaggedError<SharpNativePackageMissingError>()(
+  "SharpNativePackageMissingError",
+  {
+    packageName: Schema.String,
+    stageDir: Schema.String,
+    platform: BuildPlatform,
+    arch: BuildArch,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Sharp native package is missing: ${this.packageName}`;
+  }
+}
+
 export class UnsupportedHostBuildPlatformError extends Schema.TaggedError<UnsupportedHostBuildPlatformError>()(
   "UnsupportedHostBuildPlatformError",
   {
@@ -1458,6 +1473,66 @@ export function resolveFffNativeDependencies(
   );
 }
 
+export function resolveSharpNativePackages(
+  platform: typeof BuildPlatform.Type,
+  arch: typeof BuildArch.Type,
+): readonly string[] {
+  const architectures = arch === "universal" ? (["arm64", "x64"] as const) : [arch];
+
+  if (platform === "mac") {
+    return architectures.flatMap((architecture) => [
+      `@img/sharp-darwin-${architecture}`,
+      `@img/sharp-libvips-darwin-${architecture}`,
+    ]);
+  }
+
+  if (platform === "win") {
+    return architectures.map((architecture) => `@img/sharp-win32-${architecture}`);
+  }
+
+  return architectures.flatMap((architecture) => [
+    `@img/sharp-linux-${architecture}`,
+    `@img/sharp-libvips-linux-${architecture}`,
+  ]);
+}
+
+export function resolveSharpNativeDependencies(
+  platform: typeof BuildPlatform.Type,
+  arch: typeof BuildArch.Type,
+  sharpOptionalDependencies: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    resolveSharpNativePackages(platform, arch).flatMap((packageName) => {
+      const version = sharpOptionalDependencies[packageName];
+      return version !== undefined ? [[packageName, version] as const] : [];
+    }),
+  );
+}
+
+const SharpPackageManifestSchema = Schema.Struct({
+  optionalDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+});
+const decodeSharpPackageManifest = Schema.decodeEffect(
+  Schema.fromJsonString(SharpPackageManifestSchema),
+);
+
+export const readSharpOptionalDependencies = Effect.fn("readSharpOptionalDependencies")(function* (
+  repoRoot: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const candidates = [
+    path.join(repoRoot, "apps/server/node_modules/sharp/package.json"),
+    path.join(repoRoot, "node_modules/sharp/package.json"),
+  ];
+  for (const manifestPath of candidates) {
+    if (!(yield* fs.exists(manifestPath))) continue;
+    const manifest = yield* decodeSharpPackageManifest(yield* fs.readFileString(manifestPath));
+    return manifest.optionalDependencies ?? {};
+  }
+  return {} as Record<string, string>;
+});
+
 // macOS and Linux share one app.asar; stage the union of both bundles' external dependencies.
 export function resolveMergedStageDependencies(input: {
   readonly platform: "mac" | "linux";
@@ -1465,11 +1540,15 @@ export function resolveMergedStageDependencies(input: {
   readonly desktopDependencies: Record<string, string>;
   readonly arch: typeof BuildArch.Type;
   readonly fffNodeVersion: string;
+  readonly sharpOptionalDependencies?: Readonly<Record<string, string>>;
 }) {
   return {
     ...selectCliRuntimeExternalDependencies(input.serverDependencies),
     ...input.desktopDependencies,
     ...resolveFffNativeDependencies(input.platform, input.arch, input.fffNodeVersion),
+    ...(input.serverDependencies.sharp !== undefined && input.sharpOptionalDependencies
+      ? resolveSharpNativeDependencies(input.platform, input.arch, input.sharpOptionalDependencies)
+      : {}),
   };
 }
 
@@ -1600,6 +1679,70 @@ const stageKeyringNativeBinaries = Effect.fn("stageKeyringNativeBinaries")(funct
         }),
     });
     yield* fs.copyFile(sourcePath, path.join(packageDir, artifact.binaryFileName));
+  }
+});
+
+const SHARP_NATIVE_BINARY_PATTERN = /\.(?:node|dylib|dll|so(?:\.\d+)*)$/;
+const isStagePackageMutationOutsideStageError = Schema.is(StagePackageMutationOutsideStageError);
+
+/** electron-builder skips pnpm-nested optional deps; require direct staged @img packages with their native libs. */
+export const verifySharpNativePackages = Effect.fn("verifySharpNativePackages")(function* (
+  stageDir: string,
+  platform: typeof BuildPlatform.Type,
+  arch: typeof BuildArch.Type,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const sharpManifestPath = path.join(stageDir, "node_modules", "sharp", "package.json");
+  yield* assertStagedPathWithinStageDir(
+    stageDir,
+    sharpManifestPath,
+    "verify sharp native packages",
+  ).pipe(
+    Effect.mapError((cause) =>
+      isStagePackageMutationOutsideStageError(cause)
+        ? cause
+        : new SharpNativePackageMissingError({
+            packageName: "sharp",
+            stageDir,
+            platform,
+            arch,
+            cause,
+          }),
+    ),
+  );
+
+  for (const packageName of resolveSharpNativePackages(platform, arch)) {
+    const packagePath = path.join(stageDir, "node_modules", ...packageName.split("/"));
+    const packageDir = yield* assertStagedPathWithinStageDir(
+      stageDir,
+      packagePath,
+      "verify sharp native packages",
+    ).pipe(
+      Effect.mapError((cause) =>
+        isStagePackageMutationOutsideStageError(cause)
+          ? cause
+          : new SharpNativePackageMissingError({
+              packageName,
+              stageDir,
+              platform,
+              arch,
+              cause,
+            }),
+      ),
+    );
+    const libEntries = yield* fs
+      .readDirectory(path.join(packageDir, "lib"))
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    if (!libEntries.some((entry) => SHARP_NATIVE_BINARY_PATTERN.test(entry))) {
+      return yield* new SharpNativePackageMissingError({
+        packageName,
+        stageDir,
+        platform,
+        arch,
+        cause: new Error(`No native binary found under ${path.join(packageDir, "lib")}`),
+      });
+    }
   }
 });
 
@@ -2954,7 +3097,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : {
           asarUnpack: [
             "**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}",
-            "**/node_modules/@img/**/*.{dylib,so,so.*}",
+            "**/node_modules/@img/**/*.{node,dylib,so,so.*}",
             // Independent ZIP entries let the Mac updater reuse these assets across ASAR changes.
             ...(platform === "mac"
               ? ["apps/server/dist/client/assets/*.{otf,ttf,woff,woff2,glb}", ...officeUnpack]
@@ -3267,6 +3410,7 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   readonly appVersion: string;
   readonly runtimeExternalDependencies: Record<string, string>;
   readonly fffNodeVersion: string;
+  readonly sharpOptionalDependencies?: Readonly<Record<string, string>>;
   readonly allowBuilds: Record<string, boolean>;
   readonly patchedDependencies: Record<string, string>;
   readonly overrides: Record<string, string>;
@@ -3283,6 +3427,9 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   const sidecarDependencies = {
     ...input.runtimeExternalDependencies,
     ...resolveFffNativeDependencies("win", input.arch, input.fffNodeVersion),
+    ...(input.runtimeExternalDependencies.sharp !== undefined && input.sharpOptionalDependencies
+      ? resolveSharpNativeDependencies("win", input.arch, input.sharpOptionalDependencies)
+      : {}),
   };
   const sidecarPatchedDependencies = createStagePatchedDependencies(
     input.patchedDependencies,
@@ -3331,6 +3478,9 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   );
 
   yield* pruneOnnxBindings(serverStageDir, "win", input.arch);
+  if (input.runtimeExternalDependencies.sharp !== undefined) {
+    yield* verifySharpNativePackages(serverStageDir, "win", input.arch);
+  }
   yield* Effect.log("[desktop-artifact] Packing server.asar...");
   yield* fs.makeDirectory(path.dirname(input.asarPath), { recursive: true });
   yield* packWindowsServerAsar({
@@ -4177,6 +4327,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     );
   }
 
+  const sharpOptionalDependencies = yield* readSharpOptionalDependencies(repoRoot);
   const stageDependencies =
     options.platform === "win"
       ? { ...resolvedDesktopRuntimeDependencies }
@@ -4186,6 +4337,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
           desktopDependencies: resolvedDesktopRuntimeDependencies,
           arch: options.arch,
           fffNodeVersion: serverPackageJson.dependencies["@ff-labs/fff-node"],
+          sharpOptionalDependencies,
         });
   const stagePatchedDependencies = createStagePatchedDependencies(
     workspacePatchedDependencies,
@@ -4263,8 +4415,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   );
   yield* stageClerkPasskeyNativeBinaries(stageAppDir, options.platform, options.arch);
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
-  if (options.platform !== "win")
+  if (options.platform !== "win") {
+    yield* verifySharpNativePackages(stageAppDir, options.platform, options.arch);
     yield* pruneOnnxBindings(stageAppDir, options.platform, options.arch);
+  }
 
   if (options.platform === "win" && windowsServerAsarPath) {
     yield* stageWindowsServerSidecar({
@@ -4275,6 +4429,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       appVersion,
       runtimeExternalDependencies: resolvedServerRuntimeExternalDependencies,
       fffNodeVersion: serverPackageJson.dependencies["@ff-labs/fff-node"],
+      sharpOptionalDependencies,
       allowBuilds: workspaceAllowBuilds,
       patchedDependencies: workspacePatchedDependencies,
       overrides: resolvedOverrides,

@@ -241,6 +241,8 @@ export type ResolvedAsset =
       readonly download?: boolean;
       readonly fileName?: string;
       readonly mimeType?: string;
+      readonly cacheControl?: "no-store";
+      readonly inlineFileName?: boolean;
       readonly file?: OpenMediaFile;
       readonly renderIntent?: "mcp-app" | "file-preview";
       readonly mcpAppDocumentProof?: string;
@@ -262,6 +264,15 @@ const isMailTypeShownInline = (mimeType: string) =>
   /^(?:image\/(?:png|jpeg|gif|webp|avif)|(?:video|audio)\/[\w!#$&^.+-]+|text\/html)$/.test(
     mimeType.split(";", 1)[0]!.trim().toLowerCase(),
   );
+
+const thumbnailFileName = (fileName: string): string => {
+  const trimmed = fileName.trim();
+  if (trimmed.length === 0) return "thumbnail.webp";
+  const dot = trimmed.lastIndexOf(".");
+  if (dot <= 0) return `${trimmed}.webp`;
+  if (trimmed.slice(dot).toLowerCase() === ".webp") return trimmed;
+  return `${trimmed.slice(0, dot)}.webp`;
+};
 
 function decodeClaims(encodedPayload: string): AssetClaims | null {
   try {
@@ -1165,20 +1176,23 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     if (!(yield* fileSystem.exists(claims.filePath).pipe(Effect.orElseSucceed(() => false))))
       return null;
     const { filePath, fileName, mimeType } = claims;
+    let pendingThumbnail = false;
     if (claims.variant === "thumbnail" && !claims.download) {
       const thumbnails = yield* Effect.serviceOption(MailThumbnails.MailThumbnails);
-      const thumbnailPath = Option.isSome(thumbnails)
-        ? yield* thumbnails.value.ensure(filePath, mimeType)
-        : null;
-      if (thumbnailPath !== null) {
+      const outcome = Option.isSome(thumbnails)
+        ? yield* thumbnails.value.request(filePath, mimeType)
+        : ({ status: "unavailable" } as const);
+      if (outcome.status === "ready") {
         return {
           kind: "file",
-          path: thumbnailPath,
-          fileName,
+          path: outcome.path,
+          fileName: thumbnailFileName(fileName),
           mimeType: "image/webp",
           download: false,
+          inlineFileName: true,
         } satisfies ResolvedAsset;
       }
+      pendingThumbnail = outcome.status === "pending";
     }
     return {
       kind: "file",
@@ -1186,6 +1200,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       fileName,
       mimeType,
       download: claims.download === true || !isMailTypeShownInline(mimeType),
+      ...(pendingThumbnail ? { cacheControl: "no-store" as const } : {}),
     } satisfies ResolvedAsset;
   }
 

@@ -111,9 +111,7 @@ function connectMail() {
       }),
     }),
   );
-  return vi
-    .spyOn(environmentSession, "preparedConnectionValueAtom")
-    .mockReturnValue(connection);
+  return vi.spyOn(environmentSession, "preparedConnectionValueAtom").mockReturnValue(connection);
 }
 
 it("requests all 80 thumbnails and no original until a picture is opened", async ({ annotate }) => {

@@ -117,6 +117,7 @@ describe("mobile mail drafts", () => {
       },
       readMail: async () => currentMail,
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: (mailRef, mail, sentReply) =>
         drafts.clearSentMailDraft(mailRef, mail, sentReply),
@@ -132,11 +133,12 @@ describe("mobile mail drafts", () => {
 
     expect(await sender.sendMailReply(ref, currentMail, 1, chipReply)).toEqual({ state: "sent" });
     const held = sender.getHeldList()[0];
-    expect(held?.reply?.action).toEqual({ id: "approve", label: "Approve" });
+    if (held?.kind !== "reply") throw new Error("Expected a held reply");
+    expect(held.reply.action).toEqual({ id: "approve", label: "Approve" });
 
     currentMail = makeMail(null, AT, [
       {
-        id: held!.messageId!,
+        id: held.messageId,
         seq: 2,
         at: AT,
         by: "user",
@@ -147,7 +149,7 @@ describe("mobile mail drafts", () => {
       } as unknown as MailMessageView,
     ]);
 
-    expect(await sender.undoMail(held!)).toBeNull();
+    expect(await sender.undoMail(held)).toBeNull();
     expect(drafts.readMailDraft(ref)).toEqual({ ...EMPTY_MAIL_REPLY, text: "Hold on" });
     expect(keptDrafts.read()[mailKey(ref)]?.reply.action).toBeUndefined();
 
@@ -874,6 +876,7 @@ describe("mobile mail drafts", () => {
       postReply: async () => ({ _tag: "Success", value: HELD }),
       readMail: async () => mailOnServer,
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: (mailRef, mail, sentReply) =>
         secondSession.clearSentMailDraft(mailRef, mail, sentReply),
@@ -1109,6 +1112,7 @@ describe("mobile mail drafts", () => {
       },
       readMail: async () => mailOnServer,
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: (mailRef, mail, sentReply) =>
         secondSession.clearSentMailDraft(mailRef, mail, sentReply),
@@ -1182,6 +1186,7 @@ describe("mobile mail drafts", () => {
       },
       readMail: async () => mailOnServer,
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: (mailRef, mail, sentReply) =>
         refusedSession.clearSentMailDraft(mailRef, mail, sentReply),
@@ -1248,6 +1253,7 @@ describe("mobile mail drafts", () => {
       },
       readMail: async () => mailOnServer,
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: (mailRef, mail, sentReply) =>
         chipSession.clearSentMailDraft(mailRef, mail, sentReply),
@@ -1346,6 +1352,7 @@ describe("mobile mail drafts", () => {
         ],
       }),
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: (mailRef, mail, sentReply) =>
         secondSession.clearSentMailDraft(mailRef, mail, sentReply),
@@ -1421,6 +1428,7 @@ describe("mobile mail drafts", () => {
       },
       readMail: async () => mailOnServer,
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: (mailRef, mail, sentReply) =>
         drafts.clearSentMailDraft(mailRef, mail, sentReply),
@@ -1508,6 +1516,7 @@ describe("mobile mail drafts", () => {
         ],
       }),
       postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
       postUndo: async () => ({ _tag: "Success", value: undefined }),
       clearSentDraft: (mailRef, mail, sentReply) =>
         retryDrafts.clearSentMailDraft(mailRef, mail, sentReply),

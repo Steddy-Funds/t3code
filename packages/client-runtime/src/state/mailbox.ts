@@ -205,6 +205,19 @@ export function mailToOpenNext(
   return older ?? others.at(-1) ?? null;
 }
 
+export function mailToOpenNextFrom(
+  mails: ReadonlyArray<MailSummary>,
+  from: MailSummary,
+): MailSummary | null {
+  if (from.status.state === "closed") return null;
+  if (isMailDelayed(from)) {
+    const ordered = mailDelayed([...mails.filter(({ id }) => id !== from.id), from]);
+    const index = ordered.findIndex(({ id }) => id === from.id);
+    return ordered[index + 1] ?? ordered[index - 1] ?? null;
+  }
+  return mailToOpenNext(mailQueue(mails), from);
+}
+
 export type MailTag =
   | { readonly kind: "amount"; readonly amount: string }
   | { readonly kind: "external" }

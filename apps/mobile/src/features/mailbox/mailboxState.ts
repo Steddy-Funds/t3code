@@ -15,6 +15,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { environmentPresentations } from "../../state/presentation";
+import { serverEnvironment } from "../../state/server";
 
 export const mailboxEnvironment = createMailboxEnvironmentAtoms(connectionAtomRuntime);
 
@@ -125,7 +126,18 @@ export const waitingMailCountAtom = Atom.make((get) => {
   return mailbox.state === "ready" ? mailbox.view.counts.open : 0;
 }).pipe(Atom.withLabel("mobile-mailbox:waiting-count"));
 
+export const mailboxSupportsDelayAtom = Atom.make((get) => {
+  const mailbox = get(mailboxStateAtom);
+  if (mailbox.state !== "ready") return false;
+  return (
+    get(serverEnvironment.configValueAtom(mailbox.environmentId))?.environment.capabilities
+      .mailboxDelay === true
+  );
+}).pipe(Atom.withLabel("mobile-mailbox:supports-delay"));
+
 export const useMailboxState = () => useAtomValue(mailboxStateAtom);
+
+export const useMailboxSupportsDelay = () => useAtomValue(mailboxSupportsDelayAtom);
 
 export const useWaitingMailCount = () => useAtomValue(waitingMailCountAtom);
 

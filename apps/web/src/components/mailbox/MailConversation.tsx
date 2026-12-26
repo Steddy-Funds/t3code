@@ -254,7 +254,7 @@ const policyDeliveryOf = (message: UserMailMessage): MailDelivery =>
       ? message.delivery
       : message.policyAnswer;
 
-export function mailLinkAccessWaits(messages: MailMessages): ReadonlyArray<{
+export function mailDeliveryWaits(messages: MailMessages): ReadonlyArray<{
   readonly id: MailMessageId;
   readonly wait: MailWait;
   readonly forPolicyAgent: boolean;
@@ -268,21 +268,15 @@ export function mailLinkAccessWaits(messages: MailMessages): ReadonlyArray<{
     if (message.by !== "user") continue;
     if (isPolicyOnlyReply(messages, message.reply)) {
       const policyDelivery = policyDeliveryOf(message);
-      if (policyDelivery.reached === "not_yet" && policyDelivery.waits?.reason === "link_access") {
+      if (policyDelivery.reached === "not_yet" && policyDelivery.waits !== undefined) {
         waits.push({ id: message.id, wait: policyDelivery.waits, forPolicyAgent: true });
       }
       continue;
     }
-    if (
-      message.delivery.reached === "not_yet" &&
-      message.delivery.waits?.reason === "link_access"
-    ) {
+    if (message.delivery.reached === "not_yet" && message.delivery.waits !== undefined) {
       waits.push({ id: message.id, wait: message.delivery.waits, forPolicyAgent: false });
     }
-    if (
-      message.policyAnswer?.reached === "not_yet" &&
-      message.policyAnswer.waits?.reason === "link_access"
-    ) {
+    if (message.policyAnswer?.reached === "not_yet" && message.policyAnswer.waits !== undefined) {
       waits.push({ id: message.id, wait: message.policyAnswer.waits, forPolicyAgent: true });
     }
   }
@@ -318,7 +312,7 @@ function WhereItWent({
   );
 }
 
-export function LinkAccessWaitLine({
+export function DeliveryWaitLine({
   wait,
   forPolicyAgent = false,
   align = "end",
@@ -330,13 +324,22 @@ export function LinkAccessWaitLine({
   const gt = useGT();
   const targetMachine = useEnvironment(wait.thread.environmentId)?.label ?? null;
   const { title: threadTitle, isInThisApp } = useMailThread(wait.thread);
-  const message = forPolicyAgent
-    ? targetMachine !== null
-      ? gt`Your answer to the policy agent waits: the link to ${{ machine: targetMachine }} refused it`
-      : gt`Your answer to the policy agent waits: another machine's link refused it`
-    : targetMachine !== null
-      ? gt`Waiting: the link to ${{ machine: targetMachine }} refused this answer`
-      : gt`Waiting: another machine's link refused this answer`;
+  const message =
+    wait.reason === "signed_only"
+      ? forPolicyAgent
+        ? targetMachine !== null
+          ? gt`Your answer to the policy agent waits: ${{ machine: targetMachine }} takes only signed messages`
+          : gt`Your answer to the policy agent waits: another machine takes only signed messages`
+        : targetMachine !== null
+          ? gt`Waiting: ${{ machine: targetMachine }} takes only signed messages`
+          : gt`Waiting: another machine takes only signed messages`
+      : forPolicyAgent
+        ? targetMachine !== null
+          ? gt`Your answer to the policy agent waits: the link to ${{ machine: targetMachine }} refused it`
+          : gt`Your answer to the policy agent waits: another machine's link refused it`
+        : targetMachine !== null
+          ? gt`Waiting: the link to ${{ machine: targetMachine }} refused this answer`
+          : gt`Waiting: another machine's link refused this answer`;
   return (
     <DeliveryLine align={align}>
       {message}
@@ -352,13 +355,28 @@ export function LinkAccessWaitLine({
           </MailThreadLink>
         </>
       ) : null}
-      {" · "}
-      <Link
-        to="/settings/connections"
-        className="underline underline-offset-2 hover:text-foreground"
-      >
-        {gt`Connections`}
-      </Link>
+      {wait.reason === "link_access" ? (
+        <>
+          {" · "}
+          <Link
+            to="/settings/connections"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            {gt`Connections`}
+          </Link>
+        </>
+      ) : isInThisApp ? (
+        <>
+          {" · "}
+          <Link
+            to="/settings/identity"
+            hash="identity-machines"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            {gt`Signed only`}
+          </Link>
+        </>
+      ) : null}
     </DeliveryLine>
   );
 }
@@ -380,8 +398,8 @@ function AgentDeliveryLine({
     case "thread":
       return null;
     case "not_yet":
-      if (delivery.waits?.reason === "link_access") {
-        return <LinkAccessWaitLine wait={delivery.waits} />;
+      if (delivery.waits !== undefined) {
+        return <DeliveryWaitLine wait={delivery.waits} />;
       }
       return now - Date.parse(at) < ON_ITS_WAY_MS ? null : (
         <DeliveryLine>{gt`Goes to ${{ machine }} when it's back`}</DeliveryLine>
@@ -424,8 +442,8 @@ function PolicyDeliveryLine({
     case "thread":
       return null;
     case "not_yet":
-      if (delivery.waits?.reason === "link_access") {
-        return <LinkAccessWaitLine wait={delivery.waits} forPolicyAgent />;
+      if (delivery.waits !== undefined) {
+        return <DeliveryWaitLine wait={delivery.waits} forPolicyAgent />;
       }
       return quietWhileWaiting || now - Date.parse(at) < ON_ITS_WAY_MS ? null : (
         <DeliveryLine>{gt`Waiting for the policy thread`}</DeliveryLine>

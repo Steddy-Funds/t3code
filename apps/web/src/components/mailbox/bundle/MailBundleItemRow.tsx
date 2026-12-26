@@ -56,7 +56,7 @@ import {
   MailCardsProvider,
   useOptionalMailCards,
 } from "../cards/MailCardsContext";
-import { LinkAccessWaitLine, mailLinkAccessWaits, MailUserMessage } from "../MailConversation";
+import { DeliveryWaitLine, mailDeliveryWaits, MailUserMessage } from "../MailConversation";
 import { MailIcon } from "../MailIcon";
 import { MailPinsProvider, useMailPins } from "../MailPins";
 import { mailQuestionAnchor } from "../MailQuestionCount";
@@ -117,7 +117,7 @@ export function MailBundleItemRow({
     row.detail === null
       ? []
       : offeredBundleRowActions(row.detail, row.shownMessages, row.openQuestions);
-  const linkWaits = mailLinkAccessWaits(row.shownMessages);
+  const deliveryWaits = mailDeliveryWaits(row.shownMessages);
 
   const messageForQuestion = (questionId: string): AgentMailMessage | undefined =>
     row.shownMessages.findLast(
@@ -302,10 +302,10 @@ export function MailBundleItemRow({
         </div>
       </div>
 
-      {!isExpanded && linkWaits.length > 0 ? (
+      {!isExpanded && deliveryWaits.length > 0 ? (
         <div className="flex flex-col gap-1 border-t border-border/60 bg-muted/20 px-4 py-2">
-          {linkWaits.map(({ id, wait, forPolicyAgent }) => (
-            <LinkAccessWaitLine
+          {deliveryWaits.map(({ id, wait, forPolicyAgent }) => (
+            <DeliveryWaitLine
               key={`${id}:${forPolicyAgent ? "policy" : "agent"}`}
               wait={wait}
               forPolicyAgent={forPolicyAgent}

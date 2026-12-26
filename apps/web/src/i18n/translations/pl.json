@@ -7987,6 +7987,7 @@
   "e1406cb6c1428090": "Wybierz prawidłową datę i godzinę w przyszłości.",
   "578d93cf12c118e9": "Podaj dodatni czas trwania.",
   "a7e9f255bcf28417": "Typ harmonogramu",
+  "f28a6dd2e5c4e2e7": "Wybierz datę powrotu",
   "24e2372c24823798": "Wybierz datę uśpienia",
   "720d140facdddcfa": "Skróć czas",
   "69477dd7cbc6c8ee": "Wydłuż czas",
@@ -8004,6 +8005,7 @@
   "a7476472bdebf44b": "Minuty",
   "14cd6f85bcc8f391": "Godziny",
   "909d75a87db4ea85": "Dni",
+  "10525b9d5f72e872": "Edytuj opcje czasu",
   "a91dd8bf0432d8e7": "Edytuj opcje uśpienia",
   "8637f52504a3e1d3": "Uśpij",
   "696e95c6606be836": "Replay wymaga serwera deweloperskiego z projektem i dostawcą Replay (dev).",
@@ -14494,6 +14496,12 @@
   "ae71490018d87d78": "Trafiło w nowe miejsce wątku",
   "b71e29e3014e6d88": "Nikt tego nie otrzymał: wątek usunięto",
   "0635f8341438f70c": ["Czeka tu, aż ", ["agent"], " zajrzy"],
+  "34892cdfe4c4c129": "Utracono połączenie",
+  "d1d759e4c7a6cd4a": [
+    "„",
+    ["mail"],
+    "” mogło już zostać odłożone. Lista zaktualizuje się po powrocie do sieci."
+  ],
   "b54f1f020eab0cbe": "Szczegóły prośby",
   "7f8c6929439f7ed5": "Zewnętrzny",
   "98c079c44da88468": ["przedstawia się jako ", ["name"]],
@@ -14581,6 +14589,7 @@
   "a698bedbffaa97c1": ["Wysłano „", ["label"], "”"],
   "d81f4ac87ffbe784": "Skrzynka jest offline",
   "c899b61965f39f69": "Skrzynka łączy się ponownie",
+  "6bae053f82e9c606": "Ta akcja mogła już zostać cofnięta. Lista zaktualizuje się po powrocie do sieci.",
   "93e59a2de869c814": "Na żadnym z twoich komputerów nie działa T3 Code ze skrzynką. Zaktualizuj jeden, aby otrzymywać pocztę.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -23631,6 +23640,7 @@
   "eebcd3c27d5ad8ac": "Jest za późno, aby to cofnąć.",
   "05303e71b9cebafe": "Po tym napisano kolejną wiadomość. Najpierw cofnij nowszą.",
   "4ff8905e63fe9eb5": "Komputer ze skrzynką jest nieosiągalny.",
+  "b49cc3f8407c84b9": "Komputer ze skrzynką wymaga do tego nowszej wersji T3 Code.",
   "5ce9fa24a90f4e04": "Nie udało się. Spróbuj ponownie.",
   "532d0b25e77cdaf6": ["Wybierz co najmniej ", ["count"], " dla „", ["question"], "” albo nic."],
   "ca495b7c8e6e3d1f": [
@@ -30328,6 +30338,11 @@
   "6899b043726cca2a": "Ten czas już minął. Wybierz inny.",
   "2fb0add55a14ceb7": ["„", ["mail"], "”: nie przywrócono"],
   "2f88b1fcd84a0c17": ["Odłożono do ", ["when"]],
+  "195b10b09743fc6c": [
+    "„",
+    ["mail"],
+    "” mogło już wrócić. Lista zaktualizuje się po powrocie do sieci."
+  ],
   "83f9e0d063c6d52d": "Przywróć teraz",
   "189bc5dc87d208c7": "Odłożone wiadomości",
   "c9ee04b0f7713b87": "Odłożone"

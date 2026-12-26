@@ -7265,6 +7265,7 @@
   "e1406cb6c1428090": "Choisissez une date et une heure valides dans le futur.",
   "578d93cf12c118e9": "Saisissez une durée positive.",
   "a7e9f255bcf28417": "Type de planification",
+  "f28a6dd2e5c4e2e7": "Choisir la date de retour",
   "24e2372c24823798": "Choisir la date de report",
   "720d140facdddcfa": "Diminuer la durée",
   "69477dd7cbc6c8ee": "Augmenter la durée",
@@ -7282,6 +7283,7 @@
   "a7476472bdebf44b": "Minutes",
   "14cd6f85bcc8f391": "Heures",
   "909d75a87db4ea85": "Jours",
+  "10525b9d5f72e872": "Modifier les options de délai",
   "a91dd8bf0432d8e7": "Modifier les options de report",
   "8637f52504a3e1d3": "Reporter",
   "696e95c6606be836": "Replay nécessite un serveur de dev avec un projet et le fournisseur Replay (dev).",
@@ -13423,6 +13425,12 @@
   "ae71490018d87d78": "Envoyé au nouvel emplacement du fil",
   "b71e29e3014e6d88": "Personne ne l’a reçu : son fil a été supprimé",
   "0635f8341438f70c": ["Attend ici que ", ["agent"], " regarde"],
+  "34892cdfe4c4c129": "Connexion perdue",
+  "d1d759e4c7a6cd4a": [
+    "« ",
+    ["mail"],
+    " » a peut-être déjà été reporté. La liste se mettra à jour dès votre reconnexion."
+  ],
   "b54f1f020eab0cbe": "Détails de la demande",
   "7f8c6929439f7ed5": "Externe",
   "98c079c44da88468": ["se présente comme ", ["name"]],
@@ -13502,6 +13510,7 @@
   "a698bedbffaa97c1": ["« ", ["label"], " » envoyé"],
   "d81f4ac87ffbe784": "La boîte aux lettres est hors ligne",
   "c899b61965f39f69": "La boîte aux lettres se reconnecte",
+  "6bae053f82e9c606": "Cela a peut-être déjà été annulé. La liste se mettra à jour dès votre reconnexion.",
   "93e59a2de869c814": "Aucune de vos machines n’a un T3 Code avec boîte aux lettres. Mettez-en une à jour pour recevoir du courrier.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -22148,6 +22157,7 @@
   "eebcd3c27d5ad8ac": "Il est trop tard pour annuler.",
   "05303e71b9cebafe": "Vous avez écrit de nouveau ensuite. Annulez d’abord le message le plus récent.",
   "4ff8905e63fe9eb5": "La machine de la boîte aux lettres est injoignable.",
+  "b49cc3f8407c84b9": "Cette machine de boîte aux lettres a besoin d’une version plus récente de T3 Code pour cela.",
   "5ce9fa24a90f4e04": "Cela n’a pas fonctionné. Réessayez.",
   "532d0b25e77cdaf6": [
     "Choisissez-en au moins ",
@@ -28498,6 +28508,11 @@
   "6899b043726cca2a": "Cette heure est passée. Choisissez-en une autre.",
   "2fb0add55a14ceb7": ["« ", ["mail"], " » : non ramené"],
   "2f88b1fcd84a0c17": ["Reporté jusqu’à ", ["when"]],
+  "195b10b09743fc6c": [
+    "« ",
+    ["mail"],
+    " » est peut-être déjà revenu. La liste se mettra à jour dès votre reconnexion."
+  ],
   "83f9e0d063c6d52d": "Ramener maintenant",
   "189bc5dc87d208c7": "Courriers reportés",
   "c9ee04b0f7713b87": "Reportés"

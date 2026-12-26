@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { mailAgentName, mailMachine, mailToOpenNext } from "@t3tools/client-runtime/state/mailbox";
 import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
@@ -12,7 +11,7 @@ import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import { useEnvironment } from "~/state/environments";
-import { mailboxEnvironment } from "~/state/mailbox";
+import { mailboxEnvironment, useCanDelayMail } from "~/state/mailbox";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
@@ -38,7 +37,7 @@ import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
 import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
-import { isMailSending, MAIL_SURFACE } from "./mailSend";
+import { getHeldMailIds, isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
@@ -142,15 +141,17 @@ function useTellMailIsOpen(environmentId: EnvironmentId, mailId: MailId, canTell
 function useGoOn(mail: MailDetail, queue: ReadonlyArray<MailSummary>) {
   const router = useRouter();
   const { isMobile } = useSidebarMobile();
-  return () => {
+  return useStableCallback(() => {
     const here = router.buildLocation({ to: "/mailbox/$mailId", params: { mailId: mail.id } });
     if (router.state.location.pathname !== here.pathname) return;
-    const next = isMobile ? null : mailToOpenNext(queue, mail);
+    const held = getHeldMailIds();
+    const available = queue.filter(({ id }) => !held.has(id));
+    const next = isMobile ? null : mailToOpenNext(available, mail);
     if (next !== null) requestWorkspaceFocus({ area: "mailbox" });
     void (next === null
       ? router.navigate({ to: "/mailbox" })
       : router.navigate({ to: "/mailbox/$mailId", params: { mailId: next.id } }));
-  };
+  });
 }
 
 function MailPage({
@@ -174,7 +175,7 @@ function MailPage({
     refresh,
     onSent: () => (control.usersTurn ? goOn() : void showNewestMailMessage()),
   });
-  const canDelay = useAtomValue(mailboxEnvironment.delay.permissionAtom(environmentId));
+  const canDelay = useCanDelayMail(environmentId);
   const machine = mailMachine(mail.origin);
   const closed = useMailClosedMeanwhile(mail);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
@@ -193,6 +194,7 @@ function MailPage({
                 <MailDelayButton
                   mailRef={mailRef}
                   mailTitle={mail.title}
+                  previousUntil={mail.status.state === "delayed" ? mail.status.until : null}
                   disabled={control.sending}
                   onDelayed={goOn}
                 />

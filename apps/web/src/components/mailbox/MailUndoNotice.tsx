@@ -16,10 +16,9 @@ export function MailUndoNotice() {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const now = useNowMinuteMs();
   const openMailId = useOpenMailId();
-  const held = useNewestHeldMail();
+  const held = useNewestHeldMail(openMailId);
   const { undoing, undo } = useUndoMail();
   if (held === null) return null;
-  if (held.kind === "delay" && held.mailId === openMailId) return null;
   const Icon = held.kind === "delay" ? ClockIcon : Undo2Icon;
   const said = held.kind === "reply" ? (held.reply.action?.label ?? held.reply.text.trim()) : null;
   const text =

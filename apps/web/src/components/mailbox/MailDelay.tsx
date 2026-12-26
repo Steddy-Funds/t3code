@@ -4,10 +4,11 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 import { T, useGT, useMessages } from "gt-react";
 import { ClockIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { getFormattingLocale } from "~/i18n/runtime";
 import { formatShortTimestamp, formatUpcomingTimestamp } from "~/timestampFormat";
 
@@ -24,11 +25,13 @@ import type { MailRef } from "./mailStorage";
 export function MailDelayButton({
   mailRef,
   mailTitle,
+  previousUntil,
   disabled = false,
   onDelayed,
 }: {
   mailRef: MailRef;
   mailTitle: string;
+  previousUntil: string | null;
   disabled?: boolean;
   onDelayed: () => void;
 }) {
@@ -37,8 +40,26 @@ export function MailDelayButton({
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const busy = useIsMailSending(mailRef) || disabled;
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const customRequestRef = useRef<{
+    readonly key: string;
+    readonly controller: AbortController;
+  } | null>(null);
   const [open, setOpen] = useState(false);
   const [presets, setPresets] = useState<ReadonlyArray<SnoozePreset>>([]);
+  const targetKey = `${mailRef.environmentId}:${mailRef.mailId}`;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels an open custom-delay dialog when this mail leaves the screen
+  useEffect(() => {
+    const pending = customRequestRef.current;
+    if (pending !== null && pending.key !== targetKey) {
+      pending.controller.abort();
+      customRequestRef.current = null;
+    }
+    return () => {
+      customRequestRef.current?.controller.abort();
+      customRequestRef.current = null;
+    };
+  }, [targetKey]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -52,10 +73,19 @@ export function MailDelayButton({
     setOpen(nextOpen);
   };
 
-  const applyDelay = async (until: string) => {
-    const result = await delayMail(mailRef, until);
+  const applyDelay = useStableCallback(async (until: string) => {
+    const wasDelayed = previousUntil !== null;
+    const result = await delayMail(mailRef, until, previousUntil);
     if (result.state === "delayed") {
-      onDelayed();
+      if (!wasDelayed) onDelayed();
+      return;
+    }
+    if (result.state === "unclear") {
+      toastManager.add({
+        type: "warning",
+        title: gt`Lost the connection`,
+        description: gt`"${{ mail: mailTitle }}" may already be put off. The list updates once you're back online.`,
+      });
       return;
     }
     if (result.state === "refused") {
@@ -65,7 +95,7 @@ export function MailDelayButton({
         description: m(result.why),
       });
     }
-  };
+  });
 
   const choosePreset = async (id: string) => {
     const picked = pickSnoozeChoice(presets, id, timestampFormat, mailRef.environmentId, m);
@@ -81,13 +111,21 @@ export function MailDelayButton({
   };
 
   const chooseCustom = async () => {
+    customRequestRef.current?.controller.abort();
+    const controller = new AbortController();
+    const pending = { key: targetKey, controller };
+    customRequestRef.current = pending;
     const choice = await requestCustomSnooze({
       anchor: triggerRef.current,
       m,
       chain: false,
       subject: "mail",
+      label: mailTitle,
+      signal: controller.signal,
     });
-    if (choice) await applyDelay(choice.snoozedUntil);
+    if (customRequestRef.current === pending) customRequestRef.current = null;
+    if (controller.signal.aborted || !choice) return;
+    await applyDelay(choice.snoozedUntil);
   };
 
   return (
@@ -189,6 +227,14 @@ export function BringBackMailButton({
   const sending = useIsMailSending(mailRef);
   const bringBack = async () => {
     const result = await delayMail(mailRef, null);
+    if (result.state === "unclear") {
+      toastManager.add({
+        type: "warning",
+        title: gt`Lost the connection`,
+        description: gt`"${{ mail: mailTitle }}" may already be back. The list updates once you're back online.`,
+      });
+      return;
+    }
     if (result.state === "refused") {
       toastManager.add({
         type: "error",
@@ -200,7 +246,12 @@ export function BringBackMailButton({
 
   if (inList) {
     return (
-      <InlineButton tone="muted" disabled={sending} onClick={() => void bringBack()}>
+      <InlineButton
+        tone="muted"
+        touchTarget="padded"
+        disabled={sending}
+        onClick={() => void bringBack()}
+      >
         <T>Bring back now</T>
       </InlineButton>
     );

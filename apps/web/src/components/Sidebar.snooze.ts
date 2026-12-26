@@ -43,6 +43,7 @@ export function pickSnoozeChoice(
   });
 }
 
+/** A shown menu choice as picked; see the shared `pickSnoozePreset`. */
 export function pickSnoozePreset(
   shown: ReadonlyArray<SnoozePreset>,
   id: string,

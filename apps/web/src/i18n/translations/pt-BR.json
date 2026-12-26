@@ -7197,6 +7197,7 @@
   "e1406cb6c1428090": "Escolha uma data e hora válidas no futuro.",
   "578d93cf12c118e9": "Informe uma duração positiva.",
   "a7e9f255bcf28417": "Tipo de agendamento",
+  "f28a6dd2e5c4e2e7": "Escolher data de retorno",
   "24e2372c24823798": "Escolher data para adiar",
   "720d140facdddcfa": "Diminuir duração",
   "69477dd7cbc6c8ee": "Aumentar duração",
@@ -7214,6 +7215,7 @@
   "a7476472bdebf44b": "Minutos",
   "14cd6f85bcc8f391": "Horas",
   "909d75a87db4ea85": "Dias",
+  "10525b9d5f72e872": "Editar opções de tempo",
   "a91dd8bf0432d8e7": "Editar opções de adiamento",
   "8637f52504a3e1d3": "Adiar",
   "696e95c6606be836": "O replay precisa de um servidor de desenvolvimento com um projeto e o provedor Replay (dev).",
@@ -13363,6 +13365,12 @@
   "ae71490018d87d78": "Foi para o novo local da thread",
   "b71e29e3014e6d88": "Não chegou a ninguém: a thread foi excluída",
   "0635f8341438f70c": ["Aguarda aqui até ", ["agent"], " olhar"],
+  "34892cdfe4c4c129": "Conexão perdida",
+  "d1d759e4c7a6cd4a": [
+    "\"",
+    ["mail"],
+    "\" pode já ter sido adiada. A lista será atualizada quando você voltar a ficar online."
+  ],
   "b54f1f020eab0cbe": "Detalhes da solicitação",
   "7f8c6929439f7ed5": "Externo",
   "98c079c44da88468": ["diz se chamar ", ["name"]],
@@ -13442,6 +13450,7 @@
   "a698bedbffaa97c1": ["\"", ["label"], "\" enviado"],
   "d81f4ac87ffbe784": "A caixa de mensagens está offline",
   "c899b61965f39f69": "A caixa de mensagens está reconectando",
+  "6bae053f82e9c606": "Isso pode já ter sido desfeito. A lista será atualizada quando você voltar a ficar online.",
   "93e59a2de869c814": "Nenhuma das suas máquinas roda um T3 Code com caixa de mensagens. Atualize uma para receber mensagens.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -22028,6 +22037,7 @@
   "eebcd3c27d5ad8ac": "É tarde demais para desfazer isto.",
   "05303e71b9cebafe": "Você escreveu de novo depois disto. Desfaça primeiro a mensagem mais recente.",
   "4ff8905e63fe9eb5": "A máquina da caixa de mensagens está inacessível.",
+  "b49cc3f8407c84b9": "Esta máquina da caixa de mensagens precisa de uma versão mais recente do T3 Code para isso.",
   "5ce9fa24a90f4e04": "Não funcionou. Tente novamente.",
   "532d0b25e77cdaf6": [
     "Escolha pelo menos ",
@@ -28332,6 +28342,11 @@
   "6899b043726cca2a": "Esse horário já passou. Escolha outro.",
   "2fb0add55a14ceb7": ["\"", ["mail"], "\": não trazida de volta"],
   "2f88b1fcd84a0c17": ["Adiada até ", ["when"]],
+  "195b10b09743fc6c": [
+    "\"",
+    ["mail"],
+    "\" pode já ter voltado. A lista será atualizada quando você voltar a ficar online."
+  ],
   "83f9e0d063c6d52d": "Trazer agora",
   "189bc5dc87d208c7": "Mensagens adiadas",
   "c9ee04b0f7713b87": "Adiadas"

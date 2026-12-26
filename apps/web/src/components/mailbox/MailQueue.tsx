@@ -6,7 +6,7 @@ import {
   mailTag,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
-import type { MailProjectIcon, MailSummary } from "@t3tools/contracts";
+import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contracts";
 import { Link, useMatch } from "@tanstack/react-router";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
@@ -19,7 +19,7 @@ import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { ScrollArea } from "../ui/scroll-area";
 import { useSidebarMobile } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
-import { MailListLinks, MailSublist, useMailList } from "./MailAnswered";
+import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
 import { StuckMailNotice } from "./StuckMailNotice";
 
@@ -36,7 +36,7 @@ export function useOpenMailId(): string | null {
 export function MailQueue() {
   const mailbox = useMailboxState();
   const stuck = useStuckMail();
-  const list = useMailList();
+  const list = useEffectiveMailList(mailbox);
   return (
     <>
       <ScrollArea className="min-h-0 flex-1">
@@ -46,7 +46,7 @@ export function MailQueue() {
             list !== "queue" ? (
               <MailSublist list={list} environmentId={mailbox.environmentId} view={mailbox.view} />
             ) : (
-              <MailRows view={mailbox.view} />
+              <MailRows environmentId={mailbox.environmentId} view={mailbox.view} />
             )
           ) : null}
         </div>
@@ -76,7 +76,7 @@ export function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next.focus();
 }
 
-function MailRows({ view }: { view: MailboxView }) {
+function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view: MailboxView }) {
   const gt = useGT();
   const openMailId = useOpenMailId();
   const mails = mailQueue(view.mails);
@@ -114,7 +114,7 @@ function MailRows({ view }: { view: MailboxView }) {
           ))}
         </ul>
       ) : null}
-      <MailListLinks view={view} hasQueue={mails.length > 0} />
+      <MailListLinks environmentId={environmentId} view={view} hasQueue={mails.length > 0} />
     </>
   );
 }
@@ -175,13 +175,13 @@ export function MailRow({
               ))}
           </span>
         </span>
-        <span className="flex h-4.5 min-w-0 items-center gap-2 pl-6 text-2xs text-sidebar-muted-foreground">
+        <span className="flex h-4.5 min-w-0 items-center gap-2 ps-6 text-2xs text-sidebar-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{mailAgentName(mail.origin)}</span>
           {action ? null : <MailTagBadge mail={mail} />}
         </span>
       </Link>
       {action ? (
-        <div className="pointer-events-none relative col-start-2 row-start-2 flex h-4.5 items-center pl-2 text-2xs [&>*]:pointer-events-auto">
+        <div className="pointer-events-none relative col-start-2 row-start-2 flex h-4.5 items-center ps-2 text-2xs [&>*]:pointer-events-auto">
           {action}
         </div>
       ) : null}

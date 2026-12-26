@@ -7208,6 +7208,7 @@
   "e1406cb6c1428090": "Elige una fecha y hora válidas en el futuro.",
   "578d93cf12c118e9": "Introduce una duración positiva.",
   "a7e9f255bcf28417": "Tipo de programación",
+  "f28a6dd2e5c4e2e7": "Elegir fecha de regreso",
   "24e2372c24823798": "Elegir fecha para posponer",
   "720d140facdddcfa": "Reducir duración",
   "69477dd7cbc6c8ee": "Aumentar duración",
@@ -7225,6 +7226,7 @@
   "a7476472bdebf44b": "Minutos",
   "14cd6f85bcc8f391": "Horas",
   "909d75a87db4ea85": "Días",
+  "10525b9d5f72e872": "Editar opciones de tiempo",
   "a91dd8bf0432d8e7": "Editar opciones de posponer",
   "8637f52504a3e1d3": "Posponer",
   "696e95c6606be836": "Replay necesita un servidor de desarrollo con un proyecto y el proveedor Replay (dev).",
@@ -13334,6 +13336,12 @@
   "ae71490018d87d78": "Fue al nuevo lugar del hilo",
   "b71e29e3014e6d88": "No le llegó a nadie: se eliminó su hilo",
   "0635f8341438f70c": ["Espera aquí hasta que ", ["agent"], " mire"],
+  "34892cdfe4c4c129": "Se perdió la conexión",
+  "d1d759e4c7a6cd4a": [
+    "Es posible que «",
+    ["mail"],
+    "» ya se haya pospuesto. La lista se actualizará cuando vuelvas a estar en línea."
+  ],
   "b54f1f020eab0cbe": "Detalles de la solicitud",
   "7f8c6929439f7ed5": "Externo",
   "98c079c44da88468": ["se llama a sí mismo ", ["name"]],
@@ -13413,6 +13421,7 @@
   "a698bedbffaa97c1": ["«", ["label"], "» enviado"],
   "d81f4ac87ffbe784": "El buzón está sin conexión",
   "c899b61965f39f69": "El buzón se está reconectando",
+  "6bae053f82e9c606": "Es posible que esto ya se haya deshecho. La lista se actualizará cuando vuelvas a estar en línea.",
   "93e59a2de869c814": "Ninguna de tus máquinas tiene un T3 Code con buzón. Actualiza una para recibir correo.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -22006,6 +22015,7 @@
   "eebcd3c27d5ad8ac": "Ya es tarde para deshacer esto.",
   "05303e71b9cebafe": "Escribiste de nuevo después de esto. Deshaz primero el mensaje más reciente.",
   "4ff8905e63fe9eb5": "No se puede acceder a la máquina del buzón.",
+  "b49cc3f8407c84b9": "La máquina del buzón necesita una versión más reciente de T3 Code para hacer eso.",
   "5ce9fa24a90f4e04": "No funcionó. Inténtalo de nuevo.",
   "532d0b25e77cdaf6": ["Elige al menos ", ["count"], " para «", ["question"], "», o ninguna."],
   "ca495b7c8e6e3d1f": ["Un mensaje admite como máximo ", ["count"], " archivos. Envíalo en dos."],
@@ -28352,6 +28362,11 @@
   "6899b043726cca2a": "Esa hora ya pasó. Elige otra.",
   "2fb0add55a14ceb7": ["«", ["mail"], "»: no recuperado"],
   "2f88b1fcd84a0c17": ["Pospuesto hasta ", ["when"]],
+  "195b10b09743fc6c": [
+    "Es posible que «",
+    ["mail"],
+    "» ya haya vuelto. La lista se actualizará cuando vuelvas a estar en línea."
+  ],
   "83f9e0d063c6d52d": "Traer ahora",
   "189bc5dc87d208c7": "Correos pospuestos",
   "c9ee04b0f7713b87": "Pospuestos"

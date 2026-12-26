@@ -15,7 +15,12 @@ import { create } from "zustand";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
-import { mailboxEnvironment, type MailboxState } from "~/state/mailbox";
+import {
+  mailboxEnvironment,
+  type MailboxState,
+  useCanDelayMail,
+  useMailboxSupportsDelay,
+} from "~/state/mailbox";
 
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -37,7 +42,24 @@ const useMailListMode = create<{
   pagination: { key: null, cursors: INITIAL_CURSORS },
 }));
 
-export const useMailList = () => useMailListMode((state) => state.list);
+const useMailList = () => useMailListMode((state) => state.list);
+
+export function useEffectiveMailList(mailbox: MailboxState): MailList {
+  const list = useMailList();
+  const ready = mailbox.state === "ready" ? mailbox : null;
+  const supportsDelay = useMailboxSupportsDelay(ready?.environmentId ?? null);
+  const leaveDelayed =
+    list === "delayed" &&
+    ready !== null &&
+    (!supportsDelay || mailDelayedCount(ready.view.mails) === 0);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resets the stored sublist once the last delayed mail wakes or the mailbox changes
+  useEffect(() => {
+    if (leaveDelayed) showMailQueue();
+  }, [leaveDelayed]);
+
+  return leaveDelayed ? "queue" : list;
+}
 
 export const showMailQueue = () => {
   useMailListMode.setState({
@@ -131,7 +153,7 @@ function useClosedMails(
 }
 
 export function useVisibleMailIds(mailbox: MailboxState): ReadonlyArray<MailId> {
-  const list = useMailList();
+  const list = useEffectiveMailList(mailbox);
   const ready = mailbox.state === "ready" ? mailbox : null;
   const closed = useClosedMails(
     ready?.environmentId ?? null,
@@ -159,13 +181,16 @@ function ListLabel({ list }: { list: Exclude<MailList, "queue"> }) {
 }
 
 export function MailListLinks({
+  environmentId,
   view,
   hasQueue = false,
 }: {
+  environmentId: EnvironmentId;
   view: MailboxView;
   hasQueue?: boolean;
 }) {
-  const count = mailDelayedCount(view.mails);
+  const supportsDelay = useMailboxSupportsDelay(environmentId);
+  const count = supportsDelay ? mailDelayedCount(view.mails) : 0;
   return (
     <div
       className={cn(
@@ -260,13 +285,8 @@ type MailRowsProps = { environmentId: EnvironmentId; view: MailboxView };
 function DelayedRows({ environmentId, view }: MailRowsProps) {
   const gt = useGT();
   const openMailId = useOpenMailId();
-  const canDelay = useAtomValue(mailboxEnvironment.delay.permissionAtom(environmentId));
+  const canDelay = useCanDelayMail(environmentId);
   const mails = mailDelayed(view.mails);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a wake or a return on another device can empty the active list
-  useEffect(() => {
-    if (mails.length === 0) showMailQueue();
-  }, [mails.length]);
 
   return (
     <ul aria-label={gt`Delayed mail`} onKeyDown={moveBetweenRows}>

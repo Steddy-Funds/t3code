@@ -7284,6 +7284,7 @@
   "e1406cb6c1428090": "Wähle ein gültiges Datum und eine Uhrzeit in der Zukunft.",
   "578d93cf12c118e9": "Gib eine positive Dauer ein.",
   "a7e9f255bcf28417": "Zeitplantyp",
+  "f28a6dd2e5c4e2e7": "Rückkehrdatum wählen",
   "24e2372c24823798": "Datum zum Zurückstellen wählen",
   "720d140facdddcfa": "Dauer verringern",
   "69477dd7cbc6c8ee": "Dauer erhöhen",
@@ -7301,6 +7302,7 @@
   "a7476472bdebf44b": "Minuten",
   "14cd6f85bcc8f391": "Stunden",
   "909d75a87db4ea85": "Tage",
+  "10525b9d5f72e872": "Zeitoptionen bearbeiten",
   "a91dd8bf0432d8e7": "Optionen zum Zurückstellen bearbeiten",
   "8637f52504a3e1d3": "Zurückstellen",
   "696e95c6606be836": "Replay braucht einen Dev-Server mit einem Projekt und dem Anbieter Replay (dev).",
@@ -13465,6 +13467,12 @@
   "ae71490018d87d78": "Ging an den neuen Ort des Threads",
   "b71e29e3014e6d88": "Das hat niemanden erreicht: Der Thread wurde gelöscht",
   "0635f8341438f70c": ["Wartet hier, bis ", ["agent"], " nachsieht"],
+  "34892cdfe4c4c129": "Verbindung verloren",
+  "d1d759e4c7a6cd4a": [
+    "„",
+    ["mail"],
+    "“ wurde möglicherweise bereits zurückgestellt. Die Liste aktualisiert sich, sobald du wieder online bist."
+  ],
   "b54f1f020eab0cbe": "Details zur Anfrage",
   "7f8c6929439f7ed5": "Extern",
   "98c079c44da88468": ["nennt sich ", ["name"]],
@@ -13544,6 +13552,7 @@
   "a698bedbffaa97c1": ["„", ["label"], "“ gesendet"],
   "d81f4ac87ffbe784": "Das Postfach ist offline",
   "c899b61965f39f69": "Das Postfach verbindet sich neu",
+  "6bae053f82e9c606": "Dies wurde möglicherweise bereits rückgängig gemacht. Die Liste aktualisiert sich, sobald du wieder online bist.",
   "93e59a2de869c814": "Auf keinem deiner Rechner läuft ein T3 Code mit Postfach. Aktualisiere einen, um Mails zu bekommen.",
   "30e84c0696a5f8d9": [
     ["machine"],
@@ -22105,6 +22114,7 @@
   "eebcd3c27d5ad8ac": "Das lässt sich nicht mehr rückgängig machen.",
   "05303e71b9cebafe": "Du hast danach noch einmal geschrieben. Mach zuerst die neuere Nachricht rückgängig.",
   "4ff8905e63fe9eb5": "Der Rechner mit dem Postfach ist nicht erreichbar.",
+  "b49cc3f8407c84b9": "Dieser Rechner mit dem Postfach braucht dafür eine neuere Version von T3 Code.",
   "5ce9fa24a90f4e04": "Das hat nicht geklappt. Versuche es erneut.",
   "532d0b25e77cdaf6": ["Wähle bei „", ["question"], "“ mindestens ", ["count"], " oder nichts."],
   "ca495b7c8e6e3d1f": [
@@ -28449,6 +28459,11 @@
   "6899b043726cca2a": "Dieser Zeitpunkt ist bereits vorbei. Wähle einen anderen.",
   "2fb0add55a14ceb7": ["„", ["mail"], "“: nicht zurückgeholt"],
   "2f88b1fcd84a0c17": ["Zurückgestellt bis ", ["when"]],
+  "195b10b09743fc6c": [
+    "„",
+    ["mail"],
+    "“ wurde möglicherweise bereits zurückgeholt. Die Liste aktualisiert sich, sobald du wieder online bist."
+  ],
   "83f9e0d063c6d52d": "Jetzt zurückholen",
   "189bc5dc87d208c7": "Zurückgestellte Nachrichten",
   "c9ee04b0f7713b87": "Zurückgestellt"

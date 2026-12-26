@@ -11,6 +11,7 @@ import {
 import { Button } from "./ui/button";
 import { CalendarIcon, Settings2Icon } from "lucide-react";
 import { Calendar } from "./ui/calendar";
+import { textDirection } from "../textDirection";
 import { weekStartsOn } from "../timestampFormat";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useFormattingLocale } from "../i18n/I18nProvider";
@@ -48,6 +49,7 @@ export function CustomSnoozeDialog() {
   const id = useId();
   const navigate = useNavigate();
   const isMail = useCustomSnoozeRequest((state) => state.request?.subject === "mail");
+  const label = useCustomSnoozeRequest((state) => state.request?.label);
   const [initial] = useState(() => new Date(Date.now() + 3_600_000));
   const nowMinute = useNowMinute();
   // Follows the clock so a dialog left open past midnight stops offering yesterday.
@@ -93,7 +95,15 @@ export function CustomSnoozeDialog() {
         >
           <DialogHeader>
             <DialogTitle>{isMail ? <T>Put off until</T> : <T>Custom snooze</T>}</DialogTitle>
-            {isMail ? null : (
+            {isMail ? (
+              label ? (
+                <DialogDescription>
+                  <span className="block truncate" dir={textDirection(label)}>
+                    {label}
+                  </span>
+                </DialogDescription>
+              ) : null
+            ) : (
               <DialogDescription>
                 <T>Choose when snoozed threads return to your inbox.</T>
               </DialogDescription>
@@ -142,7 +152,10 @@ export function CustomSnoozeDialog() {
                           })}
                           <CalendarIcon className="size-4 text-muted-foreground" />
                         </PopoverTrigger>
-                        <PopoverPopup align="start" aria-label={gt`Choose snooze date`}>
+                        <PopoverPopup
+                          align="start"
+                          aria-label={isMail ? gt`Choose return date` : gt`Choose snooze date`}
+                        >
                           <Calendar
                             mode="single"
                             required
@@ -257,7 +270,7 @@ export function CustomSnoozeDialog() {
               }}
             >
               <Settings2Icon />
-              <T>Edit snooze options</T>
+              {isMail ? <T>Edit time options</T> : <T>Edit snooze options</T>}
             </Button>
             <Button type="button" variant="outline" onClick={() => finishCustomSnooze(null)}>
               <T>Cancel</T>

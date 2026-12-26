@@ -17,10 +17,15 @@ import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
 import {
   AuthStandardClientScopes,
   EnvironmentId,
+  type MailboxError,
   type MailDelayInput,
   type MailDetail,
+  type MailDoneInput,
+  type MailHeldResult,
   type MailInput,
   MailMessageId,
+  type MailNotFoundError,
+  type MailNotYourTurnError,
   type MailboxSnapshot,
   type MailClosedInput,
   type MailClosedPage,
@@ -31,10 +36,12 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import { RpcClientError } from "effect/rpc";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -43,6 +50,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import * as Runtime from "~/lib/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { showMailQueue } from "./MailAnswered";
+import { clearHeldMails } from "./mailSend";
 
 const machineLabel = "Office";
 export const environmentId = EnvironmentId.make("environment:mail");
@@ -56,47 +64,70 @@ const emptySnapshot: MailboxSnapshot = {
   stuck: [],
 };
 
-const testServerConfig: ServerConfig = {
-  ...Schema.decodeSync(ServerConfig)({
-    environment: {
-      environmentId,
-      label: machineLabel,
-      platform: { os: "linux", arch: "x64" },
-      serverVersion: APP_VERSION,
-      orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-      capabilities: { repositoryIdentity: true, mailbox: true },
-    },
-    auth: {
-      policy: "loopback-browser",
-      bootstrapMethods: ["one-time-token"],
-      sessionMethods: ["browser-session-cookie"],
-      sessionCookieName: "t3_session",
-    },
-    cwd: "/workspace/acme",
-    keybindingsConfigPath: "/workspace/.t3/keybindings.json",
-    keybindings: [],
-    issues: [],
-    providers: [],
-    availableEditors: [],
-    observability: {
-      logsDirectoryPath: "/workspace/.t3/logs",
-      localTracingEnabled: false,
-      otlpTracesEnabled: false,
-      otlpMetricsEnabled: false,
-    },
-    settings: { snoozePresets: [{ kind: "after", minutes: 37 }] },
-    threadSnapshotPagination: true,
-    threadResumeCompletionMarker: true,
-    shellResumeCompletionMarker: true,
-  }),
-  keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
-};
+const decodeServerConfig = Schema.decodeSync(ServerConfig);
+
+function makeTestServerConfig(mailboxDelay: boolean): ServerConfig {
+  return {
+    ...decodeServerConfig({
+      environment: {
+        environmentId,
+        label: machineLabel,
+        platform: { os: "linux", arch: "x64" },
+        serverVersion: APP_VERSION,
+        orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
+        capabilities: {
+          repositoryIdentity: true,
+          mailbox: true,
+          ...(mailboxDelay ? { mailboxDelay: true } : {}),
+        },
+      },
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: ["one-time-token"],
+        sessionMethods: ["browser-session-cookie"],
+        sessionCookieName: "t3_session",
+      },
+      cwd: "/workspace/acme",
+      keybindingsConfigPath: "/workspace/.t3/keybindings.json",
+      keybindings: [],
+      issues: [],
+      providers: [],
+      availableEditors: [],
+      observability: {
+        logsDirectoryPath: "/workspace/.t3/logs",
+        localTracingEnabled: false,
+        otlpTracesEnabled: false,
+        otlpMetricsEnabled: false,
+      },
+      settings: { snoozePresets: [{ kind: "after", minutes: 37 }] },
+      threadSnapshotPagination: true,
+      threadResumeCompletionMarker: true,
+      shellResumeCompletionMarker: true,
+    }),
+    keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
+  };
+}
+
+export type MailboxDelayTestError =
+  | MailNotFoundError
+  | MailNotYourTurnError
+  | MailboxError
+  | RpcClientError.RpcClientError;
+
+export interface MailboxHarnessOptions {
+  readonly mailboxDelay?: boolean;
+  readonly scopes?: ReadonlyArray<string>;
+  readonly onDelay?: (input: MailDelayInput) => Effect.Effect<void, MailboxDelayTestError>;
+}
 
 export function createMailboxHarness(
   initialSnapshot: Partial<MailboxSnapshot> = {},
   initialClosedPages: ReadonlyArray<readonly [string, MailClosedPage]> = [],
+  options: MailboxHarnessOptions = {},
 ) {
   showMailQueue();
+  clearHeldMails();
+  const testServerConfig = makeTestServerConfig(options.mailboxDelay ?? true);
   let currentSnapshot: MailboxSnapshot = { ...emptySnapshot, ...initialSnapshot };
   const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
   const closedRequests: Array<MailClosedInput> = [];
@@ -126,9 +157,23 @@ export function createMailboxHarness(
 
   const delays: Array<MailDelayInput> = [];
   let delayAnswer = Promise.resolve();
+  let nextDelayEffect:
+    | ((input: MailDelayInput) => Effect.Effect<void, MailboxDelayTestError>)
+    | null = options.onDelay ?? null;
   const client = {
     [WS_METHODS.mailboxOpened]: () => Effect.void,
     [WS_METHODS.mailboxLeft]: () => Effect.void,
+    [WS_METHODS.mailboxDone]: (_input: MailDoneInput) =>
+      Effect.sync(
+        () =>
+          ({
+            now: currentSnapshot.now,
+            undoUntil: DateTime.formatIso(
+              DateTime.add(DateTime.makeUnsafe(currentSnapshot.now), { seconds: 10 }),
+            ),
+          }) satisfies MailHeldResult,
+      ),
+    [WS_METHODS.mailboxUndo]: () => Effect.void,
     [WS_METHODS.mailboxGet]: ({ mailId }: MailInput) =>
       Effect.sync(() => {
         const item = currentSnapshot.mails.find(({ id }) => id === mailId);
@@ -157,11 +202,11 @@ export function createMailboxHarness(
           ],
         } satisfies MailDetail;
       }),
-    [WS_METHODS.mailboxDelay]: (input: MailDelayInput) =>
-      Effect.promise(() => {
-        delays.push(input);
-        return delayAnswer;
-      }),
+    [WS_METHODS.mailboxDelay]: (input: MailDelayInput) => {
+      delays.push(input);
+      if (nextDelayEffect !== null) return nextDelayEffect(input);
+      return Effect.promise(() => delayAnswer);
+    },
     [WS_METHODS.subscribeServerConfig]: serverConfigStream,
     [WS_METHODS.mailboxSubscribe]: subscribeMailbox,
     [WS_METHODS.mailboxClosed]: (input: MailClosedInput) =>
@@ -247,7 +292,7 @@ export function createMailboxHarness(
     Response.json({
       authenticated: true,
       auth: testServerConfig.auth,
-      scopes: AuthStandardClientScopes,
+      scopes: options.scopes ?? AuthStandardClientScopes,
     }),
   );
   const testLayer = EnvironmentServers.layer({}).pipe(
@@ -263,6 +308,11 @@ export function createMailboxHarness(
   return {
     registry,
     delays,
+    setDelayHandler(
+      handler: ((input: MailDelayInput) => Effect.Effect<void, MailboxDelayTestError>) | null,
+    ) {
+      nextDelayEffect = handler;
+    },
     holdDelayAnswer() {
       const { promise, resolve } = Promise.withResolvers<void>();
       delayAnswer = promise;
@@ -277,6 +327,7 @@ export function createMailboxHarness(
       for (const subscriber of subscribers) Queue.offerUnsafe(subscriber, currentSnapshot);
     },
     [Symbol.dispose]() {
+      clearHeldMails();
       release();
       registry.reset();
     },

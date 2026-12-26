@@ -29,6 +29,40 @@ const CHIP_MAX_CHARS = 60;
 const QUOTE_MAX_CHARS = 2_000;
 const ALL_QUOTES_MAX_CHARS = 10_000;
 const OPEN_QUESTIONS_SHOWN = 10;
+const TABLE_SEPARATOR_LINE = /^\|(?:\s*:?-+:?\s*\|)+$/;
+const TRUNCATED_HEADER_MIN_CHARS = 8;
+
+const parseTableRowQuote = (quote: string): readonly [string, string, string] | null => {
+  const lines = quote
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.length === 3 &&
+    TABLE_SEPARATOR_LINE.test(lines[1]!) &&
+    lines.every((line) => line.startsWith("|") && line.endsWith("|"))
+    ? [lines[0]!, lines[1]!, lines[2]!]
+    : null;
+};
+
+const truncateQuote = (quote: string, maxChars: number): string => {
+  const trimmed = quote.trim();
+  if (trimmed.length <= maxChars || maxChars <= 0) return truncate(trimmed, maxChars);
+  const tableRow = parseTableRowQuote(trimmed);
+  if (tableRow !== null) {
+    const [header, separator, row] = tableRow;
+    if (row.length >= maxChars) return truncate(row, maxChars);
+    const tail = `\n${separator}\n${row}`;
+    if (tail.length + TRUNCATED_HEADER_MIN_CHARS + 3 <= maxChars) {
+      return `${truncate(header, maxChars - tail.length - 3)}${tail}`;
+    }
+    if (row.length + 1 + TRUNCATED_HEADER_MIN_CHARS + 3 <= maxChars) {
+      return `${truncate(header, maxChars - row.length - 4)}\n${row}`;
+    }
+    return row;
+  }
+  return truncate(trimmed, maxChars);
+};
 
 export interface MailReplyMessageInput {
   readonly writtenBy: "agent" | "t3";
@@ -126,12 +160,37 @@ const plainTextOf = (text: string) =>
     .replace(/\s+/gu, " ")
     .trim();
 
+const tableRowCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||\|$/gu, "")
+    .split("|")
+    .map(plainTextOf)
+    .join(" | ");
+
 const isQuoteInBody = (body: string, quote: string): boolean => {
   const trimmed = quote.trim();
   if (trimmed.length === 0) return true;
   if (body.includes(trimmed)) return true;
   if (body.replace(/\s+/gu, " ").includes(trimmed.replace(/\s+/gu, " "))) return true;
-  return plainTextOf(body).includes(plainTextOf(trimmed));
+  if (plainTextOf(body).includes(plainTextOf(trimmed))) return true;
+  const tableRow = parseTableRowQuote(trimmed);
+  if (tableRow !== null) {
+    const [header, , row] = tableRow;
+    const headerCells = tableRowCells(header);
+    const rowCells = tableRowCells(row);
+    let sawHeader = false;
+    for (const line of body.split(/\r?\n/)) {
+      if (!line.includes("|")) continue;
+      const cells = tableRowCells(line);
+      if (!sawHeader) {
+        if (cells === headerCells) sawHeader = true;
+      } else if (cells === rowCells) {
+        return true;
+      }
+    }
+  }
+  return false;
 };
 
 const remarkOf = (
@@ -171,7 +230,7 @@ const remarkOf = (
       endIndex: 0,
       rangeLabel: truncate(onOneLine(place.range), CHIP_MAX_CHARS),
       text: comment.text,
-      diff: truncate(place.quote ?? "", quoteChars),
+      diff: truncateQuote(place.quote ?? "", quoteChars),
       fenceLanguage: "text",
       ...rest,
     },

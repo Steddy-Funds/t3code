@@ -29,12 +29,60 @@ const SNAP_BACK_MS = 340;
 const INDICATOR_SIZE_PX = 28;
 const INDICATOR_GAP_PX = 8;
 
-/**
- * The top-level Markdown block (heading, paragraph, list, code, quote, table) under the pointer.
- * In a top-level list it is the innermost item under the pointer, with its nested items.
- * An image is its own section, except in a table or quote, which stay whole.
- * Between or beside sections it is the one nearest the pointer's height.
- */
+function hasTableCells(row: Element): boolean {
+  for (const child of row.children) {
+    if (child.tagName === "TD" || child.tagName === "TH") return true;
+  }
+  return false;
+}
+
+export function tableDataRows(table: Element): HTMLElement[] {
+  const head: HTMLElement[] = [];
+  const body: HTMLElement[] = [];
+  const foot: HTMLElement[] = [];
+  for (const child of table.children) {
+    if (child.tagName === "TR" && hasTableCells(child)) {
+      body.push(child as HTMLElement);
+    } else if (child.tagName === "THEAD") {
+      for (const row of child.children) {
+        if (row.tagName === "TR" && hasTableCells(row)) head.push(row as HTMLElement);
+      }
+    } else if (child.tagName === "TBODY") {
+      for (const row of child.children) {
+        if (row.tagName === "TR" && hasTableCells(row)) body.push(row as HTMLElement);
+      }
+    } else if (child.tagName === "TFOOT") {
+      for (const row of child.children) {
+        if (row.tagName === "TR" && hasTableCells(row)) foot.push(row as HTMLElement);
+      }
+    }
+  }
+  const data = [...body, ...foot];
+  return head.length > 0 ? data : data.slice(1);
+}
+
+function tableOf(block: Element): HTMLElement | null {
+  if (block.tagName === "TABLE") return block as HTMLElement;
+  if (block.classList.contains("chat-markdown-table-container")) {
+    return block.querySelector<HTMLElement>("table");
+  }
+  return null;
+}
+
+function owningTableRow(target: Element, table: Element): HTMLElement | null {
+  let row = target.closest<HTMLElement>("tr");
+  while (row && row.closest("table") !== table) {
+    row = row.parentElement?.closest<HTMLElement>("tr") ?? null;
+  }
+  return row;
+}
+
+function tableSectionAt(target: Element, block: HTMLElement, table: Element): HTMLElement {
+  const rows = tableDataRows(table);
+  const row = owningTableRow(target, table);
+  return row && rows.includes(row) ? row : block;
+}
+
 function sectionAt(
   target: EventTarget | null,
   viewport: HTMLElement,
@@ -46,7 +94,6 @@ function sectionAt(
   const root = target.closest(".chat-markdown");
   if (!root || !row.contains(root)) return nearestSection(row, y);
   const image = target.closest<HTMLElement>(MARKDOWN_IMAGE_SELECTOR);
-  // A transform cannot move a plain inline box, such as audio's wrapper; that stays with its block.
   const movable =
     image && (image.tagName === "IMG" || getComputedStyle(image).display !== "inline");
   if (movable && root.contains(image) && !image.closest("table, blockquote")) return image;
@@ -67,6 +114,9 @@ function sectionAt(
   let section: Element | null = target;
   while (section && section.parentElement !== root) section = section.parentElement;
   if (!(section instanceof HTMLElement)) return nearestSection(row, y);
+  if (section.hasAttribute("data-swipe-reply-ignore")) return null;
+  const table = tableOf(section);
+  if (table) return tableSectionAt(target, section, table);
   if (!isList(section)) return section;
   const item = target.closest<HTMLElement>("li");
   if (item && section.contains(item)) return item;
@@ -86,18 +136,32 @@ function nearestDocSection(docDiff: HTMLElement, y: number): HTMLElement | null 
   return nearestTo(docDiffSections(docDiff), y);
 }
 
+function blockSections(block: HTMLElement): HTMLElement[] {
+  if (block.hasAttribute("data-swipe-reply-ignore")) return [];
+  if (block.matches("[data-doc-diff]")) {
+    const sections = docDiffSections(block);
+    return sections.length > 0 ? sections : [block];
+  }
+  const table = tableOf(block);
+  if (table) return [block, ...tableDataRows(table)];
+  return isList(block) ? [...block.querySelectorAll<HTMLElement>("li")] : [block];
+}
+
 function nearestSection(row: HTMLElement, y: number): HTMLElement | null {
   const blocks = [...row.querySelectorAll<HTMLElement>(".chat-markdown > *")];
-  return nearestTo(
-    blocks.flatMap((block) => {
-      if (block.matches("[data-doc-diff]")) {
-        const sections = docDiffSections(block);
-        return sections.length > 0 ? sections : [block];
-      }
-      return isList(block) ? [...block.querySelectorAll<HTMLElement>("li")] : [block];
-    }),
-    y,
-  );
+  return nearestTo(blocks.flatMap(blockSections), y);
+}
+
+export function swipeableSectionsIn(root: Element): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(".chat-markdown > *")].flatMap(blockSections);
+}
+
+export function swipeSectionAt(
+  target: EventTarget | null,
+  viewport: HTMLElement,
+  y: number,
+): HTMLElement | null {
+  return sectionAt(target, viewport, y);
 }
 
 /** The element nearest a height; of those that contain it, the shortest (a nested item). */
@@ -120,6 +184,7 @@ function nearestTo(elements: ReadonlyArray<HTMLElement>, y: number): HTMLElement
 /** The message row a swipe moves, unless it has nothing to reply to or the content scrolls the same way. */
 function swipeRowAt(target: EventTarget | null, viewport: HTMLElement): HTMLElement | null {
   if (!(target instanceof Element)) return null;
+  if (target.closest("[data-swipe-reply-ignore]")) return null;
   const row = target.closest<HTMLElement>(SWIPE_REPLY_ROW_SELECTOR);
   if (!row?.dataset.messageId || !viewport.contains(row)) return null;
   for (
@@ -141,12 +206,15 @@ function swipeRowAt(target: EventTarget | null, viewport: HTMLElement): HTMLElem
 export function MessageSwipeReply({
   viewport,
   onReply,
+  swipeTarget,
 }: {
   viewport: HTMLElement | null;
   onReply: (messageId: MessageId, section: HTMLElement | null) => void;
+  swipeTarget?: "section" | "message" | undefined;
 }) {
   const indicatorRef = useRef<HTMLDivElement>(null);
-  const plainSwipeTarget = useClientSettings((settings) => settings.swipeReplyTarget);
+  const settingTarget = useClientSettings((settings) => settings.swipeReplyTarget);
+  const plainSwipeTarget = swipeTarget ?? settingTarget;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows wheel gestures on the timeline viewport and moves the swiped row outside React
   useEffect(() => {

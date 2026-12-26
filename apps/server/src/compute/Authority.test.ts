@@ -1410,6 +1410,7 @@ it.effect(
         "schedule_task",
         "t3_mail_send",
         "t3_mail",
+        "t3_mail_screen",
         "t3_thread_handoff",
         "preview_status",
         "preview_act",
@@ -1439,6 +1440,7 @@ it.effect(
               "schedule_task",
               "t3_mail_send",
               "t3_mail",
+              "t3_mail_screen",
             ].includes(name),
           );
       }

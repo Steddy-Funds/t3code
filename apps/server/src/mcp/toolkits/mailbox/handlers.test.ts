@@ -9,6 +9,7 @@ import {
   MailId,
   MailMessageId,
   MailNotFoundError,
+  MessageId,
   ProviderInstanceId,
   type RuntimeMode,
   ThreadId,
@@ -26,6 +27,8 @@ import { layerStub } from "../../../compute/ComputeService.testkit.ts";
 import { failure } from "../../../compute/Core.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
+import { screenerChatOf } from "../../../mailbox/mailScreenerChat.ts";
+import * as MailScreening from "../../../mailbox/MailScreening.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -38,6 +41,7 @@ const environmentId = EnvironmentId.make("environment:mail");
 const threadId = ThreadId.make("thread:sender");
 const otherThreadId = ThreadId.make("thread:other");
 const mailId = MailId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e11");
+const otherMailId = MailId.make("7a1e4d2f-4b63-4c1c-8b74-1e6b2d3c8f22");
 
 const sentMail: MailOutbox.SentMail = {
   id: mailId,
@@ -57,6 +61,7 @@ const outsideClient = {
 } as NonNullable<Client>;
 
 const harness = Effect.fnUntraced(function* (options?: {
+  readonly as?: ThreadId;
   readonly runtimeMode?: RuntimeMode;
   readonly client?: Client;
   readonly title?: () => string;
@@ -77,6 +82,7 @@ const harness = Effect.fnUntraced(function* (options?: {
   const sent: Array<Parameters<MailOutbox.MailOutbox["Service"]["send"]>[0]> = [];
   const replied: Array<Parameters<MailOutbox.MailOutbox["Service"]["reply"]>[0]> = [];
   const asked: Array<MailOutbox.MailCaller> = [];
+  const decided: Array<Parameters<MailScreening.MailScreening["Service"]["decide"]>[0]> = [];
   const dependencies = yield* Layer.mergeAll(
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
@@ -84,7 +90,7 @@ const harness = Effect.fnUntraced(function* (options?: {
       ...(options?.client === undefined
         ? {
             thread: {
-              threadId,
+              threadId: options?.as ?? threadId,
               providerSessionId: "provider:mail",
               providerInstanceId: ProviderInstanceId.make("codex"),
             },
@@ -105,7 +111,8 @@ const harness = Effect.fnUntraced(function* (options?: {
           ...real,
           getThreadShell: (id) =>
             Effect.succeed(
-              options?.deleted !== true && (id === threadId || id === otherThreadId)
+              options?.deleted !== true &&
+                (id === threadId || id === otherThreadId || id === options?.as)
                 ? {
                     ...liveThreadShell(id, { runtimeMode: options?.runtimeMode ?? "full-access" }),
                     title: options?.title?.() ?? `Title of ${id}`,
@@ -131,6 +138,12 @@ const harness = Effect.fnUntraced(function* (options?: {
         ...options?.outbox,
       }),
     ),
+    Layer.succeed(
+      MailScreening.MailScreening,
+      MailScreening.MailScreening.of({
+        decide: (input) => Effect.sync(() => void decided.push(input)),
+      }),
+    ),
   ).pipe(
     Layer.provideMerge(McpToolkitSupport.makeMcpTestBaseLayer({ name: "mail-tools" })),
     Layer.provideMerge(ServerConfig.layerTest(root, path.join(root, "home"))),
@@ -154,7 +167,7 @@ const harness = Effect.fnUntraced(function* (options?: {
       Effect.provide(dependencies),
     );
   const { secretsDir, stateDir } = Context.get(dependencies, ServerConfig.ServerConfig);
-  return { checkout, outside, secretsDir, stateDir, sent, replied, asked, call };
+  return { checkout, outside, secretsDir, stateDir, sent, replied, asked, decided, call };
 });
 
 const decision = { title: "Staging?", body: "It is ready.", kind: "decision" } as const;
@@ -801,6 +814,76 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       for (const args of [{ action: "list" }, { action: "read", mailId }] as const) {
         expect(yield* deleted.call("t3_mail", args)).toMatchObject({ code: "thread_not_found" });
       }
+    }),
+  );
+
+  it.effect("only the side chat of a mail screens, and returns it only with the user's words", () =>
+    Effect.gen(function* () {
+      const by = screenerChatOf(mailId);
+      const { call, decided } = yield* harness({ as: by });
+      const userWords = "Every door is blue.";
+      const saidIn = { threadId: otherThreadId, messageId: MessageId.make("message:doors") };
+      const note = "It asks for a door's colour.";
+      const there = EnvironmentId.make("environment:there");
+      expect(
+        yield* call("t3_mail_screen", { action: "return", note: "They'd want it blue." }),
+      ).toMatchObject({ code: "invalid_request" });
+      yield* call("t3_mail_screen", { action: "return", userWords, saidIn, note });
+      yield* call("t3_mail_screen", {
+        action: "return",
+        userWords,
+        saidIn: { ...saidIn, environmentId: there },
+      });
+      yield* call("t3_mail_screen", { action: "admit" });
+      expect(decided).toEqual([
+        {
+          by,
+          mailId,
+          verdict: { action: "return", userWords, saidIn: { ...saidIn, environmentId }, note },
+        },
+        {
+          by,
+          mailId,
+          verdict: { action: "return", userWords, saidIn: { ...saidIn, environmentId: there } },
+        },
+        { by, mailId, verdict: { action: "admit" } },
+      ]);
+
+      const bundle = { title: "Meals", message: "Three small ones" };
+      expect(
+        yield* call("t3_mail_screen", { action: "bundle", with: [otherMailId] }),
+      ).toMatchObject({ code: "invalid_request" });
+      yield* call("t3_mail_screen", { action: "bundle", with: [otherMailId], ...bundle });
+      expect(decided.at(-1)?.verdict).toEqual({
+        action: "bundle",
+        mailIds: [otherMailId],
+        ...bundle,
+      });
+
+      const question = {
+        header: "Doors",
+        question: "May I return every mail about a door's colour?",
+        options: [{ label: "Yes" }, { label: "No" }],
+      };
+      yield* call("t3_mail_screen", { action: "admit", question });
+      expect(decided.at(-1)?.verdict).toEqual({ action: "admit", question });
+      const decidedBefore = decided.length;
+      for (const verdict of [
+        { action: "bundle", with: [otherMailId], ...bundle },
+        { action: "return", userWords, saidIn },
+      ] as const) {
+        expect(yield* call("t3_mail_screen", { ...verdict, question })).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("`admit`"),
+        });
+      }
+      expect(decided).toHaveLength(decidedBefore);
+
+      const elsewhere = yield* harness();
+      expect(yield* elsewhere.call("t3_mail_screen", { action: "admit" })).toMatchObject({
+        code: "capability_denied",
+      });
+      expect(elsewhere.decided).toEqual([]);
     }),
   );
 });

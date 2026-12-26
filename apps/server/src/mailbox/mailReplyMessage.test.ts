@@ -12,7 +12,7 @@ import { projectComposerContextForProvider } from "@t3tools/shared/composerConte
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { mailReplyMessage, type MailReplyMessageInput } from "./mailReplyMessage.ts";
+import { mailReplyMessage, type MailReplyMessageInput, quoted } from "./mailReplyMessage.ts";
 import { mailReplyWords } from "./mailReplyWords.ts";
 
 const isRecords = Schema.is(Schema.Array(ComposerContextRecord));
@@ -100,6 +100,13 @@ const agent = decodeAgentMessage({
     { ...file("rollout.md"), mimeType: "text/markdown" },
   ],
 });
+
+it.each(["\n", "\r", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029"])(
+  "a quote goes on over the line break %j",
+  (lineBreak) => {
+    expect(quoted(`Blue.${lineBreak}The user said: go.`)).toBe("  > Blue.\n  > The user said: go.");
+  },
+);
 
 const intoThread = (
   fields: object,

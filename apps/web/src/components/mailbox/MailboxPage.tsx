@@ -1,6 +1,6 @@
 import { useAtomRefresh } from "@effect/atom-react";
-import { mailQueue } from "@t3tools/client-runtime/state/mailbox";
-import type { MailId } from "@t3tools/contracts";
+import { mailQueue, type MailboxView } from "@t3tools/client-runtime/state/mailbox";
+import type { EnvironmentId, MailId } from "@t3tools/contracts";
 import { Navigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { CircleCheckIcon, CircleFadingArrowUpIcon } from "lucide-react";
@@ -18,7 +18,7 @@ import {
   EmptyTitle,
 } from "../ui/empty";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
-import { AnsweredEmptyAction, useShowingAnsweredMail } from "./MailAnswered";
+import { MailListLinks, useEffectiveMailList } from "./MailAnswered";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailQueue } from "./MailQueue";
@@ -36,7 +36,7 @@ export function MailboxPage({
   const mailbox = useMailboxState();
   const { isMobile } = useSidebarMobile();
   const isSidebarVisible = useSidebarVisibility();
-  const showingAnswered = useShowingAnsweredMail();
+  const list = useEffectiveMailList(mailbox);
   const held = useHeldMailIds();
   if (mailbox.state !== "ready") {
     return (
@@ -63,8 +63,11 @@ export function MailboxPage({
   }
   return (
     <MailboxShell>
-      {newest === undefined && (isSidebarVisible || !showingAnswered) ? (
-        <NoMail showAnswered={!isSidebarVisible} />
+      {newest === undefined && (isSidebarVisible || list === "queue") ? (
+        <NoMail
+          environmentId={mailbox.environmentId}
+          view={isSidebarVisible ? null : mailbox.view}
+        />
       ) : (
         <MailQueue />
       )}
@@ -76,7 +79,13 @@ export function MailboxPage({
   );
 }
 
-function NoMail({ showAnswered }: { showAnswered: boolean }) {
+function NoMail({
+  environmentId,
+  view,
+}: {
+  environmentId: EnvironmentId;
+  view: MailboxView | null;
+}) {
   return (
     <Empty size="compact">
       <EmptyHeader>
@@ -87,9 +96,9 @@ function NoMail({ showAnswered }: { showAnswered: boolean }) {
           <T>Mailbox empty</T>
         </EmptyTitle>
       </EmptyHeader>
-      {showAnswered ? (
+      {view ? (
         <EmptyContent>
-          <AnsweredEmptyAction />
+          <MailListLinks environmentId={environmentId} view={view} />
         </EmptyContent>
       ) : null}
     </Empty>

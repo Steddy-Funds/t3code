@@ -1660,6 +1660,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Sprawdzono mail",
+  "085f0e8f5963f035": "Próbowano sprawdzić mail",
   "f3bc0766ea1bd8df": "Wylistowano maile",
   "3c16b46f6baa45a2": "Próbowano wylistować maile",
   "1e6e81e23532c670": [
@@ -30448,5 +30450,37 @@
   "c5cef962664c63f1": "Oryginalna wiadomość",
   "31e588b657f61760": "Wyświetlanie oryginalnej wiadomości",
   "9f8c8420d7fd325b": "Pokaż streszczoną wiadomość",
-  "6b0c6d6f0bccbec9": "Brak obrazów na tej karcie."
+  "6b0c6d6f0bccbec9": "Brak obrazów na tej karcie.",
+  "f28a6dd2e5c4e2e7": "Wybierz datę powrotu",
+  "10525b9d5f72e872": "Edytuj opcje czasu",
+  "34892cdfe4c4c129": "Utracono połączenie",
+  "d1d759e4c7a6cd4a": [
+    "„",
+    ["mail"],
+    "” mogło już zostać odłożone. Lista zaktualizuje się po powrocie do sieci."
+  ],
+  "6bae053f82e9c606": "Ta akcja mogła już zostać cofnięta. Lista zaktualizuje się po powrocie do sieci.",
+  "b49cc3f8407c84b9": "Komputer ze skrzynką wymaga do tego nowszej wersji T3 Code.",
+  "a32eae7d0c61c82d": "Odłóż do",
+  "7fa8f0b7ebc57296": "Odłóż do",
+  "7a1b563637e91f13": "Odłóż na",
+  "0199b556ba125874": "Odłóż",
+  "1656d4d1c5ec967b": "Odłóż",
+  "841005f07ce84d4d": ["„", ["mail"], "”: nie odłożono"],
+  "9af34eeec7d2d597": "Nie udało się odłożyć wiadomości",
+  "6899b043726cca2a": "Ten czas już minął. Wybierz inny.",
+  "2fb0add55a14ceb7": ["„", ["mail"], "”: nie przywrócono"],
+  "2f88b1fcd84a0c17": ["Odłożono do ", ["when"]],
+  "195b10b09743fc6c": [
+    "„",
+    ["mail"],
+    "” mogło już wrócić. Lista zaktualizuje się po powrocie do sieci."
+  ],
+  "83f9e0d063c6d52d": "Przywróć teraz",
+  "189bc5dc87d208c7": "Odłożone wiadomości",
+  "c9ee04b0f7713b87": "Odłożone",
+  "dd02fa6f15d1ff8c": "Wstępnie sprawdza",
+  "c7ef6e2f465cc849": "Sprawdza nową pocztę według Twoich zasad, zanim do Ciebie trafi.",
+  "5aab6ca9e6fb8c2e": "Nie udało się zmienić, kto wstępnie sprawdza pocztę",
+  "fac64c9c5fd171df": "poczta skrzynka agent zasad przesiewanie wątek zasady reguły"
 }

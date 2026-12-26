@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   EventId,
+  MailId,
   MessageId,
   NodeId,
   type OrchestrationV2ThreadPause,
@@ -28,6 +29,7 @@ import * as Stream from "effect/Stream";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { screenerChatOf } from "../mailbox/mailScreenerChat.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -51,6 +53,7 @@ const endedThreadId = ThreadId.make("thread:ended");
 const backgroundThreadId = ThreadId.make("thread:background");
 const oldProviderThreadId = ThreadId.make("thread:old-provider-background");
 const archivedThreadId = ThreadId.make("thread:archived-background");
+const closedChatId = screenerChatOf(MailId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e11"));
 const unknownOwnerThreadId = ThreadId.make("thread:unknown-background-owner");
 
 const seedThread = (
@@ -205,6 +208,9 @@ const makeSeededThreadsLayer = () => {
         interactionMode: "plan",
       });
       yield* seedRun(projections, planThreadId, "running");
+
+      yield* seedThread(projections, closedChatId);
+      yield* seedRun(projections, closedChatId, "running");
 
       yield* seedThread(projections, fullAccessThreadId);
       yield* seedRun(projections, fullAccessThreadId, "running");
@@ -533,6 +539,10 @@ it.layer(probeServer())("local tool access", (it) => {
     ["starts_threads", fullAccess, { runtimeMode: "auto", interactionMode: "plan" }, "auto/plan"],
     ["starts_threads", ended, {}, "parent_not_active"],
 
+    ["writes_threads", fullAccess, { threadId: closedChatId }, "thread_not_found"],
+    ["writes_threads", fullAccessClient, { threadId: closedChatId }, "thread_not_found"],
+    ["writes_threads", threadCaller(closedChatId), { threadId: closedChatId }, "ran"],
+
     ["writes_environment", fullAccess, {}, "ran"],
     ["writes_environment", supervised, {}, "capability_denied"],
     ["writes_environment", fullAccessClient, {}, "ran"],
@@ -741,6 +751,13 @@ it.layer(makeLinkedProbeServer())("linked tool access", (it) => {
       fullAccess,
       { environmentId: box },
       "writes_environment in environment-box",
+    ],
+
+    [
+      "writes_threads",
+      fullAccess,
+      { environmentId: box, threadId: closedChatId },
+      "thread_not_found",
     ],
 
     // A thread id names a thread where the call runs, and is checked there.

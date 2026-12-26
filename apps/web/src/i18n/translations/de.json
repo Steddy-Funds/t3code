@@ -1474,6 +1474,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Mail geprüft",
+  "085f0e8f5963f035": "Versucht, eine Mail zu prüfen",
   "f3bc0766ea1bd8df": "Mails aufgelistet",
   "3c16b46f6baa45a2": "Versucht, Mails aufzulisten",
   "1e6e81e23532c670": [
@@ -28565,5 +28567,37 @@
   "c5cef962664c63f1": "Originalnachricht",
   "31e588b657f61760": "Originalnachricht wird angezeigt",
   "9f8c8420d7fd325b": "Zusammengefasste Nachricht anzeigen",
-  "6b0c6d6f0bccbec9": "Keine Bilder in dieser Karte."
+  "6b0c6d6f0bccbec9": "Keine Bilder in dieser Karte.",
+  "f28a6dd2e5c4e2e7": "Rückkehrdatum wählen",
+  "10525b9d5f72e872": "Zeitoptionen bearbeiten",
+  "34892cdfe4c4c129": "Verbindung verloren",
+  "d1d759e4c7a6cd4a": [
+    "„",
+    ["mail"],
+    "“ wurde möglicherweise bereits zurückgestellt. Die Liste aktualisiert sich, sobald du wieder online bist."
+  ],
+  "6bae053f82e9c606": "Dies wurde möglicherweise bereits rückgängig gemacht. Die Liste aktualisiert sich, sobald du wieder online bist.",
+  "b49cc3f8407c84b9": "Dieser Rechner mit dem Postfach braucht dafür eine neuere Version von T3 Code.",
+  "a32eae7d0c61c82d": "Zurückstellen bis",
+  "7fa8f0b7ebc57296": "Zurückstellen bis",
+  "7a1b563637e91f13": "Zurückstellen für",
+  "0199b556ba125874": "Zurückstellen",
+  "1656d4d1c5ec967b": "Zurückstellen",
+  "841005f07ce84d4d": ["„", ["mail"], "“: nicht zurückgestellt"],
+  "9af34eeec7d2d597": "Mail konnte nicht zurückgestellt werden",
+  "6899b043726cca2a": "Dieser Zeitpunkt ist bereits vorbei. Wähle einen anderen.",
+  "2fb0add55a14ceb7": ["„", ["mail"], "“: nicht zurückgeholt"],
+  "2f88b1fcd84a0c17": ["Zurückgestellt bis ", ["when"]],
+  "195b10b09743fc6c": [
+    "„",
+    ["mail"],
+    "“ wurde möglicherweise bereits zurückgeholt. Die Liste aktualisiert sich, sobald du wieder online bist."
+  ],
+  "83f9e0d063c6d52d": "Jetzt zurückholen",
+  "189bc5dc87d208c7": "Zurückgestellte Nachrichten",
+  "c9ee04b0f7713b87": "Zurückgestellt",
+  "dd02fa6f15d1ff8c": "Geprüft von",
+  "c7ef6e2f465cc849": "Prüft neue Mails anhand deiner Regeln, bevor sie dich erreichen.",
+  "5aab6ca9e6fb8c2e": "Prüfung für neue Mails konnte nicht geändert werden",
+  "fac64c9c5fd171df": "mail postfach richtlinien agent prüfer thread regeln"
 }

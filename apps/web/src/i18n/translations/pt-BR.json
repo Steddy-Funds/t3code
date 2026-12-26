@@ -1462,6 +1462,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Analisou o e-mail",
+  "085f0e8f5963f035": "Tentou analisar o e-mail",
   "f3bc0766ea1bd8df": "Listou os e-mails",
   "3c16b46f6baa45a2": "Tentou listar os e-mails",
   "1e6e81e23532c670": [
@@ -28448,5 +28450,37 @@
   "c5cef962664c63f1": "Mensagem original",
   "31e588b657f61760": "Exibindo mensagem original",
   "9f8c8420d7fd325b": "Ver mensagem resumida",
-  "6b0c6d6f0bccbec9": "Não há imagens neste cartão."
+  "6b0c6d6f0bccbec9": "Não há imagens neste cartão.",
+  "f28a6dd2e5c4e2e7": "Escolher data de retorno",
+  "10525b9d5f72e872": "Editar opções de tempo",
+  "34892cdfe4c4c129": "Conexão perdida",
+  "d1d759e4c7a6cd4a": [
+    "\"",
+    ["mail"],
+    "\" pode já ter sido adiada. A lista será atualizada quando você voltar a ficar online."
+  ],
+  "6bae053f82e9c606": "Isso pode já ter sido desfeito. A lista será atualizada quando você voltar a ficar online.",
+  "b49cc3f8407c84b9": "Esta máquina da caixa de mensagens precisa de uma versão mais recente do T3 Code para isso.",
+  "a32eae7d0c61c82d": "Adiar até",
+  "7fa8f0b7ebc57296": "Adiar até",
+  "7a1b563637e91f13": "Adiar por",
+  "0199b556ba125874": "Adiar",
+  "1656d4d1c5ec967b": "Adiar",
+  "841005f07ce84d4d": ["\"", ["mail"], "\": não adiada"],
+  "9af34eeec7d2d597": "Não foi possível adiar a mensagem",
+  "6899b043726cca2a": "Esse horário já passou. Escolha outro.",
+  "2fb0add55a14ceb7": ["\"", ["mail"], "\": não trazida de volta"],
+  "2f88b1fcd84a0c17": ["Adiada até ", ["when"]],
+  "195b10b09743fc6c": [
+    "\"",
+    ["mail"],
+    "\" pode já ter voltado. A lista será atualizada quando você voltar a ficar online."
+  ],
+  "83f9e0d063c6d52d": "Trazer agora",
+  "189bc5dc87d208c7": "Mensagens adiadas",
+  "c9ee04b0f7713b87": "Adiadas",
+  "dd02fa6f15d1ff8c": "Triagem por",
+  "c7ef6e2f465cc849": "Verifica novas mensagens segundo suas regras antes que cheguem até você.",
+  "5aab6ca9e6fb8c2e": "Não foi possível alterar quem faz a triagem das mensagens",
+  "fac64c9c5fd171df": "mensagens caixa de mensagens agente de regras triagem thread regras"
 }

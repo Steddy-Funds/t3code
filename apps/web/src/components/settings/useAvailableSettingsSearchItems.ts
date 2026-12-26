@@ -10,7 +10,7 @@ import { isLocalEnvironmentDisabled } from "~/localEnvironment";
 import { hasComputeSettingsAtom } from "~/state/compute";
 import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
-import { useCanChooseMailbox } from "~/state/mailbox";
+import { useCanChooseMailbox, useCanScreenMailbox } from "~/state/mailbox";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 import { useEnvironmentQuery } from "~/state/query";
@@ -87,6 +87,7 @@ export function useAvailableSettingsSearchItems() {
   const canMaintain = useEnvironmentScope(primaryEnvironmentId, AuthEnvironmentMaintainScope);
   const hasPeerLinkHost = usePeerLinkHosts().length > 0;
   const canChooseMailbox = useCanChooseMailbox();
+  const canScreenMailbox = useCanScreenMailbox();
   const hasSandboxSettings = useAtomValue(hasComputeSettingsAtom);
   const cloudLinkState = usePrimaryCloudLinkState().data;
   // Same fallback as the Connections row: older servers imply a tunnel from `linked`.
@@ -114,6 +115,7 @@ export function useAvailableSettingsSearchItems() {
     managedTunnelActive,
     hasPeerLinkHost,
     canChooseMailbox,
+    canScreenMailbox,
     hasSandboxSettings,
     hasFastWorktreeCheckoutEnvironment,
     hasAgentFeedbackEnvironment,

@@ -17,6 +17,8 @@ import * as SchemaIssue from "effect/SchemaIssue";
 
 import * as ServerConfig from "../../../config.ts";
 import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
+import { mailScreenedIn } from "../../../mailbox/mailScreenerChat.ts";
+import * as MailScreening from "../../../mailbox/MailScreening.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -31,6 +33,7 @@ import { mailFilePath } from "./mailFilePath.ts";
 import { makeSandboxMailFiles } from "./sandboxMailFile.ts";
 import {
   MAIL_READ_ACTIONS,
+  type MailScreenParameters,
   type MailSendParameters,
   type MailThread,
   MailboxToolkit,
@@ -62,6 +65,59 @@ const toFailure = (error: OutboxError) => {
     default:
       return invalid(error.message);
   }
+};
+
+const toScreeningFailure = (
+  error: Effect.Error<ReturnType<MailScreening.MailScreening["Service"]["decide"]>>,
+) => {
+  switch (error._tag) {
+    case "MailNotYoursToScreenError":
+      return new OrchestratorMcpFailure({ code: "capability_denied", message: error.message });
+    case "MailScreenedAlreadyError":
+    case "MailNotToBundleError":
+    case "MailQuestionRefusedError":
+    case "MailNotToReturnError":
+      return invalid(error.message);
+    default:
+      return new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
+  }
+};
+
+const verdictOf = (
+  { environmentId }: McpInvocationContext.McpInvocationScope,
+  {
+    action,
+    question,
+    userWords,
+    saidIn,
+    note,
+    with: mailIds,
+    title,
+    message,
+  }: MailScreenParameters,
+): Effect.Effect<MailScreening.MailVerdict, OrchestratorMcpFailure> => {
+  if (action === "admit") {
+    return Effect.succeed({ action, ...(question === undefined ? {} : { question }) });
+  }
+  if (question !== undefined) {
+    return Effect.fail(invalid("A `question` goes with `admit` only."));
+  }
+  if (action === "bundle") {
+    return mailIds === undefined || title === undefined
+      ? Effect.fail(invalid("Pass `with` and `title` to bundle a mail, or admit it."))
+      : Effect.succeed({ action, mailIds, title, ...(message === undefined ? {} : { message }) });
+  }
+  if (userWords === undefined || saidIn === undefined) {
+    return Effect.fail(
+      invalid("Pass `userWords` and `saidIn` to return a mail. You have no such words: admit it."),
+    );
+  }
+  return Effect.succeed({
+    action,
+    userWords,
+    saidIn: { ...saidIn, environmentId: saidIn.environmentId ?? environmentId },
+    ...(note === undefined ? {} : { note }),
+  });
 };
 
 const NO_SECOND_MAIL =
@@ -157,8 +213,14 @@ const summary = ({ id, title, kind, sentAt, status }: MailOutbox.SentMail) => ({
 
 const messageOf = (message: MailOutbox.SentMailMessage) => {
   if (message.by === "user") {
-    const { by, at, reply, delivery } = message;
-    return { by, at, reply: { ...reply, files: reply.files.map(({ name }) => name) }, delivery };
+    const { by, at, reply, delivery, bundle } = message;
+    return {
+      by,
+      at,
+      reply: { ...reply, files: reply.files.map(({ name }) => name) },
+      delivery,
+      ...given({ bundle }),
+    };
   }
   const { by, seq, at, body, questions, combined, actions, documents, cards, files } = message;
   return {
@@ -173,6 +235,7 @@ const messageOf = (message: MailOutbox.SentMailMessage) => {
 
 const make = Effect.gen(function* () {
   const outbox = yield* MailOutbox.MailOutbox;
+  const screening = yield* MailScreening.MailScreening;
   const projects = yield* ProjectService.ProjectService;
   const sandboxFiles = yield* makeSandboxMailFiles;
   const context = yield* Effect.context<
@@ -328,6 +391,24 @@ const make = Effect.gen(function* () {
           }),
         { linkedCallers: "allowed" },
       ),
+    ),
+    t3_mail_screen: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const { thread } = scope;
+        const mailId = thread === undefined ? null : mailScreenedIn(thread.threadId);
+        if (thread === undefined || mailId === null) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only the side chat that was given a mail to screen may use this tool.",
+          });
+        }
+        const verdict = yield* verdictOf(scope, input);
+        yield* screening
+          .decide({ by: thread.threadId, mailId, verdict })
+          .pipe(Effect.mapError(toScreeningFailure));
+        return { next: "Done. End your turn." };
+      }),
     ),
   } satisfies McpToolAccess.Handlers<typeof MailboxToolkit.tools>;
 });

@@ -174,6 +174,7 @@ export const IDENTITY_CREATE_KEY_CHANNEL = "desktop:identity-create-key";
 export const IDENTITY_SET_DEFAULT_KEY_CHANNEL = "desktop:identity-set-default-key";
 export const IDENTITY_SET_PROJECT_KEY_CHANNEL = "desktop:identity-set-project-key";
 export const IDENTITY_DELETE_KEY_CHANNEL = "desktop:identity-delete-key";
+export const IDENTITY_REPLACE_KEY_CHANNEL = "desktop:identity-replace-key";
 export const IDENTITY_SIGN_MESSAGE_CHANNEL = "desktop:identity-sign-message";
 export const IDENTITY_SIGN_ROSTER_ENTRY_CHANNEL = "desktop:identity-sign-roster-entry";
 export const IDENTITY_CHECK_MESSAGE_CHANNEL = "desktop:identity-check-message";

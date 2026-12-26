@@ -116,6 +116,16 @@ export const identityDeleteKey = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const identityReplaceKey = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.IDENTITY_REPLACE_KEY_CHANNEL,
+  payload: TrimmedNonEmptyString,
+  result: DesktopSigningKeysState,
+  handler: Effect.fn("desktop.ipc.identity.replaceKey")(function* (fingerprint, event) {
+    yield* assertTrustedIdentitySender(IpcChannels.IDENTITY_REPLACE_KEY_CHANNEL, event);
+    return yield* (yield* SigningKeys.SigningKeys).replaceKey(fingerprint);
+  }),
+});
+
 export const identitySignMessage = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.IDENTITY_SIGN_MESSAGE_CHANNEL,
   payload: DesktopSignMessageInput,

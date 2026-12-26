@@ -1,5 +1,6 @@
 import {
   DesktopSigningKeyInfo,
+  DesktopSigningKeysState,
   SignResult,
   EnvironmentId,
   MessageId,
@@ -33,6 +34,7 @@ import {
   identityDeleteKey,
   identityGetKeysState,
   identityGetLocalRoster,
+  identityReplaceKey,
   identitySetDefaultKey,
   identitySetProjectKey,
   identitySignMessage,
@@ -41,6 +43,7 @@ import {
 } from "./identity.ts";
 
 const decodeCreated = Schema.decodeUnknownEffect(DesktopSigningKeyInfo);
+const decodeKeysState = Schema.decodeUnknownEffect(DesktopSigningKeysState);
 const decodeSigned = Schema.decodeUnknownEffect(SignResult);
 const ENV_1 = EnvironmentId.make("1ff91b06-1d39-43de-b402-1b968418c1a0");
 const THREAD_1 = ThreadId.make("57fab2db-a739-4747-9b34-a7d8eb01b0a1");
@@ -137,6 +140,16 @@ describe("identity IPC sender authorization and preload isolation (A2, A10)", ()
           if (Result.isFailure(signRes)) {
             expect(signRes.failure).toBeInstanceOf(DesktopIpc.DesktopIpcUntrustedSenderError);
           }
+
+          const replaceRes = yield* Effect.result(
+            identityReplaceKey
+              .handler("A".repeat(40), event)
+              .pipe(Effect.provide(makeEnvAndWindow(false))),
+          );
+          assert.isTrue(Result.isFailure(replaceRes));
+          if (Result.isFailure(replaceRes)) {
+            expect(replaceRes.failure).toBeInstanceOf(DesktopIpc.DesktopIpcUntrustedSenderError);
+          }
         }
 
         const missingMainRes = yield* Effect.result(
@@ -219,6 +232,7 @@ describe("identity IPC sender authorization and preload isolation (A2, A10)", ()
           "setDefaultKey",
           "setProjectKey",
           "deleteKey",
+          "replaceKey",
           "signMessage",
           "signRosterEntry",
           "checkMessage",
@@ -334,7 +348,11 @@ describe("identity IPC sender authorization and preload isolation (A2, A10)", ()
                   trustedEvent,
                 )
               : null;
-          const deleted = yield* identityDeleteKey.handler(created.fingerprint, trustedEvent);
+          const replaced = yield* decodeKeysState(
+            yield* identityReplaceKey.handler(created.fingerprint, trustedEvent),
+          );
+          const replacementFp = replaced.keys[0]!.fingerprint;
+          const deleted = yield* identityDeleteKey.handler(replacementFp, trustedEvent);
           return [
             r1,
             created,
@@ -345,13 +363,14 @@ describe("identity IPC sender authorization and preload isolation (A2, A10)", ()
             synced,
             localRoster,
             checked,
+            replaced,
             deleted,
           ];
         }).pipe(Effect.provide(fullLayer));
 
-        expect(capturedPrivateKeys).toHaveLength(1);
-        const privateKeyLines = capturedPrivateKeys[0]!
-          .split("\n")
+        expect(capturedPrivateKeys).toHaveLength(2);
+        const privateKeyLines = capturedPrivateKeys
+          .flatMap((key) => key.split("\n"))
           .map((line) => line.trim())
           .filter((line) => line.length >= 16 && !line.startsWith("-----"));
         expect(privateKeyLines.length).toBeGreaterThan(0);

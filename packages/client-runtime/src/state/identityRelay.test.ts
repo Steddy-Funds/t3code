@@ -553,4 +553,134 @@ describe("IdentityRelay (A8)", () => {
       }).pipe(Effect.provide(relayLayer));
     }).pipe(Effect.scoped),
   );
+
+  it.effect(
+    "delivers replace key-add before key-remove in one batch to a machine that connects later and after an app restart (v6 Replace)",
+    () =>
+      Effect.gen(function* () {
+        const replaceAdd: SignedRosterEntry = {
+          kind: "key-add",
+          pinned: false,
+          person: "Mira",
+          github: ["mira-example"],
+          role: "person",
+          publicKey:
+            "-----BEGIN PGP PUBLIC KEY BLOCK-----\npub-new\n-----END PGP PUBLIC KEY BLOCK-----",
+          signedBy: "A".repeat(40),
+          armored: "-----BEGIN PGP SIGNATURE-----\nADD\n=AAAA\n-----END PGP SIGNATURE-----",
+          createdAt: "2026-12-25T14:00:00.000Z",
+        };
+        const replaceRemove: SignedRosterEntry = {
+          kind: "key-remove",
+          pinned: false,
+          person: "Mira",
+          github: ["mira-example"],
+          role: "person",
+          publicKey: PINNED_ENTRY.publicKey,
+          signedBy: "A".repeat(40),
+          armored: "-----BEGIN PGP SIGNATURE-----\nREM\n=BBBB\n-----END PGP SIGNATURE-----",
+          createdAt: "2026-12-25T14:00:00.001Z",
+        };
+
+        const persistedLocalRoster: IdentityRosterSnapshot = {
+          ...EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+          log: [PINNED_ENTRY, replaceRemove, replaceAdd],
+        };
+
+        const envOffline = yield* makeFakeEnv({
+          environmentId: ENV_A,
+          signedMessages: true,
+          initialRoster: { ...EMPTY_IDENTITY_ROSTER_SNAPSHOT, log: [PINNED_ENTRY] },
+          initialOverrides: { overrides: [] },
+        });
+        const envAfterRestart = yield* makeFakeEnv({
+          environmentId: ENV_B,
+          signedMessages: true,
+          initialRoster: { ...EMPTY_IDENTITY_ROSTER_SNAPSHOT, log: [PINNED_ENTRY] },
+          initialOverrides: { overrides: [] },
+        });
+
+        const byId = new Map<
+          EnvironmentId,
+          EnvironmentSupervisor.EnvironmentSupervisor["Service"]
+        >();
+        const entriesRef = yield* SubscriptionRef.make<ReadonlyMap<EnvironmentId, unknown>>(
+          new Map(byId),
+        );
+        const makeDynamicRegistry = () =>
+          Layer.mergeAll(
+            Layer.succeed(EnvironmentSessions.EnvironmentSessions, {
+              authorize: () => Effect.void,
+            } as unknown as EnvironmentSessions.EnvironmentSessions["Service"]),
+            Layer.succeed(
+              EnvironmentRegistry.EnvironmentRegistry,
+              EnvironmentRegistry.EnvironmentRegistry.of({
+                entries: entriesRef,
+                run: (id, effect) => {
+                  const supervisor = byId.get(id);
+                  if (supervisor === undefined) return Effect.die(`Unknown ${id}`);
+                  return Effect.provideService(
+                    effect,
+                    EnvironmentSupervisor.EnvironmentSupervisor,
+                    supervisor,
+                  );
+                },
+                runStream: (id, stream) => {
+                  const supervisor = byId.get(id);
+                  if (supervisor === undefined) return Stream.die(`Unknown ${id}`);
+                  return Stream.provideService(
+                    stream,
+                    EnvironmentSupervisor.EnvironmentSupervisor,
+                    supervisor,
+                  );
+                },
+              } satisfies Pick<
+                EnvironmentRegistry.EnvironmentRegistry["Service"],
+                "run" | "runStream"
+              > & {
+                entries: typeof entriesRef;
+              } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+            ),
+          );
+
+        const localChanges = yield* Queue.unbounded<void>();
+        let localSnapshot: IdentityRosterSnapshot = {
+          ...EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+          log: [PINNED_ENTRY],
+        };
+        const firstRunLayer = IdentityRelay.layer({
+          isActive: Effect.succeed(true),
+          localRosterChanges: Stream.fromQueue(localChanges),
+          getLocalRoster: Effect.sync(() => localSnapshot),
+        }).pipe(Layer.provide(makeDynamicRegistry()));
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* IdentityRelay.IdentityRelay;
+            localSnapshot = persistedLocalRoster;
+            yield* Queue.offer(localChanges, undefined);
+
+            byId.set(ENV_A, envOffline.supervisor);
+            yield* SubscriptionRef.set(entriesRef, new Map(byId));
+            const batchForOffline = yield* envOffline.takeRosterSync;
+            expect(batchForOffline).toEqual([replaceAdd, replaceRemove]);
+            expect(envOffline.receivedRosterSyncs).toHaveLength(1);
+          }).pipe(Effect.provide(firstRunLayer)),
+        );
+
+        const restartLayer = IdentityRelay.layer({
+          isActive: Effect.succeed(true),
+          getLocalRoster: Effect.succeed(persistedLocalRoster),
+        }).pipe(Layer.provide(makeRegistryLayer([envAfterRestart])));
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* IdentityRelay.IdentityRelay;
+            const batchAfterRestart = yield* envAfterRestart.takeRosterSync;
+            expect(batchAfterRestart).toEqual([replaceAdd, replaceRemove]);
+            expect(envAfterRestart.receivedRosterSyncs).toHaveLength(1);
+          }).pipe(Effect.provide(restartLayer)),
+        );
+      }).pipe(Effect.scoped),
+  );
 });

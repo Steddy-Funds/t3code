@@ -12,9 +12,11 @@ import {
   IdentityError,
   IdentityRosterSnapshot,
   IsoDateTime,
+  type PinnedRosterEntry,
   ProjectId,
   type RosterEntry,
   SIGNER_PATTERN,
+  type SignedRosterEntry,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { inspectPublicKey } from "@t3tools/shared/signatureVerify";
@@ -48,6 +50,7 @@ const StoredSigningKey = Schema.Struct({
   publicKey: TrimmedNonEmptyString,
   encryptedPrivateKey: TrimmedNonEmptyString,
   createdAt: IsoDateTime,
+  replacedByFingerprint: Schema.optional(TrimmedNonEmptyString),
 });
 type StoredSigningKey = typeof StoredSigningKey.Type;
 
@@ -94,6 +97,80 @@ function sanitizePublicMessage(message: string): string {
   return message;
 }
 
+function pendingReplacementFingerprints(store: SigningKeysStoreDocument): ReadonlySet<string> {
+  const present = new Set(store.keys.map((key) => normalizeFingerprint(key.fingerprint)));
+  const hidden = new Set<string>();
+  for (const key of store.keys) {
+    if (key.replacedByFingerprint !== undefined) {
+      const candidate = normalizeFingerprint(key.replacedByFingerprint);
+      if (present.has(candidate)) {
+        hidden.add(candidate);
+      }
+    }
+  }
+  return hidden;
+}
+
+function visibleKeys(store: SigningKeysStoreDocument): ReadonlyArray<StoredSigningKey> {
+  const hidden = pendingReplacementFingerprints(store);
+  if (hidden.size === 0) return store.keys;
+  return store.keys.filter((key) => !hidden.has(normalizeFingerprint(key.fingerprint)));
+}
+
+function isReplacementCompletedInRoster(
+  roster: IdentityRosterSnapshot,
+  oldFingerprint: string,
+  newFingerprint: string,
+): boolean {
+  const normalizedOld = normalizeFingerprint(oldFingerprint);
+  const normalizedNew = normalizeFingerprint(newFingerprint);
+  const oldEntry = roster.keys.find(
+    (key) => normalizeFingerprint(key.fingerprint) === normalizedOld,
+  );
+  const newEntry = roster.keys.find(
+    (key) => normalizeFingerprint(key.fingerprint) === normalizedNew,
+  );
+  return (
+    oldEntry !== undefined &&
+    oldEntry.removedAt !== undefined &&
+    newEntry !== undefined &&
+    newEntry.removedAt === undefined
+  );
+}
+
+function promoteReplacementInStore(
+  store: SigningKeysStoreDocument,
+  oldFingerprint: string,
+  newFingerprint: string,
+): SigningKeysStoreDocument {
+  const normalizedOld = normalizeFingerprint(oldFingerprint);
+  const normalizedNew = normalizeFingerprint(newFingerprint);
+  const newKey = store.keys.find((key) => normalizeFingerprint(key.fingerprint) === normalizedNew);
+  if (newKey === undefined) {
+    return store;
+  }
+  const remainingKeys = store.keys.filter(
+    (key) => normalizeFingerprint(key.fingerprint) !== normalizedOld,
+  );
+  const nextOverrides: Record<ProjectId, string> = {};
+  for (const [projectId, fp] of Object.entries(store.projectKeyOverrides) as Array<
+    [ProjectId, string]
+  >) {
+    nextOverrides[projectId] = normalizeFingerprint(fp) === normalizedOld ? newKey.fingerprint : fp;
+  }
+  const nextDefault =
+    store.defaultFingerprint !== null &&
+    normalizeFingerprint(store.defaultFingerprint) === normalizedOld
+      ? newKey.fingerprint
+      : store.defaultFingerprint;
+  return {
+    version: 1,
+    keys: remainingKeys,
+    defaultFingerprint: nextDefault,
+    projectKeyOverrides: nextOverrides,
+  };
+}
+
 function toPublicKeyInfo(
   key: StoredSigningKey,
   store: SigningKeysStoreDocument,
@@ -112,13 +189,14 @@ function toPublicKeyInfo(
       store.defaultFingerprint !== null &&
       normalizeFingerprint(store.defaultFingerprint) === normalizeFingerprint(key.fingerprint),
     projectIds,
+    ...(key.replacedByFingerprint !== undefined ? { replacementPending: true } : {}),
   };
 }
 
 function toKeysState(store: SigningKeysStoreDocument): DesktopSigningKeysState {
   return {
     supported: true,
-    keys: store.keys.map((key) => toPublicKeyInfo(key, store)),
+    keys: visibleKeys(store).map((key) => toPublicKeyInfo(key, store)),
     defaultFingerprint: store.defaultFingerprint,
     projectKeyOverrides: { ...store.projectKeyOverrides },
   };
@@ -128,19 +206,20 @@ function resolveKeyForMessage(
   store: SigningKeysStoreDocument,
   input: { readonly projectId?: ProjectId; readonly fingerprint?: string },
 ): { readonly found: StoredSigningKey } | { readonly error: "no_key" | "not_found" } {
+  const keys = visibleKeys(store);
   if (input.fingerprint !== undefined) {
     const target = normalizeFingerprint(input.fingerprint);
-    const match = store.keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
+    const match = keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
     return match !== undefined ? { found: match } : { error: "not_found" };
   }
-  if (store.keys.length === 0) {
+  if (keys.length === 0) {
     return { error: "no_key" };
   }
   if (input.projectId !== undefined) {
     const override = store.projectKeyOverrides[input.projectId];
     if (override !== undefined) {
       const target = normalizeFingerprint(override);
-      const match = store.keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
+      const match = keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
       if (match !== undefined) {
         return { found: match };
       }
@@ -148,12 +227,12 @@ function resolveKeyForMessage(
   }
   if (store.defaultFingerprint !== null) {
     const target = normalizeFingerprint(store.defaultFingerprint);
-    const match = store.keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
+    const match = keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
     if (match !== undefined) {
       return { found: match };
     }
   }
-  const fallback = store.keys[0];
+  const fallback = keys[0];
   return fallback !== undefined ? { found: fallback } : { error: "no_key" };
 }
 
@@ -187,6 +266,9 @@ export class SigningKeys extends Context.Service<
       readonly fingerprint: string | null;
     }) => Effect.Effect<DesktopSigningKeysState, IdentityError>;
     readonly deleteKey: (
+      fingerprint: string,
+    ) => Effect.Effect<DesktopSigningKeysState, IdentityError>;
+    readonly replaceKey: (
       fingerprint: string,
     ) => Effect.Effect<DesktopSigningKeysState, IdentityError>;
     readonly signMessage: (input: DesktopSignMessageInput) => Effect.Effect<DesktopSignResult>;
@@ -277,6 +359,70 @@ const make = Effect.gen(function* () {
   const writeLocalRoster = (roster: IdentityRosterSnapshot) =>
     writeDocument(localRosterPath, encodeRosterJson(roster));
 
+  const reconcileStore = Effect.fn("SigningKeys.reconcileStore")(function* (
+    store: SigningKeysStoreDocument,
+  ) {
+    if (!isDarwin || !store.keys.some((key) => key.replacedByFingerprint !== undefined)) {
+      return store;
+    }
+    const localRoster = yield* readLocalRoster;
+    let nextStore = store;
+    let changed = false;
+    for (const key of store.keys) {
+      if (key.replacedByFingerprint === undefined) continue;
+      if (isReplacementCompletedInRoster(localRoster, key.fingerprint, key.replacedByFingerprint)) {
+        const promoted = promoteReplacementInStore(
+          nextStore,
+          key.fingerprint,
+          key.replacedByFingerprint,
+        );
+        if (promoted !== nextStore) {
+          nextStore = promoted;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      yield* writeStore(nextStore);
+    }
+    return nextStore;
+  });
+
+  const readReconciledStore = Effect.gen(function* () {
+    const store = yield* readStore;
+    return yield* reconcileStore(store);
+  });
+
+  const generateStoredKey = Effect.fn("SigningKeys.generateStoredKey")(function* (input: {
+    readonly person: string;
+    readonly github: string;
+  }) {
+    const generated = yield* openPgp.generateKey(input).pipe(
+      Effect.mapError(
+        (error) =>
+          new IdentityError({
+            code: "storage_error",
+            message: sanitizePublicMessage(error.message),
+          }),
+      ),
+    );
+    const encryptedBytes = yield* safeStorage
+      .encryptString(generated.privateKey)
+      .pipe(Effect.mapError(storageError("Could not encrypt the signing key with Keychain.")));
+    const fingerprint = normalizeFingerprint(generated.fingerprint);
+    const keyId = normalizeFingerprint(generated.keyId);
+    const createdAt = DateTime.formatIso(yield* DateTime.now);
+    return {
+      fingerprint,
+      keyId,
+      person: input.person,
+      github: input.github,
+      publicKey: generated.publicKey.replace(/\r\n/g, "\n").trim(),
+      encryptedPrivateKey: Base64.encode(encryptedBytes),
+      createdAt,
+    } satisfies StoredSigningKey;
+  });
+
   const sign = Effect.fn("SigningKeys.sign")(function* (
     key: StoredSigningKey,
     build: () => Uint8Array,
@@ -326,7 +472,7 @@ const make = Effect.gen(function* () {
             projectKeyOverrides: {},
           } satisfies DesktopSigningKeysState;
         }
-        return toKeysState(store);
+        return toKeysState(yield* reconcileStore(store));
       }),
     );
   });
@@ -368,7 +514,7 @@ const make = Effect.gen(function* () {
       });
     }
     const checkAvailable = Effect.gen(function* () {
-      const store = yield* readStore;
+      const store = yield* readReconciledStore;
       const normalizedGithub = normalizeGithubHandle(github);
       if (store.keys.some((key) => normalizeGithubHandle(key.github) === normalizedGithub)) {
         return yield* new IdentityError({
@@ -379,44 +525,19 @@ const make = Effect.gen(function* () {
 
       return store;
     });
-    yield* checkAvailable;
+    yield* lock.withPermits(1)(checkAvailable);
     yield* authorize(`Create a T3 Code signing key for ${person} (@${github})`);
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
         yield* requireSupported;
         const store = yield* checkAvailable;
-        const generated = yield* openPgp.generateKey({ person, github }).pipe(
-          Effect.mapError(
-            (error) =>
-              new IdentityError({
-                code: "storage_error",
-                message: sanitizePublicMessage(error.message),
-              }),
-          ),
-        );
-
-        const encryptedBytes = yield* safeStorage
-          .encryptString(generated.privateKey)
-          .pipe(Effect.mapError(storageError("Could not encrypt the signing key with Keychain.")));
-
-        const fingerprint = normalizeFingerprint(generated.fingerprint);
-        const keyId = normalizeFingerprint(generated.keyId);
-        const createdAt = DateTime.formatIso(yield* DateTime.now);
-        const storedKey: StoredSigningKey = {
-          fingerprint,
-          keyId,
-          person,
-          github,
-          publicKey: generated.publicKey.replace(/\r\n/g, "\n").trim(),
-          encryptedPrivateKey: Base64.encode(encryptedBytes),
-          createdAt,
-        };
+        const storedKey = yield* generateStoredKey({ person, github });
 
         const nextDefault =
-          store.keys.length === 0 ||
+          visibleKeys(store).length === 0 ||
           input.setAsDefault === true ||
           store.defaultFingerprint === null
-            ? fingerprint
+            ? storedKey.fingerprint
             : store.defaultFingerprint;
         const nextStore: SigningKeysStoreDocument = {
           version: 1,
@@ -435,9 +556,11 @@ const make = Effect.gen(function* () {
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
         yield* requireSupported;
-        const store = yield* readStore;
+        const store = yield* readReconciledStore;
         const target = normalizeFingerprint(fingerprint);
-        const match = store.keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
+        const match = visibleKeys(store).find(
+          (key) => normalizeFingerprint(key.fingerprint) === target,
+        );
         if (match === undefined) {
           return yield* new IdentityError({
             code: "not_found",
@@ -461,13 +584,15 @@ const make = Effect.gen(function* () {
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
         yield* requireSupported;
-        const store = yield* readStore;
+        const store = yield* readReconciledStore;
         const nextOverrides: Record<ProjectId, string> = { ...store.projectKeyOverrides };
         if (input.fingerprint === null) {
           delete nextOverrides[input.projectId];
         } else {
           const target = normalizeFingerprint(input.fingerprint);
-          const match = store.keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
+          const match = visibleKeys(store).find(
+            (key) => normalizeFingerprint(key.fingerprint) === target,
+          );
           if (match === undefined) {
             return yield* new IdentityError({
               code: "not_found",
@@ -489,9 +614,11 @@ const make = Effect.gen(function* () {
   const deleteKey = Effect.fn("SigningKeys.deleteKey")(function* (fingerprint: string) {
     const findKey = Effect.gen(function* () {
       yield* requireSupported;
-      const store = yield* readStore;
+      const store = yield* readReconciledStore;
       const target = normalizeFingerprint(fingerprint);
-      const match = store.keys.find((key) => normalizeFingerprint(key.fingerprint) === target);
+      const match = visibleKeys(store).find(
+        (key) => normalizeFingerprint(key.fingerprint) === target,
+      );
       if (match === undefined) {
         return yield* new IdentityError({
           code: "not_found",
@@ -501,28 +628,38 @@ const make = Effect.gen(function* () {
 
       return { store, target, match };
     });
-    const { match } = yield* findKey;
+    const { match } = yield* lock.withPermits(1)(findKey);
     yield* authorize(
       `Delete the signing key for ${match.person} (${match.fingerprint.slice(-12)})`,
     );
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
-        const { store, target } = yield* findKey;
+        const { store, target, match: latestMatch } = yield* findKey;
+        const removedFingerprints = new Set<string>([target]);
+        if (latestMatch.replacedByFingerprint !== undefined) {
+          removedFingerprints.add(normalizeFingerprint(latestMatch.replacedByFingerprint));
+        }
         const remainingKeys = store.keys.filter(
-          (key) => normalizeFingerprint(key.fingerprint) !== target,
+          (key) => !removedFingerprints.has(normalizeFingerprint(key.fingerprint)),
         );
         const nextOverrides: Record<ProjectId, string> = {};
         for (const [projectId, fp] of Object.entries(store.projectKeyOverrides) as Array<
           [ProjectId, string]
         >) {
-          if (normalizeFingerprint(fp) !== target) {
+          if (!removedFingerprints.has(normalizeFingerprint(fp))) {
             nextOverrides[projectId] = fp;
           }
         }
+        const remainingVisible = visibleKeys({
+          version: 1,
+          keys: remainingKeys,
+          defaultFingerprint: null,
+          projectKeyOverrides: nextOverrides,
+        });
         const nextDefault =
           store.defaultFingerprint !== null &&
-          normalizeFingerprint(store.defaultFingerprint) === target
-            ? (remainingKeys[0]?.fingerprint ?? null)
+          removedFingerprints.has(normalizeFingerprint(store.defaultFingerprint))
+            ? (remainingVisible[0]?.fingerprint ?? null)
             : store.defaultFingerprint;
 
         const nextStore: SigningKeysStoreDocument = {
@@ -533,6 +670,222 @@ const make = Effect.gen(function* () {
         };
         yield* writeStore(nextStore);
         return toKeysState(nextStore);
+      }),
+    );
+  });
+
+  const replaceKey = Effect.fn("SigningKeys.replaceKey")(function* (fingerprint: string) {
+    const target = normalizeFingerprint(fingerprint);
+    const preflight = yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        yield* requireSupported;
+        const rawStore = yield* readStore;
+        const rawMatch = rawStore.keys.find(
+          (key) => normalizeFingerprint(key.fingerprint) === target,
+        );
+        if (rawMatch?.replacedByFingerprint !== undefined) {
+          const localRoster = yield* readLocalRoster;
+          if (
+            isReplacementCompletedInRoster(
+              localRoster,
+              rawMatch.fingerprint,
+              rawMatch.replacedByFingerprint,
+            )
+          ) {
+            const promoted = yield* reconcileStore(rawStore);
+            return { completed: true as const, state: toKeysState(promoted) };
+          }
+        }
+        const store = yield* reconcileStore(rawStore);
+        const match = visibleKeys(store).find(
+          (key) => normalizeFingerprint(key.fingerprint) === target,
+        );
+        if (match === undefined) {
+          return yield* new IdentityError({
+            code: "not_found",
+            message: "Signing key not found.",
+          });
+        }
+        return { completed: false as const, match };
+      }),
+    );
+    if (preflight.completed) {
+      return preflight.state;
+    }
+
+    yield* authorize(
+      `Replace the signing key for ${preflight.match.person} (${preflight.match.fingerprint.slice(-12)})`,
+    );
+
+    return yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        yield* requireSupported;
+        const rawStore = yield* readStore;
+        const rawMatch = rawStore.keys.find(
+          (key) => normalizeFingerprint(key.fingerprint) === target,
+        );
+        if (rawMatch?.replacedByFingerprint !== undefined) {
+          const localRoster = yield* readLocalRoster;
+          if (
+            isReplacementCompletedInRoster(
+              localRoster,
+              rawMatch.fingerprint,
+              rawMatch.replacedByFingerprint,
+            )
+          ) {
+            const promoted = yield* reconcileStore(rawStore);
+            return toKeysState(promoted);
+          }
+        }
+        const store = yield* reconcileStore(rawStore);
+        const oldKey = visibleKeys(store).find(
+          (key) => normalizeFingerprint(key.fingerprint) === target,
+        );
+        if (oldKey === undefined) {
+          return yield* new IdentityError({
+            code: "not_found",
+            message: "Signing key not found.",
+          });
+        }
+
+        const existingReplacement =
+          oldKey.replacedByFingerprint !== undefined
+            ? store.keys.find(
+                (key) =>
+                  normalizeFingerprint(key.fingerprint) ===
+                  normalizeFingerprint(oldKey.replacedByFingerprint!),
+              )
+            : undefined;
+
+        let newKey: StoredSigningKey;
+        let storeAfterStep2: SigningKeysStoreDocument;
+        if (existingReplacement !== undefined) {
+          newKey = existingReplacement;
+          storeAfterStep2 = store;
+        } else {
+          newKey = yield* generateStoredKey({ person: oldKey.person, github: oldKey.github });
+          storeAfterStep2 = {
+            version: 1,
+            keys: [
+              ...store.keys.map((key) =>
+                normalizeFingerprint(key.fingerprint) === target
+                  ? { ...key, replacedByFingerprint: newKey.fingerprint }
+                  : key,
+              ),
+              newKey,
+            ],
+            defaultFingerprint: store.defaultFingerprint,
+            projectKeyOverrides: { ...store.projectKeyOverrides },
+          };
+          yield* writeStore(storeAfterStep2);
+        }
+
+        const existingRoster = yield* readLocalRoster;
+        const existingOldRosterKey = existingRoster.keys.find(
+          (entry) => normalizeFingerprint(entry.fingerprint) === target,
+        );
+        const activeOld =
+          existingOldRosterKey !== undefined && existingOldRosterKey.removedAt === undefined
+            ? existingOldRosterKey
+            : undefined;
+        const nowMs = DateTime.toEpochMillis(DateTime.nowUnsafe());
+        const rosterPerson = activeOld?.person ?? oldKey.person;
+        const rosterGithub =
+          activeOld !== undefined && activeOld.github.length > 0
+            ? activeOld.github
+            : [oldKey.github];
+        const rosterRole = activeOld?.role ?? "person";
+
+        const additions: RosterEntry[] = [];
+        let addMs: number;
+        if (activeOld === undefined) {
+          const priorRemovedMs =
+            existingOldRosterKey?.removedAt !== undefined
+              ? Date.parse(existingOldRosterKey.removedAt)
+              : Number.NEGATIVE_INFINITY;
+          const pinMs = Number.isFinite(priorRemovedMs)
+            ? Math.max(nowMs, priorRemovedMs + 1)
+            : nowMs;
+          const pinEntry: PinnedRosterEntry = {
+            kind: "key-add",
+            pinned: true,
+            person: rosterPerson,
+            github: rosterGithub,
+            role: rosterRole,
+            publicKey: oldKey.publicKey,
+            signedBy: null,
+            armored: null,
+            createdAt: DateTime.formatIso(DateTime.makeUnsafe(pinMs)),
+          };
+          additions.push(pinEntry);
+          addMs = pinMs + 1;
+        } else {
+          const oldPinnedMs = Date.parse(activeOld.pinnedAt);
+          addMs = Number.isFinite(oldPinnedMs) ? Math.max(nowMs, oldPinnedMs) : nowMs;
+        }
+        const removeMs = addMs + 1;
+
+        const addPayload = {
+          kind: "key-add" as const,
+          person: rosterPerson,
+          github: rosterGithub,
+          role: rosterRole,
+          publicKey: newKey.publicKey,
+          signedBy: oldKey.fingerprint,
+          createdAt: DateTime.formatIso(DateTime.makeUnsafe(addMs)),
+        };
+        const addArmored = yield* sign(oldKey, () => buildRosterEntrySignedBytes(addPayload)).pipe(
+          Effect.mapError((message) => new IdentityError({ code: "storage_error", message })),
+        );
+        const addEntry: SignedRosterEntry = {
+          ...addPayload,
+          pinned: false,
+          armored: addArmored,
+        };
+
+        const removePayload = {
+          kind: "key-remove" as const,
+          person: rosterPerson,
+          github: rosterGithub,
+          role: rosterRole,
+          publicKey: oldKey.publicKey,
+          signedBy: oldKey.fingerprint,
+          createdAt: DateTime.formatIso(DateTime.makeUnsafe(removeMs)),
+        };
+        const removeArmored = yield* sign(oldKey, () =>
+          buildRosterEntrySignedBytes(removePayload),
+        ).pipe(Effect.mapError((message) => new IdentityError({ code: "storage_error", message })));
+        const removeEntry: SignedRosterEntry = {
+          ...removePayload,
+          pinned: false,
+          armored: removeArmored,
+        };
+
+        additions.push(addEntry, removeEntry);
+        const replayed = yield* openPgp.replayRoster([...existingRoster.log, ...additions]).pipe(
+          Effect.mapError(
+            (error) =>
+              new IdentityError({
+                code: "verification_failed",
+                message: sanitizePublicMessage(error.message),
+              }),
+          ),
+        );
+        if (!isReplacementCompletedInRoster(replayed, oldKey.fingerprint, newKey.fingerprint)) {
+          return yield* new IdentityError({
+            code: "verification_failed",
+            message: "Could not verify the key replacement on the local roster.",
+          });
+        }
+        yield* writeLocalRoster(replayed);
+
+        const finalStore = promoteReplacementInStore(
+          storeAfterStep2,
+          oldKey.fingerprint,
+          newKey.fingerprint,
+        );
+        yield* writeStore(finalStore);
+        return toKeysState(finalStore);
       }),
     );
   });
@@ -560,7 +913,14 @@ const make = Effect.gen(function* () {
               } satisfies DesktopSignResult)
             : ({ is: "unavailable", why: "client" } satisfies DesktopSignResult);
         }
-        const resolved = resolveKeyForMessage(storeResult.success, {
+        const reconciledResult = yield* Effect.result(reconcileStore(storeResult.success));
+        if (Result.isFailure(reconciledResult)) {
+          return {
+            is: "failed",
+            message: sanitizePublicMessage(reconciledResult.failure.message),
+          } satisfies DesktopSignResult;
+        }
+        const resolved = resolveKeyForMessage(reconciledResult.success, {
           ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
           ...(input.fingerprint !== undefined ? { fingerprint: input.fingerprint } : {}),
         });
@@ -596,32 +956,63 @@ const make = Effect.gen(function* () {
     if (!isDarwin) {
       return { is: "unavailable", why: "client" } satisfies DesktopSignRosterEntryResult;
     }
-    const storeResult = yield* Effect.result(readStore);
-    if (Result.isFailure(storeResult)) {
-      return {
-        is: "failed",
-        message: sanitizePublicMessage(storeResult.failure.message),
-      } satisfies DesktopSignRosterEntryResult;
-    }
-    if (!(yield* isSupported)) {
-      return storeResult.success.keys.length > 0
-        ? ({
-            is: "failed",
-            message: "Could not unlock the signing key from Keychain.",
-          } satisfies DesktopSignRosterEntryResult)
-        : ({ is: "unavailable", why: "client" } satisfies DesktopSignRosterEntryResult);
-    }
-    const resolved = resolveKeyForMessage(
-      storeResult.success,
-      input.signingFingerprint === undefined ? {} : { fingerprint: input.signingFingerprint },
+    const preflight = yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        const storeResult = yield* Effect.result(readStore);
+        if (Result.isFailure(storeResult)) {
+          return {
+            early: {
+              is: "failed" as const,
+              message: sanitizePublicMessage(storeResult.failure.message),
+            } satisfies DesktopSignRosterEntryResult,
+          };
+        }
+        if (!(yield* isSupported)) {
+          return {
+            early:
+              storeResult.success.keys.length > 0
+                ? ({
+                    is: "failed" as const,
+                    message: "Could not unlock the signing key from Keychain.",
+                  } satisfies DesktopSignRosterEntryResult)
+                : ({
+                    is: "unavailable" as const,
+                    why: "client" as const,
+                  } satisfies DesktopSignRosterEntryResult),
+          };
+        }
+        const reconciledResult = yield* Effect.result(reconcileStore(storeResult.success));
+        if (Result.isFailure(reconciledResult)) {
+          return {
+            early: {
+              is: "failed" as const,
+              message: sanitizePublicMessage(reconciledResult.failure.message),
+            } satisfies DesktopSignRosterEntryResult,
+          };
+        }
+        const resolved = resolveKeyForMessage(
+          reconciledResult.success,
+          input.signingFingerprint === undefined ? {} : { fingerprint: input.signingFingerprint },
+        );
+        if ("error" in resolved) {
+          return {
+            early:
+              resolved.error === "no_key"
+                ? ({
+                    is: "unavailable" as const,
+                    why: "no_key" as const,
+                  } satisfies DesktopSignRosterEntryResult)
+                : ({
+                    is: "failed" as const,
+                    message: "The requested signing key was not found on this Mac.",
+                  } satisfies DesktopSignRosterEntryResult),
+          };
+        }
+        return { found: resolved.found };
+      }),
     );
-    if ("error" in resolved) {
-      return resolved.error === "no_key"
-        ? ({ is: "unavailable", why: "no_key" } satisfies DesktopSignRosterEntryResult)
-        : ({
-            is: "failed",
-            message: "The requested signing key was not found on this Mac.",
-          } satisfies DesktopSignRosterEntryResult);
+    if ("early" in preflight) {
+      return preflight.early;
     }
     const authorization = yield* Effect.result(
       authorizeRosterChange(
@@ -633,13 +1024,15 @@ const make = Effect.gen(function* () {
       return { is: "failed", message: authorization.failure.message };
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
-        const latest = yield* Effect.result(readStore);
+        if (!(yield* isSupported))
+          return { is: "failed", message: "Signing key no longer available." } as const;
+        const latest = yield* Effect.result(readReconciledStore);
         if (Result.isFailure(latest))
           return { is: "failed", message: latest.failure.message } as const;
-        const signingKey = latest.success.keys.find(
-          (key) => key.fingerprint === resolved.found.fingerprint,
+        const signingKey = visibleKeys(latest.success).find(
+          (key) => key.fingerprint === preflight.found.fingerprint,
         );
-        if (!signingKey || !(yield* isSupported))
+        if (!signingKey)
           return { is: "failed", message: "Signing key no longer available." } as const;
         const createdAt = input.createdAt ?? DateTime.formatIso(yield* DateTime.now);
         const normalizedPublicKey = input.publicKey.replace(/\r\n/g, "\n").trim();
@@ -738,6 +1131,7 @@ const make = Effect.gen(function* () {
     setDefaultKey,
     setProjectKey,
     deleteKey,
+    replaceKey,
     signMessage,
     signRosterEntry,
     checkMessage,

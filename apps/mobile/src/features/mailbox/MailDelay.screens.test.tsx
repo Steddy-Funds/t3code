@@ -130,7 +130,9 @@ function makeRegistry(options: {
     environment: {
       environmentId: ENV,
       label: "desk",
-      capabilities: options.supportsDelay ? { mailbox: true, mailboxDelay: true } : { mailbox: true },
+      capabilities: options.supportsDelay
+        ? { mailbox: true, mailboxDelay: true }
+        : { mailbox: true },
       platform: { os: "linux", arch: "x64" },
       serverVersion: "0.0.0",
     },
@@ -325,7 +327,9 @@ describe("mailboxDelay capability gating", () => {
       registry,
     );
 
-    const menuButtons = Array.from(dom.querySelectorAll<HTMLButtonElement>('[data-menu="Put off"] button'));
+    const menuButtons = Array.from(
+      dom.querySelectorAll<HTMLButtonElement>('[data-menu="Put off"] button'),
+    );
     expect(menuButtons.length).toBeGreaterThan(0);
     expect(menuButtons.every((button) => button.disabled)).toBe(true);
 
@@ -352,9 +356,9 @@ describe("MailboxScreen tablet Back and two-segment Delayed selection", () => {
 
     const sidebarRegistry = makeRegistry({ supportsDelay: true });
     const sidebarDom = await renderNode(<MailboxScreen sidebar />, sidebarRegistry);
-    const sidebarDelayed = Array.from(sidebarDom.querySelectorAll<HTMLElement>('[role="button"]')).find(
-      (b) => b.textContent?.includes("Delayed"),
-    );
+    const sidebarDelayed = Array.from(
+      sidebarDom.querySelectorAll<HTMLElement>('[role="button"]'),
+    ).find((b) => b.textContent?.includes("Delayed"));
     await act(async () => {
       sidebarDelayed!.click();
     });

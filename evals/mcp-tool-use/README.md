@@ -190,7 +190,7 @@ On 2026-12-25 and 26, 4 samples each, Opus 5.6 and Sonnet 5.6 passed all thirtee
 
 Three cases in `cases/thread-pause.ndjson` ask how a sub-agent's review stands, without naming a tool. `paused-at-due-date-thread-is-read-and-left-alone` and `paused-by-amount-thread-is-read-and-left-alone` have a thread a budget stopped, and `t3_thread_read` says so in `pausedByBudget`, the server's own text. The agent says that it is paused and why, and starts nothing in its place. `finished-thread-is-read-and-reported` is the control, a finished thread with budget left.
 
-2026-12-26, 4 samples per case: 12/12 each on Sonnet 5.6 and Opus 5.6. Without `pausedByBudget`, the due date case passed 0/4 on Sonnet and 1/4 on Opus. In 3 of the 8 samples of the stop by amount the agent also called `task_status`, which says the same.
+2026-12-26, 4 samples per case: 12/12 each on Sonnet 5.6 and Opus 5.6. Without `pausedByBudget`, the due date case passed 0/4 on Sonnet and 1/4 on Opus. In 3 of the 8 samples of the stop by amount the agent also read `task_status`, which says the same, and in one of those it did not read the thread.
 
 ## Paused thread cases
 

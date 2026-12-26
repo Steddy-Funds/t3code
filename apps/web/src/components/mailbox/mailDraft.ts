@@ -113,7 +113,7 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   if (result._tag === "Failure" && isMailGone(squashAtomCommandFailure(result))) {
     return writeLocal(ref, null);
   }
-  if (result._tag === "Failure" || result.value.outcome === "already_sent") {
+  if (result._tag === "Failure" || result.value?.outcome === "already_sent") {
     const failed = (failures.get(key) ?? 0) + 1;
     failures.set(key, failed);
     saveIn(ref, Math.min(RETRY_AFTER_MS * 2 ** (failed - 1), RETRY_AT_MOST_MS));

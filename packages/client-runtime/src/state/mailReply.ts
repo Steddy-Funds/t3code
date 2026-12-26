@@ -326,11 +326,14 @@ export const savingMailDraft = (local: LocalMailDraft): LocalMailDraft => ({
   saved: [...local.saved, local.reply].slice(-SAVES_REMEMBERED),
 });
 
+const SAVED_BY_OLDER_MAILBOX: MailSaveDraftResult = { outcome: "saved", draft: null };
+
 export function mailDraftAfterSave(
   local: LocalMailDraft,
   save: { readonly reply: MailReply; readonly newest: number },
-  { outcome, draft }: MailSaveDraftResult,
+  result: MailSaveDraftResult | undefined,
 ): LocalMailDraft {
+  const { outcome, draft } = result ?? SAVED_BY_OLDER_MAILBOX;
   if (outcome === "already_sent") return local;
   const basis = draft === null ? { ...NO_BASIS, basedOn: local.basedOn } : basisOf(draft);
   if (outcome === "saved") {

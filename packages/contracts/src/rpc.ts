@@ -2755,7 +2755,7 @@ const WsMailboxReplyRpc = Rpc.make(WS_METHODS.mailboxReply, {
 
 const WsMailboxSaveDraftRpc = Rpc.make(WS_METHODS.mailboxSaveDraft, {
   payload: MailSaveDraftInput,
-  success: MailSaveDraftResult,
+  success: Schema.UndefinedOr(MailSaveDraftResult),
   error: Schema.Union([MailNotFoundError, MailboxError, EnvironmentAuthorizationError]),
 });
 

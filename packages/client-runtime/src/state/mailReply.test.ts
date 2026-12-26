@@ -94,6 +94,15 @@ describe("the draft", () => {
     expect(mailDraftReply(second, fromThePhone).text).toBe("from the phone");
   });
 
+  it("is saved, and known as this device's, when an older mailbox doesn't say what became of it", () => {
+    const before = mail([agent(1)]);
+    const local = savingMailDraft(typed(undefined, before, "one"));
+    const known = mailDraftAfterSave(local, local, undefined);
+    expect(known.unsaved).toBe(false);
+    const more = typed(known, mail([agent(1)], "one", later(1)), "one two");
+    expect(mailDraftReply(more, mail([agent(1)], "one", later(1))).text).toBe("one two");
+  });
+
   it("is empty after a send, and its words don't return with the old copy", () => {
     const before = mail([agent(1)], "Ship it");
     const sent = sentMailDraft(before);

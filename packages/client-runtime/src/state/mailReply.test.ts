@@ -1,6 +1,8 @@
 import { MailFileHash, MailMessageId, type MailReply } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { mailPanelForReply } from "./composerPanel.ts";
+
 import {
   type AgentMailMessage,
   editedMailDraft,
@@ -56,6 +58,22 @@ const mail = (messages: MailMessages, draft: string | null = null, savedAt = at)
 });
 
 describe("which of the agent's messages are on screen", () => {
+  it("keeps the shown panel while a replacement or a clear waits behind the draft", () => {
+    const panel = { title: "First", height: 120, page: { file: "page.html" } };
+    const first = agent(1, { panel });
+    const kept = agent(2);
+    const updated = agent(3, { panel: { ...panel, title: "New" } });
+    const cleared = agent(4, { panel: null });
+    const mail = { messages: [first, kept, updated, cleared] as const, panel: null };
+    expect(mailPanelForReply(mail, [first, kept])).toEqual({ ...panel, seq: 1 });
+    expect(mailPanelForReply(mail, [first, kept, updated])).toEqual({
+      ...panel,
+      title: "New",
+      seq: 3,
+    });
+    expect(mailPanelForReply(mail, mail.messages)).toBeNull();
+  });
+
   it.each([
     ["shows an answer at once in an empty composer", [agent(1), user(2, "Hi"), agent(3)], true, 3],
     ["holds it back while the user types", [agent(1), user(2, "Hi"), agent(3)], false, 1],

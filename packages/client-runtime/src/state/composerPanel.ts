@@ -54,3 +54,21 @@ export function resolveComposerPanelResource(
     disposition: "inline",
   };
 }
+
+export const mailPanelForReply = (
+  mail: Pick<MailDetail, "panel" | "messages">,
+  shown: ReadonlyArray<MailDetail["messages"][number]>,
+): MailDetail["panel"] => {
+  if (shown.length === mail.messages.length) return mail.panel;
+  const last = shown.findLast((message) => message.by === "agent" && message.panel !== undefined);
+  return last?.by === "agent" && last.panel ? { ...last.panel, seq: last.seq } : null;
+};
+
+export function withoutPanelFile(
+  message: Extract<MailDetail["messages"][number], { by: "agent" }>,
+) {
+  const name = message.panel?.page.file;
+  return name === undefined
+    ? message
+    : { ...message, files: message.files.filter((file) => file.name !== name) };
+}

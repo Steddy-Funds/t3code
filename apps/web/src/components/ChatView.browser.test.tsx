@@ -5,6 +5,8 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import {
+  MailDetail,
+  MailId,
   ORCHESTRATION_V2_WS_METHODS,
   ThreadId,
   WS_METHODS,
@@ -26,6 +28,7 @@ import "~/components/ChatView";
 import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { clearSentMailDraft, readMailDraft } from "~/components/mailbox/mailDraft";
 import { getRouter } from "~/router";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
@@ -1337,4 +1340,117 @@ it("a composer panel only fills the thread draft and leaves quick actions alone"
     expect(frame.element().getBoundingClientRect().height).toBeLessThanOrEqual(147),
   );
   await expect.element(editor).toBeVisible();
+});
+
+const decodeMailDetail = Schema.decodeSync(MailDetail);
+
+it("a composer panel in an open mail only fills the visible reply", async () => {
+  await import("~/index.css");
+  const id = MailId.make("11a56abc-beae-4d79-94c2-15042d2be050");
+  const ref = { environmentId: ENVIRONMENT_ID, mailId: id };
+  const at = "2026-12-25T00:00:00.000Z";
+  const panel = { title: "Schedule", height: 120, page: { file: "slot.html" } };
+  const actions = [{ id: "skip", label: "Skip this run" }];
+  const mail = decodeMailDetail({
+    id,
+    revision: 1,
+    kind: "decision",
+    title: "Run time",
+    originalTitle: "Run time",
+    written: null,
+    origin: {
+      arrivedOver: { via: "this_machine", machine: "Office" },
+      claimed: {
+        environmentId: ENVIRONMENT_ID,
+        machine: "Office",
+        origin: "internal",
+        thread: { threadId: "thread:1", title: "Release" },
+      },
+    },
+    sentAt: at,
+    queuedAt: at,
+    status: { state: "open" },
+    opened: true,
+    questionCount: 0,
+    fileCount: 0,
+    questions: [],
+    combined: [],
+    actions,
+    panel: { ...panel, seq: 1 },
+    predictions: {},
+    draft: null,
+    messages: [
+      {
+        id,
+        seq: 1,
+        at,
+        by: "agent",
+        body: "When should I run it?",
+        actions,
+        panel,
+        files: [
+          {
+            name: panel.page.file,
+            sha256: "a".repeat(64),
+            bytes: 320,
+            mimeType: "text/html",
+            state: "here",
+            page: { title: panel.title, height: panel.height },
+          },
+        ],
+      },
+    ],
+    about: [],
+    closing: null,
+  });
+  using _environment = installFakeEnvironment([], { mailbox: true });
+  using _mailbox = answerRpc(WS_METHODS.mailboxSubscribe, () =>
+    Stream.make({
+      now: at,
+      mails: [mail],
+      newIcons: {},
+      counts: { open: 1, incoming: 0 },
+      closedRevision: 0,
+      stuck: [],
+    }).pipe(Stream.concat(Stream.never)),
+  );
+  using _read = answerRpc(WS_METHODS.mailboxGet, () => Effect.succeed(mail));
+  const reply = vi.fn(() => Effect.never);
+  using _send = answerRpc(WS_METHODS.mailboxReply, reply);
+  using _save = answerRpc(WS_METHODS.mailboxSaveDraft, () => Effect.void);
+  using _draft = { [Symbol.dispose]: () => clearSentMailDraft(ref, mail) };
+  const html = injectHtmlRenderBootstrap(`<!doctype html><html><body>
+    <button onclick="window.t3Fill('Monday');parent.postMessage({method:'send'},'*')">Monday</button>
+    <button onclick="window.t3Fill('Tuesday')">Tuesday</button>
+    <script>window.t3Fill('On load'); document.querySelector('button').click()</script>
+  </body></html>`);
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+  using _asset = answerRpc(WS_METHODS.assetsCreateUrl, () =>
+    Effect.succeed({ relativeUrl: url, expiresAt: 4102444800000 }),
+  );
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, onboardingCompletedAt: at });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/mailbox/${id}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByRole("textbox", { name: /Reply to/ });
+  const frame = page.getByTitle("Schedule", { exact: true });
+  await expect.element(page.getByRole("button", { name: "Skip this run" })).toBeVisible();
+  await expect.element(frame).toBeVisible();
+  expect(document.body.innerText).not.toContain("slot.html");
+  await expect.element(editor).toHaveValue("");
+  await editor.fill("Keep the backup.");
+  const picker = page.frameLocator(frame);
+  await picker.getByRole("button", { name: "Monday" }).click();
+  await expect.element(editor).toHaveValue("Keep the backup.\n\nMonday");
+  await editor.fill("Keep the backup.\n\nMonday after 9");
+  await picker.getByRole("button", { name: "Tuesday" }).click();
+  await expect.element(editor).toHaveValue("Keep the backup.\n\nMonday after 9\n\nTuesday");
+  expect(readMailDraft(ref)).toEqual({
+    text: "Keep the backup.\n\nMonday after 9\n\nTuesday",
+    answers: {},
+    comments: [],
+    files: [],
+  });
+  expect(reply).not.toHaveBeenCalled();
 });

@@ -1,3 +1,4 @@
+import { withoutPanelFile } from "@t3tools/client-runtime/state/composer-panel";
 import {
   linkedMailFile,
   linkMailFiles,
@@ -11,13 +12,14 @@ import { MailFileLink, MailFiles, MailInlinePicture } from "./MailPictures";
 
 export function MailText({
   environmentId,
-  message,
+  message: original,
   text,
 }: {
   environmentId: EnvironmentId;
   message: AgentMailMessage;
   text?: string;
 }) {
+  const message = withoutPanelFile(original);
   const { files } = message;
   const linked = linkMailFiles(text ?? message.body, files);
   const showFile = ({ kind, contextId, label, leading }: ChatMarkdownContextReference) => {

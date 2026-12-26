@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { mailPanelForReply } from "@t3tools/client-runtime/state/composer-panel";
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { type ComposerAction, MAIL_REPLY_MAX_CHARS, type MailFile } from "@t3tools/contracts";
@@ -26,10 +27,11 @@ import {
 } from "../chat/composerAttachmentFiles";
 import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
 import { composerMainSurfaceClassName, ComposerSurface } from "../chat/ComposerSurface";
+import { ComposerPanel, useComposerPanelFill } from "../composer/ComposerPanel";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { MailCommentStrip } from "./MailCommentStrip";
-import type { MailRef } from "./mailDraft";
+import { readMailDraft, type MailRef } from "./mailDraft";
 import { MailQuestionCount } from "./MailQuestionCount";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -55,6 +57,20 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     onTextChange: control.setText,
     disabled: locked,
   });
+
+  const panel =
+    control.usersTurn && !locked && !speech.freezesEditor
+      ? mailPanelForReply(control.mail, control.messages)
+      : null;
+  const panelKey =
+    panel && JSON.stringify([mailRef.environmentId, mailRef.mailId, panel.seq, panel.page.file]);
+  const fill = useComposerPanelFill(
+    panelKey,
+    () => readMailDraft(mailRef).text,
+    (next) => {
+      if (next.length <= MAIL_REPLY_MAX_CHARS) control.setText(next);
+    },
+  );
 
   const done: ComposerAction = { id: "t3-done", label: gt({ context: "closes a mail" })`Done` };
   const takesDone = control.takesDone && !speech.blocksSubmission;
@@ -119,6 +135,15 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
         disabledReason={actionsDisabledReason}
       />
       {reply.comments.length > 0 ? null : questionCount}
+      {panel ? (
+        <ComposerPanel
+          key={panelKey}
+          environmentId={mailRef.environmentId}
+          mail={control.mail}
+          panel={panel}
+          onFill={fill}
+        />
+      ) : null}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
           <MailCommentStrip>{questionCount}</MailCommentStrip>

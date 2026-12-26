@@ -16,7 +16,9 @@ import { MailboxShell } from "../MailboxShell";
 import { useMailPins } from "../MailPins";
 import { MailPinStage, MailPinViewer } from "../MailPinViewer";
 import { MailCardBeforeAfterView } from "./MailCardBeforeAfterView";
-import { MailCardDocumentView } from "./MailCardDocumentView";
+import { MailDocumentBody } from "../documents/MailDocuments";
+import { MailTextCommentViewport } from "../MailTextComments";
+import { useMailCards } from "./MailCardsContext";
 import { MailCardHtmlView } from "./MailCardHtmlView";
 import { MailCardPresetIcon } from "./MailCardPreview";
 import { MailCardResultsSummaryBadge, MailCardResultsView } from "./MailCardResultsView";
@@ -305,6 +307,7 @@ function MailCardPresetBody({
   readonly onUnhandledEscape?: (() => void) | undefined;
 }) {
   const pins = useMailPins();
+  const { mailRef, machine } = useMailCards();
   switch (card.full.preset) {
     case "gallery": {
       const pictures = mailCardGalleryPictures(message, card.full.pictures);
@@ -316,7 +319,14 @@ function MailCardPresetBody({
     }
     case "document":
       return (
-        <MailCardDocumentView message={message} fileName={card.full.file} viewport={viewport} />
+        <MailTextCommentViewport viewport={viewport} className="min-w-0 flex-1">
+          <MailDocumentBody
+            {...mailRef}
+            machine={machine}
+            message={message}
+            fileName={card.full.file}
+          />
+        </MailTextCommentViewport>
       );
     case "results":
       return (

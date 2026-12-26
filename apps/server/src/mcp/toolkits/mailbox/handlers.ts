@@ -160,13 +160,13 @@ const messageOf = (message: MailOutbox.SentMailMessage) => {
     const { by, at, reply, delivery } = message;
     return { by, at, reply: { ...reply, files: reply.files.map(({ name }) => name) }, delivery };
   }
-  const { by, seq, at, body, questions, combined, actions, cards, files } = message;
+  const { by, seq, at, body, questions, combined, actions, documents, cards, files } = message;
   return {
     by,
     seq,
     at,
     body,
-    ...given({ questions, combined, actions, cards }),
+    ...given({ questions, combined, actions, documents, cards }),
     files: files.map(({ name, caption }) => ({ name, ...given({ caption }) })),
   };
 };
@@ -196,7 +196,7 @@ const make = Effect.gen(function* () {
 
   const partsOf = Effect.fnUntraced(function* (
     caller: Caller,
-    { questions, combined, actions, cards, files }: SaidParameters,
+    { questions, combined, actions, documents, cards, files }: SaidParameters,
   ) {
     const sandbox = sandboxOf(caller.scope);
     const needsCheckout = files?.some((file) => "path" in file) ?? false;
@@ -224,7 +224,7 @@ const make = Effect.gen(function* () {
       };
     });
     const attached = yield* Effect.forEach(files ?? [], attachFile);
-    return given({ questions, combined, actions, cards, files: files && attached });
+    return given({ questions, combined, actions, documents, cards, files: files && attached });
   });
 
   const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {

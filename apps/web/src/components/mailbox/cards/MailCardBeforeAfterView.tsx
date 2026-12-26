@@ -21,7 +21,7 @@ import { useMailPins } from "../MailPins";
 import { type MailViewerPinCard, ViewerPicture } from "../MailPinViewer";
 import { MailTextCommentViewport } from "../MailTextComments";
 import { useMailCards } from "./MailCardsContext";
-import { MailTextFileDocument } from "./MailCardDocumentView";
+import { MailDocumentBody } from "../documents/MailDocuments";
 import { mailCardBeforeAfterKind } from "./mailCards.logic";
 
 type Pair = Extract<MailFull, { readonly preset: "before_after" }>["pairs"][number];
@@ -176,8 +176,7 @@ function TextPair({
   readonly pair: Pair;
   readonly viewport?: HTMLElement | null | undefined;
 }) {
-  const beforeFile = message.files.find(({ name }) => name === pair.before);
-  const afterFile = message.files.find(({ name }) => name === pair.after);
+  const { mailRef, machine } = useMailCards();
   return (
     <MailTextCommentViewport viewport={viewport} className="min-w-0 flex-1">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -186,7 +185,12 @@ function TextPair({
             <T>Before</T>
           </header>
           <div className="min-w-0 p-3.5">
-            <MailTextFileDocument seq={message.seq} file={beforeFile} />
+            <MailDocumentBody
+              {...mailRef}
+              machine={machine}
+              message={message}
+              fileName={pair.before}
+            />
           </div>
         </section>
         <section className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card/50">
@@ -194,7 +198,12 @@ function TextPair({
             <T>After</T>
           </header>
           <div className="min-w-0 p-3.5">
-            <MailTextFileDocument seq={message.seq} file={afterFile} />
+            <MailDocumentBody
+              {...mailRef}
+              machine={machine}
+              message={message}
+              fileName={pair.after}
+            />
           </div>
         </section>
       </div>

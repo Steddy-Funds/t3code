@@ -28080,6 +28080,12 @@
   "f4d0727fc3f4e9ae": ["Row ", ["row"], " (\"", ["mail"], "\") has nothing to send"],
   "a380f41a89c32b6a": "Answer this row or add a note in the composer, then send again.",
   "1d09e159cbfe5117": ["Check your answer on row ", ["row"], " and try again."],
+  "38da6794d46999e8": "This row doesn't have the shared reply. Check its draft before sending again.",
+  "37c384cb95ff4c71": [
+    "Row ",
+    ["row"],
+    " doesn't have the shared reply. Check its draft before sending again."
+  ],
   "b58e8320e37edeb6": ["Couldn't restore \"", ["action"], "\" on \"", ["mail"], "\""],
   "697380d76660a1e0": "This row changed after you sent it. Check the latest message before sending again.",
   "b0eb4248b02f25c8": [

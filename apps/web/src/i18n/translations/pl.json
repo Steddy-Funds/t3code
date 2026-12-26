@@ -30558,6 +30558,12 @@
   "f4d0727fc3f4e9ae": ["Wiersz ", ["row"], " („", ["mail"], "”) nie ma nic do wysłania"],
   "a380f41a89c32b6a": "Odpowiedz w tym wierszu lub dodaj notatkę w polu odpowiedzi, a potem wyślij ponownie.",
   "1d09e159cbfe5117": ["Sprawdź odpowiedź w wierszu ", ["row"], " i spróbuj ponownie."],
+  "38da6794d46999e8": "Ten wiersz nie zawiera wspólnej odpowiedzi. Sprawdź jego wersję roboczą przed ponownym wysłaniem.",
+  "37c384cb95ff4c71": [
+    "Wiersz ",
+    ["row"],
+    " nie zawiera wspólnej odpowiedzi. Sprawdź jego wersję roboczą przed ponownym wysłaniem."
+  ],
   "b58e8320e37edeb6": ["Nie udało się przywrócić „", ["action"], "” w „", ["mail"], "”"],
   "697380d76660a1e0": "Ten wiersz zmienił się po wysłaniu. Sprawdź najnowszą wiadomość przed ponownym wysłaniem.",
   "b0eb4248b02f25c8": [

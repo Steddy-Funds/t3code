@@ -28578,6 +28578,12 @@
   "f4d0727fc3f4e9ae": ["La fila ", ["row"], " («", ["mail"], "») no tiene nada que enviar"],
   "a380f41a89c32b6a": "Responde esta fila o agrega una nota en el editor y vuelve a enviar.",
   "1d09e159cbfe5117": ["Revisa tu respuesta en la fila ", ["row"], " e inténtalo de nuevo."],
+  "38da6794d46999e8": "Esta fila no tiene la respuesta compartida. Revisa su borrador antes de volver a enviar.",
+  "37c384cb95ff4c71": [
+    "La fila ",
+    ["row"],
+    " no tiene la respuesta compartida. Revisa su borrador antes de volver a enviar."
+  ],
   "b58e8320e37edeb6": ["No se pudo restaurar «", ["action"], "» en «", ["mail"], "»"],
   "697380d76660a1e0": "Esta fila cambió después de que la enviaras. Revisa el último mensaje antes de volver a enviar.",
   "b0eb4248b02f25c8": [

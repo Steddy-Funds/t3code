@@ -28679,6 +28679,12 @@
   "f4d0727fc3f4e9ae": ["Zeile ", ["row"], " („", ["mail"], "“) hat nichts zu senden"],
   "a380f41a89c32b6a": "Beantworte diese Zeile oder füge eine Notiz im Eingabefeld hinzu und sende dann erneut.",
   "1d09e159cbfe5117": ["Prüfe deine Antwort in Zeile ", ["row"], " und versuche es erneut."],
+  "38da6794d46999e8": "Diese Zeile enthält die gemeinsame Antwort nicht. Prüfe ihren Entwurf vor dem erneuten Senden.",
+  "37c384cb95ff4c71": [
+    "Zeile ",
+    ["row"],
+    " enthält die gemeinsame Antwort nicht. Prüfe ihren Entwurf vor dem erneuten Senden."
+  ],
   "b58e8320e37edeb6": [
     "„",
     ["action"],

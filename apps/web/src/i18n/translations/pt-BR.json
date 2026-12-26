@@ -28558,6 +28558,12 @@
   "f4d0727fc3f4e9ae": ["A linha ", ["row"], " (\"", ["mail"], "\") não tem nada para enviar"],
   "a380f41a89c32b6a": "Responda a esta linha ou adicione uma nota no campo de resposta e envie de novo.",
   "1d09e159cbfe5117": ["Verifique sua resposta na linha ", ["row"], " e tente de novo."],
+  "38da6794d46999e8": "Esta linha não tem a resposta compartilhada. Confira o rascunho dela antes de enviar novamente.",
+  "37c384cb95ff4c71": [
+    "A linha ",
+    ["row"],
+    " não tem a resposta compartilhada. Confira o rascunho dela antes de enviar novamente."
+  ],
   "b58e8320e37edeb6": ["Não foi possível restaurar \"", ["action"], "\" em \"", ["mail"], "\""],
   "697380d76660a1e0": "Esta linha mudou depois que você a enviou. Confira a mensagem mais recente antes de enviar novamente.",
   "b0eb4248b02f25c8": [

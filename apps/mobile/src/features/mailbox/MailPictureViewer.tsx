@@ -6,11 +6,7 @@ import {
   mailPinsOn,
 } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
-import {
-  MAIL_COMMENT_MAX_CHARS,
-  MAIL_REPLY_MAX_COMMENTS,
-  type MailFileView,
-} from "@t3tools/contracts";
+import { MAIL_REPLY_MAX_COMMENTS, type MailFileView } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
@@ -43,7 +39,11 @@ import { uuidv4 } from "../../lib/uuid";
 import { useImageAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import type { MailCardOverlayActions } from "./cards/MailCardsContext";
-import { useAutosavedCommentEditor } from "./mailCommentEditor";
+import {
+  isMailCommentSent,
+  useAutosavedCommentEditor,
+  useCommentEditorProblemMessage,
+} from "./mailCommentEditor";
 import type { MailPins, OpenedMailPicture } from "./MailPins";
 
 type VariantSide = "desktop" | "mobile";
@@ -51,6 +51,7 @@ type VariantSide = "desktop" | "mobile";
 interface PinCard {
   readonly kind: "new" | "waiting" | "sent";
   readonly isNew: boolean;
+  readonly readOnly: boolean;
   readonly id: string;
   readonly file: string;
   readonly x: number;
@@ -90,6 +91,7 @@ function initialPinCard(pins: MailPins, at: OpenedMailPicture): PinCard | null {
       ...waitingPin,
       kind: "waiting",
       isNew: false,
+      readOnly: !pins.canComment,
       file: at.file,
       openedWith: waitingPin.text,
     };
@@ -100,6 +102,7 @@ function initialPinCard(pins: MailPins, at: OpenedMailPicture): PinCard | null {
       ...sentPin,
       kind: "sent",
       isNew: false,
+      readOnly: true,
       file: at.file,
       openedWith: sentPin.text,
     };
@@ -137,34 +140,34 @@ export function MailPictureViewer(props: {
   const alignedWidthRef = useRef(0);
 
   const editor = useAutosavedCommentEditor({
+    mailId: pins.mailRef.mailId,
     draft: card,
-    canComment: pins.canComment,
-    readOnly: card?.kind === "sent",
+    sending: pins.sending,
+    readOnly: card?.readOnly ?? false,
+    atLimit: card?.isNew === true && pins.comments.length >= MAIL_REPLY_MAX_COMMENTS,
     storedText: (id) => pins.comments.find((comment) => comment.id === id)?.text,
-    save: (draft, text) =>
-      pins.save({
-        id: draft.id,
-        seq,
-        file: draft.file,
-        x: draft.x,
-        y: draft.y,
-        text,
-      }),
+    isSent: (id) => isMailCommentSent(pins.messages, id),
+    save: (draft, text, options) =>
+      pins.save(
+        {
+          id: draft.id,
+          seq,
+          file: draft.file,
+          x: draft.x,
+          y: draft.y,
+          text,
+        },
+        options,
+      ),
     remove: (draft) => pins.remove([draft.id]),
     onClose: () => setCard(null),
-    onRefused: (draft) => {
-      if (draft.isNew && pins.comments.length >= MAIL_REPLY_MAX_COMMENTS) {
-        setLimitNotice(true);
-      }
-    },
     flushDraft: pins.flushDraft,
     registerEditor: pins.registerEditor,
   });
+  const problemMessage = useCommentEditorProblemMessage(editor.problem);
 
   useImperativeHandle(props.actionsRef, () => ({
-    flush: () => {
-      editor.saveAndClose();
-    },
+    flush: () => editor.saveAndClose(),
     dismissActive: () => {
       if (!editor.hasActive()) return false;
       editor.saveAndClose();
@@ -191,7 +194,7 @@ export function MailPictureViewer(props: {
     .join(" · ");
 
   const closeViewer = () => {
-    editor.saveAndClose();
+    if (!editor.saveAndClose()) return;
     onClosed();
   };
 
@@ -222,7 +225,10 @@ export function MailPictureViewer(props: {
       Math.min(pictures.length - 1, Math.round(event.nativeEvent.contentOffset.x / width)),
     );
     if (next !== pageIndex) {
-      editor.saveAndClose();
+      if (!editor.saveAndClose()) {
+        scrollRef.current?.scrollTo({ x: pageIndex * width, animated: false });
+        return;
+      }
       setLimitNotice(false);
       setPageIndex(next);
     }
@@ -235,7 +241,16 @@ export function MailPictureViewer(props: {
       return;
     }
     setLimitNotice(false);
-    setCard({ kind: "new", isNew: true, id: uuidv4(), file, ...point, text: "", openedWith: "" });
+    setCard({
+      kind: "new",
+      isNew: true,
+      readOnly: false,
+      id: uuidv4(),
+      file,
+      ...point,
+      text: "",
+      openedWith: "",
+    });
   };
 
   const activePins = mailPinsOn(pins.messages, pins.comments, { seq, file: currentFile.name });
@@ -309,7 +324,7 @@ export function MailPictureViewer(props: {
         </View>
       </View>
 
-      {limitNotice ? (
+      {limitNotice && card === null ? (
         <View
           accessibilityLiveRegion="polite"
           className="mx-4 mb-2 flex-row items-center gap-2 rounded-xl bg-amber-950/90 px-3 py-2"
@@ -371,6 +386,7 @@ export function MailPictureViewer(props: {
                       ...pin,
                       kind,
                       isNew: false,
+                      readOnly: kind === "sent" || !pins.canComment,
                       file: file.name,
                       openedWith: pin.text,
                     });
@@ -400,7 +416,7 @@ export function MailPictureViewer(props: {
             >
               {cardHeading}
             </Text>
-            {card.kind === "waiting" && pins.canComment ? (
+            {card.kind === "waiting" && pins.canComment && !editor.removedElsewhere ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={gt`Delete pin`}
@@ -416,15 +432,16 @@ export function MailPictureViewer(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt`Close`}
-              onPress={editor.cancel}
+              onPress={() => {
+                editor.cancel();
+              }}
               hitSlop={8}
               className="size-9 items-center justify-center rounded-full bg-white/10 active:opacity-70"
             >
               <SymbolView name="xmark" size={15} tintColor="#ffffff" />
             </Pressable>
           </View>
-          {card.kind === "sent" ||
-          (!pins.canComment && !card.isNew && card.text === card.openedWith) ? (
+          {card.readOnly ? (
             <Text
               selectable
               textRole="body"
@@ -442,22 +459,26 @@ export function MailPictureViewer(props: {
               <TextInput
                 autoFocus
                 multiline
-                maxLength={MAIL_COMMENT_MAX_CHARS}
                 accessibilityLabel={gt`Comment on this spot…`}
                 placeholder={gt`Comment on this spot…`}
                 placeholderTextColor="rgba(255, 255, 255, 0.48)"
                 value={card.text}
-                onChangeText={(text) =>
-                  setCard({ ...card, text: text.slice(0, MAIL_COMMENT_MAX_CHARS) })
-                }
+                onChangeText={(text) => setCard({ ...card, text })}
                 className="max-h-28 min-h-[44px] rounded-xl border border-white/15 bg-white/8 px-3 py-2.5 text-sm text-white"
                 style={{ color: "#ffffff" }}
               />
+              {problemMessage !== null ? (
+                <Text accessibilityRole="alert" textRole="caption" className="text-red-300">
+                  {problemMessage}
+                </Text>
+              ) : null}
               <View className="flex-row items-center justify-end gap-2">
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={gt`Cancel`}
-                  onPress={editor.cancel}
+                  onPress={() => {
+                    editor.cancel();
+                  }}
                   className="min-h-10 items-center justify-center rounded-full bg-white/12 px-5 active:opacity-70"
                 >
                   <Text textRole="body" className="font-t3-medium text-white">
@@ -468,9 +489,9 @@ export function MailPictureViewer(props: {
                   label={gt`Save comment`}
                   tone="primary"
                   size="compact"
-                  disabled={card.text.trim() === ""}
+                  disabled={!editor.canSave}
                   onPress={() => {
-                    if (card.text.trim() === "") return;
+                    if (!editor.canSave) return;
                     editor.saveAndClose();
                   }}
                 />

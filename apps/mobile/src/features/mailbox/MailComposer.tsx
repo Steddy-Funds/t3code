@@ -36,6 +36,7 @@ import { useEnvironmentPresentation } from "../../state/presentation";
 import { ComposerActionRow } from "../threads/ComposerActionRow";
 import { ComposerAttachmentButton } from "../threads/ComposerAttachmentButton";
 import { useReaderClock } from "../threads/useMessageTimeFormatter";
+import { useMailCommentSettlement } from "./mailCommentEditor";
 import { MailCommentStrip } from "./MailCommentStrip";
 import type { MailRef } from "./mailDraft";
 import type { LocalMailUploadFile } from "./mailUpload";
@@ -69,6 +70,7 @@ export function MailComposer(props: {
   const gt = useGT();
   const chrome = useComposerChrome();
   const clock = useReaderClock();
+  const { hasPendingComment, settleBeforeSend } = useMailCommentSettlement();
   const { control } = props;
   const { mailRef, agent, reply, uploads, chips, sending, canReply, awayReason, seen, send } =
     control;
@@ -89,12 +91,14 @@ export function MailComposer(props: {
     id: doneId,
     label: gt({ context: "closes a mail" })`Done`,
   };
+  const takesDone = control.takesDone && !hasPendingComment;
   const actions: ReadonlyArray<ComposerAction> = [
     ...chips.map(({ action }) => action),
-    ...(control.takesDone ? [doneAction] : []),
+    ...(takesDone ? [doneAction] : []),
   ];
 
   const handleAction = (action: ComposerAction) => {
+    if (!settleBeforeSend()) return;
     if (action === doneAction) {
       void control.finish();
       return;
@@ -103,7 +107,8 @@ export function MailComposer(props: {
     if (chip) void send(text, seen, chip);
   };
 
-  const submitDisabled = sendLocked || uploads.length > 0 || control.isEmpty;
+  const submitDisabled =
+    sendLocked || uploads.length > 0 || (control.isEmpty && !hasPendingComment);
 
   const handlePickMedia = async (source: ComposerMediaSource) => {
     const picked = await pickComposerMedia({
@@ -267,7 +272,10 @@ export function MailComposer(props: {
                 icon="arrow.up"
                 variant="primary"
                 disabled={submitDisabled}
-                onPress={() => void send(text, seen)}
+                onPress={() => {
+                  if (!settleBeforeSend()) return;
+                  void send(text, seen);
+                }}
               />
             )}
           </View>

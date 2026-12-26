@@ -127,6 +127,7 @@ function PreviewInlineMarkdown(props: { readonly text: string }) {
 }
 
 export function MailCardPreviewCard(props: {
+  readonly active?: boolean | undefined;
   readonly mail: MailDetail;
   readonly mailRef: MailRef;
   readonly message: AgentMailMessage;
@@ -137,7 +138,7 @@ export function MailCardPreviewCard(props: {
 }) {
   const gt = useGT();
   const insets = useSafeAreaInsets();
-  const { mail, mailRef, message, cardId, card, onOpenFull, onClose } = props;
+  const { active = true, mail, mailRef, message, cardId, card, onOpenFull, onClose } = props;
   const { preview } = card;
   const titleDirection = textDirection(card.title);
   const badgeClass =
@@ -155,7 +156,8 @@ export function MailCardPreviewCard(props: {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt`Close`}
+        accessibilityLabel={active ? gt`Close` : undefined}
+        disabled={!active}
         onPress={onClose}
         style={StyleSheet.absoluteFill}
       />
@@ -166,7 +168,8 @@ export function MailCardPreviewCard(props: {
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt`Open ${{ title: card.title }}`}
+            accessibilityLabel={active ? gt`Open ${{ title: card.title }}` : undefined}
+            disabled={!active}
             onPress={onOpenFull}
             className="min-h-[32px] min-w-0 flex-1 flex-row items-center gap-2 active:opacity-75"
           >
@@ -194,7 +197,8 @@ export function MailCardPreviewCard(props: {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt`Close`}
+            accessibilityLabel={active ? gt`Close` : undefined}
+            disabled={!active}
             onPress={onClose}
             hitSlop={10}
             className="size-7 shrink-0 items-center justify-center rounded-full bg-subtle active:opacity-70"
@@ -205,7 +209,8 @@ export function MailCardPreviewCard(props: {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt`Open ${{ title: card.title }}`}
+          accessibilityLabel={active ? gt`Open ${{ title: card.title }}` : undefined}
+          disabled={!active}
           onPress={onOpenFull}
           className="gap-2.5 p-4 active:bg-subtle/60"
         >

@@ -1,5 +1,4 @@
 import {
-  MAIL_COMMENT_MAX_CHARS,
   MAIL_REPLY_MAX_COMMENTS,
   mailCardOf,
   type MailCard,
@@ -18,7 +17,11 @@ import { tryOpenWebLink } from "../../../lib/openExternalUrl";
 import { uuidv4 } from "../../../lib/uuid";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
-import { useAutosavedCommentEditor } from "../mailCommentEditor";
+import {
+  isMailCommentSent,
+  useAutosavedCommentEditor,
+  useCommentEditorProblemMessage,
+} from "../mailCommentEditor";
 import { useMailCards, type MailCardOverlayActions } from "./MailCardsContext";
 import {
   filterMailResultRows,
@@ -77,9 +80,11 @@ export function MailCardResultsView(props: {
   const gt = useGT();
   const markdownStyles = useMarkdownPreviewStyles();
   const {
+    mailRef,
     messages,
     comments,
     canComment,
+    sending,
     openPreview,
     saveResultComment,
     removeComments,
@@ -128,32 +133,32 @@ export function MailCardResultsView(props: {
   };
 
   const editor = useAutosavedCommentEditor({
+    mailId: mailRef.mailId,
     draft: editing,
-    canComment,
+    sending,
+    atLimit: editing?.isNew === true && comments.length >= MAIL_REPLY_MAX_COMMENTS,
     storedText: (id) => comments.find((comment) => comment.id === id)?.text,
-    save: (draft, text) =>
-      saveResultComment({
-        id: draft.id,
-        seq,
-        card: cardId,
-        row: draft.rowId,
-        text,
-      }),
+    isSent: (id) => isMailCommentSent(messages, id),
+    save: (draft, text, options) =>
+      saveResultComment(
+        {
+          id: draft.id,
+          seq,
+          card: cardId,
+          row: draft.rowId,
+          text,
+        },
+        options,
+      ),
     remove: (draft) => removeComments([draft.id]),
     onClose: () => setEditing(null),
-    onRefused: (draft) => {
-      if (draft.isNew && comments.length >= MAIL_REPLY_MAX_COMMENTS) {
-        setLimitRowId(draft.rowId);
-      }
-    },
     flushDraft,
     registerEditor,
   });
+  const problemMessage = useCommentEditorProblemMessage(editor.problem);
 
   useImperativeHandle(actionsRef, () => ({
-    flush: () => {
-      editor.saveAndClose();
-    },
+    flush: () => editor.saveAndClose(),
     dismissActive: () => {
       if (!editor.hasActive()) return false;
       editor.saveAndClose();
@@ -393,15 +398,14 @@ export function MailCardResultsView(props: {
                         <ResultCommentEditor
                           key={comment.id}
                           text={rowEditing.text}
-                          onChangeText={(text) =>
-                            setEditing({
-                              ...rowEditing,
-                              text: text.slice(0, MAIL_COMMENT_MAX_CHARS),
-                            })
-                          }
-                          onCancel={editor.cancel}
+                          canSave={editor.canSave}
+                          problemMessage={problemMessage}
+                          onChangeText={(text) => setEditing({ ...rowEditing, text })}
+                          onCancel={() => {
+                            editor.cancel();
+                          }}
                           onSave={() => {
-                            if (rowEditing.text.trim() === "") return;
+                            if (!editor.canSave) return;
                             editor.saveAndClose();
                           }}
                         />
@@ -430,7 +434,7 @@ export function MailCardResultsView(props: {
                       ),
                     )}
 
-                    {limitRowId === row.id ? (
+                    {limitRowId === row.id && rowEditing === null ? (
                       <View
                         accessibilityLiveRegion="polite"
                         className="rounded-xl border border-warning-border bg-warning px-3 py-2"
@@ -447,15 +451,14 @@ export function MailCardResultsView(props: {
                       <ResultCommentEditor
                         key={rowEditing.id}
                         text={rowEditing.text}
-                        onChangeText={(text) =>
-                          setEditing({
-                            ...rowEditing,
-                            text: text.slice(0, MAIL_COMMENT_MAX_CHARS),
-                          })
-                        }
-                        onCancel={editor.cancel}
+                        canSave={editor.canSave}
+                        problemMessage={problemMessage}
+                        onChangeText={(text) => setEditing({ ...rowEditing, text })}
+                        onCancel={() => {
+                          editor.cancel();
+                        }}
                         onSave={() => {
-                          if (rowEditing.text.trim() === "") return;
+                          if (!editor.canSave) return;
                           editor.saveAndClose();
                         }}
                       />
@@ -639,18 +642,18 @@ function RowCommentItem(props: {
 
 function ResultCommentEditor(props: {
   readonly text: string;
+  readonly canSave: boolean;
+  readonly problemMessage: string | null;
   readonly onChangeText: (text: string) => void;
   readonly onCancel: () => void;
   readonly onSave: () => void;
 }) {
   const gt = useGT();
-  const canSave = props.text.trim() !== "";
   return (
     <View className="gap-2.5 rounded-xl border border-border bg-screen p-3">
       <TextInput
         multiline
         autoFocus
-        maxLength={MAIL_COMMENT_MAX_CHARS}
         accessibilityLabel={gt`Comment on this row…`}
         placeholder={gt`Comment on this row…`}
         placeholderTextColorClassName="accent-placeholder"
@@ -661,13 +664,18 @@ function ResultCommentEditor(props: {
         onChangeText={props.onChangeText}
         className="min-h-[60px] text-sm text-foreground"
       />
+      {props.problemMessage !== null ? (
+        <Text accessibilityRole="alert" textRole="caption" className="text-danger-foreground">
+          {props.problemMessage}
+        </Text>
+      ) : null}
       <View className="flex-row items-center justify-end gap-2">
         <Button label={gt`Cancel`} size="compact" tone="text" onPress={props.onCancel} />
         <Button
           label={gt`Save comment`}
           size="compact"
           tone="primary"
-          disabled={!canSave}
+          disabled={!props.canSave}
           onPress={props.onSave}
         />
       </View>

@@ -13401,7 +13401,7 @@
   "94085cbbb38a0351": "Poszerz panel",
   "d80ba0b64baf79e6": "Zwęż panel",
   "8451b629b604f32b": ["Szerokość: ", ["width"], " pkt"],
-  "7b0aa21dde485b57": "Open",
+  "7b0aa21dde485b57": "Otwórz",
   "bd9f449016e9688c": ["Wycofane przez: ", ["agent"]],
   "5cd690ed3dbf0105": "Odpowiedziano na telefonie",
   "1cf3a866e3da00f6": "Odpowiedziano w aplikacji na komputer",
@@ -13482,8 +13482,8 @@
   "321e7353f923c889": "Komputer i telefon",
   "ea0d9a9cbc3a7d90": ["Limit komentarzy w jednej odpowiedzi: ", ["count"]],
   "9475bfea9b21ca0f": "Wyślij najpierw te, a potem kontynuuj.",
-  "f399c91dbd9f1739": "Delete pin",
-  "d334a053db470e0e": "Comment on this spot…",
+  "f399c91dbd9f1739": "Usuń pinezkę",
+  "d334a053db470e0e": "Skomentuj to miejsce…",
   "6acdf49705564f2e": "Poprzedni obraz",
   "07106e0790c68a7b": "Następny obraz",
   "e38bf1a225138b47": "Ten obraz jest jeszcze w drodze.",
@@ -13492,7 +13492,7 @@
   "f670159808c7f0d6": "Nie udało się wczytać tego obrazu.",
   "84ff2472dc39e638": ["Stuknij, aby umieścić pinezkę komentarza na ", ["name"]],
   "786846ae791ece17": ["Pinezka ", ["number"], ": ", ["comment"]],
-  "032930709b34ba5e": ["New pin ", ["number"]],
+  "032930709b34ba5e": ["Nowa pinezka ", ["number"]],
   "cf75cef28f6e1670": "W drodze",
   "bc4dbb36f324bf16": ["Nadal na ", ["machine"], ": tu brak miejsca"],
   "9eb31446fd7be8ff": "Nie dotarło",
@@ -15300,6 +15300,10 @@
     ]
   ],
   "9b43b9fab70c1694": "Otwórz środowiska",
+  "f42f2ef7515df375": "Poczekaj, aż odpowiedź zakończy wysyłanie.",
+  "ef897ee4dad633e6": ["Komentarze mogą zawierać maksymalnie ", ["max"], " znaków."],
+  "68760e8faf534614": "Ten komentarz został usunięty w innym miejscu. Twój tekst nadal tu jest.",
+  "e046e2fda9697e28": "Nie udało się zapisać tego komentarza.",
   "532d0b25e77cdaf6": ["Wybierz co najmniej ", ["count"], " dla „", ["question"], "” albo nic."],
   "ca495b7c8e6e3d1f": [
     "Maksymalna liczba plików w wiadomości: ",
@@ -19220,7 +19224,7 @@
   "d0ce484f794ecea0": ["Wszystkie (", ["count"], ")"],
   "b50b8da87d02a041": "Filtruj według grupy",
   "30ff4bdce0b555f6": "Wszystkie grupy",
-  "30f6db03422ec848": "Comment",
+  "30f6db03422ec848": "Skomentuj",
   "a4af78cf8b23a43a": [
     [
       "count",

@@ -3,18 +3,20 @@ import { withoutMailComments } from "@t3tools/client-runtime/mail-pins";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
   mailCardOf,
+  type MailCard,
   type MailComment,
   type MailDetail,
   type MailId,
   type MailMessageView,
   type MailReply,
 } from "@t3tools/contracts";
-import { createContext, use, useState, type ReactNode } from "react";
+import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
+import { isMailCommentSent, type CommentSaveOptions } from "../mailCommentEditor";
 import type { MailRef } from "../mailDraft";
 import { useMailPins } from "../MailPins";
-import { MailCardOverlay } from "./MailCardFullView";
+import { MailCardStackModal } from "./MailCardFullView";
 import {
   hasMailHtmlCard,
   hasMailResultRow,
@@ -23,7 +25,7 @@ import {
 } from "./mailCardsLogic";
 
 export interface MailCardOverlayActions {
-  readonly flush: () => void;
+  readonly flush: () => boolean;
   readonly dismissActive?: () => boolean;
 }
 
@@ -40,35 +42,48 @@ export interface MailCardsContextValue {
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
+  readonly sending: boolean;
   readonly openPreview: (seq: number, cardId: string) => void;
   readonly openFull: (seq: number, cardId: string, focus?: CardFocusTarget) => void;
-  readonly saveResultComment: (input: {
-    readonly id: string;
-    readonly seq: number;
-    readonly card: string;
-    readonly row: string;
-    readonly text: string;
-  }) => boolean;
-  readonly saveHtmlComment: (input: {
-    readonly id: string;
-    readonly seq: number;
-    readonly card: string;
-    readonly part?: string | undefined;
-    readonly quote?: string | undefined;
-    readonly text: string;
-  }) => boolean;
+  readonly saveResultComment: (
+    input: {
+      readonly id: string;
+      readonly seq: number;
+      readonly card: string;
+      readonly row: string;
+      readonly text: string;
+    },
+    options?: CommentSaveOptions,
+  ) => boolean;
+  readonly saveHtmlComment: (
+    input: {
+      readonly id: string;
+      readonly seq: number;
+      readonly card: string;
+      readonly part?: string | undefined;
+      readonly quote?: string | undefined;
+      readonly text: string;
+    },
+    options?: CommentSaveOptions,
+  ) => boolean;
   readonly removeComments: (ids: ReadonlyArray<string>) => boolean;
   readonly flushDraft: () => void;
   readonly registerEditor: (flush: () => void) => () => void;
 }
 
-interface OpenedCard {
+export interface OpenedCard {
   readonly stage: "preview" | "full";
   readonly mailId: MailId;
   readonly seq: number;
   readonly cardId: string;
   readonly opening: number;
   readonly focus?: CardFocusTarget | undefined;
+}
+
+export interface ResolvedCardLayer {
+  readonly entry: OpenedCard;
+  readonly message: AgentMailMessage;
+  readonly card: MailCard;
 }
 
 interface CardOverlayState {
@@ -137,6 +152,7 @@ export function MailCardsProvider(props: {
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
+  readonly sending?: boolean | undefined;
   readonly onChange: (update: (reply: MailReply) => MailReply) => boolean;
   readonly onFlushDraft?: (() => void) | undefined;
   readonly onRegisterEditor?: ((flush: () => void) => () => void) | undefined;
@@ -149,6 +165,7 @@ export function MailCardsProvider(props: {
     messages,
     comments,
     canComment,
+    sending = false,
     onChange,
     onFlushDraft,
     onRegisterEditor,
@@ -157,12 +174,18 @@ export function MailCardsProvider(props: {
   const tabActivity = use(NativeWorkspaceTabActivityContext);
   const screenActive = useIsFocused() && (tabActivity?.active ?? true);
   const [overlay, setOverlay] = useState<CardOverlayState>(EMPTY_OVERLAY);
-  if (
-    overlay.stack.length > 0 &&
-    (!screenActive || overlay.stack.some((entry) => entry.mailId !== mail.id))
-  ) {
+  const topActionsRef = useRef<MailCardOverlayActions | null>(null);
+  if (overlay.stack.length > 0 && overlay.stack.some((entry) => entry.mailId !== mail.id)) {
     setOverlay((current) => ({ nextOpening: current.nextOpening, stack: [] }));
   }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes card overlays on tab blur only after the active comment editor settles
+  useEffect(() => {
+    if (screenActive || overlay.stack.length === 0) return;
+    if (topActionsRef.current !== null && !topActionsRef.current.flush()) return;
+    onFlushDraft?.();
+    setOverlay((current) => ({ nextOpening: current.nextOpening, stack: [] }));
+  }, [onFlushDraft, overlay.stack.length, screenActive]);
 
   const findCard = (seq: number, cardId: string) => {
     const message = messages.find(
@@ -232,44 +255,50 @@ export function MailCardsProvider(props: {
     messages,
     comments,
     canComment,
+    sending,
     openPreview,
     openFull,
-    saveResultComment: (input) =>
-      canComment &&
+    saveResultComment: (input, options) =>
+      !sending &&
       hasMailResultRow(messages, input) &&
-      onChange((reply) => withMailResultComment(messages, reply, input)),
-    saveHtmlComment: (input) =>
-      canComment &&
+      onChange((reply) => {
+        if (isMailCommentSent(messages, input.id)) return reply;
+        if (options?.updateOnly && !reply.comments.some((comment) => comment.id === input.id)) {
+          return reply;
+        }
+        return withMailResultComment(messages, reply, input);
+      }),
+    saveHtmlComment: (input, options) =>
+      !sending &&
       hasMailHtmlCard(messages, input) &&
-      onChange((reply) => withMailHtmlComment(messages, reply, input)),
+      onChange((reply) => {
+        if (isMailCommentSent(messages, input.id)) return reply;
+        if (options?.updateOnly && !reply.comments.some((comment) => comment.id === input.id)) {
+          return reply;
+        }
+        return withMailHtmlComment(messages, reply, input);
+      }),
     removeComments: (ids) =>
-      canComment && onChange((reply) => withoutMailComments(messages, reply, ids)),
+      !sending && onChange((reply) => withoutMailComments(messages, reply, ids)),
     flushDraft: () => onFlushDraft?.(),
     registerEditor: (flush) => onRegisterEditor?.(flush) ?? (() => {}),
   };
 
-  const resolvedStack = screenActive
-    ? overlay.stack.flatMap((entry) => {
-        if (entry.mailId !== mail.id) return [];
-        const found = findCard(entry.seq, entry.cardId);
-        return found === null ? [] : [{ entry, ...found }];
-      })
-    : [];
-  const top = resolvedStack.at(-1);
+  const resolvedStack: ReadonlyArray<ResolvedCardLayer> = overlay.stack.flatMap((entry) => {
+    if (entry.mailId !== mail.id) return [];
+    const found = findCard(entry.seq, entry.cardId);
+    return found === null ? [] : [{ entry, ...found }];
+  });
 
   return (
     <MailCardsContext value={value}>
       {children}
-      {top !== undefined ? (
-        <MailCardOverlay
-          stage={top.entry.stage}
-          message={top.message}
-          cardId={top.entry.cardId}
-          card={top.card}
-          opening={top.entry.opening}
-          focus={top.entry.focus}
+      {resolvedStack.length > 0 ? (
+        <MailCardStackModal
+          stack={resolvedStack}
+          topActionsRef={topActionsRef}
           onOpenFull={promoteTopToFull}
-          onClose={closeTop}
+          onCloseTop={closeTop}
         />
       ) : null}
     </MailCardsContext>

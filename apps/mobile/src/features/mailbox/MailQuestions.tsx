@@ -11,8 +11,17 @@ import {
   togglePicked,
 } from "@t3tools/client-runtime/state/mailQuestions";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import { MAIL_COMMENT_MAX_CHARS, type MailAnswer, type OpenMailQuestion } from "@t3tools/contracts";
+import {
+  MAIL_COMMENT_MAX_CHARS,
+  mailCardOf,
+  type EnvironmentId,
+  type MailAnswer,
+  type MailFileView,
+  type MailId,
+  type OpenMailQuestion,
+} from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
+import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
@@ -20,10 +29,15 @@ import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from "rea
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { RadioIndicator } from "../../components/ui/RadioIndicator";
+import { assetImageCacheKey } from "../../lib/assetImageSource";
 import { cn } from "../../lib/cn";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
+import { useImageAssetUrlState } from "../../state/assets";
+import { useEnvironmentQuery } from "../../state/query";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
+import { useOptionalMailCards } from "./cards/MailCardsContext";
+import { mailboxEnvironment } from "./mailboxState";
 import type { MailReplyControl } from "./useMailReply";
 
 type SetAnswer = (answer: MailAnswer | null) => void;
@@ -57,6 +71,9 @@ export function MailQuestions(props: {
           >
             {asRows ? (
               <QuestionRow
+                environmentId={control.mailRef.environmentId}
+                mailId={control.mailRef.mailId}
+                message={message}
                 question={question}
                 answer={answer}
                 isSaid={said !== undefined}
@@ -65,6 +82,9 @@ export function MailQuestions(props: {
               />
             ) : (
               <QuestionSection
+                environmentId={control.mailRef.environmentId}
+                mailId={control.mailRef.mailId}
+                message={message}
                 question={question}
                 place={shown.length > 1 ? `${index + 1}/${shown.length}` : null}
               >
@@ -125,18 +145,175 @@ export function AnswerWords(props: {
   );
 }
 
+function QuestionLogoIcon(props: {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailId;
+  readonly domain: string;
+}) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const { data } = useEnvironmentQuery(
+    mailboxEnvironment.logo({
+      environmentId: props.environmentId,
+      input: { mailId: props.mailId, domain: props.domain },
+    }),
+  );
+  const iconUrl =
+    data?.icon !== null && data?.icon !== undefined && data.icon.startsWith("data:image/")
+      ? data.icon
+      : null;
+  const letter = /[a-z0-9]/i.exec(props.domain)?.[0]?.toUpperCase() ?? "?";
+
+  return (
+    <View
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      className="size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-subtle"
+    >
+      {iconUrl !== null && failedUrl !== iconUrl ? (
+        <Image
+          source={{ uri: iconUrl }}
+          contentFit="contain"
+          accessible={false}
+          style={{ width: 18, height: 18 }}
+          onError={() => setFailedUrl(iconUrl)}
+        />
+      ) : (
+        <Text textRole="caption" className="font-t3-semibold text-foreground-muted">
+          {letter}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+function QuestionPictureIcon(props: {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailId;
+  readonly file: MailFileView | undefined;
+}) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const { environmentId, mailId, file } = props;
+  const resource =
+    file !== undefined && file.state === "here"
+      ? ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const)
+      : null;
+  const asset = useImageAssetUrlState(environmentId, resource);
+  const url = asset._tag === "Success" ? asset.url : null;
+
+  return (
+    <View
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      className="size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-subtle"
+    >
+      {url !== null && failedUrl !== url ? (
+        <Image
+          source={{
+            uri: url,
+            cacheKey: resource ? assetImageCacheKey(environmentId, resource) : undefined,
+          }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          accessible={false}
+          style={StyleSheet.absoluteFill}
+          onError={() => setFailedUrl(url)}
+        />
+      ) : (
+        <SymbolView name="photo" size={14} tintColorClassName="accent-icon-muted" />
+      )}
+    </View>
+  );
+}
+
+function QuestionIcon(props: {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailId;
+  readonly message: AgentMailMessage;
+  readonly icon: OpenMailQuestion["icon"];
+}) {
+  const { environmentId, mailId, message, icon } = props;
+  if (icon === undefined) return null;
+  if ("logo" in icon) {
+    return <QuestionLogoIcon environmentId={environmentId} mailId={mailId} domain={icon.logo} />;
+  }
+  const file = message.files.find(({ name }) => name === icon.picture);
+  return <QuestionPictureIcon environmentId={environmentId} mailId={mailId} file={file} />;
+}
+
+function QuestionPrompt(props: {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailId;
+  readonly message: AgentMailMessage;
+  readonly question: OpenMailQuestion;
+  readonly textClassName: string;
+  readonly containerClassName?: string | undefined;
+}) {
+  const gt = useGT();
+  const cards = useOptionalMailCards();
+  const { environmentId, mailId, message, question, textClassName, containerClassName } = props;
+  const direction = textDirection(question.question);
+  const card =
+    cards === null || question.card === undefined
+      ? undefined
+      : mailCardOf(message.cards, question.card);
+
+  const inner = (
+    <>
+      <QuestionIcon
+        environmentId={environmentId}
+        mailId={mailId}
+        message={message}
+        icon={question.icon}
+      />
+      <Text
+        textRole="body"
+        className={cn("min-w-0 flex-1", textClassName)}
+        style={direction ? { writingDirection: direction } : undefined}
+      >
+        {question.question}
+      </Text>
+      {card !== undefined ? (
+        <View accessible={false} importantForAccessibility="no-hide-descendants">
+          <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-muted" />
+        </View>
+      ) : null}
+    </>
+  );
+
+  if (card !== undefined && question.card !== undefined && cards !== null) {
+    const cardId = question.card;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`Preview ${{ title: card.title }}`}
+        onPress={() => cards.openPreview(message.seq, cardId)}
+        className={cn(
+          "-mx-1.5 min-h-[36px] flex-row items-center gap-2.5 rounded-xl px-1.5 py-1 active:bg-subtle",
+          containerClassName,
+        )}
+      >
+        {inner}
+      </Pressable>
+    );
+  }
+
+  return <View className={cn("flex-row items-center gap-2.5", containerClassName)}>{inner}</View>;
+}
+
 function QuestionRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailId;
+  readonly message: AgentMailMessage;
   readonly question: OpenMailQuestion;
   readonly answer: MailAnswer | undefined;
   readonly isSaid: boolean;
   readonly disabled: boolean;
   readonly setAnswer: SetAnswer;
 }) {
-  const { question, answer, isSaid, disabled, setAnswer } = props;
+  const { environmentId, mailId, message, question, answer, isSaid, disabled, setAnswer } = props;
   const { fontScale } = useWindowDimensions();
   const [containerWidth, setContainerWidth] = useState(0);
   const stackChoices = (containerWidth > 0 && containerWidth < 340) || fontScale >= 1.3;
-  const direction = textDirection(question.question);
   const locked = disabled || isSaid;
 
   return (
@@ -147,13 +324,14 @@ function QuestionRow(props: {
         stackChoices ? "gap-2.5" : "flex-row items-center justify-between gap-3",
       )}
     >
-      <Text
-        textRole="body"
-        className={cn("font-t3-medium text-foreground", !stackChoices && "min-w-0 flex-1")}
-        style={direction ? { writingDirection: direction } : undefined}
-      >
-        {question.question}
-      </Text>
+      <QuestionPrompt
+        environmentId={environmentId}
+        mailId={mailId}
+        message={message}
+        question={question}
+        textClassName="font-t3-medium text-foreground"
+        containerClassName={stackChoices ? undefined : "min-w-0 flex-1"}
+      />
       <View
         accessibilityRole="radiogroup"
         accessibilityLabel={question.question}
@@ -200,12 +378,15 @@ function QuestionRow(props: {
 }
 
 function QuestionSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailId;
+  readonly message: AgentMailMessage;
   readonly question: OpenMailQuestion;
   readonly place: string | null;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
-  const { question, place, children } = props;
+  const { environmentId, mailId, message, question, place, children } = props;
   const { header, multiSelect, minSelections = 1 } = question;
   const howMany =
     multiSelect !== true
@@ -213,7 +394,6 @@ function QuestionSection(props: {
       : minSelections > 1
         ? gt`Select at least ${{ count: minSelections }}`
         : gt`Select all that apply`;
-  const direction = textDirection(question.question);
 
   return (
     <View className="px-4 py-3.5">
@@ -231,13 +411,14 @@ function QuestionSection(props: {
           </Text>
         )}
       </View>
-      <Text
-        textRole="body"
-        className="mt-1.5 font-t3-semibold text-foreground"
-        style={direction ? { writingDirection: direction } : undefined}
-      >
-        {question.question}
-      </Text>
+      <QuestionPrompt
+        environmentId={environmentId}
+        mailId={mailId}
+        message={message}
+        question={question}
+        textClassName="font-t3-semibold text-foreground"
+        containerClassName="mt-1.5"
+      />
       {children}
     </View>
   );

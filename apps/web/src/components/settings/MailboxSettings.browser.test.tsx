@@ -1,4 +1,4 @@
-import { RegistryProvider } from "@effect/atom-react";
+import { RegistryContext } from "@effect/atom-react";
 import {
   AVAILABLE_CONNECTION_STATE,
   BearerConnectionTarget,
@@ -10,6 +10,7 @@ import {
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
+import { Persistence } from "@t3tools/client-runtime/platform";
 import type { RpcSession, WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
 import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
@@ -30,6 +31,8 @@ import {
   WS_METHODS,
   WsRpcGroup,
   type AuthEnvironmentScope,
+  type MailPushSubscription,
+  type MailPushUnsubscribeInput,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
   type ServerSettingsPatch,
@@ -43,6 +46,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { RpcSchema } from "effect/rpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -50,8 +54,13 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { APP_VERSION } from "~/branding";
 import { connectionAtomRuntime } from "~/connection/runtime";
-import * as ConnectionStorage from "~/connection/storage";
 import * as Runtime from "~/lib/runtime";
+import {
+  base64UrlToBytes,
+  bytesToBase64Url,
+  type MailPushBrowserSubscription,
+  type MailPushEnvironment,
+} from "~/mailboxPush";
 
 import { render } from "../../../test/render";
 import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
@@ -81,6 +90,7 @@ interface TestEnvironmentInput {
   readonly httpBaseUrl: string;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly mailboxScreening?: boolean;
+  readonly mailboxPush?: boolean;
   readonly mailboxEnvironmentId?: EnvironmentId | null;
   readonly screenerThreadId?: ThreadId | null;
   readonly managedOrganization?: string;
@@ -154,6 +164,7 @@ function makeServerConfig(spec: TestEnvironmentInput): ServerConfig {
       capabilities: {
         mailbox: true,
         ...(spec.mailboxScreening !== false ? { mailboxScreening: true } : {}),
+        ...(spec.mailboxPush === true ? { mailboxPush: true } : {}),
       },
     },
     auth: AUTH,
@@ -222,10 +233,59 @@ function makeShellState(threads: ReadonlyArray<OrchestrationV2ThreadShell>): Env
   };
 }
 
+const SAMPLE_VAPID_KEY = bytesToBase64Url(new Uint8Array(65).fill(4).buffer);
+const SAMPLE_P256DH = new Uint8Array(65).fill(9).buffer;
+const SAMPLE_AUTH = new Uint8Array(16).fill(3).buffer;
+
+function makePushEnv(overrides?: Partial<MailPushEnvironment>): {
+  readonly env: MailPushEnvironment;
+  readonly getActiveSubscription: () => MailPushBrowserSubscription | null;
+} {
+  let activeSubscription: MailPushBrowserSubscription | null = null;
+  const env: MailPushEnvironment = {
+    isSecureContext: true,
+    protocol: "https:",
+    origin: "https://steddy-compute.tail.ts.net",
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1",
+    platform: "iPhone",
+    maxTouchPoints: 5,
+    standalone: true,
+    isDesktopApp: false,
+    pushManager: {
+      getSubscription: async () => activeSubscription,
+      subscribe: async () => {
+        activeSubscription = {
+          endpoint: "https://web.push.apple.com/QSettingsTest1",
+          options: { applicationServerKey: base64UrlToBytes(SAMPLE_VAPID_KEY).buffer },
+          getKey: (name) => (name === "p256dh" ? SAMPLE_P256DH : SAMPLE_AUTH),
+          unsubscribe: async () => {
+            activeSubscription = null;
+            return true;
+          },
+        };
+        return activeSubscription;
+      },
+    },
+    notificationPermission: "default",
+    requestNotificationPermission: async () => "granted",
+    ...overrides,
+  };
+  return { env, getActiveSubscription: () => activeSubscription };
+}
+
 function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
   const updates: Array<{
     readonly environmentId: EnvironmentId;
     readonly patch: ServerSettingsPatch;
+  }> = [];
+  const pushSubscribes: Array<{
+    readonly environmentId: EnvironmentId;
+    readonly subscription: MailPushSubscription;
+  }> = [];
+  const pushUnsubscribes: Array<{
+    readonly environmentId: EnvironmentId;
+    readonly input: MailPushUnsubscribeInput;
   }> = [];
   const scopesByOrigin = new Map<string, ReadonlyArray<AuthEnvironmentScope>>();
   const shellsByEnv = new Map<EnvironmentId, EnvironmentShellState>();
@@ -320,6 +380,15 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
                 settings: nextSettings,
               });
               return nextSettings;
+            }),
+          [WS_METHODS.mailboxPushKey]: () => Effect.succeed({ publicKey: SAMPLE_VAPID_KEY }),
+          [WS_METHODS.mailboxPushSubscribe]: (subscription: MailPushSubscription) =>
+            Effect.sync(() => {
+              pushSubscribes.push({ environmentId: spec.environmentId, subscription });
+            }),
+          [WS_METHODS.mailboxPushUnsubscribe]: (input: MailPushUnsubscribeInput) =>
+            Effect.sync(() => {
+              pushUnsubscribes.push({ environmentId: spec.environmentId, input });
             }),
         };
 
@@ -422,6 +491,15 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
   );
 
   const sessionsLayer = EnvironmentSessions.layer.pipe(Layer.provide(registryLayer));
+  const cachedServerConfigs = new Map<EnvironmentId, ServerConfig>();
+  const cacheLayer = Layer.succeed(Persistence.EnvironmentCacheStore, {
+    loadServerConfig: (environmentId: EnvironmentId) =>
+      Effect.sync(() => Option.fromUndefinedOr(cachedServerConfigs.get(environmentId))),
+    saveServerConfig: (environmentId: EnvironmentId, config: ServerConfig) =>
+      Effect.sync(() => {
+        cachedServerConfigs.set(environmentId, config);
+      }),
+  } as unknown as Persistence.EnvironmentCacheStore["Service"]);
   const shellsLayer = Layer.succeed(EnvironmentShells.EnvironmentShells, {
     changes: (environmentId: EnvironmentId) =>
       Stream.concat(Stream.make(shellsByEnv.get(environmentId) ?? EMPTY_SHELL_STATE), Stream.never),
@@ -429,16 +507,17 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
 
   const layer = Layer.mergeAll(
     Runtime.layer,
-    ConnectionStorage.layer,
+    cacheLayer,
     sessionsLayer,
-    EnvironmentServers.layer().pipe(
-      Layer.provide(Layer.mergeAll(registryLayer, ConnectionStorage.layer, sessionsLayer)),
+    EnvironmentServers.layer({}).pipe(
+      Layer.provide(Layer.mergeAll(registryLayer, cacheLayer, sessionsLayer)),
     ),
     shellsLayer,
     registryLayer,
   );
 
   const installHttp = (): Disposable => {
+    window.localStorage.clear();
     const realFetch = globalThis.fetch;
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = new URL(
@@ -463,6 +542,7 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
     return {
       [Symbol.dispose]: () => {
         fetchSpy.mockRestore();
+        window.localStorage.clear();
       },
     };
   };
@@ -470,6 +550,8 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
   return {
     layer,
     updates: () => updates,
+    pushSubscribes: () => pushSubscribes,
+    pushUnsubscribes: () => pushUnsubscribes,
     disconnect: (id: EnvironmentId) => {
       if (disconnectQueue !== null) Queue.offerUnsafe(disconnectQueue, id);
     },
@@ -477,18 +559,31 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
   };
 }
 
-function renderMailboxSettings(harness: ReturnType<typeof createSettingsHarness>) {
-  return render(
-    <RegistryProvider initialValues={[[connectionAtomRuntime.layer, harness.layer as never]]}>
+async function renderMailboxSettings(
+  harness: ReturnType<typeof createSettingsHarness>,
+  pushEnv?: MailPushEnvironment,
+) {
+  const registry = AtomRegistry.make({
+    initialValues: [Atom.initialValue(connectionAtomRuntime.layer, harness.layer as never)],
+  });
+  const screen = await render(
+    <RegistryContext.Provider value={registry}>
       <TooltipProvider>
         <ToastProvider>
           <AnchoredToastProvider>
-            <MailboxSettings />
+            <MailboxSettings {...(pushEnv === undefined ? {} : { pushEnv })} />
           </AnchoredToastProvider>
         </ToastProvider>
       </TooltipProvider>
-    </RegistryProvider>,
+    </RegistryContext.Provider>,
   );
+  return {
+    ...screen,
+    async [Symbol.asyncDispose]() {
+      await screen[Symbol.asyncDispose]();
+      registry.dispose();
+    },
+  };
 }
 
 describe("MailboxSettings Screened by", () => {
@@ -722,5 +817,166 @@ describe("MailboxSettings Screened by", () => {
     expect(harness.updates()).toEqual([
       { environmentId: STUDIO, patch: { mailbox: { screenerThreadId: STUDIO_THREAD } } },
     ]);
+  });
+});
+
+describe("MailboxSettings Notify me", () => {
+  it("shows Notify me on a push-capable device, subscribes and unsubscribes on the mailbox machine", async () => {
+    const harness = createSettingsHarness([
+      {
+        environmentId: DESK,
+        label: "Desk",
+        primary: true,
+        httpBaseUrl: window.location.origin,
+        scopes: [AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+        mailboxScreening: false,
+        mailboxPush: true,
+      },
+    ]);
+    const { env, getActiveSubscription } = makePushEnv();
+    using _http = harness.installHttp();
+    await using screen = await renderMailboxSettings(harness, env);
+
+    await expect.element(screen.getByRole("heading", { name: "Mail" })).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Notify me" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Screened by" }).query()).toBeNull();
+
+    const toggle = screen.getByRole("switch", { name: "Notify me" });
+    await expect.element(toggle).toBeEnabled();
+    await expect.element(toggle).not.toBeChecked();
+
+    await userEvent.click(toggle);
+    await expect.element(toggle).toBeChecked();
+    expect(harness.pushSubscribes()).toHaveLength(1);
+    expect(harness.pushSubscribes()[0]?.environmentId).toBe(DESK);
+    expect(getActiveSubscription()?.endpoint).toBe("https://web.push.apple.com/QSettingsTest1");
+
+    await userEvent.click(toggle);
+    await expect.element(toggle).not.toBeChecked();
+    expect(harness.pushUnsubscribes()).toEqual([
+      {
+        environmentId: DESK,
+        input: { endpoint: "https://web.push.apple.com/QSettingsTest1" },
+      },
+    ]);
+    expect(getActiveSubscription()).toBeNull();
+  });
+
+  it.each([
+    [
+      "not_home_screen",
+      { standalone: false, pushManager: null, notificationPermission: null },
+      "Add T3 Code to your Home Screen, then open it from there.",
+    ],
+    [
+      "no_https",
+      { isSecureContext: false, protocol: "http:", origin: "http://100.64.0.2:3780" },
+      "Open T3 Code over HTTPS to turn on notifications.",
+    ],
+    [
+      "permission_denied",
+      { notificationPermission: "denied" as const },
+      "Notifications are blocked. Allow them in your browser or system settings.",
+    ],
+  ] as const)("keeps Notify me visible with a hint for %s", async (_state, overrides, hint) => {
+    const harness = createSettingsHarness([
+      {
+        environmentId: DESK,
+        label: "Desk",
+        primary: true,
+        httpBaseUrl: window.location.origin,
+        scopes: [AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+        mailboxScreening: false,
+        mailboxPush: true,
+      },
+    ]);
+    const { env } = makePushEnv(overrides);
+    using _http = harness.installHttp();
+    await using screen = await renderMailboxSettings(harness, env);
+
+    await expect.element(screen.getByRole("switch", { name: "Notify me" })).toBeDisabled();
+    await expect.element(screen.getByText(hint)).toBeVisible();
+  });
+
+  it("hides Notify me on desktop, unsupported browsers, and servers without mailboxPush", async () => {
+    const pushReady = () =>
+      createSettingsHarness([
+        {
+          environmentId: DESK,
+          label: "Desk",
+          primary: true,
+          httpBaseUrl: window.location.origin,
+          scopes: [AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+          mailboxScreening: false,
+          mailboxPush: true,
+        },
+      ]);
+
+    const desktopHarness = pushReady();
+    {
+      const { env } = makePushEnv({ isDesktopApp: true, pushManager: null });
+      using _http = desktopHarness.installHttp();
+      await using screen = await renderMailboxSettings(desktopHarness, env);
+      expect(screen.getByRole("heading", { name: "Notify me" }).query()).toBeNull();
+      expect(screen.getByRole("heading", { name: "Mail" }).query()).toBeNull();
+    }
+
+    const unsupportedHarness = pushReady();
+    {
+      const { env } = makePushEnv({
+        userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/135.0.0.0",
+        platform: "Linux x86_64",
+        maxTouchPoints: 0,
+        standalone: false,
+        pushManager: null,
+      });
+      using _http = unsupportedHarness.installHttp();
+      await using screen = await renderMailboxSettings(unsupportedHarness, env);
+      expect(screen.getByRole("heading", { name: "Notify me" }).query()).toBeNull();
+      expect(screen.getByRole("heading", { name: "Mail" }).query()).toBeNull();
+    }
+
+    const oldServerHarness = createSettingsHarness([
+      {
+        environmentId: DESK,
+        label: "Desk",
+        primary: true,
+        httpBaseUrl: window.location.origin,
+        scopes: [AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+        mailboxScreening: false,
+        mailboxPush: false,
+      },
+    ]);
+    {
+      const { env } = makePushEnv();
+      using _http = oldServerHarness.installHttp();
+      await using screen = await renderMailboxSettings(oldServerHarness, env);
+      expect(screen.getByRole("heading", { name: "Notify me" }).query()).toBeNull();
+      expect(screen.getByRole("heading", { name: "Mail" }).query()).toBeNull();
+    }
+  });
+
+  it("disables Notify me when the mailbox machine disconnects", async () => {
+    const harness = createSettingsHarness([
+      {
+        environmentId: DESK,
+        label: "Desk",
+        primary: true,
+        httpBaseUrl: window.location.origin,
+        scopes: [AuthSettingsWriteScope, AuthOrchestrationOperateScope],
+        mailboxScreening: false,
+        mailboxPush: true,
+      },
+    ]);
+    const { env } = makePushEnv();
+    using _http = harness.installHttp();
+    await using screen = await renderMailboxSettings(harness, env);
+
+    const toggle = screen.getByRole("switch", { name: "Notify me" });
+    await expect.element(toggle).toBeEnabled();
+
+    harness.disconnect(DESK);
+    await expect.element(toggle).toBeDisabled();
+    await expect.element(screen.getByText("The mailbox machine can't be reached.")).toBeVisible();
   });
 });

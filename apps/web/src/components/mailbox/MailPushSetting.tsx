@@ -57,6 +57,9 @@ function commandErrorText<A, E>(
 }
 
 interface MailPushSettingControlProps {
+  readonly id?: string;
+  readonly title?: string;
+  readonly connected?: boolean;
   readonly canOperate: boolean;
   readonly hasEnvironment: boolean;
   readonly cacheKey: string | null;
@@ -67,6 +70,9 @@ interface MailPushSettingControlProps {
 }
 
 export function MailPushSettingControl({
+  id,
+  title,
+  connected = true,
   canOperate,
   hasEnvironment,
   cacheKey,
@@ -76,6 +82,8 @@ export function MailPushSettingControl({
   env,
 }: MailPushSettingControlProps) {
   const gt = useGT();
+  const label = title ?? gt`Notify me`;
+  const effectiveCanOperate = canOperate && connected;
   const stableGetPublicKey = useStableCallback(getPublicKey);
   const stableRegister = useStableCallback(register);
   const [availability, setAvailability] = useState(() => getMailPushAvailability(env));
@@ -93,7 +101,7 @@ export function MailPushSettingControl({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- verifies browser push key, re-registers on match, and prefetches VAPID key for iOS gesture timing
   useEffect(() => {
-    if (!availability.available || !canOperate) return;
+    if (!availability.available || !effectiveCanOperate) return;
     let active = true;
     const fetchKey = async () => {
       if (cacheKey !== null && cachedKeyRef.current?.cacheKey === cacheKey) {
@@ -145,15 +153,22 @@ export function MailPushSettingControl({
     return () => {
       active = false;
     };
-  }, [availability.available, cacheKey, canOperate, env, stableGetPublicKey, stableRegister]);
+  }, [
+    availability.available,
+    cacheKey,
+    effectiveCanOperate,
+    env,
+    stableGetPublicKey,
+    stableRegister,
+  ]);
 
   const activeState =
-    availability.available && canOperate && subscriptionState.key === cacheKey
+    availability.available && effectiveCanOperate && subscriptionState.key === cacheKey
       ? subscriptionState
-      : { ready: !availability.available || !canOperate, subscribed: false };
+      : { ready: !availability.available || !effectiveCanOperate, subscribed: false };
 
   const handleToggle = async (nextChecked: boolean) => {
-    if (!canOperate || busy) return;
+    if (!effectiveCanOperate || busy) return;
     setErrorMessage(null);
     setBusy(true);
     if (nextChecked) {
@@ -211,9 +226,11 @@ export function MailPushSettingControl({
 
   const blockerMessage = !availability.available
     ? unavailableMessage(availability.reason, gt)
-    : hasEnvironment && !canOperate
-      ? gt`This connection can't change notifications on this machine.`
-      : null;
+    : !connected
+      ? gt`The mailbox machine can't be reached.`
+      : hasEnvironment && !canOperate
+        ? gt`This connection can't change notifications on this machine.`
+        : null;
 
   const status =
     errorMessage !== null ? (
@@ -226,13 +243,14 @@ export function MailPushSettingControl({
 
   return (
     <SettingsRow
-      title={gt`Notify me`}
+      id={id}
+      title={label}
       status={status}
       control={
         <Switch
-          aria-label={gt`Notify me`}
+          aria-label={label}
           checked={availability.available && activeState.subscribed}
-          disabled={!availability.available || !canOperate || !activeState.ready || busy}
+          disabled={!availability.available || !effectiveCanOperate || !activeState.ready || busy}
           onCheckedChange={(checked) => void handleToggle(Boolean(checked))}
         />
       }
@@ -240,11 +258,18 @@ export function MailPushSettingControl({
   );
 }
 
-/** @public */
 export function MailPushSetting({
+  id,
+  title,
+  connected = true,
   environmentId,
+  env,
 }: {
+  readonly id?: string;
+  readonly title?: string;
+  readonly connected?: boolean;
   readonly environmentId: EnvironmentId | null;
+  readonly env?: MailPushEnvironment;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -259,9 +284,13 @@ export function MailPushSetting({
 
   return (
     <MailPushSettingControl
+      {...(id === undefined ? {} : { id })}
+      {...(title === undefined ? {} : { title })}
+      connected={connected}
       canOperate={canOperate}
       hasEnvironment={environmentId !== null}
       cacheKey={environmentId}
+      {...(env === undefined ? {} : { env })}
       getPublicKey={async () => {
         if (environmentId === null) throw new Error(turnOnFallback);
         const result = await fetchPushKey({ environmentId, input: {} });

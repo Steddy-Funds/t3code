@@ -41,7 +41,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  AppState,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -90,6 +89,7 @@ import {
   type MailCommentTableRow,
   type PassageMatchCandidate,
 } from "./mailCommentBlocks";
+import { useAutosavedCommentEditor } from "./mailCommentEditor";
 
 const MAIL_COMMENT_TINT = {
   light: {
@@ -107,13 +107,20 @@ const MAIL_COMMENT_TINT = {
 type ActiveMobileTextEditor =
   | {
       readonly kind: "new";
+      readonly isNew: true;
       readonly id: string;
       readonly target: MailTextTarget;
       readonly anchor: MailTextAnchor;
+      readonly text: string;
+      readonly openedWith: "";
     }
   | {
       readonly kind: "edit";
+      readonly isNew: false;
+      readonly id: string;
       readonly comment: MailTextComment;
+      readonly text: string;
+      readonly openedWith: string;
     };
 
 interface PassageChoiceRequest {
@@ -307,9 +314,9 @@ export function MailTextCommentsProvider(props: {
   const gt = useGT();
   const [prevMailId, setPrevMailId] = useState(mailId);
   const [editor, setEditor] = useState<ActiveMobileTextEditor | null>(null);
+  const [removedOnSave, setRemovedOnSave] = useState(false);
   const [passageChoices, setPassageChoices] = useState<PassageChoiceRequest | null>(null);
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
-  const [hasPendingComment, setHasPendingComment] = useState(false);
   const [selectedDocuments, setSelectedDocuments] = useState<ReadonlyMap<number, string>>(
     () => new Map(),
   );
@@ -320,9 +327,9 @@ export function MailTextCommentsProvider(props: {
   if (prevMailId !== mailId) {
     setPrevMailId(mailId);
     setEditor(null);
+    setRemovedOnSave(false);
     setPassageChoices(null);
     setActiveCommentId(null);
-    setHasPendingComment(false);
     setSelectedDocuments(new Map());
     setDocumentScrollRequest(null);
   }
@@ -330,105 +337,12 @@ export function MailTextCommentsProvider(props: {
     setPassageChoices(null);
   }
 
-  const pendingRef = useRef<{
-    mailId: MailId;
-    editor: ActiveMobileTextEditor | null;
-    text: string;
-    autosaved: boolean;
-  }>({
-    mailId,
-    editor: null,
-    text: "",
-    autosaved: false,
-  });
-  const commitForMailRef = useRef<((forMailId: MailId) => boolean) | null>(null);
-  const flushForMailRef = useRef<((forMailId: MailId) => void) | null>(null);
   const scrollNonceRef = useRef(0);
   const handledScrollNonceRef = useRef(0);
   const blockNodesRef = useRef<Map<string, ViewInstance>>(new Map());
   const commentBlockRef = useRef<Map<string, string>>(new Map());
   const unavailableSourcesRef = useRef<Set<string>>(new Set());
   const pendingJumpRef = useRef<{ mailId: MailId; key: string; commentId: string } | null>(null);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flushes any open comment editor to the previous mail's draft when switching mails or leaving the screen
-  useEffect(() => {
-    return () => {
-      flushForMailRef.current?.(mailId);
-    };
-  }, [mailId]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the open editor with the draft store and flushes when the app leaves foreground
-  useEffect(() => {
-    const unregister = onRegisterEditor?.(() => {
-      commitForMailRef.current?.(mailId);
-    });
-    const subscription = AppState.addEventListener("change", (nextState) => {
-      if (nextState !== "active") flushForMailRef.current?.(mailId);
-    });
-    return () => {
-      unregister?.();
-      subscription.remove();
-    };
-  }, [mailId, onRegisterEditor]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps per-mail draft flush callbacks bound to the active mail's draft updater
-  useEffect(() => {
-    const commitOpen = (forMailId: MailId): boolean => {
-      const pending = pendingRef.current;
-      const active = pending.editor;
-      if (!active || pending.mailId !== forMailId || forMailId !== mailId || !canComment) {
-        return false;
-      }
-      const savedText = active.kind === "edit" ? active.comment.text : "";
-      const trimmed = pending.text.trim();
-      if (trimmed.length === 0 || pending.text.length > MAIL_COMMENT_MAX_CHARS) return false;
-      if (!pending.autosaved && trimmed === savedText.trim()) return false;
-      if (active.kind === "edit") {
-        if (!comments.some((comment) => comment.id === active.comment.id)) return false;
-        let ran = false;
-        let found = false;
-        const applied = onChange((reply) => {
-          ran = true;
-          if (!reply.comments.some((comment) => comment.id === active.comment.id)) return reply;
-          found = true;
-          return withUpdatedMailTextComment(reply, active.comment.id, trimmed);
-        });
-        if (!applied || (ran && !found)) return false;
-        pendingRef.current = { ...pending, autosaved: true };
-        return true;
-      }
-      const alreadyPresent = comments.some((comment) => comment.id === active.id);
-      if (
-        !canCommentOnMailTextTarget(messages, active.target) ||
-        (!alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS)
-      ) {
-        return false;
-      }
-      const applied = onChange((reply) =>
-        withMailTextComment(messages, reply, {
-          id: active.id,
-          ...active.target,
-          ...active.anchor,
-          text: trimmed,
-        }),
-      );
-      if (!applied) return false;
-      pendingRef.current = { ...pending, autosaved: true };
-      return true;
-    };
-
-    commitForMailRef.current = commitOpen;
-    flushForMailRef.current = (forMailId: MailId) => {
-      if (commitOpen(forMailId)) onFlushDraft?.();
-    };
-  }, [canComment, comments, mailId, messages, onChange, onFlushDraft]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending-draft ref after the editor closes
-  useEffect(() => {
-    if (editor === null) {
-      pendingRef.current = { mailId, editor: null, text: "", autosaved: false };
-    }
-  }, [editor, mailId]);
 
   const scrollNode = useStableCallback((node: ViewInstance | null) => {
     if (node) scrollToElement?.(node);
@@ -465,17 +379,6 @@ export function MailTextCommentsProvider(props: {
     } else {
       setDocumentScrollRequest((current) => (current?.seq === seq ? null : current));
     }
-  };
-
-  const closeEditor = () => {
-    pendingRef.current = { mailId, editor: null, text: "", autosaved: false };
-    setEditor(null);
-    setHasPendingComment(false);
-  };
-
-  const handleDraftChange = (text: string, validPendingNew: boolean) => {
-    pendingRef.current = { ...pendingRef.current, text };
-    setHasPendingComment(validPendingNew);
   };
 
   const saveNew = (
@@ -525,59 +428,47 @@ export function MailTextCommentsProvider(props: {
     return onChange((reply) => withMailTextCommentsBack(reply, removed));
   };
 
-  const cancelEditor = () => {
-    const pending = pendingRef.current;
-    const active = pending.editor;
-    if (active && pending.autosaved && pending.mailId === mailId) {
-      if (active.kind === "new") {
-        if (remove([active.id])) onFlushDraft?.();
-      } else if (update(active.comment.id, active.comment.text)) {
-        onFlushDraft?.();
+  const commentEditor = useAutosavedCommentEditor({
+    draft: editor,
+    canComment,
+    requireExistingOnEdit: true,
+    storedText: (id) => comments.find((comment) => comment.id === id)?.text,
+    canSaveDraft: (draft, trimmed) => {
+      if (trimmed.length === 0 || draft.text.length > MAIL_COMMENT_MAX_CHARS) return false;
+      if (draft.isNew) {
+        const alreadyPresent = comments.some((comment) => comment.id === draft.id);
+        if (!canCommentOnMailTextTarget(messages, draft.target)) return false;
+        if (!alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS) return false;
       }
-    }
-    closeEditor();
-  };
-
-  const settleBeforeSend = useStableCallback((): boolean => {
-    const pending = pendingRef.current;
-    const active = pending.editor;
-    if (!active) {
-      pendingRef.current = { mailId, editor: null, text: "", autosaved: false };
-      setHasPendingComment(false);
       return true;
-    }
-    const savedText = active.kind === "edit" ? active.comment.text : "";
-    const trimmed = pending.text.trim();
-    const changed = trimmed !== savedText.trim();
-    if (!pending.autosaved && (!changed || trimmed.length === 0)) {
-      closeEditor();
-      return true;
-    }
-    if (!canComment) return false;
-    if (trimmed.length === 0) {
-      if (active.kind === "new") {
-        if (!remove([active.id])) return false;
-        onFlushDraft?.();
-      } else if (!update(active.comment.id, active.comment.text)) {
-        return false;
+    },
+    save: (draft, trimmed) =>
+      draft.kind === "edit"
+        ? update(draft.id, trimmed)
+        : saveNew(draft.target, draft.anchor, trimmed, draft.id),
+    remove: (draft) => remove([draft.id]),
+    onClose: () => {
+      setEditor(null);
+      setRemovedOnSave(false);
+    },
+    onRefused: (draft, reason) => {
+      if (draft.kind === "edit" && (reason === "removed" || reason === "refused")) {
+        setRemovedOnSave(true);
       }
-      closeEditor();
-      return true;
-    }
-    const tooLong = pending.text.length > MAIL_COMMENT_MAX_CHARS;
-    const alreadyPresent =
-      active.kind === "new" && comments.some((comment) => comment.id === active.id);
-    const atLimit =
-      active.kind === "new" && !alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS;
-    if (tooLong || atLimit) return false;
-    const saved =
-      active.kind === "edit"
-        ? update(active.comment.id, trimmed)
-        : saveNew(active.target, active.anchor, trimmed, active.id);
-    if (!saved) return false;
-    closeEditor();
-    return true;
+    },
+    flushDraft: onFlushDraft,
+    registerEditor: onRegisterEditor,
   });
+
+  const hasPendingComment =
+    editor !== null &&
+    editor.kind === "new" &&
+    editor.text.trim().length > 0 &&
+    editor.text.length <= MAIL_COMMENT_MAX_CHARS &&
+    (comments.some((comment) => comment.id === editor.id) ||
+      comments.length < MAIL_REPLY_MAX_COMMENTS);
+
+  const settleBeforeSend = commentEditor.saveAndClose;
 
   const warnCommentLimit = () => {
     Dialog.alert(
@@ -592,14 +483,20 @@ export function MailTextCommentsProvider(props: {
       warnCommentLimit();
       return;
     }
-    if (!settleBeforeSend()) return;
+    if (!commentEditor.saveAndClose()) return;
     pendingJumpRef.current = null;
-    const next: ActiveMobileTextEditor = { kind: "new", id: uuidv4(), target, anchor };
-    pendingRef.current = { mailId, editor: next, text: "", autosaved: false };
     setPassageChoices(null);
     setActiveCommentId(null);
-    setEditor(next);
-    setHasPendingComment(false);
+    setRemovedOnSave(false);
+    setEditor({
+      kind: "new",
+      isNew: true,
+      id: uuidv4(),
+      target,
+      anchor,
+      text: "",
+      openedWith: "",
+    });
   };
 
   const startPassageSelection = (
@@ -623,20 +520,25 @@ export function MailTextCommentsProvider(props: {
       startNew(target, choices[0]!.anchor);
       return;
     }
-    if (!settleBeforeSend()) return;
+    if (!commentEditor.saveAndClose()) return;
     setPassageChoices({ target, quote, choices });
   };
 
   const openEdit = (comment: MailTextComment) => {
     if (!canComment) return;
-    if (!settleBeforeSend()) return;
+    if (!commentEditor.saveAndClose()) return;
     pendingJumpRef.current = null;
-    const next: ActiveMobileTextEditor = { kind: "edit", comment };
-    pendingRef.current = { mailId, editor: next, text: comment.text, autosaved: false };
     setPassageChoices(null);
     setActiveCommentId(comment.id);
-    setEditor(next);
-    setHasPendingComment(false);
+    setRemovedOnSave(false);
+    setEditor({
+      kind: "edit",
+      isNew: false,
+      id: comment.id,
+      comment,
+      text: comment.text,
+      openedWith: comment.text,
+    });
   };
 
   const focusMountedComment = useStableCallback((comment: MailTextComment, sent: boolean) => {
@@ -767,21 +669,37 @@ export function MailTextCommentsProvider(props: {
       ) : null}
       {editor !== null ? (
         <CommentEditorSheet
-          key={editor.kind === "edit" ? `edit:${editor.comment.id}` : `new:${editor.id}`}
+          key={editor.kind === "edit" ? `edit:${editor.id}` : `new:${editor.id}`}
           editor={editor}
           messages={messages}
           comments={comments}
           canComment={canComment}
-          onDraftChange={handleDraftChange}
-          onSave={(text) =>
+          canSave={commentEditor.canSave}
+          removedElsewhere={commentEditor.removedElsewhere || removedOnSave}
+          hasUnsavedChanges={commentEditor.hasUnsavedChanges}
+          onChangeText={(nextText) => {
+            if (removedOnSave && !commentEditor.removedElsewhere) setRemovedOnSave(false);
+            setEditor((current) =>
+              current !== null && current.id === editor.id
+                ? { ...current, text: nextText }
+                : current,
+            );
+          }}
+          onSave={() => {
+            if (!commentEditor.canSave) return;
+            commentEditor.saveAndClose();
+          }}
+          onDelete={
             editor.kind === "edit"
-              ? update(editor.comment.id, text)
-              : saveNew(editor.target, editor.anchor, text, editor.id)
+              ? () => {
+                  if (remove([editor.id])) commentEditor.discard();
+                }
+              : undefined
           }
-          onDelete={editor.kind === "edit" ? () => remove([editor.comment.id]) : undefined}
-          onOutsideDismiss={settleBeforeSend}
-          onDone={closeEditor}
-          onCancel={cancelEditor}
+          onOutsideDismiss={() => {
+            commentEditor.saveAndClose();
+          }}
+          onCancel={commentEditor.cancel}
         />
       ) : null}
     </MailTextCommentsContext>
@@ -835,11 +753,13 @@ function CommentEditorSheet(props: {
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
-  readonly onDraftChange: (text: string, validPendingNew: boolean) => void;
-  readonly onSave: (text: string) => boolean;
-  readonly onDelete?: (() => boolean) | undefined;
-  readonly onOutsideDismiss: () => boolean;
-  readonly onDone: () => void;
+  readonly canSave: boolean;
+  readonly removedElsewhere: boolean;
+  readonly hasUnsavedChanges: boolean;
+  readonly onChangeText: (text: string) => void;
+  readonly onSave: () => void;
+  readonly onDelete?: (() => void) | undefined;
+  readonly onOutsideDismiss: () => void;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
@@ -849,62 +769,38 @@ function CommentEditorSheet(props: {
     messages,
     comments,
     canComment,
-    onDraftChange,
+    canSave,
+    removedElsewhere,
+    hasUnsavedChanges,
+    onChangeText,
     onSave,
     onDelete,
     onOutsideDismiss,
-    onDone,
+    onCancel,
   } = props;
-  const [text, setText] = useState(editor.kind === "edit" ? editor.comment.text : "");
-  const [removedOnSave, setRemovedOnSave] = useState(false);
+  const { text } = editor;
   const isEdit = editor.kind === "edit";
   const target: MailTextTarget = isEdit
     ? { seq: editor.comment.seq, file: editor.comment.on.file }
     : editor.target;
   const anchor: MailTextAnchor = isEdit ? editor.comment.on : editor.anchor;
   const contextLabel = formatTargetContext(gt, messages, target, anchor);
-  const trimmed = text.trim();
-  const savedText = isEdit ? editor.comment.text.trim() : "";
-  const hasUnsavedChange = trimmed.length > 0 && trimmed !== savedText;
-  const commentExists = !isEdit || comments.some((comment) => comment.id === editor.comment.id);
   const alreadyPresent = !isEdit && comments.some((comment) => comment.id === editor.id);
   const tooLong = text.length > MAIL_COMMENT_MAX_CHARS;
   const atLimit = !isEdit && !alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS;
-  const showRemovedAlert = isEdit && (!commentExists || removedOnSave);
-  const saveDisabled = !canComment || trimmed.length === 0 || tooLong || atLimit;
+  const showRemovedAlert = isEdit && removedElsewhere;
+  const saveDisabled = !canSave;
   const dismissDisabled =
-    tooLong || atLimit || showRemovedAlert || (!canComment && hasUnsavedChange);
+    tooLong || atLimit || showRemovedAlert || (!canComment && hasUnsavedChanges);
   const nearLimit = text.length > MAIL_COMMENT_MAX_CHARS - 200;
   const inputDirection = textDirection(text);
   const labelDirection = textDirection(contextLabel);
-
-  const handleTextChange = (next: string) => {
-    setText(next);
-    if (removedOnSave && commentExists) setRemovedOnSave(false);
-    const validPendingNew =
-      !isEdit &&
-      next.trim().length > 0 &&
-      next.length <= MAIL_COMMENT_MAX_CHARS &&
-      (alreadyPresent || comments.length < MAIL_REPLY_MAX_COMMENTS);
-    onDraftChange(next, validPendingNew);
-  };
-
-  const handleSave = () => {
-    if (saveDisabled) return;
-    if (onSave(trimmed)) {
-      onDone();
-    } else if (isEdit) {
-      setRemovedOnSave(true);
-    }
-  };
 
   return (
     <Sheet
       title={isEdit ? gt`Edit comment` : gt`Add comment`}
       dismissDisabled={dismissDisabled}
-      onClose={() => {
-        onOutsideDismiss();
-      }}
+      onClose={onOutsideDismiss}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -941,7 +837,7 @@ function CommentEditorSheet(props: {
               cursorColorClassName="accent-focus"
               selectionHandleColorClassName="accent-focus"
               value={text}
-              onChangeText={handleTextChange}
+              onChangeText={onChangeText}
               className="max-h-48 min-h-[104px] rounded-xl border border-input-border bg-input px-3.5 py-3 text-base text-foreground"
               style={
                 inputDirection
@@ -983,22 +879,20 @@ function CommentEditorSheet(props: {
                 icon="trash"
                 tone="danger"
                 size="compact"
-                disabled={!canComment || !commentExists}
-                onPress={() => {
-                  if (onDelete()) onDone();
-                }}
+                disabled={!canComment || removedElsewhere}
+                onPress={onDelete}
               />
             ) : (
               <View />
             )}
             <View className="flex-row items-center gap-2">
-              <Button label={gt`Cancel`} tone="secondary" size="compact" onPress={props.onCancel} />
+              <Button label={gt`Cancel`} tone="secondary" size="compact" onPress={onCancel} />
               <Button
                 label={gt({ context: "verb, saves the comment" })`Save`}
                 tone="primary"
                 size="compact"
                 disabled={saveDisabled}
-                onPress={handleSave}
+                onPress={onSave}
               />
             </View>
           </View>

@@ -36,9 +36,15 @@ export interface MailStorageBacking {
 
 export interface KeptPerMail<Kept> {
   readonly ready: () => Promise<void>;
+  readonly isLoaded: () => boolean;
+  readonly onLoaded: (listener: (stored: Readonly<Record<string, Kept>>) => void) => () => void;
   readonly read: () => Readonly<Record<string, Kept>>;
   readonly write: (key: string, value: Kept | null) => void;
   readonly flush: () => Promise<void>;
+}
+
+export interface KeptPerMailOptions<Kept> {
+  readonly merge?: (stored: Kept, current: Kept) => Kept;
 }
 
 export function documentMailBacking(fileName: string): MailStorageBacking {
@@ -69,21 +75,55 @@ export function documentMailBacking(fileName: string): MailStorageBacking {
 export function createKeptPerMail<Kept, Encoded>(
   backing: MailStorageBacking,
   kept: Schema.Codec<Kept, Encoded>,
+  options?: KeptPerMailOptions<Kept>,
 ): KeptPerMail<Kept> {
-  const All = Schema.fromJsonString(Schema.Record(Schema.String, kept));
-  const decode = Schema.decodeUnknownOption(All);
-  const encode = Schema.encodeOption(All);
+  const decodeEntry = Schema.decodeUnknownOption(kept);
+  const encodeEntry = Schema.encodeOption(kept);
+
+  const decodeAll = (raw: string): Record<string, Kept> => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return {};
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const entries: Array<readonly [string, Kept]> = [];
+    for (const [key, value] of Object.entries(parsed)) {
+      const decoded = decodeEntry(value);
+      if (Option.isSome(decoded)) entries.push([key, decoded.value]);
+    }
+    return Object.fromEntries(entries);
+  };
+
+  const encodeAll = (snapshot: Readonly<Record<string, Kept>>): Option.Option<string | null> => {
+    const entries = Object.entries(snapshot);
+    if (entries.length === 0) return Option.some(null);
+    const encodedEntries: Array<readonly [string, Encoded]> = [];
+    for (const [key, value] of entries) {
+      const encoded = encodeEntry(value);
+      if (Option.isNone(encoded)) continue;
+      try {
+        JSON.stringify(encoded.value);
+        encodedEntries.push([key, encoded.value]);
+      } catch {
+        continue;
+      }
+    }
+    if (encodedEntries.length === 0) return Option.none();
+    return Option.some(JSON.stringify(Object.fromEntries(encodedEntries)));
+  };
 
   let data: Record<string, Kept> = {};
   const touched = new Set<string>();
+  const loadListeners = new Set<(stored: Readonly<Record<string, Kept>>) => void>();
   let state: "idle" | "loading" | "loaded" | "failed" = "idle";
   let dirty = false;
   let loading: Promise<void> | null = null;
   let persisting: Promise<void> = Promise.resolve();
 
   const persist = (snapshot: Readonly<Record<string, Kept>>) => {
-    const isEmpty = Object.keys(snapshot).length === 0;
-    const encoded = isEmpty ? Option.some(null) : encode(snapshot);
+    const encoded = encodeAll(snapshot);
     if (Option.isNone(encoded)) return;
     const payload = encoded.value;
     persisting = persisting
@@ -99,14 +139,26 @@ export function createKeptPerMail<Kept, Encoded>(
     loading = backing
       .read()
       .then((raw) => {
+        const stored = raw === null ? {} : decodeAll(raw);
         if (raw !== null) {
-          const stored = Option.getOrElse(decode(raw), () => ({}) as Record<string, Kept>);
-          const merged: Record<string, Kept> = {};
+          const nextEntries: Array<readonly [string, Kept]> = [];
+          const handled = new Set<string>();
           for (const [key, value] of Object.entries(stored)) {
-            if (!touched.has(key)) merged[key] = value;
+            if (!touched.has(key)) {
+              nextEntries.push([key, value]);
+              handled.add(key);
+            } else if (key in data && options?.merge !== undefined) {
+              nextEntries.push([key, options.merge(value, data[key]!)]);
+              handled.add(key);
+              dirty = true;
+            }
           }
-          data = { ...merged, ...data };
+          for (const [key, value] of Object.entries(data)) {
+            if (!handled.has(key)) nextEntries.push([key, value]);
+          }
+          data = Object.fromEntries(nextEntries);
         }
+        for (const listener of Array.from(loadListeners)) listener(stored);
         state = "loaded";
         if (dirty) {
           dirty = false;
@@ -124,6 +176,13 @@ export function createKeptPerMail<Kept, Encoded>(
 
   return {
     ready,
+    isLoaded: () => state === "loaded",
+    onLoaded(listener) {
+      loadListeners.add(listener);
+      return () => {
+        loadListeners.delete(listener);
+      };
+    },
     read: () => data,
     write(key, value) {
       touched.add(key);
@@ -140,7 +199,7 @@ export function createKeptPerMail<Kept, Encoded>(
         return;
       }
       dirty = true;
-      if (state === "idle") void ready();
+      if (state === "idle" || state === "failed") void ready();
     },
     flush: async () => {
       await loading;

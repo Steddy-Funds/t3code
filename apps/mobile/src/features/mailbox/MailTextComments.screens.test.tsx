@@ -154,8 +154,8 @@ async function renderNode(node: ReactNode, registry = makeRegistry()) {
   return container;
 }
 
-async function setTextareaValue(textarea: HTMLTextAreaElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+async function setTextareaValue(textarea: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   await act(async () => {
     setter?.call(textarea, value);
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
@@ -348,7 +348,7 @@ describe("MailTextComments on phone", () => {
     expect(hapticSpy).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Light);
     expect(dom.textContent).toContain("Add comment");
 
-    const input = dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]');
+    const input = dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]');
     await setTextareaValue(input!, "Keep the canary window at 30 minutes");
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
@@ -396,7 +396,7 @@ describe("MailTextComments on phone", () => {
       choices[1]!.click();
     });
     expect(dom.textContent).toContain("Add comment");
-    const input = dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]');
+    const input = dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]');
     await setTextareaValue(input!, "Skip the second check");
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
@@ -427,7 +427,7 @@ describe("MailTextComments on phone", () => {
       wideRow!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Prefer Option B",
     );
     await act(async () => {
@@ -447,7 +447,7 @@ describe("MailTextComments on phone", () => {
       );
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Make it $5",
     );
     await act(async () => {
@@ -626,7 +626,7 @@ describe("MailTextComments on phone", () => {
       dom.querySelector<HTMLElement>('[aria-label="Edit comment: Original note"]')!.click();
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Updated note",
     );
     await act(async () => {
@@ -708,7 +708,7 @@ describe("MailTextComments on phone", () => {
         .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Unsaved note settled on send",
     );
 
@@ -980,7 +980,7 @@ describe("MailTextComments on phone", () => {
         .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Keep during reconnect",
     );
     await renderNode(
@@ -991,9 +991,7 @@ describe("MailTextComments on phone", () => {
         onReplyChange={(reply) => repliesA.push(reply)}
       />,
     );
-    const reconnectInput = dom.querySelector<HTMLTextAreaElement>(
-      'textarea[aria-label^="Comment on"]',
-    );
+    const reconnectInput = dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]');
     expect(reconnectInput?.value).toBe("Keep during reconnect");
     expect(
       dom.querySelector<HTMLElement>('[aria-label="Save"]')?.getAttribute("aria-disabled"),
@@ -1023,7 +1021,7 @@ describe("MailTextComments on phone", () => {
         .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Autosaved new note",
     );
     await act(async () => {
@@ -1066,7 +1064,7 @@ describe("MailTextComments on phone", () => {
       dom.querySelector<HTMLElement>('[aria-label="Edit comment: Original note"]')!.click();
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Edited before background",
     );
     await act(async () => {
@@ -1099,7 +1097,7 @@ describe("MailTextComments on phone", () => {
         .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Saved before put off",
     );
     await act(async () => {
@@ -1127,7 +1125,7 @@ describe("MailTextComments on phone", () => {
         .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Flushed before switching mails",
     );
     await renderNode(
@@ -1185,7 +1183,7 @@ describe("MailTextComments on phone", () => {
     });
     expect(dom.textContent).toContain("Add comment");
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Sentence comment",
     );
     await act(async () => {
@@ -1212,7 +1210,7 @@ describe("MailTextComments on phone", () => {
       rowEl.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Row comment",
     );
     await act(async () => {
@@ -1239,7 +1237,7 @@ describe("MailTextComments on phone", () => {
     });
     const overlong = "a".repeat(MAIL_COMMENT_MAX_CHARS + 40);
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       overlong,
     );
     expect(dom.querySelector("[data-form-sheet]")?.getAttribute("data-dismiss-disabled")).toBe(
@@ -1250,9 +1248,9 @@ describe("MailTextComments on phone", () => {
     await act(async () => {
       closeBtn.click();
     });
-    expect(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')?.value,
-    ).toBe(overlong);
+    expect(dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')?.value).toBe(
+      overlong,
+    );
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
     });
@@ -1290,7 +1288,7 @@ describe("MailTextComments on phone", () => {
         .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Waiting to save",
     );
     await renderNode(
@@ -1332,7 +1330,7 @@ describe("MailTextComments on phone", () => {
       dom.querySelector<HTMLElement>('[aria-label="Edit comment: Original note"]')!.click();
     });
     await setTextareaValue(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
       "Careful rewrite",
     );
 
@@ -1343,9 +1341,9 @@ describe("MailTextComments on phone", () => {
     });
 
     expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
-    expect(
-      dom.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on"]')?.value,
-    ).toBe("Careful rewrite");
+    expect(dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')?.value).toBe(
+      "Careful rewrite",
+    );
     expect(dom.querySelector('[role="alert"]')?.textContent).toContain("removed");
   });
 

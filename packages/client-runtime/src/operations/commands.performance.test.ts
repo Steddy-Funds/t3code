@@ -28,6 +28,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import * as RpcSession from "../rpc/session.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
+import * as MessageSigner from "../platform/messageSigner.ts";
 import { startThreadTurn } from "./commands.ts";
 
 const ROW_COUNT = 600;
@@ -270,6 +271,6 @@ describe("routine command transport budget", () => {
       });
       expect(currentRpcJsonBytes).toBeLessThanOrEqual(MAX_CURRENT_SEND_RPC_JSON_BYTES);
       expect(currentRpcJsonBytes / formerRpcJsonBytes).toBeLessThanOrEqual(0.000_06);
-    }).pipe(Effect.provide(layerTestRandom)),
+    }).pipe(Effect.provide(Layer.merge(layerTestRandom, MessageSigner.unavailableLayer))),
   );
 });

@@ -31,6 +31,7 @@ import { readBoundedDocument } from "./readBoundedDocument";
 import { previewErrorText } from "./previewFailureMessages";
 import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
 import { openPdf } from "./pdfDocument";
+import { SaveFileAction } from "./SaveFileAction";
 import {
   currentPdfPage,
   pdfFindIncludes,
@@ -276,6 +277,7 @@ export default function PdfViewer(props: {
   onViewChange?: (view: PdfViewState) => void;
   onOpenLink?: (url: string, event: MouseEvent) => void;
   actions?: ReactNode;
+  saveAs?: string | undefined;
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
@@ -430,6 +432,16 @@ export default function PdfViewer(props: {
     setRetrying(true);
     setRevision((value) => value + 1);
   };
+  const readFile = async () =>
+    pdf === null ? src : new Blob([(await pdf.getData()).slice()], { type: "application/pdf" });
+  const actions = (
+    <>
+      {props.actions}
+      {props.saveAs === undefined ? null : (
+        <SaveFileAction name={props.saveAs} readFile={readFile} />
+      )}
+    </>
+  );
   const showLoadAnyway = downloadTooLarge !== null && !allowLargeFile;
   const loadLargePdf = () => {
     setLoadAnyway(true);
@@ -775,7 +787,7 @@ export default function PdfViewer(props: {
           >
             <PlusIcon className="size-3.5" />
           </FileSurfaceAction>
-          {props.actions}
+          {actions}
         </div>
       ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -865,7 +877,7 @@ export default function PdfViewer(props: {
           {error ? (
             <FileSurfaceFailure
               message={error}
-              actions={showLoadAnyway ? undefined : props.actions}
+              actions={showLoadAnyway ? undefined : actions}
               onRetry={downloadTooLarge ? undefined : retry}
               downloadSize={{ src, sizeBytes: downloadTooLarge?.sizeBytes }}
               onLoadAnyway={showLoadAnyway ? loadLargePdf : undefined}

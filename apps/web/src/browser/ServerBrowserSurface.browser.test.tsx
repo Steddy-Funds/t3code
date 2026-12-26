@@ -9,7 +9,8 @@ import type {
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { act, fakeTimers, render } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
+import { savedFile } from "../../test/savedFile";
 
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn<(target: unknown, handlers: PreviewStreamEvents) => unknown>(),
@@ -540,5 +541,45 @@ describe("ServerBrowserSurface frame cap", () => {
     ];
     expect(second.maxWidth).toBeGreaterThan(first.maxWidth);
     expect(second.maxHeight).toBeGreaterThan(first.maxHeight);
+  });
+});
+
+describe("ServerBrowserSurface PDF", () => {
+  it("opens a PDF in T3 Code's viewer, where it can be saved", async () => {
+    setup();
+    const pdf = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj
+4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj
+trailer<</Root 1 0 R>>`;
+    const pdfUrl = "https://environment.test/api/assets/grant/Q4%20plan.pdf#page=2";
+    const answers = [new Response(pdf)];
+    const originalFetch = globalThis.fetch;
+    using _fetch = stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      input === pdfUrl
+        ? Promise.resolve(answers.shift() ?? new Response(null, { status: 403 }))
+        : originalFetch(input, init),
+    );
+    const container = document.createElement("div");
+    container.style.cssText = "width: 500px; height: 400px; display: flex;";
+    await using screen = await render(
+      <ServerBrowserSurface
+        environmentId={EnvironmentId.make("environment-pdf")}
+        threadId="thread-pdf"
+        tabId="tab-pdf"
+        pdfUrl={pdfUrl}
+        visible
+        className="flex-1"
+      />,
+      { container },
+    );
+
+    await expect
+      .element(screen.getByText("2 / 2 pages", { exact: true }), { timeout: 10_000 })
+      .toBeVisible();
+    expect(container.querySelector("embed, object, iframe")).toBeNull();
+    const saved = await savedFile(() => screen.getByRole("button", { name: "Save file" }).click());
+    expect(saved).toEqual({ name: "Q4 plan.pdf", text: pdf });
   });
 });

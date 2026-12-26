@@ -744,6 +744,7 @@ describe("PreviewManager", () => {
         const goBack = vi.fn();
         const goForward = vi.fn();
         const send = vi.fn();
+        const host = makeTestHostWebContents();
         // Electron counts the webview's initial about:blank as a back entry.
         let firstEntryUrl = "about:blank";
         Object.assign(preview.webContents, {
@@ -756,6 +757,7 @@ describe("PreviewManager", () => {
             goForward,
           },
           getZoomFactor: () => 2,
+          hostWebContents: host,
           send,
         });
         fromId.mockReturnValue(preview.webContents);
@@ -785,8 +787,10 @@ describe("PreviewManager", () => {
         expect(press("mouseUp", "forward")).toHaveBeenCalledOnce();
         expect(goForward).toHaveBeenCalledOnce();
         for (const button of ["left", "right"]) {
+          host.executeJavaScript.mockClear();
           expect(press("mouseDown", button)).not.toHaveBeenCalled();
           expect(press("mouseUp", button)).not.toHaveBeenCalled();
+          expect(host.executeJavaScript).toHaveBeenCalledOnce();
         }
         expect(goBack).toHaveBeenCalledOnce();
         expect(goForward).toHaveBeenCalledOnce();

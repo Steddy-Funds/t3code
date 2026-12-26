@@ -351,6 +351,15 @@ export function timelineEntryIsPersistentResourceCard(entry: TimelineEntry): boo
   );
 }
 
+export function timelineEntryAsksForSecret(entry: TimelineEntry): boolean {
+  if (entry.kind !== "event" || entry.projectedItem.visibility !== "local") return false;
+  const { item } = entry.projectedItem;
+  return (
+    (item.type === "secret_request" && item.secretStatus === "pending") ||
+    (item.type === "link_request" && item.linkStatus === "pending")
+  );
+}
+
 function projectedItemCreatedAt(row: OrchestrationV2ProjectedTurnItem): string {
   return DateTime.formatIso(row.item.startedAt ?? row.item.updatedAt);
 }

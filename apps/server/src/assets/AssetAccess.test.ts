@@ -41,6 +41,7 @@ import { FreeDiskBytes } from "./AttachmentUpload.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as StillCopies from "../htmlRender/StillCopies.ts";
 import * as MailArrivals from "../mailbox/MailArrivals.ts";
 import * as Mailbox from "../mailbox/Mailbox.ts";
 import * as MailFiles from "../mailbox/MailFiles.ts";
@@ -248,6 +249,7 @@ const layerTest = Layer.mergeAll(
     Layer.provideMerge(ServerSecretStore.layer.pipe(Layer.provide(layerConfig))),
   ),
   WorkspacePreviewRevisions.layer,
+  StillCopies.layerEmpty,
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) => {

@@ -34,7 +34,11 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { openMediaFile } from "../assets/MediaFile.ts";
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
-import { createAttachmentId, createPendingAttachmentId } from "../attachmentStore.ts";
+import {
+  createAttachmentId,
+  createPendingAttachmentId,
+  removeAttachmentFiles,
+} from "../attachmentStore.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
@@ -43,6 +47,7 @@ import * as HeadlessChrome from "./headlessChrome.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
+import * as StillCopies from "./StillCopies.ts";
 
 const MIB = 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * MIB;
@@ -573,6 +578,7 @@ const make = Effect.gen(function* () {
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
   const threadViewers = yield* ThreadViewers.ThreadViewers;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const stillCopies = yield* StillCopies.StillCopies;
   const services = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
   >();
@@ -733,6 +739,7 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new HtmlRenderStoreError({ cause })),
       Effect.uninterruptible,
       Effect.andThen(recordInTimeline ? measure(html) : Effect.undefined),
+      Effect.tap(() => (recordInTimeline ? stillCopies.draw(filePath) : Effect.void)),
       Effect.andThen((heights) => {
         const reference: HtmlRenderReference = {
           ...baseReference,
@@ -756,7 +763,7 @@ const make = Effect.gen(function* () {
       Effect.onError(() =>
         Effect.all(
           [
-            fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore),
+            removeAttachmentFiles(fileSystem, filePath).pipe(Effect.ignore),
             ...(recordInTimeline
               ? [
                   mcpSessions
@@ -829,4 +836,4 @@ const make = Effect.gen(function* () {
   return HtmlRender.of({ prepare, publish, preview });
 });
 
-export const layer = Layer.effect(HtmlRender, make);
+export const layer = Layer.effect(HtmlRender, make).pipe(Layer.provide(StillCopies.layer));

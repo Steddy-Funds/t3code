@@ -218,6 +218,23 @@ const sendPointerPress = async (
   }
 };
 
+export const reportPressToHost = (webContents: Electron.WebContents) => {
+  const host = webContents.hostWebContents;
+  if (!host || host.isDestroyed()) return;
+  host
+    .executeJavaScript(`(() => {
+      for (const webview of document.querySelectorAll("webview")) {
+        try {
+          if (webview.getWebContentsId() !== ${webContents.id}) continue;
+        } catch {
+          continue;
+        }
+        webview.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+      }
+    })()`)
+    .catch(() => {});
+};
+
 /** Calls `listener` once the frame session detaches, at once if it already has; returns a stop. */
 export type FrameDetachWatch = (sessionId: string, listener: () => void) => () => void;
 

@@ -79,8 +79,13 @@ export function extractedTextPath(path: string) {
   return textSidecars(path)[0];
 }
 
+export function stillCopyPath(path: string) {
+  return `${path}.still.json`;
+}
+
 export function attachmentStoragePaths(path: string) {
-  return [path, ...textSidecars(path)];
+  const still = NodePath.extname(path).toLowerCase() === ".html" ? [stillCopyPath(path)] : [];
+  return [path, ...still, ...textSidecars(path)];
 }
 
 export function normalizeAttachmentRelativePath(rawRelativePath: string): string | null {

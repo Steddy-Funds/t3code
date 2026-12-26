@@ -201,7 +201,7 @@
       "includeEntryExports": true,
       // The HTML render generator bundles these entries by path.
       "entry": [
-        "src/htmlRender/{bootstrap,composerPanel,escape,filePreviewScroll,nativeOpenImage}.js!",
+        "src/htmlRender/{bootstrap,composerPanel,escape,filePreviewScroll,nativeOpenImage,still,stillClean,stillHooks}.js!",
       ],
     },
     "packages/effect-acp": {

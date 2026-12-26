@@ -672,6 +672,21 @@ it.layer(
     }),
   );
 
+  it.effect("keeps other sites from framing the app without a policy its blob: pages inherit", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-frames-" });
+      yield* fs.writeFileString(path.join(staticDir, "index.html"), "<html>app</html>");
+      const request = yield* makeStaticRequest(staticDir);
+      for (const resource of ["/", "/index.html", "/threads/example"]) {
+        const { headers } = yield* request(resource);
+        expect(headers["x-frame-options"]).toBe("DENY");
+        expect(headers["content-security-policy"]).toBeUndefined();
+      }
+    }),
+  );
+
   it.effect("serves changed HTML when deployments preserve its size and timestamp", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -698,8 +713,6 @@ it.layer(
         expect(response.status).toBe(200);
         expect(yield* response.text).toBe(nextHtml);
         expect(response.headers["cache-control"]).toBe("no-cache");
-        expect(response.headers["content-security-policy"]).toBe("frame-ancestors 'none'");
-        expect(response.headers["x-frame-options"]).toBe("DENY");
         expect(response.headers["etag"]).toBeUndefined();
         expect(response.headers["last-modified"]).toBeUndefined();
       }

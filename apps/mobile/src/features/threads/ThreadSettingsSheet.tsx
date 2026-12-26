@@ -314,6 +314,7 @@ type ThreadSettingsSessionProps = {
   readonly cwd: string | null;
   /** The thread works in a sandbox, or this draft starts in one. */
   readonly sandboxed?: boolean;
+  readonly opensAtBudget?: boolean;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
@@ -333,9 +334,11 @@ export type ExistingThreadSettingsRouteParams = {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly draftKey: string;
+  readonly opensAtBudget: boolean;
 };
 
 type ThreadSettingsSessionValue = {
+  readonly opensAtBudget: boolean;
   readonly environmentId: EnvironmentId | null;
   readonly threadId: ThreadId | null;
   readonly providerInstanceId?: ProviderInstanceId;
@@ -605,6 +608,7 @@ function ThreadSettingsSessionProvider(
     props.cwd && scannedInstanceId ? { instanceId: scannedInstanceId, cwd: props.cwd } : null;
 
   const value = {
+    opensAtBudget: props.opensAtBudget ?? false,
     environmentId,
     threadId: props.threadId ?? null,
     ...(providerInstanceId ? { providerInstanceId } : {}),
@@ -1161,6 +1165,7 @@ function ThreadSettingsMainContent(props: {
       });
   };
   const [listLoaded, setListLoaded] = useState(false);
+  const [landsOnOptions, setLandsOnOptions] = useState(session.opensAtBudget);
   // Android can drop the first frame of a reduced-motion fade, leaving rows invisible.
   const reducedMotion = useReducedMotion();
   const reduceMotionEnabled = useReduceMotionEnabled();
@@ -1286,7 +1291,7 @@ function ThreadSettingsMainContent(props: {
       <View className="my-2 w-px bg-foreground/[0.08]" />
       <View className="flex-1" onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
         <View className={cn("flex-1", pinsOptions && "min-h-[80px]")}>
-          {
+          {landsOnOptions && height === 0 ? null : (
             // oxlint-disable-next-line t3code/require-registered-list-scroll -- Sheet content; sheets sit outside workspace columns and keep their own header handling.
             <AnimatedLegendList
               alwaysBounceVertical
@@ -1312,12 +1317,16 @@ function ThreadSettingsMainContent(props: {
                   <RefreshControl refreshing={isRefreshingProviders} onRefresh={refreshProviders} />
                 ) : undefined
               }
-              onLoad={() => setListLoaded(true)}
+              initialScrollAtEnd={landsOnOptions && !pinsOptions}
+              onLoad={() => {
+                setListLoaded(true);
+                setLandsOnOptions(false);
+              }}
               renderItem={renderCatalogItem}
               showImmediately
               showsVerticalScrollIndicator={false}
             />
-          }
+          )}
           {props.topInset > 0 ? <PickerFade edge="top" colorClassName="accent-screen" /> : null}
           {pinsOptions ? <PickerFade edge="bottom" colorClassName="accent-screen" /> : null}
         </View>
@@ -1440,6 +1449,7 @@ export function ExistingThreadSettingsRouteScreen({
       key={draftKey}
       environmentId={selectedThread.environmentId}
       threadId={selectedThread.id}
+      opensAtBudget={route.params.opensAtBudget}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       sandboxed={sandboxed}

@@ -17,6 +17,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   formatBudgetUsd,
   moneyLeftWords,
+  budgetRowWords,
+  budgetToWatch,
+  hasOthersToShow,
   nearWords,
   notCountedWords,
   readTypedUsd,
@@ -31,6 +34,7 @@ import {
   usedWords,
   whereItStopsWords,
   type BudgetedThread,
+  stoppedComposerPlaceholder,
 } from "./threadBudget.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { isTopThread, stopsWithoutAmount } from "./threadBudgetAmountOff.ts";
@@ -228,6 +232,17 @@ describe("the row's mark", () => {
     expect(timeLeftWords(0)).toBe("1m late");
   });
 
+  it("names the amount or the date it is about in the row above the composer", () => {
+    const row = (iso: string, usedUsd: number) =>
+      budgetRowWords(
+        threadBudgetView(budget({ dueAt: at(iso) }), amounts({ usedUsd }), NOW),
+        clock,
+      );
+    expect(row("2027-01-06T08:00:00Z", 539)).toBeNull();
+    expect(row("2027-01-06T08:00:00Z", 684)).toEqual({ left: "$84 over", about: "$600" });
+    expect(row("2027-01-05T17:40:00Z", 684)).toEqual({ left: "20m late", about: "17:40" });
+  });
+
   it("says where it stops from the server's stop alone", () => {
     const dueAt = at("2027-01-05T17:30:00Z");
     const view = threadBudgetView(budget({ dueAt }), amounts(), NOW);
@@ -245,6 +260,26 @@ describe("a stopped thread", () => {
   const cause = (id: string) => ({
     cutRunId: null,
     causes: [{ type: "budget" as const, id, at: "2027-01-05T17:30:00Z" }],
+  });
+
+  it("is not watched any more, and can be told to go on only when its own budget stopped it", () => {
+    const thread = (causes: ReadonlyArray<string>) => ({
+      settledOverride: null,
+      source: {
+        budget: budget(),
+        ...(causes.length === 0
+          ? {}
+          : { pause: { cutRunId: null, causes: causes.flatMap((id) => cause(id).causes) } }),
+      },
+    });
+    expect(budgetToWatch(thread([]))).toEqual(budget());
+    expect(budgetToWatch({ ...thread([]), settledOverride: "settled" })).toBeNull();
+    expect(budgetToWatch(thread([OWN]))).toBeNull();
+    expect(stoppedComposerPlaceholder(thread([]).source)).toBeNull();
+    expect(stoppedComposerPlaceholder(thread([OWN]).source)).toBe(
+      "Ask something, or tell it to go on",
+    );
+    expect(stoppedComposerPlaceholder(thread([OWN, ABOVE]).source)).toBe("Ask it something");
   });
 
   it("is stopped only by a pause of a budget", () => {
@@ -423,6 +458,13 @@ describe("by agent", () => {
     const all = threadBudgetBreakdown(read, { nowMs: NOW, showAll: true });
     expect(all.agents).toHaveLength(7);
     expect(all.more).toEqual({ count: 3, usedUsd: 4, canOpen: false });
+  });
+
+  it("has something to show only with an agent or an app call", () => {
+    const alone = { agents: [], rest: { agents: 0, usedUsd: 0 }, apps: [] };
+    expect(hasOthersToShow(alone)).toBe(false);
+    expect(hasOthersToShow({ ...alone, rest: { agents: 1, usedUsd: 0 } })).toBe(true);
+    expect(hasOthersToShow({ ...alone, apps: read.apps })).toBe(true);
   });
 
   it("names what isn't counted", () => {

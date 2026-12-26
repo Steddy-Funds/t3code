@@ -47,6 +47,19 @@ describe("newWaitingMails", () => {
     expect(third.arrived).toEqual([]);
   });
 
+  it.each(["answered", "done"] as const)(
+    "stays quiet on Undo of %s but notifies when the agent gives the turn back",
+    (outcome) => {
+      const held = { state: "held", outcome, undoUntil: until } as const;
+      const first = newWaitingMails(null, { environmentId, mails: [mail(1, held), mail(2, held)] });
+      const returned = mail(2, open, "2026-12-25T10:01:00.000Z");
+      const next = { environmentId, mails: [mail(1, open), returned] };
+      const second = newWaitingMails(first.snapshot, next);
+      expect(second.arrived).toEqual([returned]);
+      expect(newWaitingMails(second.snapshot, next).arrived).toEqual([]);
+    },
+  );
+
   it("notifies once at the scheduled return, never on Undo or Bring back now", () => {
     const first = newWaitingMails(null, {
       environmentId,

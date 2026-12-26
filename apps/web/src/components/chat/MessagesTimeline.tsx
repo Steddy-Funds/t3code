@@ -44,6 +44,7 @@ import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRunt
 import { flushSync } from "react-dom";
 import { observeResize } from "~/lib/observeResize";
 import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
+import { useStillFramedPages } from "~/hooks/useFramedPage";
 import { useStableCallback } from "~/hooks/useStableCallback";
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
@@ -76,7 +77,11 @@ import {
   type LegendListRef,
   type MaintainScrollAtEndOptions,
 } from "@legendapp/list/react";
-import { type PendingApproval, type TimelineEntry } from "../../session-logic";
+import {
+  type PendingApproval,
+  type TimelineEntry,
+  timelineEntryAsksForSecret,
+} from "../../session-logic";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
 import { type ChatFileAttachment, type TurnDiffSummary } from "../../types";
 import {
@@ -544,6 +549,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (config) => config?.environment.platform.os === "windows",
   );
   const gt = useGT();
+  useStillFramedPages(timelineEntries.some(timelineEntryAsksForSecret));
   const canvas = use(ChatCanvasTimelineContext);
   const previewEndInset = canvas?.previewEndInset;
   const contentInsetEndAdjustment =

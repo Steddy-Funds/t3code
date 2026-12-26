@@ -15,11 +15,13 @@ import {
   type PreviewStreamViewport,
   previewStreamHostSetupMessage,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
-import type {
-  EnvironmentId,
-  PreviewStreamHostSetup,
-  PreviewViewportSetting,
+import {
+  type EnvironmentId,
+  type PreviewStreamHostSetup,
+  type PreviewViewportSetting,
+  ThreadId,
 } from "@t3tools/contracts";
+import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -36,6 +38,7 @@ import {
 } from "react";
 import { type M, getMessages, msg, T, useGT, useMessages } from "gt-react";
 
+import { BrowserDocumentFrame } from "~/components/files/BrowserDocumentFrame";
 import { AgentCursorMark } from "~/components/preview/AgentBrowserCursor";
 import { CommandBlock } from "~/components/CommandBlock";
 import { Button } from "~/components/ui/button";
@@ -48,6 +51,9 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
 import { observeResize } from "~/lib/observeResize";
+
+const assetFileName = (url: string) =>
+  safeDecodeURIComponent(new URL(url).pathname.split("/").at(-1) ?? "");
 
 export interface ServerBrowserHandle {
   readonly navigate: (url: string) => void;
@@ -989,12 +995,15 @@ export function ServerBrowserSurface(props: {
       </div>
       <div className="relative min-h-0 flex-1">
         {pdfUrl ? (
-          <embed
-            src={pdfUrl}
-            type="application/pdf"
-            title={gt`PDF document`}
-            className="absolute inset-0 z-10 size-full border-0"
-          />
+          <div className="absolute inset-0 z-10 flex flex-col bg-background">
+            <BrowserDocumentFrame
+              pdf
+              src={pdfUrl}
+              title={gt`PDF document`}
+              threadRef={{ environmentId, threadId: ThreadId.make(threadId) }}
+              pdfSaveAs={assetFileName(pdfUrl)}
+            />
+          </div>
         ) : null}
         <canvas
           ref={canvasRef}

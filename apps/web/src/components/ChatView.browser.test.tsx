@@ -1329,7 +1329,9 @@ it("a composer panel only fills the thread draft and leaves quick actions alone"
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const editor = page.getByTestId("composer-editor");
   const frame = page.getByTitle("Schedule", { exact: true });
-  const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Schedule", { exact: true }));
+  const picker = page.frameLocator(
+    page.frameLocator(frame).getByTitle("Schedule", { exact: true }),
+  );
   await expect.element(page.getByRole("button", { name: "Skip this run" })).toBeVisible();
   await expect.element(frame).toBeVisible();
   expect(editor.element().textContent).toBe("");
@@ -1460,7 +1462,9 @@ it("a composer panel in an open mail only fills the visible reply", async () => 
   expect(document.body.innerText).not.toContain("slot.html");
   await expect.element(editor).toHaveValue("");
   await editor.fill("Keep the backup.");
-  const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Schedule", { exact: true }));
+  const picker = page.frameLocator(
+    page.frameLocator(frame).getByTitle("Schedule", { exact: true }),
+  );
   await picker.getByRole("button", { name: "Monday" }).click();
   await expect.element(editor).toHaveValue("Keep the backup.\n\nMonday");
   await editor.fill("Keep the backup.\n\nMonday after 9");

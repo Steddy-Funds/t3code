@@ -563,10 +563,7 @@ function composerPanelRelayFrameSource(src: string): string {
   ) {
     return "'none'";
   }
-  const path = url.pathname
-    .replaceAll(";", "%3B")
-    .replaceAll(",", "%2C")
-    .replaceAll("'", "%27");
+  const path = url.pathname.replaceAll(";", "%3B").replaceAll(",", "%2C").replaceAll("'", "%27");
   const expression = `${url.origin}${path}`;
   return /[\s'"<>]/.test(expression) ? "'none'" : expression;
 }

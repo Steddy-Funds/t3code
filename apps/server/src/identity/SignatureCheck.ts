@@ -14,6 +14,8 @@ import {
   SignedStatement,
   ThreadId,
 } from "@t3tools/contracts";
+import { sha256Hex } from "@t3tools/shared/signedText";
+import { stableStringify } from "@t3tools/shared/relaySigning";
 import {
   compareIsoInstants,
   inspectPublicKey,
@@ -51,7 +53,7 @@ export type MessageSignatureAttachCommand = Extract<
   { readonly type: "message.signature.attach" }
 >;
 
-export class SignatureAttachDispatcher extends Context.Service<
+class SignatureAttachDispatcher extends Context.Service<
   SignatureAttachDispatcher,
   {
     readonly attach: (command: MessageSignatureAttachCommand) => Effect.Effect<void, IdentityError>;
@@ -132,6 +134,7 @@ interface SignedMessageRow {
   readonly verdict_is: string;
   readonly verdict_json: string;
   readonly checked_at: string;
+  readonly verified_at: string | null;
 }
 
 const toStorageError = (message: string) => (cause: unknown) =>
@@ -184,7 +187,7 @@ const make = Effect.gen(function* () {
 
   yield* sql`
     CREATE TABLE IF NOT EXISTS signed_messages (
-      signature_hash TEXT PRIMARY KEY,
+      signature_hash TEXT NOT NULL,
       environment_id TEXT NOT NULL,
       thread_id TEXT NOT NULL,
       message_id TEXT NOT NULL,
@@ -195,9 +198,16 @@ const make = Effect.gen(function* () {
       context_json TEXT,
       verdict_is TEXT NOT NULL,
       verdict_json TEXT NOT NULL,
-      checked_at TEXT NOT NULL
+      checked_at TEXT NOT NULL,
+      verified_at TEXT,
+      PRIMARY KEY (signature_hash, environment_id, thread_id, message_id)
     )
   `.pipe(Effect.mapError(toStorageError("Could not initialize signed_messages table.")));
+
+  yield* sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS signed_messages_verified_signature
+    ON signed_messages (signature_hash) WHERE verified_at IS NOT NULL
+  `.pipe(Effect.mapError(toStorageError("Could not initialize verified signature index.")));
 
   yield* sql`
     CREATE INDEX IF NOT EXISTS signed_messages_fingerprint_verdict
@@ -206,11 +216,10 @@ const make = Effect.gen(function* () {
 
   const readBySignatureHash = (signatureHash: string) =>
     sql<SignedMessageRow>`
-      SELECT
-        signature_hash, environment_id, thread_id, message_id, fingerprint,
-        statement_json, armored, text, context_json, verdict_is, verdict_json, checked_at
+      SELECT *
       FROM signed_messages
       WHERE signature_hash = ${signatureHash}
+      ORDER BY verified_at IS NOT NULL DESC LIMIT 1
     `.pipe(
       Effect.map((rows) => rows[0] ?? null),
       Effect.mapError(toStorageError("Could not read signed_messages row.")),
@@ -270,20 +279,21 @@ const make = Effect.gen(function* () {
         const existing = yield* readBySignatureHash(verified.signatureHash);
         if (
           existing !== null &&
-          existing.verdict_is === "valid" &&
+          existing.verified_at !== null &&
           existing.environment_id === ownerEnvId &&
           existing.thread_id === ownerThreadId &&
           existing.message_id === claimMessageId &&
           verified.signerKey?.removedAt !== undefined &&
-          compareIsoInstants(existing.checked_at, verified.signerKey.removedAt) < 0
+          compareIsoInstants(existing.verified_at, verified.signerKey.removedAt) < 0
         ) {
+          const prior = existing.verified_at;
           verified = yield* Effect.tryPromise({
             try: () =>
               verifyMessageSignature(
                 signature,
                 text,
                 roster,
-                verifyOptionsFromContext(context, checkedAt, existing.checked_at),
+                verifyOptionsFromContext(context, checkedAt, prior),
               ),
             catch: (cause) =>
               new IdentityError({
@@ -337,28 +347,35 @@ const make = Effect.gen(function* () {
                 Effect.mapError(toStorageError("Could not encode signature check context.")),
               );
 
-        const claimed = yield* sql<{ readonly signature_hash: string }>`
-        INSERT INTO signed_messages (
-          signature_hash, environment_id, thread_id, message_id, fingerprint,
-          statement_json, armored, text, context_json, verdict_is, verdict_json, checked_at
-        ) VALUES (
-          ${verified.signatureHash}, ${ownerEnvId}, ${ownerThreadId}, ${claimMessageId},
-          ${verified.fingerprint}, ${statementJson}, ${signature.armored}, ${text},
-          ${contextJson}, ${verified.verdict.is}, ${verdictJson}, ${verified.checkedAt}
-        )
-        ON CONFLICT (signature_hash) DO NOTHING
-        RETURNING signature_hash
-      `.pipe(Effect.mapError(toStorageError("Could not record signed message claim.")));
+        const claimed = yield* sql`
+          INSERT INTO signed_messages (
+            signature_hash, environment_id, thread_id, message_id, fingerprint,
+            statement_json, armored, text, context_json, verdict_is, verdict_json, checked_at, verified_at
+          ) VALUES (
+            ${verified.signatureHash}, ${ownerEnvId}, ${ownerThreadId}, ${claimMessageId},
+            ${verified.fingerprint}, ${statementJson}, ${signature.armored}, ${text},
+            ${contextJson}, ${verified.verdict.is}, ${verdictJson}, ${verified.checkedAt},
+            ${verified.verdict.is === "valid" ? verified.checkedAt : null}
+          )
+          ON CONFLICT (signature_hash, environment_id, thread_id, message_id) DO UPDATE SET
+            statement_json = excluded.statement_json, armored = excluded.armored, text = excluded.text,
+            context_json = excluded.context_json, fingerprint = excluded.fingerprint,
+            checked_at = excluded.checked_at, verified_at = excluded.verified_at,
+            verdict_is = CASE WHEN verdict_is = 'unknown_key' THEN verdict_is ELSE excluded.verdict_is END,
+            verdict_json = CASE WHEN verdict_is = 'unknown_key' THEN verdict_json ELSE excluded.verdict_json END
+          WHERE verified_at IS NULL
+          ON CONFLICT DO NOTHING
+          RETURNING signature_hash
+        `.pipe(Effect.mapError(toStorageError("Could not record signed message claim.")));
 
         if (claimed.length === 0) {
           const existing = yield* readBySignatureHash(verified.signatureHash);
-          const sameOwner =
-            existing !== null &&
-            existing.environment_id === ownerEnvId &&
-            existing.thread_id === ownerThreadId &&
-            existing.message_id === claimMessageId;
-
-          if (!sameOwner) {
+          if (
+            existing === null ||
+            existing.environment_id !== ownerEnvId ||
+            existing.thread_id !== ownerThreadId ||
+            existing.message_id !== claimMessageId
+          ) {
             return {
               statement: signature.statement,
               armored: signature.armored,
@@ -367,17 +384,12 @@ const make = Effect.gen(function* () {
               verdict: { is: "bad", why: "reused" },
             };
           }
-
-          if (existing.verdict_is === "unknown_key") {
-            yield* sql`
-            UPDATE signed_messages
-            SET statement_json = ${statementJson}, armored = ${signature.armored}, text = ${text}, context_json = ${contextJson},
-                fingerprint = ${verified.fingerprint}, verdict_is = ${verified.verdict.is},
-                verdict_json = ${verdictJson},
-                checked_at = ${verified.checkedAt}
-            WHERE signature_hash = ${verified.signatureHash} AND verdict_is = 'unknown_key'
-          `.pipe(Effect.mapError(toStorageError("Could not update signed message verdict.")));
-          }
+        }
+        if (verified.verdict.is === "unknown_key") {
+          const latest = yield* identityRoster.current.pipe(
+            Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT),
+          );
+          if (latest !== roster) return yield* check(signature, text, context);
         }
       }
 
@@ -419,7 +431,7 @@ const make = Effect.gen(function* () {
       if (
         previous === "valid" &&
         key &&
-        (!key.removedAt || compareIsoInstants(row.checked_at, key.removedAt) < 0)
+        (!key.removedAt || compareIsoInstants(row.verified_at ?? row.checked_at, key.removedAt) < 0)
       )
         continue;
       const result = yield* Effect.gen(function* () {
@@ -439,7 +451,7 @@ const make = Effect.gen(function* () {
               { statement, armored: row.armored },
               row.text,
               roster,
-              verifyOptionsFromContext(context, checkedAt),
+              verifyOptionsFromContext(context, checkedAt, row.verified_at ?? undefined),
             ),
           catch: toStorageError("Could not recheck signature."),
         });
@@ -450,7 +462,7 @@ const make = Effect.gen(function* () {
         yield* dispatcher.attach({
           type: "message.signature.attach",
           commandId: CommandId.make(
-            `sig-attach:${row.signature_hash}:${verified.verdict.is}:${checkedAt}`,
+            `sig-attach:${sha256Hex(stableStringify([row.signature_hash, row.environment_id, row.thread_id, row.message_id, row.checked_at, previous, row.statement_json, row.context_json, row.text, verdictJson]))}`,
           ),
           threadId: ThreadId.make(row.thread_id),
           messageId: MessageId.make(row.message_id),
@@ -468,7 +480,13 @@ const make = Effect.gen(function* () {
             verdict: verified.verdict,
           },
         });
-        yield* sql`UPDATE signed_messages SET fingerprint=${verified.fingerprint},verdict_is=${verified.verdict.is},verdict_json=${verdictJson},checked_at=${checkedAt} WHERE signature_hash=${row.signature_hash} AND verdict_is=${previous} AND checked_at=${row.checked_at}`.pipe(
+        yield* sql`UPDATE signed_messages
+          SET fingerprint=${verified.fingerprint},verdict_is=${verified.verdict.is},verdict_json=${verdictJson},checked_at=${checkedAt},
+              verified_at=${verified.verdict.is === "valid" ? (row.verified_at ?? checkedAt) : null}
+          WHERE signature_hash=${row.signature_hash} AND environment_id=${row.environment_id}
+            AND thread_id=${row.thread_id} AND message_id=${row.message_id}
+            AND verdict_is=${previous} AND checked_at=${row.checked_at} AND statement_json=${row.statement_json}
+            AND text=${row.text} AND context_json IS ${row.context_json}`.pipe(
           Effect.mapError(toStorageError("Could not save rechecked verdict.")),
         );
         return true;

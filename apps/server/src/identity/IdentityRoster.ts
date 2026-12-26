@@ -32,6 +32,9 @@ const encodeRosterEntry = Schema.encodeEffect(Schema.fromJsonString(RosterEntry)
 const isIdentityError = Schema.is(IdentityError);
 
 interface IdentityLogRow {
+  readonly content_hash: string;
+  readonly signature_hash: string | null;
+  readonly created_at: string;
   readonly entry_json: string;
 }
 
@@ -83,7 +86,7 @@ const make = Effect.gen(function* () {
 
   const readStoredEntries = Effect.fn("IdentityRoster.readStoredEntries")(function* () {
     const rows = yield* sql<IdentityLogRow>`
-      SELECT entry_json FROM identity_log
+      SELECT content_hash, signature_hash, created_at, entry_json FROM identity_log
       ORDER BY created_at ASC, content_hash ASC
     `.pipe(Effect.mapError(toStorageError("Could not read identity_log.")));
 
@@ -92,6 +95,19 @@ const make = Effect.gen(function* () {
       const decoded = yield* decodeRosterEntry(row.entry_json).pipe(
         Effect.mapError(toStorageError("Could not decode stored identity_log entry.")),
       );
+      if (
+        row.created_at !== decoded.createdAt ||
+        row.content_hash !== rosterEntryContentHash(decoded) ||
+        (decoded.pinned
+          ? row.signature_hash !== null
+          : row.signature_hash === null ||
+            row.signature_hash !== rosterEntrySignatureHash(decoded.armored))
+      ) {
+        return yield* new IdentityError({
+          code: "storage_error",
+          message: "Stored roster entry does not match its record.",
+        });
+      }
       entries.push(decoded);
     }
     return entries;

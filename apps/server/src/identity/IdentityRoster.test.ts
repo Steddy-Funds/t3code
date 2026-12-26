@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { expect, it } from "@effect/vitest";
 import type { SignedRosterEntry } from "@t3tools/contracts";
+import { signRosterEntry } from "@t3tools/shared/signatureVerify.testkit";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -89,6 +90,10 @@ it.effect("refuses unchained, altered, wrongly dated and replayed entries on app
       yield* refuse(roster, change);
     yield* roster.append(add);
     yield* refuse(roster, add);
+    yield* refuse(
+      roster,
+      yield* Effect.promise(() => signRosterEntry(add, a.privateKey, "2026-01-05T11:00:01.000Z")),
+    );
     yield* refuse(roster, { ...add, createdAt: at(12) });
     yield* roster.append(yield* entry(a, b, 14, "key-remove"));
     yield* refuse(roster, yield* entry(b, b, 13));
@@ -128,41 +133,78 @@ it.effect(
     }),
 );
 
-it.effect("an unreadable removal disables trust, not server startup", () =>
+it.effect.each(["json", "signature"])(
+  "corrupt removal %s disables trust, not server startup",
+  (damage) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const a = yield* key("ash");
+      const b = yield* key("brook");
+      yield* Effect.gen(function* () {
+        const roster = yield* Roster.IdentityRoster;
+        yield* clock(10);
+        yield* roster.pinFirst(a);
+        yield* clock(15);
+        yield* roster.append(yield* entry(a, b, 11));
+        yield* roster.append(yield* entry(a, b, 14, "key-remove"));
+      }).pipe(Effect.provide(services));
+      const [saved] = yield* sql<{
+        entry_json: string;
+      }>`SELECT entry_json FROM identity_log WHERE created_at=${at(14)}`;
+      const sig = yield* signed(a);
+      if (damage === "json")
+        yield* sql`UPDATE identity_log SET entry_json='{' WHERE created_at=${at(14)}`;
+      else
+        yield* sql`UPDATE identity_log SET entry_json=json_set(entry_json,'$.armored','damaged') WHERE created_at=${at(14)}`;
+      yield* Effect.gen(function* () {
+        const roster = yield* Roster.IdentityRoster;
+        expect((yield* Effect.flip(roster.current)).code).toBe("storage_error");
+        expect((yield* Effect.flip(roster.sync([]))).code).toBe("storage_error");
+        const check = yield* Check.SignatureCheck;
+        expect((yield* check.check(sig, text)).verdict.is).toBe("unknown_key");
+        expect((yield* Effect.flip(check.recheckUnknown(a.fingerprint))).code).toBe(
+          "storage_error",
+        );
+      }).pipe(Effect.provide(services));
+      yield* sql`UPDATE identity_log SET entry_json=${saved!.entry_json} WHERE created_at=${at(14)}`;
+      yield* Effect.gen(function* () {
+        const bridge = yield* Check.SignatureAttachBridge;
+        const seen = yield* Queue.unbounded<Check.MessageSignatureAttachCommand>();
+        yield* bridge.bind((command) => Queue.offer(seen, command).pipe(Effect.asVoid));
+        yield* watchRoster;
+        expect(yield* Queue.take(seen)).toMatchObject({
+          messageId: sig.statement.id,
+          signature: { verdict: { is: "valid" } },
+        });
+      }).pipe(Effect.provide(services));
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("late re-adds restore historical removals on the live server as well as on restart", () =>
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
     const a = yield* key("ash");
     const b = yield* key("brook");
-    yield* Effect.gen(function* () {
+    const c = yield* key("clay");
+    const live = yield* Effect.gen(function* () {
       const roster = yield* Roster.IdentityRoster;
       yield* clock(10);
       yield* roster.pinFirst(a);
       yield* clock(15);
-      yield* roster.append(yield* entry(a, b, 11));
-      yield* roster.append(yield* entry(a, b, 14, "key-remove"));
+      yield* roster.sync([
+        yield* entry(a, b, 11),
+        yield* entry(a, c, 11),
+        yield* entry(b, c, 14, "key-remove"),
+      ]);
+      yield* roster.append(yield* entry(a, b, 12, "key-remove"));
+      expect(
+        (yield* roster.current).keys.find((k) => k.fingerprint === c.fingerprint)?.removedAt,
+      ).toBeUndefined();
+      return yield* roster.append(yield* entry(a, b, 13));
     }).pipe(Effect.provide(services));
-    const [saved] = yield* sql<{
-      entry_json: string;
-    }>`SELECT entry_json FROM identity_log WHERE created_at=${at(14)}`;
-    const sig = yield* signed(a);
-    yield* sql`UPDATE identity_log SET entry_json='{' WHERE created_at=${at(14)}`;
-    yield* Effect.gen(function* () {
-      const roster = yield* Roster.IdentityRoster;
-      expect((yield* Effect.flip(roster.current)).code).toBe("storage_error");
-      const check = yield* Check.SignatureCheck;
-      expect((yield* check.check(sig, text)).verdict.is).toBe("unknown_key");
-      expect((yield* Effect.flip(check.recheckUnknown(a.fingerprint))).code).toBe("storage_error");
-    }).pipe(Effect.provide(services));
-    yield* sql`UPDATE identity_log SET entry_json=${saved!.entry_json} WHERE created_at=${at(14)}`;
-    yield* Effect.gen(function* () {
-      const bridge = yield* Check.SignatureAttachBridge;
-      const seen = yield* Queue.unbounded<Check.MessageSignatureAttachCommand>();
-      yield* bridge.bind((command) => Queue.offer(seen, command).pipe(Effect.asVoid));
-      yield* watchRoster;
-      expect(yield* Queue.take(seen)).toMatchObject({
-        messageId: sig.statement.id,
-        signature: { verdict: { is: "valid" } },
-      });
-    }).pipe(Effect.provide(services));
+    const restarted = yield* Roster.IdentityRoster.use((r) => r.current).pipe(
+      Effect.provide(services),
+    );
+    expect(restarted.keys.find((k) => k.fingerprint === c.fingerprint)?.removedAt).toBe(at(14));
+    expect(live).toEqual(restarted);
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

@@ -288,8 +288,7 @@ function MailPage(props: {
         canComment={control.canReply && !control.sending}
         onChange={(update) => {
           if (!control.canReply || isMailSending(mailRef)) return false;
-          changeMailDraft(mailRef, update);
-          return true;
+          return changeMailDraft(mailRef, update);
         }}
       >
         <ScreenContent surface="screen">

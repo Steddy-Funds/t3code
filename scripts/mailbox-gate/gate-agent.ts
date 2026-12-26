@@ -19,10 +19,10 @@ interface Step {
 
 const STEPS = ["gate: ", "  > gate once reminded: "];
 
-const [, , promptLog, answerLog] = process.argv;
+const [, , promptLog, answerLog, summaries] = process.argv;
 const { T3_ACP_MCP_ENDPOINT: endpoint, T3_ACP_MCP_AUTHORIZATION: authorization } = process.env;
-if (promptLog === undefined || answerLog === undefined) {
-  throw new Error("usage: gate-agent.ts <prompt log> <answer log>");
+if (promptLog === undefined || answerLog === undefined || summaries === undefined) {
+  throw new Error("usage: gate-agent.ts <prompt log> <answer log> <summaries>");
 }
 
 const send = (message: Record<string, unknown>) =>
@@ -88,6 +88,13 @@ const waitFor = async (sessionId: string, path: string) => {
   }
 };
 
+const summaryAskedIn = (prompt: string) =>
+  NodeFS.readFileSync(summaries, "utf8")
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line) as { readonly of: string; readonly summary: unknown })
+    .find(({ of }) => prompt.includes(`>${of}</mail_title_`))?.summary;
+
 const runPrompt = async (sessionId: string, params: Record<string, unknown>) => {
   const blocks = params.prompt as ReadonlyArray<{ readonly type: string; readonly text?: string }>;
   const prompt = blocks.map((block) => block.text ?? `[${block.type}]`).join("\n");
@@ -116,7 +123,10 @@ const runPrompt = async (sessionId: string, params: Record<string, unknown>) => 
     NodeFS.appendFileSync(answerLog, `${JSON.stringify({ as: step.as ?? step.tool, answer })}\n`);
     says(`Called ${step.tool}.\n`);
   }
-  if (steps.length === 0) says("Read.");
+  if (steps.length === 0) {
+    const summary = summaryAskedIn(prompt);
+    says(summary === undefined ? "Read." : JSON.stringify(summary));
+  }
   return { stopReason: cancelled.has(sessionId) ? "cancelled" : "end_turn" };
 };
 

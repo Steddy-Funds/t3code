@@ -75,6 +75,7 @@ const AnswerLine = Schema.Struct({ as: Schema.String, answer: Schema.Unknown });
 
 export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (options: {
   readonly name: string;
+  readonly label: string;
   readonly checkout: string;
   readonly directory: string;
 }) {
@@ -92,11 +93,14 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
   const stateDir = path.join(baseDir, "userdata");
   const promptLog = path.join(home, "prompts.ndjson");
   const answerLog = path.join(home, "answers.ndjson");
+  const summaries = path.join(home, "summaries.ndjson");
+  const settingsFile = path.join(stateDir, "settings.json");
   const serverDir = path.join(options.checkout, "apps/server");
   yield* fs.makeDirectory(project, { recursive: true });
   yield* fs.makeDirectory(stateDir, { recursive: true });
   yield* fs.writeFileString(promptLog, "");
   yield* fs.writeFileString(answerLog, "");
+  yield* fs.writeFileString(summaries, "");
   yield* fs.writeFileString(path.join(project, "README.md"), `# ${options.name}\n`);
   for (const args of [
     ["init", "-q", "-b", "main"],
@@ -106,9 +110,10 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
     yield* run("git", args, { cwd: project });
   }
   yield* fs.writeFileString(
-    path.join(stateDir, "settings.json"),
+    settingsFile,
     encodeJson({
       linkedEnvironmentsEnabled: true,
+      textGenerationModelSelection: { instanceId: AGENT, model: MODEL },
       providerInstances: {
         [AGENT]: {
           driver: "acpRegistry",
@@ -120,6 +125,7 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
               path.join(options.checkout, "scripts/mailbox-gate/gate-agent.ts"),
               promptLog,
               answerLog,
+              summaries,
             ],
           },
         },
@@ -133,6 +139,7 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
     HOME: home,
     OTEL_SDK_DISABLED: "true",
     T3CODE_DEV_SEED: "0",
+    T3CODE_ENVIRONMENT_LABEL: options.label,
     T3CODE_NO_BROWSER: "1",
   };
   const port = yield* freePort;
@@ -325,6 +332,15 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
     memory,
     updateSettings: (patch: ServerSettingsPatch) =>
       Effect.scoped(Effect.flatMap(client, (rpc) => rpc["server.updateSettings"]({ patch }))),
+    changeSettingsFile: (patch: Record<string, unknown>) =>
+      fs.readFileString(settingsFile).pipe(
+        Effect.flatMap(decodeJson(Schema.Record(Schema.String, Schema.Unknown))),
+        Effect.flatMap((settings) =>
+          fs.writeFileString(settingsFile, encodeJson({ ...settings, ...patch })),
+        ),
+      ),
+    summarizes: (title: string, summary: { readonly title: string; readonly message: string }) =>
+      fs.writeFileString(summaries, `${encodeJson({ of: title, summary })}\n`, { flag: "a" }),
     prompts: lines(promptLog, PromptLine),
     answers: lines(answerLog, AnswerLine),
     startThread: (title: string, steps: ReadonlyArray<GateStep>) =>

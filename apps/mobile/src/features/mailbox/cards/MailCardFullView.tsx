@@ -110,7 +110,7 @@ function MailCardLayer(props: {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const pins = useMailPins();
-  const { mail, mailRef, machine } = useMailCards();
+  const { mail, mailRef, machine, notifyEditorClosed } = useMailCards();
   const {
     active,
     stage,
@@ -211,6 +211,7 @@ function MailCardLayer(props: {
         }}
         pictures={galleryPictures}
         actionsRef={actionsRef}
+        onEditorClosed={notifyEditorClosed}
         onClosed={closeFull}
       />
     );
@@ -342,6 +343,7 @@ function MailCardLayer(props: {
             }}
             pictures={activeEmbeddedPicture.pictures}
             actionsRef={embeddedActionsRef}
+            onEditorClosed={notifyEditorClosed}
             onClosed={() => setEmbeddedPicture(null)}
           />
         </View>

@@ -1690,6 +1690,80 @@ describe("MailTextComments on phone", () => {
     );
     expect(dom.querySelector("[data-form-sheet]")).toBeNull();
 
+    // Editing an existing comment that arrives sent with older text keeps newer text and saves under a fresh id
+    let sentEditDraft: MailReply = {
+      ...EMPTY_MAIL_REPLY,
+      comments: [
+        {
+          id: "c-edit-sent",
+          seq: 1,
+          text: "Original note",
+          on: {
+            what: "text",
+            file: null,
+            heading: "Rollout",
+            quote: "Rollout",
+            start: 0,
+            end: 7,
+            prefix: "",
+            suffix: "",
+          },
+        },
+      ],
+    };
+    await renderNode(
+      <InteractiveMailHarness
+        key="sent-elsewhere-newer"
+        messages={[baseMessage]}
+        controlledComments={sentEditDraft.comments}
+        onReplyChange={(reply) => {
+          sentEditDraft = reply;
+        }}
+      />,
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Edit comment: Original note"]')!.click();
+    });
+    await setTextareaValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Original note plus follow-up",
+    );
+    const sentOlderMessage: MailMessageView = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000498"),
+      seq: 2,
+      at: AT,
+      by: "user",
+      reply: {
+        text: "",
+        answers: {},
+        comments: [sentEditDraft.comments[0]!],
+        files: [],
+      },
+    } as unknown as MailMessageView;
+    sentEditDraft = EMPTY_MAIL_REPLY;
+    await renderNode(
+      <InteractiveMailHarness
+        key="sent-elsewhere-newer"
+        messages={[baseMessage, sentOlderMessage]}
+        controlledComments={sentEditDraft.comments}
+        onReplyChange={(reply) => {
+          sentEditDraft = reply;
+        }}
+      />,
+    );
+    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
+    expect(dom.querySelector('[role="alert"]')?.textContent).toContain("already sent");
+    expect(
+      dom.querySelector<HTMLElement>('[aria-label="Delete comment"]')?.getAttribute("aria-disabled"),
+    ).toBe("true");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')?.click();
+    });
+    expect(dom.querySelector("[data-form-sheet]")).toBeNull();
+    expect(sentEditDraft.comments).toHaveLength(1);
+    expect(sentEditDraft.comments[0]!.id).not.toBe("c-edit-sent");
+    expect(sentEditDraft.comments[0]!.text).toBe("Original note plus follow-up");
+
     // 5. Screen reader accessibility actions expose inline links in headings and rows
     const shaDoc = "6".repeat(64);
     const linkedMsg: AgentMailMessage = {

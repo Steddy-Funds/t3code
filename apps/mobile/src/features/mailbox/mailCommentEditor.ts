@@ -18,8 +18,15 @@ import { AppState } from "react-native";
 
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { useStableCallback } from "../../lib/useStableCallback";
+import { uuidv4 } from "../../lib/uuid";
 
-export type CommentEditorProblem = "sending" | "too_long" | "limit" | "removed" | "refused";
+export type CommentEditorProblem =
+  | "sending"
+  | "too_long"
+  | "limit"
+  | "removed"
+  | "sent"
+  | "refused";
 
 export interface AutosavedCommentDraft {
   readonly id: string;
@@ -60,11 +67,20 @@ interface MailCommentEditorsContextValue {
 
 const MailCommentEditorsContext = createContext<MailCommentEditorsContextValue | null>(null);
 
+export function sentMailCommentText(
+  messages: ReadonlyArray<MailMessageView>,
+  id: string,
+): string | undefined {
+  for (const message of messages) {
+    if (message.by !== "user") continue;
+    const comment = message.reply.comments.find((entry) => entry.id === id);
+    if (comment !== undefined) return comment.text;
+  }
+  return undefined;
+}
+
 export function isMailCommentSent(messages: ReadonlyArray<MailMessageView>, id: string): boolean {
-  return messages.some(
-    (message) =>
-      message.by === "user" && message.reply.comments.some((comment) => comment.id === id),
-  );
+  return sentMailCommentText(messages, id) !== undefined;
 }
 
 export function useCommentEditorProblemMessage(
@@ -82,6 +98,8 @@ export function useCommentEditorProblemMessage(
       return `${gt`One reply takes ${{ count: MAIL_REPLY_MAX_COMMENTS }} comments`}. ${gt`Send these first, then go on.`}`;
     case "removed":
       return gt`This comment was removed elsewhere. Your text is still here.`;
+    case "sent":
+      return gt`This comment was already sent. Your text is still here.`;
     case "refused":
       return gt`This comment couldn't be saved.`;
   }
@@ -147,7 +165,9 @@ export interface UseAutosavedCommentEditorOptions<Draft extends AutosavedComment
   readonly readOnly?: boolean | undefined;
   readonly atLimit?: boolean | undefined;
   readonly storedText: (id: string) => string | undefined;
+  readonly sentText?: ((id: string) => string | undefined) | undefined;
   readonly isSent?: ((id: string) => boolean) | undefined;
+  readonly newId?: (() => string) | undefined;
   readonly canSaveDraft?: ((draft: Draft, trimmed: string) => boolean) | undefined;
   readonly save: (draft: Draft, text: string, options: CommentSaveOptions) => boolean;
   readonly remove: (draft: Draft) => boolean;
@@ -161,11 +181,13 @@ export interface AutosavedCommentEditor {
   readonly problem: CommentEditorProblem | null;
   readonly wasAutosaved: boolean;
   readonly removedElsewhere: boolean;
+  readonly sentElsewhere: boolean;
   readonly hasUnsavedChanges: boolean;
   readonly canSave: boolean;
   readonly cannotDismiss: boolean;
   readonly hasActive: () => boolean;
   readonly autosave: () => boolean;
+  readonly save: () => boolean;
   readonly saveAndClose: () => boolean;
   readonly settleBeforeSend: () => boolean;
   readonly cancel: () => boolean;
@@ -180,6 +202,7 @@ interface EditorSnapshot<Draft extends AutosavedCommentDraft> {
   readonly readOnly: boolean;
   readonly atLimit: boolean;
   readonly storedText: (id: string) => string | undefined;
+  readonly sentText?: ((id: string) => string | undefined) | undefined;
   readonly isSent?: ((id: string) => boolean) | undefined;
   readonly canSaveDraft?: ((draft: Draft, trimmed: string) => boolean) | undefined;
   readonly save: (draft: Draft, text: string, options: CommentSaveOptions) => boolean;
@@ -197,7 +220,9 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
     readOnly = false,
     atLimit = false,
     storedText,
+    sentText,
     isSent,
+    newId,
     canSaveDraft,
     save,
     remove,
@@ -212,6 +237,10 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
 
   const [editorKey] = useState(() => Symbol("mail-comment-editor"));
   const [savedState, setSavedState] = useState<SavedCommentRecord | null>(null);
+  const [keptSentState, setKeptSentState] = useState<{
+    readonly mailId: MailId | null;
+    readonly id: string;
+  } | null>(null);
   const [problemState, setProblemState] = useState<ProblemRecord | null>(null);
   const savedRef = useRef<SavedCommentRecord | null>(null);
   const discardedRef = useRef<Draft | null>(null);
@@ -222,6 +251,12 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
     (draft === null || savedState.mailId !== effectiveMailId || savedState.id !== draft.id)
   ) {
     setSavedState(null);
+  }
+  if (
+    keptSentState !== null &&
+    (draft === null || keptSentState.mailId !== effectiveMailId || keptSentState.id !== draft.id)
+  ) {
+    setKeptSentState(null);
   }
   if (
     problemState !== null &&
@@ -240,20 +275,40 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
     savedState.id === draft.id
       ? savedState
       : null;
-  const wasAutosaved = activeSaved !== null;
   const currentStored = draft === null ? undefined : storedText(draft.id);
   const currentTrimmed = draft === null ? "" : draft.text.trim();
-  const isSentNow = draft !== null && !readOnly && isSent?.(draft.id) === true;
-  const isTooLong =
-    draft !== null && !readOnly && !isSentNow && draft.text.length > MAIL_COMMENT_MAX_CHARS;
-  const updateOnlyNow = draft !== null && (!draft.isNew || wasAutosaved);
+  const sentValue =
+    draft === null || readOnly
+      ? undefined
+      : sentText !== undefined
+        ? sentText(draft.id)
+        : isSent?.(draft.id) === true
+          ? (activeSaved?.text ?? draft.openedWith)
+          : undefined;
+  const isSentNow = sentValue !== undefined;
+  const sentTrimmed = sentValue?.trim() ?? "";
+  const sentTextDiffers = isSentNow && currentTrimmed !== "" && currentTrimmed !== sentTrimmed;
+  const keptOpenAfterSent =
+    draft !== null &&
+    isSentNow &&
+    keptSentState !== null &&
+    keptSentState.mailId === effectiveMailId &&
+    keptSentState.id === draft.id;
+  if (draft !== null && sentTextDiffers && !keptOpenAfterSent) {
+    setKeptSentState({ mailId: effectiveMailId, id: draft.id });
+  }
+  const keepOpenAfterSent = sentTextDiffers || keptOpenAfterSent;
+
+  const wasAutosaved = activeSaved !== null && !isSentNow;
+  const isTooLong = draft !== null && !readOnly && draft.text.length > MAIL_COMMENT_MAX_CHARS;
+  const updateOnlyNow = draft !== null && (!draft.isNew || activeSaved !== null);
   const removedElsewhere =
     draft !== null && !readOnly && !isSentNow && updateOnlyNow && currentStored === undefined;
-  const isAtLimitForNew = draft !== null && !readOnly && !isSentNow && !updateOnlyNow && atLimit;
+  const isAtLimitForSave =
+    draft !== null && !readOnly && (isSentNow ? atLimit : !updateOnlyNow && atLimit);
   const failsCustomCheck =
     draft !== null &&
     !readOnly &&
-    !isSentNow &&
     currentTrimmed !== "" &&
     canSaveDraft !== undefined &&
     !canSaveDraft(draft, currentTrimmed);
@@ -263,12 +318,13 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
   const hasUnsavedChanges =
     draft !== null &&
     !readOnly &&
-    !isSentNow &&
-    (currentTrimmed === ""
-      ? activeSaved !== null && currentStored !== undefined && currentStored === activeSaved.text
-      : currentStored !== undefined
-        ? currentStored !== currentTrimmed
-        : currentTrimmed !== draft.openedWith.trim());
+    (isSentNow
+      ? sentTextDiffers
+      : currentTrimmed === ""
+        ? activeSaved !== null && currentStored !== undefined && currentStored === activeSaved.text
+        : currentStored !== undefined
+          ? currentStored !== currentTrimmed
+          : currentTrimmed !== draft.openedWith.trim());
   const needsWriteOnClose =
     draft !== null &&
     !readOnly &&
@@ -287,36 +343,45 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
       : null;
 
   const problem: CommentEditorProblem | null =
-    draft === null || readOnly || isSentNow
+    draft === null || readOnly
       ? null
-      : effectiveSending
-        ? "sending"
-        : isTooLong
-          ? "too_long"
-          : removedElsewhere
-            ? "removed"
-            : isAtLimitForNew
-              ? "limit"
-              : activeExplicitProblem;
+      : isSentNow
+        ? !keepOpenAfterSent
+          ? null
+          : effectiveSending
+            ? "sending"
+            : isTooLong
+              ? "too_long"
+              : isAtLimitForSave
+                ? "limit"
+                : (activeExplicitProblem ?? "sent")
+        : effectiveSending
+          ? "sending"
+          : isTooLong
+            ? "too_long"
+            : removedElsewhere
+              ? "removed"
+              : isAtLimitForSave
+                ? "limit"
+                : activeExplicitProblem;
 
   const canSave =
     draft !== null &&
     !readOnly &&
-    !isSentNow &&
     !effectiveSending &&
     !isTooLong &&
-    !removedElsewhere &&
-    !isAtLimitForNew &&
+    !isAtLimitForSave &&
     !failsCustomCheck &&
-    currentTrimmed !== "";
+    (isSentNow ? sentTextDiffers : !removedElsewhere && currentTrimmed !== "");
 
   const cannotDismiss =
     draft !== null &&
     !readOnly &&
-    !isSentNow &&
-    (removedElsewhere ||
-      (currentTrimmed !== "" && (isTooLong || isAtLimitForNew || failsCustomCheck)) ||
-      (effectiveSending && needsWriteOnClose));
+    (isSentNow
+      ? sentTextDiffers
+      : removedElsewhere ||
+        (currentTrimmed !== "" && (isTooLong || isAtLimitForSave || failsCustomCheck)) ||
+        (effectiveSending && needsWriteOnClose));
 
   const isPendingForSend =
     draft !== null &&
@@ -327,7 +392,7 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
     currentStored === undefined &&
     currentTrimmed !== "" &&
     !isTooLong &&
-    !isAtLimitForNew &&
+    !isAtLimitForSave &&
     !failsCustomCheck;
 
   const reportProblem = useStableCallback((kind: CommentEditorProblem, active: Draft) => {
@@ -344,6 +409,7 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
   const discard = useStableCallback(() => {
     savedRef.current = null;
     setSavedState(null);
+    setKeptSentState(null);
     setProblemState(null);
     discardedRef.current = draft;
     onClose();
@@ -354,19 +420,24 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
       ? savedRef.current
       : null;
 
+  const readSentTextForSnapshot = (
+    snap: EditorSnapshot<Draft>,
+    active: Draft,
+  ): string | undefined => {
+    if (snap.sentText !== undefined) return snap.sentText(active.id);
+    if (snap.isSent?.(active.id) === true) {
+      return getSaved(snap.mailId, active.id)?.text ?? active.openedWith;
+    }
+    return undefined;
+  };
+
   const commitAutosaveForSnapshot = (
     snap: EditorSnapshot<Draft>,
     updateState: boolean,
   ): boolean => {
     const active = snap.draft;
     if (active === null || discardedRef.current === active || snap.readOnly) return false;
-    if (snap.isSent?.(active.id)) {
-      if (getSaved(snap.mailId, active.id) !== null) {
-        savedRef.current = null;
-        if (updateState) setSavedState(null);
-      }
-      return false;
-    }
+    if (readSentTextForSnapshot(snap, active) !== undefined) return false;
     if (snap.sending) return false;
     const saved = getSaved(snap.mailId, active.id);
     const stored = snap.storedText(active.id);
@@ -407,6 +478,7 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
     readOnly,
     atLimit,
     storedText,
+    sentText,
     isSent,
     canSaveDraft,
     save,
@@ -420,9 +492,19 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
 
   const saveAndClose = useStableCallback((): boolean => {
     if (draft === null || discardedRef.current === draft) return true;
-    if (readOnly || isSent?.(draft.id)) {
+    if (readOnly) {
       discard();
       return true;
+    }
+    const sentNow = readSentTextForSnapshot(currentSnapshot, draft);
+    if (sentNow !== undefined) {
+      const trimmed = draft.text.trim();
+      if (trimmed === "" || trimmed === sentNow.trim()) {
+        discard();
+        return true;
+      }
+      reportProblem("sent", draft);
+      return false;
     }
     const saved = getSaved(effectiveMailId, draft.id);
     const stored = storedText(draft.id);
@@ -483,9 +565,54 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
     return true;
   });
 
+  const saveExplicit = useStableCallback((): boolean => {
+    if (draft === null || discardedRef.current === draft) return true;
+    if (readOnly) {
+      discard();
+      return true;
+    }
+    const sentNow = readSentTextForSnapshot(currentSnapshot, draft);
+    if (sentNow === undefined) return saveAndClose();
+    const trimmed = draft.text.trim();
+    if (trimmed === "" || trimmed === sentNow.trim()) {
+      discard();
+      return true;
+    }
+    if (effectiveSending) {
+      reportProblem("sending", draft);
+      return false;
+    }
+    if (draft.text.length > MAIL_COMMENT_MAX_CHARS) {
+      reportProblem("too_long", draft);
+      return false;
+    }
+    if (atLimit) {
+      reportProblem("limit", draft);
+      return false;
+    }
+    const freshDraft: Draft = {
+      ...draft,
+      id: (newId ?? uuidv4)(),
+      isNew: true,
+      openedWith: "",
+    };
+    if (canSaveDraft && !canSaveDraft(freshDraft, trimmed)) {
+      reportProblem("refused", draft);
+      return false;
+    }
+    const wrote = save(freshDraft, trimmed, { updateOnly: false });
+    if (!wrote) {
+      reportProblem(atLimit ? "limit" : "refused", draft);
+      return false;
+    }
+    discard();
+    flushDraft?.();
+    return true;
+  });
+
   const cancel = useStableCallback((): boolean => {
     if (draft === null || discardedRef.current === draft) return true;
-    if (readOnly || isSent?.(draft.id)) {
+    if (readOnly || readSentTextForSnapshot(currentSnapshot, draft) !== undefined) {
       discard();
       return true;
     }
@@ -560,10 +687,10 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
     }
   }, [draftId, effectiveMailId]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the open comment editor once its id lands in a sent message
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the open comment editor once its id lands in a sent message with no newer text
   useEffect(() => {
-    if (isSentNow && draft !== null) discard();
-  }, [discard, draft, isSentNow]);
+    if (isSentNow && !keepOpenAfterSent && draft !== null) discard();
+  }, [discard, draft, isSentNow, keepOpenAfterSent]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes pending comment state and pre-send settlement to MailComposer
   useEffect(() => {
@@ -586,11 +713,13 @@ export function useAutosavedCommentEditor<Draft extends AutosavedCommentDraft>(
     problem,
     wasAutosaved,
     removedElsewhere,
+    sentElsewhere: isSentNow,
     hasUnsavedChanges,
     canSave,
     cannotDismiss,
     hasActive,
     autosave,
+    save: saveExplicit,
     saveAndClose,
     settleBeforeSend: saveAndClose,
     cancel,

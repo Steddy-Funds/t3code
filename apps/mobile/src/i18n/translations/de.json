@@ -14233,6 +14233,7 @@
   "f42f2ef7515df375": "Warte, bis die Antwort fertig gesendet wurde.",
   "ef897ee4dad633e6": ["Kommentare dürfen bis zu ", ["max"], " Zeichen enthalten."],
   "68760e8faf534614": "Dieser Kommentar wurde anderswo entfernt. Dein Text ist noch da.",
+  "d7aed44d8a8384ea": "Dieser Kommentar wurde bereits gesendet. Dein Text ist noch da.",
   "e046e2fda9697e28": "Dieser Kommentar konnte nicht gespeichert werden.",
   "532d0b25e77cdaf6": ["Wähle bei „", ["question"], "“ mindestens ", ["count"], " oder nichts."],
   "ca495b7c8e6e3d1f": [

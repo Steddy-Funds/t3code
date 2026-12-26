@@ -337,6 +337,7 @@ const seedSignedUserMessage = (input: {
   readonly fingerprint: string;
   readonly signer: Signer;
   readonly date?: IsoDateTime;
+  readonly verdict?: MessageSignature["verdict"];
 }) =>
   Effect.gen(function* () {
     const date = input.date ?? IsoDateTime.make("2026-12-25T10:00:00.000Z");
@@ -350,7 +351,9 @@ const seedSignedUserMessage = (input: {
       files: [],
     };
     const utc = Option.getOrThrow(DateTime.make(date));
-    const signature = makeValidMessageSignature(input.fingerprint, statement, input.text);
+    const baseSig = makeValidMessageSignature(input.fingerprint, statement, input.text);
+    const signature: MessageSignature =
+      input.verdict === undefined ? baseSig : { ...baseSig, verdict: input.verdict };
     yield* seedMessage({
       id: input.messageId,
       threadId: input.threadId,
@@ -1077,9 +1080,9 @@ describe("Overrides (Piece 6: A1–A5)", () => {
           };
 
           const syncResult = yield* overrides.sync([
+            tamperedRecord,
             pendingRecord,
             forgedBobRecord,
-            tamperedRecord,
             pendingAgentRecord,
           ]);
           expect(syncResult.added).toBe(0);
@@ -1796,6 +1799,261 @@ describe("Overrides (Piece 6: A1–A5)", () => {
               { threadId: postCrashThread, state: "dispatched" },
               { threadId: preCrashThread, state: "dispatched" },
             ]);
+          }).pipe(Effect.provide(Overrides.layer));
+        }).pipe(Effect.provide(harness.baseLayer));
+      }),
+  );
+
+  it.effect(
+    "Review H1/H2/M1 & Independent #1: pending_key collision cannot forge or drop genuine override, unknown_key local target survives key add, refused notify does not poison retries or block sibling threads, and startup recovery does not wake settled threads",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness([DEFAULT_ROSTER_KEYS[0]!]);
+        yield* Effect.gen(function* () {
+          const originThread = ThreadId.make("thread:rev-origin");
+          const otherTargetThread = ThreadId.make("thread:rev-other");
+          const movedHolder = ThreadId.make("thread:rev-moved-holder");
+          const liveHolder = ThreadId.make("thread:rev-live-holder");
+          const settledRecoveryThread = ThreadId.make("thread:rev-settled-recovery");
+
+          yield* seedThread({ id: originThread, title: "Origin" });
+          yield* seedThread({ id: otherTargetThread, title: "Other" });
+          yield* seedThread({ id: movedHolder, title: "Moved Holder" });
+          yield* seedThread({ id: liveHolder, title: "Live Holder" });
+          yield* seedThread({ id: settledRecoveryThread, title: "Settled Recovery" });
+
+          const unknownTargetMsg = yield* seedSignedUserMessage({
+            threadId: originThread,
+            messageId: MessageId.make("msg:rev-unknown-target"),
+            text: "Written before key arrived",
+            fingerprint: AKIVA_FP_2,
+            signer: Signer.make("github:akiva-laptop"),
+            date: IsoDateTime.make("2026-12-25T10:00:00.000Z"),
+            verdict: { is: "unknown_key" },
+          });
+          const victimTarget = yield* seedSignedUserMessage({
+            threadId: otherTargetThread,
+            messageId: MessageId.make("msg:rev-victim"),
+            text: "Akiva's real message that must never be forged",
+            fingerprint: AKIVA_FP_1,
+            signer: Signer.make("github:akiva-work"),
+            date: IsoDateTime.make("2026-12-25T10:00:00.000Z"),
+          });
+
+          const genuineTarget = yield* seedSignedUserMessage({
+            threadId: originThread,
+            messageId: MessageId.make("msg:rev-genuine-target"),
+            text: "Original message to retract",
+            fingerprint: AKIVA_FP_1,
+            signer: Signer.make("github:akiva-work"),
+            date: IsoDateTime.make("2026-12-25T10:01:00.000Z"),
+          });
+
+          yield* seedQuotedMessage({
+            holderThreadId: movedHolder,
+            holderMessageId: MessageId.make("msg:rev-quote-moved"),
+            quoted: genuineTarget.ref,
+          });
+          yield* seedQuotedMessage({
+            holderThreadId: liveHolder,
+            holderMessageId: MessageId.make("msg:rev-quote-live"),
+            quoted: genuineTarget.ref,
+          });
+          yield* seedQuotedMessage({
+            holderThreadId: settledRecoveryThread,
+            holderMessageId: MessageId.make("msg:rev-quote-settled"),
+            quoted: genuineTarget.ref,
+          });
+
+          const setup = yield* Effect.gen(function* () {
+            const overrides = yield* Overrides.Overrides;
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
+            const projections = yield* ProjectionStore.ProjectionStoreV2;
+            const sql = yield* SqlClient.SqlClient;
+
+            const genuinePendingSub = makeSignedSubmission(
+              AKIVA_FP_2,
+              {
+                version: 1,
+                signers: [Signer.make("github:akiva-laptop")],
+                to: { environmentId: LOCAL_ENV, threadId: originThread },
+                id: MessageId.make("retract:rev-genuine-pending"),
+                date: IsoDateTime.make("2026-12-25T10:05:00.000Z"),
+                kind: "retract",
+                overrides: unknownTargetMsg.ref,
+                files: [],
+              },
+              "Genuine retract arriving after poisoned copy",
+            );
+            const genuinePendingRecord: OverrideRecord = {
+              target: unknownTargetMsg.ref,
+              by: {
+                environmentId: LOCAL_ENV,
+                threadId: originThread,
+                messageId: MessageId.make("retract:rev-genuine-pending"),
+              },
+              how: "withdrawn",
+              at: IsoDateTime.make("2026-12-25T10:05:00.000Z"),
+              text: genuinePendingSub.text,
+              statement: genuinePendingSub.statement,
+              armored: genuinePendingSub.armored,
+            };
+
+            const poisonedPendingRecord: OverrideRecord = {
+              target: victimTarget.ref,
+              by: {
+                environmentId: LOCAL_ENV,
+                threadId: originThread,
+                messageId: MessageId.make("retract:rev-poisoned"),
+              },
+              how: "withdrawn",
+              at: IsoDateTime.make("2026-12-25T10:05:00.000Z"),
+              text: "FORGED TEXT",
+              statement: {
+                ...genuinePendingSub.statement,
+                id: MessageId.make("retract:rev-poisoned"),
+                overrides: victimTarget.ref,
+              },
+              armored: genuinePendingSub.armored,
+            };
+
+            yield* overrides.sync([poisonedPendingRecord, genuinePendingRecord]);
+
+            yield* harness.addRosterKey(DEFAULT_ROSTER_KEYS[1]!);
+            yield* overrides.of(victimTarget.ref);
+            expect(yield* overrides.of(victimTarget.ref)).toBeNull();
+            expect(yield* overrides.of(unknownTargetMsg.ref)).toBeNull();
+
+            yield* orchestrator.dispatch({
+              type: "message.signature.attach",
+              commandId: CommandId.make("cmd:rev-attach-unknown-target"),
+              threadId: originThread,
+              messageId: unknownTargetMsg.ref.messageId,
+              signature: {
+                statement: unknownTargetMsg.signature.statement,
+                armored: unknownTargetMsg.signature.armored,
+                fingerprint: AKIVA_FP_2,
+                checkedAt: IsoDateTime.make("2026-12-25T10:06:00.000Z"),
+                verdict: { is: "valid" },
+              },
+            });
+
+            const activatedAfterAttach = yield* overrides.of(unknownTargetMsg.ref);
+            expect(activatedAfterAttach?.by.messageId).toBe(
+              MessageId.make("retract:rev-genuine-pending"),
+            );
+            expect(activatedAfterAttach?.text).toBe("Genuine retract arriving after poisoned copy");
+            expect(yield* overrides.of(victimTarget.ref)).toBeNull();
+
+            const liveRetractSub = makeSignedSubmission(
+              AKIVA_FP_1,
+              {
+                version: 1,
+                signers: [Signer.make("github:akiva-work")],
+                to: { environmentId: LOCAL_ENV, threadId: originThread },
+                id: MessageId.make("retract:rev-live"),
+                date: IsoDateTime.make("2026-12-25T10:10:00.000Z"),
+                kind: "retract",
+                overrides: genuineTarget.ref,
+                files: [],
+              },
+              "Live retract for notify tests",
+            );
+            yield* overrides.record(liveRetractSub);
+
+            yield* orchestrator.dispatch({
+              type: "thread.handoff.update",
+              commandId: CommandId.make("cmd:rev-mark-departing"),
+              threadId: movedHolder,
+              expected: null,
+              handoff: {
+                handoffId: "h-1",
+                environmentId: EnvironmentId.make("env-remote-box"),
+                label: "Remote Box",
+                state: "departing",
+              },
+            });
+
+            const firstNotify = yield* overrides.notify(genuineTarget.ref, [
+              movedHolder,
+              liveHolder,
+            ]);
+            expect(firstNotify.notified).toEqual([liveHolder]);
+            expect(firstNotify.skipped).toEqual([movedHolder]);
+
+            yield* orchestrator.dispatch({
+              type: "thread.handoff.update",
+              commandId: CommandId.make("cmd:rev-clear-departing"),
+              threadId: movedHolder,
+              expected: "departing",
+              handoff: null,
+            });
+
+            const retryNotify = yield* overrides.notify(genuineTarget.ref, [movedHolder]);
+            expect(retryNotify.notified).toEqual([movedHolder]);
+            expect(retryNotify.skipped).toEqual([]);
+
+            yield* orchestrator.dispatch({
+              type: "thread.settle",
+              commandId: CommandId.make("cmd:rev-settle-recovery"),
+              threadId: settledRecoveryThread,
+            });
+
+            const storedLiveOverride = yield* sql<{ readonly sigHash: string }>`
+              SELECT sig_hash AS "sigHash"
+              FROM overrides
+              WHERE by_message_id = ${MessageId.make("retract:rev-live")}
+              LIMIT 1
+            `;
+            const sigHash = storedLiveOverride[0]!.sigHash;
+            const shortHash = sigHash.slice(0, 24);
+            yield* sql`
+              INSERT INTO override_notifications (
+                override_sig_hash,
+                thread_id,
+                target_environment_id,
+                target_thread_id,
+                target_message_id,
+                state,
+                command_id,
+                message_id,
+                created_at
+              ) VALUES (
+                ${sigHash},
+                ${settledRecoveryThread},
+                ${genuineTarget.ref.environmentId},
+                ${genuineTarget.ref.threadId},
+                ${genuineTarget.ref.messageId},
+                'claiming',
+                ${CommandId.make(`server:override-notify:${shortHash}:${settledRecoveryThread}:initial`)},
+                ${MessageId.make(`message:override-notify:${shortHash}:${settledRecoveryThread}`)},
+                ${IsoDateTime.make("2026-12-25T10:15:00.000Z")}
+              )
+            `;
+
+            const beforeRestartRuns = (yield* projections.getThreadRecords(settledRecoveryThread, [
+              "runs",
+            ])).runs.length;
+            return { sigHash, beforeRestartRuns };
+          }).pipe(Effect.provide(Overrides.layer));
+
+          yield* Effect.gen(function* () {
+            yield* Overrides.Overrides;
+            const sql = yield* SqlClient.SqlClient;
+            const projections = yield* ProjectionStore.ProjectionStoreV2;
+
+            const afterRestartRuns = (yield* projections.getThreadRecords(settledRecoveryThread, [
+              "runs",
+            ])).runs.length;
+            expect(afterRestartRuns).toBe(setup.beforeRestartRuns);
+
+            const rowState = yield* sql<{ readonly state: string }>`
+              SELECT state
+              FROM override_notifications
+              WHERE override_sig_hash = ${setup.sigHash}
+                AND thread_id = ${settledRecoveryThread}
+            `;
+            expect(rowState).toEqual([{ state: "waiting_next_turn" }]);
           }).pipe(Effect.provide(Overrides.layer));
         }).pipe(Effect.provide(harness.baseLayer));
       }),

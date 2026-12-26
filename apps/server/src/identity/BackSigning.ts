@@ -44,6 +44,7 @@ const decodeStoredMessage = Schema.decodeUnknownEffect(
 );
 
 const ESCAPED_BOOTSTRAP_PROMPT = ATTACHMENT_ONLY_BOOTSTRAP_PROMPT.replaceAll("'", "''");
+const LEGACY_PLAN_PROMPT_PREFIX = "PLEASE IMPLEMENT THIS PLAN:";
 
 function unsignedMessageWhereSql(alias = ""): string {
   const col = (name: string) => (alias.length === 0 ? name : `${alias}.${name}`);
@@ -63,9 +64,11 @@ function unsignedMessageWhereSql(alias = ""): string {
     `json_extract(${payload}, '$.senderThreadId') IS NULL`,
     `json_extract(${payload}, '$.linkedSender') IS NULL`,
     `json_extract(${payload}, '$.context.guest') IS NULL`,
+    `json_extract(${payload}, '$.context.quickAction') IS NULL`,
     `COALESCE(json_extract(${payload}, '$.context.typedLength'), -1) != 0`,
     `COALESCE(json_extract(${payload}, '$.context.editedByAgent'), 0) != 1`,
     `json_extract(${payload}, '$.text') <> '${ESCAPED_BOOTSTRAP_PROMPT}'`,
+    `json_extract(${payload}, '$.text') NOT LIKE '${LEGACY_PLAN_PROMPT_PREFIX}%'`,
     `${col("message_id")} NOT LIKE 'async-answer:%'`,
     `${col("message_id")} NOT LIKE 'mail-reply:%'`,
   ].join(" AND ");
@@ -116,9 +119,12 @@ function isEligibleUserUnsignedMessage(message: OrchestrationV2ConversationMessa
     message.senderThreadId === undefined &&
     message.linkedSender === undefined &&
     message.context?.guest === undefined &&
-    message.context?.typedLength !== 0 &&
+    message.context?.quickAction === undefined &&
+    (message.context?.typedLength === undefined ||
+      message.context.typedLength >= message.text.length) &&
     message.context?.editedByAgent !== true &&
     message.text !== ATTACHMENT_ONLY_BOOTSTRAP_PROMPT &&
+    !message.text.startsWith(LEGACY_PLAN_PROMPT_PREFIX) &&
     !message.id.startsWith("async-answer:") &&
     !message.id.startsWith("mail-reply:")
   );
@@ -215,7 +221,12 @@ const make = Effect.gen(function* () {
         AND name IN ('back_signing_unsigned_messages_idx', 'back_signing_unsigned_messages_thread_idx')
     `;
     for (const idx of existingIndexes) {
-      if (idx.sql === null || !idx.sql.includes("editedByAgent")) {
+      if (
+        idx.sql === null ||
+        !idx.sql.includes("editedByAgent") ||
+        !idx.sql.includes("quickAction") ||
+        !idx.sql.includes(LEGACY_PLAN_PROMPT_PREFIX)
+      ) {
         yield* sql.unsafe(`DROP INDEX IF EXISTS ${idx.name}`);
       }
     }
@@ -259,25 +270,44 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const assertConfirmEligible = (message: OrchestrationV2ConversationMessage) => {
+  const isMessageRunQueued = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    messageId: MessageId,
+  ) {
+    const rows = yield* sql<{ readonly runId: string }>`
+      SELECT run_id AS "runId"
+      FROM orchestration_v2_projection_runs
+      WHERE thread_id = ${threadId}
+        AND status = 'queued'
+        AND json_valid(payload_json)
+        AND json_extract(payload_json, '$.userMessageId') = ${messageId}
+      LIMIT 1
+    `.pipe(Effect.mapError(mapStorageError("BackSigning.isMessageRunQueued")));
+    return rows.length > 0;
+  });
+
+  const assertConfirmEligible = Effect.fnUntraced(function* (
+    message: OrchestrationV2ConversationMessage,
+  ) {
     if (message.signature !== undefined) {
-      return Effect.fail(
-        new IdentityError({
-          code: "invalid_input",
-          message: "Message already carries a signature.",
-        }),
-      );
+      return yield* new IdentityError({
+        code: "invalid_input",
+        message: "Message already carries a signature.",
+      });
     }
     if (!isEligibleUserUnsignedMessage(message)) {
-      return Effect.fail(
-        new IdentityError({
-          code: "permission_denied",
-          message: "Only the user's own unsigned messages can be signed.",
-        }),
-      );
+      return yield* new IdentityError({
+        code: "permission_denied",
+        message: "Only the user's own unsigned messages can be signed.",
+      });
     }
-    return Effect.void;
-  };
+    if (yield* isMessageRunQueued(message.threadId, message.id)) {
+      return yield* new IdentityError({
+        code: "invalid_input",
+        message: "Message cannot be signed while its run is still queued.",
+      });
+    }
+  });
 
   const hashAttachmentFile = Effect.fnUntraced(function* (
     attachmentId: string,
@@ -369,52 +399,77 @@ const make = Effect.gen(function* () {
       const limit = Math.min(Math.max(filter.limit ?? DEFAULT_PAGE_LIMIT, 1), MAX_PAGE_LIMIT);
       const aliasedWhere = sql.literal(unsignedMessageWhereSql("m"));
 
-      const rows = yield* sql<UnsignedMessageRow>`
-        SELECT
-          m.created_at AS "createdAt",
-          m.message_id AS "messageId",
-          t.title AS "threadTitle",
-          m.payload_json AS "payloadJson"
-        FROM orchestration_v2_projection_messages AS m
-        INNER JOIN orchestration_v2_projection_threads AS t
-          ON t.thread_id = m.thread_id
-        WHERE ${aliasedWhere}
-          AND t.deleted_at IS NULL
-          ${filter.threadId === undefined ? sql`` : sql`AND m.thread_id = ${filter.threadId}`}
-          ${filter.projectId === undefined ? sql`` : sql`AND t.project_id = ${filter.projectId}`}
-          ${
-            decodedCursor === null
-              ? sql``
-              : sql`AND (m.created_at, m.message_id) < (${decodedCursor.createdAt}, ${decodedCursor.messageId})`
-          }
-        ORDER BY m.created_at DESC, m.message_id DESC
-        LIMIT ${limit + 1}
-      `.pipe(Effect.mapError(mapStorageError("BackSigning.unsigned")));
-
-      const hasMore = rows.length > limit;
-      const pageRows = hasMore ? rows.slice(0, limit) : rows;
       const items: UnsignedMessageSummary[] = [];
+      let scanCursor = decodedCursor;
+      let lastItemRow: UnsignedMessageRow | undefined;
+      let hasMore = false;
 
-      for (const row of pageRows) {
-        const message = yield* decodeStoredMessage(row.payloadJson).pipe(
-          Effect.mapError(mapStorageError("BackSigning.unsigned")),
-        );
-        items.push({
-          environmentId: localEnvironmentId,
-          threadId: message.threadId,
-          threadTitle: row.threadTitle,
-          messageId: message.id,
-          text: message.text,
-          sentAt: DateTime.formatIso(message.createdAt),
-          ...(message.clientSurface === undefined ? {} : { clientSurface: message.clientSurface }),
-          creationSource: message.creationSource,
-          attachmentCount: message.attachments.length,
-        });
+      while (items.length <= limit) {
+        const batchSize = limit + 1 - items.length;
+        const rows = yield* sql<UnsignedMessageRow>`
+          SELECT
+            m.created_at AS "createdAt",
+            m.message_id AS "messageId",
+            t.title AS "threadTitle",
+            m.payload_json AS "payloadJson"
+          FROM orchestration_v2_projection_messages AS m
+          INNER JOIN orchestration_v2_projection_threads AS t
+            ON t.thread_id = m.thread_id
+          WHERE ${aliasedWhere}
+            AND t.deleted_at IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs AS r
+              WHERE r.thread_id = m.thread_id
+                AND r.status = 'queued'
+                AND json_valid(r.payload_json)
+                AND json_extract(r.payload_json, '$.userMessageId') = m.message_id
+            )
+            ${filter.threadId === undefined ? sql`` : sql`AND m.thread_id = ${filter.threadId}`}
+            ${filter.projectId === undefined ? sql`` : sql`AND t.project_id = ${filter.projectId}`}
+            ${
+              scanCursor === null
+                ? sql``
+                : sql`AND (m.created_at, m.message_id) < (${scanCursor.createdAt}, ${scanCursor.messageId})`
+            }
+          ORDER BY m.created_at DESC, m.message_id DESC
+          LIMIT ${batchSize}
+        `.pipe(Effect.mapError(mapStorageError("BackSigning.unsigned")));
+
+        if (rows.length === 0) break;
+
+        for (const row of rows) {
+          scanCursor = { createdAt: row.createdAt, messageId: row.messageId };
+          const message = yield* decodeStoredMessage(row.payloadJson).pipe(
+            Effect.mapError(mapStorageError("BackSigning.unsigned")),
+          );
+          if (!isEligibleUserUnsignedMessage(message)) continue;
+          if (items.length === limit) {
+            hasMore = true;
+            break;
+          }
+          items.push({
+            environmentId: localEnvironmentId,
+            threadId: message.threadId,
+            threadTitle: row.threadTitle,
+            messageId: message.id,
+            text: message.text,
+            sentAt: DateTime.formatIso(message.createdAt),
+            ...(message.clientSurface === undefined
+              ? {}
+              : { clientSurface: message.clientSurface }),
+            creationSource: message.creationSource,
+            attachmentCount: message.attachments.length,
+          });
+          lastItemRow = row;
+        }
+
+        if (hasMore || rows.length < batchSize) break;
       }
 
-      const lastRow = hasMore ? pageRows[pageRows.length - 1] : undefined;
       const nextCursor =
-        lastRow === undefined ? null : encodeCursor(lastRow.createdAt, lastRow.messageId);
+        hasMore && lastItemRow !== undefined
+          ? encodeCursor(lastItemRow.createdAt, lastItemRow.messageId)
+          : null;
 
       return { items, nextCursor };
     }),

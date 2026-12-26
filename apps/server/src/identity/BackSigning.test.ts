@@ -1020,9 +1020,11 @@ describe("BackSigning (Piece 6: A6, A7)", () => {
             AND json_extract(m.payload_json, '$.senderThreadId') IS NULL
             AND json_extract(m.payload_json, '$.linkedSender') IS NULL
             AND json_extract(m.payload_json, '$.context.guest') IS NULL
+            AND json_extract(m.payload_json, '$.context.quickAction') IS NULL
             AND COALESCE(json_extract(m.payload_json, '$.context.typedLength'), -1) != 0
             AND COALESCE(json_extract(m.payload_json, '$.context.editedByAgent'), 0) != 1
             AND json_extract(m.payload_json, '$.text') <> '${escapedBootstrap}'
+            AND json_extract(m.payload_json, '$.text') NOT LIKE 'PLEASE IMPLEMENT THIS PLAN:%'
             AND m.message_id NOT LIKE 'async-answer:%'
             AND m.message_id NOT LIKE 'mail-reply:%'
           `;
@@ -1040,6 +1042,167 @@ describe("BackSigning (Piece 6: A6, A7)", () => {
           const planText = plan.map((row) => row.detail).join("\n");
           expect(planText).toContain("back_signing_unsigned_messages_idx");
           expect(planText).not.toContain("USE TEMP B-TREE");
+        }).pipe(Effect.provide(harness.fullLayer));
+      }),
+  );
+
+  it.effect(
+    "Review H3 & M2: excludes quickAction, partial typedLength, legacy plan prompts, and queued runs from unsigned and refuses confirm",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        yield* Effect.gen(function* () {
+          const backSigning = yield* BackSigning.BackSigning;
+          const sql = yield* SqlClient.SqlClient;
+          const threadId = ThreadId.make("thread:rev-bs");
+
+          yield* seedThread({ id: threadId, projectId: PROJECT_A, title: "Review BackSigning" });
+
+          const quickActionMsgId = MessageId.make("msg:rev-quick-action");
+          yield* seedMessageWithTurnItem({
+            id: quickActionMsgId,
+            threadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Merge it and deploy to production\n\nok",
+            attachments: [],
+            context: {
+              version: 1,
+              records: [],
+              typedLength: 2,
+              quickAction: {
+                id: "act-1",
+                label: "Merge & deploy",
+                says: "Merge it and deploy to production",
+              },
+            },
+            streaming: false,
+            createdAt: utc("2026-12-25T10:01:00.000Z"),
+            updatedAt: utc("2026-12-25T10:01:00.000Z"),
+          });
+
+          const partialTypedMsgId = MessageId.make("msg:rev-partial-typed");
+          yield* seedMessageWithTurnItem({
+            id: partialTypedMsgId,
+            threadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Agent prefix\n\nmy note",
+            attachments: [],
+            context: { version: 1, records: [], typedLength: 7 },
+            streaming: false,
+            createdAt: utc("2026-12-25T10:02:00.000Z"),
+            updatedAt: utc("2026-12-25T10:02:00.000Z"),
+          });
+
+          const legacyPlanMsgId = MessageId.make("msg:rev-legacy-plan");
+          yield* seedMessageWithTurnItem({
+            id: legacyPlanMsgId,
+            threadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "PLEASE IMPLEMENT THIS PLAN:\n1. Ship everything",
+            attachments: [],
+            streaming: false,
+            createdAt: utc("2026-12-25T10:03:00.000Z"),
+            updatedAt: utc("2026-12-25T10:03:00.000Z"),
+          });
+
+          const queuedMsgId = MessageId.make("msg:rev-queued");
+          yield* seedMessageWithTurnItem({
+            id: queuedMsgId,
+            threadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Still queued user message",
+            attachments: [],
+            streaming: false,
+            createdAt: utc("2026-12-25T10:04:00.000Z"),
+            updatedAt: utc("2026-12-25T10:04:00.000Z"),
+          });
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_runs (
+              run_id,
+              thread_id,
+              ordinal,
+              provider,
+              status,
+              requested_at,
+              payload_json
+            ) VALUES (
+              'run:rev-queued-1',
+              ${threadId},
+              1,
+              'codex',
+              'queued',
+              '2026-12-25T10:04:00.000Z',
+              ${JSON.stringify({
+                id: "run:rev-queued-1",
+                threadId,
+                ordinal: 1,
+                status: "queued",
+                userMessageId: queuedMsgId,
+              })}
+            )
+          `;
+
+          const page = yield* backSigning.unsigned({ threadId });
+          expect(page.items).toEqual([]);
+
+          for (const badId of [quickActionMsgId, partialTypedMsgId, legacyPlanMsgId]) {
+            const payloadErr = yield* Effect.flip(
+              backSigning.confirmPayload({ threadId, messageId: badId }),
+            );
+            expect(payloadErr.code).toBe("permission_denied");
+          }
+
+          const queuedPayloadErr = yield* Effect.flip(
+            backSigning.confirmPayload({ threadId, messageId: queuedMsgId }),
+          );
+          expect(queuedPayloadErr.code).toBe("invalid_input");
+
+          const queuedStmt: SignedStatement = {
+            version: 1,
+            signers: [Signer.make("github:akiva-work")],
+            to: { environmentId: LOCAL_ENV, threadId },
+            id: queuedMsgId,
+            date: IsoDateTime.make("2026-12-25T12:00:00.000Z"),
+            sent: IsoDateTime.make("2026-12-25T10:04:00.000Z"),
+            kind: "confirm",
+            files: [],
+          };
+          const queuedConfirmErr = yield* Effect.flip(
+            backSigning.confirm({
+              statement: queuedStmt,
+              armored: makeFakeArmored(AKIVA_FP, queuedStmt, "Still queued user message"),
+              text: "Still queued user message",
+            }),
+          );
+          expect(queuedConfirmErr.code).toBe("invalid_input");
+
+          yield* sql`
+            UPDATE orchestration_v2_projection_runs
+            SET status = 'completed'
+            WHERE run_id = 'run:rev-queued-1'
+          `;
+          const afterDequeue = yield* backSigning.confirm({
+            statement: queuedStmt,
+            armored: makeFakeArmored(AKIVA_FP, queuedStmt, "Still queued user message"),
+            text: "Still queued user message",
+          });
+          expect(afterDequeue.signature.verdict).toEqual({ is: "valid" });
         }).pipe(Effect.provide(harness.fullLayer));
       }),
   );

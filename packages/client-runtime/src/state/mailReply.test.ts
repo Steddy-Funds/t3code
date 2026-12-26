@@ -1,5 +1,12 @@
-import { MailFileHash, MailMessageId, type MailReply } from "@t3tools/contracts";
+import {
+  MailFileHash,
+  MailMessageId,
+  type MailReply,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+
+import { answeredMailQuestions, isPolicyOnlyReply, mailQuestionsAreRows } from "./mailQuestions.ts";
 
 import {
   type AgentMailMessage,
@@ -329,5 +336,104 @@ describe("closing a mail with Done", () => {
         messages,
       }),
     ).toBe(expected);
+  });
+});
+
+describe("policy agent questions", () => {
+  const agentQ = {
+    id: "deploy",
+    header: "Deploy",
+    question: "Ship to staging?",
+    options: [{ label: "Yes" }, { label: "No" }],
+  };
+  const secondAgentQ = {
+    id: "notify",
+    header: "Notify",
+    question: "Post in Slack?",
+    options: [{ label: "Yes" }, { label: "No" }],
+  };
+  const policyQ = {
+    id: "standing-rule",
+    header: "Standing rule",
+    question: "Allow staging deploys without asking next time?",
+    options: [{ label: "Always" }, { label: "Ask me" }],
+    askedBy: "policy_agent" as const,
+  };
+
+  it("never collapses a policy agent question into compact rows", () => {
+    expect(mailQuestionsAreRows([agentQ, secondAgentQ])).toBe(true);
+    expect(mailQuestionsAreRows([agentQ, policyQ])).toBe(false);
+    expect(mailQuestionsAreRows([policyQ, { ...policyQ, id: "second-rule" }])).toBe(false);
+  });
+
+  it("attaches an answered policy question only to the latest agent message before the answer", () => {
+    const first = agent(1, { questions: [agentQ, policyQ] });
+    const pushback = user(2, "Wait a minute");
+    const followUp = agent(3, { questions: [policyQ] });
+    const policyReply: UserMailMessage = {
+      ...user(4, ""),
+      reply: { ...EMPTY_MAIL_REPLY, answers: { [policyQ.id]: { picked: ["Always"] } } },
+    };
+    const messages = [first, pushback, followUp, policyReply];
+    expect(answeredMailQuestions(first, messages)).toEqual([]);
+    expect(answeredMailQuestions(followUp, messages)).toEqual([
+      { question: policyQ, answer: { picked: ["Always"] } },
+    ]);
+  });
+
+  it("distinguishes policy-only replies from replies that also go to the sending agent", () => {
+    const messages = [agent(1, { questions: [agentQ, policyQ] })];
+    const policyAnswer: MailReply = {
+      ...EMPTY_MAIL_REPLY,
+      answers: { [policyQ.id]: { picked: ["Always"] } },
+    };
+    const policyComment: MailReply = {
+      ...EMPTY_MAIL_REPLY,
+      comments: [
+        {
+          id: TrimmedNonEmptyString.make("c-1"),
+          seq: 1,
+          text: "Only for read-only deploys.",
+          on: { what: "question", question: policyQ.id },
+        },
+      ],
+    };
+    const file = {
+      sha256: MailFileHash.make("b".repeat(64)),
+      name: "note.txt",
+      mimeType: "text/plain",
+      bytes: 12,
+    };
+
+    expect(isPolicyOnlyReply(messages, policyAnswer)).toBe(true);
+    expect(isPolicyOnlyReply(messages, policyComment)).toBe(true);
+    expect(isPolicyOnlyReply(messages, EMPTY_MAIL_REPLY)).toBe(false);
+    expect(isPolicyOnlyReply(messages, { ...policyAnswer, text: "Also ship it" })).toBe(false);
+    expect(
+      isPolicyOnlyReply(messages, {
+        ...policyAnswer,
+        action: { id: "ship", label: "Ship" },
+      }),
+    ).toBe(false);
+    expect(isPolicyOnlyReply(messages, { ...policyAnswer, files: [file] })).toBe(false);
+    expect(
+      isPolicyOnlyReply(messages, {
+        ...policyAnswer,
+        answers: { ...policyAnswer.answers, [agentQ.id]: { picked: ["Yes"] } },
+      }),
+    ).toBe(false);
+    expect(
+      isPolicyOnlyReply(messages, {
+        ...policyAnswer,
+        comments: [
+          {
+            id: TrimmedNonEmptyString.make("c-2"),
+            seq: 1,
+            text: "Clarify staging",
+            on: { what: "question", question: agentQ.id },
+          },
+        ],
+      }),
+    ).toBe(false);
   });
 });

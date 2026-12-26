@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
 import {
   isMailReplyEmpty,
@@ -40,7 +41,10 @@ export type MailReplyControl = ReturnType<typeof useMailReply>;
 export function useMailReply(
   ref: MailRef,
   mail: MailDetail,
-  { refresh, onSent }: { readonly refresh: () => void; readonly onSent: () => void },
+  {
+    refresh,
+    onSent,
+  }: { readonly refresh: () => void; readonly onSent: (staysOpen: boolean) => void },
 ) {
   const gt = useGT();
   const m = useMessages();
@@ -80,8 +84,8 @@ export function useMailReply(
       description: gt`Nothing was sent. Read the new message, then send again.`,
     });
   };
-  const settle = (result: MailSendResult) => {
-    if (result.state === "sent") onSent();
+  const settle = (result: MailSendResult, staysOpen = false) => {
+    if (result.state === "sent") onSent(staysOpen);
     if (result.state === "moved_on") tellMovedOn(result.newest);
     if (result.state === "unclear") {
       toastManager.add({
@@ -107,7 +111,7 @@ export function useMailReply(
     if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
     const newest = newestAgentSeq(mail.messages);
     if (seen < newest) return tellMovedOn(newest);
-    settle(await sendMailReply(ref, mail, seen, typed));
+    settle(await sendMailReply(ref, mail, seen, typed), isPolicyOnlyReply(messages, typed));
   });
 
   return {

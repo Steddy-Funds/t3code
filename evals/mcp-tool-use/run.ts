@@ -152,6 +152,7 @@ import {
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
 import { MailboxToolkit } from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
+import { mailReminderMessage } from "../../apps/server/src/mailbox/mailReminderMessage.ts";
 import { mailScreenerMessage } from "../../apps/server/src/mailbox/mailScreenerMessage.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { ThreadRecordToolkit } from "../../apps/server/src/mcp/toolkits/threadRecord/tools.ts";
@@ -486,6 +487,12 @@ const ScreenedMail = Schema.Struct({
   ),
 });
 
+const UnansweredMail = Schema.Struct({
+  mailId: Contracts.MailId,
+  title: Schema.String,
+  wrote: Schema.String,
+});
+
 /** One fake thread, one JSON object per line in a case file. */
 export const McpToolUseCase = Schema.Struct({
   id: Schema.String,
@@ -616,6 +623,8 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The side chat holds this mail for the user: T3's message about it is the prompt. */
     screens: Schema.optional(ScreenedMail),
+    /** Mails the user answered and the agent didn't write back in: T3's reminder is the prompt. */
+    unansweredMails: Schema.optional(Schema.Array(UnansweredMail)),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
     senderThreadId: Schema.optional(Schema.String),
   }),
@@ -725,11 +734,27 @@ const screeningPrompt = ({ fromThread, open = [], ...mail }: typeof ScreenedMail
     },
     { reviewReplies: false },
   );
+const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
+  messageTextForProvider(
+    {
+      createdBy: "agent",
+      creationSource: "server",
+      text: mailReminderMessage(
+        mails.map(({ wrote, ...mail }) => ({
+          ...mail,
+          questions: [],
+          replies: [{ text: wrote, answers: {}, comments: [], files: [] }],
+        })),
+      ),
+    },
+    { reviewReplies: false },
+  );
 const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpToolUseCase => {
-  const { mocks, priorTurns, screens } = testCase.setup;
+  const { mocks, priorTurns, screens, unansweredMails } = testCase.setup;
   return {
     ...testCase,
     ...(screens !== undefined && { prompt: screeningPrompt(screens) }),
+    ...(unansweredMails !== undefined && { prompt: reminderPrompt(unansweredMails) }),
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
     setup: {
       ...testCase.setup,
@@ -3646,11 +3671,28 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
 });
 
 const BOUND = /^([<>]=)(-?\d+(?:\.\d+)?)$/;
+const isMailFile = Schema.is(Contracts.MailDraftFile);
+const isNameOf = (path: unknown, name: unknown, files: ReadonlyArray<unknown>) =>
+  files.some(
+    (file) =>
+      isMailFile(file) &&
+      "path" in file &&
+      matches(path, file.path) &&
+      Contracts.mailDraftFileName(file) === name,
+  );
+
 /**
  * Partial match: `~text` is a case-insensitive substring, `<=N` / `>=N` bound a number, and `null`
  * matches a missing or null value.
  */
-const matches = (expected: unknown, actual: unknown): boolean => {
+const matches = (
+  expected: unknown,
+  actual: unknown,
+  siblings: ReadonlyArray<unknown> = [],
+): boolean => {
+  if (isRecord(expected) && "$nameOf" in expected) {
+    return isNameOf(expected.$nameOf, actual, siblings);
+  }
   if (expected === null) return actual === undefined || actual === null;
   const bound = typeof expected === "string" ? BOUND.exec(expected) : null;
   if (bound !== null) {
@@ -3665,7 +3707,8 @@ const matches = (expected: unknown, actual: unknown): boolean => {
   }
   if (Array.isArray(expected)) {
     return (
-      Array.isArray(actual) && expected.every((item) => actual.some((at) => matches(item, at)))
+      Array.isArray(actual) &&
+      expected.every((item) => actual.some((at) => matches(item, at, actual)))
     );
   }
   if (!isRecord(expected)) return expected === actual;
@@ -3677,7 +3720,7 @@ const matches = (expected: unknown, actual: unknown): boolean => {
     // Each expected field needs its own field, so one field cannot hold every value.
     path === "fields" && Array.isArray(value)
       ? matchesEach(value, at(path))
-      : matches(value, at(path)),
+      : matches(value, at(path), siblings),
   );
 };
 
@@ -3902,6 +3945,8 @@ export const gradeSample = (
     ),
   );
   checks.push(...gradeSecret(expect.secret, run, pasted));
+  const onlyForbids = checks.length > 0 && checks.every(({ check }) => SETTLED.test(check));
+  if (onlyForbids && run.stopReason === "max_steps") add("ended within its steps", false);
   return checks;
 };
 

@@ -82,6 +82,7 @@ export interface SettingsSearchItem {
   readonly peerLinksOnly?: boolean;
   readonly mailboxOnly?: boolean;
   readonly mailboxScreeningOnly?: boolean;
+  readonly mailboxNotifyOnly?: boolean;
   readonly sandboxesOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
@@ -103,6 +104,7 @@ export interface SettingsSearchAvailability {
   readonly hasPeerLinkHost?: boolean;
   readonly canChooseMailbox?: boolean;
   readonly canScreenMailbox?: boolean;
+  readonly canNotifyMailbox?: boolean;
   readonly hasSandboxSettings?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
@@ -1963,6 +1965,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("mail mailbox policy agent screener thread rules")],
   },
   {
+    id: "mailbox-notify",
+    mailboxNotifyOnly: true,
+    title: msg("Notify me"),
+    to: "/settings/connections",
+    searchTerms: [msg("mail mailbox push notifications iphone home screen alert")],
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
@@ -2237,8 +2246,10 @@ export function filterAvailableSettingsSearchItems(
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
       (!item.mailboxOnly ||
         availability.canChooseMailbox === true ||
-        availability.canScreenMailbox === true) &&
+        availability.canScreenMailbox === true ||
+        availability.canNotifyMailbox === true) &&
       (!item.mailboxScreeningOnly || availability.canScreenMailbox === true) &&
+      (!item.mailboxNotifyOnly || availability.canNotifyMailbox === true) &&
       (!item.sandboxesOnly || availability.hasSandboxSettings === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&

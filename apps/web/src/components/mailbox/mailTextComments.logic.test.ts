@@ -236,8 +236,30 @@ describe("mailTextComments.logic", () => {
       mailTextCommentLabel({
         heading: "2. Benchmark Comparison",
         quote: rowQuote,
+        start: 20,
+        end: 41,
+        prefix: "Strategy P99 enqueue ",
       }),
     ).toEqual({ kind: "row", label: "Range by region" });
+
+    expect(
+      mailTextCommentLabel({
+        heading: "2. Benchmark Comparison",
+        quote: rowQuote,
+        start: 0,
+        end: 42,
+        prefix: "Before table ",
+      }),
+    ).toEqual({ kind: "heading", label: "2. Benchmark Comparison" });
+
+    expect(
+      mailTextCommentLabel({
+        quote: rowQuote,
+        start: 0,
+        end: 42,
+        prefix: "Before table ",
+      }),
+    ).toEqual({ kind: "quote", label: "Strategy · P99 enqueue" });
 
     expect(
       mailTextCommentLabel({

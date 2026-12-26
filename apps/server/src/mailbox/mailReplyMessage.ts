@@ -29,6 +29,34 @@ const CHIP_MAX_CHARS = 60;
 const QUOTE_MAX_CHARS = 2_000;
 const ALL_QUOTES_MAX_CHARS = 10_000;
 const OPEN_QUESTIONS_SHOWN = 10;
+const TABLE_SEPARATOR_LINE = /^\|(?:\s*:?-+:?\s*\|)+$/;
+const TRUNCATED_HEADER_MIN_CHARS = 8;
+
+const truncateQuote = (quote: string, maxChars: number): string => {
+  const trimmed = quote.trim();
+  if (trimmed.length <= maxChars || maxChars <= 0) return truncate(trimmed, maxChars);
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (
+    lines.length === 3 &&
+    TABLE_SEPARATOR_LINE.test(lines[1]!) &&
+    lines.every((line) => line.startsWith("|") && line.endsWith("|"))
+  ) {
+    const [header, separator, row] = lines as [string, string, string];
+    if (row.length >= maxChars) return truncate(row, maxChars);
+    const tail = `\n${separator}\n${row}`;
+    if (tail.length + TRUNCATED_HEADER_MIN_CHARS + 3 <= maxChars) {
+      return `${truncate(header, maxChars - tail.length - 3)}${tail}`;
+    }
+    if (row.length + 1 + TRUNCATED_HEADER_MIN_CHARS + 3 <= maxChars) {
+      return `${truncate(header, maxChars - row.length - 4)}\n${row}`;
+    }
+    return row;
+  }
+  return truncate(trimmed, maxChars);
+};
 
 export interface MailReplyMessageInput {
   readonly mailId: MailId;
@@ -145,7 +173,7 @@ const remarkOf = (
       endIndex: 0,
       rangeLabel: truncate(onOneLine(place.range), CHIP_MAX_CHARS),
       text: comment.text,
-      diff: truncate(place.quote ?? "", quoteChars),
+      diff: truncateQuote(place.quote ?? "", quoteChars),
       fenceLanguage: "text",
       ...rest,
     },

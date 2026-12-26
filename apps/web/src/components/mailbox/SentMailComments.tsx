@@ -2,10 +2,11 @@ import type { MailComment } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
-import { markdownProseDirection } from "~/textDirection";
+import { markdownProseDirection, textDirection } from "~/textDirection";
 
 import { Button } from "../ui/button";
 import { MailCommentPlaceName, useMailPins } from "./MailPins";
+import { useMailTextCommentLabel } from "./MailTextComments";
 
 const SHOWN_AT_FIRST = 4;
 
@@ -40,6 +41,7 @@ export function SentMailComments({ comments }: { readonly comments: ReadonlyArra
 
 function SentComment({ comment }: { readonly comment: MailComment }) {
   const { open } = useMailPins();
+  const textLabel = useMailTextCommentLabel(comment);
   const { id, seq, on, text } = comment;
   return (
     <li className="flex min-w-0 flex-col items-start">
@@ -53,7 +55,13 @@ function SentComment({ comment }: { readonly comment: MailComment }) {
         </button>
       ) : (
         <span className="flex max-w-full text-2xs text-muted-foreground">
-          <MailCommentPlaceName comment={comment} />
+          {textLabel !== null ? (
+            <span className="truncate" dir={textDirection(textLabel)}>
+              {textLabel}
+            </span>
+          ) : (
+            <MailCommentPlaceName comment={comment} />
+          )}
         </span>
       )}
       <p className="whitespace-pre-wrap wrap-anywhere" dir={markdownProseDirection(text)}>

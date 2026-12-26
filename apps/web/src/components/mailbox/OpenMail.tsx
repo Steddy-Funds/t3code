@@ -214,7 +214,7 @@ function MailPage({
           messages={mail.messages}
           comments={control.reply.comments}
           canComment={canComment}
-          onChange={(update) => void changeCommentDraft(update)}
+          onChange={changeCommentDraft}
         >
           <div
             ref={setMailViewport}

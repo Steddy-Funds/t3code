@@ -25,6 +25,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { resolveShortcutCommand } from "~/keybindings";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -69,10 +70,13 @@ const PASSIVE_HIGHLIGHT_MARKER = "data-mail-text-comment-highlights";
 const ACTIVE_HIGHLIGHT_NAME = "t3-mail-text-comment-active";
 const ACTIVE_HIGHLIGHT_MARKER = "data-mail-text-comment-active-highlights";
 const HOVER_HIDE_DELAY_MS = 140;
+const HOVER_BUTTON_SIZE = 24;
+const HOVER_BUTTON_GAP = 4;
 
 type ActiveMailTextComposer =
   | {
       readonly kind: "new";
+      readonly id: string;
       readonly target: MailTextTarget;
       readonly anchor: MailTextAnchor;
       readonly anchorElement: HTMLElement;
@@ -97,17 +101,19 @@ export interface MailTextCommentsContextValue {
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
   readonly activeComposer: ActiveMailTextComposer | null;
+  readonly hasPendingComment: boolean;
+  readonly settleBeforeSend: () => boolean;
   readonly saveNew: (
     target: MailTextTarget,
     anchor: MailTextAnchor,
     text: string,
     id?: string,
-  ) => void;
-  readonly update: (id: string, text: string) => void;
-  readonly remove: (ids: ReadonlyArray<string>) => void;
-  readonly putBack: (removed: ReadonlyArray<MailComment>) => void;
+  ) => boolean;
+  readonly update: (id: string, text: string) => boolean;
+  readonly remove: (ids: ReadonlyArray<string>) => boolean;
+  readonly putBack: (removed: ReadonlyArray<MailComment>) => boolean;
   readonly startNew: (
-    input: Omit<Extract<ActiveMailTextComposer, { kind: "new" }>, "kind">,
+    input: Omit<Extract<ActiveMailTextComposer, { kind: "new" }>, "kind" | "id">,
   ) => void;
   readonly openEdit: (
     comment: MailTextComment,
@@ -116,7 +122,7 @@ export interface MailTextCommentsContextValue {
     restoreFocus?: HTMLElement | null,
   ) => void;
   readonly openComment: (commentId: string) => void;
-  readonly closeComposer: () => void;
+  readonly closeComposer: (restoreFocus?: boolean) => void;
   readonly registerSource: (key: string, element: HTMLElement | null) => void;
 }
 
@@ -172,7 +178,8 @@ function resolveComposerAnchorRect(composer: ActiveMailTextComposer): DOMRect {
 
 function formatAnchorLabel(
   gt: ReturnType<typeof useGT>,
-  on: Pick<MailTextAnchor, "heading" | "quote">,
+  on: Pick<MailTextAnchor, "heading" | "quote"> &
+    Partial<Pick<MailTextAnchor, "start" | "end" | "prefix">>,
   preferHeading = false,
 ): string {
   const parsed = mailTextCommentLabel(on);
@@ -180,12 +187,30 @@ function formatAnchorLabel(
   return preferHeading && on.heading?.trim() ? on.heading : parsed.label;
 }
 
+export function useMailTextCommentLabel(comment: MailComment): string | null {
+  const gt = useGT();
+  if (!isMailTextComment(comment)) return null;
+  return formatAnchorLabel(gt, comment.on, true);
+}
+
+export function useMailTextCommentsSettlement(): {
+  readonly hasPendingComment: boolean;
+  readonly settleBeforeSend: () => boolean;
+} {
+  const ctx = use(MailTextCommentsContext);
+  if (!ctx) return { hasPendingComment: false, settleBeforeSend: () => true };
+  return {
+    hasPendingComment: ctx.hasPendingComment,
+    settleBeforeSend: ctx.settleBeforeSend,
+  };
+}
+
 export function useWaitingTextComment(comment: MailComment) {
   const ctx = use(MailTextCommentsContext);
-  const gt = useGT();
-  if (!ctx || !isMailTextComment(comment)) return null;
+  const label = useMailTextCommentLabel(comment);
+  if (!ctx || label === null) return null;
   return {
-    label: formatAnchorLabel(gt, comment.on, true),
+    label,
     open: () => ctx.openComment(comment.id),
   };
 }
@@ -205,20 +230,92 @@ export function MailTextCommentsProvider({
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment?: boolean | undefined;
-  readonly onChange: (update: (reply: MailReply) => MailReply) => void;
+  readonly onChange: (update: (reply: MailReply) => MailReply) => boolean | void;
   readonly children: ReactNode;
 }) {
   const [activeComposer, setActiveComposer] = useState<ActiveMailTextComposer | null>(null);
+  const [hasPendingComment, setHasPendingComment] = useState(false);
+  const pendingRef = useRef<{
+    composer: ActiveMailTextComposer | null;
+    text: string;
+  }>({ composer: null, text: "" });
   const sourcesRef = useRef<Map<string, HTMLElement>>(new Map());
 
-  const closeComposer = () => {
-    setActiveComposer((current) => {
-      if (current?.restoreFocus?.isConnected) {
-        current.restoreFocus.focus({ preventScroll: true });
-      }
-      return null;
-    });
+  const closeComposer = (restoreFocus = true) => {
+    const current = pendingRef.current.composer;
+    pendingRef.current = { composer: null, text: "" };
+    if (restoreFocus && current?.restoreFocus?.isConnected) {
+      current.restoreFocus.focus({ preventScroll: true });
+    }
+    setActiveComposer(null);
+    setHasPendingComment(false);
   };
+
+  const handleComposerDraftChange = (text: string, valid: boolean) => {
+    pendingRef.current = { ...pendingRef.current, text };
+    setHasPendingComment(valid);
+  };
+
+  const saveNew = (
+    target: MailTextTarget,
+    anchor: MailTextAnchor,
+    text: string,
+    id = randomUUID(),
+  ): boolean => {
+    if (!canComment || !canCommentOnMailTextTarget(messages, target)) return false;
+    const trimmed = text.trim();
+    if (
+      trimmed.length === 0 ||
+      text.length > MAIL_COMMENT_MAX_CHARS ||
+      comments.length >= MAIL_REPLY_MAX_COMMENTS
+    ) {
+      return false;
+    }
+    return (
+      onChange((reply) =>
+        withMailTextComment(messages, reply, { id, ...target, ...anchor, text }),
+      ) !== false
+    );
+  };
+
+  const update = (id: string, text: string): boolean => {
+    if (!canComment) return false;
+    const trimmed = text.trim();
+    if (trimmed.length === 0 || text.length > MAIL_COMMENT_MAX_CHARS) return false;
+    return onChange((reply) => withUpdatedMailTextComment(reply, id, text)) !== false;
+  };
+
+  const remove = (ids: ReadonlyArray<string>): boolean => {
+    if (!canComment) return false;
+    return onChange((reply) => withoutMailTextComments(reply, ids)) !== false;
+  };
+
+  const putBack = (removed: ReadonlyArray<MailComment>): boolean => {
+    if (!canComment) return false;
+    return onChange((reply) => withMailTextCommentsBack(reply, removed)) !== false;
+  };
+
+  const settleBeforeSend = useStableCallback((): boolean => {
+    const { composer, text } = pendingRef.current;
+    if (!composer) return true;
+    const savedText = composer.kind === "edit" ? composer.comment.text : "";
+    const trimmed = text.trim();
+    const changed = trimmed !== savedText.trim();
+    if (!changed || trimmed.length === 0) {
+      closeComposer(false);
+      return true;
+    }
+    const tooLong = text.length > MAIL_COMMENT_MAX_CHARS;
+    const atLimit = composer.kind === "new" && comments.length >= MAIL_REPLY_MAX_COMMENTS;
+    if (tooLong || atLimit) return false;
+    const saved =
+      composer.kind === "edit"
+        ? update(composer.comment.id, trimmed)
+        : saveNew(composer.target, composer.anchor, trimmed, composer.id);
+    if (!saved) return false;
+    closeComposer(false);
+    return true;
+  });
 
   const openEdit = (
     comment: MailTextComment,
@@ -227,14 +324,18 @@ export function MailTextCommentsProvider({
     restoreFocus: HTMLElement | null = null,
   ) => {
     if (!canComment) return;
-    setActiveComposer({
+    if (!settleBeforeSend()) return;
+    const next: ActiveMailTextComposer = {
       kind: "edit",
       comment,
       anchorElement,
       range: resolved?.range ?? null,
       row: resolved?.row ?? null,
       restoreFocus,
-    });
+    };
+    pendingRef.current = { composer: next, text: comment.text };
+    setActiveComposer(next);
+    setHasPendingComment(false);
   };
 
   const openComment = (commentId: string) => {
@@ -260,21 +361,19 @@ export function MailTextCommentsProvider({
     comments,
     canComment,
     activeComposer,
-    saveNew: (target, anchor, text, id = randomUUID()) => {
-      onChange((reply) => withMailTextComment(messages, reply, { id, ...target, ...anchor, text }));
-    },
-    update: (id, text) => {
-      onChange((reply) => withUpdatedMailTextComment(reply, id, text));
-    },
-    remove: (ids) => {
-      onChange((reply) => withoutMailTextComments(reply, ids));
-    },
-    putBack: (removed) => {
-      onChange((reply) => withMailTextCommentsBack(reply, removed));
-    },
+    hasPendingComment,
+    settleBeforeSend,
+    saveNew,
+    update,
+    remove,
+    putBack,
     startNew: (input) => {
       if (!canComment || !canCommentOnMailTextTarget(messages, input.target)) return;
-      setActiveComposer({ kind: "new", ...input });
+      if (!settleBeforeSend()) return;
+      const next: ActiveMailTextComposer = { kind: "new", id: randomUUID(), ...input };
+      pendingRef.current = { composer: next, text: "" };
+      setActiveComposer(next);
+      setHasPendingComment(false);
     },
     openEdit,
     openComment,
@@ -293,25 +392,19 @@ export function MailTextCommentsProvider({
           key={
             activeComposer.kind === "edit"
               ? `edit:${activeComposer.comment.id}`
-              : `new:${activeComposer.target.seq}:${activeComposer.target.file ?? ""}:${activeComposer.anchor.start}:${activeComposer.anchor.end}`
+              : `new:${activeComposer.id}`
           }
           composer={activeComposer}
           commentCount={comments.length}
-          onSave={(text) => {
-            if (activeComposer.kind === "edit") {
-              value.update(activeComposer.comment.id, text);
-            } else {
-              value.saveNew(activeComposer.target, activeComposer.anchor, text);
-            }
-            closeComposer();
-          }}
-          onDelete={
+          onDraftChange={handleComposerDraftChange}
+          onSave={(text) =>
             activeComposer.kind === "edit"
-              ? () => {
-                  value.remove([activeComposer.comment.id]);
-                  closeComposer();
-                }
-              : undefined
+              ? update(activeComposer.comment.id, text)
+              : saveNew(activeComposer.target, activeComposer.anchor, text, activeComposer.id)
+          }
+          onOutsideClose={settleBeforeSend}
+          onDelete={
+            activeComposer.kind === "edit" ? () => remove([activeComposer.comment.id]) : undefined
           }
           onClose={closeComposer}
         />
@@ -323,15 +416,19 @@ export function MailTextCommentsProvider({
 function MailTextCommentEditorPopover({
   composer,
   commentCount,
+  onDraftChange,
   onSave,
+  onOutsideClose,
   onDelete,
   onClose,
 }: {
   readonly composer: ActiveMailTextComposer;
   readonly commentCount: number;
-  readonly onSave: (text: string) => void;
-  readonly onDelete?: (() => void) | undefined;
-  readonly onClose: () => void;
+  readonly onDraftChange: (text: string, validPendingNew: boolean) => void;
+  readonly onSave: (text: string) => boolean;
+  readonly onOutsideClose: () => boolean;
+  readonly onDelete?: (() => boolean) | undefined;
+  readonly onClose: (restoreFocus?: boolean) => void;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
@@ -344,6 +441,16 @@ function MailTextCommentEditorPopover({
   const tooLong = text.length > MAIL_COMMENT_MAX_CHARS;
   const atLimit = composer.kind === "new" && commentCount >= MAIL_REPLY_MAX_COMMENTS;
   const saveDisabled = trimmed.length === 0 || tooLong || atLimit;
+
+  const handleTextChange = (next: string) => {
+    setText(next);
+    const nextPendingNew =
+      composer.kind === "new" &&
+      next.trim().length > 0 &&
+      next.length <= MAIL_COMMENT_MAX_CHARS &&
+      commentCount < MAIL_REPLY_MAX_COMMENTS;
+    onDraftChange(next, nextPendingNew);
+  };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the comment textarea when the popover opens
   useLayoutEffect(() => {
@@ -375,7 +482,7 @@ function MailTextCommentEditorPopover({
   };
 
   const submit = () => {
-    if (!saveDisabled) onSave(trimmed);
+    if (!saveDisabled && onSave(trimmed)) onClose(true);
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -394,8 +501,13 @@ function MailTextCommentEditorPopover({
   return (
     <Popover
       open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      onOpenChange={(open, eventDetails) => {
+        if (open) return;
+        if (eventDetails.reason === "escape-key") {
+          onClose(true);
+          return;
+        }
+        if (!onOutsideClose()) eventDetails.cancel();
       }}
     >
       <PopoverPopup
@@ -416,7 +528,7 @@ function MailTextCommentEditorPopover({
             event.stopPropagation();
             if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault();
-              onClose();
+              onClose(true);
             }
           }}
         >
@@ -433,7 +545,9 @@ function MailTextCommentEditorPopover({
                 variant="ghost-muted"
                 size="icon-xs"
                 aria-label={gt`Delete comment`}
-                onClick={onDelete}
+                onClick={() => {
+                  if (onDelete()) onClose(true);
+                }}
               >
                 <Trash2Icon className="size-3" />
               </Button>
@@ -449,7 +563,7 @@ function MailTextCommentEditorPopover({
               dir={textDirection(text)}
               className="field-sizing-content block max-h-40 min-h-14 w-full resize-none bg-transparent px-1 py-1 text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-sm"
               value={text}
-              onChange={(event) => setText(event.currentTarget.value)}
+              onChange={(event) => handleTextChange(event.currentTarget.value)}
               onKeyDown={handleKeyDown}
             />
             {tooLong ? (
@@ -468,7 +582,7 @@ function MailTextCommentEditorPopover({
               </p>
             ) : null}
             <div className="mt-2 flex items-center justify-end gap-1.5">
-              <Button variant="ghost-muted" size="xs" onClick={onClose}>
+              <Button variant="ghost-muted" size="xs" onClick={() => onClose(true)}>
                 <T>Cancel</T>
               </Button>
               <Button size="xs" disabled={saveDisabled} onClick={submit}>
@@ -501,6 +615,60 @@ interface HoveredSection {
   readonly left: number;
 }
 
+function rectsOverlap(
+  a: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  },
+  b: DOMRect,
+): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function resolveHoverButtonPosition(
+  section: HTMLElement,
+  source: HTMLElement,
+  viewport: HTMLElement,
+  view: Window,
+): { readonly top: number; readonly left: number } | null {
+  const rect = section.getBoundingClientRect();
+  const viewportRect = viewport.getBoundingClientRect();
+  if (!isSelectionRectVisible(rect, [viewportRect])) return null;
+  const sourceRect = source.getBoundingClientRect();
+  const top = Math.max(
+    viewportRect.top + HOVER_BUTTON_GAP,
+    Math.min(rect.top, viewportRect.bottom - HOVER_BUTTON_SIZE - HOVER_BUTTON_GAP),
+  );
+  const rightEdge = Math.min(rect.right, sourceRect.right);
+  const outsideLeft = rightEdge + HOVER_BUTTON_GAP;
+  const maxWindowLeft = view.innerWidth - HOVER_BUTTON_SIZE - HOVER_BUTTON_GAP;
+  let left =
+    outsideLeft <= maxWindowLeft
+      ? outsideLeft
+      : Math.min(Math.min(rightEdge, viewportRect.right) - HOVER_BUTTON_SIZE, maxWindowLeft);
+  const controls = [...section.querySelectorAll<HTMLElement>('[role="toolbar"], button')]
+    .map((control) => control.getBoundingClientRect())
+    .filter((controlRect) => controlRect.width > 0 && controlRect.height > 0)
+    .toSorted((a, b) => b.right - a.right);
+  for (const controlRect of controls) {
+    const box = {
+      left,
+      top,
+      right: left + HOVER_BUTTON_SIZE,
+      bottom: top + HOVER_BUTTON_SIZE,
+    };
+    if (rectsOverlap(box, controlRect)) {
+      left = Math.max(
+        rect.left + HOVER_BUTTON_GAP,
+        controlRect.left - HOVER_BUTTON_SIZE - HOVER_BUTTON_GAP,
+      );
+    }
+  }
+  return { top, left };
+}
+
 /** @public */
 export function MailTextCommentViewport({
   viewport: externalViewport,
@@ -530,7 +698,7 @@ export function MailTextCommentViewport({
   const canComment = ctx?.canComment === true;
   const composerOpen = ctx?.activeComposer !== null;
 
-  const handleSwipeReply = useEffectEvent((sourceId: MessageId, section: HTMLElement | null) => {
+  const handleSwipeReply = useStableCallback((sourceId: MessageId, section: HTMLElement | null) => {
     if (!ctx || !canComment || !viewport) return;
     const target = parseMailTextSourceKey(sourceId);
     if (!target || !canCommentOnMailTextTarget(ctx.messages, target)) return;
@@ -685,6 +853,8 @@ export function MailTextCommentViewport({
         setHovered(null);
       }, HOVER_HIDE_DELAY_MS);
     };
+    let checkedSection: HTMLElement | null = null;
+    let checkedCommentable = false;
     const onPointerMove = (event: PointerEvent) => {
       if (event.pointerType === "touch" || event.buttons !== 0) return;
       if (toolbarRef.current) return;
@@ -698,22 +868,29 @@ export function MailTextCommentViewport({
       const rawKey = source?.dataset.assistantCitationSource;
       const target = rawKey ? parseMailTextSourceKey(rawKey) : null;
       if (!section || !source || !target || !canCommentOnMailTextTarget(ctx.messages, target)) {
+        checkedSection = null;
+        checkedCommentable = false;
+        hideLater();
+        return;
+      }
+      if (
+        section !== checkedSection ||
+        (!checkedCommentable && (section.textContent?.trim() ?? "") !== "")
+      ) {
+        checkedSection = section;
+        checkedCommentable = captureMailSectionAnchor(source, section) !== null;
+      }
+      if (!checkedCommentable) {
         hideLater();
         return;
       }
       cancelHide();
-      const rect = section.getBoundingClientRect();
-      const viewportRect = viewport.getBoundingClientRect();
-      if (!isSelectionRectVisible(rect, [viewportRect])) {
+      const position = resolveHoverButtonPosition(section, source, viewport, view);
+      if (!position) {
         setHovered(null);
         return;
       }
-      const sourceRect = source.getBoundingClientRect();
-      const top = Math.max(viewportRect.top + 4, Math.min(rect.top, viewportRect.bottom - 28));
-      const left = Math.min(
-        Math.min(rect.right, sourceRect.right, viewportRect.right) - 24,
-        view.innerWidth - 32,
-      );
+      const { top, left } = position;
       setHovered((previous) =>
         previous?.section === section &&
         Math.abs(previous.top - top) < 2 &&
@@ -722,7 +899,11 @@ export function MailTextCommentViewport({
           : { source, target, section, top, left },
       );
     };
-    const onPointerLeave = () => hideLater();
+    const onPointerLeave = () => {
+      checkedSection = null;
+      checkedCommentable = false;
+      hideLater();
+    };
     const onScroll = () => setHovered(null);
     viewport.addEventListener("pointermove", onPointerMove, { passive: true });
     viewport.addEventListener("pointerleave", onPointerLeave);
@@ -1062,7 +1243,9 @@ export function MailCommentableText({
   const startPicking = () => {
     const source = sourceRef.current;
     if (!source || !canComment) return;
-    const sections = swipeableSectionsIn(source);
+    const sections = swipeableSectionsIn(source).filter(
+      (section) => captureMailSectionAnchor(source, section) !== null,
+    );
     if (sections.length === 0) return;
     setPickingSections(sections);
     setPickingIndex(0);

@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  diffQuotedWords,
+  findOverrideForMessage,
+  inspectQuoteAnswers,
   quoteCardStanding,
   resolveQuoteProofDisplay,
   signatureProblemMessage,
@@ -19,11 +22,20 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { currentFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { identityEnvironment } from "../../state/server.ts";
-import { useEnvironmentRoster, useOffersSignedMessages } from "../../state/signedMessages.ts";
+import {
+  useEnvironmentOverrides,
+  useEnvironmentRoster,
+  useOffersSignedMessages,
+} from "../../state/signedMessages.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { openProofDetailsSheet, standingColor, standingSymbolName } from "./MessageStanding.tsx";
+import {
+  openProofDetailsSheet,
+  overrideRecordSummary,
+  standingColor,
+  standingSymbolName,
+} from "./MessageStanding.tsx";
 
 const LONG_WORDS_CHARS = 320;
 const LONG_WORDS_LINES = 5;
@@ -65,6 +77,9 @@ export function QuoteCard(props: {
   );
   const resolvedQuote = AsyncResult.getOrElse(resolvedResult, () => null);
   const quote = props.record.quote ?? resolvedQuote;
+  const sourceOverrides = useEnvironmentOverrides(
+    quote && quote.found !== "not_found" ? quote.source.environmentId : null,
+  );
 
   if (!quote) {
     const words = uncheckedQuoteWords(props.record);
@@ -122,6 +137,10 @@ export function QuoteCard(props: {
     );
   }
 
+  const liveOverride = sourceOverrides
+    ? findOverrideForMessage(sourceOverrides.overrides, quote.source)
+    : null;
+  const effectiveOverride = quote.overridden ?? overrideRecordSummary(liveOverride);
   const rawStanding = quoteCardStanding(quote, roster);
   const standing: MessageStanding = rawStanding === "not_found" ? "unsigned" : rawStanding;
   const authorName =
@@ -130,11 +149,10 @@ export function QuoteCard(props: {
       : (quote.signer?.person ??
         (quote.author.createdBy === "agent" ? m(msg("Agent")) : m(msg("Unsigned"))));
   const canOpenOriginal = quote.found === "original" && quote.source.threadId.length > 0;
-  const primaryAnswer = quote.answers?.[0];
-  const answerText = primaryAnswer?.text;
-  const answerMismatched = quote.answers?.some((answer) => answer.hashMatches === false) === true;
-  const answerUnsigned =
-    quote.answers?.some((answer) => answer.covered && answer.hashMatches === undefined) === true;
+  const answersInfo = inspectQuoteAnswers(quote);
+  const answerText = answersInfo.preview;
+  const answerMismatched = answersInfo.hasMismatch;
+  const answerUnsigned = answersInfo.hasUnsigned;
   const carriedText = quote.found === "original" ? quote.carriedText : undefined;
   const carriedDiffers = carriedText !== undefined && carriedText !== quote.text;
   const attestedBy = quote.found === "original" ? quote.attestedBy : undefined;
@@ -143,10 +161,12 @@ export function QuoteCard(props: {
     ? isLongText(answerText, LONG_ANSWERS_CHARS, LONG_ANSWERS_LINES)
     : false;
   const laterCount = quote.laterFromSigner.signed + quote.laterFromSigner.unsigned;
+  const laterSignedCount = quote.laterFromSigner.signed;
 
   const { display: standingDisplay, removedKey: quoteRemovedKey } = resolveQuoteProofDisplay(
     quote,
     roster,
+    { liveOverride },
   );
 
   const quoteProblem =
@@ -181,7 +201,7 @@ export function QuoteCard(props: {
               display: standingDisplay,
               createdAt: quote.sentAt,
               signature: quote.signature,
-              override: quote.overridden ?? null,
+              override: effectiveOverride,
               answersPreview: answerText,
               removedKey: quoteRemovedKey,
               onOpenMessageRef: props.onOpenMessageRef,
@@ -222,18 +242,18 @@ export function QuoteCard(props: {
         </Text>
       ) : null}
 
-      {quote.overridden ? (
+      {effectiveOverride ? (
         <View layout={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <Text fontSize={11} fontWeight="medium" color={theme.warning}>
-            {quote.overridden.how === "replaced" ? m(msg("Replaced")) : m(msg("Withdrawn"))}
+            {effectiveOverride.how === "replaced" ? m(msg("Replaced")) : m(msg("Withdrawn"))}
           </Text>
-          {quote.overridden.reason ? (
+          {effectiveOverride.reason ? (
             <Text fontSize={11} color={theme.secondary}>
-              {quote.overridden.reason}
+              {effectiveOverride.reason}
             </Text>
           ) : null}
-          {quote.overridden.how === "replaced" && props.onOpenMessageRef ? (
-            <Pressable onPress={() => props.onOpenMessageRef?.(quote.overridden!.by)}>
+          {effectiveOverride.how === "replaced" && effectiveOverride.by && props.onOpenMessageRef ? (
+            <Pressable onPress={() => props.onOpenMessageRef?.(effectiveOverride.by!)}>
               <Text fontSize={11} fontWeight="medium" color={theme.primaryText}>
                 {m(msg("See replacement"))}
               </Text>
@@ -270,7 +290,7 @@ export function QuoteCard(props: {
       <Text
         fontSize={13}
         lineHeight={18}
-        color={quote.overridden ? theme.secondary : theme.userBubbleForeground}
+        color={effectiveOverride ? theme.secondary : theme.userBubbleForeground}
       >
         {quote.focus && displayText.includes(quote.focus)
           ? displayText.replace(quote.focus, `«${quote.focus}»`)
@@ -292,7 +312,7 @@ export function QuoteCard(props: {
               {comparing ? m(msg("Hide comparison")) : m(msg("Compare"))}
             </Text>
           </Pressable>
-          {comparing && carriedText ? (
+          {comparing && carriedText !== undefined ? (
             <View
               layout={{ padding: 8, gap: 2 }}
               style={{ background: `${theme.warning}18`, cornerRadius: 8 }}
@@ -300,28 +320,62 @@ export function QuoteCard(props: {
               <Text fontSize={11} fontWeight="medium" color={theme.warning}>
                 {m(msg("Carried text differs from original"))}
               </Text>
-              <Text fontSize={12} color={theme.userBubbleForeground}>
-                {carriedText}
-              </Text>
+              {carriedText.length === 0 ? (
+                <Text fontSize={12} color={theme.secondary}>
+                  {m(msg("Carried text was empty."))}
+                </Text>
+              ) : (
+                <Text fontSize={12} color={theme.userBubbleForeground}>
+                  {diffQuotedWords(quote.text, carriedText)
+                    .map((segment) =>
+                      segment.kind === "removed"
+                        ? `[-${segment.text}]`
+                        : segment.kind === "added"
+                          ? `[+${segment.text}]`
+                          : segment.text,
+                    )
+                    .join("")}
+                </Text>
+              )}
             </View>
           ) : null}
         </View>
       ) : null}
 
-      {laterCount > 0 && canOpenOriginal && props.onOpenMessageRef ? (
-        <Pressable onPress={() => props.onOpenMessageRef?.(quote.source)}>
-          <Text fontSize={11} fontWeight="medium" color={theme.primaryText}>
-            {m(
-              msg`${plural(
-                { count: laterCount },
-                {
-                  one: part`${{ count: laterCount }} later message from this person`,
-                  other: part`${{ count: laterCount }} later messages from this person`,
-                },
-              )}`,
-            )}
-          </Text>
-        </Pressable>
+      {laterCount > 0 ? (
+        (() => {
+          const laterLabel =
+            laterSignedCount === 0
+              ? m(
+                  msg`${plural(
+                    { count: laterCount },
+                    {
+                      one: part`${{ count: laterCount }} later message from this person (none signed)`,
+                      other: part`${{ count: laterCount }} later messages from this person (none signed)`,
+                    },
+                  )}`,
+                )
+              : m(
+                  msg`${plural(
+                    { count: laterCount },
+                    {
+                      one: part`${{ count: laterCount }} later message from this person`,
+                      other: part`${{ count: laterCount }} later messages from this person`,
+                    },
+                  )}`,
+                );
+          return canOpenOriginal && props.onOpenMessageRef ? (
+            <Pressable onPress={() => props.onOpenMessageRef?.(quote.source)}>
+              <Text fontSize={11} fontWeight="medium" color={theme.primaryText}>
+                {laterLabel}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text fontSize={11} color={theme.secondary}>
+              {laterLabel}
+            </Text>
+          );
+        })()
       ) : null}
     </View>
   );

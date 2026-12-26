@@ -165,9 +165,12 @@ export function ProofDetailsSheet({
       ? unsignedSourceMessage(clientSurface, creationSource)
       : null;
   const formattedFp = signature ? formatFingerprint(signature.fingerprint) : null;
+  const isConfirm = signature?.statement.kind === "confirm";
   const sentTime = formatIsoTime(signature?.statement.sent ?? createdAt, locale);
   const signedTime =
-    signature?.statement.sent && signature.statement.date !== signature.statement.sent
+    signature &&
+    (isConfirm ||
+      (signature.statement.sent && signature.statement.date !== signature.statement.sent))
       ? formatIsoTime(signature.statement.date, locale)
       : null;
 

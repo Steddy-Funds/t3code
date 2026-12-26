@@ -163,6 +163,7 @@ export interface TimelineActions {
   readonly openAgents: () => void;
   readonly toggleFold: (runId: RunId, deferredWorkItemIds?: ReadonlyArray<string>) => void;
   readonly loadEarlier: () => void;
+  readonly findMessageText?: (messageId: MessageId) => string | undefined;
 }
 
 export const TimelineContext = createContext<TimelineActions | null>(null);
@@ -833,16 +834,21 @@ const UserMessage = memo(function UserMessage(props: {
   const theme = useTheme();
   const styles = getTimelineThemeStyles(theme);
   const m = useMessages();
-  const { threadRef } = useActions();
+  const { threadRef, findMessageText } = useActions();
   const { message } = props.entry;
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const roster = useEnvironmentRoster(threadRef.environmentId);
   const overrides = useEnvironmentOverrides(threadRef.environmentId);
+  const sourceThreadId = message.projectedItem?.sourceThreadId ?? threadRef.threadId;
   const messageRef: MessageRef = {
     environmentId: threadRef.environmentId,
-    threadId: threadRef.threadId,
+    threadId: sourceThreadId,
     messageId: message.id,
   };
+  const firstAnswerId = message.signature?.statement.answers?.[0]?.id;
+  const answersPreview = firstAnswerId
+    ? findMessageText?.(firstAnswerId)?.trim().split(/\r?\n/, 1)[0]?.trim()
+    : undefined;
   const messageOverride = overrides
     ? findOverrideForMessage(overrides.overrides, messageRef)
     : null;
@@ -1029,23 +1035,21 @@ const UserMessage = memo(function UserMessage(props: {
           <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
             {formatMessageTime(message.createdAt)}
           </Text>
-          {text.length > 0 ? (
-            presentation.attribution === null && message.signature !== undefined ? (
-              <SignedUserCopyButton
-                threadRef={threadRef}
-                messageId={message.id}
-                rawText={message.text}
-                plainText={shown}
-                signature={message.signature}
-                records={message.context?.records}
-              />
-            ) : (
-              <CopyButton text={shown} />
-            )
+          {presentation.attribution === null && message.signature !== undefined ? (
+            <SignedUserCopyButton
+              threadRef={{ ...threadRef, threadId: sourceThreadId }}
+              messageId={message.id}
+              rawText={message.text}
+              plainText={shown}
+              signature={message.signature}
+              records={message.context?.records}
+            />
+          ) : text.length > 0 ? (
+            <CopyButton text={shown} />
           ) : null}
           <MessageStandingMark
             environmentId={threadRef.environmentId}
-            createdBy={presentation.attribution === "agent" ? "agent" : "user"}
+            createdBy={presentation.attribution === "agent" ? "agent" : (message.createdBy ?? "user")}
             editedByAgent={message.context?.editedByAgent === true}
             createdAt={message.createdAt}
             signature={message.signature}
@@ -1054,6 +1058,7 @@ const UserMessage = memo(function UserMessage(props: {
             roster={roster}
             override={messageOverride}
             replaces={messageReplaces}
+            answersPreview={answersPreview}
             onOpenMessageRef={openMessageRef}
           />
         </View>

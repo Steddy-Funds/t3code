@@ -1,11 +1,21 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  diffQuotedWords,
+  findOverrideForMessage,
+  inspectQuoteAnswers,
   quoteCardStanding,
   resolveQuoteProofDisplay,
+  rosterHasActiveKeys,
   signatureProblemMessage,
   uncheckedQuoteWords,
 } from "@t3tools/client-runtime/signed-message-ui";
-import type { EnvironmentId, MessageStanding, Quote, QuoteContextRecord } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  IdentityRosterSnapshot,
+  MessageStanding,
+  Quote,
+  QuoteContextRecord,
+} from "@t3tools/contracts";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, Text as RNText, View } from "react-native";
@@ -14,8 +24,16 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironmentQuery } from "../../state/query";
 import { identityEnvironment } from "../../state/server";
-import { useEnvironmentRoster, useOffersSignedMessages } from "../../state/signedMessages";
-import { ProofDetailsSheet, StandingMarkSymbol } from "./MessageStandingMark";
+import {
+  useEnvironmentOverrides,
+  useEnvironmentRoster,
+  useOffersSignedMessages,
+} from "../../state/signedMessages";
+import {
+  overrideRecordSummary,
+  ProofDetailsSheet,
+  StandingMarkSymbol,
+} from "./MessageStandingMark";
 import { useOpenThreadLink } from "./useOpenThreadLink";
 
 const LONG_WORDS_CHARS = 320;
@@ -91,6 +109,9 @@ export function QuoteCard({
   );
 
   const quote: Quote | null = record.quote ?? resolvedQuery.data ?? null;
+  const sourceOverrides = useEnvironmentOverrides(
+    quote && quote.found !== "not_found" ? quote.source.environmentId : null,
+  );
 
   if (!quote) {
     const words = uncheckedQuoteWords(record);
@@ -148,6 +169,10 @@ export function QuoteCard({
     );
   }
 
+  const liveOverride = sourceOverrides
+    ? findOverrideForMessage(sourceOverrides.overrides, quote.source)
+    : null;
+  const effectiveOverride = quote.overridden ?? overrideRecordSummary(liveOverride);
   const rawStanding = quoteCardStanding(quote, roster);
   const standing: MessageStanding = rawStanding === "not_found" ? "unsigned" : rawStanding;
   const authorName =
@@ -156,24 +181,25 @@ export function QuoteCard({
       : (quote.signer?.person ?? (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`));
 
   const canOpenOriginal = quote.found === "original" && quote.source.threadId.length > 0;
-  const primaryAnswer = quote.answers?.[0];
-  const answerText = primaryAnswer?.text;
-  const answerMismatched = quote.answers?.some((answer) => answer.hashMatches === false) === true;
-  const answerUnsigned =
-    quote.answers?.some((answer) => answer.covered && answer.hashMatches === undefined) === true;
+  const answersInfo = inspectQuoteAnswers(quote);
+  const answerText = answersInfo.preview;
+  const answerMismatched = answersInfo.hasMismatch;
+  const answerUnsigned = answersInfo.hasUnsigned;
   const carriedText = quote.found === "original" ? quote.carriedText : undefined;
   const carriedDiffers = carriedText !== undefined && carriedText !== quote.text;
   const attestedBy = quote.found === "original" ? quote.attestedBy : undefined;
-  const isOverridden = quote.overridden !== undefined;
+  const isOverridden = effectiveOverride !== null;
   const longWords = isLongText(quote.text, LONG_WORDS_CHARS, LONG_WORDS_LINES);
   const longAnswer = answerText
     ? isLongText(answerText, LONG_ANSWERS_CHARS, LONG_ANSWERS_LINES)
     : false;
   const laterCount = quote.laterFromSigner.signed + quote.laterFromSigner.unsigned;
+  const laterSignedCount = quote.laterFromSigner.signed;
 
   const { display: standingDisplay, removedKey: quoteRemovedKey } = resolveQuoteProofDisplay(
     quote,
     roster,
+    { liveOverride },
   );
 
   const quoteProblem =
@@ -230,24 +256,24 @@ export function QuoteCard({
           <Text className="font-t3-medium text-[11px] text-danger">{quoteProblem}</Text>
         ) : null}
 
-        {quote.overridden ? (
+        {effectiveOverride ? (
           <View className="flex-row flex-wrap items-center gap-2">
             <Text className="font-t3-medium text-[11px] text-warning">
-              {quote.overridden.how === "replaced" ? <T>Replaced</T> : <T>Withdrawn</T>}
+              {effectiveOverride.how === "replaced" ? <T>Replaced</T> : <T>Withdrawn</T>}
             </Text>
-            {quote.overridden.reason ? (
+            {effectiveOverride.reason ? (
               <Text className="text-[11px] text-user-bubble-foreground-muted">
-                {quote.overridden.reason}
+                {effectiveOverride.reason}
               </Text>
             ) : null}
-            {quote.overridden.how === "replaced" ? (
+            {effectiveOverride.how === "replaced" && effectiveOverride.by ? (
               <Pressable
                 accessibilityRole="link"
                 onPress={() =>
                   openThreadLink(
                     scopeThreadRef(
-                      quote.overridden!.by.environmentId,
-                      quote.overridden!.by.threadId,
+                      effectiveOverride.by!.environmentId,
+                      effectiveOverride.by!.threadId,
                     ),
                   )
                 }
@@ -300,34 +326,82 @@ export function QuoteCard({
                 {comparing ? <T>Hide comparison</T> : <T>Compare</T>}
               </Text>
             </Pressable>
-            {comparing && carriedText ? (
+            {comparing && carriedText !== undefined ? (
               <View className="gap-0.5 rounded-lg bg-warning/10 px-2 py-1.5">
                 <Text className="text-[11px] font-t3-medium text-warning">
                   <T>Carried text differs from original</T>
                 </Text>
-                <Text className="text-xs text-user-bubble-foreground">{carriedText}</Text>
+                {carriedText.length === 0 ? (
+                  <Text className="text-xs italic text-user-bubble-foreground-muted">
+                    <T>Carried text was empty.</T>
+                  </Text>
+                ) : (
+                  <Text className="text-xs text-user-bubble-foreground">
+                    {(() => {
+                      let offset = 0;
+                      return diffQuotedWords(quote.text, carriedText).map((segment) => {
+                        const start = offset;
+                        offset += segment.text.length;
+                        if (segment.kind === "removed") {
+                          return (
+                            <RNText
+                              key={`${start}:r`}
+                              className="text-user-bubble-foreground-muted line-through"
+                            >
+                              {segment.text}
+                            </RNText>
+                          );
+                        }
+                        if (segment.kind === "added") {
+                          return (
+                            <RNText key={`${start}:a`} className="bg-warning/25 underline">
+                              {segment.text}
+                            </RNText>
+                          );
+                        }
+                        return segment.text;
+                      });
+                    })()}
+                  </Text>
+                )}
               </View>
             ) : null}
           </View>
         ) : null}
 
-        {laterCount > 0 && canOpenOriginal ? (
-          <Pressable
-            accessibilityRole="link"
-            onPress={() =>
-              openThreadLink(scopeThreadRef(quote.source.environmentId, quote.source.threadId))
-            }
-          >
-            <Text className="font-t3-medium text-[11px] text-user-bubble-foreground-muted underline">
-              {gt`${plural(
-                { count: laterCount },
-                {
-                  one: part`${{ count: laterCount }} later message from this person`,
-                  other: part`${{ count: laterCount }} later messages from this person`,
-                },
-              )}`}
-            </Text>
-          </Pressable>
+        {laterCount > 0 ? (
+          (() => {
+            const laterLabel =
+              laterSignedCount === 0
+                ? gt`${plural(
+                    { count: laterCount },
+                    {
+                      one: part`${{ count: laterCount }} later message from this person (none signed)`,
+                      other: part`${{ count: laterCount }} later messages from this person (none signed)`,
+                    },
+                  )}`
+                : gt`${plural(
+                    { count: laterCount },
+                    {
+                      one: part`${{ count: laterCount }} later message from this person`,
+                      other: part`${{ count: laterCount }} later messages from this person`,
+                    },
+                  )}`;
+            return canOpenOriginal ? (
+              <Pressable
+                accessibilityRole="link"
+                onPress={() =>
+                  openThreadLink(scopeThreadRef(quote.source.environmentId, quote.source.threadId))
+                }
+              >
+                <Text className="font-t3-medium text-[11px] text-user-bubble-foreground-muted underline">
+                  {laterLabel}
+                </Text>
+              </Pressable>
+            ) : (
+              <Text className="text-[11px] text-user-bubble-foreground-muted">{laterLabel}</Text>
+            );
+          })()
         ) : null}
       </View>
 
@@ -337,7 +411,7 @@ export function QuoteCard({
           display={standingDisplay}
           createdAt={quote.sentAt}
           signature={quote.signature}
-          override={quote.overridden ?? null}
+          override={effectiveOverride}
           answersPreview={answerText}
           removedKey={quoteRemovedKey}
           onClose={() => setSheetOpen(false)}
@@ -349,11 +423,14 @@ export function QuoteCard({
 
 export function FoldedQuoteChips({
   records,
+  roster,
 }: {
   readonly records: ReadonlyArray<QuoteContextRecord>;
+  readonly roster?: IdentityRosterSnapshot | null | undefined;
 }) {
   const gt = useGT();
   if (records.length === 0) return null;
+  if (roster !== undefined && !rosterHasActiveKeys(roster)) return null;
   const label = gt`${plural(
     { count: records.length },
     {

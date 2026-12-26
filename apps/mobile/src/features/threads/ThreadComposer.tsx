@@ -1277,12 +1277,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   onPasteImagesPending={nativePasteSubmit.imagesPending}
                   onPasteText={(paste) => {
                     if (composerLocked || !ownsActiveDraft()) return;
-                    const pastedSigned = extractPastedSignedQuotes({
-                      text: paste.text,
-                      fragment: null,
-                      plainTextOnly: false,
-                      makeContextId: uuidv4,
-                    });
+                    const allowSignedQuotes =
+                      props.serverConfig?.environment.capabilities.signedMessages === true;
+                    const pastedSigned = allowSignedQuotes
+                      ? extractPastedSignedQuotes({
+                          text: paste.text,
+                          fragment: null,
+                          plainTextOnly: false,
+                          makeContextId: uuidv4,
+                        })
+                      : { text: paste.text, records: [], matched: false };
                     if (pastedSigned.matched) {
                       const inserted = insertComposerDraftContext(
                         composerDraftKey,

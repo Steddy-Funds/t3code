@@ -30,6 +30,7 @@ import { copyText, openUrl } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -146,9 +147,12 @@ function ProofSheetBody() {
       ? unsignedSourceMessage(clientSurface, creationSource)
       : null;
   const formattedFp = signature ? formatFingerprint(signature.fingerprint) : null;
+  const isConfirm = signature?.statement.kind === "confirm";
   const sentTime = formatIsoTime(signature?.statement.sent ?? createdAt, locale);
   const signedTime =
-    signature?.statement.sent && signature.statement.date !== signature.statement.sent
+    signature &&
+    (isConfirm ||
+      (signature.statement.sent && signature.statement.date !== signature.statement.sent))
       ? formatIsoTime(signature.statement.date, locale)
       : null;
   const signerGithub =
@@ -364,6 +368,24 @@ export function openProofDetailsSheet(input: Omit<ProofSheetPayload, "session">)
   );
 }
 
+function standingAccessibilityTitle(
+  display: MessageStandingDisplay,
+  m: ReturnType<typeof useMessages>,
+): string {
+  switch (display.effectiveStanding) {
+    case "person":
+      return display.rosterKey?.person
+        ? m(msg`Signed by ${{ name: display.rosterKey.person }}`)
+        : m(msg("Signed by a person"));
+    case "agent":
+      return m(msg("Sent by an agent"));
+    case "unsigned":
+      return m(msg("Not signed"));
+    case "bad_signature":
+      return m(msg("Bad signature"));
+  }
+}
+
 export function MessageStandingMark(props: {
   readonly environmentId: EnvironmentId;
   readonly createdBy: "user" | "agent";
@@ -375,6 +397,7 @@ export function MessageStandingMark(props: {
   readonly roster: IdentityRosterSnapshot | null;
   readonly override?: OverrideRecord | null | undefined;
   readonly replaces?: OverrideRecord | null | undefined;
+  readonly answersPreview?: string | undefined;
   readonly onOpenMessageRef?: ((ref: MessageRef) => void) | undefined;
 }) {
   const theme = useTheme();
@@ -392,20 +415,10 @@ export function MessageStandingMark(props: {
 
   if (!display.visible) return null;
 
+  const accessibilityTitle = standingAccessibilityTitle(display, m);
+
   return (
-    <Pressable
-      onPress={() =>
-        openProofDetailsSheet({
-          display,
-          createdAt: props.createdAt,
-          signature: props.signature,
-          clientSurface: props.clientSurface,
-          creationSource: props.creationSource,
-          override: overrideRecordSummary(display.override),
-          replaces: display.replaces,
-          onOpenMessageRef: props.onOpenMessageRef,
-        })
-      }
+    <View
       layout={{
         flexDirection: "row",
         alignItems: "center",
@@ -425,6 +438,24 @@ export function MessageStandingMark(props: {
           {m(msg("Bad signature"))}
         </Text>
       ) : null}
-    </Pressable>
+      <MenuOverlay
+        items={[]}
+        onSelect={() => {}}
+        accessibilityTitle={accessibilityTitle}
+        onPress={() =>
+          openProofDetailsSheet({
+            display,
+            createdAt: props.createdAt,
+            signature: props.signature,
+            clientSurface: props.clientSurface,
+            creationSource: props.creationSource,
+            override: overrideRecordSummary(display.override),
+            replaces: display.replaces,
+            answersPreview: props.answersPreview,
+            onOpenMessageRef: props.onOpenMessageRef,
+          })
+        }
+      />
+    </View>
   );
 }

@@ -626,6 +626,7 @@ export function useThreadComposerState(input: {
     savingQueuedEditRef.current = false;
     setIsSavingQueuedEdit(false);
     if (result._tag !== "Success") {
+      // The run left the queue during the save; its exit already told the composer what happened.
       if (!finishSave(false)) return;
       const error =
         "cause" in result && result.cause !== undefined ? squashAtomCommandFailure(result) : null;

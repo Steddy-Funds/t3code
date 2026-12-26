@@ -157,7 +157,7 @@ export function setDesktopSigningKeysState(state: DesktopSigningKeysState | null
 
 export async function refreshDesktopSigningKeys(): Promise<DesktopSigningKeysState | null> {
   const bridge = getDesktopIdentityBridge();
-  if (!bridge) {
+  if (!bridge || typeof bridge.getKeysState !== "function") {
     setDesktopSigningKeysState(null);
     return null;
   }

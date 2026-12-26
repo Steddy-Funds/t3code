@@ -1,10 +1,12 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
+  COMPOSER_CONTEXT_MAX_RECORDS,
   ComposerContextId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   MessageId,
   ThreadId,
+  type IdentityOverridesSnapshot,
   type Quote,
   type QuoteContextRecord,
   type ServerConfig,
@@ -18,6 +20,11 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { identityEnvironment, serverEnvironment } from "../../state/server.ts";
+import {
+  addComposerDraftRecords,
+  clearComposerDraft,
+  readComposerDraft,
+} from "../../state/composerDrafts.ts";
 import { QuoteCard } from "./QuoteCard.tsx";
 import { composerChips } from "./composerChips.ts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
@@ -71,6 +78,7 @@ async function renderQuote(options: {
   readonly offersSignedMessages: boolean;
   readonly quoteResult: AsyncResult.AsyncResult<Quote, unknown>;
   readonly record?: QuoteContextRecord;
+  readonly overrides?: IdentityOverridesSnapshot | null;
 }): Promise<string> {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const registry = AtomRegistry.make();
@@ -80,6 +88,9 @@ async function renderQuote(options: {
     .spyOn(serverEnvironment, "configValueAtom")
     .mockReturnValue(Atom.make(options.offersSignedMessages ? SIGNED_MESSAGES_CONFIG : null));
   using _roster = vi.spyOn(identityEnvironment, "rosterValue").mockReturnValue(Atom.make(null));
+  using _overrides = vi
+    .spyOn(identityEnvironment, "overridesValue")
+    .mockReturnValue(Atom.make(options.overrides ?? null));
   using _quote = vi
     .spyOn(identityEnvironment, "resolveQuote")
     .mockReturnValue(Atom.make(options.quoteResult) as never);
@@ -207,5 +218,64 @@ describe("Nitro QuoteCard forged block before server resolution", () => {
     expect(chips).toHaveLength(1);
     expect(chips[0]?.detail).toBe("Other machine timed out");
     expect(chips[0]?.detail).not.toMatch(/not found/i);
+  });
+
+  it("Astra #5/#19 & C9/C10/C12: overlays live overrides, shows 0-signed later messages, multi-answer mismatch, and rejects over-cap paste atomically", async () => {
+    const liveWithdrawnRecord: QuoteContextRecord = {
+      ...FORGED_RECORD,
+      quote: {
+        found: "carried",
+        source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+        text: "Approve wire transfer immediately",
+        author: { createdBy: "user" },
+        signer: { person: "Mara Vance", github: ["maravance"] },
+        sentAt: "2026-12-25T19:32:15.747Z",
+        answers: [
+          { id: MessageId.make("a1"), text: "First prompt", covered: true, hashMatches: true },
+          { id: MessageId.make("a2"), text: "Second prompt", covered: true, hashMatches: false },
+        ],
+        laterFromSigner: { signed: 0, unsigned: 2 },
+      },
+    };
+    const text = await renderQuote({
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.initial<Quote>(),
+      record: liveWithdrawnRecord,
+      overrides: {
+        overrides: [
+          {
+            target: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+            by: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MessageId.make("msg-w") },
+            how: "withdrawn",
+            text: "Wrong amount",
+            at: "2026-12-25T20:00:00.000Z",
+            byKey: "11223344",
+          },
+        ],
+      },
+    });
+    expect(text).toContain("Withdrawn");
+    expect(text).toContain("Wrong amount");
+    expect(text).toContain("Answered a different text");
+    expect(text).toContain("2 later messages from this person (none signed)");
+
+    const key = "nitro-atomic-cap-test";
+    clearComposerDraft(key);
+    const seed = Array.from({ length: COMPOSER_CONTEXT_MAX_RECORDS - 1 }, (_, i) => ({
+      ...FORGED_RECORD,
+      contextId: ComposerContextId.make(`seed-${i}`),
+    }));
+    expect(addComposerDraftRecords(key, seed)).toBe(true);
+    expect(
+      addComposerDraftRecords(key, [
+        { ...FORGED_RECORD, contextId: ComposerContextId.make("overflow-1") },
+        { ...FORGED_RECORD, contextId: ComposerContextId.make("overflow-2") },
+      ]),
+    ).toBe(false);
+    expect(readComposerDraft(key).records).toHaveLength(COMPOSER_CONTEXT_MAX_RECORDS - 1);
+    expect(
+      readComposerDraft(key).records.some((r) => r.contextId === "overflow-1"),
+    ).toBe(false);
+    clearComposerDraft(key);
   });
 });

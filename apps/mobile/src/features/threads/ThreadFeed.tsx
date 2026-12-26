@@ -697,6 +697,7 @@ function UserMessageSignedMark(props: {
   readonly signature?: MessageSignature | undefined;
   readonly clientSurface?: ClientSurface | undefined;
   readonly creationSource?: OrchestrationV2CreationSource | undefined;
+  readonly answersPreview?: string | undefined;
 }) {
   const roster = useEnvironmentRoster(props.environmentId);
   const overrides = useEnvironmentOverrides(props.environmentId);
@@ -719,6 +720,7 @@ function UserMessageSignedMark(props: {
       roster={roster}
       override={override}
       replaces={replaces}
+      answersPreview={props.answersPreview}
     />
   );
 }
@@ -2453,6 +2455,7 @@ function renderFeedEntry(
     ThreadFeedProps,
     | "detailRef"
     | "environmentId"
+    | "feed"
     | "onOpenAgents"
     | "onUseArtifactTemplate"
     | "onCiteAssistantText"
@@ -3280,41 +3283,66 @@ function renderFeedEntry(
                   <SymbolView name="pencil" size={14} tintColor={iconSubtleColor} />
                 </Pressable>
               ) : null}
-              {renderedText.trim().length > 0 ? (
-                <UserMessageCopyButton
-                  text={renderedText}
-                  rawText={message.text}
-                  environmentId={props.environmentId}
-                  threadId={props.threadId}
-                  messageId={message.id}
-                  records={message.context?.records}
-                  signature={foldRowId === null ? message.signature : undefined}
-                  isUserMessage={foldRowId === null && presentation.attribution === null}
-                  onBeforeCopy={props.onCancelPendingWorkRowCopy}
-                  onCopy={
-                    message.context && presentation.attribution !== "guest"
-                      ? () =>
-                          writeComposerContextClipboard(message.text, {
-                            version: 1,
-                            source: { environmentId: props.environmentId, messageId: message.id },
-                            records: message.context!.records,
-                          })
-                      : undefined
-                  }
-                  tintColor={iconSubtleColor}
-                />
-              ) : null}
-              <UserMessageSignedMark
-                environmentId={props.environmentId}
-                threadId={props.threadId}
-                messageId={message.id}
-                createdBy={foldRowId !== null ? "agent" : "user"}
-                editedByAgent={message.context?.editedByAgent === true}
-                createdAt={message.createdAt}
-                signature={message.signature}
-                clientSurface={message.clientSurface}
-                creationSource={message.creationSource}
-              />
+              {(() => {
+                const sourceThreadId = message.projectedItem?.sourceThreadId ?? props.threadId;
+                const firstAnswerId = message.signature?.statement.answers?.[0]?.id;
+                const answeredEntry = firstAnswerId
+                  ? props.feed.find(
+                      (candidate) =>
+                        candidate.type === "message" && candidate.message.id === firstAnswerId,
+                    )
+                  : undefined;
+                const answersPreview =
+                  answeredEntry?.type === "message"
+                    ? answeredEntry.message.text.trim().split(/\r?\n/, 1)[0]?.trim()
+                    : undefined;
+                return (
+                  <>
+                    {renderedText.trim().length > 0 ||
+                    (foldRowId === null &&
+                      presentation.attribution === null &&
+                      message.signature !== undefined) ? (
+                      <UserMessageCopyButton
+                        text={renderedText}
+                        rawText={message.text}
+                        environmentId={props.environmentId}
+                        threadId={sourceThreadId}
+                        messageId={message.id}
+                        records={message.context?.records}
+                        signature={foldRowId === null ? message.signature : undefined}
+                        isUserMessage={foldRowId === null && presentation.attribution === null}
+                        onBeforeCopy={props.onCancelPendingWorkRowCopy}
+                        onCopy={
+                          message.context && presentation.attribution !== "guest"
+                            ? () =>
+                                writeComposerContextClipboard(message.text, {
+                                  version: 1,
+                                  source: {
+                                    environmentId: props.environmentId,
+                                    messageId: message.id,
+                                  },
+                                  records: message.context!.records,
+                                })
+                            : undefined
+                        }
+                        tintColor={iconSubtleColor}
+                      />
+                    ) : null}
+                    <UserMessageSignedMark
+                      environmentId={props.environmentId}
+                      threadId={sourceThreadId}
+                      messageId={message.id}
+                      createdBy={foldRowId !== null ? "agent" : (message.createdBy ?? "user")}
+                      editedByAgent={message.context?.editedByAgent === true}
+                      createdAt={message.createdAt}
+                      signature={message.signature}
+                      clientSurface={message.clientSurface}
+                      creationSource={message.creationSource}
+                      answersPreview={answersPreview}
+                    />
+                  </>
+                );
+              })()}
             </View>
           ) : null}
         </Animated.View>
@@ -5632,6 +5660,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             {renderFeedEntry(info, {
               m,
               detailRef: props.detailRef,
+              feed: props.feed,
               userMessageGrouping: info.item.userMessageGrouping,
               formatMessageTime,
               environmentId: props.environmentId,

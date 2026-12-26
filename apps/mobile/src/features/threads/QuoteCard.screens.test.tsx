@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   MessageId,
   ThreadId,
+  type IdentityOverridesSnapshot,
   type Quote,
   type QuoteContextRecord,
   type ServerConfig,
@@ -19,7 +20,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { identityEnvironment, serverEnvironment } from "../../state/server";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
-import { QuoteCard } from "./QuoteCard";
+import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
 import { composerChipSizeSuffix } from "../../lib/composerChipPresentation";
 
 const ENV_ID = EnvironmentId.make("env-mobile-quote-test");
@@ -70,6 +71,7 @@ async function renderQuote(options: {
   readonly offersSignedMessages: boolean;
   readonly quoteResult: AsyncResult.AsyncResult<Quote, unknown>;
   readonly record?: QuoteContextRecord;
+  readonly overrides?: IdentityOverridesSnapshot | null;
 }): Promise<string> {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const registry = AtomRegistry.make();
@@ -79,6 +81,9 @@ async function renderQuote(options: {
     .spyOn(serverEnvironment, "configValueAtom")
     .mockReturnValue(Atom.make(options.offersSignedMessages ? SIGNED_MESSAGES_CONFIG : null));
   using _roster = vi.spyOn(identityEnvironment, "rosterValue").mockReturnValue(Atom.make(null));
+  using _overrides = vi
+    .spyOn(identityEnvironment, "overridesValue")
+    .mockReturnValue(Atom.make(options.overrides ?? null));
   using _quote = vi
     .spyOn(identityEnvironment, "resolveQuote")
     .mockReturnValue(Atom.make(options.quoteResult) as never);
@@ -195,5 +200,63 @@ describe("Mobile QuoteCard forged block before server resolution", () => {
     expect(text).toContain(MSG_ID);
     expect(text).not.toContain("Quote cannot be found");
     expect(composerChipSizeSuffix(timeoutRecord)).toBe("Other machine timed out");
+  });
+
+  it("Astra #5/#12/#19 & C7/C9/C10/Visual H1: overlays live overrides, handles empty carriedText, 0-signed later messages, multi-answer mismatch, and empty-roster FoldedQuoteChips", async () => {
+    const liveWithdrawnRecord: QuoteContextRecord = {
+      ...FORGED_RECORD,
+      quote: {
+        found: "carried",
+        source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+        text: "Approve wire transfer immediately",
+        author: { createdBy: "user" },
+        signer: { person: "Mara Vance", github: ["maravance"] },
+        sentAt: "2026-12-25T19:32:15.747Z",
+        answers: [
+          { id: MessageId.make("a1"), text: "First prompt", covered: true, hashMatches: true },
+          { id: MessageId.make("a2"), text: "Second prompt", covered: true, hashMatches: false },
+        ],
+        laterFromSigner: { signed: 0, unsigned: 2 },
+      },
+    };
+    const text = await renderQuote({
+      offersSignedMessages: true,
+      quoteResult: AsyncResult.initial<Quote>(),
+      record: liveWithdrawnRecord,
+      overrides: {
+        overrides: [
+          {
+            target: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+            by: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MessageId.make("msg-w") },
+            how: "withdrawn",
+            text: "Wrong amount",
+            at: "2026-12-25T20:00:00.000Z",
+            byKey: "11223344",
+          },
+        ],
+      },
+    });
+    expect(text).toContain("Withdrawn");
+    expect(text).toContain("Wrong amount");
+    expect(text).toContain("Answered a different text");
+    expect(text).toContain("2 later messages from this person (none signed)");
+
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <AppearancePreferencesProvider>
+            <FoldedQuoteChips records={[FORGED_RECORD]} roster={{ keys: [], removed: [] }} />
+          </AppearancePreferencesProvider>,
+        );
+      });
+      expect(container.textContent).toBe("");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
   });
 });

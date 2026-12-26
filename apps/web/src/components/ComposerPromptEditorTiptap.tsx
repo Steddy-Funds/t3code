@@ -1412,8 +1412,6 @@ function ComposerPromptEditorTiptapInner(
     editorRef,
     restoreFocusRef,
   } = props;
-  const allowSignedQuotesRef = useRef(allowSignedQuotes);
-  allowSignedQuotesRef.current = allowSignedQuotes;
   const richText = !literalText && (richTextEnabled ?? false);
   const editorMode: ComposerEditorMode = literalText ? "literal" : richText ? "rich" : "plain";
   const expandEditorCursor = (text: string, position: number) =>
@@ -1430,6 +1428,7 @@ function ComposerPromptEditorTiptapInner(
     onPageScrollRelease,
     isPathQueryActive,
     importContextFragment,
+    allowSignedQuotes,
   }));
 
   const { environmentId } = use(ComposerContextActionsContext);
@@ -2103,7 +2102,7 @@ function ComposerPromptEditorTiptapInner(
             captured ??
             readPastedComposerClipboard(clipboardData, literalText || inCode, {
               keepRawSignedBlocks: inCode,
-              allowQuotes: allowSignedQuotesRef.current,
+              allowQuotes: readCallbacks().allowSignedQuotes,
             });
           if (!captured && clipboardData.files.length > 0 && !paste.context?.records.length)
             return false;
@@ -2135,7 +2134,7 @@ function ComposerPromptEditorTiptapInner(
               return insertClipboardText(
                 view,
                 readPastedComposerClipboard(data, literalText, {
-                  allowQuotes: allowSignedQuotesRef.current,
+                  allowQuotes: readCallbacks().allowSignedQuotes,
                 }),
                 pos,
               );
@@ -2149,7 +2148,7 @@ function ComposerPromptEditorTiptapInner(
             view,
             readPastedComposerClipboard(data, literalText || inCode, {
               keepRawSignedBlocks: inCode,
-              allowQuotes: allowSignedQuotesRef.current,
+              allowQuotes: readCallbacks().allowSignedQuotes,
             }),
           );
         },
@@ -2184,7 +2183,7 @@ function ComposerPromptEditorTiptapInner(
         plainTextOnly || literalText || inCode,
         {
           keepRawSignedBlocks: inCode && !plainTextOnly,
-          allowQuotes: allowSignedQuotesRef.current,
+          allowQuotes: readCallbacks().allowSignedQuotes,
         },
       );
       capturedPastes.current.set(event.nativeEvent, paste);

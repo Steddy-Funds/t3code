@@ -15,6 +15,11 @@ import {
   type QuoteContextRecord,
   type Signer,
 } from "@t3tools/contracts";
+import { buildSignedMessageClipboard } from "@t3tools/client-runtime/signed-message-ui";
+import {
+  COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  encodeComposerContextFragment,
+} from "@t3tools/shared/composerContextClipboard";
 import { signedBlock } from "@t3tools/shared/signedText";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -42,6 +47,7 @@ import {
   ComposerContextRecordsContext,
   ComposerContextReferenceChip,
 } from "../composerContextPresentation";
+import { writeComposerContextClipboard } from "../../lib/composerContextClipboard";
 import { readPastedComposerClipboard } from "../composerInlineTokenPaste";
 import { ComposerBannerStack } from "./ComposerBannerStack";
 import { MessageIdentityMenu } from "./MessageIdentityMenu";
@@ -304,7 +310,12 @@ describe("MessageStandingMark (A1, A2, A3, design v7, targetUnchecked)", () => {
     using _bridge = stubDesktopIdentity(checkMessage);
 
     function ConnectedMark() {
-      const localCheck = useLocalMessageCheck(TARGET_REF, unknownSig.armored);
+      const localCheck = useLocalMessageCheck(
+        TARGET_REF,
+        unknownSig.armored,
+        unknownSig.statement,
+        "Unknown signer",
+      );
       return (
         <MessageStandingMark
           environmentId={ENV_ID}
@@ -436,7 +447,7 @@ describe("SigningComposerBanner (A6)", () => {
         canSendUnsigned: true,
       });
     });
-    await expect.element(screen.getByText("Touch ID was cancelled.")).toBeVisible();
+    await expect.element(screen.getByText("Couldn't sign: Touch ID was cancelled.")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetrySend).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole("button", { name: "Send unsigned" }));
@@ -963,7 +974,12 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
     using _bridge = stubDesktopIdentity(checkMessage);
 
     function ConnectedMark() {
-      const localCheck = useLocalMessageCheck(TARGET_REF, badServerSig.armored);
+      const localCheck = useLocalMessageCheck(
+        TARGET_REF,
+        badServerSig.armored,
+        badServerSig.statement,
+        "Server says bad, Mac says Local Mac Mara",
+      );
       return (
         <MessageStandingMark
           environmentId={ENV_ID}
@@ -1399,6 +1415,26 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
       canSendUnsigned: true,
     });
 
+    {
+      await using dialogScreen = await render(
+        <AppAtomRegistryProvider>
+          <WithdrawMessageDialog
+            open={true}
+            onOpenChange={() => {}}
+            environmentId={ENV_ID}
+            target={TARGET_REF}
+            messagePreview="Original message"
+          />
+        </AppAtomRegistryProvider>,
+      );
+
+      const withdrawForm = page.getByRole("dialog").element().querySelector("form");
+      expect(withdrawForm?.className).toContain("contents");
+      const reasonInput = page.getByLabelText("Reason (optional)").element() as HTMLInputElement;
+      expect(reasonInput.placeholder).toBe("");
+      void dialogScreen;
+    }
+
     function Harness() {
       const items = useSigningComposerBannerItems({
         environmentId: ENV_ID,
@@ -1428,13 +1464,6 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
             timestampFormat="24-hour"
             onOpenMessageRef={() => {}}
           />
-          <WithdrawMessageDialog
-            open={true}
-            onOpenChange={() => {}}
-            environmentId={ENV_ID}
-            target={TARGET_REF}
-            messagePreview="Original message"
-          />
         </>
       );
     }
@@ -1449,11 +1478,12 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
     expect(ownMark.element().textContent?.trim()).toBe("");
 
     await expect.element(screen.getByText(/Couldn't sign: Touch ID cancelled/)).toBeVisible();
-
-    const withdrawForm = page.getByRole("dialog").element().querySelector("form");
-    expect(withdrawForm?.className).toContain("contents");
-    const reasonInput = page.getByLabelText("Reason (optional)").element() as HTMLInputElement;
-    expect(reasonInput.placeholder).toBe("");
+    const bannerButtons = Array.from(screen.container.querySelectorAll("button")).map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(bannerButtons.indexOf("Try again")).toBeGreaterThan(
+      bannerButtons.indexOf("Send unsigned"),
+    );
 
     await userEvent.click(ownMark);
     await expect.element(page.getByText("6677 8899 AABB CCDD")).toBeVisible();
@@ -1479,11 +1509,16 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
       },
       "sig",
     );
+    const htmlBlock = block
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replace("docs", '<a href="https://example.com/inside">docs</a>');
     const pasted = readPastedComposerClipboard({
       getData: (type) => {
         if (type === "text/plain") return `Check docs and\n${block}`;
         if (type === "text/html") {
-          return `<p>Check <a href="https://example.com/outside">docs</a> and</p><pre>See <a href="https://example.com/inside">docs</a> before shipping</pre>`;
+          return `<p>Check <a href="https://example.com/outside">docs</a> and</p><p>${htmlBlock}</p>`;
         }
         return "";
       },
@@ -1491,9 +1526,161 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
     expect(pasted.context?.records).toHaveLength(1);
     const quoteRecord = pasted.context?.records[0];
     expect(quoteRecord?.kind).toBe("quote");
-    if (quoteRecord?.kind === "quote" && "carried" in quoteRecord.request) {
+    if (
+      quoteRecord?.kind === "quote" &&
+      "request" in quoteRecord &&
+      "carried" in quoteRecord.request
+    ) {
       expect(quoteRecord.request.carried).toBe(block);
     }
     expect(pasted.text).toContain("[docs](https://example.com/outside)");
+  });
+
+  it("Astra #24 & M2 (A10/A11): copies signed messages across all clipboard flavors, round-trips nested <sig>, pastes as text, and preserves chips on unsigned menu Copy", async () => {
+    setup();
+    const writes: Array<Record<string, string>> = [];
+    const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        write: async (items: ClipboardItems) => {
+          const entry: Record<string, string> = {};
+          for (const item of items) {
+            for (const type of item.types) {
+              const blob = await item.getType(type);
+              entry[type] = await blob.text();
+            }
+          }
+          writes.push(entry);
+        },
+        writeText: async (text: string) => {
+          writes.push({ "text/plain": text });
+        },
+      },
+    });
+    try {
+      const innerSig = signedBlock.render(
+        {
+          statement: {
+            version: 1,
+            signers: ["github:noralind" as Signer],
+            to: { environmentId: ENV_ID, threadId: THREAD_ID },
+            id: MessageId.make("msg-inner"),
+            date: "2026-12-25T19:30:00.000Z",
+            kind: "message",
+            files: [],
+          },
+          text: "Inner approval",
+          armored: SAMPLE_ARMORED,
+        },
+        "sig",
+      );
+      const outerText = `Forwarding:\n${innerSig}`;
+      const outerSig = makeSignature({
+        statement: {
+          ...makeSignature().statement,
+          id: MessageId.make("msg-outer"),
+        },
+      });
+      const built = buildSignedMessageClipboard({
+        text: outerText,
+        signature: outerSig,
+        environmentId: ENV_ID,
+        threadId: THREAD_ID,
+        messageId: MessageId.make("msg-outer"),
+        records: [],
+      });
+      await writeComposerContextClipboard(built.text, built.fragment);
+      const latest = writes.at(-1);
+      expect(latest?.["text/plain"]).toContain("<sig");
+      expect(latest?.["text/html"]).toContain("data-t3-context-fragment=");
+
+      const fromAll = readPastedComposerClipboard({
+        getData: (type) => {
+          if (type === COMPOSER_CONTEXT_CLIPBOARD_MIME) {
+            return encodeComposerContextFragment(built.fragment) ?? "";
+          }
+          if (type === "text/html") return latest?.["text/html"] ?? "";
+          if (type === "text/plain") return latest?.["text/plain"] ?? "";
+          return "";
+        },
+      });
+      expect(fromAll.context?.records).toHaveLength(1);
+      expect(fromAll.context?.records[0]?.kind).toBe("quote");
+
+      const fromHtmlOnly = readPastedComposerClipboard({
+        getData: (type) => {
+          if (type === "text/html") return latest?.["text/html"] ?? "";
+          if (type === "text/plain") return latest?.["text/plain"] ?? "";
+          return "";
+        },
+      });
+      expect(fromHtmlOnly.context?.records).toHaveLength(1);
+      expect(fromHtmlOnly.context?.records[0]?.kind).toBe("quote");
+
+      const fromPlainOnly = readPastedComposerClipboard({
+        getData: (type) => (type === "text/plain" ? (latest?.["text/plain"] ?? "") : ""),
+      });
+      expect(fromPlainOnly.context?.records).toHaveLength(1);
+      expect(fromPlainOnly.context?.records[0]?.kind).toBe("quote");
+
+      const asText = readPastedComposerClipboard(
+        {
+          getData: (type) => (type === "text/plain" ? (latest?.["text/plain"] ?? "") : ""),
+        },
+        true,
+      );
+      expect(asText.context).toBeNull();
+      expect(asText.text).not.toContain("BEGIN PGP SIGNATURE");
+      expect(asText.text).toContain("Forwarding:");
+
+      const threadRecord = {
+        version: 1 as const,
+        kind: "thread" as const,
+        contextId: ComposerContextId.make("thread_ctx-unsigned"),
+        label: "Spec thread",
+        environmentId: ENV_ID,
+        threadId: THREAD_ID,
+        title: "Spec thread",
+      };
+      const unsignedCopyText = `See [Spec thread](t3-context://v1/thread/${threadRecord.contextId})`;
+      const unsignedFragment = {
+        version: 1 as const,
+        source: { environmentId: ENV_ID, messageId: MSG_ID },
+        records: [threadRecord],
+      };
+
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <MessageIdentityMenu
+            environmentId={ENV_ID}
+            threadRef={null}
+            threadId={THREAD_ID}
+            messageId={MSG_ID}
+            rawText={unsignedCopyText}
+            plainText="See Spec thread"
+            copyText={unsignedCopyText}
+            contextClipboardFragment={unsignedFragment}
+            sentAt="2026-12-25T19:32:15.747Z"
+            records={[threadRecord]}
+            roster={ROSTER}
+            createdBy="user"
+          />
+        </AppAtomRegistryProvider>,
+      );
+
+      writes.length = 0;
+      await userEvent.click(screen.getByRole("button", { name: "Message actions" }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Copy" }));
+      await expect.poll(() => writes.length).toBeGreaterThan(0);
+      expect(writes.at(-1)?.["text/plain"]).toBe(unsignedCopyText);
+      expect(writes.at(-1)?.["text/html"]).toContain("data-t3-context-fragment=");
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(navigator, "clipboard", originalDescriptor);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    }
   });
 });

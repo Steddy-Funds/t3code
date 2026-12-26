@@ -42,6 +42,7 @@ import { useModelMentions } from "../state/model-mentions";
 import { mobilePreferencesAtom } from "../state/preferences";
 import { useOpenThreadLink } from "../features/threads/useOpenThreadLink";
 import { useLinkedEnvironments } from "../state/peerLinks";
+import { useOffersSignedMessages } from "../state/signedMessages";
 import { ComposerContextSheet } from "./ComposerContextSheet";
 import { AppText as Text } from "./ui/AppText";
 import {
@@ -106,6 +107,7 @@ export function ComposerEditor({
   } | null>(null);
   const selected = opened && opened.generation === readResetGeneration() ? opened : null;
   const linkedEnvironments = useLinkedEnvironments(environmentId ?? null);
+  const offersSignedMessages = useOffersSignedMessages(environmentId ?? null);
   const models = useModelMentions(environmentId ?? draft.project?.environmentId, props.value);
   const contextImports = useAtomValue(composerContextImportsAtom);
   const importing = draftKey ? contextImports[draftKey] === true : false;
@@ -135,6 +137,7 @@ export function ComposerEditor({
         environmentId,
         linkedEnvironments,
         new Set([...queuedEditAttachmentIds(draftKey), ...cutImageIds.keys()]),
+        offersSignedMessages,
       );
       if (signal.aborted) return false;
       if (!result) {

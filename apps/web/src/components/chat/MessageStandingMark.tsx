@@ -126,12 +126,14 @@ function FingerprintRow({ fingerprint }: { readonly fingerprint: string }) {
   const { copyToClipboard, isCopied } = useCopyToClipboard<void>({ timeout: 1500 });
   return (
     <span className="flex w-full min-w-0 items-center gap-1.5">
-      <code
-        title={fullFormatted}
-        className="min-w-0 flex-1 truncate whitespace-nowrap font-mono text-2xs leading-snug text-foreground"
+      <SharedTooltipTrigger
+        render={
+          <code className="min-w-0 flex-1 truncate whitespace-nowrap font-mono text-2xs leading-snug text-foreground" />
+        }
+        label={fullFormatted}
       >
         {shortFormatted}
-      </code>
+      </SharedTooltipTrigger>
       <Button
         type="button"
         size="icon-xs"

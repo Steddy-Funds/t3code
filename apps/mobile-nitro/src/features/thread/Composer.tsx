@@ -126,6 +126,7 @@ import {
 import { discardAttachmentFiles } from "../../state/attachmentCache.ts";
 import {
   addComposerDraftRecord,
+  addComposerDraftRecords,
   clearComposerDraft,
   composerDraftContext,
   freshSessionAtom,
@@ -149,7 +150,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/server.ts";
-import { useSignedMessagesOnly } from "../../state/signedMessages.ts";
+import { useOffersSignedMessages, useSignedMessagesOnly } from "../../state/signedMessages.ts";
 import { declineForSend } from "../../state/threadRequests.ts";
 import {
   armLiveActivityForThread,
@@ -1031,6 +1032,7 @@ export const Composer = memo(function Composer(props: {
     attachments.length > 0 ||
     keptAttachments.length > 0 ||
     (queuedEdit === null && reviewCommentCount > 0);
+  const offersSignedMessages = useOffersSignedMessages(environmentId);
   const signedMessagesOnly = useSignedMessagesOnly(environmentId);
   const workspaceBlocked = props.workspaceMissing === true && queuedEdit === null;
   const sendOpen =
@@ -1430,29 +1432,22 @@ export const Composer = memo(function Composer(props: {
   const pasteText = async (text: string, state: ComposerEditorState) => {
     if (!editable) return;
     const range = { start: state.selectionStart, end: state.selectionEnd };
-    const pastedSigned = extractPastedSignedQuotes({
-      text,
-      fragment: null,
-      plainTextOnly: false,
-      makeContextId: () => `quote-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-    });
-    if (pastedSigned.matched) {
-      let allAdded = true;
-      for (const record of pastedSigned.records) {
-        if (!addComposerDraftRecord(draftKey, record)) {
-          allAdded = false;
-          break;
-        }
-      }
-      if (allAdded) {
-        const insertion = replaceTextSelection({
-          value: state.text,
-          selection: range,
-          text: pastedSigned.text,
-        });
-        replaceDraft(insertion.value, insertion.cursor);
-        return;
-      }
+    const pastedSigned = offersSignedMessages
+      ? extractPastedSignedQuotes({
+          text,
+          fragment: null,
+          plainTextOnly: false,
+          makeContextId: () => `quote-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        })
+      : { text, records: [], matched: false };
+    if (pastedSigned.matched && addComposerDraftRecords(draftKey, pastedSigned.records)) {
+      const insertion = replaceTextSelection({
+        value: state.text,
+        selection: range,
+        text: pastedSigned.text,
+      });
+      replaceDraft(insertion.value, insertion.cursor);
+      return;
     }
     const insert = () => {
       const insertion = replaceTextSelection({ value: state.text, selection: range, text });

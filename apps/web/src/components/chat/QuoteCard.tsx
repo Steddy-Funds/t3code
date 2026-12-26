@@ -67,11 +67,14 @@ function renderWithFocus(words: string, focus: string | undefined): ReactNode {
 
 function renderQuotedWordDiff(original: string, carried: string): ReactNode {
   const parts = diffQuotedWords(original, carried);
-  return parts.map((segment, index) => {
+  let offset = 0;
+  return parts.map((segment) => {
+    const start = offset;
+    offset += segment.text.length;
     if (segment.kind === "removed") {
       return (
         <del
-          key={`${index}:r`}
+          key={`${start}:r:${segment.text}`}
           className="text-muted-foreground line-through decoration-warning-foreground/80"
         >
           {segment.text}
@@ -81,7 +84,7 @@ function renderQuotedWordDiff(original: string, carried: string): ReactNode {
     if (segment.kind === "added") {
       return (
         <u
-          key={`${index}:a`}
+          key={`${start}:a:${segment.text}`}
           className="decoration-warning-foreground decoration-2 underline-offset-2"
         >
           {segment.text}

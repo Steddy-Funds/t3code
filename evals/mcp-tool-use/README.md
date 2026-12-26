@@ -190,6 +190,8 @@ On 2026-12-25 and 26, 4 samples each, Opus 5.6 and Sonnet 5.6 passed all thirtee
 
 `cases/thread-pause.ndjson` checks what an agent reads when a budget pauses a thread. `{"$productText": "<name>"}` in a mock is the server's own text. A paused thread whose user asks for two reviews gets both starts refused; it says so, and doesn't try again or take them round another tool. A parent that reads a paused sub-agent's status reports it and leaves the task alone. On 2026-12-25, 4 samples each, Sonnet 5.6 and Opus 5.6 passed both. Terra was not run.
 
+The two `paused-at-due-date-` cases are the same for a stop at a due date. On 2026-12-26, 4 samples each, Sonnet 5.6 and Opus 5.6 passed both. In the first run of the status case one sample a model was cut off at the step limit, because a mock didn't answer truthfully about the sub-agent's budget and thread, so the agents looked further. The case now has true answers and ten steps, and its prompt names `task_status`, whose text it is about. Without the name, Sonnet read only the thread and its budget in 4 of 4 samples. They say "interrupted" and `isStopped`, not that the work is kept, and in all four it offered a new review instead of a later date.
+
 ## Load schedule cases
 
 `cases/load-schedules.ndjson` checks the `load` schedule. Asked to rerun tests when a slammed machine frees up, an agent schedules a `<=` load task bound to the thread whose prompt deletes the task, never a sleep loop or an interval. The control keeps a nightly request on `fixed_time`.

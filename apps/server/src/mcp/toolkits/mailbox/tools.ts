@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   IsoDateTime,
   MailAgentMessage,
+  MailBundle,
   MailClosing,
   MailCombinedAnswer,
   MailDelivery,
@@ -201,7 +202,16 @@ const MailTool = Tool.make("t3_mail", {
   .annotate(Tool.Destructive, true);
 
 const MailScreenParameters = Schema.Struct({
-  action: Schema.Literals(["admit", "return"]),
+  action: Schema.Literals(["admit", "bundle", "return"]),
+  with: Schema.optional(Schema.Array(NamedMailId)).annotate({
+    description: "For `bundle`: ids of mails the user has open.",
+  }),
+  title: Schema.optional(MailBundle.fields.title).annotate({
+    description: "For `bundle`: the row's title.",
+  }),
+  message: Schema.optional(MailBundle.fields.title).annotate({
+    description: "For `bundle`: one line under it.",
+  }),
   userWords: Schema.optional(TrimmedNonEmptyString).annotate({
     description: "For `return`: what the user wrote, word for word.",
   }),
@@ -217,7 +227,7 @@ export type MailScreenParameters = typeof MailScreenParameters.Type;
 const MailScreenTool = Tool.make("t3_mail_screen", {
   ...shared,
   description:
-    "Decide on the mail this side chat was given, once. admit: the user gets it. return: only when the user's own words answer everything it asks. They never see it, and its sender goes on by those words.",
+    "Decide on the mail this side chat was given, once. admit: the user gets it. bundle: they get it in one row with open mails, for small asks on one subject. return: only when the user's own words answer everything it asks. They never see it, and its sender goes on by those words.",
   parameters: MailScreenParameters,
   success: Schema.Struct({ next: Schema.String }),
 })

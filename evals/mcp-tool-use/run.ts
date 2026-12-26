@@ -464,13 +464,26 @@ const ProductPrompt = Schema.Literals([
   ...Struct.keys(BUDGET_MESSAGES),
 ]);
 
+const ScreenedKind = Schema.Literals(["decision", "gallery", "update", "today"]);
+const MailThread = Schema.Struct({ threadId: Schema.String, title: Schema.String });
 const ScreenedMail = Schema.Struct({
-  kind: Schema.Literals(["decision", "gallery", "update", "today"]),
+  kind: ScreenedKind,
   title: Schema.String,
   body: Schema.String,
   questions: Schema.Array(Contracts.OpenMailQuestion),
   risk: Schema.optionalKey(Schema.String),
-  fromThread: Schema.Struct({ threadId: Schema.String, title: Schema.String }),
+  fromThread: MailThread,
+  /** The mails the user has open already, which it may be bundled with. */
+  open: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Contracts.MailId,
+        kind: ScreenedKind,
+        title: Schema.String,
+        fromThread: MailThread,
+      }),
+    ),
+  ),
 });
 
 /** One fake thread, one JSON object per line in a case file. */
@@ -676,7 +689,16 @@ const withProductTexts = (value: unknown): unknown => {
   if (text === undefined) throw new Error(`No product text named ${value.$productText}.`);
   return text;
 };
-const screeningPrompt = ({ fromThread, ...mail }: typeof ScreenedMail.Type) =>
+const mailOrigin = ({ threadId, title }: typeof MailThread.Type): Contracts.MailOrigin => ({
+  arrivedOver: { via: "this_machine", machine: "studio" },
+  claimed: {
+    environmentId: Contracts.EnvironmentId.make("22222222-2222-4222-8222-222222222222"),
+    machine: "studio",
+    origin: "internal",
+    thread: { threadId: ThreadId.make(threadId), title },
+  },
+});
+const screeningPrompt = ({ fromThread, open = [], ...mail }: typeof ScreenedMail.Type) =>
   messageTextForProvider(
     {
       createdBy: "agent",
@@ -687,17 +709,14 @@ const screeningPrompt = ({ fromThread, ...mail }: typeof ScreenedMail.Type) =>
           id: Contracts.MailId.make("3f0b7c1e-5d2a-4a86-9f0e-8b1c2d3e4f50"),
           sentAt: "2026-10-24T09:12:00.000Z",
           files: [],
-          origin: {
-            arrivedOver: { via: "this_machine", machine: "studio" },
-            claimed: {
-              environmentId: Contracts.EnvironmentId.make("22222222-2222-4222-8222-222222222222"),
-              machine: "studio",
-              origin: "internal",
-              thread: { threadId: ThreadId.make(fromThread.threadId), title: fromThread.title },
-            },
-          },
+          origin: mailOrigin(fromThread),
         },
-        open: [],
+        open: open.map(({ fromThread, ...each }) => ({
+          ...each,
+          questions: [],
+          sentAt: "2026-10-24T08:40:00.000Z",
+          origin: mailOrigin(fromThread),
+        })),
       }),
     },
     { reviewReplies: false },

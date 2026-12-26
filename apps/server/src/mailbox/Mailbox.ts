@@ -74,6 +74,7 @@ import {
   messagesOf,
   newestAgentSeq,
   nextSeq,
+  senderKindOf,
   standsStill,
   userSaidWith,
 } from "./mailRecord.ts";
@@ -156,11 +157,6 @@ export class Mailbox extends Context.Service<
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const isoAfter = (at: IsoDateTime, time: Duration.Duration) =>
   DateTime.formatIso(DateTime.addDuration(DateTime.makeUnsafe(at), time));
-
-const senderKindOf = ({ envelope, origin }: MailRecord) => {
-  const claimed = envelope.from.origin;
-  return claimed === "t3" && origin.arrivedOver.via === "link" ? "internal" : claimed;
-};
 
 const screenedKindOf = (record: MailRecord) =>
   MailScreener.screenedKind({
@@ -270,14 +266,24 @@ const make = Effect.gen(function* () {
     { mailId, messageId, lastSeen, reply }: MailReplyInput["mails"][number],
     {
       now,
+      bundleId,
       ...sentFrom
-    }: Pick<MailUserMessage, "surface" | "bundle"> & { readonly now: IsoDateTime },
+    }: Pick<MailUserMessage, "surface" | "bundle"> & {
+      readonly now: IsoDateTime;
+      readonly bundleId: string | null;
+    },
   ) {
     const record = yield* shown(mailId, now);
     const known = userSaidWith(record, messageId);
     if (known !== undefined && Equal.equals(known.message.reply, reply)) return known.deliverAfter;
     if (known !== undefined || (yield* store.mailOfMessage(messageId)) !== null) {
       return yield* new MailMessageIdReusedError({ mailId, messageId });
+    }
+    if (sentFrom.bundle !== undefined && (bundleId === null || record.bundle?.id !== bundleId)) {
+      return yield* new MailReplyRefusedError({
+        mailId,
+        problem: "one reply goes to several mails only when they are in one bundle",
+      });
     }
     const newest = newestAgentSeq(record);
     if (lastSeen < newest) return yield* new MailMovedOnError({ mailId, newest });
@@ -338,9 +344,11 @@ const make = Effect.gen(function* () {
     surface,
   }) {
     const now = yield* nowIso;
+    const { bundle } = yield* shown(mails[0].mailId, now);
     const held = yield* Effect.forEach(mails, (send, index) =>
       takeReply(send, {
         now,
+        bundleId: bundle?.id ?? null,
         surface,
         ...(mails.length > 1 ? { bundle: { mails: mails.length, row: index + 1 } } : {}),
       }),
@@ -639,11 +647,18 @@ const make = Effect.gen(function* () {
   });
 
   const forScreener = (record: MailRecord): MailScreener.OpenMail | null => {
-    const { id, envelope, origin } = record;
+    const { id, envelope, origin, bundle } = record;
     const { kind, title, questions } = envelope.draft;
     if (kind === "money" || senderKindOf(record) === "t3") return null;
-    const asked = questions.map(withoutPrediction);
-    return { id, kind, title, questions: asked, origin, sentAt: envelope.sentAt };
+    return {
+      id,
+      kind,
+      title,
+      questions: questions.map(withoutPrediction),
+      origin,
+      sentAt: envelope.sentAt,
+      ...(bundle === null ? {} : { bundle: bundle.title }),
+    };
   };
 
   const screen = Effect.fn("Mailbox.screen")(function* (record: MailRecord) {

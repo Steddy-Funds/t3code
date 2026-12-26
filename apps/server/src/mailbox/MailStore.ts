@@ -179,6 +179,7 @@ export class MailStore extends Context.Service<
       detail?: EventDetail,
     ) => Rows<void>;
     readonly wasOpened: (mailId: MailId) => Rows<boolean>;
+    readonly inBundles: (bundleIds: ReadonlyArray<string>) => Rows<ReadonlyArray<MailId>>;
 
     readonly mailOfMessage: (id: MailMessageId) => Rows<MailId | null>;
     readonly addAgentMessage: (record: MailRecord, message: MailAgentMessage) => Rows<MailRecord>;
@@ -490,6 +491,16 @@ const make = Effect.gen(function* () {
         SELECT 1 FROM mailbox_event WHERE mail_id = ${mailId} AND type = 'opened' LIMIT 1
       `;
       return rows.length > 0;
+    }),
+    inBundles: Effect.fn("MailStore.inBundles")(function* (bundleIds) {
+      if (bundleIds.length === 0) return [];
+      return mailIdsOf(
+        yield* sql<{ readonly mailId: string }>`
+          SELECT mail_id AS "mailId" FROM mailbox_mail
+          WHERE json_extract(summary_json, '$.bundle.id') IN ${sql.in(bundleIds)}
+          ORDER BY arrived_at
+        `,
+      );
     }),
 
     mailOfMessage: Effect.fn("MailStore.mailOfMessage")(function* (id) {

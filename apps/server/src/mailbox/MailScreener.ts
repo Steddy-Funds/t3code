@@ -39,6 +39,7 @@ export interface OpenMail {
   readonly questions: ReadonlyArray<OpenMailQuestion>;
   readonly origin: MailOrigin;
   readonly sentAt: IsoDateTime;
+  readonly bundle?: string;
 }
 
 export interface MailToScreen extends OpenMail {

@@ -38,6 +38,7 @@ const environmentId = EnvironmentId.make("environment:mail");
 const threadId = ThreadId.make("thread:sender");
 const otherThreadId = ThreadId.make("thread:other");
 const mailId = MailId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e11");
+const otherMailId = MailId.make("7a1e4d2f-4b63-4c1c-8b74-1e6b2d3c8f22");
 
 const sentMail: MailOutbox.SentMail = {
   id: mailId,
@@ -570,6 +571,17 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         },
         { by, mailId, verdict: { action: "admit" } },
       ]);
+
+      const bundle = { title: "Meals", message: "Three small ones" };
+      expect(
+        yield* call("t3_mail_screen", { action: "bundle", with: [otherMailId] }),
+      ).toMatchObject({ code: "invalid_request" });
+      yield* call("t3_mail_screen", { action: "bundle", with: [otherMailId], ...bundle });
+      expect(decided.at(-1)?.verdict).toEqual({
+        action: "bundle",
+        mailIds: [otherMailId],
+        ...bundle,
+      });
 
       const elsewhere = yield* harness();
       expect(yield* elsewhere.call("t3_mail_screen", { action: "admit" })).toMatchObject({

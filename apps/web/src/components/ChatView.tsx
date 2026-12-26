@@ -3987,13 +3987,15 @@ export default function ChatView(props: ChatViewProps) {
       ? offeredComposerPanel(serverProjection)
       : null;
   const composerPanelKey =
-    composerPanel === null
+    composerPanel === null || activeThreadRef === null
       ? null
-      : `${activeThreadKey}:${composerPanel.runId}:${composerPanel.panel.page.attachmentId}`;
-  const composerPanelFill = useComposerPanelFill(
-    composerPanelKey,
-    () => readComposerDraftPrompt(composerDraftTarget) ?? "",
-    (nextPrompt) => {
+      : {
+          owner: { environmentId: activeThreadRef.environmentId, id: activeThreadRef.threadId },
+          panel: `${composerPanel.runId}:${composerPanel.panel.page.attachmentId}`,
+        };
+  const composerPanelFill = useComposerPanelFill(composerPanelKey, {
+    read: () => readComposerDraftPrompt(composerDraftTarget) ?? "",
+    write: (nextPrompt) => {
       const live = resolveLiveComposerDraftTarget(composerDraftTarget);
       if (live === null) return false;
       promptRef.current = nextPrompt;
@@ -4005,7 +4007,7 @@ export default function ChatView(props: ChatViewProps) {
       });
       return true;
     },
-  );
+  });
   const quickActionsDisabledReason = activeEnvironmentUnavailable
     ? gt`Environment disconnected`
     : pendingUserInputs.length > 0

@@ -1,25 +1,30 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
-  resolveComposerPanel,
+  type ComposerPanelDraft,
+  composerPanelFillFor,
+  type ComposerPanelKey,
   type ComposerPanelProps,
+  pickComposerPanelFill,
+  rememberedComposerPanelFillAtom,
+  resolveComposerPanel,
+  takeBackComposerPanelFill,
 } from "@t3tools/client-runtime/state/composer-panel";
 import type { AssetResource } from "@t3tools/contracts";
 import {
-  applyComposerPanelFill,
   clampComposerPanelHeight,
   remainingComposerPanelFillChars,
-  type ComposerPanelFillState,
 } from "@t3tools/shared/composerPanel";
 import { T, Var } from "gt-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 
 export function useComposerPanelFill(
-  resetKey: string | null,
-  readDraft: () => string,
-  writeDraft: (next: string) => boolean,
+  key: ComposerPanelKey | null,
+  draft: ComposerPanelDraft,
   limit?: { readonly draft: string; readonly maxChars: number },
 ): {
   readonly onFill: (rawFill: string) => void;
@@ -27,49 +32,26 @@ export function useComposerPanelFill(
   readonly refused: boolean;
   readonly maxFillChars: number | undefined;
 } {
-  const fillStateRef = useRef<{
-    key: string | null;
-    fill: ComposerPanelFillState | null;
-  }>({ key: resetKey, fill: null });
-  const [trackedFill, setTrackedFill] = useState<{
-    readonly key: string | null;
-    readonly fill: ComposerPanelFillState | null;
-  }>({ key: resetKey, fill: null });
-  const [refusedKey, setRefusedKey] = useState<string | null>(null);
-  const activeTracked = trackedFill.key === resetKey ? trackedFill.fill : null;
-  const maxFillChars =
-    limit !== undefined
-      ? remainingComposerPanelFillChars(limit.draft, activeTracked, limit.maxChars)
-      : undefined;
+  const lastPick = composerPanelFillFor(useAtomValue(rememberedComposerPanelFillAtom(key)), key);
+  const shownPanel = key === null ? null : JSON.stringify(key);
+  const [refusedPanel, setRefusedPanel] = useState<string | null>(null);
 
   return {
     onFill: (rawFill: string) => {
-      const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
-      const { text, state } = applyComposerPanelFill(readDraft(), rawFill, previous);
-      if (writeDraft(text)) {
-        const next = { key: resetKey, fill: state };
-        fillStateRef.current = next;
-        setTrackedFill(next);
-        setRefusedKey(null);
-      } else {
-        setRefusedKey(resetKey);
-      }
+      if (key === null) return;
+      const picked = pickComposerPanelFill(appAtomRegistry, key, rawFill, draft);
+      setRefusedPanel(picked ? null : shownPanel);
     },
     onRefused: () => {
-      const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
-      if (previous !== null) {
-        const current = readDraft();
-        const { text, state } = applyComposerPanelFill(current, "", previous);
-        if (text === current || writeDraft(text)) {
-          const next = { key: resetKey, fill: state };
-          fillStateRef.current = next;
-          setTrackedFill(next);
-        }
-      }
-      setRefusedKey(resetKey);
+      if (key === null) return;
+      takeBackComposerPanelFill(appAtomRegistry, key, draft);
+      setRefusedPanel(shownPanel);
     },
-    refused: resetKey !== null && refusedKey === resetKey,
-    maxFillChars,
+    refused: shownPanel !== null && refusedPanel === shownPanel,
+    maxFillChars:
+      limit === undefined
+        ? undefined
+        : remainingComposerPanelFillChars(limit.draft, lastPick, limit.maxChars),
   };
 }
 

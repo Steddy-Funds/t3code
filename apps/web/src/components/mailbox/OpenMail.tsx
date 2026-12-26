@@ -1,3 +1,4 @@
+import { forgetComposerPanelFill } from "@t3tools/client-runtime/state/composer-panel";
 import { mailAgentName, mailMachine, mailToOpenNext } from "@t3tools/client-runtime/state/mailbox";
 import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import {
@@ -18,6 +19,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useEnvironment } from "~/state/environments";
 import { mailboxEnvironment, useCanDelayMail } from "~/state/mailbox";
 import { useEnvironmentQuery } from "~/state/query";
@@ -72,6 +74,14 @@ export function OpenMail({
   const { data, error, failure, refresh } = useEnvironmentQuery(
     mailboxEnvironment.mail({ environmentId, input: { mailId } }),
   );
+  const gone =
+    data === null
+      ? failure !== null && isGone(failure)
+      : data.status.state === "closed" && data.status.outcome === "withdrawn";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the panel memory outlives this page, so a mail that is gone has to leave it
+  useEffect(() => {
+    if (gone) forgetComposerPanelFill(appAtomRegistry, { environmentId, id: mailId });
+  }, [gone, environmentId, mailId]);
   if (data !== null) {
     return (
       <MailPage
@@ -91,7 +101,7 @@ export function OpenMail({
     >
       {error === null ? (
         <LoadingMail />
-      ) : failure !== null && isGone(failure) ? (
+      ) : gone ? (
         <Empty size="compact">
           <EmptyHeader>
             <EmptyTitle>

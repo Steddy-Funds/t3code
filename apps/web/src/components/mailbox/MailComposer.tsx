@@ -71,19 +71,23 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     control.usersTurn && !locked && !speech.freezesEditor
       ? mailPanelForReply(control.mail, control.messages)
       : null;
-  const panelKey =
-    panel && JSON.stringify([mailRef.environmentId, mailRef.mailId, panel.seq, panel.page.file]);
+  const panelKey = panel && {
+    owner: { environmentId: mailRef.environmentId, id: mailRef.mailId },
+    panel: `${panel.seq}:${panel.page.file}`,
+  };
   const fill = useComposerPanelFill(
     panelKey,
-    () => readMailDraft(mailRef).text,
-    (next) => {
-      if (next.length > MAIL_REPLY_MAX_CHARS) return false;
-      control.setText(next);
-      (textareaRef.current?.ownerDocument.defaultView ?? window).requestAnimationFrame(() => {
-        const box = textareaRef.current;
-        if (box) box.scrollTop = box.scrollHeight;
-      });
-      return true;
+    {
+      read: () => readMailDraft(mailRef).text,
+      write: (next) => {
+        if (next.length > MAIL_REPLY_MAX_CHARS) return false;
+        control.setText(next);
+        (textareaRef.current?.ownerDocument.defaultView ?? window).requestAnimationFrame(() => {
+          const box = textareaRef.current;
+          if (box) box.scrollTop = box.scrollHeight;
+        });
+        return true;
+      },
     },
     { draft: text, maxChars: MAIL_REPLY_MAX_CHARS },
   );
@@ -161,7 +165,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       {panel ? (
         <div className="has-data-[composer-panel=attached]:-mb-2">
           <ComposerPanel
-            key={panelKey}
+            key={JSON.stringify(panelKey)}
             environmentId={mailRef.environmentId}
             mail={control.mail}
             panel={panel}

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
+import { forgetComposerPanelFill } from "@t3tools/client-runtime/state/composer-panel";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import { selectLatestSubagentsByChildThread } from "@t3tools/client-runtime/state/thread-relationships";
 import {
@@ -30,6 +31,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { releaseComposerDraftUploads } from "../../lib/composerDraftUploads";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import { readLocalApi } from "../../localApi";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   hostRightPanel,
   rightPanelHostRef,
@@ -252,6 +254,10 @@ export default function SideThreadPane(props: {
     setDeleting(false);
     if (result._tag === "Success") {
       releaseComposerDraftUploads(threadRef);
+      forgetComposerPanelFill(appAtomRegistry, {
+        environmentId: threadRef.environmentId,
+        id: threadRef.threadId,
+      });
       useComposerDraftStore.getState().clearDraftThread(threadRef);
       useRightPanelStore.getState().closeSurface(parentRef, surface.id);
       useClosedViewStore.getState().forget({ kind: "panel-tab", threadRef: parentRef, surface });

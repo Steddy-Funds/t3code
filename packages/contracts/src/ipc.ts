@@ -1384,6 +1384,7 @@ export interface DesktopIdentityBridge {
     readonly fingerprint: string | null;
   }) => Promise<DesktopSigningKeysState>;
   deleteKey: (fingerprint: string) => Promise<DesktopSigningKeysState>;
+  replaceKey: (fingerprint: string) => Promise<DesktopSigningKeysState>;
   signMessage: (input: DesktopSignMessageInput) => Promise<DesktopSignResult>;
   signRosterEntry: (input: DesktopSignRosterEntryInput) => Promise<DesktopSignRosterEntryResult>;
   checkMessage: (input: DesktopCheckMessageInput) => Promise<DesktopLocalCheckResult>;

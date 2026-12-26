@@ -376,6 +376,10 @@
       "types": "./src/state/guestShare.ts",
       "default": "./src/state/guestShare.ts"
     },
+    "./state/identity-relay": {
+      "types": "./src/state/identityRelay.ts",
+      "default": "./src/state/identityRelay.ts"
+    },
     "./state/item-support": {
       "types": "./src/state/itemSupport.ts",
       "default": "./src/state/itemSupport.ts"

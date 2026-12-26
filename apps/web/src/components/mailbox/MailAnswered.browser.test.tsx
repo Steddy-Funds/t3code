@@ -16,6 +16,7 @@ import {
   type MailboxSnapshot,
   type MailClosedInput,
   type MailClosedPage,
+  type MailDetail,
   MailId,
   ORCHESTRATION_PROTOCOL_VERSION,
   ServerConfig,
@@ -44,6 +45,7 @@ import { SidebarProvider } from "../ui/sidebar";
 import { closeAnsweredMail } from "./MailAnswered";
 import { MailboxPage } from "./MailboxPage";
 import { MailQueue } from "./MailQueue";
+import { OpenMail } from "./OpenMail";
 
 const environmentId = EnvironmentId.make("environment:mail");
 
@@ -95,6 +97,7 @@ const testServerConfig: ServerConfig = {
 function createMailboxHarness(
   initialSnapshot: Partial<MailboxSnapshot> = {},
   initialClosedPages: ReadonlyArray<readonly [string, MailClosedPage]> = [],
+  openedMail?: MailDetail,
 ) {
   closeAnsweredMail();
   let currentSnapshot: MailboxSnapshot = { ...emptySnapshot, ...initialSnapshot };
@@ -127,6 +130,10 @@ function createMailboxHarness(
   const client = {
     [WS_METHODS.subscribeServerConfig]: serverConfigStream,
     [WS_METHODS.mailboxSubscribe]: subscribeMailbox,
+    [WS_METHODS.mailboxGet]: () =>
+      openedMail === undefined ? Effect.never : Effect.succeed(openedMail),
+    [WS_METHODS.mailboxOpened]: () => Effect.void,
+    [WS_METHODS.mailboxLeft]: () => Effect.void,
     [WS_METHODS.mailboxClosed]: (input: MailClosedInput) =>
       Effect.sync(() => {
         closedRequests.push(input);
@@ -484,4 +491,54 @@ describe("MailAnswered", () => {
       .element(screen.getByRole("link", { name: /Database cutover/ }))
       .toBeInTheDocument();
   });
+});
+
+it("shows an open mail's amount when its text leaves the amount out", async () => {
+  const summary = mail(
+    "00000000-0000-4000-8000-000000000020",
+    "Run the full evaluation?",
+    { state: "open" },
+    { kind: "money", amount: "$420" },
+  );
+  const detail: MailDetail = {
+    ...summary,
+    icon: undefined,
+    originalTitle: summary.title,
+    written: null,
+    questions: [],
+    combined: [],
+    actions: [],
+    panel: null,
+    predictions: {},
+    draft: null,
+    messages: [
+      {
+        id: "message-1" as never,
+        seq: 1 as never,
+        at: summary.sentAt,
+        by: "agent",
+        body: "The small run passed.",
+        files: [],
+      },
+    ],
+    about: [],
+    closing: null,
+  };
+  using harness = createMailboxHarness(
+    { mails: [summary], counts: { open: 1, incoming: 0 } },
+    [],
+    detail,
+  );
+
+  await using screen = await render(
+    <RegistryContext.Provider value={harness.registry}>
+      <SidebarProvider>
+        <OpenMail environmentId={environmentId} mailId={summary.id} queue={[summary]} />
+      </SidebarProvider>
+    </RegistryContext.Provider>,
+    { router: "/mailbox" },
+  );
+
+  await expect.element(screen.getByText("The small run passed.")).toBeVisible();
+  await expect.element(screen.getByText(/ · \$420$/)).toBeVisible();
 });

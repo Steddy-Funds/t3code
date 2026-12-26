@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  COMPOSER_PANEL_ERROR_METHOD,
   COMPOSER_PANEL_META_CSP,
+  composerPanelRelayCsp,
   htmlRenderFrameHeight,
   HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
   injectHtmlRenderBootstrap,
+  isHtmlRenderComposerPanelError,
   readHtmlRenderComposerFill,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
@@ -196,6 +199,37 @@ describe("readHtmlRenderComposerFill", () => {
     );
     expect(readHtmlRenderComposerFill(fill({ text: "\u200B\u{E0041}" }))).toBeUndefined();
     expect(readHtmlRenderComposerFill(fill({ text: "Top\n\n\n\n\nBottom" }))).toBe("Top\n\nBottom");
+  });
+});
+
+describe("composerPanelRelayCsp", () => {
+  it("pins frame-src and child-src to the panel path without query or fragment", () => {
+    const csp = composerPanelRelayCsp(
+      "https://t3.example:8443/api/assets/panel.html?token=abc#t3-theme=1",
+    );
+    expect(csp).toContain("frame-src https://t3.example:8443/api/assets/panel.html;");
+    expect(csp).toContain("child-src https://t3.example:8443/api/assets/panel.html;");
+    expect(csp).toContain("webrtc 'block'");
+    expect(csp).not.toContain("token=abc");
+    expect(csp).not.toContain("t3-theme");
+  });
+
+  it("fails closed on non-http URLs, directory paths, credentials, and invalid URLs", () => {
+    for (const bad of [
+      "blob:https://t3.example/123",
+      "data:text/html,<p>hi</p>",
+      "https://t3.example/api/assets/",
+      "https://user:pass@t3.example/api/assets/panel.html",
+      "not a url",
+    ]) {
+      const csp = composerPanelRelayCsp(bad);
+      expect(csp).toContain("frame-src 'none';");
+      expect(csp).toContain("child-src 'none';");
+    }
+    expect(
+      isHtmlRenderComposerPanelError({ jsonrpc: "2.0", method: COMPOSER_PANEL_ERROR_METHOD }),
+    ).toBe(true);
+    expect(isHtmlRenderComposerPanelError({ jsonrpc: "2.0", method: "other" })).toBe(false);
   });
 });
 

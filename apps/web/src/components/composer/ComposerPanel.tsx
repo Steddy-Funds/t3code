@@ -54,7 +54,6 @@ function ComposerPanelBody({
   const asset = useLongLivedAssetUrl(src === null ? environmentId : null, resource);
   if (src === null && asset._tag === "Success") setSrc(asset.url);
   const [failed, setFailed] = useState(false);
-  const reported = useRef(false);
   if (failed || (src === null && asset._tag === "Failure")) {
     return <ComposerPanelFailure title={title} />;
   }
@@ -63,13 +62,6 @@ function ComposerPanelBody({
       aria-label={title}
       data-composer-panel="attached"
       className="relative z-0 mx-1.5 -mb-2.5 flex flex-col overflow-hidden rounded-t-2xl border border-b-0 border-border/80 bg-background pb-3"
-      onLoadCapture={(event) => {
-        const frame = event.target;
-        if (!(frame instanceof HTMLIFrameElement) || reported.current) return;
-        window.setTimeout(() => {
-          if (frame.isConnected && !reported.current) setFailed(true);
-        }, 1500);
-      }}
     >
       <div className="flex min-w-0 items-center justify-between gap-2 px-2 pt-2">
         <span className="min-w-0 truncate font-medium text-2xs text-muted-foreground">
@@ -91,9 +83,6 @@ function ComposerPanelBody({
             title={title}
             className="block size-full"
             containScroll
-            onContentHeight={() => {
-              reported.current = true;
-            }}
             onComposerFill={onFill}
             onLoadError={() => setFailed(true)}
           />

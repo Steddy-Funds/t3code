@@ -5,6 +5,7 @@ import {
 import type { AssetResource } from "@t3tools/contracts";
 import { clampComposerPanelHeight } from "@t3tools/shared/composerPanel";
 import {
+  HTML_RENDER_COMPOSER_PANEL_FRAGMENT,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
@@ -50,8 +51,12 @@ function PanelPage({
   const [secret] = useState(uuidv4);
   const [source] = useState(() => ({
     html: composerPanelRelayDocument(
-      uri + htmlRenderThemeFragment(theme) + HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
+      uri +
+        htmlRenderThemeFragment(theme) +
+        HTML_RENDER_CONTAIN_SCROLL_FRAGMENT +
+        HTML_RENDER_COMPOSER_PANEL_FRAGMENT,
       secret,
+      title,
     ),
   }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the sandboxed WebView relay

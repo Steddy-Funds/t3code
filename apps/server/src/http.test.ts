@@ -1653,6 +1653,12 @@ describe("assetResponseHeaders", () => {
         mimeType: "text/html",
         renderIntent: "composer-panel",
       })["Content-Security-Policy"],
+    ).toContain("webrtc 'block'");
+    expect(
+      assetResponseHeaders("/attachments/panel-html.html", {
+        mimeType: "text/html",
+        renderIntent: "composer-panel",
+      })["Content-Security-Policy"],
     ).not.toContain("allow-forms");
   });
 

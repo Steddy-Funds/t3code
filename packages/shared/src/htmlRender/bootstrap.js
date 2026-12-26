@@ -3,12 +3,39 @@ import { containedScrollIntoView } from "./scrollIntoView.js";
 import { listenForShortcuts } from "./shortcuts.js";
 import {
   COMPOSER_FILL_METHOD,
+  COMPOSER_PANEL_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   HOST_CONTEXT_CHANGED_METHOD,
   OPEN_LINK_METHOD,
   SIZE_CHANGED_METHOD,
   THEME_FRAGMENT_KEY,
 } from "./protocol.ts";
+
+function disableWebRtc() {
+  for (const name of [
+    "RTCPeerConnection",
+    "webkitRTCPeerConnection",
+    "mozRTCPeerConnection",
+    "RTCDataChannel",
+    "RTCSessionDescription",
+    "RTCIceCandidate",
+  ]) {
+    if (!(name in window)) continue;
+    try {
+      Object.defineProperty(window, name, {
+        value: undefined,
+        writable: false,
+        configurable: false,
+      });
+    } catch {
+      try {
+        delete window[name];
+      } catch {
+        // Ignore non-configurable host properties.
+      }
+    }
+  }
+}
 
 function applyTheme(sheet, theme) {
   if (!theme?.variables || typeof theme.variables !== "object") return;
@@ -143,6 +170,10 @@ function installComposerFill() {
 
 const sheet = document.getElementById("t3-theme");
 if (sheet) {
+  const isComposerPanel =
+    new RegExp(`[#&]${COMPOSER_PANEL_FRAGMENT_KEY}(?:&|$)`).test(location.hash) ||
+    document.querySelector('meta[http-equiv][content*="webrtc"]') !== null;
+  if (isComposerPanel) disableWebRtc();
   const containScroll = new RegExp(`[#&]${CONTAIN_SCROLL_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
   installTheme(sheet);
   installComposerFill();

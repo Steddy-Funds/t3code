@@ -13,8 +13,10 @@ import {
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
   COMPOSER_FILL_METHOD,
+  COMPOSER_PANEL_ERROR_METHOD,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
+  COMPOSER_PANEL_FRAGMENT_KEY,
   FILE_PREVIEW_SCROLL_METHOD,
   FILE_PREVIEW_RESTORE_SCROLL_METHOD,
   FILE_PREVIEW_SCROLL_RESTORED_METHOD,
@@ -29,7 +31,7 @@ import {
 import { graphemeCutIndex } from "./String.ts";
 import { sanitizeLinkedPrompt } from "./promptLinks.ts";
 
-export { COMPOSER_FILL_METHOD, SIZE_CHANGED_METHOD };
+export { COMPOSER_FILL_METHOD, COMPOSER_PANEL_ERROR_METHOD, SIZE_CHANGED_METHOD };
 
 export const HTML_RENDER_TOOL_NAME = "html_render";
 export const HTML_RENDER_MIN_HEIGHT = 80;
@@ -40,7 +42,7 @@ export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000;
 export const HTML_RENDER_MAX_TITLE_LENGTH = 200;
 export const HTML_RENDER_MAX_COMPOSER_FILL_CHARS = 50_000;
 export const COMPOSER_PANEL_META_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; webrtc 'block'";
 
 export interface HtmlRenderReference {
   readonly attachmentId: string;
@@ -494,8 +496,109 @@ export function htmlRenderThemeFragment(theme: HtmlRenderTheme): string {
   return `#${THEME_FRAGMENT_KEY}=${encodeURIComponent(JSON.stringify(theme))}`;
 }
 
+export function isHtmlRenderComposerPanelError(data: unknown): boolean {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    (data as Record<string, unknown>).jsonrpc === "2.0" &&
+    (data as Record<string, unknown>).method === COMPOSER_PANEL_ERROR_METHOD
+  );
+}
+
+function composerPanelRelayFrameSource(src: string): string {
+  let url: URL;
+  try {
+    url = new URL(src);
+  } catch {
+    return "'none'";
+  }
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.pathname === "" ||
+    url.pathname.endsWith("/")
+  ) {
+    return "'none'";
+  }
+  const path = url.pathname
+    .replaceAll(";", "%3B")
+    .replaceAll(",", "%2C")
+    .replaceAll("'", "%27");
+  const expression = `${url.origin}${path}`;
+  return /[\s'"<>]/.test(expression) ? "'none'" : expression;
+}
+
+export function composerPanelRelayCsp(src: string): string {
+  const frameSrc = composerPanelRelayFrameSource(src);
+  return `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ${frameSrc}; child-src ${frameSrc}; form-action 'none'; object-src 'none'; base-uri 'none'; webrtc 'block'`;
+}
+
+export function composerPanelRelayDocument(
+  src: string,
+  options?: {
+    readonly secret?: string;
+    readonly title?: string;
+  },
+): string {
+  const scriptValue = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
+  const cspAttr = composerPanelRelayCsp(src).replaceAll("&", "&amp;");
+  const secret = options?.secret ?? null;
+  const title = options?.title ?? "";
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${cspAttr}"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body,iframe{margin:0;border:0;display:block;width:100%;height:100%;overflow:hidden;background:transparent}</style></head>
+<body><script>(function(){
+const frame=document.createElement("iframe"),secret=${scriptValue(secret)};
+let ready=false,loaded=false,live=true,theme=null;
+function send(message){
+if(secret!==null){window.ReactNativeWebView.postMessage(JSON.stringify({secret,message}));return}
+if(message!==null&&window.parent&&window.parent!==window)window.parent.postMessage(message,"*");
+}
+function fail(){
+if(!live)return;
+live=false;
+frame.remove&&frame.remove();
+send(secret!==null?null:{jsonrpc:"2.0",method:${scriptValue(COMPOSER_PANEL_ERROR_METHOD)}});
+}
+window.t3PostTheme=function(m){theme=m;if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(m,"*")};
+document.addEventListener&&document.addEventListener("securitypolicyviolation",fail);
+frame.addEventListener("error",fail);
+frame.addEventListener("load",()=>{
+  if(loaded){fail();return}
+  loaded=true;
+  if(theme&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
+  if(!ready)setTimeout(()=>{if(!ready)fail()},1500);
+});
+window.addEventListener("message",e=>{
+  if(secret===null&&e.source===window.parent&&e.data?.jsonrpc==="2.0"&&e.data.method===${scriptValue(HOST_CONTEXT_CHANGED_METHOD)}){
+    theme=e.data;
+    if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
+    return;
+  }
+  if(!live||e.source!==frame.contentWindow||e.data?.jsonrpc!=="2.0")return;
+  if(e.data.method===${scriptValue(SIZE_CHANGED_METHOD)}){
+    ready=true;
+    if(secret===null&&typeof e.data.params?.height==="number"&&Number.isFinite(e.data.params.height)&&e.data.params.height>0){
+      send({jsonrpc:"2.0",method:${scriptValue(SIZE_CHANGED_METHOD)},params:{height:e.data.params.height}});
+    }
+    return;
+  }
+  if(e.data.method!==${scriptValue(COMPOSER_FILL_METHOD)}||document.activeElement!==frame||!navigator.userActivation?.isActive)return;
+  if(typeof e.data.params?.text==="string")send({jsonrpc:"2.0",method:e.data.method,params:{text:e.data.params.text}});
+});
+frame.setAttribute("sandbox","allow-scripts");
+frame.setAttribute("referrerpolicy","no-referrer");
+if(${scriptValue(title)})frame.setAttribute("title",${scriptValue(title)});
+frame.src=${scriptValue(src)};
+document.body.append(frame);
+})();</script></body></html>`;
+}
+
 /** Appended after the theme fragment for a frame whose page must not scroll the host. */
 export const HTML_RENDER_CONTAIN_SCROLL_FRAGMENT = `&${CONTAIN_SCROLL_FRAGMENT_KEY}`;
+
+/** Appended after the theme fragment for a composer panel frame. */
+export const HTML_RENDER_COMPOSER_PANEL_FRAGMENT = `&${COMPOSER_PANEL_FRAGMENT_KEY}`;
 
 export function htmlRenderThemeMessage(theme: HtmlRenderTheme) {
   return {

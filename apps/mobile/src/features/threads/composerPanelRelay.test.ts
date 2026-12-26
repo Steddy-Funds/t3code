@@ -17,6 +17,7 @@ it("takes only a focused, activated fill from the panel frame, never an action o
   const received: string[] = [];
   const postedToFrame: unknown[] = [];
   const listeners = new Map<string, (event: unknown) => void>();
+  const removed = { count: 0 };
   const frame = {
     src: "",
     contentWindow: {
@@ -25,11 +26,16 @@ it("takes only a focused, activated fill from the panel frame, never an action o
     setAttribute: () => {},
     addEventListener: (key: string, listener: (event: unknown) => void) =>
       listeners.set(`frame:${key}`, listener),
+    remove: () => {
+      removed.count += 1;
+    },
   };
   const host = {
     createElement: () => frame,
     activeElement: null as typeof frame | null,
     body: { append: () => {} },
+    addEventListener: (key: string, listener: (event: unknown) => void) =>
+      listeners.set(`doc:${key}`, listener),
   };
   const view: {
     ReactNativeWebView: { postMessage: (data: string) => void };
@@ -42,6 +48,9 @@ it("takes only a focused, activated fill from the panel frame, never an action o
   };
   const userActivation = { isActive: false };
   new Function("window", "document", "navigator", script)(view, host, { userActivation });
+  expect(document).toContain(
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ${src}; child-src ${src}; form-action 'none'; object-src 'none'; base-uri 'none'; webrtc 'block'">`,
+  );
   expect(frame.src).toBe(src);
   const darkTheme = { jsonrpc: "2.0", method: "ui/notifications/host-context-changed" };
   view.t3PostTheme?.(darkTheme);
@@ -71,6 +80,15 @@ it("takes only a focused, activated fill from the panel frame, never an action o
   expect(received).toHaveLength(0);
   post(fill);
   expect(received.map((data) => readComposerPanelRelay(data, secret))).toEqual(["Run tonight"]);
+
+  listeners.get("doc:securitypolicyviolation")?.({});
+  expect(removed.count).toBe(1);
+  expect(received.map((data) => readComposerPanelRelay(data, secret))).toEqual([
+    "Run tonight",
+    null,
+  ]);
+  post(fill);
+  expect(received).toHaveLength(2);
 });
 
 it("rejects a direct native post, stale relay, malformed payload and non-text action", () => {

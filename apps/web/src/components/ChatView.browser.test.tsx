@@ -1299,15 +1299,24 @@ it("a composer panel only fills the thread draft and leaves quick actions alone"
     quickActions: { runId, actions: [{ id: "skip", label: "Skip this run" }] },
   };
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  const html = injectHtmlRenderBootstrap(`<!doctype html><html><body>
+  const html = injectHtmlRenderBootstrap(
+    `<!doctype html><html><body>
     <button onclick="window.t3Fill('Run tonight')">Tonight</button>
     <button onclick="window.t3Fill('Run Monday')">Monday</button>
     <script>window.t3Fill('On load'); document.querySelector('button').click()</script>
-  </body></html>`);
-  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-  using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+  </body></html>`,
+    { composerPanel: true },
+  );
+  const { url: panelPath } = (await (
+    await fetch("/__test-panel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ html }),
+    })
+  ).json()) as { url: string };
+  const panelUrl = new URL(panelPath, window.location.href).href;
   using _asset = answerRpc(WS_METHODS.assetsCreateUrl, () =>
-    Effect.succeed({ relativeUrl: url, expiresAt: 4102444800000 }),
+    Effect.succeed({ relativeUrl: panelUrl, expiresAt: 4102444800000 }),
   );
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -1320,7 +1329,7 @@ it("a composer panel only fills the thread draft and leaves quick actions alone"
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const editor = page.getByTestId("composer-editor");
   const frame = page.getByTitle("Schedule", { exact: true });
-  const picker = page.frameLocator(frame);
+  const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Schedule", { exact: true }));
   await expect.element(page.getByRole("button", { name: "Skip this run" })).toBeVisible();
   await expect.element(frame).toBeVisible();
   expect(editor.element().textContent).toBe("");
@@ -1419,15 +1428,24 @@ it("a composer panel in an open mail only fills the visible reply", async () => 
   using _send = answerRpc(WS_METHODS.mailboxReply, reply);
   using _save = answerRpc(WS_METHODS.mailboxSaveDraft, () => Effect.void);
   using _draft = { [Symbol.dispose]: () => clearSentMailDraft(ref, mail) };
-  const html = injectHtmlRenderBootstrap(`<!doctype html><html><body>
+  const html = injectHtmlRenderBootstrap(
+    `<!doctype html><html><body>
     <button onclick="window.t3Fill('Monday');parent.postMessage({method:'send'},'*')">Monday</button>
     <button onclick="window.t3Fill('Tuesday')">Tuesday</button>
     <script>window.t3Fill('On load'); document.querySelector('button').click()</script>
-  </body></html>`);
-  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-  using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+  </body></html>`,
+    { composerPanel: true },
+  );
+  const { url: panelPath } = (await (
+    await fetch("/__test-panel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ html }),
+    })
+  ).json()) as { url: string };
+  const panelUrl = new URL(panelPath, window.location.href).href;
   using _asset = answerRpc(WS_METHODS.assetsCreateUrl, () =>
-    Effect.succeed({ relativeUrl: url, expiresAt: 4102444800000 }),
+    Effect.succeed({ relativeUrl: panelUrl, expiresAt: 4102444800000 }),
   );
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, onboardingCompletedAt: at });
   const router = getRouter(createMemoryHistory({ initialEntries: [`/mailbox/${id}`] }));
@@ -1440,7 +1458,7 @@ it("a composer panel in an open mail only fills the visible reply", async () => 
   expect(document.body.innerText).not.toContain("slot.html");
   await expect.element(editor).toHaveValue("");
   await editor.fill("Keep the backup.");
-  const picker = page.frameLocator(frame);
+  const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Schedule", { exact: true }));
   await picker.getByRole("button", { name: "Monday" }).click();
   await expect.element(editor).toHaveValue("Keep the backup.\n\nMonday");
   await editor.fill("Keep the backup.\n\nMonday after 9");

@@ -334,6 +334,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       const panelPage = yield* served("panel.html", "text/html", true);
       expect(panelPage["content-security-policy"]).toContain("default-src 'none'");
       expect(panelPage["content-security-policy"]).toContain("sandbox allow-scripts");
+      expect(panelPage["content-security-policy"]).toContain("webrtc 'block'");
       expect(panelPage["content-security-policy"]).not.toContain("allow-forms");
       const drawing = yield* served("drawing.svg", "image/svg+xml");
       expect(drawing["content-disposition"]).toMatch(/^attachment/);

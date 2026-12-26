@@ -8,12 +8,15 @@ import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import {
+  composerPanelRelayDocument,
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,
   isFilePreviewScrollRestored,
+  isHtmlRenderComposerPanelError,
   readFilePreviewScroll,
   type HtmlRenderShortcut,
   htmlRenderShortcutsMessage,
+  HTML_RENDER_COMPOSER_PANEL_FRAGMENT,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
@@ -349,6 +352,14 @@ function FileDocument(props: {
 }
 
 /** Keep the initial URL while mounted; re-signing must not reload the page. */
+function resolveComposerPanelUrl(base: string, baseHref: string): string {
+  try {
+    return new URL(base, baseHref).href;
+  } catch {
+    return base;
+  }
+}
+
 export function HtmlRenderDocument(props: {
   readonly src: string;
   readonly title: string;
@@ -365,17 +376,27 @@ export function HtmlRenderDocument(props: {
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
 }) {
   const theme = useHtmlRenderTheme();
+  const ownerWindow = useOwnerWindow();
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? internalFrameRef;
-  const [src] = useState(
-    () =>
-      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
-  );
+  const isComposerPanel = props.onComposerFill !== undefined;
+  const [frameSource] = useState<{ readonly src?: string; readonly srcDoc?: string }>(() => {
+    const base = props.src.split("#", 1)[0] ?? "";
+    const fragments = `${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}${isComposerPanel ? HTML_RENDER_COMPOSER_PANEL_FRAGMENT : ""}`;
+    if (!isComposerPanel) return { src: `${base}${fragments}` };
+    const resolved = resolveComposerPanelUrl(base, ownerWindow.location.href);
+    return {
+      srcDoc: composerPanelRelayDocument(`${resolved}${fragments}`, { title: props.title }),
+    };
+  });
   const [loaded, setLoaded] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [followHeight] = useState(htmlRenderHeightFollower);
   const postTheme = () => {
-    frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
+    const frame = frameRef.current;
+    const page = frame?.contentWindow;
+    if (!frame || !page) return;
+    postMessageFrom(frame.ownerDocument.defaultView ?? window, page, htmlRenderThemeMessage(theme));
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme to the sandboxed iframe's window
   useEffect(postTheme, [theme]);
@@ -411,7 +432,6 @@ export function HtmlRenderDocument(props: {
     }
   }
   const shortcuts = [...shortcutsByKey.values()];
-  const isComposerPanel = props.onComposerFill !== undefined;
   const postShortcuts = () => {
     if (isComposerPanel) return;
     const frame = frameRef.current;
@@ -483,6 +503,11 @@ export function HtmlRenderDocument(props: {
   const navigatedRef = useRef(false);
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
     if (isComposerPanel && navigatedRef.current) return;
+    if (isComposerPanel && isHtmlRenderComposerPanelError(event.data)) {
+      navigatedRef.current = true;
+      props.onLoadError?.();
+      return;
+    }
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
       props.onContentHeight?.(followHeight(height, event.timeStamp));
@@ -611,7 +636,8 @@ export function HtmlRenderDocument(props: {
     <>
       <iframe
         ref={frameRef}
-        src={src}
+        src={frameSource.src}
+        srcDoc={frameSource.srcDoc}
         title={props.title}
         // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
         sandbox={isComposerPanel ? "allow-scripts" : "allow-scripts allow-forms"}

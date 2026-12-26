@@ -3,11 +3,14 @@ import {
   type MailAgentMessage,
   type MailArrival,
   type MailId,
+  type MailReply,
   type MailUserMessage,
+  type MailWait,
   MessageId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 
 import type { QuickActionClick } from "../orchestration-v2/QuickActions.ts";
@@ -75,6 +78,17 @@ const messageFrom = (
 const whatWasAnswered = (mail: OutboxStore.OutgoingMail) =>
   isFromT3(mail) ? "a mail that T3 Code sent about this thread" : "a mail that this thread sent";
 
+const hasWords = ({ text, comments, answers }: MailReply) =>
+  text.trim() !== "" ||
+  comments.length > 0 ||
+  Object.values(answers).some((answer) => "typed" in answer);
+
+const awaitsAnAnswer = (
+  mail: OutboxStore.OutgoingMail,
+  { message }: OutboxStore.ReceivedSaid,
+  { reached }: MailArrival,
+) => reached === "thread" && !isFromT3(mail) && hasWords(message.reply);
+
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;
   const attachments = yield* ReplyAttachments.ReplyAttachments;
@@ -128,7 +142,11 @@ const make = Effect.gen(function* () {
         reception.machine,
       );
       const clientRequestId = `${MAIL_REPLY_ID}${message.id}`;
-      if (!(yield* reception.passToMovedThread(received, clientRequestId, words))) {
+      const noteWait = (wait: MailWait) =>
+        Equal.equals(wait, next.wait)
+          ? Effect.void
+          : store.recordWait(message.id, wait).pipe(store.change("toThread.recordWait"));
+      if (!(yield* reception.passToMovedThread(received, clientRequestId, words, noteWait))) {
         return yield* nobody("thread_deleted");
       }
       const arrival: MailArrival = {
@@ -229,7 +247,14 @@ const make = Effect.gen(function* () {
       if (next?.by !== "user") return "all_arrived" as const;
       const arrival = yield* deliver(mail, said, next);
       if (arrival === null) return "held" as const;
-      yield* store.recordArrival(next.id, arrival).pipe(store.change("toThread.recordArrival"));
+      yield* store
+        .recordArrival(next.id, arrival)
+        .pipe(
+          Effect.andThen(
+            awaitsAnAnswer(mail, next, arrival) ? store.awaitTurn(mailId, next.id) : Effect.void,
+          ),
+          store.change("toThread.recordArrival"),
+        );
     }
   });
 

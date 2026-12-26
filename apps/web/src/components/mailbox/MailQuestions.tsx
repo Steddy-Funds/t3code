@@ -15,15 +15,21 @@ import {
   type EnvironmentId,
   MAIL_COMMENT_MAX_CHARS,
   type MailAnswer,
+  type MailFileView,
+  type MailId,
   type OpenMailQuestion,
+  mailCardOf,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { CheckIcon } from "lucide-react";
-import { type ReactNode, useEffect, useId, useSyncExternalStore } from "react";
+import { CheckIcon, ImageIcon } from "lucide-react";
+import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 
+import { useAssetUrlState, useShownImageAssetUrlState } from "~/assets/assetUrls";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
+import { mailboxEnvironment } from "~/state/mailbox";
+import { useEnvironmentQuery } from "~/state/query";
 import { textDirection } from "~/textDirection";
 
 import ChatMarkdown from "../ChatMarkdown";
@@ -37,6 +43,7 @@ import { CheckboxMark } from "../ui/checkbox";
 import { Kbd } from "../ui/kbd";
 import { Textarea } from "../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
+import { MailCardTrigger } from "./cards/MailCardPreview";
 import { mailQuestionAnchor } from "./MailQuestionCount";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -68,6 +75,9 @@ export function MailQuestions({
           return (
             <QuestionRow
               key={question.id}
+              environmentId={control.mailRef.environmentId}
+              mailId={control.mailRef.mailId}
+              message={message}
               question={question}
               answer={answer}
               isSaid={said !== undefined}
@@ -79,6 +89,9 @@ export function MailQuestions({
         return (
           <QuestionSection
             key={question.id}
+            environmentId={control.mailRef.environmentId}
+            mailId={control.mailRef.mailId}
+            message={message}
             question={question}
             place={shown.length > 1 ? `${index + 1}/${shown.length}` : null}
           >
@@ -128,13 +141,117 @@ export function AnswerWords({
   );
 }
 
+function QuestionLogoIcon({
+  environmentId,
+  mailId,
+  domain,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailId;
+  readonly domain: string;
+}) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const { data } = useEnvironmentQuery(
+    mailboxEnvironment.logo({ environmentId, input: { mailId, domain } }),
+  );
+  const iconUrl =
+    data?.icon !== null && data?.icon !== undefined && data.icon.startsWith("data:image/")
+      ? data.icon
+      : null;
+  const letter = /[a-z0-9]/i.exec(domain)?.[0]?.toUpperCase() ?? "?";
+  return (
+    <span
+      aria-hidden
+      data-mail-question-logo={domain}
+      className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/40 text-xs font-semibold text-muted-foreground select-none"
+    >
+      {iconUrl !== null && failedUrl !== iconUrl ? (
+        <img
+          src={iconUrl}
+          alt=""
+          decoding="async"
+          className="size-4.5 object-contain"
+          onError={() => setFailedUrl(iconUrl)}
+        />
+      ) : (
+        letter
+      )}
+    </span>
+  );
+}
+
+function QuestionPictureIcon({
+  environmentId,
+  mailId,
+  file,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailId;
+  readonly file: MailFileView | undefined;
+}) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const resource =
+    file !== undefined && file.state === "here"
+      ? ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const)
+      : null;
+  const asset = useShownImageAssetUrlState(
+    environmentId,
+    resource,
+    useAssetUrlState(environmentId, resource),
+  );
+  const url = asset._tag === "Success" ? asset.url : null;
+  return (
+    <span
+      aria-hidden
+      className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/40 text-muted-foreground"
+    >
+      {url !== null && failedUrl !== url ? (
+        <img
+          src={url}
+          alt=""
+          decoding="async"
+          className="size-full object-cover"
+          onError={() => setFailedUrl(url)}
+        />
+      ) : (
+        <ImageIcon className="size-3.5" />
+      )}
+    </span>
+  );
+}
+
+function QuestionIcon({
+  environmentId,
+  mailId,
+  message,
+  icon,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailId;
+  readonly message: AgentMailMessage;
+  readonly icon: OpenMailQuestion["icon"];
+}) {
+  if (icon === undefined) return null;
+  if ("logo" in icon) {
+    return <QuestionLogoIcon environmentId={environmentId} mailId={mailId} domain={icon.logo} />;
+  }
+  const file = message.files.find(({ name }) => name === icon.picture);
+  return <QuestionPictureIcon environmentId={environmentId} mailId={mailId} file={file} />;
+}
+
 function QuestionRow({
+  environmentId,
+  mailId,
+  message,
   question,
   answer,
   isSaid,
   disabled,
   setAnswer,
 }: {
+  environmentId: EnvironmentId;
+  mailId: MailId;
+  message: AgentMailMessage;
   question: OpenMailQuestion;
   answer: MailAnswer | undefined;
   isSaid: boolean;
@@ -143,8 +260,15 @@ function QuestionRow({
 }) {
   const questionId = useId();
   const picked = question.options.map(mailOptionValue).filter((value) => isPicked(answer, value));
-  return (
-    <div {...mailQuestionAnchor(question.id)} className="flex items-center gap-4 px-4 py-3">
+  const card = question.card === undefined ? undefined : mailCardOf(message.cards, question.card);
+  const promptContent = (
+    <>
+      <QuestionIcon
+        environmentId={environmentId}
+        mailId={mailId}
+        message={message}
+        icon={question.icon}
+      />
       <span
         id={questionId}
         className="min-w-0 flex-1 text-sm font-medium wrap-anywhere"
@@ -152,6 +276,24 @@ function QuestionRow({
       >
         {question.question}
       </span>
+    </>
+  );
+  return (
+    <div {...mailQuestionAnchor(question.id)} className="flex items-center gap-4 px-4 py-3">
+      {card !== undefined && question.card !== undefined ? (
+        <MailCardTrigger
+          message={message}
+          cardId={question.card}
+          card={card}
+          data-mail-question-card={question.card}
+          className="-my-1 -ms-1.5 flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-1.5 py-1 text-start transition-colors outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          openClassName="bg-muted/40"
+        >
+          {promptContent}
+        </MailCardTrigger>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-center gap-3">{promptContent}</div>
+      )}
       <ToggleGroup
         aria-labelledby={questionId}
         disabled={disabled || isSaid}
@@ -171,10 +313,16 @@ function QuestionRow({
 }
 
 function QuestionSection({
+  environmentId,
+  mailId,
+  message,
   question,
   place,
   children,
 }: {
+  environmentId: EnvironmentId;
+  mailId: MailId;
+  message: AgentMailMessage;
   question: OpenMailQuestion;
   place: string | null;
   children: ReactNode;
@@ -187,6 +335,23 @@ function QuestionSection({
       : minSelections > 1
         ? gt`Select at least ${{ count: minSelections }}`
         : gt`Select all that apply`;
+  const card = question.card === undefined ? undefined : mailCardOf(message.cards, question.card);
+  const promptContent = (
+    <>
+      <QuestionIcon
+        environmentId={environmentId}
+        mailId={mailId}
+        message={message}
+        icon={question.icon}
+      />
+      <span
+        className="min-w-0 flex-1 text-sm font-medium whitespace-pre-wrap wrap-anywhere"
+        dir={textDirection(question.question)}
+      >
+        {question.question}
+      </span>
+    </>
+  );
   return (
     <section {...mailQuestionAnchor(question.id)} className="group/mail-question px-4 pt-3 pb-3.5">
       <p className="flex items-baseline justify-between gap-3 text-2xs text-muted-foreground">
@@ -195,12 +360,20 @@ function QuestionSection({
         </span>
         {place === null ? null : <span className="shrink-0 tabular-nums">{place}</span>}
       </p>
-      <p
-        className="mt-1.5 text-sm font-medium whitespace-pre-wrap wrap-anywhere"
-        dir={textDirection(question.question)}
-      >
-        {question.question}
-      </p>
+      {card !== undefined && question.card !== undefined ? (
+        <MailCardTrigger
+          message={message}
+          cardId={question.card}
+          card={card}
+          data-mail-question-card={question.card}
+          className="mt-1.5 -ms-1.5 flex w-full cursor-pointer items-center gap-3 rounded-lg px-1.5 py-1 text-start transition-colors outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          openClassName="bg-muted/40"
+        >
+          {promptContent}
+        </MailCardTrigger>
+      ) : (
+        <div className="mt-1.5 flex items-center gap-3">{promptContent}</div>
+      )}
       {children}
     </section>
   );

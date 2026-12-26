@@ -581,6 +581,7 @@ function MailTextCommentEditorPopover({
     >
       <PopoverPopup
         anchor={popupAnchor}
+        initialFocus={textareaRef}
         side="bottom"
         align="start"
         sideOffset={8}
@@ -1039,7 +1040,7 @@ export function MailTextCommentViewport({
               data-mail-text-selection-toolbar=""
               data-citation-exclude="true"
               data-swipe-reply-ignore=""
-              className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+              className="fixed z-[120] flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
               onPointerDown={(event) => event.preventDefault()}
               onKeyDown={(event) => {
                 event.stopPropagation();
@@ -1079,7 +1080,7 @@ export function MailTextCommentViewport({
               data-mail-section-comment-trigger=""
               data-citation-exclude="true"
               data-swipe-reply-ignore=""
-              className="fixed z-40"
+              className="fixed z-[120]"
               style={{ top: `${visibleHovered.top}px`, left: `${visibleHovered.left}px` }}
               onPointerEnter={clearHoverTimer}
               onPointerLeave={scheduleHoverHide}
@@ -1463,7 +1464,7 @@ export function MailCommentableText({
               aria-live="polite"
               data-citation-exclude="true"
               data-swipe-reply-ignore=""
-              className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full border border-border bg-popover px-3 py-1 text-xs text-popover-foreground shadow-md"
+              className="pointer-events-none fixed bottom-4 left-1/2 z-[120] -translate-x-1/2 rounded-full border border-border bg-popover px-3 py-1 text-xs text-popover-foreground shadow-md"
             >
               {activePickedSection.tagName === "TR"
                 ? gt`Table row (${{ current: pickingIndex + 1 }}/${{ total: pickingSections.length }}) · ↑↓ move · Enter to comment · Esc cancel`

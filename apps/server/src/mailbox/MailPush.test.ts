@@ -704,7 +704,11 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
           origin: "https://box.tail1234.ts.net",
           keys: { p256dh: replacedSub.p256dh, auth: Redacted.make(replacedSub.auth) },
         });
-        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 1 });
+        const reached: Array<string> = [];
+        const onReached = (device: string) => Effect.sync(() => void reached.push(device));
+        expect(yield* push.notify(sampleNotice(), { reached, onReached })).toEqual({ reached: 1 });
+        expect(reached).toEqual([endpoint]);
+        expect(yield* push.notify(sampleNotice(), { reached, onReached })).toEqual({ reached: 0 });
         expect(hits).toEqual(["/replaced"]);
       }).pipe(Effect.scoped),
   );

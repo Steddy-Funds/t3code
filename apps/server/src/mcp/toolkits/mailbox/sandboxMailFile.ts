@@ -38,8 +38,15 @@ export const makeSandboxMailFiles = Effect.gen(function* () {
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const threads = yield* KeyedLock.make<ThreadId>();
-  const folderOf = (threadId: ThreadId) =>
-    path.join(stateDir, "mail-from-sandbox", fingerprint(threadId));
+  const copies = path.join(stateDir, "mail-from-sandbox");
+  const folderOf = (threadId: ThreadId) => path.join(copies, fingerprint(threadId));
+  yield* fs
+    .remove(copies, { recursive: true, force: true })
+    .pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("copies of a sandbox's mail files were not cleared", { cause }),
+      ),
+    );
 
   return {
     copyHere: Effect.fn("mcp.sandboxMailFile")(function* (threadId: ThreadId, file: string) {

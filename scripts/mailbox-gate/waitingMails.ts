@@ -165,7 +165,7 @@ const waitingMails = (
     body: "A paid run over the last 400 documents.",
     risk: "Without it the eval stops at half.",
     amount: "$12.40",
-    ...oneQuestion,
+    questions: [yesOrNo("Paid run", "Does the run start?")],
   },
   {
     title: "The nightly import failed",

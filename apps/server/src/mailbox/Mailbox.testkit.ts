@@ -30,6 +30,8 @@ import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as MailArrivals from "./MailArrivals.ts";
+import type { MailCarrier } from "./mailCarrier.ts";
+import * as MailCarriers from "./MailCarriers.ts";
 import * as Mailbox from "./Mailbox.ts";
 import * as MailFiles from "./MailFiles.ts";
 import * as MailPush from "./MailPush.ts";
@@ -42,11 +44,13 @@ import * as OutboxStore from "./OutboxStore.ts";
 interface Helpers {
   readonly wake?: MailScreener.MailScreener["Service"]["wake"];
   readonly write?: MailWriter.MailWriter["Service"]["write"];
+  readonly userWords?: MailCarrier["userWords"];
 }
 
 const layerMailbox = ({
   wake = () => Effect.succeed(false),
   write = () => Effect.succeed(null),
+  userWords = () => Effect.succeed({ found: "no_message" }),
 }: Helpers) =>
   Layer.mergeAll(Mailbox.layer, MailArrivals.layer, MailScreening.layer).pipe(
     Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
@@ -54,10 +58,18 @@ const layerMailbox = ({
       Layer.mergeAll(
         Layer.succeed(MailWriter.MailWriter, MailWriter.MailWriter.of({ write })),
         Layer.succeed(MailScreener.MailScreener, MailScreener.MailScreener.of({ wake })),
+        Layer.succeed(MailCarriers.MailCarriers, {
+          to: () => ({ userWords }) as MailCarrier,
+          nameOf: Effect.succeed,
+        }),
         MailPush.layer,
       ),
     ),
   );
+
+export const layerNoScreener = Layer.succeed(MailScreener.MailScreener, {
+  wake: () => Effect.succeed(false),
+});
 
 export const layerMachine = Layer.mergeAll(
   SqlitePersistence.layerMemory,

@@ -10,13 +10,17 @@ import {
   type MailFile,
   MailFileHash,
   MailFileName,
+  MessageId,
   PEER_LINK_MAIL_ANSWERS_ROUTE,
   PEER_LINK_MAIL_KEY_HEADER,
+  PEER_LINK_MAIL_ROUTE,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -48,6 +52,7 @@ import {
 } from "./Mailbox.testkit.ts";
 import { mailFileRouteOf } from "./mailLinkCarrier.ts";
 import type { SentMailState } from "./MailOutbox.ts";
+import { screenerChatOf } from "./mailScreenerChat.ts";
 import { findMailIn } from "./mailSentFromHere.ts";
 
 const picksAColour = {
@@ -313,6 +318,73 @@ describe("mail over a link", () => {
   );
 });
 
+describe("the user's words on a linked machine", () => {
+  it.effect("are looked up there, and a mail gets in when that machine doesn't answer", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const asked: Array<unknown> = [];
+        const desk = yield* serveMailbox(undefined, (input) =>
+          Effect.sync(() => {
+            asked.push(input);
+            return {
+              found: "words",
+              passage: "Every door is blue.",
+              threadTitle: "Doors",
+              at: at("08:00:00"),
+            };
+          }),
+        );
+        const { environmentId } = yield* Ref.get(desk.peer.descriptor);
+        const laptop = yield* senderMachine();
+        yield* linkTo(laptop.links, desk.peer);
+        yield* laptop.settings.updateSettings({
+          mailbox: { screenerThreadId: ThreadId.make("thread-policy") },
+        });
+        const { outbox, screening, mailbox, until, store } = yield* laptop.start;
+        const saidIn = {
+          threadId: ThreadId.make("thread-doors"),
+          messageId: MessageId.make("message-doors"),
+        };
+        const verdict = {
+          action: "return",
+          userWords: "door is blue",
+          saidIn: { ...saidIn, environmentId },
+        } as const;
+        const sent = Effect.gen(function* () {
+          const draft = { ...picksAColour, kind: "decision" } as const;
+          const { id } = yield* outbox.send({ caller: agent, draft });
+          const by = screenerChatOf(id);
+          yield* Queue.take(laptop.dispatches).pipe(
+            Effect.repeat({
+              until: (command) => command.type === "message.dispatch" && command.threadId === by,
+            }),
+          );
+          return { mailId: id, by };
+        });
+
+        const first = yield* sent;
+        yield* screening.decide({ ...first, verdict });
+        const returned = yield* until(
+          store.mail(first.mailId).pipe(store.read("test")),
+          (mail) => mail?.closing?.outcome === "returned",
+        );
+        const closing = returned?.closing;
+        const policyAgentWords = closing?.outcome === "returned" ? closing.policyAgentWords : "";
+        assert.include(policyAgentWords, '"Every door is blue."');
+        assert.include(policyAgentWords, "environment-desk");
+        assert.deepStrictEqual(asked, [{ ...saidIn, words: "door is blue" }]);
+
+        laptop.wire.state = "down";
+        const second = yield* sent;
+        const refused = yield* screening.decide({ ...second, verdict }).pipe(Effect.flip);
+        assert.include(refused.message, "can't look it up now");
+        yield* screening.decide({ ...second, verdict: { action: "admit" } });
+        yield* untilMailIs(mailbox, "open", second.mailId);
+      }),
+    ),
+  );
+});
+
 describe("who may bring mail and ask for answers", () => {
   it.effect("a link with the mail's own key, and no browser", () =>
     onTwoMachines(
@@ -359,6 +431,14 @@ describe("who may bring mail and ask for answers", () => {
         assert.strictEqual(fromPage.status, 403);
         assert.include((yield* ask(linked, "x")).text, `"notFound":["${mailId}"]`);
         assert.notInclude((yield* ask(linked)).text, mailId);
+
+        const envelope = { ...envelopeOf(), sentAt: "soon" };
+        const timeless = yield* call(PEER_LINK_MAIL_ROUTE, linked, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({ envelope, key: "k".repeat(43) }),
+        });
+        assert.include(timeless.text, "invalid_mail");
 
         assert.include((yield* putAt(0, "notes", "x")).text, "mail_not_found");
         assert.include((yield* putAt(0, "no")).text, `"receivedBytes":2`);

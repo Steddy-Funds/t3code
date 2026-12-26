@@ -1,7 +1,10 @@
 import {
   CommandId,
+  type ComposerAction,
   type IsoDateTime,
+  type MailContent,
   type MailId,
+  mailIsMoney,
   type MailKind,
   type MailOrigin,
   type MailSender,
@@ -19,31 +22,30 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { screenerChatOf } from "./mailScreenerChat.ts";
 import { mailScreenerMessage } from "./mailScreenerMessage.ts";
 
-export type ScreenedKind = Exclude<MailKind, "money">;
-
-export const screenedKind = ({
-  kind,
-  origin,
-}: {
-  readonly kind: MailKind;
-  readonly origin: MailSender["origin"];
-}): ScreenedKind | null => {
-  if (kind === "money" || origin === "t3") return null;
-  return origin === "external" || kind === "decision" || kind === "gallery" ? kind : null;
-};
+export const isScreened = (
+  mail: Pick<MailContent, "kind" | "amount">,
+  origin: MailSender["origin"],
+) =>
+  !mailIsMoney(mail) &&
+  origin !== "t3" &&
+  (origin === "external" || mail.kind === "decision" || mail.kind === "gallery");
 
 export interface OpenMail {
   readonly id: MailId;
-  readonly kind: ScreenedKind;
+  readonly kind: MailKind;
   readonly title: string;
   readonly questions: ReadonlyArray<OpenMailQuestion>;
   readonly origin: MailOrigin;
-  readonly sentAt: IsoDateTime;
+  readonly arrivedAt: IsoDateTime;
   readonly bundle?: string;
 }
 
 export interface MailToScreen extends OpenMail {
   readonly body: string;
+  readonly actions: ReadonlyArray<Pick<ComposerAction, "label" | "says">>;
+  readonly combined: ReadonlyArray<string>;
+  readonly documents: ReadonlyArray<string>;
+  readonly cards: ReadonlyArray<string>;
   readonly files: ReadonlyArray<string>;
   readonly risk?: string;
 }

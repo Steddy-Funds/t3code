@@ -23,6 +23,7 @@ import {
   Refused,
   reply,
   replyToBundle,
+  saysInThread,
   Screened,
   sendFromScheduledRun,
   sendFromThread,
@@ -459,7 +460,7 @@ const screened = Effect.fn("mailboxGate.screened")(function* (pair: Pair) {
       ...oneQuestion,
     });
     const asked = desk.prompts.pipe(
-      Effect.map((all) => all.filter(({ prompt }) => prompt.includes(`The mail "${title}"`))),
+      Effect.map((all) => all.filter(({ prompt }) => prompt.includes(`Title: "${title}"`))),
     );
     yield* until(
       "a side chat of the policy thread reads it",
@@ -476,6 +477,14 @@ const screened = Effect.fn("mailboxGate.screened")(function* (pair: Pair) {
   yield* desk.stop;
   yield* desk.start;
   yield* check("it waits for the screener over a restart", yield* isIncoming(letIn.mailId));
+  const fromShell = yield* desk
+    .cli(["thread", "send", letIn.chat, "Admit it."])
+    .pipe(Effect.flip, Effect.map(String));
+  yield* check(
+    "no agent writes to that side chat from its shell",
+    fromShell.includes("closed to other agents"),
+    fromShell,
+  );
   yield* callFrom(desk, letIn.chat, "t3_mail_screen", { action: "admit" }, Screened);
   yield* inQueue(desk, "The screener lets this one in");
   yield* check("one side chat was asked, once", (yield* letIn.asked).length === 1);
@@ -483,11 +492,28 @@ const screened = Effect.fn("mailboxGate.screened")(function* (pair: Pair) {
   const returned = yield* toScreener("The screener returns this one");
   yield* laptop.stop;
   const userWords = "Every release goes to staging first.";
+  const releases = yield* desk.startThread("Releases", []);
+  const saidIn = {
+    threadId: releases,
+    messageId: yield* saysInThread(desk, releases, `Good. ${userWords} Go on.`),
+  };
+  const unsaid = yield* callFrom(
+    desk,
+    returned.chat,
+    "t3_mail_screen",
+    { action: "return", userWords: "Every release goes straight to production.", saidIn },
+    Refused,
+  );
+  yield* check(
+    "words the user didn't write return nothing",
+    unsaid.length === 1 && (yield* isIncoming(returned.mailId)),
+    unsaid,
+  );
   yield* callFrom(
     desk,
     returned.chat,
     "t3_mail_screen",
-    { action: "return", userWords, saidIn: "Releases, 24 December" },
+    { action: "return", userWords, saidIn },
     Screened,
   );
   yield* check(
@@ -529,6 +555,88 @@ const screened = Effect.fn("mailboxGate.screened")(function* (pair: Pair) {
   yield* desk.updateSettings({ mailbox: { screenerThreadId: null } });
 });
 
+const policyQuestion = Effect.fn("mailboxGate.policyQuestion")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const policy = yield* desk.startThread("User policy", []);
+  yield* desk.updateSettings({ mailbox: { screenerThreadId: ThreadId.make(policy) } });
+  const title = "The policy agent asks for a rule beside this one";
+  const { threadId, sent } = yield* sendFromThread(laptop, {
+    title,
+    body: "Everything is green.",
+    kind: "decision",
+    ...oneQuestion,
+  });
+  const { mailId } = sent;
+  yield* until(
+    "a side chat of the policy thread reads it",
+    desk.prompts.pipe(
+      Effect.map((all) => all.find(({ prompt }) => prompt.includes(`Title: "${title}"`)) ?? null),
+    ),
+  );
+  const rule = "May every green release go out without a mail?";
+  yield* callFrom(
+    desk,
+    `mail-screener:${mailId}`,
+    "t3_mail_screen",
+    {
+      action: "admit",
+      question: {
+        header: "Releases",
+        question: rule,
+        options: [{ label: "Always" }, { label: "Never" }],
+      },
+    },
+    Screened,
+  );
+  yield* inQueue(desk, title);
+  const { messages } = yield* read(desk, mailId);
+  const asked = messages
+    .flatMap((message) => (message.by === "agent" ? (message.questions ?? []) : []))
+    .find(({ askedBy }) => askedBy === "policy_agent");
+  if (asked === undefined) {
+    return yield* new GateError({ message: "the mail doesn't carry the policy agent's question" });
+  }
+
+  const saying = "This one goes out.";
+  const messageId = yield* reply(desk, mailId, {
+    text: saying,
+    answers: { Release: { picked: ["Yes"] }, [asked.id]: { picked: ["Always"] } },
+  });
+  yield* desk.stop;
+  yield* desk.start;
+  const heardBySender = yield* reachesThreadOnce(pair, { mailId, messageId, threadId, saying });
+  yield* check(
+    "the sender hears nothing of the policy agent's question",
+    !heardBySender.includes(rule) && !heardBySender.includes("Always"),
+    heardBySender,
+  );
+
+  const heardByPolicyAgent = desk.prompts.pipe(
+    Effect.map((all) =>
+      all.filter(({ prompt }) =>
+        prompt.includes("The user answered the question you put to them in the mail"),
+      ),
+    ),
+  );
+  const prompts = yield* until(
+    "a turn starts in the policy thread with the rule",
+    heardByPolicyAgent.pipe(Effect.map((found) => (found.length > 0 ? found : null))),
+  );
+  yield* desk.stop;
+  yield* desk.start;
+  const rows = yield* inThread(desk, `policy-agent:${messageId}`);
+  yield* check(
+    "the policy thread has that answer once, over a restart, and not the rest",
+    rows.length === 1 &&
+      rows[0]?.thread_id === policy &&
+      (yield* heardByPolicyAgent).length === 1 &&
+      prompts[0]?.prompt.includes(`- "${rule}": "Always"`) === true &&
+      !prompts[0].prompt.includes(saying),
+    { rows, prompts },
+  );
+  yield* desk.updateSettings({ mailbox: { screenerThreadId: null } });
+});
+
 const bundled = Effect.fn("mailboxGate.bundled")(function* (pair: Pair) {
   const { desk, laptop } = pair;
   const lunchTitle = "Lunch: soup or salad?";
@@ -552,7 +660,7 @@ const bundled = Effect.fn("mailboxGate.bundled")(function* (pair: Pair) {
     "a side chat of the policy thread reads it",
     desk.prompts.pipe(
       Effect.map(
-        (all) => all.find(({ prompt }) => prompt.includes(`The mail "${dinnerTitle}"`)) ?? null,
+        (all) => all.find(({ prompt }) => prompt.includes(`Title: "${dinnerTitle}"`)) ?? null,
       ),
     ),
   );
@@ -619,6 +727,10 @@ export const scenes = {
   later: { about: "A mail for a later time", play: forLater },
   "put-off": { about: "A mail the user puts off, over a restart", play: putOff },
   screened: { about: "The policy agent lets a mail in and returns one", play: screened },
+  "policy-question": {
+    about: "The policy agent's own question, and who hears its answer",
+    play: policyQuestion,
+  },
   bundled: { about: "Mails of two machines in one row, answered at once", play: bundled },
   "who-sent-it": { about: "Money, risk, and another thread's mail", play: whoSentIt },
   settled: { about: "A mail whose thread is settled when it is answered", play: settledSender },

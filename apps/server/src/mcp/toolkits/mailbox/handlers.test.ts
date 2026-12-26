@@ -9,6 +9,7 @@ import {
   MailId,
   MailMessageId,
   MailNotFoundError,
+  MessageId,
   ProviderInstanceId,
   type RuntimeMode,
   ThreadId,
@@ -652,19 +653,29 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       const by = screenerChatOf(mailId);
       const { call, decided } = yield* harness({ as: by });
       const userWords = "Every door is blue.";
+      const saidIn = { threadId: otherThreadId, messageId: MessageId.make("message:doors") };
+      const note = "It asks for a door's colour.";
+      const there = EnvironmentId.make("environment:there");
       expect(
         yield* call("t3_mail_screen", { action: "return", note: "They'd want it blue." }),
       ).toMatchObject({ code: "invalid_request" });
-      yield* call("t3_mail_screen", { action: "return", userWords, saidIn: "Doors, 24 December" });
+      yield* call("t3_mail_screen", { action: "return", userWords, saidIn, note });
+      yield* call("t3_mail_screen", {
+        action: "return",
+        userWords,
+        saidIn: { ...saidIn, environmentId: there },
+      });
       yield* call("t3_mail_screen", { action: "admit" });
       expect(decided).toEqual([
         {
           by,
           mailId,
-          verdict: {
-            action: "return",
-            policyAgentWords: `The user wrote, in Doors, 24 December:\n\n"${userWords}"`,
-          },
+          verdict: { action: "return", userWords, saidIn: { ...saidIn, environmentId }, note },
+        },
+        {
+          by,
+          mailId,
+          verdict: { action: "return", userWords, saidIn: { ...saidIn, environmentId: there } },
         },
         { by, mailId, verdict: { action: "admit" } },
       ]);
@@ -679,6 +690,25 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         mailIds: [otherMailId],
         ...bundle,
       });
+
+      const question = {
+        header: "Doors",
+        question: "May I return every mail about a door's colour?",
+        options: [{ label: "Yes" }, { label: "No" }],
+      };
+      yield* call("t3_mail_screen", { action: "admit", question });
+      expect(decided.at(-1)?.verdict).toEqual({ action: "admit", question });
+      const decidedBefore = decided.length;
+      for (const verdict of [
+        { action: "bundle", with: [otherMailId], ...bundle },
+        { action: "return", userWords, saidIn },
+      ] as const) {
+        expect(yield* call("t3_mail_screen", { ...verdict, question })).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("`admit`"),
+        });
+      }
+      expect(decided).toHaveLength(decidedBefore);
 
       const elsewhere = yield* harness();
       expect(yield* elsewhere.call("t3_mail_screen", { action: "admit" })).toMatchObject({

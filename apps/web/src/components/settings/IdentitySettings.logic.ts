@@ -52,14 +52,14 @@ export function isValidGitHubUsername(value: string): boolean {
   );
 }
 
-export function rosterEntryKey(entry: RosterEntry): string {
+function rosterEntryKey(entry: RosterEntry): string {
   if (entry.armored !== null) {
     return `${entry.kind}:${entry.createdAt}:${entry.signedBy}:${entry.armored}`;
   }
   return `pin:${entry.createdAt}:${entry.publicKey}`;
 }
 
-export function isSignedRosterEntry(entry: RosterEntry): entry is SignedRosterEntry {
+function isSignedRosterEntry(entry: RosterEntry): entry is SignedRosterEntry {
   return entry.pinned !== true && entry.signedBy !== null && entry.armored !== null;
 }
 
@@ -165,13 +165,6 @@ export async function removeSigningKey(
     await deliver(removal);
   }
   return bridge.deleteKey(key.fingerprint);
-}
-
-export function removedRosterKeys(
-  snapshot: IdentityRosterSnapshot | null,
-): ReadonlyArray<RosterKey> {
-  if (snapshot === null) return [];
-  return snapshot.keys.filter((key) => key.removedAt !== undefined);
 }
 
 export function collectAllSignedEntries(

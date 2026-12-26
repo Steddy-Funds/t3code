@@ -18,10 +18,6 @@ import {
   createGuardedEnvironmentRpcQueryAtomFamily,
 } from "./runtime.ts";
 
-export const EMPTY_IDENTITY_OVERRIDES_SNAPSHOT: IdentityOverridesSnapshot = {
-  overrides: [],
-};
-
 export function createIdentityEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {

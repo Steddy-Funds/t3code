@@ -933,7 +933,7 @@ export function IdentitySettingsView({
           nextErrors[environmentId] = gt`Could not pin key`;
           continue;
         }
-        manualPin ??= pin;
+        if (!manualPin) manualPin = pin;
         newlyPinned.add(environmentId);
         pinnedRows.push({ ...row, roster: result.value });
       } else if (!isAtomCommandInterrupted(result)) {

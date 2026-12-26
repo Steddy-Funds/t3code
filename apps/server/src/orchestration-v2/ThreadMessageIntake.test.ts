@@ -48,6 +48,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
+  ProviderThreadId,
   RunId,
   RuntimeRequestId,
   Signer,
@@ -92,11 +93,18 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import {
+  TEST_MODEL_SELECTION,
+  TEST_PROVIDER_DRIVER,
+  TEST_PROVIDER_INSTANCE_ID,
   makeMessage,
+  makeProviderSession,
+  makeProviderThread,
   makeRun,
   makeThread,
   messageUpdatedEvent,
+  providerThreadUpdatedEvent,
   runEvent,
   threadCreatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
@@ -1426,6 +1434,16 @@ it.effect(
       const baseLayer = McpToolkitSupport.makeMcpTestBaseLayer({
         name: "p9a-intake",
         prefix: "t3-p9a-intake-",
+        adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([
+          McpToolkitSupport.makeScriptedProviderAdapter({
+            instanceId: TEST_PROVIDER_INSTANCE_ID,
+            driver: TEST_PROVIDER_DRIVER,
+            model: TEST_MODEL_SELECTION.model,
+            cwd: process.cwd(),
+            capabilities: CodexProviderCapabilities,
+            turns: [],
+          }),
+        ]),
         environmentDescriptor: {
           environmentId: envId,
           label: "P9A Test",
@@ -1435,8 +1453,8 @@ it.effect(
         },
       }).pipe(Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))));
 
+      yield* TestClock.setTime(Date.parse("2026-01-05T09:00:00.000Z"));
       yield* Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse("2026-01-05T09:00:00.000Z"));
         const config = yield* ServerConfig.ServerConfig;
         const settings = yield* ServerSettings.ServerSettingsService;
         const sink = yield* EventSink.EventSinkV2;
@@ -1481,18 +1499,32 @@ it.effect(
           ...removedKey,
         };
         yield* roster.pinFirst(rootFixture);
-        yield* TestClock.setTime(Date.parse("2026-01-05T11:30:00.000Z"));
+        yield* TestClock.setTime(Date.parse("2026-01-05T14:00:00.000Z"));
         yield* roster.append(yield* rosterEntry(rootFixture, removedFixture, 10));
         yield* roster.append(yield* rosterEntry(rootFixture, removedFixture, 11, "key-remove"));
-        yield* TestClock.setTime(Date.parse("2026-01-05T14:00:00.000Z"));
 
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread-p9a-main");
         const otherThreadId = ThreadId.make("thread-p9a-other");
+        const liveSessionId = ProviderSessionId.make("sess-p9a");
         yield* sink.write({
           events: [
             threadCreatedEvent("p9a:t1", makeThread(threadId, now), now),
             threadCreatedEvent("p9a:t2", makeThread(otherThreadId, now), now),
+            {
+              id: EventId.make("p9a:sess1"),
+              type: "provider-session.attached",
+              threadId,
+              occurredAt: now,
+              payload: makeProviderSession(liveSessionId, now),
+            },
+            providerThreadUpdatedEvent(
+              "p9a:pt1",
+              makeProviderThread(threadId, ProviderThreadId.make("pt-p9a"), now, {
+                providerSessionId: liveSessionId,
+              }),
+              now,
+            ),
           ],
         });
 
@@ -1513,13 +1545,18 @@ it.effect(
         ];
         const liveCap = {
           type: "live" as const,
-          providerSessionId: ProviderSessionId.make("sess-p9a"),
+          providerSessionId: liveSessionId,
+          supportsFeedback: true,
         };
 
         const seedUserInputRequest = (
           requestId: RuntimeRequestId,
           capability:
-            | { readonly type: "live"; readonly providerSessionId: ProviderSessionId }
+            | {
+                readonly type: "live";
+                readonly providerSessionId: ProviderSessionId;
+                readonly supportsFeedback?: boolean;
+              }
             | { readonly type: "message" },
           targetThread = threadId,
         ) =>
@@ -1717,6 +1754,7 @@ it.effect(
           commandId: CommandId.make("cmd-q-live-unsigned"),
           threadId,
           requestId: qLiveUnsigned,
+          createdBy: "user",
           answers: { q1: "Yes" },
           attachmentsByQuestionId: {
             q1: [
@@ -1799,14 +1837,14 @@ it.effect(
             answers: [{ id: appValidReq, sha256: appHash }],
             files: [],
           },
-          formatApprovalSignedText({ decision: "accept", feedback: "Staging only" }),
+          formatApprovalSignedText({ decision: "decline", feedback: "Staging only" }),
         );
         yield* dispatchCommand({
           type: "runtime-request.respond",
           commandId: CommandId.make("cmd-app-valid"),
           threadId,
           requestId: appValidReq,
-          decision: "accept",
+          decision: "decline",
           feedback: "Staging only",
           signature: appValidSig,
         });
@@ -1857,22 +1895,22 @@ it.effect(
         const afterPinMem = (yield* projections.getThreadProjection(
           threadId,
         ))?.runtimeRequests.find((r) => r.id === appRecheckReq);
-        const afterPinSql = yield* sql<{ readonly signature_json: string | null }>`
-          SELECT signature_json FROM orchestration_v2_runtime_requests WHERE request_id = ${appRecheckReq}
+        const afterPinSql = yield* sql<{ readonly payload_json: string }>`
+          SELECT payload_json FROM orchestration_v2_projection_runtime_requests WHERE runtime_request_id = ${appRecheckReq}
         `;
         expect(afterPinMem?.signature?.verdict).toEqual({ is: "valid" });
-        expect(afterPinSql[0]?.signature_json).toContain('"is":"valid"');
+        expect(afterPinSql[0]?.payload_json).toContain('"is":"valid"');
 
         yield* roster.append(yield* rosterEntry(rootFixture, memberFixture, 13, "key-remove"));
         yield* check.recheckRemoved(memberKey.fingerprint);
         const afterRemoveMem = (yield* projections.getThreadProjection(
           threadId,
         ))?.runtimeRequests.find((r) => r.id === appRecheckReq);
-        const afterRemoveSql = yield* sql<{ readonly signature_json: string | null }>`
-          SELECT signature_json FROM orchestration_v2_runtime_requests WHERE request_id = ${appRecheckReq}
+        const afterRemoveSql = yield* sql<{ readonly payload_json: string }>`
+          SELECT payload_json FROM orchestration_v2_projection_runtime_requests WHERE runtime_request_id = ${appRecheckReq}
         `;
         expect(afterRemoveMem?.signature?.verdict).toEqual({ is: "bad", why: "key_removed" });
-        expect(afterRemoveSql[0]?.signature_json).toContain('"why":"key_removed"');
+        expect(afterRemoveSql[0]?.payload_json).toContain('"why":"key_removed"');
 
         const cases: ReadonlyArray<{
           readonly name: string;
@@ -2010,7 +2048,7 @@ it.effect(
                 commandId: CommandId.make(`cmd-${reqId}`),
                 threadId,
                 requestId: reqId,
-                decision: "accept" as const,
+                decision: "decline" as const,
                 feedback: "Staging only",
                 signature: appValidSig,
               }),
@@ -2193,7 +2231,7 @@ it.effect(
         });
 
         const plainDismiss = RuntimeRequestId.make("req-on-plain-dismiss");
-        yield* seedUserInputRequest(plainDismiss, liveCap);
+        yield* seedUserInputRequest(plainDismiss, { type: "message" });
         yield* dispatchCommand({
           type: "thread.user-input.dismiss",
           commandId: CommandId.make("cmd-on-plain-dismiss"),

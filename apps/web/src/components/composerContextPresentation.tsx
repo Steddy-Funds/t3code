@@ -13,8 +13,10 @@ import type {
   EnvironmentContextRecord,
   EnvironmentId,
   PreviewAnnotationPayload,
+  QuoteContextRecord,
   ThreadContextRecord,
 } from "@t3tools/contracts";
+import { parseQuoteRequestPreview } from "@t3tools/client-runtime/signed-message-ui";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { videoMimeType } from "@t3tools/shared/video";
@@ -98,7 +100,8 @@ export type ComposerDraftContextRecord =
       contextId?: ComposerContextId | undefined;
     }
   | { kind: "thread"; record: ThreadContextRecord }
-  | { kind: "environment"; record: EnvironmentContextRecord };
+  | { kind: "environment"; record: EnvironmentContextRecord }
+  | { kind: "quote"; record: QuoteContextRecord };
 
 export {
   ComposerContextActionsContext,
@@ -124,6 +127,7 @@ export function composerContextRecordsFromDraft(input: {
   previewAnnotations?: ReadonlyArray<PreviewAnnotationPayload>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
+  quoteContexts?: ReadonlyArray<QuoteContextRecord>;
   images?: ReadonlyArray<ComposerImageAttachment>;
   files?: ReadonlyArray<ComposerFileAttachment>;
   existingAttachments?:
@@ -197,6 +201,9 @@ export function composerContextRecordsFromDraft(input: {
   }
   for (const record of input.environmentContexts ?? []) {
     records.set(record.contextId, { kind: "environment", record });
+  }
+  for (const record of input.quoteContexts ?? []) {
+    records.set(record.contextId, { kind: "quote", record });
   }
   return records;
 }
@@ -574,6 +581,31 @@ function ComposerThreadContextChip(props: { record: ThreadContextRecord }) {
   );
 }
 
+function ComposerQuoteContextChip(props: {
+  record: QuoteContextRecord;
+  detailsMode: ContextPresentationCapability["details"];
+}) {
+  const preview = parseQuoteRequestPreview(props.record.request);
+  const signer = preview.signers[0]?.replace(/^[^:]+:/, "");
+  return (
+    <ContextChip
+      icon={<QuoteIcon />}
+      label={props.record.label}
+      kindLabel={msg("Quoted message")}
+      details={
+        <div className="space-y-1.5 rounded-lg border border-border/70 bg-background/70 p-3">
+          {signer ? <div className="text-xs font-medium text-foreground">{signer}</div> : null}
+          <div className="max-h-48 overflow-y-auto whitespace-pre-wrap wrap-break-word text-sm text-foreground">
+            {preview.words || props.record.label}
+          </div>
+        </div>
+      }
+      detailsMode={props.detailsMode}
+      kind="quote"
+    />
+  );
+}
+
 function UnresolvedContextChip(props: { label: string }) {
   const gt = useGT();
   return (
@@ -602,6 +634,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
     "preview-annotation",
     "thread",
     "environment",
+    "quote",
   ],
   handlers: [
     {
@@ -698,6 +731,19 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       render: (entry, context) =>
         entry.kind === "environment" ? (
           <EnvironmentContextChip record={entry.record} />
+        ) : (
+          <UnresolvedContextChip label={context.label} />
+        ),
+    },
+    {
+      kind: "quote",
+      canRender: (entry) => entry.kind === "quote",
+      render: (entry, context, definition) =>
+        entry.kind === "quote" ? (
+          <ComposerQuoteContextChip
+            record={entry.record}
+            detailsMode={definition.capabilities.details}
+          />
         ) : (
           <UnresolvedContextChip label={context.label} />
         ),

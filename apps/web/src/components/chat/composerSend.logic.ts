@@ -38,6 +38,7 @@ export function composerDraftContentChanged(
     before.reviewComments !== after.reviewComments ||
     before.threadContexts !== after.threadContexts ||
     before.environmentContexts !== after.environmentContexts ||
+    before.quoteContexts !== after.quoteContexts ||
     before.replyTo !== after.replyTo
   );
 }
@@ -96,6 +97,7 @@ export function reviewSendContent(
     reviewComments: comments,
     threadContexts: [],
     environmentContexts: [],
+    quoteContexts: [],
   };
 }
 

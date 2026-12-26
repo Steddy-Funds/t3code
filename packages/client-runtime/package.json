@@ -1051,6 +1051,14 @@
     "./state/pin-chips": {
       "types": "./src/state/pinChips.ts",
       "default": "./src/state/pinChips.ts"
+    },
+    "./state/identity": {
+      "types": "./src/state/identity.ts",
+      "default": "./src/state/identity.ts"
+    },
+    "./signed-message-ui": {
+      "types": "./src/signedMessageUi.ts",
+      "default": "./src/signedMessageUi.ts"
     }
   },
   "scripts": {

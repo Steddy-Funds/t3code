@@ -4,12 +4,20 @@ import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
-import { part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useMessages, Var, msg } from "gt-react";
+import {
+  buildSignedMessageClipboard,
+  extractQuoteRecordsFromContext,
+  findOverriddenByMessage,
+  findOverrideForMessage,
+  splitUserMessageQuotes,
+} from "@t3tools/client-runtime/signed-message-ui";
 import { findRevealRef } from "./markdownFindContext";
 import {
   type EnvironmentId,
   isThreadMoveMessage,
   type MessageId,
+  type QuoteContextRecord,
   type ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -41,6 +49,7 @@ import ChatMarkdown from "../ChatMarkdown";
 import { CurrentMessageIdContext } from "./threadDocContext";
 import {
   ArrowRightIcon,
+  BotIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   DownloadIcon,
@@ -70,6 +79,18 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { MessageIdentityMenu } from "./MessageIdentityMenu";
+import { MessageStandingMark } from "./MessageStandingMark";
+import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
+import {
+  identityEnvironment,
+  signDesktopStatement,
+  useEnvironmentOverrides,
+  useEnvironmentRoster,
+  useLocalMessageCheck,
+} from "../../state/identity";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { toastManager } from "../ui/toast";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
@@ -613,6 +634,7 @@ export function FoldedMessageHeader(props: {
   /** A generic label (not a thread title) never truncates, whatever its length in the UI language. */
   fitLabel?: boolean;
   summary: string;
+  trailing?: ReactNode;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -636,6 +658,7 @@ export function FoldedMessageHeader(props: {
       </span>
       {/* Mentioned macOS paths can be NFD; compose them like the chips in the body. */}
       <span className="min-w-0 flex-1 truncate">{props.summary.normalize("NFC")}</span>
+      {props.trailing}
       <ChevronDownIcon
         className={cn(
           "size-3.5 shrink-0 text-muted-foreground transition-transform",
@@ -726,7 +749,87 @@ function UserTimelineRow({
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
-  const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
+  const fileQuoteSplit = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
+  const signedQuoteSplit = splitUserMessageQuotes(fileQuoteSplit.text, resolvedContext.records);
+  const body = { text: signedQuoteSplit.text, quotes: fileQuoteSplit.quotes };
+  const quoteRecords = extractQuoteRecordsFromContext(row.message.context);
+  const roster = useEnvironmentRoster(ctx.activeThreadEnvironmentId);
+  const overridesSnapshot = useEnvironmentOverrides(ctx.activeThreadEnvironmentId);
+  const messageRef = ctx.threadRef
+    ? {
+        environmentId: ctx.activeThreadEnvironmentId,
+        threadId: ctx.threadRef.threadId,
+        messageId: row.message.id,
+      }
+    : null;
+  const localCheck = useLocalMessageCheck(messageRef, row.message.signature?.armored);
+  const messageOverride = messageRef
+    ? findOverrideForMessage(overridesSnapshot.overrides, messageRef)
+    : null;
+  const messageReplaces = messageRef
+    ? findOverriddenByMessage(overridesSnapshot.overrides, messageRef)
+    : null;
+  const isOverridden = messageOverride !== null;
+  const getConfirmPayload = useAtomCommand(identityEnvironment.getConfirmPayload, {
+    reportFailure: false,
+  });
+  const confirmMessage = useAtomCommand(identityEnvironment.confirmMessage, {
+    reportFailure: false,
+  });
+  const handleSignMessage = () => {
+    if (!ctx.threadRef) return;
+    const threadId = ctx.threadRef.threadId;
+    void getConfirmPayload({
+      environmentId: ctx.activeThreadEnvironmentId,
+      input: { threadId, messageId: row.message.id },
+    }).then((payloadResult) => {
+      if (payloadResult._tag === "Failure") {
+        toastManager.add({
+          type: "error",
+          title: m(msg("Could not prepare message for signing.")),
+        });
+        return;
+      }
+      const payload = payloadResult.value;
+      void signDesktopStatement({
+        environmentId: payload.environmentId,
+        threadId: payload.threadId,
+        messageId: payload.messageId,
+        kind: "confirm",
+        text: payload.text,
+        sent: payload.sentAt,
+        files: payload.files,
+        ...(payload.contextSha256 ? { contextSha256: payload.contextSha256 } : {}),
+      })
+        .catch((error: unknown) => ({
+          ok: false as const,
+          message: error instanceof Error ? error.message : m(msg("Could not sign this message.")),
+        }))
+        .then((signed) => {
+          if (!signed.ok) {
+            toastManager.add({ type: "error", title: signed.message });
+            return;
+          }
+          void confirmMessage({
+            environmentId: ctx.activeThreadEnvironmentId,
+            input: {
+              statement: signed.statement,
+              armored: signed.armored,
+              text: payload.text,
+            },
+          }).then((confirmed) => {
+            if (confirmed._tag === "Failure") {
+              toastManager.add({
+                type: "error",
+                title: m(msg("Could not save signature on this server.")),
+              });
+              return;
+            }
+            toastManager.add({ type: "success", title: m(msg("Message signed")) });
+          });
+        });
+    });
+  };
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
       const record = asKnownContextRecord(candidate);
@@ -872,6 +975,17 @@ function UserTimelineRow({
         });
   const copyText =
     resolvedContext.text || mediaCopyRecords.map(formatComposerContextReference).join("\n");
+  const signedClipboard =
+    !folded && row.message.signature
+      ? buildSignedMessageClipboard({
+          text: resolvedContext.text,
+          signature: row.message.signature,
+          environmentId: ctx.activeThreadEnvironmentId,
+          threadId: ctx.threadRef?.threadId,
+          messageId: row.message.id,
+          records: copyRecords,
+        })
+      : null;
   const copySnapshot = async (id: string) => {
     const image = userImages.find((candidate) => candidate.id === id);
     const record = resolvedContext.records
@@ -1141,14 +1255,28 @@ function UserTimelineRow({
         )}
         {copyText && (
           <MessageCopyButton
-            text={contextClipboardFragment ? copyText : plainText}
-            {...(contextClipboardFragment
-              ? {
-                  extraFlavors: {
-                    [COMPOSER_CONTEXT_CLIPBOARD_MIME]: contextClipboardFragment,
-                  },
-                }
-              : {})}
+            text={
+              signedClipboard
+                ? signedClipboard.plain
+                : contextClipboardFragment
+                  ? copyText
+                  : plainText
+            }
+            {...(signedClipboard
+              ? signedClipboard.fragment
+                ? {
+                    extraFlavors: {
+                      [COMPOSER_CONTEXT_CLIPBOARD_MIME]: signedClipboard.fragment,
+                    },
+                  }
+                : {}
+              : contextClipboardFragment
+                ? {
+                    extraFlavors: {
+                      [COMPOSER_CONTEXT_CLIPBOARD_MIME]: contextClipboardFragment,
+                    },
+                  }
+                : {})}
             variant="ghost"
           />
         )}
@@ -1161,20 +1289,60 @@ function UserTimelineRow({
           />
         )}
         {canReply && <MessageReplyButton messageId={row.message.id} />}
+        <MessageIdentityMenu
+          environmentId={ctx.activeThreadEnvironmentId}
+          threadRef={ctx.threadRef}
+          threadId={ctx.threadRef?.threadId}
+          messageId={row.message.id}
+          rawText={resolvedContext.text}
+          plainText={plainText}
+          records={copyRecords}
+          signature={folded ? undefined : row.message.signature}
+          isUserMessage={!folded && userMessage.attribution === null}
+          hasRoster={roster.keys.length > 0}
+        />
       </div>
     </div>
   );
+  const standingMark =
+    roster.keys.length > 0 && (!folded || expanded) ? (
+      <MessageStandingMark
+        environmentId={ctx.activeThreadEnvironmentId}
+        messageRef={messageRef}
+        createdBy={folded ? "agent" : "user"}
+        text={resolvedContext.text}
+        createdAt={row.message.createdAt}
+        signature={row.message.signature}
+        clientSurface={row.message.clientSurface}
+        creationSource={row.projectedItem?.item.creationSource}
+        roster={roster}
+        localCheck={localCheck}
+        override={messageOverride}
+        replaces={messageReplaces}
+        timestampFormat={ctx.timestampFormat}
+        onSignMessage={
+          !folded && userMessage.attribution === null && !row.message.signature && ctx.threadRef
+            ? handleSignMessage
+            : undefined
+        }
+        onOpenMessageRef={(ref) => ctx.onOpenThread(ref.threadId, ref.environmentId)}
+      />
+    ) : null;
   const footerActions =
     !folded || expanded ? (
       <div
         className={cn(
-          "flex justify-end",
+          "flex items-center justify-end gap-1.5",
           note ? "max-w-full shrink-0" : "w-full max-w-[80%] pe-1",
-          floatActions && "@min-[37rem]:hidden",
-          ACTIONS_REVEAL_CLASS_NAME,
+          floatActions && !standingMark && "@min-[37rem]:hidden",
         )}
       >
-        {messageActions}
+        <div
+          className={cn("flex", floatActions && "@min-[37rem]:hidden", ACTIONS_REVEAL_CLASS_NAME)}
+        >
+          {messageActions}
+        </div>
+        {standingMark}
       </div>
     ) : null;
   return (
@@ -1251,10 +1419,13 @@ function UserTimelineRow({
         )}
         {folded ? (
           <FoldedMessageHeader
-            icon={MessagesSquareIcon}
+            icon={roster.keys.length > 0 ? BotIcon : MessagesSquareIcon}
             label={senderLabel}
             fitLabel={!senderTitle}
             summary={foldSummary}
+            trailing={
+              quoteRecords.length > 0 ? <FoldedQuoteChips records={quoteRecords} /> : undefined
+            }
             expanded={expanded}
             onToggle={() => setExpanded((value) => !value)}
           />
@@ -1398,6 +1569,9 @@ function UserTimelineRow({
                     <CollapsibleUserMessageBody
                       text={body.text}
                       quotes={body.quotes}
+                      signedQuotes={signedQuoteSplit.quotes}
+                      overridden={isOverridden}
+                      senderLabel={folded ? senderLabel : undefined}
                       renderContextReference={renderContextReference}
                       skills={ctx.skills}
                       markdownCwd={ctx.markdownCwd}
@@ -1509,6 +1683,13 @@ const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
   text: string;
   quotes: ReturnType<typeof splitUserMessageFileQuotes>["quotes"];
+  signedQuotes?: ReadonlyArray<{
+    readonly record: QuoteContextRecord;
+    readonly start: number;
+    readonly source: string;
+  }>;
+  overridden?: boolean;
+  senderLabel?: string | undefined;
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ProviderMentionSkill>;
   markdownCwd: string | undefined;
@@ -1517,7 +1698,9 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   const [expanded, setExpanded] = useState(false);
   const revealForFind = () => setExpanded(true);
   const revealRef = findRevealRef(revealForFind);
-  const hasVisibleBody = props.text.trim().length > 0 || props.quotes.length > 0;
+  const signedQuotes = props.signedQuotes ?? [];
+  const hasVisibleBody =
+    props.text.trim().length > 0 || props.quotes.length > 0 || signedQuotes.length > 0;
   const { ref: contentRef, tallEnough: canCollapse } = useTallEnoughToFold(
     props.collapsible !== false && hasVisibleBody,
   );
@@ -1547,17 +1730,28 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
         >
           <div
             ref={contentRef}
-            className={props.quotes.length ? "flex min-w-0 flex-col gap-2.5" : undefined}
+            className={
+              props.quotes.length > 0 || signedQuotes.length > 0
+                ? "flex min-w-0 flex-col gap-2.5"
+                : undefined
+            }
           >
-            <UserMessageBody
-              text={props.text}
-              renderContextReference={props.renderContextReference}
-              skills={props.skills}
-              markdownCwd={props.markdownCwd}
-            />
+            <div className={props.overridden ? "line-through opacity-70" : undefined}>
+              <UserMessageBody
+                text={props.text}
+                renderContextReference={props.renderContextReference}
+                skills={props.skills}
+                markdownCwd={props.markdownCwd}
+              />
+            </div>
             {props.quotes.map(({ record, start }) => (
               <div key={start} className="min-w-0">
                 {props.renderContextReference(record)}
+              </div>
+            ))}
+            {signedQuotes.map(({ record, start, source }) => (
+              <div key={`quote-${start}`} className="min-w-0">
+                <QuoteCard record={record} copyMarkdown={source} senderLabel={props.senderLabel} />
               </div>
             ))}
           </div>

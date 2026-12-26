@@ -23,6 +23,7 @@ import {
   type ModelSelection,
   type OrchestrationMessageContext,
   type PreviewAnnotationPayload,
+  type QuoteContextRecord,
   type RunId,
   type ScopedThreadRef,
   type ThreadContextRecord,
@@ -118,6 +119,7 @@ interface QueuedRunEditContent {
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+  readonly quoteContexts?: ReadonlyArray<QuoteContextRecord>;
   readonly replyTo?: ResponseContextRecord | null;
 }
 
@@ -192,6 +194,7 @@ async function submitQueuedRunEdit(input: {
         previewAnnotations: content.previewAnnotations,
         threadContexts: content.threadContexts,
         environmentContexts: content.environmentContexts,
+        quoteContexts: content.quoteContexts ?? [],
         replyTo: content.replyTo ?? null,
         attachments: newAttachments.map((attachment, index) => ({
           attachment,

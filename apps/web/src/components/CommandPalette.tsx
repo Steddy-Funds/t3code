@@ -1,3 +1,4 @@
+import { buildGpgBlock } from "@t3tools/client-runtime/signed-message-ui";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -75,6 +76,7 @@ import {
   CpuIcon,
   ImagesIcon,
   ScrollTextIcon,
+  FileKeyIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -139,6 +141,8 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { openElsewhereDialog, readCanRunElsewhere } from "../state/compute";
+import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
+import { identityEnvironment } from "../state/identity";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
@@ -170,6 +174,7 @@ import {
   useProjects,
   useServerConfigs,
   useThreadHasSubagents,
+  useTimelineVisibleTurnItems,
   waitForProject,
 } from "../state/entities";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
@@ -699,6 +704,22 @@ function OpenCommandPaletteDialog(props: {
       )
     : null;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const getSignedBlock = useAtomCommand(identityEnvironment.getSignedBlock, {
+    reportFailure: false,
+  });
+  const activeThreadTurnItems = useTimelineVisibleTurnItems(
+    activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+  );
+  const latestSignedUserMessage =
+    activeThread === null
+      ? null
+      : ([...activeThreadTurnItems]
+          .reverse()
+          .map((entry) => entry.item)
+          .find(
+            (item): item is Extract<typeof item, { type: "user_message" }> =>
+              item.type === "user_message" && item.signature !== undefined,
+          ) ?? null);
   const activeThreadHasSubagents = useThreadHasSubagents(
     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
   );
@@ -1843,6 +1864,50 @@ function OpenCommandPaletteDialog(props: {
         },
       });
     }
+  }
+
+  if (activeThread !== null && latestSignedUserMessage?.signature !== undefined) {
+    const signedMessage = latestSignedUserMessage;
+    const signature = signedMessage.signature;
+    const threadEnvironmentId = activeThread.environmentId;
+    const threadId = activeThread.id;
+    actionItems.push({
+      kind: "action",
+      value: "action:copy-signed-message-gpg",
+      searchTerms: ["copy", "gpg", "pgp", "signature", "signed", "verify"],
+      title: gt`Copy for gpg`,
+      icon: <FileKeyIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        let gpgBlock = buildGpgBlock({ text: signedMessage.text, signature });
+        if (!gpgBlock) {
+          const result = await getSignedBlock({
+            environmentId: threadEnvironmentId,
+            input: { threadId, messageId: signedMessage.messageId, format: "gpg" },
+          });
+          if (result._tag === "Success") gpgBlock = result.value.block;
+        }
+        if (!gpgBlock) {
+          toastManager.add({
+            type: "error",
+            title: messages(msg("Could not format signature for gpg.")),
+          });
+          return;
+        }
+        await writeTextToClipboard(gpgBlock, {
+          target: "gpg signed message",
+          unavailableMessage: msg("Clipboard API is unavailable."),
+          failureMessage: msg("Failed to copy gpg block."),
+        }).then(
+          () => toastManager.add({ type: "success", title: messages(msg("Copied for gpg")) }),
+          (error: unknown) =>
+            toastManager.add({
+              type: "error",
+              title:
+                error instanceof Error ? error.message : messages(msg("Failed to copy gpg block.")),
+            }),
+        );
+      },
+    });
   }
 
   if (activeThreadReferenceCopyTarget !== null) {

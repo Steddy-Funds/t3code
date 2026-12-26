@@ -1,9 +1,10 @@
-import { ComposerContextId } from "@t3tools/contracts";
+import { ComposerContextId, EnvironmentId } from "@t3tools/contracts";
 import type {
   ComposerContextClipboardFragment,
   ComposerContextRecord,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { extractPastedSignedQuotes } from "@t3tools/client-runtime/signed-message-ui";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
@@ -14,9 +15,11 @@ import {
   formatComposerContextReference,
   replaceComposerContextReferences,
   threadLinkContextReferences,
+  toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 
 import { restorePastedMarkdownLinks } from "@t3tools/shared/markdownClipboard";
+import { randomUUID } from "~/lib/utils";
 import { readThreadShell } from "~/state/entities";
 
 const threadTitle = (ref: ScopedThreadRef) => readThreadShell(ref)?.title;
@@ -33,24 +36,50 @@ export function readPastedPlainText(clipboardData: Pick<DataTransfer, "getData">
 export function readPastedComposerClipboard(
   clipboardData: Pick<DataTransfer, "getData">,
   plainTextOnly = false,
+  options?: { readonly keepRawSignedBlocks?: boolean },
 ) {
   const plain = readPastedPlainText(clipboardData);
-  if (plainTextOnly || !plain) return { text: plain, context: null };
+  if (!plain) return { text: plain, context: null };
   const html = clipboardData.getData("text/html");
-  const text = restorePastedMarkdownLinks(plain, html);
   const copied =
     decodeComposerContextFragment(clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME)) ??
     decodeComposerContextClipboardHtml(html);
-  const threads = threadLinkContextReferences(text, copied?.records ?? [], threadTitle);
+  if (plainTextOnly) {
+    if (options?.keepRawSignedBlocks) return { text: plain, context: null };
+    const stripped = extractPastedSignedQuotes({
+      text: plain,
+      fragment: copied,
+      plainTextOnly: true,
+      makeContextId: () => toKindScopedComposerContextId("quote", randomUUID()),
+    });
+    return { text: stripped.text, context: null };
+  }
+  const text = restorePastedMarkdownLinks(plain, html);
+  const signed = extractPastedSignedQuotes({
+    text,
+    fragment: copied,
+    plainTextOnly: false,
+    makeContextId: () => toKindScopedComposerContextId("quote", randomUUID()),
+  });
+  const baseText = signed.matched ? signed.text : text;
+  const threads = threadLinkContextReferences(baseText, copied?.records ?? [], threadTitle);
+  const quoteSourceEnv =
+    signed.records[0] && "environmentId" in signed.records[0].request
+      ? signed.records[0].request.environmentId
+      : undefined;
   const source =
     copied?.source ??
-    (threads.records[0] ? { environmentId: threads.records[0].environmentId } : null);
-  if (source === null) return { text, context: null };
+    (threads.records[0]
+      ? { environmentId: threads.records[0].environmentId }
+      : signed.records.length > 0
+        ? { environmentId: quoteSourceEnv ?? EnvironmentId.make("external") }
+        : null);
+  if (source === null) return { text: baseText, context: null };
   const pastedIds = new Set<string>(
     collectComposerContextReferences(threads.text).map((occurrence) => occurrence.contextId),
   );
   const records = new Map<string, ComposerContextRecord>();
-  for (const record of [...(copied?.records ?? []), ...threads.records]) {
+  for (const record of [...(copied?.records ?? []), ...threads.records, ...signed.records]) {
     if (
       record.kind === "preview-annotation" &&
       !("payload" in record) &&
@@ -66,7 +95,7 @@ export function readPastedComposerClipboard(
     source,
     records: [...records.values()].filter((record) => pastedIds.has(record.contextId)),
   };
-  return { text, context };
+  return { text: baseText, context };
 }
 
 export type PastedComposerClipboard = ReturnType<typeof readPastedComposerClipboard>;

@@ -48,6 +48,7 @@ import type {
   PreviewAnnotationPayload,
   ThreadContextRecord,
   EnvironmentContextRecord,
+  QuoteContextRecord,
   ResolvedKeybindingsConfig,
   RuntimeMode,
   RuntimeRequestId,
@@ -262,6 +263,8 @@ import { useThreadContextDrop, threadContextDropTargetProps } from "./threadCont
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
+import { setComposerReplacingMessage, useComposerReplacingMessage } from "~/state/identity";
+import { RefreshCwIcon } from "lucide-react";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
   ComposerContextRecord,
@@ -490,6 +493,7 @@ export interface ChatComposerHandle {
     reviewComments: ReviewCommentContext[];
     threadContexts: ThreadContextRecord[];
     environmentContexts: EnvironmentContextRecord[];
+    quoteContexts: QuoteContextRecord[];
     selectedPromptEffort: string | null;
     selectedModelSelection: ModelSelection;
     multipleModelSelections: ReadonlyArray<ModelSelection> | null;
@@ -987,6 +991,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerReviewComments = composerDraft.reviewComments;
   const composerThreadContexts = attachmentDraft.threadContexts;
   const composerEnvironmentContexts = composerDraft.environmentContexts;
+  const composerQuoteContexts = composerDraft.quoteContexts;
+  const replacingMessage = useComposerReplacingMessage(composerDraftTarget);
   const {
     pendingSnapShotAnimations,
     pendingSnapShotIds,
@@ -1098,6 +1104,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     previewAnnotations: composerPreviewAnnotations,
     threadContexts: composerThreadContexts,
     environmentContexts: composerEnvironmentContexts,
+    quoteContexts: composerQuoteContexts,
     images: composerImages,
     files: composerFiles,
     existingAttachments: activeEditingQueuedAttachments ?? undefined,
@@ -2991,6 +2998,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       reviewComments: latestDraft.reviewComments,
                       threadContexts: latestDraft.threadContexts,
                       environmentContexts: latestDraft.environmentContexts,
+                      quoteContexts: latestDraft.quoteContexts,
                     }
                   : {}),
                 prompt: transcribedText,
@@ -3455,7 +3463,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0 &&
     composerThreadContexts.length === 0 &&
-    composerEnvironmentContexts.length === 0;
+    composerEnvironmentContexts.length === 0 &&
+    composerQuoteContexts.length === 0;
   const codexFeedbackOffered = selectedProvider === "codex" && multipleModelSelections === null;
   const commandRunsLocally = composerRunsDraftLocally({
     text: prompt,
@@ -3509,12 +3518,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         },
       ]
     : [];
+  const replaceBannerItems: readonly ComposerBannerStackItem[] = replacingMessage
+    ? [
+        {
+          id: "replacing-message",
+          variant: "default",
+          icon: <RefreshCwIcon />,
+          title: gt({ context: "banner title; the message being replaced follows" })`Replacing`,
+          description: replacingMessage.preview,
+          dismissLabel: gt`Cancel replace`,
+          ...(!speechInput.freezesEditor && {
+            onDismiss: () => setComposerReplacingMessage(composerDraftTarget, null),
+          }),
+        },
+      ]
+    : [];
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
-      ? [...props.bannerItems, ...replyBannerItems]
+      ? [...props.bannerItems, ...replyBannerItems, ...replaceBannerItems]
       : [
           ...props.bannerItems,
           ...replyBannerItems,
+          ...replaceBannerItems,
           {
             id: "managed-runtime-mode",
             variant: "warning",
@@ -4720,6 +4745,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         reviewComments: composerReviewComments,
         threadContexts: composerThreadContexts,
         environmentContexts: composerEnvironmentContexts,
+        quoteContexts: composerQuoteContexts,
         selectedPromptEffort,
         selectedModelSelection,
         multipleModelSelections:

@@ -44,7 +44,7 @@ import {
 import { mailKey } from "../mailStorage";
 import { type MailUpload, stopMailUpload, useMailUploadsByMail } from "../mailUploads";
 import { useMailboxAway } from "../useMailboxAway";
-import { attachMailFiles, readMailTurn, toastUnclearMailSend } from "../useMailReply";
+import { readMailTurn, useAttachMailFiles, useToastUnclearMailSend } from "../useMailReply";
 import {
   buildBundleReplyEntries,
   type BundleRowReplySource,
@@ -144,6 +144,8 @@ export function useMailBundle(
 ) {
   const gt = useGT();
   const m = useMessages();
+  const attachFiles = useAttachMailFiles();
+  const toastUnclear = useToastUnclearMailSend(true);
   const registry = useContext(RegistryContext);
   const mailIds = bundle.mails.map(({ id }) => id);
   const mailIdsKey = JSON.stringify([environmentId, mailIds]);
@@ -403,13 +405,11 @@ export function useMailBundle(
   const addRowFiles = (mailId: MailId, picked: ReadonlyArray<File>) => {
     const row = rows.find(({ summary }) => summary.id === mailId);
     if (!canReply || sending || row?.detail === null || row === undefined) return;
-    attachMailFiles({
+    attachFiles({
       ref: { environmentId, mailId },
       messages: row.detail.messages,
       existingCount: row.draft.files.length + row.uploads.length,
       files: picked,
-      gt,
-      m,
     });
   };
 
@@ -551,7 +551,7 @@ export function useMailBundle(
       return;
     }
     if (result.state === "unclear") {
-      toastUnclearMailSend(result.what, gt, true);
+      toastUnclear(result.what);
       return;
     }
     if (result.state === "refused") {

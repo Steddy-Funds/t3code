@@ -54,53 +54,52 @@ export function readMailTurn(
   return { shownSeq, messages, seen, waiting, usersTurn, questions, reply };
 }
 
-export function attachMailFiles({
-  ref,
-  messages,
-  existingCount,
-  files,
-  gt,
-  m,
-}: {
-  readonly ref: MailRef;
-  readonly messages: MailMessages;
-  readonly existingCount: number;
-  readonly files: ReadonlyArray<File>;
-  readonly gt: ReturnType<typeof useGT>;
-  readonly m: ReturnType<typeof useMessages>;
-}): void {
-  if (files.length === 0) return;
-  if (existingCount + files.length > MAIL_REPLY_MAX_FILES) {
-    toastManager.add({
-      type: "error",
-      title: gt`${{ count: MAIL_REPLY_MAX_FILES }} files is the most for one message. Send it in two.`,
-    });
-    return;
-  }
-  addMailFiles(ref, messages, files, (file, error) =>
-    toastManager.add({
-      type: "error",
-      title: gt`"${{ name: file.name }}" couldn't be attached`,
-      description: errorDisplayMessage(error, m) ?? undefined,
-    }),
-  );
+export function useAttachMailFiles() {
+  const gt = useGT();
+  const m = useMessages();
+  return ({
+    ref,
+    messages,
+    existingCount,
+    files,
+  }: {
+    readonly ref: MailRef;
+    readonly messages: MailMessages;
+    readonly existingCount: number;
+    readonly files: ReadonlyArray<File>;
+  }): void => {
+    if (files.length === 0) return;
+    if (existingCount + files.length > MAIL_REPLY_MAX_FILES) {
+      toastManager.add({
+        type: "error",
+        title: gt`${{ count: MAIL_REPLY_MAX_FILES }} files is the most for one message. Send it in two.`,
+      });
+      return;
+    }
+    addMailFiles(ref, messages, files, (file, error) =>
+      toastManager.add({
+        type: "error",
+        title: gt`"${{ name: file.name }}" couldn't be attached`,
+        description: errorDisplayMessage(error, m) ?? undefined,
+      }),
+    );
+  };
 }
 
-export function toastUnclearMailSend(
-  what: "reply" | "done",
-  gt: ReturnType<typeof useGT>,
-  isBundle = false,
-): void {
-  toastManager.add({
-    type: "warning",
-    title: gt`Lost the connection while sending`,
-    description:
-      what === "done"
-        ? isBundle
-          ? gt`These mails may be closed already.`
-          : gt`This mail may be closed already.`
-        : gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`,
-  });
+export function useToastUnclearMailSend(isBundle = false) {
+  const gt = useGT();
+  return (what: "reply" | "done"): void => {
+    toastManager.add({
+      type: "warning",
+      title: gt`Lost the connection while sending`,
+      description:
+        what === "done"
+          ? isBundle
+            ? gt`These mails may be closed already.`
+            : gt`This mail may be closed already.`
+          : gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`,
+    });
+  };
 }
 
 export function useMailReply(
@@ -110,6 +109,8 @@ export function useMailReply(
 ) {
   const gt = useGT();
   const m = useMessages();
+  const attachFiles = useAttachMailFiles();
+  const toastUnclear = useToastUnclearMailSend();
   const draft = useMailDraft(ref, mail);
   const resume = useStableCallback(() => resumeMailDraft(ref));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a draft kept in this browser goes to the mailbox once its mail is read
@@ -144,7 +145,7 @@ export function useMailReply(
   const settle = (result: MailSendResult) => {
     if (result.state === "sent") onSent();
     if (result.state === "moved_on") tellMovedOn(result.newest);
-    if (result.state === "unclear") toastUnclearMailSend(result.what, gt);
+    if (result.state === "unclear") toastUnclear(result.what);
     if (result.state === "refused") {
       toastManager.add({
         type: "error",
@@ -186,13 +187,11 @@ export function useMailReply(
       change((before) => ({ ...before, files: before.files.filter((file) => file.name !== name) })),
     addFiles: (files: ReadonlyArray<File>) => {
       if (!canReply || sending) return;
-      attachMailFiles({
+      attachFiles({
         ref,
         messages: mail.messages,
         existingCount: reply.files.length + uploads.length,
         files,
-        gt,
-        m,
       });
     },
     stopUpload: (upload: (typeof uploads)[number]) => stopMailUpload(ref, upload),

@@ -278,7 +278,7 @@ describe("MailPinsProvider and MailCommentStrip guards", () => {
   };
   const agentMessages = makeDetail(MAIL_A, "Pins").messages;
 
-  it("hides Clear and remove and blocks pin mutations when canComment is false", async () => {
+  it("hides Clear and remove when canComment is false and blocks pin draft writes only while sending", async () => {
     const onChange = vi.fn(() => true);
     let capturedPins: MailPins | null = null;
     function Probe() {
@@ -301,6 +301,27 @@ describe("MailPinsProvider and MailCommentStrip guards", () => {
 
     expect(dom.querySelector('[aria-label="Clear"]')).toBeNull();
     expect(dom.querySelector('[aria-label^="Remove comment"]')).toBeNull();
+    expect(capturedPins!.putBack([comment])).toBe(false);
+    expect(
+      capturedPins!.save({ id: "c2", seq: 1, file: "shot.png", x: 0.2, y: 0.3, text: "Offline" }),
+    ).toBe(true);
+    expect(capturedPins!.remove(["c1"])).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    onChange.mockClear();
+    await renderNode(
+      <MailPinsProvider
+        mailRef={{ environmentId: ENV, mailId: MAIL_A }}
+        machine="desk"
+        messages={agentMessages}
+        comments={[comment]}
+        canComment={false}
+        sending
+        onChange={onChange}
+      >
+        <Probe />
+      </MailPinsProvider>,
+    );
     expect(capturedPins!.remove(["c1"])).toBe(false);
     expect(capturedPins!.putBack([comment])).toBe(false);
     expect(

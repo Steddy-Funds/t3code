@@ -1609,14 +1609,15 @@ describe("Review findings: overlays, blur, refusal, scroll, remount, thumbnails,
       );
     }
 
-    function RefusalHarness(props: { readonly canComment: boolean }) {
+    function RefusalHarness(props: { readonly canComment: boolean; readonly sending?: boolean }) {
+      const sending = props.sending ?? false;
       const reply = useSyncExternalStore(
         store.subscribe,
         () => store.readMailDraft(mailRef),
         () => store.readMailDraft(mailRef),
       );
       const onChange = (update: (current: MailReply) => MailReply) =>
-        props.canComment && store.changeMailDraft(mailRef, update);
+        !sending && store.changeMailDraft(mailRef, update);
       return (
         <MailPinsProvider
           mailRef={mailRef}
@@ -1624,6 +1625,7 @@ describe("Review findings: overlays, blur, refusal, scroll, remount, thumbnails,
           messages={mail.messages}
           comments={reply.comments}
           canComment={props.canComment}
+          sending={sending}
           onChange={onChange}
         >
           <MailCardsProvider
@@ -1633,6 +1635,7 @@ describe("Review findings: overlays, blur, refusal, scroll, remount, thumbnails,
             messages={mail.messages}
             comments={reply.comments}
             canComment={props.canComment}
+            sending={sending}
             onChange={onChange}
           >
             <MailText message={msg1} />
@@ -1685,12 +1688,15 @@ describe("Review findings: overlays, blur, refusal, scroll, remount, thumbnails,
       `One reply takes ${MAIL_REPLY_MAX_COMMENTS} comments.`,
     );
 
-    await renderNode(<RefusalHarness canComment={false} />);
+    await renderNode(<RefusalHarness canComment={false} sending />);
     const rowInputWhenLocked = dom.querySelector<HTMLInputElement>(
       '[aria-label="Comment on this row…"]',
     );
     expect(rowInputWhenLocked).not.toBeNull();
     expect(rowInputWhenLocked?.value).toBe("Keep text when full");
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain(
+      "Wait for the reply to finish sending.",
+    );
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Save comment"]')!.click();
     });
@@ -1727,12 +1733,15 @@ describe("Review findings: overlays, blur, refusal, scroll, remount, thumbnails,
         "Keep pin text when locked",
       );
     });
-    await renderNode(<RefusalHarness canComment={false} />);
+    await renderNode(<RefusalHarness canComment={false} sending />);
     const pinInputWhenLocked = dom.querySelector<HTMLInputElement>(
       '[aria-label="Comment on this spot…"]',
     );
     expect(pinInputWhenLocked).not.toBeNull();
     expect(pinInputWhenLocked?.value).toBe("Keep pin text when locked");
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain(
+      "Wait for the reply to finish sending.",
+    );
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Save comment"]')!.click();
     });
@@ -2048,5 +2057,106 @@ describe("Review findings: overlays, blur, refusal, scroll, remount, thumbnails,
       dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
     });
     expect(dom.querySelector("[data-modal]")).toBeNull();
+  });
+
+  it("keeps before/after pair and document scroll mounted when returning from a linked card", async () => {
+    const compareCards: MailCards = {
+      ...cardsMsg1,
+      diff: {
+        title: "Layout compare",
+        preview: { show: "bullets", bullets: ["Two pairs"] },
+        full: {
+          preset: "before_after",
+          pairs: [
+            { title: "First pair", before: "before.png", after: "after.png" },
+            { title: "Second pair", before: "notes.md", after: "after-notes.md" },
+          ],
+        },
+      },
+    };
+    const compareMessage: AgentMailMessage = {
+      ...msg1,
+      body: "Open [Layout compare](card:diff) or [Release notes](card:doc).",
+      files: [...msg1.files, makeFile("after-notes.md")],
+      cards: compareCards,
+    } as AgentMailMessage;
+    const mail = makeMail([compareMessage]);
+    const registry = makeRegistry();
+    registry
+      .ensureNode(environmentSession.preparedConnectionValueAtom(ENV))
+      .setInitialValue(Option.some({ httpBaseUrl: "https://desk.test" } as never));
+    registry.mount(environmentSession.preparedConnectionValueAtom(ENV));
+    for (const fileName of ["notes.md", "after-notes.md"]) {
+      const atom = assetEnvironment.createUrl({
+        environmentId: ENV,
+        input: {
+          resource: {
+            _tag: "mail-file",
+            mailId: MAIL_ID,
+            sha256: `sha-${fileName}` as MailFileHash,
+          },
+        },
+      });
+      registry
+        .ensureNode(atom)
+        .setInitialValue(
+          AsyncResult.success({ relativeUrl: `/assets/${fileName}`, expiresAt: AT } as never),
+        );
+      registry.mount(atom);
+    }
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("Jump to [Release checks](card:checks) from here.", { status: 200 }),
+    );
+
+    const dom = await renderNode(
+      <MailPinsProvider
+        mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+        machine="desk"
+        messages={mail.messages}
+        comments={[]}
+        canComment={false}
+        onChange={() => false}
+      >
+        <MailCardsProvider
+          mail={mail}
+          mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+          machine="desk"
+          messages={mail.messages}
+          comments={[]}
+          canComment={false}
+          onChange={() => false}
+        >
+          <MailText message={compareMessage} />
+        </MailCardsProvider>
+      </MailPinsProvider>,
+      registry,
+    );
+
+    await act(async () => {
+      linkByText(dom, "Layout compare")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Layout compare"]')!.click();
+    });
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("1 / 2");
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Next pair"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("2 / 2");
+    const firstScrollView = dom.querySelector<HTMLElement>("[data-modal] [data-scroll-view]")!;
+
+    await act(async () => {
+      linkByText(dom, "Release checks")!.click();
+    });
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("Rewritten preview bullet");
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    });
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("2 / 2");
+    expect(dom.querySelector<HTMLElement>("[data-modal] [data-scroll-view]")).toBe(firstScrollView);
   });
 });

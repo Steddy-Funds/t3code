@@ -35,11 +35,20 @@ import { randomUUID } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 
+import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
 import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 import { withMarkedCopies } from "./markedMailCopies";
 
 export const MAIL_SURFACE: MailSurface = isElectron ? "desktop" : "web";
+
+export interface HeldMailItem {
+  readonly mailId: MailId;
+  readonly messageId: MailMessageId | null;
+  readonly lastSeen?: number;
+  readonly reply: MailReply | null;
+  readonly staysOpen?: boolean;
+}
 
 export type HeldMail =
   | (MailRef & {
@@ -47,16 +56,23 @@ export type HeldMail =
       readonly messageId: MailMessageId;
       readonly reply: MailReply;
       readonly staysOpen?: boolean;
+      readonly items?: ReadonlyArray<HeldMailItem>;
+      readonly label?: string | null;
+      readonly bundleId?: string;
       readonly undoUntil: number;
     })
   | (MailRef & {
       readonly kind: "done";
       readonly messageId: null;
       readonly reply: null;
+      readonly items?: ReadonlyArray<HeldMailItem>;
+      readonly bundleId?: string;
       readonly undoUntil: number;
     })
   | (MailRef & {
       readonly kind: "delay";
+      readonly mailIds?: ReadonlyArray<MailId>;
+      readonly bundleId?: string;
       readonly until: string;
       readonly previousUntil: string | null;
       readonly undoUntil: number;
@@ -69,6 +85,36 @@ export type UndoableMail =
 
 const DELAY_UNDO_MS = 10_000;
 
+const bundleStorageKey = (environmentId: EnvironmentId, bundleId: string): string =>
+  JSON.stringify(["bundle", environmentId, bundleId]);
+
+const heldItemsOf = (
+  held: Extract<UndoableMail, { kind: "reply" | "done" }>,
+): ReadonlyArray<HeldMailItem> =>
+  held.items ?? [{ mailId: held.mailId, messageId: held.messageId, reply: held.reply }];
+
+const heldMailIdsOf = (held: UndoableMail): ReadonlyArray<MailId> =>
+  held.kind === "delay"
+    ? (held.mailIds ?? [held.mailId])
+    : held.items !== undefined
+      ? held.items.map(({ mailId }) => mailId)
+      : [held.mailId];
+
+const heldSignature = (held: UndoableMail): string =>
+  held.kind === "delay"
+    ? JSON.stringify([
+        "delay",
+        held.environmentId,
+        heldMailIdsOf(held),
+        held.until,
+        held.previousUntil,
+      ])
+    : JSON.stringify([
+        held.kind,
+        held.environmentId,
+        heldItemsOf(held).map(({ mailId, messageId }) => [mailId, messageId]),
+      ]);
+
 type HeldRecord = {
   readonly entry: HeldMail;
   readonly notice: boolean;
@@ -79,12 +125,24 @@ const holdTimers = new Map<HeldMail, ReturnType<typeof setTimeout>>();
 const delayTracks = new WeakMap<Extract<HeldMail, { kind: "delay" }>, { seenDelayed: boolean }>();
 const delayWatchers = new Map<EnvironmentId, () => void>();
 
-const leavesQueue = (entry: HeldMail) => !(entry.kind === "reply" && entry.staysOpen === true);
+const heldQueueMailIdsOf = (held: UndoableMail): ReadonlyArray<MailId> => {
+  if (held.kind === "delay") return held.mailIds ?? [held.mailId];
+  if (held.kind === "done") return heldMailIdsOf(held);
+  if (held.items !== undefined) {
+    return held.items.filter((item) => item.staysOpen !== true).map(({ mailId }) => mailId);
+  }
+  return held.staysOpen === true ? [] : [held.mailId];
+};
 
 const isHiddenOnOpenMail = (entry: HeldMail, openMailId: string | null) =>
-  entry.mailId === openMailId &&
-  ((entry.kind === "delay" && entry.previousUntil === null) ||
-    (entry.kind === "reply" && entry.staysOpen === true));
+  openMailId !== null &&
+  ((entry.kind === "delay" &&
+    entry.previousUntil === null &&
+    heldMailIdsOf(entry).includes(openMailId as MailId)) ||
+    (entry.kind === "reply" &&
+      entry.items === undefined &&
+      entry.staysOpen === true &&
+      entry.mailId === openMailId));
 
 export const useNewestHeldMail = (openMailId: string | null = null): HeldMail | null =>
   useHeldMails(
@@ -95,16 +153,11 @@ export const useNewestHeldMail = (openMailId: string | null = null): HeldMail | 
 
 export const useHeldMailIds = (): ReadonlySet<string> => {
   const held = useHeldMails((state) => state.held);
-  return new Set(held.filter(({ entry }) => leavesQueue(entry)).map(({ entry }) => entry.mailId));
+  return new Set(held.flatMap(({ entry }) => heldQueueMailIdsOf(entry)));
 };
 
 export const getHeldMailIds = (): ReadonlySet<string> =>
-  new Set(
-    useHeldMails
-      .getState()
-      .held.filter(({ entry }) => leavesQueue(entry))
-      .map(({ entry }) => entry.mailId),
-  );
+  new Set(useHeldMails.getState().held.flatMap(({ entry }) => heldQueueMailIdsOf(entry)));
 
 function dropHeld(predicate: (entry: HeldMail) => boolean) {
   let droppedDelay = false;
@@ -140,22 +193,26 @@ function dismissHeldNotices() {
 function reconcileHeldDelays(environmentId: EnvironmentId, view: MailboxView | null) {
   if (view === null) return;
   const nowMs = Date.parse(view.now);
+  const byId = new Map(view.mails.map((mail) => [mail.id, mail] as const));
   dropHeld((entry) => {
     if (entry.kind !== "delay" || entry.environmentId !== environmentId) return false;
-    const current = view.mails.find(({ id }) => id === entry.mailId);
-    if (current === undefined) return true;
-    if (current.status.state === "delayed") {
-      const track = delayTracks.get(entry);
-      if (track !== undefined) track.seenDelayed = true;
-      return false;
+    const track = delayTracks.get(entry);
+    let allDelayed = true;
+    for (const id of heldMailIdsOf(entry)) {
+      const current = byId.get(id);
+      if (current === undefined) return true;
+      if (current.status.state === "delayed") continue;
+      allDelayed = false;
+      if (current.status.state !== "open") return true;
+      if (track?.seenDelayed) return true;
+      const untilMs = Date.parse(entry.until);
+      if (Number.isNaN(untilMs)) return true;
+      if (!Number.isNaN(nowMs) && nowMs >= untilMs) return true;
+      const queuedMs = current.queuedAt === undefined ? Number.NaN : Date.parse(current.queuedAt);
+      if (!Number.isNaN(queuedMs) && queuedMs >= untilMs) return true;
     }
-    if (current.status.state !== "open") return true;
-    if (delayTracks.get(entry)?.seenDelayed) return true;
-    const untilMs = Date.parse(entry.until);
-    if (Number.isNaN(untilMs)) return true;
-    if (!Number.isNaN(nowMs) && nowMs >= untilMs) return true;
-    const queuedMs = current.queuedAt === undefined ? Number.NaN : Date.parse(current.queuedAt);
-    return !Number.isNaN(queuedMs) && queuedMs >= untilMs;
+    if (allDelayed && track !== undefined) track.seenDelayed = true;
+    return false;
   });
 }
 
@@ -185,11 +242,22 @@ function syncDelayWatchers() {
   }
 }
 
-const clearHeldDelay = ({ environmentId, mailId }: MailRef) =>
-  dropHeld(
-    (entry) =>
-      entry.kind === "delay" && entry.environmentId === environmentId && entry.mailId === mailId,
-  );
+function clearHeldDelay(refs: ReadonlyArray<MailRef>) {
+  const byEnv = new Map<EnvironmentId, Set<MailId>>();
+  for (const { environmentId, mailId } of refs) {
+    let set = byEnv.get(environmentId);
+    if (set === undefined) {
+      set = new Set();
+      byEnv.set(environmentId, set);
+    }
+    set.add(mailId);
+  }
+  dropHeld((entry) => {
+    if (entry.kind !== "delay") return false;
+    const targets = byEnv.get(entry.environmentId);
+    return targets !== undefined && heldMailIdsOf(entry).some((id) => targets.has(id));
+  });
+}
 
 function keepHeld(held: HeldMail, durationMs: number) {
   if (durationMs <= 0) return;
@@ -209,24 +277,18 @@ function hold(
     | Omit<Extract<HeldMail, { kind: "done" }>, "undoUntil">,
   { now, undoUntil }: MailHeldResult,
 ) {
-  clearHeldDelay(mail);
+  clearHeldDelay(
+    heldMailIdsOf(mail).map((mailId) => ({ environmentId: mail.environmentId, mailId })),
+  );
   dismissHeldNotices();
   const left = Date.parse(undoUntil) - Date.parse(now);
   keepHeld({ ...mail, undoUntil: Date.now() + left }, left);
 }
 
-const letGo = (gone: UndoableMail) =>
-  dropHeld((each) => {
-    if (each.environmentId !== gone.environmentId || each.mailId !== gone.mailId) return false;
-    if (gone.kind === "delay") {
-      return (
-        each.kind === "delay" &&
-        each.until === gone.until &&
-        each.previousUntil === gone.previousUntil
-      );
-    }
-    return each.kind === gone.kind && each.messageId === gone.messageId;
-  });
+const letGo = (gone: UndoableMail) => {
+  const target = heldSignature(gone);
+  dropHeld((each) => heldSignature(each) === target);
+};
 
 const useSentHere = create<{ readonly ids: ReadonlySet<string> }>(() => ({ ids: new Set() }));
 
@@ -244,10 +306,50 @@ const OneMail = Schema.Struct({
 });
 type OneMail = typeof OneMail.Type;
 
-const unclearSends = keptPerMail(
+const TypedMail = Schema.Struct({
+  mailId: MailId,
+  lastSeen: Schema.Number,
+  reply: MailReply,
+});
+
+const UnclearBatchSend = Schema.Struct({
+  typed: Schema.Array(TypedMail),
+  mails: Schema.Array(OneMail),
+});
+type UnclearBatchSend = typeof UnclearBatchSend.Type;
+
+const unclearSendsV2 = keptPerMail("t3code:mail-unclear-sends:v2", UnclearBatchSend);
+
+const unclearSendsV1 = keptPerMail(
   "t3code:mail-unclear-sends:v1",
-  Schema.Struct({ typed: MailReply, message: OneMail }),
+  Schema.Struct({
+    typed: MailReply,
+    message: OneMail,
+  }),
 );
+
+function readUnclearSend(key: string, isSingleMail: boolean): UnclearBatchSend | undefined {
+  const current = unclearSendsV2.read()[key];
+  if (current !== undefined) return current;
+  if (!isSingleMail) return undefined;
+  const legacy = unclearSendsV1.read()[key];
+  if (legacy === undefined) return undefined;
+  return {
+    typed: [
+      {
+        mailId: legacy.message.mailId,
+        lastSeen: legacy.message.lastSeen,
+        reply: legacy.typed,
+      },
+    ],
+    mails: [legacy.message],
+  };
+}
+
+function clearUnclearSend(key: string, isSingleMail: boolean): void {
+  unclearSendsV2.write(key, null);
+  if (isSingleMail) unclearSendsV1.write(key, null);
+}
 
 const useSendingMails = create<{ readonly mails: ReadonlySet<string> }>(() => ({
   mails: new Set(),
@@ -259,12 +361,34 @@ export const useIsMailSending = (ref: MailRef): boolean =>
 export const isMailSending = (ref: MailRef): boolean =>
   useSendingMails.getState().mails.has(mailKey(ref));
 
+export const useIsAnyMailSending = (
+  environmentId: EnvironmentId,
+  mailIds: ReadonlyArray<MailId>,
+): boolean =>
+  useSendingMails(({ mails }) =>
+    mailIds.some((mailId) => mails.has(mailKey({ environmentId, mailId }))),
+  );
+
+export const isAnyMailSending = (
+  environmentId: EnvironmentId,
+  mailIds: ReadonlyArray<MailId>,
+): boolean => {
+  const { mails } = useSendingMails.getState();
+  return mailIds.some((mailId) => mails.has(mailKey({ environmentId, mailId })));
+};
+
 export type MailSendResult =
   | { readonly state: "sent" }
   | { readonly state: "sending" }
-  | { readonly state: "moved_on"; readonly newest: number }
+  | { readonly state: "moved_on"; readonly mailId: MailId | null; readonly newest: number }
   | { readonly state: "unclear"; readonly what: "reply" | "done" }
-  | { readonly state: "refused"; readonly why: Marked };
+  | { readonly state: "refused"; readonly mailId: MailId | null; readonly why: Marked };
+
+export interface MailBatchEntry {
+  readonly mail: MailDetail;
+  readonly lastSeen: number;
+  readonly reply: MailReply;
+}
 
 export type MailDelayResult =
   | { readonly state: "delayed" }
@@ -278,57 +402,202 @@ export type MailUndoResult =
   | { readonly state: "unclear" }
   | { readonly state: "refused"; readonly why: Marked };
 
-async function oneAtATime<T>(ref: MailRef, busy: T, send: () => Promise<T>): Promise<T> {
-  const key = mailKey(ref);
+async function oneAtATime<T>(
+  refs: ReadonlyArray<MailRef>,
+  busy: T,
+  send: () => Promise<T>,
+): Promise<T> {
+  const keys = refs.map(mailKey);
   const { mails } = useSendingMails.getState();
-  if (isMailSending(ref)) return busy;
-  useSendingMails.setState({ mails: new Set([...mails, key]) });
+  if (keys.some((key) => mails.has(key))) return busy;
+  useSendingMails.setState({ mails: new Set([...mails, ...keys]) });
   try {
     return await send();
   } finally {
+    const remove = new Set(keys);
     useSendingMails.setState((state) => ({
-      mails: new Set([...state.mails].filter((each) => each !== key)),
+      mails: new Set([...state.mails].filter((each) => !remove.has(each))),
     }));
   }
 }
 
 function refusal(error: unknown): Extract<MailSendResult, { state: "moved_on" | "refused" }> {
   return isMovedOn(error)
-    ? { state: "moved_on", newest: error.newest }
-    : { state: "refused", why: mailProblem(error) };
+    ? { state: "moved_on", mailId: mailIdOf(error), newest: error.newest }
+    : { state: "refused", mailId: mailIdOf(error), why: mailProblem(error) };
 }
 
 type PostResult =
   | Exclude<MailSendResult, { state: "sent" | "sending" }>
   | { readonly state: "taken"; readonly held: MailHeldResult }
-  | { readonly state: "undecided"; readonly why: Marked };
+  | { readonly state: "undecided"; readonly mailId: MailId | null; readonly why: Marked };
 
-async function post(ref: MailRef, message: OneMail): Promise<PostResult> {
+async function postBatch(
+  environmentId: EnvironmentId,
+  mails: ReadonlyArray<OneMail>,
+): Promise<PostResult> {
+  const [first, ...rest] = mails;
+  if (first === undefined) {
+    return { state: "refused", mailId: null, why: msg("There is nothing to send.") };
+  }
   const result = await runAtomCommand(
     appAtomRegistry,
     mailboxEnvironment.reply,
-    { environmentId: ref.environmentId, input: { mails: [message], surface: MAIL_SURFACE } },
+    { environmentId, input: { mails: [first, ...rest], surface: MAIL_SURFACE } },
     { reportFailure: false },
   );
   if (result._tag === "Success") return { state: "taken", held: result.value };
   if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear", what: "reply" };
   const error = squashAtomCommandFailure(result);
-  return decidesTheReply(error) ? refusal(error) : { state: "undecided", why: mailProblem(error) };
+  return decidesTheReply(error)
+    ? refusal(error)
+    : { state: "undecided", mailId: mailIdOf(error), why: mailProblem(error) };
 }
 
-async function wasUndoneSince(
-  { environmentId, mailId }: MailRef,
-  { messageId }: OneMail,
+async function anyUndoneSince(
+  environmentId: EnvironmentId,
+  mails: ReadonlyArray<OneMail>,
 ): Promise<boolean | null> {
-  const result = await runAtomCommand(
-    appAtomRegistry,
-    mailboxEnvironment.readMail,
-    { environmentId, input: { mailId } },
-    { reportFailure: false },
-  );
-  return result._tag === "Success"
-    ? !result.value.messages.some(({ id }) => id === messageId)
-    : null;
+  for (const { mailId, messageId } of mails) {
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      mailboxEnvironment.readMail,
+      { environmentId, input: { mailId } },
+      { reportFailure: false },
+    );
+    if (result._tag !== "Success") return null;
+    if (!result.value.messages.some(({ id }) => id === messageId)) return true;
+  }
+  return false;
+}
+
+export function sendMailBatch({
+  environmentId,
+  entries,
+  bundleId,
+  label,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly entries: ReadonlyArray<MailBatchEntry>;
+  readonly bundleId?: string;
+  readonly label?: string | null;
+}): Promise<MailSendResult> {
+  const refs = entries.map(({ mail }) => ({ environmentId, mailId: mail.id }));
+  const firstRef = refs[0];
+  if (firstRef === undefined) {
+    return Promise.resolve({
+      state: "refused",
+      mailId: null,
+      why: msg("There is nothing to send."),
+    });
+  }
+  const isSingleMail = bundleId === undefined && entries.length === 1;
+  const key =
+    bundleId === undefined ? mailKey(firstRef) : bundleStorageKey(environmentId, bundleId);
+  return oneAtATime<MailSendResult>(refs, { state: "sending" }, async () => {
+    const typed = entries.map(({ mail, lastSeen, reply }) => ({
+      mailId: mail.id,
+      lastSeen,
+      reply,
+    }));
+    const settle = (mails: ReadonlyArray<OneMail>, result: PostResult): MailSendResult => {
+      if (result.state === "unclear") return result;
+      if (result.state === "undecided") {
+        return { state: "refused", mailId: result.mailId, why: result.why };
+      }
+      clearUnclearSend(key, isSingleMail);
+      if (result.state !== "taken") return result;
+      const sentIds = entries.map(({ mail }) => mail.id);
+      for (const { mail } of entries) {
+        clearSentMailDraft({ environmentId, mailId: mail.id }, mail);
+      }
+      clearMailBundleRowActions(environmentId, sentIds);
+      const first = mails[0]!;
+      const firstReply = entries[0]?.reply ?? first.reply;
+      const itemsWithStaysOpen = mails.map((each, index) => {
+        const entry = entries[index]!;
+        const reply = entry.reply;
+        return {
+          mailId: each.mailId,
+          messageId: each.messageId,
+          lastSeen: each.lastSeen,
+          reply,
+          staysOpen: isPolicyOnlyReply(entry.mail.messages, reply),
+        };
+      });
+      const allStayOpen = itemsWithStaysOpen.every((item) => item.staysOpen);
+      hold(
+        {
+          environmentId,
+          kind: "reply",
+          mailId: first.mailId,
+          messageId: first.messageId,
+          reply: firstReply,
+          staysOpen: allStayOpen,
+          ...(mails.length > 1
+            ? {
+                items: itemsWithStaysOpen,
+                ...(label === undefined ? {} : { label }),
+                ...(bundleId === undefined ? {} : { bundleId }),
+              }
+            : {}),
+        },
+        result.held,
+      );
+      return { state: "sent" };
+    };
+
+    const before = readUnclearSend(key, isSingleMail);
+    const isSameAgain =
+      before !== undefined &&
+      before.mails.length === entries.length &&
+      Equal.equals(before.typed, typed) &&
+      entries.every(
+        ({ mail }, index) => !mail.messages.some(({ id }) => id === before.mails[index]?.messageId),
+      );
+    if (isSameAgain) {
+      for (const { messageId } of before.mails) sendsHere(messageId);
+      const result = await postBatch(environmentId, before.mails);
+      const undone =
+        result.state === "taken" ? await anyUndoneSince(environmentId, before.mails) : false;
+      if (undone === null) return { state: "unclear", what: "reply" };
+      if (!undone) return settle(before.mails, result);
+    }
+
+    for (const { mail, reply } of entries) {
+      const typedProblem = replyProblem(mail.messages, reply);
+      if (typedProblem !== null) {
+        return { state: "refused", mailId: mail.id, why: typedProblem };
+      }
+    }
+
+    const mails: Array<OneMail> = [];
+    for (const { mail, lastSeen, reply } of entries) {
+      const withCopies = await withMarkedCopies({
+        environmentId,
+        mailId: mail.id,
+        messages: mail.messages,
+        reply,
+      });
+      const problem = replyProblem(mail.messages, withCopies);
+      if (problem !== null) {
+        return { state: "refused", mailId: mail.id, why: problem };
+      }
+      mails.push({
+        mailId: mail.id,
+        messageId: MailMessageId.make(randomUUID()),
+        lastSeen,
+        reply: withCopies,
+      });
+    }
+
+    for (const { messageId } of mails) sendsHere(messageId);
+    unclearSendsV2.write(key, { typed, mails });
+    if (isSingleMail) unclearSendsV1.write(key, null);
+    const result = await postBatch(environmentId, mails);
+    if (result.state === "undecided") clearUnclearSend(key, isSingleMail);
+    return settle(mails, result);
+  });
 }
 
 export const sendMailReply = (
@@ -337,99 +606,104 @@ export const sendMailReply = (
   lastSeen: number,
   typed: MailReply,
 ): Promise<MailSendResult> =>
-  oneAtATime<MailSendResult>(ref, { state: "sending" }, async () => {
-    const key = mailKey(ref);
-    const settle = (message: OneMail, result: PostResult): MailSendResult => {
-      if (result.state === "unclear") return result;
-      if (result.state === "undecided") return { state: "refused", why: result.why };
-      unclearSends.write(key, null);
-      if (result.state !== "taken") return result;
-      clearSentMailDraft(ref, mail);
-      hold(
-        {
-          ...ref,
-          kind: "reply",
-          messageId: message.messageId,
-          reply: typed,
-          staysOpen: isPolicyOnlyReply(mail.messages, typed),
-        },
-        result.held,
-      );
-      return { state: "sent" };
-    };
-
-    const before = unclearSends.read()[key];
-    const isSameAgain =
-      before !== undefined &&
-      before.message.lastSeen === lastSeen &&
-      Equal.equals(before.typed, typed) &&
-      !mail.messages.some(({ id }) => id === before.message.messageId);
-    if (isSameAgain) {
-      const { message } = before;
-      sendsHere(message.messageId);
-      const result = await post(ref, message);
-      const undone = result.state === "taken" ? await wasUndoneSince(ref, message) : false;
-      if (undone === null) return { state: "unclear", what: "reply" };
-      if (!undone) return settle(message, result);
-    }
-    const typedProblem = replyProblem(mail.messages, typed);
-    if (typedProblem !== null) return { state: "refused", why: typedProblem };
-    const message: OneMail = {
-      mailId: ref.mailId,
-      messageId: MailMessageId.make(randomUUID()),
-      lastSeen,
-      reply: await withMarkedCopies({ ...ref, messages: mail.messages, reply: typed }),
-    };
-    const problem = replyProblem(mail.messages, message.reply);
-    if (problem !== null) return { state: "refused", why: problem };
-    sendsHere(message.messageId);
-    unclearSends.write(key, { typed, message });
-    const result = await post(ref, message);
-    if (result.state === "undecided") unclearSends.write(key, null);
-    return settle(message, result);
+  sendMailBatch({
+    environmentId: ref.environmentId,
+    entries: [{ mail, lastSeen, reply: typed }],
   });
 
 export const doneId = (mailId: MailId, lastSeen: number): string => `${mailId}@${lastSeen}`;
 
-export const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResult> =>
-  oneAtATime<MailSendResult>(ref, { state: "sending" }, async () => {
-    const { environmentId, mailId } = ref;
-    sendsHere(doneId(mailId, lastSeen));
+export function finishMailBatch({
+  environmentId,
+  mails,
+  bundleId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly mails: ReadonlyArray<{ readonly mailId: MailId; readonly lastSeen: number }>;
+  readonly bundleId?: string;
+}): Promise<MailSendResult> {
+  const [first, ...rest] = mails;
+  if (first === undefined) {
+    return Promise.resolve({
+      state: "refused",
+      mailId: null,
+      why: msg("There is nothing to close."),
+    });
+  }
+  const refs = mails.map(({ mailId }) => ({ environmentId, mailId }));
+  return oneAtATime<MailSendResult>(refs, { state: "sending" }, async () => {
+    for (const { mailId, lastSeen } of mails) sendsHere(doneId(mailId, lastSeen));
     const result = await runAtomCommand(
       appAtomRegistry,
       mailboxEnvironment.done,
-      { environmentId, input: { mails: [{ mailId, lastSeen }], surface: MAIL_SURFACE } },
+      { environmentId, input: { mails: [first, ...rest], surface: MAIL_SURFACE } },
       { reportFailure: false },
     );
     if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear", what: "done" };
     if (result._tag === "Failure") return refusal(squashAtomCommandFailure(result));
-    hold({ ...ref, kind: "done", messageId: null, reply: null }, result.value);
+    const closedIds = mails.map(({ mailId }) => mailId);
+    clearMailBundleRowActions(environmentId, closedIds);
+    hold(
+      {
+        environmentId,
+        kind: "done",
+        mailId: first.mailId,
+        messageId: null,
+        reply: null,
+        ...(mails.length > 1
+          ? {
+              items: mails.map(({ mailId }) => ({ mailId, messageId: null, reply: null })),
+              ...(bundleId === undefined ? {} : { bundleId }),
+            }
+          : {}),
+      },
+      result.value,
+    );
     return { state: "sent" };
   });
+}
 
-export const delayMail = (
-  ref: MailRef,
-  until: string | null,
-  previousUntil: string | null = null,
-): Promise<MailDelayResult> =>
-  oneAtATime<MailDelayResult>(ref, { state: "sending" }, async () => {
-    const { environmentId, mailId } = ref;
+export const finishMail = (ref: MailRef, lastSeen: number): Promise<MailSendResult> =>
+  finishMailBatch({
+    environmentId: ref.environmentId,
+    mails: [{ mailId: ref.mailId, lastSeen }],
+  });
+
+export function delayMailBatch({
+  environmentId,
+  mailIds,
+  until,
+  previousUntil = null,
+  bundleId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly mailIds: readonly [MailId, ...ReadonlyArray<MailId>];
+  readonly until: string | null;
+  readonly previousUntil?: string | null;
+  readonly bundleId?: string;
+}): Promise<MailDelayResult> {
+  const [first, ...rest] = mailIds;
+  const refs = mailIds.map((mailId) => ({ environmentId, mailId }));
+  return oneAtATime<MailDelayResult>(refs, { state: "sending" }, async () => {
     const result = await runAtomCommand(
       appAtomRegistry,
       mailboxEnvironment.delay,
-      { environmentId, input: { mailIds: [mailId], until } },
+      { environmentId, input: { mailIds: [first, ...rest], until } },
       { reportFailure: false },
     );
     if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear" };
     if (result._tag === "Failure") {
       return { state: "refused", why: mailProblem(squashAtomCommandFailure(result)) };
     }
-    clearHeldDelay(ref);
+    clearHeldDelay(refs);
     if (until !== null) {
       const remainingMs = Math.min(DELAY_UNDO_MS, Date.parse(until) - Date.now());
       if (remainingMs > 0) {
         const entry: Extract<HeldMail, { kind: "delay" }> = {
-          ...ref,
+          environmentId,
+          mailId: first,
+          ...(mailIds.length > 1 ? { mailIds } : {}),
+          ...(bundleId === undefined ? {} : { bundleId }),
           kind: "delay",
           until,
           previousUntil,
@@ -441,6 +715,19 @@ export const delayMail = (
     }
     return { state: "delayed" };
   });
+}
+
+export const delayMail = (
+  ref: MailRef,
+  until: string | null,
+  previousUntil: string | null = null,
+): Promise<MailDelayResult> =>
+  delayMailBatch({
+    environmentId: ref.environmentId,
+    mailIds: [ref.mailId],
+    until,
+    previousUntil,
+  });
 
 const TERMINAL_UNDO_ERRORS: ReadonlySet<string | null> = new Set([
   "MailNotFoundError",
@@ -451,14 +738,18 @@ const TERMINAL_UNDO_ERRORS: ReadonlySet<string | null> = new Set([
 ]);
 
 export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
-  return oneAtATime<MailUndoResult>(held, { state: "busy" }, async () => {
+  const ids = heldMailIdsOf(held);
+  const refs = ids.map((mailId) => ({ environmentId: held.environmentId, mailId }));
+  return oneAtATime<MailUndoResult>(refs, { state: "busy" }, async () => {
     if (held.kind === "delay") {
+      const [first, ...rest] = ids;
+      if (first === undefined) return { state: "undone" };
       const result = await runAtomCommand(
         appAtomRegistry,
         mailboxEnvironment.delay,
         {
           environmentId: held.environmentId,
-          input: { mailIds: [held.mailId], until: held.previousUntil },
+          input: { mailIds: [first, ...rest], until: held.previousUntil },
         },
         { reportFailure: false },
       );
@@ -471,11 +762,13 @@ export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
       letGo(held);
       return { state: "undone" };
     }
-    const { environmentId, mailId, messageId, reply } = held;
+    const items = heldItemsOf(held);
+    const [first, ...rest] = items.map(({ mailId, messageId }) => ({ mailId, messageId }));
+    if (first === undefined) return { state: "undone" };
     const result = await runAtomCommand(
       appAtomRegistry,
       mailboxEnvironment.undo,
-      { environmentId, input: { mails: [{ mailId, messageId }] } },
+      { environmentId: held.environmentId, input: { mails: [first, ...rest] } },
       { reportFailure: false },
     );
     if (isAtomCommandOutcomeUnknown(result)) return { state: "unclear" };
@@ -485,8 +778,13 @@ export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
       return { state: "refused", why: mailProblem(error) };
     }
     letGo(held);
-    if (messageId !== null && reply !== null) {
-      putBackUndoneMail({ environmentId, mailId }, { messageId, reply });
+    for (const { mailId, messageId, reply } of items) {
+      if (messageId !== null && reply !== null) {
+        putBackUndoneMail({ environmentId: held.environmentId, mailId }, { messageId, reply });
+      }
+    }
+    if (held.kind === "reply" && held.bundleId !== undefined) {
+      restoreBundleRowActions(held.environmentId, held.bundleId, items);
     }
     return { state: "undone" };
   });
@@ -495,6 +793,14 @@ export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
 const tagOf = (error: unknown): string | null =>
   typeof error === "object" && error !== null && "_tag" in error && typeof error._tag === "string"
     ? error._tag
+    : null;
+
+const mailIdOf = (error: unknown): MailId | null =>
+  typeof error === "object" &&
+  error !== null &&
+  "mailId" in error &&
+  typeof error.mailId === "string"
+    ? (error.mailId as MailId)
     : null;
 
 const DECISIONS: ReadonlySet<string | null> = new Set([
@@ -509,7 +815,7 @@ const DECISIONS: ReadonlySet<string | null> = new Set([
 const decidesTheReply = (error: unknown): boolean => DECISIONS.has(tagOf(error));
 
 const isMovedOn = (error: unknown): error is { readonly newest: number } =>
-  tagOf(error) === "MailMovedOnError";
+  tagOf(error) === "MailMovedOnError" && typeof (error as { newest?: unknown }).newest === "number";
 
 const PROBLEMS: Readonly<Record<string, Marked>> = {
   MailNotFoundError: msg("This mail isn't in the mailbox any more."),
@@ -523,8 +829,31 @@ const PROBLEMS: Readonly<Record<string, Marked>> = {
   MailboxNotAvailableError: msg("This mailbox machine needs a newer T3 Code for that."),
 };
 
+const REFUSED_PROBLEMS: Readonly<Record<string, Marked>> = {
+  "one reply goes to several mails only when they are in one bundle": msg(
+    "These mails are no longer in the same bundle.",
+  ),
+  "a money mail, or one of T3's own, is answered alone": msg(
+    "This mail can only be answered on its own.",
+  ),
+  "one reply goes to several mails only while each of them is open": msg(
+    "One of these mails is no longer open.",
+  ),
+};
+
 function mailProblem(error: unknown): Marked {
-  const known = PROBLEMS[tagOf(error) ?? ""];
+  const tag = tagOf(error);
+  if (
+    tag === "MailReplyRefusedError" &&
+    typeof error === "object" &&
+    error !== null &&
+    "problem" in error &&
+    typeof error.problem === "string"
+  ) {
+    const specific = REFUSED_PROBLEMS[error.problem];
+    if (specific !== undefined) return specific;
+  }
+  const known = PROBLEMS[tag ?? ""];
   return known ?? errorI18nMessage(error)?.[0] ?? msg("That didn't work. Try again.");
 }
 

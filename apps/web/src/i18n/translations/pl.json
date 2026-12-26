@@ -25600,6 +25600,8 @@
   "8a87fc86137536a5": "Arkusze",
   "397d7cee615a9376": [["count"], "+ stron"],
   "36e79f10e316305e": "Podgląd ograniczony do 1000 stron.",
+  "cb3c370029f3b349": "Nie udało się zapisać podyktowanej odpowiedzi: za długa jak na jedną wiadomość",
+  "7b4549a40d8164d1": "Nie udało się zapisać podyktowanej odpowiedzi",
   "3cc486f46aa4c995": "Poprzednia para",
   "87f7df408602b76f": "Następna para",
   "76849f77dcd74b79": "Przed",
@@ -30478,6 +30480,9 @@
   ],
   "6bae053f82e9c606": "Ta akcja mogła już zostać cofnięta. Lista zaktualizuje się po powrocie do sieci.",
   "b49cc3f8407c84b9": "Komputer ze skrzynką wymaga do tego nowszej wersji T3 Code.",
+  "7fe9ec3a4f14bc23": "Te wiadomości nie należą już do tego samego pakietu.",
+  "b97075b3ecb96d7c": "Na tę wiadomość można odpowiedzieć tylko osobno.",
+  "0d1eb605c7deb39b": "Jedna z tych wiadomości nie jest już otwarta.",
   "a32eae7d0c61c82d": "Odłóż do",
   "7fa8f0b7ebc57296": "Odłóż do",
   "7a1b563637e91f13": "Odłóż na",
@@ -30509,5 +30514,89 @@
   ],
   "240310f26ae3b334": "Twoja odpowiedź dla agenta zasad czeka: połączenie innej maszyny ją odrzuciło",
   "13ff0625bd8c7b27": ["Oczekuje: połączenie z ", ["machine"], " odrzuciło tę odpowiedź"],
-  "431f1273698d7f82": "Oczekuje: połączenie innej maszyny odrzuciło tę odpowiedź"
+  "431f1273698d7f82": "Oczekuje: połączenie innej maszyny odrzuciło tę odpowiedź",
+  "e92274de681ad470": ["Wysłano do ", ["count"], " wiadomości"],
+  "7e6e85e13f997080": "Nie ma nic do zamknięcia.",
+  "c93d0d3e62e8c65b": "Te wiadomości mogą być już zamknięte.",
+  "e8c9c9f038be43dd": ["Tak na wszystkie ", ["count"]],
+  "1e137a964ea9bd7c": ["Tak na pozostałe ", ["count"]],
+  "48fd91bb6621c569": ["Odpowiedz wszystkim ", ["count"]],
+  "b5f6af8e0db8df4b": ["Odpowiedz wszystkim ", ["count"], "…"],
+  "439b117b48c9e252": "Załącz plik do wiersza",
+  "4f23f4d11636af64": "Załącz plik do…",
+  "5264b97ad2fb2d09": ["Wiersz ", ["row"]],
+  "31d0692c3f4fe587": ["Usuń ", ["name"], " dla ", ["agent"]],
+  "44919307857ab89d": ["Załącz plik dla ", ["agent"]],
+  "3aa68d84d4fdcf91": ["Komentarz dla ", ["agent"]],
+  "753f9c0caac3e1cf": ["Notatka dla ", ["agent"]],
+  "cb2b8b04f965f101": ["Notatka tylko dla ", ["agent"], "…"],
+  "f30e8c0126e0f701": ["Usuń notatkę dla ", ["agent"]],
+  "bc975d9ae412d9e4": "Nowa wiadomość",
+  "1f8f9f8881e49dfb": "Nie udało się wczytać",
+  "5da611e4cc8a97a8": "Oryginalna wiadomość",
+  "b73ae6607294e30c": ["Pokaż wiersz ", ["row"]],
+  "e3f0ce00e70cd833": ["Nie zachowano akcji „", ["action"], "”"],
+  "5e1682bc422e336e": "W tej paczce została już tylko jedna wiadomość. Kliknij przycisk w tej wiadomości, aby ją wysłać.",
+  "63c0feebe79f2c3f": "Nie udało się zachować wspólnej odpowiedzi",
+  "dc0b5eb975b1bfa8": [
+    "Za długie na jedną wiadomość. Skróć wspólną odpowiedź lub notatkę w wierszu ",
+    ["row"],
+    "."
+  ],
+  "ce13e1b07d63acaf": "Za długie na jedną wiadomość. Skróć tę notatkę lub wspólną odpowiedź.",
+  "03e8b946c7e923b6": "Nic nie wysłano: wiadomość w tym pakiecie ma nową odpowiedź",
+  "1d30b6c28e685cd4": [["agent"], ": nowa wiadomość w „", ["mail"], "”"],
+  "7d3aa0897f5e9268": [
+    "Nic nie wysłano. Przeczytaj nową wiadomość w wierszu ",
+    ["row"],
+    " i wyślij ponownie."
+  ],
+  "458f8639851350ea": ["„", ["mail"], "” nie ma nic do wysłania"],
+  "9048022a56d6109e": "Nic nie wysłano",
+  "6fb41fba6be79b8f": ["Nic nie wysłano: „", ["mail"], "”"],
+  "d28bd29bddc7af15": "Sprawdź odpowiedź i spróbuj ponownie.",
+  "e8e21136517f34fe": ["Nic nie wysłano: „", ["mail"], "” dołączyła do tego pakietu"],
+  "0e829824968cbade": "Sprawdź nowy wiersz przed wysłaniem.",
+  "f224eda84598f4eb": "Nic nie wysłano: ten pakiet się zmienił",
+  "98a064e1084afe47": "Wiadomość opuściła ten pakiet przed wysłaniem. Sprawdź pozostałe wiersze i wyślij ponownie.",
+  "ab405c12a2e8d091": ["Nic nie wysłano: „", ["mail"], "” się zmieniła"],
+  "5df476d5d291cc2a": "Sprawdź zaktualizowany wiersz i wyślij ponownie.",
+  "a7f35d2f24cb7601": [
+    "Opuszczono „",
+    ["bundle"],
+    "” przed zakończeniem dyktowania. Twoje słowa zostały zachowane w wersji roboczej."
+  ],
+  "aea3f3237504fc05": ["Opuszczono „", ["bundle"], "” przed zakończeniem dyktowania."],
+  "f4d0727fc3f4e9ae": ["Wiersz ", ["row"], " („", ["mail"], "”) nie ma nic do wysłania"],
+  "a380f41a89c32b6a": "Odpowiedz w tym wierszu lub dodaj notatkę w polu odpowiedzi, a potem wyślij ponownie.",
+  "1d09e159cbfe5117": ["Sprawdź odpowiedź w wierszu ", ["row"], " i spróbuj ponownie."],
+  "38da6794d46999e8": "Ten wiersz nie zawiera wspólnej odpowiedzi. Sprawdź jego wersję roboczą przed ponownym wysłaniem.",
+  "37c384cb95ff4c71": [
+    "Wiersz ",
+    ["row"],
+    " nie zawiera wspólnej odpowiedzi. Sprawdź jego wersję roboczą przed ponownym wysłaniem."
+  ],
+  "b58e8320e37edeb6": ["Nie udało się przywrócić „", ["action"], "” w „", ["mail"], "”"],
+  "697380d76660a1e0": "Ten wiersz zmienił się po wysłaniu. Sprawdź najnowszą wiadomość przed ponownym wysłaniem.",
+  "b0eb4248b02f25c8": [
+    "Wiersz ",
+    ["row"],
+    " zmienił się po wysłaniu. Sprawdź najnowszą wiadomość przed ponownym wysłaniem."
+  ],
+  "440c5a411de1221f": ["„", ["action"], "” w „", ["mail"], "”"],
+  "5263587877cd9d44": [
+    "Nie udało się przywrócić ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wybranej akcji"],
+        "few": [["count"], " wybranych akcji"],
+        "many": [["count"], " wybranych akcji"],
+        "other": [["count"], " wybranej akcji"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Wybierz inne opcje lub edytuj odpowiedź przed wysłaniem."],
+  "e64d0e82ac82a7db": ["Gotowe (", ["count"], ")"]
 }

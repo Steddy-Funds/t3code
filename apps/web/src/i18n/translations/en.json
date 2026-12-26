@@ -23506,6 +23506,8 @@
   "8a87fc86137536a5": "Sheets",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Preview limited to 1,000 pages.",
+  "cb3c370029f3b349": "Couldn't save dictated reply: too long for one message",
+  "7b4549a40d8164d1": "Couldn't save dictated reply",
   "3cc486f46aa4c995": "Previous pair",
   "87f7df408602b76f": "Next pair",
   "76849f77dcd74b79": "Before",
@@ -28000,6 +28002,9 @@
   ],
   "6bae053f82e9c606": "This may already be undone. The list updates once you're back online.",
   "b49cc3f8407c84b9": "This mailbox machine needs a newer T3 Code for that.",
+  "7fe9ec3a4f14bc23": "These mails are no longer in the same bundle.",
+  "b97075b3ecb96d7c": "This mail can only be answered on its own.",
+  "0d1eb605c7deb39b": "One of these mails is no longer open.",
   "a32eae7d0c61c82d": "Put off until",
   "7fa8f0b7ebc57296": "Put off until",
   "7a1b563637e91f13": "Put off for",
@@ -28031,5 +28036,87 @@
   ],
   "240310f26ae3b334": "Your answer to the policy agent waits: another machine's link refused it",
   "13ff0625bd8c7b27": ["Waiting: the link to ", ["machine"], " refused this answer"],
-  "431f1273698d7f82": "Waiting: another machine's link refused this answer"
+  "431f1273698d7f82": "Waiting: another machine's link refused this answer",
+  "e92274de681ad470": ["Sent to ", ["count"], " mails"],
+  "7e6e85e13f997080": "There is nothing to close.",
+  "c93d0d3e62e8c65b": "These mails may be closed already.",
+  "e8c9c9f038be43dd": ["Yes to all ", ["count"]],
+  "1e137a964ea9bd7c": ["Yes to remaining ", ["count"]],
+  "48fd91bb6621c569": ["Reply to all ", ["count"]],
+  "b5f6af8e0db8df4b": ["Reply to all ", ["count"], "…"],
+  "439b117b48c9e252": "Attach file to a row",
+  "4f23f4d11636af64": "Attach file to…",
+  "5264b97ad2fb2d09": ["Row ", ["row"]],
+  "31d0692c3f4fe587": ["Remove ", ["name"], " for ", ["agent"]],
+  "44919307857ab89d": ["Attach file for ", ["agent"]],
+  "3aa68d84d4fdcf91": ["Comment for ", ["agent"]],
+  "753f9c0caac3e1cf": ["Note for ", ["agent"]],
+  "cb2b8b04f965f101": ["Note for ", ["agent"], " only…"],
+  "f30e8c0126e0f701": ["Remove note for ", ["agent"]],
+  "bc975d9ae412d9e4": "New message",
+  "1f8f9f8881e49dfb": "Couldn't load",
+  "5da611e4cc8a97a8": "Original message",
+  "b73ae6607294e30c": ["View row ", ["row"]],
+  "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
+  "5e1682bc422e336e": "Only one mail is left in this bundle. Click the button on this mail to send it.",
+  "63c0feebe79f2c3f": "Couldn't keep shared reply",
+  "dc0b5eb975b1bfa8": [
+    "Too long for one message. Shorten the shared reply or row ",
+    ["row"],
+    "'s note."
+  ],
+  "ce13e1b07d63acaf": "Too long for one message. Shorten this note or the shared reply.",
+  "03e8b946c7e923b6": "Nothing was sent: a mail in this bundle has a new message",
+  "1d30b6c28e685cd4": [["agent"], " wrote in \"", ["mail"], "\""],
+  "7d3aa0897f5e9268": [
+    "Nothing was sent. Read the new message on row ",
+    ["row"],
+    ", then send again."
+  ],
+  "458f8639851350ea": ["\"", ["mail"], "\" has nothing to send"],
+  "9048022a56d6109e": "Nothing was sent",
+  "6fb41fba6be79b8f": ["Nothing was sent: \"", ["mail"], "\""],
+  "d28bd29bddc7af15": "Check your answer and try again.",
+  "e8e21136517f34fe": ["Nothing was sent: \"", ["mail"], "\" joined this bundle"],
+  "0e829824968cbade": "Review the new row before sending.",
+  "f224eda84598f4eb": "Nothing was sent: this bundle changed",
+  "98a064e1084afe47": "A mail left this bundle before sending. Review the remaining rows, then send again.",
+  "ab405c12a2e8d091": ["Nothing was sent: \"", ["mail"], "\" changed"],
+  "5df476d5d291cc2a": "Review the updated row, then send again.",
+  "a7f35d2f24cb7601": [
+    "You left \"",
+    ["bundle"],
+    "\" before dictation finished. Your words were kept in the draft."
+  ],
+  "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
+  "f4d0727fc3f4e9ae": ["Row ", ["row"], " (\"", ["mail"], "\") has nothing to send"],
+  "a380f41a89c32b6a": "Answer this row or add a note in the composer, then send again.",
+  "1d09e159cbfe5117": ["Check your answer on row ", ["row"], " and try again."],
+  "38da6794d46999e8": "This row doesn't have the shared reply. Check its draft before sending again.",
+  "37c384cb95ff4c71": [
+    "Row ",
+    ["row"],
+    " doesn't have the shared reply. Check its draft before sending again."
+  ],
+  "b58e8320e37edeb6": ["Couldn't restore \"", ["action"], "\" on \"", ["mail"], "\""],
+  "697380d76660a1e0": "This row changed after you sent it. Check the latest message before sending again.",
+  "b0eb4248b02f25c8": [
+    "Row ",
+    ["row"],
+    " changed after you sent it. Check the latest message before sending again."
+  ],
+  "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "Couldn't restore ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " picked action"],
+        "other": [["count"], " picked actions"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
+  "e64d0e82ac82a7db": ["Done (", ["count"], ")"]
 }

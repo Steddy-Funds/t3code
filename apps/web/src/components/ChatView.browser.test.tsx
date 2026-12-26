@@ -1490,6 +1490,9 @@ const COMPREHENSIVE_PANEL_FILL = [
   "```ts hiddenTailOne hiddenTailTwo",
   "const backtickBody = 1;",
   "```",
+  "~~~customlang hiddenThird",
+  "customBody();",
+  "~~~",
   "~~~overlonglanguageword",
   "tildeBody();",
   "~~~",
@@ -1505,12 +1508,19 @@ const COMPREHENSIVE_PANEL_FILL = [
   "EndMarkerWord",
 ].join("\n");
 
-function wordsFromSentFill(text: string): ReadonlyArray<string> {
+function wordsFromSentFill(
+  text: string,
+  options?: { readonly knownFenceLabels?: Readonly<Record<string, string>> },
+): ReadonlyArray<string> {
   return text
     .replaceAll("\u2060", "")
     .split("\n")
     .flatMap((line) => {
       if (line === "---") return [];
+      const fence = /^(?:`{3,}|~{3,})([A-Za-z0-9_+#.-]+)$/.exec(line);
+      if (fence && options?.knownFenceLabels?.[fence[1]!]) {
+        return [options.knownFenceLabels[fence[1]!]!];
+      }
       const body = line.replace(/^(?:\d+\.\s+|-\s+\[x\]\s+)/, "");
       return body.match(/[A-Za-z0-9]+/g) ?? [];
     });
@@ -1544,7 +1554,8 @@ it("a composer panel fill stays plain text, handles refusals, and scrolls to the
     sam: "Assign to @sam",
     quotedMention: '@"dir/two lines\nsecond line.md" ',
     bareMention: "@notes.md ",
-    codeAndLink: "npm i @scope/pkg, @Injectable(), handlers[0](event), see [PR 12](https://example.com/pr/12)",
+    codeAndLink:
+      "npm i @scope/pkg, @Injectable(), handlers[0](event), see [PR 12](https://example.com/pr/12)",
     schemeProse: "Ask about t3-citation: and t3-context: links",
     long: [
       "\u2800",
@@ -1631,7 +1642,9 @@ it("a composer panel fill stays plain text, handles refusals, and scrolls to the
   const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Picker", { exact: true }));
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   const draft = () => readComposerDraftPrompt(threadRef);
-  const refusedNotice = page.getByText("That pick couldn't be added to the reply.", { exact: true });
+  const refusedNotice = page.getByText("That pick couldn't be added to the reply.", {
+    exact: true,
+  });
 
   for (const [label, key] of [
     ["Quote", "quote"],
@@ -1790,8 +1803,8 @@ it("every word sent by a thread composer panel fill is visible on screen", async
   expect(editorEl.querySelector('li[data-marker="2."]')).not.toBeNull();
   const checkbox = editorEl.querySelector<HTMLInputElement>('input[type="checkbox"]');
   expect(checkbox?.checked).toBe(true);
-  for (const button of editorEl.querySelectorAll<HTMLElement>("button")) {
-    expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+  for (const el of editorEl.querySelectorAll<HTMLElement>("button, .truncate")) {
+    expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1);
   }
   const renderedText = editorEl.innerText.replaceAll("\u2060", "");
 
@@ -1805,11 +1818,16 @@ it("every word sent by a thread composer panel fill is visible on screen", async
     (command): command is Extract<typeof command, { type: "message.dispatch" }> =>
       command.type === "message.dispatch" && command.threadId === thread.id,
   )!;
+  expect(dispatched.text).toContain("```ts\nconst backtickBody = 1;");
+  expect(dispatched.text).toContain("~~~customlang\ncustomBody();");
   expect(dispatched.text).not.toContain("hiddenTailOne");
   expect(dispatched.text).not.toContain("hiddenTailTwo");
+  expect(dispatched.text).not.toContain("hiddenThird");
   expect(dispatched.text).not.toContain("overlonglanguageword");
   expect(dispatched.text).toContain("gapLeft gapRight brailleLeft brailleRight cjkLeft cjkRight");
-  for (const word of wordsFromSentFill(dispatched.text)) {
+  for (const word of wordsFromSentFill(dispatched.text, {
+    knownFenceLabels: { ts: "TypeScript" },
+  })) {
     expect(renderedText).toContain(word);
   }
 });
@@ -1974,7 +1992,9 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
   const frame = page.getByTitle("Picker", { exact: true });
   await expect.element(frame).toBeVisible();
   const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Picker", { exact: true }));
-  const refusedNotice = page.getByText("That pick couldn't be added to the reply.", { exact: true });
+  const refusedNotice = page.getByText("That pick couldn't be added to the reply.", {
+    exact: true,
+  });
 
   for (const [label, key] of [
     ["Quote", "quote"],
@@ -2163,6 +2183,7 @@ it("every word sent by a mail composer panel fill is visible on screen", async (
   expect(sent).toBe(textarea.value);
   expect(sent).not.toContain("hiddenTailOne");
   expect(sent).not.toContain("hiddenTailTwo");
+  expect(sent).not.toContain("hiddenThird");
   expect(sent).not.toContain("overlonglanguageword");
   expect(sent).toContain("gapLeft gapRight brailleLeft brailleRight cjkLeft cjkRight");
   for (const word of wordsFromSentFill(sent)) {

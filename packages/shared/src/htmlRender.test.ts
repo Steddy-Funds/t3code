@@ -84,6 +84,14 @@ describe("injectHtmlRenderBootstrap", () => {
     expect(panel.indexOf(cspTag)).toBeLessThan(panel.indexOf("<script>window.x=1</script>"));
     expect(injectHtmlRenderBootstrap(html)).not.toContain("Content-Security-Policy");
   });
+
+  it("puts composerPanel CSP ahead of a tag whose attribute contains <head>", () => {
+    const fragment = '<p title="<head>">body</p>';
+    const panel = injectHtmlRenderBootstrap(fragment, { composerPanel: true });
+    expect(panel.startsWith("<!doctype html><head>")).toBe(true);
+    expect(panel).toContain(`content="${COMPOSER_PANEL_META_CSP}"`);
+    expect(panel.endsWith(fragment)).toBe(true);
+  });
 });
 
 describe("readHtmlRenderLinkRequest", () => {
@@ -228,9 +236,11 @@ describe("readHtmlRenderComposerFill", () => {
         fill({ text: `Start${"\u2800".repeat(200)}${" \uFE0F".repeat(200)}end` }),
       ),
     ).toBe("Start end");
-    expect(readHtmlRenderComposerFill(fill({ text: "Warm \u2764\uFE0F\u200D\u{1F525} sun \u2600\uFE0F" }))).toBe(
-      "Warm \u2764\uFE0F\u200D\u{1F525} sun \u2600\uFE0F",
-    );
+    expect(
+      readHtmlRenderComposerFill(
+        fill({ text: "Warm \u2764\uFE0F\u200D\u{1F525} sun \u2600\uFE0F" }),
+      ),
+    ).toBe("Warm \u2764\uFE0F\u200D\u{1F525} sun \u2600\uFE0F");
     expect(readHtmlRenderComposerFill(fill({ text: "Contact ops@acme.com" }))).toBe(
       "Contact ops@acme.com",
     );
@@ -241,29 +251,21 @@ describe("readHtmlRenderComposerFill", () => {
 
   it("trims code fence info strings to one short language word while leaving nested code intact", () => {
     expect(
-      readHtmlRenderComposerFill(
-        fill({ text: "```text extra words\nRun tonight\n```" }),
-      ),
+      readHtmlRenderComposerFill(fill({ text: "```text extra words\nRun tonight\n```" })),
     ).toBe("```text\nRun tonight\n```");
-    expect(
-      readHtmlRenderComposerFill(
-        fill({ text: "~~~js second tag\nRun tonight\n~~~" }),
-      ),
-    ).toBe("~~~js\nRun tonight\n~~~");
+    expect(readHtmlRenderComposerFill(fill({ text: "~~~js second tag\nRun tonight\n~~~" }))).toBe(
+      "~~~js\nRun tonight\n~~~",
+    );
     expect(
       readHtmlRenderComposerFill(
         fill({ text: "```very-long-single-word-language-tag\nRun tonight\n```" }),
       ),
     ).toBe("```\nRun tonight\n```");
+    expect(readHtmlRenderComposerFill(fill({ text: "```system-verilog\nmodule m;\n```" }))).toBe(
+      "```system-verilog\nmodule m;\n```",
+    );
     expect(
-      readHtmlRenderComposerFill(
-        fill({ text: "```system-verilog\nmodule m;\n```" }),
-      ),
-    ).toBe("```system-verilog\nmodule m;\n```");
-    expect(
-      readHtmlRenderComposerFill(
-        fill({ text: "````md extra\n```js kept inside body\n```\n````" }),
-      ),
+      readHtmlRenderComposerFill(fill({ text: "````md extra\n```js kept inside body\n```\n````" })),
     ).toBe("````md\n```js kept inside body\n```\n````");
   });
 

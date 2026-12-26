@@ -24,9 +24,9 @@ const REFUSED_CHIP_SYNTAX =
 
 const SCRIPT_PUNCTUATION_SOURCE = String.raw`(?=[　-〿＀-￯،؛؟۔])[\p{P}\p{S}]`;
 const MAX_FILE_LINK_LABEL_LENGTH = 512;
-const FILE_LINK_TRAILING_CHARS = `*~)"'«“‘‹.,!?;:…’”»›`;
+const FILE_LINK_TRAILING_CHARS = String.raw`*~)\x22\x27«“‘‹.,!?;:…’”»›`;
 const FILE_LINK_OPEN_REGEX = new RegExp(
-  `((?:^|\\s|${SCRIPT_PUNCTUATION_SOURCE})[(*~"'“‘«»„‚‹›]*)\\[((?:\\\\.|&#9[13];|&(?!#9[13];)|[^[\\]\\\\&]){0,${MAX_FILE_LINK_LABEL_LENGTH}})\\]\\(`,
+  `((?:^|\\s|${SCRIPT_PUNCTUATION_SOURCE})[(*~\\x22\\x27“‘«»„‚‹›]*)\\[((?:\\\\.|&#9[13];|&(?!#9[13];)|[^[\\]\\\\&]){0,${MAX_FILE_LINK_LABEL_LENGTH}})\\]\\(`,
   "gu",
 );
 const FILE_LINK_DESTINATION_REGEX = new RegExp(

@@ -23,6 +23,7 @@ import {
   AuthStandardClientScopes,
   EnvironmentId,
   ExecutionEnvironmentDescriptor,
+  MailFileHash,
   MailId,
   MailMessageId,
   MailNotFoundError,
@@ -1651,7 +1652,7 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
           files: [
             {
               name: panel.page.file,
-              sha256: "c".repeat(64),
+              sha256: MailFileHash.make("c".repeat(64)),
               bytes: 240,
               mimeType: "text/html",
               state: "here",
@@ -1703,7 +1704,9 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
     expect(getHeldMailIds().has(mailId)).toBe(false);
 
     await expect.element(frame).toBeVisible();
-    const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Pick slot", { exact: true }));
+    const picker = page.frameLocator(
+      page.frameLocator(frame).getByTitle("Pick slot", { exact: true }),
+    );
     await picker.getByRole("button", { name: "Slot B", exact: true }).click();
     const editor = view.screen.getByRole("textbox", { name: /Reply to/u });
     await expect.element(editor).toHaveValue("Slot B");

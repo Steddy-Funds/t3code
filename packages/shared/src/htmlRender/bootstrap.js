@@ -219,7 +219,9 @@ const sheet = document.getElementById("t3-theme");
 if (sheet) {
   const isComposerPanel =
     new RegExp(`[#&]${COMPOSER_PANEL_FRAGMENT_KEY}(?:&|$)`).test(location.hash) ||
-    document.querySelector('meta[http-equiv][content*="webrtc"]') !== null;
+    Array.from(document.querySelectorAll("meta[http-equiv]")).some((meta) =>
+      meta.getAttribute("content")?.includes("webrtc"),
+    );
   if (isComposerPanel) disableWebRtc();
   const containScroll = new RegExp(`[#&]${CONTAIN_SCROLL_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
   const commentParts = new RegExp(`[#&]${COMMENT_PART_FRAGMENT_KEY}(?:&|$)`).test(location.hash);

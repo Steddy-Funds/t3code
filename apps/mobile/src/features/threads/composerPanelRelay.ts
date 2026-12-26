@@ -37,9 +37,7 @@ export function readComposerPanelRelay(
   if (envelope.message === null) return { kind: "error" };
   const result = readHtmlRenderComposerFillResult(envelope.message);
   if (result === undefined) return undefined;
-  return result.status === "accepted"
-    ? { kind: "fill", text: result.text }
-    : { kind: "refused" };
+  return result.status === "accepted" ? { kind: "fill", text: result.text } : { kind: "refused" };
 }
 
 export function canLoadComposerPanel(url: string, src: string) {

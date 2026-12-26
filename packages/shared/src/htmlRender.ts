@@ -39,12 +39,7 @@ import { collectComposerInlineTokens } from "./composerInlineTokens.ts";
 import { normalizeComposerFillText } from "./htmlRender/composerFill.ts";
 import { breakMentions, graphemeCutIndex } from "./String.ts";
 
-export {
-  COMPOSER_FILL_METHOD,
-  COMPOSER_PANEL_ERROR_METHOD,
-  HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
-  SIZE_CHANGED_METHOD,
-};
+export { COMPOSER_FILL_METHOD, COMPOSER_PANEL_ERROR_METHOD, HTML_RENDER_MAX_COMPOSER_FILL_CHARS };
 
 export const HTML_RENDER_TOOL_NAME = "html_render";
 export const HTML_RENDER_MIN_HEIGHT = 80;

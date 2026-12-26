@@ -45,10 +45,7 @@ export async function deliverMailArrival(
     environmentId: String(environmentId),
     mailId: String(mail.id),
   });
-  if (
-    deepLink === null ||
-    isSameNotificationDeepLink(deepLink, deps.getDeepLinkOnScreen())
-  ) {
+  if (deepLink === null || isSameNotificationDeepLink(deepLink, deps.getDeepLinkOnScreen())) {
     return;
   }
   const agent = mailAgentName(mail.origin);

@@ -424,11 +424,7 @@ function PictureGroups(props: {
               >
                 {title}
               </Text>
-              <Text
-                textRole="caption"
-                numberOfLines={1}
-                className="shrink-0 text-foreground-muted"
-              >
+              <Text textRole="caption" numberOfLines={1} className="shrink-0 text-foreground-muted">
                 {picturesOf(count)}
               </Text>
             </View>

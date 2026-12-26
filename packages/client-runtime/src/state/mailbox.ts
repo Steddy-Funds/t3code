@@ -57,16 +57,15 @@ export interface MailboxAwayTarget {
   readonly away: MailboxAwayKind;
 }
 
-export function mailboxAwayTarget(
-  mailbox:
-    | {
-        readonly state: "ready";
-        readonly environmentId: EnvironmentId;
-        readonly away: MailboxAwayKind | null;
-      }
-    | { readonly state: string },
-): MailboxAwayTarget | null {
-  return mailbox.state === "ready" && mailbox.away !== null
+export function mailboxAwayTarget(mailbox: {
+  readonly state: string;
+  readonly environmentId?: EnvironmentId | undefined;
+  readonly away?: MailboxAwayKind | null | undefined;
+}): MailboxAwayTarget | null {
+  return mailbox.state === "ready" &&
+    mailbox.environmentId !== undefined &&
+    mailbox.away !== undefined &&
+    mailbox.away !== null
     ? { environmentId: mailbox.environmentId, away: mailbox.away }
     : null;
 }

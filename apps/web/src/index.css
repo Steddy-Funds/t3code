@@ -3787,9 +3787,11 @@ code {
     --chip-carousel-fade: 1.5rem;
     --chip-carousel-arrow-room: 0;
     scroll-padding-inline: var(--chip-carousel-fade);
+    scrollbar-width: thin;
   }
   @supports selector(::scroll-button(left)) {
     .chip-carousel {
+      scrollbar-width: none;
       --chip-carousel-fade: 3.5rem;
       --chip-carousel-arrow-room: 0.4;
     }
@@ -3858,9 +3860,14 @@ code {
     border-radius: 0.5rem;
     outline: none;
   }
-  .chip-carousel::scroll-button(*):disabled {
+  .chip-carousel::scroll-button(*):disabled,
+  .chip-carousel:has(:focus-visible)::scroll-button(*) {
     opacity: 0;
     pointer-events: none;
+  }
+  .chip-carousel:has(:focus-visible) {
+    scroll-padding-inline: 0.25rem;
+    mask-image: none;
   }
   @media (forced-colors: active) {
     .chip-carousel::scroll-button(*) {

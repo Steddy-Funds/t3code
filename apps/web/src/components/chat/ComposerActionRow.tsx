@@ -14,9 +14,9 @@ interface ComposerActionRowProps {
 }
 
 function revealKeyboardFocus({ currentTarget, target }: FocusEvent<HTMLElement>) {
-  if (target !== currentTarget && target.matches(":focus-visible")) {
-    target.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }
+  if (!target.matches(":focus-visible")) return;
+  const unscaledChip = [...currentTarget.children].find((chip) => chip.contains(target));
+  unscaledChip?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 export function ComposerActionRow({
@@ -33,7 +33,7 @@ export function ComposerActionRow({
         data-scroll-left={gt`Scroll quick actions left`}
         data-scroll-right={gt`Scroll quick actions right`}
         onFocus={revealKeyboardFocus}
-        className="chip-carousel -m-1 flex snap-x snap-mandatory gap-2 has-focus-visible:snap-none overflow-x-auto overflow-y-hidden overscroll-x-contain p-1 [scrollbar-width:none] motion-safe:scroll-smooth"
+        className="chip-carousel -m-1 flex snap-x snap-mandatory gap-2 has-focus-visible:snap-none overflow-x-auto overflow-y-hidden overscroll-x-contain p-1 motion-safe:scroll-smooth"
       >
         {actions.map((action, index) => (
           <div key={action.id} className="shrink-0 snap-start">

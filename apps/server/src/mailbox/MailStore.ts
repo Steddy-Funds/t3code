@@ -170,6 +170,7 @@ export class MailStore extends Context.Service<
       record: MailRecord,
       change: Partial<Changeable>,
       now: IsoDateTime,
+      options?: { readonly announces: boolean },
     ) => Rows<MailRecord>;
     readonly event: (
       mailId: MailId,
@@ -375,6 +376,7 @@ const make = Effect.gen(function* () {
     record: MailRecord,
     change: Partial<Changeable>,
     now: IsoDateTime,
+    { announces } = { announces: true },
   ) {
     const next: MailRecord = { ...record, ...change, revision: record.revision + 1 };
     const { standing } = next;
@@ -405,8 +407,9 @@ const make = Effect.gen(function* () {
         WHERE mail_id = ${record.id}
       `;
     }
-    const isBack = backSince(record.stored, record.standing) !== null;
-    if (next.queuedAt !== null && (isBack || next.queuedAt !== record.queuedAt)) {
+    const isBack = standing.state === "open" && backSince(record.stored, record.standing) !== null;
+    const isQueued = next.queuedAt !== null && next.queuedAt !== record.queuedAt;
+    if (announces && (isBack || isQueued)) {
       yield* event(record.id, "queued", now);
     }
     return { ...next, stored: standing };

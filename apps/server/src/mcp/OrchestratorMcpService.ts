@@ -1265,6 +1265,9 @@ function threadDetail(
   const pendingQuestionRequestIds = liveQuestionRequestIds(projection);
   const backgroundWork = threadBackgroundWork(shell);
   const pendingBackgroundTasks = backgroundWork.pendingBackgroundTasks ?? [];
+  const activeRunId = detailActiveRunId(shell, projection);
+  const pausedByBudget =
+    activeRunId === null ? ThreadPause.pausedByBudget(projection.thread) : undefined;
   return {
     threadId: projection.thread.id,
     projectId: projection.thread.projectId,
@@ -1274,7 +1277,7 @@ function threadDetail(
     creationSource: projection.thread.creationSource,
     status: threadStatus(shell),
     latestRunId: shell.latestRunId,
-    activeRunId: detailActiveRunId(shell, projection),
+    activeRunId,
     providerInstanceId: projection.thread.modelSelection.instanceId,
     model: projection.thread.modelSelection.model,
     runtimeMode: projection.thread.runtimeMode,
@@ -1318,6 +1321,7 @@ function threadDetail(
     ...threadLoadState(shell),
     ...threadBudgetStop(shell),
     ...(budget && { budget }),
+    ...(pausedByBudget && { pausedByBudget }),
     ...threadPin(shell, pinCatalog),
     ...(shell.promotedAt == null ? {} : { promotedAt: DateTime.formatIso(shell.promotedAt) }),
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),

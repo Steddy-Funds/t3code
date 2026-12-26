@@ -4057,6 +4057,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         });
 
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* orchestrator.dispatch({
+          type: "thread.pause.add",
+          commandId: CommandId.make("child:pause"),
+          threadId: childThreadId!,
+          cause: { type: "budget", id: "budget:above", at: "1970-01-01T00:00:00.000Z" },
+        });
+        const { thread: stopped } = yield* service.readThread(scope, { threadId: childThreadId! });
+        assert.include(stopped.pausedByBudget, "paused because a budget above it is used up");
         yield* TestClock.adjust("1 minute");
         yield* orchestrator.dispatch({
           type: "message.dispatch",

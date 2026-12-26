@@ -11,6 +11,7 @@ import {
   mayGoOn,
   mayStart,
   mayStartQueued,
+  pausedByBudget,
   startRefusal,
 } from "./ThreadPause.ts";
 
@@ -114,6 +115,33 @@ describe("what an agent reads", () => {
     const text = startRefusal({ cutRunId: null, causes });
     expect(text).toContain(`paused because ${why}, so`);
     expect(text).toContain(`It goes on ${goesOn}.`);
+  });
+
+  const budget = { id: ownBudget.id };
+  const ownPastDue = { ...ownBudget, stoppedAtDueDate: true as const };
+  it.each([
+    [budget, [ownBudget], "its budget is used up", "the budget is raised"],
+    [budget, [ownPastDue], "its due date has passed", "the due date is moved"],
+    [null, [parentBudget], "a budget above it is used up", "the budget is raised"],
+    [budget, [pastDue], "a due date above it has passed", "the due date is moved"],
+    [
+      budget,
+      [load, pastDue, ownBudget],
+      "its budget is used up and a due date above it has passed and this machine is under load",
+      "the budget is raised and the due date is moved",
+    ],
+  ])("says of a stopped thread which budget stopped it (%#)", (own, causes, why, needs) => {
+    expect(pausedByBudget({ budget: own, pause: { cutRunId: cutRun, causes } })).toBe(
+      `It is paused because ${why}. It hasn't failed and keeps its work. It goes on when ${needs}, so don't start a new thread for the same piece.`,
+    );
+    expect(pausedByBudget({ budget: own, pause: { cutRunId: null, causes } })).toBe(
+      `It is paused because ${why}. It starts no new work until ${needs}.`,
+    );
+  });
+
+  it("names no budget when only load has a thread paused", () => {
+    expect(pausedByBudget({ pause: { cutRunId: cutRun, causes: [load] } })).toBeUndefined();
+    expect(pausedByBudget({ pause: null })).toBeUndefined();
   });
 });
 

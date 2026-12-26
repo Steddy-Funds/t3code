@@ -1,7 +1,9 @@
 import {
   isPaused,
+  isStoppedByBudget,
   BUDGET_PAUSE_INTERRUPT_REASON,
   LOAD_PAUSE_INTERRUPT_REASON,
+  type OrchestrationV2BudgetPauseCause,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2PauseContinuation,
   type OrchestrationV2Run,
@@ -85,21 +87,36 @@ export const workCutByPause = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
   });
 };
 
-const causeInWords = ({ causes }: Pause) => {
+const budgetCauseInWords = (
+  { id, stoppedAtDueDate }: OrchestrationV2BudgetPauseCause,
+  whose: { readonly ownBudgetId: string | undefined } | undefined,
+) => {
+  const isOwn = whose !== undefined && id === whose.ownBudgetId;
+  const article = isOwn ? "its" : "a";
+  const above = whose === undefined || isOwn ? "" : " above it";
+  return stoppedAtDueDate
+    ? `${article} due date${above} has passed`
+    : `${article} budget${above} is used up`;
+};
+
+const causeInWords = (
+  { causes }: Pause,
+  whose?: { readonly ownBudgetId: string | undefined } | undefined,
+) => {
   const isLoad = causes.some(({ type }) => type === "load");
   const budgets = causes.filter((cause) => cause.type === "budget");
-  const isPastDue = budgets.some(({ stoppedAtDueDate }) => stoppedAtDueDate);
-  const isUsedUp = budgets.some(({ stoppedAtDueDate }) => !stoppedAtDueDate);
+  const pastDue = budgets.filter(({ stoppedAtDueDate }) => stoppedAtDueDate);
+  const usedUp = budgets.filter(({ stoppedAtDueDate }) => !stoppedAtDueDate);
   const needs = [
-    ...(isUsedUp ? ["the budget is raised"] : []),
-    ...(isPastDue ? ["the due date is moved"] : []),
+    ...(usedUp.length > 0 ? ["the budget is raised"] : []),
+    ...(pastDue.length > 0 ? ["the due date is moved"] : []),
   ].join(" and ");
   return {
     why: [
-      ...(isUsedUp ? ["a budget is used up"] : []),
-      ...(isPastDue ? ["a due date has passed"] : []),
+      ...new Set([...usedUp, ...pastDue].map((cause) => budgetCauseInWords(cause, whose))),
       ...(isLoad ? ["this machine is under load"] : []),
     ].join(" and "),
+    needs,
     goesOn:
       needs === "" ? "It goes on by itself when the load is gone" : `It goes on when ${needs}`,
   };
@@ -113,6 +130,17 @@ export const startRefusal = (pause: Pause): string => {
 export const pausedTaskNext = (pause: Pause, cancelIfPausedCall: string): string => {
   const { why, goesOn } = causeInWords(pause);
   return `It is paused because ${why}. It hasn't failed and keeps its work. ${goesOn}, and its completion wakes this thread. Do not wait on it or poll it. Before you give the piece to another agent, call ${cancelIfPausedCall}.`;
+};
+
+export const pausedByBudget = (
+  thread: MaybePaused & { readonly budget?: { readonly id: string } | null | undefined },
+): string | undefined => {
+  const pause = pauseOf(thread);
+  if (pause === null || !isStoppedByBudget(thread)) return undefined;
+  const { why, needs, goesOn } = causeInWords(pause, { ownBudgetId: thread.budget?.id });
+  return pause.cutRunId === null
+    ? `It is paused because ${why}. It starts no new work until ${needs}.`
+    : `It is paused because ${why}. It hasn't failed and keeps its work. ${goesOn}, so don't start a new thread for the same piece.`;
 };
 
 export const pauseInterruptReason = (cause: Cause): string =>

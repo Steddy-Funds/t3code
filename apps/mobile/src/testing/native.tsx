@@ -9,6 +9,13 @@ type AccessibilityState = {
   readonly selected?: boolean;
 };
 
+type LayoutRect = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
 type HostProps = {
   readonly accessibilityElementsHidden?: boolean;
   readonly accessibilityLabel?: string;
@@ -16,6 +23,7 @@ type HostProps = {
   readonly accessibilityState?: AccessibilityState;
   readonly children?: ReactNode | ((state: { readonly pressed: boolean }) => ReactNode);
   readonly disabled?: boolean;
+  readonly onLayout?: (event: { readonly nativeEvent: { readonly layout: LayoutRect } }) => void;
   readonly onPress?: () => void;
   readonly ref?: Ref<HTMLElement>;
 };
@@ -35,8 +43,81 @@ const hostAttributes = (props: HostProps) => ({
 const content = ({ children }: HostProps) =>
   typeof children === "function" ? children({ pressed: false }) : children;
 
+function attachHostRef(
+  element: HTMLDivElement | null,
+  ref: Ref<HTMLElement> | undefined,
+  onLayout: HostProps["onLayout"],
+  asScrollView: boolean,
+) {
+  const cleanups: Array<() => void> = [];
+  if (element !== null) {
+    if (asScrollView) {
+      const scrollTo = (
+        first?:
+          | number
+          | (ScrollToOptions & {
+              readonly x?: number | undefined;
+              readonly y?: number | undefined;
+            }),
+        second?: number,
+      ) => {
+        if (typeof first === "number") {
+          element.dataset.scrollX = String(first);
+          if (second !== undefined) element.dataset.scrollY = String(second);
+          return;
+        }
+        const x = first?.x ?? first?.left;
+        const y = first?.y ?? first?.top;
+        if (x !== undefined) element.dataset.scrollX = String(x);
+        if (y !== undefined) element.dataset.scrollY = String(y);
+      };
+      element.scrollTo = scrollTo as HTMLDivElement["scrollTo"];
+    }
+    if (onLayout !== undefined) {
+      const handler = (event: Event) => {
+        const detail = (event as CustomEvent<LayoutRect>).detail;
+        if (detail !== undefined) onLayout({ nativeEvent: { layout: detail } });
+      };
+      element.addEventListener("t3-layout", handler);
+      cleanups.push(() => element.removeEventListener("t3-layout", handler));
+    }
+  }
+  if (typeof ref === "function") {
+    const cleanup = ref(element);
+    if (typeof cleanup === "function") cleanups.push(cleanup);
+  } else if (ref !== undefined && ref !== null) {
+    (ref as { current: HTMLElement | null }).current = element;
+  }
+  return () => {
+    for (const cleanup of cleanups) cleanup();
+  };
+}
+
 export function View(props: HostProps) {
-  return <div {...hostAttributes(props)}>{content(props)}</div>;
+  const { ref, onLayout, ...rest } = props;
+  return (
+    <div
+      {...hostAttributes(rest)}
+      ref={(element) => attachHostRef(element, ref, onLayout, false)}
+      data-has-layout={onLayout ? "" : undefined}
+    >
+      {content(props)}
+    </div>
+  );
+}
+
+export function ScrollView(props: HostProps) {
+  const { ref, onLayout, ...rest } = props;
+  return (
+    <div
+      {...hostAttributes(rest)}
+      ref={(element) => attachHostRef(element, ref, onLayout, true)}
+      data-scroll-view=""
+      data-has-layout={onLayout ? "" : undefined}
+    >
+      {content(props)}
+    </div>
+  );
 }
 
 export function Text(props: HostProps) {
@@ -137,7 +218,6 @@ export {
   View as SafeAreaView,
   View as Screen,
   View as ScreenStack,
-  View as ScrollView,
   View as ScrollViewMarker,
   View as Split,
   View as Stack,

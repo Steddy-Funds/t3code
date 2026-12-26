@@ -10,6 +10,7 @@ import {
   type MailCards,
   type MailComment,
   type MailDetail,
+  type MailFileHash,
   type MailFileView,
   MailId,
   MailMessageId,
@@ -20,6 +21,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { act, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -28,6 +30,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../../connection/catalog";
 import { connectionAtomRuntime } from "../../../connection/runtime";
+import { assetImageCacheKey } from "../../../lib/assetImageSource";
+import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
+import { assetEnvironment } from "../../../state/assets";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { serverEnvironment } from "../../../state/server";
 import { environmentSession } from "../../../state/session";
@@ -581,10 +586,8 @@ describe("High: card comments survive overlay close, app background, and mail de
         () => store.readMailDraft(mailRef),
         () => store.readMailDraft(mailRef),
       );
-      const onChange = (update: (current: MailReply) => MailReply) => {
+      const onChange = (update: (current: MailReply) => MailReply) =>
         store.changeMailDraft(mailRef, update);
-        return true;
-      };
       return (
         <MailPinsProvider
           mailRef={mailRef}
@@ -658,9 +661,46 @@ describe("High: card comments survive overlay close, app background, and mail de
       );
     });
     await act(async () => {
+      for (const listener of Array.from(appStateListeners)) listener("background");
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
+      "Saved on close",
+      "Discarded via cancel",
+    ]);
+    await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
     });
     expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual(["Saved on close"]);
+    await act(async () => {
+      await store.saveMailDraft(mailRef);
+    });
+    expect(savedDrafts.at(-1)?.comments.map((c) => c.text)).toEqual(["Saved on close"]);
+
+    await act(async () => {
+      buttonByText(dom, "Migration dry-run")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[role="button"][aria-label="Saved on close"]')!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')!,
+        "Edited then canceled",
+      );
+    });
+    await act(async () => {
+      await store.saveMailDraft(mailRef);
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
+      "Edited then canceled",
+    ]);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual(["Saved on close"]);
+    await act(async () => {
+      buttonByText(dom, "Lint check")!.click();
+    });
 
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Comment"]')!.click();
@@ -942,10 +982,8 @@ describe("High: card comments survive overlay close, app background, and mail de
         () => store.readMailDraft(mailRef),
         () => store.readMailDraft(mailRef),
       );
-      const onChange = (update: (current: MailReply) => MailReply) => {
+      const onChange = (update: (current: MailReply) => MailReply) =>
         store.changeMailDraft(mailRef, update);
-        return true;
-      };
       return (
         <MailPinsProvider
           mailRef={mailRef}
@@ -990,7 +1028,36 @@ describe("High: card comments survive overlay close, app background, and mail de
       );
     });
     await act(async () => {
+      for (const listener of Array.from(appStateListeners)) listener("background");
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual(["Pin canceled"]);
+    await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
+      "Pin flushed on close",
+    ]);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close picture"]')!.click();
+    });
+
+    await act(async () => {
+      dom.querySelector<HTMLButtonElement>("button")!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this spot…"]')!,
+        "Pin closed via X after save",
+      );
+    });
+    await act(async () => {
+      await store.saveMailDraft(mailRef);
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
+      "Pin closed via X after save",
+    ]);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
     });
     expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
       "Pin flushed on close",
@@ -1291,5 +1358,695 @@ describe("Two-tap phone cards, presets, questions, files, and documents", () => 
     expect((await renderNode(wrap("left.md"))).textContent).toContain(
       "Still on desk: no room here",
     );
+  });
+});
+
+describe("Review findings: overlays, blur, refusal, scroll, remount, thumbnails, and card stack", () => {
+  it("keeps pair index and After side after opening and closing a picture from before_after", async () => {
+    const pairMessage: AgentMailMessage = {
+      ...msg1,
+      cards: {
+        diff: {
+          title: "Visual diff",
+          preview: { show: "pictures", pictures: ["before.png", "after.png"] },
+          full: {
+            preset: "before_after",
+            pairs: [
+              { title: "Header", before: "before.png", after: "after.png" },
+              { title: "Footer", before: "extra.png", after: "q-icon.png" },
+            ],
+          },
+        },
+      },
+    } as AgentMailMessage;
+    const mail = makeMail([pairMessage]);
+
+    const dom = await renderNode(
+      <MailPinsProvider
+        mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+        machine="desk"
+        messages={mail.messages}
+        comments={[]}
+        canComment
+        onChange={() => true}
+      >
+        <MailCardsProvider
+          mail={mail}
+          mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+          machine="desk"
+          messages={mail.messages}
+          comments={[]}
+          canComment
+          onChange={() => true}
+        >
+          <MailText message={pairMessage} />
+        </MailCardsProvider>
+      </MailPinsProvider>,
+    );
+
+    await act(async () => {
+      linkByText(dom, "Layout compare")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Visual diff"]')!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Next pair"]')!.click();
+    });
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("2 / 2");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[role="tab"][aria-label="After"]')!.click();
+    });
+    expect(
+      dom
+        .querySelector<HTMLElement>('[role="tab"][aria-label="After"]')
+        ?.getAttribute("aria-selected"),
+    ).toBe("true");
+
+    await act(async () => {
+      dom
+        .querySelector("[data-modal]")!
+        .querySelector<HTMLElement>('[role="imagebutton"]')!
+        .click();
+    });
+    expect(dom.querySelectorAll("[data-modal]")).toHaveLength(1);
+    expect(dom.querySelector('[aria-label="Close picture"]')).not.toBeNull();
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close picture"]')!.click();
+    });
+
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("2 / 2");
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("Footer");
+    expect(
+      dom
+        .querySelector<HTMLElement>('[role="tab"][aria-label="After"]')
+        ?.getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+
+  it("closes card and pin overlays and flushes unsaved text when the iPad workspace tab blurs", async () => {
+    const backing = memoryBacking();
+    const kept = createKeptPerMail(backing, StoredMailDraftSchema);
+    const savedDrafts: Array<MailReply> = [];
+    const mailRef = { environmentId: ENV, mailId: MAIL_ID };
+    const mail = makeMail([msg1]);
+
+    const store = createMailDraftStore({
+      kept,
+      readMail: () => mail,
+      saveDraft: async (_ref, input) => {
+        savedDrafts.push(input.reply);
+        return {
+          _tag: "Success",
+          value: { outcome: "saved", draft: { reply: input.reply, savedAt: AT } },
+        };
+      },
+      saveAfterMs: 60_000,
+    });
+    await store.hydrate();
+    store.changeMailDraft(mailRef, (reply) => ({
+      ...reply,
+      comments: [
+        {
+          id: "pin-ipad",
+          seq: 1,
+          text: "Before tab blur",
+          on: { what: "picture", file: "before.png", x: 0.3, y: 0.4, pin: 1 },
+        },
+      ],
+    }));
+
+    function PinOpener() {
+      const pins = useMailPins();
+      return (
+        <button type="button" onClick={() => pins.open(1, "before.png", "pin-ipad")}>
+          Open pin
+        </button>
+      );
+    }
+
+    function TabHarness(props: { readonly active: boolean }) {
+      const reply = useSyncExternalStore(
+        store.subscribe,
+        () => store.readMailDraft(mailRef),
+        () => store.readMailDraft(mailRef),
+      );
+      const onChange = (update: (current: MailReply) => MailReply) =>
+        store.changeMailDraft(mailRef, update);
+      return (
+        <NativeWorkspaceTabActivityContext
+          value={{ active: props.active, isActive: () => props.active }}
+        >
+          <MailPinsProvider
+            mailRef={mailRef}
+            machine="desk"
+            messages={mail.messages}
+            comments={reply.comments}
+            canComment
+            onChange={onChange}
+            onFlushDraft={() => void store.saveMailDraft(mailRef)}
+            onRegisterEditor={(flush) => store.registerMailDraftEditor(mailRef, flush)}
+          >
+            <MailCardsProvider
+              mail={mail}
+              mailRef={mailRef}
+              machine="desk"
+              messages={mail.messages}
+              comments={reply.comments}
+              canComment
+              onChange={onChange}
+              onFlushDraft={() => void store.saveMailDraft(mailRef)}
+              onRegisterEditor={(flush) => store.registerMailDraftEditor(mailRef, flush)}
+            >
+              <MailText message={msg1} />
+              <PinOpener />
+            </MailCardsProvider>
+          </MailPinsProvider>
+        </NativeWorkspaceTabActivityContext>
+      );
+    }
+
+    const dom = await renderNode(<TabHarness active />);
+    await act(async () => {
+      linkByText(dom, "Release checks")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Release checks"]')!.click();
+    });
+    await act(async () => {
+      buttonByText(dom, "Migration dry-run")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Comment"]')!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')!,
+        "Row flushed on tab blur",
+      );
+    });
+    await renderNode(<TabHarness active={false} />);
+    expect(dom.querySelector("[data-modal]")).toBeNull();
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toContain(
+      "Row flushed on tab blur",
+    );
+    expect(savedDrafts.at(-1)?.comments.map((c) => c.text)).toContain("Row flushed on tab blur");
+
+    await renderNode(<TabHarness active />);
+    await act(async () => {
+      dom.querySelector<HTMLButtonElement>("button")!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this spot…"]')!,
+        "Pin flushed on tab blur",
+      );
+    });
+    await renderNode(<TabHarness active={false} />);
+    expect(dom.querySelector("[data-modal]")).toBeNull();
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toContain(
+      "Pin flushed on tab blur",
+    );
+    expect(savedDrafts.at(-1)?.comments.map((c) => c.text)).toContain("Pin flushed on tab blur");
+
+    store.dispose();
+  });
+
+  it("keeps row and pin editors open with typed text when saving is refused at 100 comments or when commenting turns off", async () => {
+    const backing = memoryBacking();
+    const kept = createKeptPerMail(backing, StoredMailDraftSchema);
+    const mailRef = { environmentId: ENV, mailId: MAIL_ID };
+    const mail = makeMail([msg1]);
+
+    const store = createMailDraftStore({
+      kept,
+      readMail: () => mail,
+      saveDraft: async (_ref, input) => ({
+        _tag: "Success",
+        value: { outcome: "saved", draft: { reply: input.reply, savedAt: AT } },
+      }),
+      saveAfterMs: 60_000,
+    });
+    await store.hydrate();
+    store.changeMailDraft(mailRef, (reply) => ({
+      ...reply,
+      comments: [
+        {
+          id: "pin-refuse",
+          seq: 1,
+          text: "Existing pin",
+          on: { what: "picture", file: "before.png", x: 0.2, y: 0.2, pin: 1 },
+        },
+      ],
+    }));
+
+    function PinOpener() {
+      const pins = useMailPins();
+      return (
+        <button type="button" onClick={() => pins.open(1, "before.png", "pin-refuse")}>
+          Open pin
+        </button>
+      );
+    }
+
+    function RefusalHarness(props: { readonly canComment: boolean }) {
+      const reply = useSyncExternalStore(
+        store.subscribe,
+        () => store.readMailDraft(mailRef),
+        () => store.readMailDraft(mailRef),
+      );
+      const onChange = (update: (current: MailReply) => MailReply) =>
+        props.canComment && store.changeMailDraft(mailRef, update);
+      return (
+        <MailPinsProvider
+          mailRef={mailRef}
+          machine="desk"
+          messages={mail.messages}
+          comments={reply.comments}
+          canComment={props.canComment}
+          onChange={onChange}
+        >
+          <MailCardsProvider
+            mail={mail}
+            mailRef={mailRef}
+            machine="desk"
+            messages={mail.messages}
+            comments={reply.comments}
+            canComment={props.canComment}
+            onChange={onChange}
+          >
+            <MailText message={msg1} />
+            <PinOpener />
+          </MailCardsProvider>
+        </MailPinsProvider>
+      );
+    }
+
+    const dom = await renderNode(<RefusalHarness canComment />);
+    await act(async () => {
+      linkByText(dom, "Release checks")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Release checks"]')!.click();
+    });
+    await act(async () => {
+      buttonByText(dom, "Migration dry-run")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Comment"]')!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')!,
+        "Keep text when full",
+      );
+    });
+
+    await act(async () => {
+      store.changeMailDraft(mailRef, (reply) => ({
+        ...reply,
+        comments: Array.from({ length: MAIL_REPLY_MAX_COMMENTS }, (_, index) => ({
+          id: `merged-${index}`,
+          seq: 1,
+          text: `Merged ${index}`,
+          on: { what: "result" as const, card: "checks", row: "r2" },
+        })),
+      }));
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save comment"]')!.click();
+    });
+    const rowInputAfterFull = dom.querySelector<HTMLInputElement>(
+      '[aria-label="Comment on this row…"]',
+    );
+    expect(rowInputAfterFull).not.toBeNull();
+    expect(rowInputAfterFull?.value).toBe("Keep text when full");
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain(
+      `One reply takes ${MAIL_REPLY_MAX_COMMENTS} comments.`,
+    );
+
+    await renderNode(<RefusalHarness canComment={false} />);
+    const rowInputWhenLocked = dom.querySelector<HTMLInputElement>(
+      '[aria-label="Comment on this row…"]',
+    );
+    expect(rowInputWhenLocked).not.toBeNull();
+    expect(rowInputWhenLocked?.value).toBe("Keep text when full");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save comment"]')!.click();
+    });
+    expect(dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')?.value).toBe(
+      "Keep text when full",
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    });
+
+    await act(async () => {
+      store.changeMailDraft(mailRef, (reply) => ({
+        ...reply,
+        comments: [
+          {
+            id: "pin-refuse",
+            seq: 1,
+            text: "Existing pin",
+            on: { what: "picture", file: "before.png", x: 0.2, y: 0.2, pin: 1 },
+          },
+        ],
+      }));
+    });
+    await renderNode(<RefusalHarness canComment />);
+    await act(async () => {
+      dom.querySelector<HTMLButtonElement>("button")!.click();
+    });
+    await act(async () => {
+      setInputValue(
+        dom.querySelector<HTMLInputElement>('[aria-label="Comment on this spot…"]')!,
+        "Keep pin text when locked",
+      );
+    });
+    await renderNode(<RefusalHarness canComment={false} />);
+    const pinInputWhenLocked = dom.querySelector<HTMLInputElement>(
+      '[aria-label="Comment on this spot…"]',
+    );
+    expect(pinInputWhenLocked).not.toBeNull();
+    expect(pinInputWhenLocked?.value).toBe("Keep pin text when locked");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save comment"]')!.click();
+    });
+    expect(dom.querySelector<HTMLInputElement>('[aria-label="Comment on this spot…"]')?.value).toBe(
+      "Keep pin text when locked",
+    );
+
+    store.dispose();
+  });
+
+  it("scrolls the full results view to the row when opened from a strip comment", async () => {
+    const mail = makeMail([msg1]);
+    const comments: ReadonlyArray<MailComment> = [
+      {
+        id: "jump-r2",
+        seq: 1,
+        text: "Check lint warning",
+        on: { what: "result", card: "checks", row: "r2" },
+      },
+    ];
+
+    const dom = await renderNode(
+      <MailPinsProvider
+        mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+        machine="desk"
+        messages={mail.messages}
+        comments={comments}
+        canComment
+        onChange={() => true}
+      >
+        <MailCardsProvider
+          mail={mail}
+          mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+          machine="desk"
+          messages={mail.messages}
+          comments={comments}
+          canComment
+          onChange={() => true}
+        >
+          <MailCommentStrip />
+        </MailCardsProvider>
+      </MailPinsProvider>,
+    );
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[role="button"][aria-label*="Check lint warning"]')!.click();
+    });
+
+    const modal = dom.querySelector<HTMLElement>("[data-modal]")!;
+    const scrollView = modal.querySelector<HTMLElement>("[data-scroll-view]")!;
+    const layoutNodes = Array.from(scrollView.querySelectorAll<HTMLElement>("[data-has-layout]"));
+    expect(layoutNodes.length).toBeGreaterThanOrEqual(2);
+
+    await act(async () => {
+      layoutNodes[0]!.dispatchEvent(
+        new CustomEvent("t3-layout", { detail: { x: 0, y: 56, width: 360, height: 300 } }),
+      );
+      layoutNodes[1]!.dispatchEvent(
+        new CustomEvent("t3-layout", { detail: { x: 0, y: 180, width: 360, height: 64 } }),
+      );
+    });
+
+    expect(Number(scrollView.dataset.scrollY)).toBe(236);
+  });
+
+  it("keeps the same TextInput mounted on the first autosave of a new row comment", async () => {
+    const appStateListeners: Array<(state: string) => void> = [];
+    vi.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+      appStateListeners.push(listener as (state: string) => void);
+      return {
+        remove: () => {
+          const idx = appStateListeners.indexOf(listener as (state: string) => void);
+          if (idx >= 0) appStateListeners.splice(idx, 1);
+        },
+      };
+    });
+
+    const backing = memoryBacking();
+    const kept = createKeptPerMail(backing, StoredMailDraftSchema);
+    const mailRef = { environmentId: ENV, mailId: MAIL_ID };
+    const mail = makeMail([msg1]);
+
+    const store = createMailDraftStore({
+      kept,
+      readMail: () => mail,
+      saveDraft: async (_ref, input) => ({
+        _tag: "Success",
+        value: { outcome: "saved", draft: { reply: input.reply, savedAt: AT } },
+      }),
+      saveAfterMs: 60_000,
+    });
+    await store.hydrate();
+
+    function RemountHarness() {
+      const reply = useSyncExternalStore(
+        store.subscribe,
+        () => store.readMailDraft(mailRef),
+        () => store.readMailDraft(mailRef),
+      );
+      const onChange = (update: (current: MailReply) => MailReply) =>
+        store.changeMailDraft(mailRef, update);
+      return (
+        <MailPinsProvider
+          mailRef={mailRef}
+          machine="desk"
+          messages={mail.messages}
+          comments={reply.comments}
+          canComment
+          onChange={onChange}
+          onFlushDraft={() => void store.saveMailDraft(mailRef)}
+          onRegisterEditor={(flush) => store.registerMailDraftEditor(mailRef, flush)}
+        >
+          <MailCardsProvider
+            mail={mail}
+            mailRef={mailRef}
+            machine="desk"
+            messages={mail.messages}
+            comments={reply.comments}
+            canComment
+            onChange={onChange}
+            onFlushDraft={() => void store.saveMailDraft(mailRef)}
+            onRegisterEditor={(flush) => store.registerMailDraftEditor(mailRef, flush)}
+          >
+            <MailText message={msg1} />
+          </MailCardsProvider>
+        </MailPinsProvider>
+      );
+    }
+
+    const dom = await renderNode(<RemountHarness />);
+    await act(async () => {
+      linkByText(dom, "Release checks")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Release checks"]')!.click();
+    });
+    await act(async () => {
+      buttonByText(dom, "Migration dry-run")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Comment"]')!.click();
+    });
+    const beforeInput = dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')!;
+    await act(async () => {
+      setInputValue(beforeInput, "Typing before first autosave");
+    });
+    await act(async () => {
+      for (const listener of Array.from(appStateListeners)) listener("background");
+    });
+    expect(store.readMailDraft(mailRef).comments.map((c) => c.text)).toEqual([
+      "Typing before first autosave",
+    ]);
+
+    const afterInput = dom.querySelector<HTMLInputElement>('[aria-label="Comment on this row…"]')!;
+    expect(afterInput).toBe(beforeInput);
+    expect(afterInput.value).toBe("Typing before first autosave");
+
+    store.dispose();
+  });
+
+  it("requests thumbnail assets for card picture previews and keeps thumbnail cache keys distinct from originals", async () => {
+    const mail = makeMail([msg1]);
+    const requestedResources: Array<unknown> = [];
+    const originalCreateUrl = assetEnvironment.createUrl;
+    vi.spyOn(assetEnvironment, "createUrl").mockImplementation((params) => {
+      requestedResources.push(params.input.resource);
+      return originalCreateUrl(params);
+    });
+
+    const dom = await renderNode(
+      <MailPinsProvider
+        mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+        machine="desk"
+        messages={mail.messages}
+        comments={[]}
+        canComment={false}
+        onChange={() => false}
+      >
+        <MailCardsProvider
+          mail={mail}
+          mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+          machine="desk"
+          messages={mail.messages}
+          comments={[]}
+          canComment={false}
+          onChange={() => false}
+        >
+          <MailText message={msg1} />
+        </MailCardsProvider>
+      </MailPinsProvider>,
+    );
+
+    await act(async () => {
+      linkByText(dom, "Layout compare")!.click();
+    });
+
+    expect(requestedResources).toContainEqual({
+      _tag: "mail-file",
+      mailId: MAIL_ID,
+      sha256: "sha-before.png",
+      variant: "thumbnail",
+    });
+    expect(requestedResources).toContainEqual({
+      _tag: "mail-file",
+      mailId: MAIL_ID,
+      sha256: "sha-after.png",
+      variant: "thumbnail",
+    });
+
+    const fullKey = assetImageCacheKey(ENV, {
+      _tag: "mail-file",
+      mailId: MAIL_ID,
+      sha256: "sha-before.png" as MailFileHash,
+    });
+    const thumbKey = assetImageCacheKey(ENV, {
+      _tag: "mail-file",
+      mailId: MAIL_ID,
+      sha256: "sha-before.png" as MailFileHash,
+      variant: "thumbnail",
+    });
+    expect(thumbKey).toBeDefined();
+    expect(thumbKey).not.toBe(fullKey);
+  });
+
+  it("returns to a full-view document card when closing a card: link opened from inside it", async () => {
+    const docMessage: AgentMailMessage = {
+      ...msg1,
+      body: "Read [Release notes](card:doc) first.",
+    } as AgentMailMessage;
+    const mail = makeMail([docMessage]);
+    const registry = makeRegistry();
+    const docAtom = assetEnvironment.createUrl({
+      environmentId: ENV,
+      input: {
+        resource: {
+          _tag: "mail-file",
+          mailId: MAIL_ID,
+          sha256: "sha-notes.md" as MailFileHash,
+        },
+      },
+    });
+    registry
+      .ensureNode(environmentSession.preparedConnectionValueAtom(ENV))
+      .setInitialValue(Option.some({ httpBaseUrl: "https://desk.test" } as never));
+    registry.mount(environmentSession.preparedConnectionValueAtom(ENV));
+    registry
+      .ensureNode(docAtom)
+      .setInitialValue(
+        AsyncResult.success({ relativeUrl: "/assets/notes.md", expiresAt: AT } as never),
+      );
+    registry.mount(docAtom);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("See [Release checks](card:checks) for details.", { status: 200 }),
+    );
+
+    const dom = await renderNode(
+      <MailPinsProvider
+        mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+        machine="desk"
+        messages={mail.messages}
+        comments={[]}
+        canComment={false}
+        onChange={() => false}
+      >
+        <MailCardsProvider
+          mail={mail}
+          mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+          machine="desk"
+          messages={mail.messages}
+          comments={[]}
+          canComment={false}
+          onChange={() => false}
+        >
+          <MailText message={docMessage} />
+        </MailCardsProvider>
+      </MailPinsProvider>,
+      registry,
+    );
+
+    await act(async () => {
+      linkByText(dom, "Release notes")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Release notes"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("Release notes");
+    expect(linkByText(dom, "Release checks")).not.toBeUndefined();
+
+    await act(async () => {
+      linkByText(dom, "Release checks")!.click();
+    });
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("Rewritten preview bullet");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    });
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("Release notes");
+
+    await act(async () => {
+      linkByText(dom, "Release checks")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Release checks"]')!.click();
+    });
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("1 failed · 1 passed");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    });
+    expect(dom.querySelector("[data-modal]")?.textContent).toContain("Release notes");
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Close"]')!.click();
+    });
+    expect(dom.querySelector("[data-modal]")).toBeNull();
   });
 });

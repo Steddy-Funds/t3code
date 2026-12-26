@@ -6,6 +6,7 @@ import {
   MailDetail,
   MailFile,
   MailId,
+  MailMessageId,
   type MailReply,
   mailReplyProblem,
 } from "@t3tools/contracts";
@@ -27,7 +28,11 @@ import { mailboxEnvironment } from "~/state/mailbox";
 import { environmentSession } from "~/state/session";
 
 import { act, render } from "../../../../test/render";
+import { SharedTooltipProvider } from "../../ui/shared-tooltip";
+import { SidebarProvider } from "../../ui/sidebar";
 import { ToastProvider } from "../../ui/toast";
+import { createMailboxHarness, mail as summaryMail } from "../mailbox.browser.testkit";
+import { MailboxPage } from "../MailboxPage";
 import { MailCommentStrip } from "../MailCommentStrip";
 import { MailPinsProvider } from "../MailPins";
 import { MailQuestions } from "../MailQuestions";
@@ -1583,4 +1588,200 @@ it("collects text, document, and card comments in one reply and strip, and resto
     "Document comment",
     "Card row comment",
   ]);
+});
+
+it("renders cards beside Spend guidelines on a money mail without making guidelines commentable", async () => {
+  await page.viewport(1280, 800);
+  const spendMail = summaryMail(
+    "00000000-0000-4000-8000-000000000041",
+    "Upgrade staging database?",
+    { state: "open" },
+    { kind: "money", amount: "$420/month", questionCount: 1 },
+  );
+  using harness = createMailboxHarness(
+    { mails: [spendMail], counts: { open: 1, incoming: 0 } },
+    [],
+    {
+      guidelines: "Approve recurring spend over $250 only with a cost breakdown.",
+      messages: {
+        [spendMail.id]: [
+          {
+            by: "agent",
+            id: MailMessageId.make("00000000-0000-4000-8000-000000000095"),
+            seq: 1,
+            at: spendMail.sentAt,
+            body: "See the [cost breakdown](card:costs) before approving.",
+            questions: [
+              {
+                id: "approve",
+                header: "Spend",
+                question: "Approve the $420/month cluster?",
+                card: "costs",
+                options: [{ label: "Approve" }, { label: "Keep current tier" }],
+              },
+            ],
+            cards: {
+              costs: {
+                title: "Monthly cost breakdown",
+                preview: {
+                  show: "bullets",
+                  bullets: ["Primary db: $320/month", "Replica: $100/month"],
+                },
+                full: {
+                  preset: "results",
+                  rows: [
+                    {
+                      id: "primary",
+                      title: "Primary database",
+                      state: "info",
+                      note: "$320/month",
+                      detail: "4 vCPU / 16 GB RAM",
+                    },
+                  ],
+                },
+              },
+            },
+            files: [],
+          },
+        ],
+      },
+    },
+  );
+  await using screen = await render(
+    <RegistryContext.Provider value={harness.registry}>
+      <ToastProvider>
+        <SharedTooltipProvider>
+          <SidebarProvider>
+            <MailboxPage mailId={spendMail.id} />
+          </SidebarProvider>
+        </SharedTooltipProvider>
+      </ToastProvider>
+    </RegistryContext.Provider>,
+    { router: `/mailbox/${spendMail.id}` },
+  );
+
+  await expect.element(screen.getByText(/· \$420\/month/)).toBeVisible();
+  const guidelinesTrigger = screen.getByRole("button", { name: /Spend guidelines/ });
+  await expect.element(guidelinesTrigger).toBeVisible();
+  await guidelinesTrigger.click();
+  const guidelineText = screen.getByText(
+    "Approve recurring spend over $250 only with a cost breakdown.",
+  );
+  await expect.element(guidelineText).toBeVisible();
+  const rect = guidelineText.element().getBoundingClientRect();
+  guidelineText.element().dispatchEvent(
+    new PointerEvent("pointermove", {
+      bubbles: true,
+      pointerType: "mouse",
+      clientX: rect.left + 16,
+      clientY: rect.top + rect.height / 2,
+    }),
+  );
+  expect(page.getByRole("button", { name: "Comment on section" }).query()).toBeNull();
+
+  await screen.getByRole("button", { name: "cost breakdown" }).click();
+  const dialog = page.getByRole("dialog", { name: "Monthly cost breakdown" });
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /Primary database/ }).click();
+  await dialog.getByRole("button", { name: "Comment", exact: true }).click();
+  await dialog.getByRole("textbox").fill("Use 8 GB RAM first");
+  await dialog.getByRole("button", { name: "Save comment", exact: true }).click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(screen.getByText("1 comment ready")).toBeVisible();
+  await expect.element(screen.getByText("Use 8 GB RAM first")).toBeVisible();
+});
+
+it("renders a card in a bundled mail alongside a policy-agent question", async () => {
+  await page.viewport(1280, 800);
+  const bundledId = MailId.make("00000000-0000-4000-8000-000000000042");
+  const bundledMail = summaryMail(
+    bundledId,
+    "Release v2.5 to staging?",
+    { state: "open" },
+    {
+      questionCount: 2,
+      bundle: { id: bundledId, title: "Staging releases", message: "Two staging requests" },
+    },
+  );
+  using harness = createMailboxHarness(
+    { mails: [bundledMail], counts: { open: 1, incoming: 0 } },
+    [],
+    {
+      messages: {
+        [bundledMail.id]: [
+          {
+            by: "agent",
+            id: MailMessageId.make("00000000-0000-4000-8000-000000000096"),
+            seq: 1,
+            at: bundledMail.sentAt,
+            body: "Review [14 contract checks](card:checks) before staging.",
+            questions: [
+              {
+                id: "ship",
+                header: "Staging",
+                question: "Ship v2.5 to staging?",
+                card: "checks",
+                options: [{ label: "Ship" }, { label: "Hold" }],
+              },
+              {
+                id: "policy-agent:1",
+                header: "Policy",
+                question: "Allow automatic staging deploys?",
+                askedBy: "policy_agent",
+                options: [{ label: "Yes" }, { label: "Ask me" }],
+              },
+            ],
+            cards: {
+              checks: {
+                title: "14 contract checks",
+                preview: { show: "bullets", bullets: ["13 passed, 1 warning"] },
+                full: {
+                  preset: "results",
+                  rows: [
+                    {
+                      id: "latency",
+                      title: "Receipt PDF latency",
+                      state: "warning",
+                      detail: "p95 1.8s",
+                    },
+                  ],
+                },
+              },
+            },
+            files: [],
+          },
+        ],
+      },
+    },
+  );
+  await using screen = await render(
+    <RegistryContext.Provider value={harness.registry}>
+      <ToastProvider>
+        <SharedTooltipProvider>
+          <SidebarProvider>
+            <MailboxPage mailId={bundledMail.id} />
+          </SidebarProvider>
+        </SharedTooltipProvider>
+      </ToastProvider>
+    </RegistryContext.Provider>,
+    { router: `/mailbox/${bundledMail.id}` },
+  );
+
+  await screen.getByRole("button", { name: "Ship v2.5 to staging?" }).click();
+  const dialog = page.getByRole("dialog", { name: "14 contract checks" });
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /Receipt PDF latency/ }).click();
+  await dialog.getByRole("button", { name: "Comment", exact: true }).click();
+  await dialog.getByRole("textbox").fill("Watch PDF p95 after deploy");
+  await dialog.getByRole("button", { name: "Save comment", exact: true }).click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(screen.getByText("1 comment ready")).toBeVisible();
+
+  const policyGroup = screen.getByRole("group", { name: "Allow automatic staging deploys?" });
+  await policyGroup.getByRole("button", { name: "Ask me" }).click();
+  await expect
+    .element(policyGroup.getByRole("button", { name: "Ask me" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(screen.getByText("1 comment ready")).toBeVisible();
 });

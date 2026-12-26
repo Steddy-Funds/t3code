@@ -296,6 +296,20 @@ describe("the message a thread gets for a reply", () => {
     expect(read).toContain("3 errors in a.ts");
   });
 
+  it("includes both the bundle row line and card comment context on a bundled reply", () => {
+    const { text, read } = intoThread(
+      {
+        comments: [
+          { id: "c", text: "Why?", seq: 1, on: { what: "result", card: "checks", row: "types" } },
+        ],
+      },
+      { bundle: { mails: 2, row: 2 } },
+    );
+    expect(text).toContain("This reply went to 2 mails at once. Yours is row 2.");
+    expect(read).toContain('the result "Types" (failed) in "Checks"');
+    expect(read).toContain("3 errors in a.ts");
+  });
+
   it("carries an HTML card comment with its part and quoted text", () => {
     const { read } = intoThread({
       comments: [

@@ -22195,6 +22195,12 @@
     }
   ],
   "59afd81297c06cd5": "A chave continua neste Mac.",
+  "608efb69286a1ca9": "Concluir substituição da chave",
+  "6f2d012898b9c562": "Substituir chave",
+  "207a6e0a0dcabe7b": "Conclua a assinatura da nova chave com esta chave e remova a chave antiga.",
+  "03d1be0e4c7e0465": "A chave antiga assina a nova e depois é removida.",
+  "af95699b78530eef": "O Touch ID foi cancelado. Chave mantida neste Mac.",
+  "814bb0b632af9ceb": "Concluir substituição",
   "1ef6320c465e6a2b": "Remover pessoa",
   "3588bafff5742e17": "As mensagens assinadas antes continuam assinadas.",
   "948541569a76d0cc": [
@@ -22217,6 +22223,7 @@
   "b0ebb28b32c0e897": "Não foi possível criar a chave de assinatura",
   "9fd5c2383274ce3d": "Não foi possível salvar a remoção assinada neste Mac",
   "959bd561c3c2a3d2": "Não foi possível remover a chave",
+  "e0d262ca956be956": "Não foi possível substituir a chave",
   "77246f9ab406097a": "Não foi possível fixar a chave",
   "c93e10a90d5086c2": "Conecte uma máquina para consultar chaves do GitHub",
   "3e53b4124a67525d": "GitHub inacessível",

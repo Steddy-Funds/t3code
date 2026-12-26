@@ -23804,6 +23804,12 @@
     }
   ],
   "59afd81297c06cd5": "Klucz pozostał na tym Macu.",
+  "608efb69286a1ca9": "Dokończ wymianę klucza",
+  "6f2d012898b9c562": "Wymień klucz",
+  "207a6e0a0dcabe7b": "Dokończ podpisywanie nowego klucza tym kluczem, a następnie usuń stary klucz.",
+  "03d1be0e4c7e0465": "Stary klucz podpisuje nowy, a następnie zostaje usunięty.",
+  "af95699b78530eef": "Anulowano Touch ID. Klucz pozostał na tym Macu.",
+  "814bb0b632af9ceb": "Dokończ wymianę",
   "1ef6320c465e6a2b": "Usuń osobę",
   "3588bafff5742e17": "Wcześniej podpisane przez nią wiadomości pozostaną podpisane.",
   "948541569a76d0cc": [
@@ -23826,6 +23832,7 @@
   "b0ebb28b32c0e897": "Nie udało się utworzyć klucza podpisu",
   "9fd5c2383274ce3d": "Nie udało się zapisać podpisanego usunięcia na tym Macu",
   "959bd561c3c2a3d2": "Nie udało się usunąć klucza",
+  "e0d262ca956be956": "Nie udało się wymienić klucza",
   "77246f9ab406097a": "Nie udało się przypiąć klucza",
   "c93e10a90d5086c2": "Połącz maszynę, aby wyszukać klucze GitHub",
   "3e53b4124a67525d": "GitHub jest nieosiągalny",

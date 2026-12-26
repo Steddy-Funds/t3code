@@ -21876,6 +21876,12 @@
     }
   ],
   "59afd81297c06cd5": "Key kept on this Mac.",
+  "608efb69286a1ca9": "Finish replacing key",
+  "6f2d012898b9c562": "Replace key",
+  "207a6e0a0dcabe7b": "Finish signing the new key in with this key, then remove the old key.",
+  "03d1be0e4c7e0465": "The old key signs the new one in, then is removed.",
+  "af95699b78530eef": "Touch ID was cancelled. Key kept on this Mac.",
+  "814bb0b632af9ceb": "Finish replacing",
   "1ef6320c465e6a2b": "Remove person",
   "3588bafff5742e17": "Messages they signed before stay signed.",
   "948541569a76d0cc": [
@@ -21898,6 +21904,7 @@
   "b0ebb28b32c0e897": "Could not create signing key",
   "9fd5c2383274ce3d": "Could not save the signed removal on this Mac",
   "959bd561c3c2a3d2": "Could not remove key",
+  "e0d262ca956be956": "Could not replace key",
   "77246f9ab406097a": "Could not pin key",
   "c93e10a90d5086c2": "Connect a machine to look up GitHub keys",
   "3e53b4124a67525d": "GitHub not reachable",

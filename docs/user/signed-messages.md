@@ -35,8 +35,10 @@ A signature does not prove:
 - That an agent followed the instruction.
 - Privacy or encryption: signing proves authorship and integrity, not secrecy.
 
-## If you lose a key
+## If you replace or lose a key
 
-If you still have the old key, remove it on the Mac. Messages it signed stay valid and show when you removed it. Check each machine for pending removals. If another of your keys is still trusted there, it can sign the addition of your next key.
+To rotate a key you still have on your Mac, select **Replace** on its row. Your current key signs the new one in and is then removed, so your machines pick up the new key without pinning by hand. Put the new public key on GitHub the usual way. If a replacement stops halfway, select **Finish replacing** on the same row.
+
+To remove a key without replacing it, select the remove button on the Mac. Messages it signed stay valid and show when you removed it. Check each machine for pending removals. If another of your keys is still trusted there, it can sign the addition of your next key.
 
 On your new Mac, open **Settings → Identity**, create a new signing key, and select **Pin a new key** (or **Pin again** on each machine). Pinning by hand replaces the trust anchor on each selected machine and records a **Recovery break** in its key log so the reset stays visible.

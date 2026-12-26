@@ -22258,6 +22258,12 @@
     }
   ],
   "59afd81297c06cd5": "Schlüssel auf diesem Mac behalten.",
+  "608efb69286a1ca9": "Schlüsseltausch abschließen",
+  "6f2d012898b9c562": "Schlüssel ersetzen",
+  "207a6e0a0dcabe7b": "Signiere den neuen Schlüssel mit diesem Schlüssel zu Ende und entferne dann den alten Schlüssel.",
+  "03d1be0e4c7e0465": "Der alte Schlüssel signiert den neuen und wird dann entfernt.",
+  "af95699b78530eef": "Touch ID wurde abgebrochen. Schlüssel bleibt auf diesem Mac.",
+  "814bb0b632af9ceb": "Ersetzen abschließen",
   "1ef6320c465e6a2b": "Person entfernen",
   "3588bafff5742e17": "Zuvor signierte Nachrichten dieser Person bleiben signiert.",
   "948541569a76d0cc": [
@@ -22279,6 +22285,7 @@
   "b0ebb28b32c0e897": "Signaturschlüssel konnte nicht erstellt werden",
   "9fd5c2383274ce3d": "Die signierte Entfernung konnte auf diesem Mac nicht gespeichert werden",
   "959bd561c3c2a3d2": "Schlüssel konnte nicht entfernt werden",
+  "e0d262ca956be956": "Schlüssel konnte nicht ersetzt werden",
   "77246f9ab406097a": "Schlüssel konnte nicht angeheftet werden",
   "c93e10a90d5086c2": "Verbinde eine Maschine, um GitHub-Schlüssel abzurufen",
   "3e53b4124a67525d": "GitHub nicht erreichbar",

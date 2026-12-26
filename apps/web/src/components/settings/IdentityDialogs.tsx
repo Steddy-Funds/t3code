@@ -501,6 +501,92 @@ export function RemoveKeyDialog({
   );
 }
 
+export function ReplaceKeyDialog({
+  keyInfo,
+  error,
+  submitting,
+  onOpenChange,
+  onConfirm,
+}: {
+  readonly keyInfo: DesktopSigningKeyInfo | null;
+  readonly error: { readonly cancelled: true } | { readonly message: string } | null;
+  readonly submitting: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onConfirm: (key: DesktopSigningKeyInfo) => void;
+}) {
+  const pending = keyInfo?.replacementPending === true;
+  return (
+    <AlertDialog
+      open={keyInfo !== null}
+      onOpenChange={(open) => {
+        if (!submitting) onOpenChange(open);
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {pending ? <T>Finish replacing key</T> : <T>Replace key</T>}
+          </AlertDialogTitle>
+          {keyInfo !== null ? (
+            <AlertDialogDescription>
+              {pending ? (
+                <T>Finish signing the new key in with this key, then remove the old key.</T>
+              ) : (
+                <T>The old key signs the new one in, then is removed.</T>
+              )}
+            </AlertDialogDescription>
+          ) : null}
+        </AlertDialogHeader>
+        {keyInfo !== null ? (
+          <div className="px-6 pb-4">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+              <dt className="text-muted-foreground">
+                <T>GitHub</T>
+              </dt>
+              <dd className="text-foreground">{keyInfo.github}</dd>
+              <dt className="text-muted-foreground">
+                <T>Key</T>
+              </dt>
+              <dd className="font-mono text-xs text-foreground">
+                {formatFingerprintShort(keyInfo.fingerprint)}
+              </dd>
+            </dl>
+          </div>
+        ) : null}
+        {error && "cancelled" in error ? (
+          <p role="status" className="px-6 text-sm text-muted-foreground">
+            <T>Touch ID was cancelled. Key kept on this Mac.</T>
+          </p>
+        ) : error ? (
+          <p role="alert" className="px-6 text-sm text-destructive">
+            {error.message}
+          </p>
+        ) : null}
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" disabled={submitting} />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button
+            disabled={keyInfo === null || submitting}
+            onClick={() => {
+              if (keyInfo !== null) onConfirm(keyInfo);
+            }}
+          >
+            {submitting ? <LoaderCircleIcon className="animate-spin" /> : null}
+            {error !== null ? (
+              <T>Try again</T>
+            ) : pending ? (
+              <T>Finish replacing</T>
+            ) : (
+              <T>Replace key</T>
+            )}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
+
 export function RemovePersonDialog({
   person,
   submitting,

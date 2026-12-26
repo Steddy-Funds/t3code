@@ -22292,6 +22292,12 @@
     }
   ],
   "59afd81297c06cd5": "Clé conservée sur ce Mac.",
+  "608efb69286a1ca9": "Terminer le remplacement de la clé",
+  "6f2d012898b9c562": "Remplacer la clé",
+  "207a6e0a0dcabe7b": "Terminez la signature de la nouvelle clé avec celle-ci, puis supprimez l’ancienne clé.",
+  "03d1be0e4c7e0465": "L’ancienne clé signe la nouvelle, puis est supprimée.",
+  "af95699b78530eef": "Touch ID a été annulé. Clé conservée sur ce Mac.",
+  "814bb0b632af9ceb": "Terminer le remplacement",
   "1ef6320c465e6a2b": "Supprimer la personne",
   "3588bafff5742e17": "Les messages déjà signés par cette personne restent signés.",
   "948541569a76d0cc": [
@@ -22314,6 +22320,7 @@
   "b0ebb28b32c0e897": "Impossible de créer la clé de signature",
   "9fd5c2383274ce3d": "Impossible d’enregistrer la suppression signée sur ce Mac",
   "959bd561c3c2a3d2": "Impossible de supprimer la clé",
+  "e0d262ca956be956": "Impossible de remplacer la clé",
   "77246f9ab406097a": "Impossible d’épingler la clé",
   "c93e10a90d5086c2": "Connectez une machine pour rechercher des clés GitHub",
   "3e53b4124a67525d": "GitHub inaccessible",

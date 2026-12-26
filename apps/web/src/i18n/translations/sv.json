@@ -22047,6 +22047,12 @@
     }
   ],
   "59afd81297c06cd5": "Nyckeln finns kvar på den här datorn.",
+  "608efb69286a1ca9": "Slutför nyckelbyte",
+  "6f2d012898b9c562": "Byt nyckel",
+  "207a6e0a0dcabe7b": "Slutför signeringen av den nya nyckeln med denna nyckel och ta sedan bort den gamla.",
+  "03d1be0e4c7e0465": "Den gamla nyckeln signerar den nya och tas sedan bort.",
+  "af95699b78530eef": "Touch ID avbröts. Nyckeln behålls på denna Mac.",
+  "814bb0b632af9ceb": "Slutför byte",
   "1ef6320c465e6a2b": "Ta bort person",
   "3588bafff5742e17": "Meddelanden som personen signerade tidigare förblir signerade.",
   "948541569a76d0cc": [
@@ -22069,6 +22075,7 @@
   "b0ebb28b32c0e897": "Kunde inte skapa signeringsnyckel",
   "9fd5c2383274ce3d": "Det gick inte att spara den signerade borttagningen på den här datorn",
   "959bd561c3c2a3d2": "Kunde inte ta bort nyckeln",
+  "e0d262ca956be956": "Kunde inte byta nyckel",
   "77246f9ab406097a": "Kunde inte fästa nyckeln",
   "c93e10a90d5086c2": "Anslut en dator för att slå upp GitHub-nycklar",
   "3e53b4124a67525d": "GitHub kan inte nås",

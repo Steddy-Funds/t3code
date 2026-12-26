@@ -75,6 +75,7 @@ import {
   PinKeysDialog,
   RemoveKeyDialog,
   RemovePersonDialog,
+  ReplaceKeyDialog,
   type AddPersonFollowUp,
   type PinMachineCandidate,
 } from "./IdentityDialogs";
@@ -424,11 +425,15 @@ export function IdentitySettingsView({
   const [removeError, setRemoveError] = useState<
     { readonly cancelled: true } | { readonly message: string } | null
   >(null);
+  const [replaceError, setReplaceError] = useState<
+    { readonly cancelled: true } | { readonly message: string } | null
+  >(null);
   const [localRoster, setLocalRoster] = useState<IdentityRosterSnapshot | null>(null);
   const removals = localRoster ? savedRemovals(localRoster) : [];
   const [deliveryErrors, setDeliveryErrors] = useState<Record<string, string>>({});
   const [keyActionPending, setKeyActionPending] = useState(false);
   const [removingKey, setRemovingKey] = useState<DesktopSigningKeyInfo | null>(null);
+  const [replacingKey, setReplacingKey] = useState<DesktopSigningKeyInfo | null>(null);
 
   const [addPersonOpen, setAddPersonOpen] = useState(false);
   const [removingPerson, setRemovingPerson] = useState<AggregatedRosterPerson | null>(null);
@@ -918,6 +923,34 @@ export function IdentitySettingsView({
         : current,
     );
     setKeysState(deleted.value);
+  };
+
+  const handleReplaceKey = async (key: DesktopSigningKeyInfo) => {
+    const bridge = readDesktopIdentityBridge();
+    if (!bridge) return;
+    setKeyActionPending(true);
+    setReplaceError(null);
+    const replaced = await safeBridgeCall(() => bridge.replaceKey(key.fingerprint));
+    setKeyActionPending(false);
+    if (!replaced.ok) {
+      setReplaceError(
+        /touch id.*(?:cancel|denied)/iu.test(replaced.message)
+          ? { cancelled: true }
+          : { message: replaced.message || gt`Could not replace key` },
+      );
+      await refreshDesktopKeys();
+      return;
+    }
+    setReplacingKey(null);
+    setReplaceError(null);
+    setLocalPinRetry((current) =>
+      current &&
+      current.publicKey.trim().replaceAll("\r", "") === key.publicKey.trim().replaceAll("\r", "")
+        ? null
+        : current,
+    );
+    setKeysState(replaced.value);
+    await refreshLocalRoster(bridge);
   };
 
   const handleSetDefaultKey = async (fingerprint: string) => {
@@ -1631,6 +1664,18 @@ export function IdentitySettingsView({
                       )}
 
                       <Button
+                        size="xs"
+                        variant="ghost"
+                        disabled={keyActionPending}
+                        onClick={() => {
+                          setReplaceError(null);
+                          setReplacingKey(key);
+                        }}
+                      >
+                        {key.replacementPending ? <T>Finish replacing</T> : <T>Replace</T>}
+                      </Button>
+
+                      <Button
                         size="icon-xs"
                         variant="ghost-destructive"
                         aria-label={gt`Remove key for ${{ github: key.github }}`}
@@ -2241,6 +2286,19 @@ export function IdentitySettingsView({
           onSubmit={(input) => void handleCreateAdditionalKey(input)}
         />
       ) : null}
+
+      <ReplaceKeyDialog
+        keyInfo={replacingKey}
+        error={replaceError}
+        submitting={keyActionPending}
+        onOpenChange={(open) => {
+          if (!open) {
+            setReplacingKey(null);
+            setReplaceError(null);
+          }
+        }}
+        onConfirm={(key) => void handleReplaceKey(key)}
+      />
 
       <RemoveKeyDialog
         keyInfo={removingKey}

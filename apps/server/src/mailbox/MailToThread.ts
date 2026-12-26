@@ -22,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 
 import type * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -41,6 +42,7 @@ import * as ReplyAttachments from "./ReplyAttachments.ts";
 
 const HELD_CHECK = Duration.seconds(5);
 const LONGEST_PAUSE_MS = 5 * 60_000;
+const isSignedOnlyRejection = Schema.is(ThreadMessageIntake.SignedOnlyRejectionError);
 
 const growingPause = (failures: number) =>
   Duration.millis(Math.min(LONGEST_PAUSE_MS, 1_000 * 2 ** failures));
@@ -318,7 +320,7 @@ const make = Effect.gen(function* () {
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
         const failure = Cause.squash(cause);
-        if (failure instanceof ThreadMessageIntake.SignedOnlyRejectionError) {
+        if (isSignedOnlyRejection(failure)) {
           const log = !signedOnlyWarned ? Effect.logWarning : Effect.logDebug;
           return log("mail reply refused while Signed only is on; waiting to retry", {
             mailId,

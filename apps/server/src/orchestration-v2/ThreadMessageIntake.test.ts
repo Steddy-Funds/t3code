@@ -2817,7 +2817,9 @@ it.effect(
         expect(agentFeedbackMsg?.createdBy).toBe("agent");
         expect(agentFeedbackMsg?.creationSource).toBe("mcp");
         expect(agentFeedbackMsg?.signature).toBeUndefined();
-        expect(messageStanding(agentFeedbackMsg!)).toBe("agent");
+        expect(messageStanding(agentFeedbackMsg!, { keys: (yield* roster.current).keys })).toBe(
+          "agent",
+        );
         expect(
           withMessageSenderNote(agentFeedbackMsg!, agentFeedbackMsg!.text, {
             keys: (yield* roster.current).keys,
@@ -2844,7 +2846,9 @@ it.effect(
         expect(agentAnswerMsg?.createdBy).toBe("agent");
         expect(agentAnswerMsg?.creationSource).toBe("mcp");
         expect(agentAnswerMsg?.signature).toBeUndefined();
-        expect(messageStanding(agentAnswerMsg!)).toBe("agent");
+        expect(messageStanding(agentAnswerMsg!, { keys: (yield* roster.current).keys })).toBe(
+          "agent",
+        );
         expect(
           withMessageSenderNote(agentAnswerMsg!, agentAnswerMsg!.text, {
             keys: (yield* roster.current).keys,

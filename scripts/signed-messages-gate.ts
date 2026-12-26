@@ -11,7 +11,6 @@ import {
   IsoDateTime,
   MessageId,
   ORCHESTRATION_PROTOCOL_VERSION,
-  ProjectId,
   ProviderInstanceId,
   type SignedRosterEntry,
   type SignedStatement,
@@ -70,33 +69,32 @@ const fail = (message: string, seen?: unknown) =>
 const ensure = (what: string, holds: boolean, seen?: unknown) =>
   holds ? Effect.void : Effect.fail(fail(what, seen));
 
-const until = <A, E, R>(
+const until = Effect.fn("signedMessagesGate.until")(function* <A, E, R>(
   what: string,
   look: Effect.Effect<A | null, E, R>,
   within: Duration.Input = Duration.seconds(30),
-) =>
-  Effect.gen(function* () {
-    const last = yield* Ref.make<string>("no attempt completed");
-    return yield* look.pipe(
-      Effect.tap((found) => Ref.set(last, found === null ? "null" : "matched")),
-      Effect.tapError((error) => Ref.set(last, `error: ${String(error)}`)),
-      Effect.filterOrFail(
-        (found) => found !== null,
-        () => new GateError({ message: "not yet" }),
-      ),
-      Effect.map((found) => found as A),
-      Effect.retry({ schedule: Schedule.spaced(Duration.millis(200)) }),
-      Effect.timeoutOrElse({
-        duration: within,
-        orElse: () =>
-          Ref.get(last).pipe(
-            Effect.flatMap(
-              (seen) => new GateError({ message: `timed out: ${what} (last: ${seen})` }),
-            ),
+) {
+  const last = yield* Ref.make<string>("no attempt completed");
+  return yield* look.pipe(
+    Effect.tap((found) => Ref.set(last, found === null ? "null" : "matched")),
+    Effect.tapError((error) => Ref.set(last, `error: ${String(error)}`)),
+    Effect.filterOrFail(
+      (found) => found !== null,
+      () => new GateError({ message: "not yet" }),
+    ),
+    Effect.map((found) => found as A),
+    Effect.retry({ schedule: Schedule.spaced(Duration.millis(200)) }),
+    Effect.timeoutOrElse({
+      duration: within,
+      orElse: () =>
+        Ref.get(last).pipe(
+          Effect.flatMap((seen) =>
+            Effect.fail(new GateError({ message: `timed out: ${what} (last: ${seen})` })),
           ),
-      }),
-    );
-  });
+        ),
+    }),
+  );
+});
 
 const PromptLine = Schema.Struct({ sessionId: Schema.String, prompt: Schema.String });
 const AnswerLine = Schema.Struct({ as: Schema.String, answer: Schema.Unknown });
@@ -108,15 +106,23 @@ const makeSigningKeys = (stateDir: string, path: Path.Path) => {
     ElectronSafeStorage.ElectronSafeStorage.of({
       isEncryptionAvailable: Effect.succeed(true),
       selectedStorageBackend: Effect.succeedNone,
-      encryptString: (plaintext) =>
-        Effect.succeed(Buffer.concat([prefix, Buffer.from(plaintext).reverse()])),
-      decryptString: (ciphertext) =>
-        Effect.succeed(Buffer.from(ciphertext.subarray(prefix.length)).reverse().toString("utf8")),
+      encryptString: Effect.fn("ElectronSafeStorage.ElectronSafeStorage.encryptString")(
+        (plaintext: string) =>
+          Effect.succeed(Buffer.concat([prefix, Buffer.from(plaintext).reverse()])),
+      ),
+      decryptString: Effect.fn("ElectronSafeStorage.ElectronSafeStorage.decryptString")(
+        (ciphertext: Uint8Array) =>
+          Effect.succeed(
+            Buffer.from(ciphertext.subarray(prefix.length)).reverse().toString("utf8"),
+          ),
+      ),
     }),
   );
   const touchIdLayer = Layer.succeed(
     TouchId.TouchId,
-    TouchId.TouchId.of({ authorize: () => Effect.void }),
+    TouchId.TouchId.of({
+      authorize: Effect.fn("TouchId.TouchId.authorize")(() => Effect.void),
+    }),
   );
   const desktopEnvLayer = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
     path,
@@ -179,7 +185,7 @@ const runGpg = Effect.fn("signedMessagesGate.runGpg")(function* (input: {
 
 const hexSha256 = (bytes: Uint8Array) =>
   Effect.promise(async () => {
-    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    const hash = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
     return Array.from(new Uint8Array(hash))
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
@@ -1183,6 +1189,7 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
         "Gate 4 child thread quote points to first original on alpha",
         betaQuoteRecord !== undefined &&
           betaQuoteRecord.kind === "quote" &&
+          "request" in betaQuoteRecord &&
           "messageId" in betaQuoteRecord.request &&
           betaQuoteRecord.request.messageId === originMsgId &&
           betaQuoteRecord.request.threadId === t4 &&
@@ -1342,13 +1349,13 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
       const holderBeforeNotify = yield* alpha.rpc((c) =>
         c["orchestration.getThreadProjection"]({
           threadId: holderThread,
-          fields: ["messages"],
+          fields: ["messages", "turnItems"],
         }),
       );
       const activeBeforeNotify = yield* alpha.rpc((c) =>
         c["orchestration.getThreadProjection"]({
           threadId: activeHolderThread,
-          fields: ["messages"],
+          fields: ["messages", "turnItems"],
         }),
       );
       yield* ensure(
@@ -1357,7 +1364,9 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
         holderBeforeNotify.thread.settledAt,
       );
       const settledCountBeforeNotify = holderBeforeNotify.messages.length;
+      const settledTurnItemCountBeforeNotify = holderBeforeNotify.turnItems.length;
       const activeIdsBeforeNotify = new Set(activeBeforeNotify.messages.map((m) => m.id));
+      const activeTurnItemIdsBeforeNotify = new Set(activeBeforeNotify.turnItems.map((i) => i.id));
 
       const originRef = {
         environmentId: alpha.environmentId,
@@ -1447,16 +1456,17 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
           .rpc((c) =>
             c["orchestration.getThreadProjection"]({
               threadId: activeHolderThread,
-              fields: ["messages"],
+              fields: ["messages", "turnItems"],
             }),
           )
           .pipe(
             Effect.map((proj) =>
-              proj.messages.some(
-                (m) =>
-                  !activeIdsBeforeNotify.has(m.id) &&
-                  (m.id.startsWith("message:override-notify:") ||
-                    m.notification?.source.kind === "system"),
+              proj.turnItems.some(
+                (item) =>
+                  !activeTurnItemIdsBeforeNotify.has(item.id) &&
+                  item.type === "notification" &&
+                  (item.resumeMessageId?.startsWith("message:override-notify:") ||
+                    item.source.kind === "system"),
               )
                 ? proj
                 : null,
@@ -1470,35 +1480,43 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
         alpha.rpc((c) =>
           c["orchestration.getThreadProjection"]({
             threadId: activeHolderThread,
-            fields: ["messages"],
+            fields: ["messages", "turnItems"],
           }),
         ),
         alpha.rpc((c) =>
           c["orchestration.getThreadProjection"]({
             threadId: holderThread,
-            fields: ["messages"],
+            fields: ["messages", "turnItems"],
           }),
         ),
       ]);
-      const newActiveNotices = activeAfterIdle.messages.filter(
-        (m) =>
-          !activeIdsBeforeNotify.has(m.id) &&
-          (m.id.startsWith("message:override-notify:") || m.notification?.source.kind === "system"),
+      const newActiveNotices = activeAfterIdle.turnItems.filter(
+        (item) =>
+          !activeTurnItemIdsBeforeNotify.has(item.id) &&
+          item.type === "notification" &&
+          (item.resumeMessageId?.startsWith("message:override-notify:") ||
+            item.source.kind === "system"),
       );
+      const notice = newActiveNotices[0];
+      const noticeText =
+        notice && notice.type === "notification" ? `${notice.summary}\n${notice.detail ?? ""}` : "";
       yield* ensure(
         "Gate 10 active holder got exactly one withdrawal notice after idle; settled holder stayed settled without waking",
         newActiveNotices.length === 1 &&
-          (newActiveNotices[0]!.text.includes(retractReason) ||
-            newActiveNotices[0]!.text.includes("withdrawn")) &&
+          (noticeText.includes(retractReason) || noticeText.includes("withdrawn")) &&
+          activeAfterIdle.messages.length > activeIdsBeforeNotify.size &&
           holderAfterNotify.messages.length === settledCountBeforeNotify &&
+          holderAfterNotify.turnItems.length === settledTurnItemCountBeforeNotify &&
           holderAfterNotify.thread.settledAt !== null,
         {
           activeBeforeCount: activeIdsBeforeNotify.size,
           activeAfterCount: activeAfterIdle.messages.length,
-          newActiveNoticeIds: newActiveNotices.map((m) => m.id),
-          newActiveNoticeText: newActiveNotices[0]?.text,
+          newActiveNoticeIds: newActiveNotices.map((item) => item.id),
+          newActiveNoticeText: noticeText,
           settledBefore: settledCountBeforeNotify,
           settledAfter: holderAfterNotify.messages.length,
+          settledTurnItemsBefore: settledTurnItemCountBeforeNotify,
+          settledTurnItemsAfter: holderAfterNotify.turnItems.length,
           settledAt: holderAfterNotify.thread.settledAt,
         },
       );

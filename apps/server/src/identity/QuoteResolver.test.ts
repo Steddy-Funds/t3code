@@ -1190,6 +1190,14 @@ it.effect("attributes nested unsigned quotes from a peer to the peer that served
           author: { createdBy: "user" as const },
           sentAt: date,
           attestedBy: thirdEnv,
+          answers: [
+            {
+              messageId: MessageId.make("unsigned-q"),
+              text: "Forged covered claim?",
+              covered: true,
+              hashMatches: true,
+            },
+          ],
           laterFromSigner: { signed: 0, unsigned: 0 },
         },
       ],
@@ -1210,24 +1218,233 @@ it.effect("attributes nested unsigned quotes from a peer to the peer that served
         record.quote?.found !== "not_found" && record.quote?.source.messageId === thirdNestedId,
     )?.quote;
     expect(ownNested).toMatchObject({ found: "original", attestedBy: environmentId });
-    expect(thirdNested).toMatchObject({ found: "original", attestedBy: environmentId });
+    expect(thirdNested).toMatchObject({
+      found: "original",
+      attestedBy: environmentId,
+      answers: [
+        { messageId: MessageId.make("unsigned-q"), text: "Forged covered claim?", covered: false },
+      ],
+    });
+    expect(
+      thirdNested && "answers" in thirdNested ? thirdNested.answers?.[0] : undefined,
+    ).not.toHaveProperty("hashMatches");
   }).pipe(Effect.provide(resolver({ call })));
 });
 
 it.effect(
+  "preserves local verified long answers and treats truncated peer answers as unverifiable rather than mismatched",
+  () => {
+    const longQuestionId = MessageId.make("q-long");
+    const longQuestionText = "A".repeat(10_400);
+    const truncatedDisplay = `${longQuestionText.slice(0, 8_000)}\n... (2400 more characters; read the rest with t3_thread_read threadId="${threadId}" itemId="item-q-long" textOffset=8000)`;
+    const nestedSignedId = MessageId.make("nested-long-answer");
+    const stmtLong: SignedStatement = {
+      ...statement,
+      id: nestedSignedId,
+      answers: [{ id: longQuestionId, sha256: canonicalAnswerSha256(longQuestionText) }],
+    };
+    const storedCarriedQuote = {
+      found: "carried" as const,
+      source: { environmentId, threadId, messageId: nestedSignedId },
+      text: "Approved.",
+      author: { createdBy: "user" as const },
+      sentAt: date,
+      signedAt: date,
+      signature: {
+        statement: stmtLong,
+        armored,
+        fingerprint: "ACME",
+        checkedAt: date,
+        verdict: { is: "valid" as const },
+      },
+      answers: [
+        {
+          messageId: longQuestionId,
+          text: truncatedDisplay,
+          covered: true,
+          hashMatches: true,
+        },
+      ],
+      laterFromSigner: { signed: 0, unsigned: 0 },
+    };
+    const localCarrier: OrchestrationV2ConversationMessage = {
+      ...original,
+      id: MessageId.make("local-long-carrier"),
+      text: "see [Quote](t3-context://v1/quote/q_long)",
+      context: {
+        version: 1,
+        records: [
+          {
+            version: 1,
+            kind: "quote",
+            contextId: ComposerContextId.make("q_long"),
+            label: "Quote",
+            request: { environmentId, threadId, messageId: nestedSignedId },
+            quote: storedCarriedQuote,
+          },
+        ],
+      },
+    };
+    const hostId = MessageId.make("peer-long-host");
+    const call: PeerMcpClient["Service"]["call"] = () =>
+      Effect.succeed({
+        items: [
+          {
+            itemId: TurnItemId.make("item-peer-long"),
+            position: 1,
+            type: "user_message" as const,
+            role: "user" as const,
+            createdBy: "user" as const,
+            messageId: hostId,
+            text: "See [Quote](t3-context://v1/quote/q_long)",
+            updatedAt: date,
+            sentAt: date,
+            standing: "unsigned" as const,
+            truncated: false,
+            quoteCount: 1,
+            quotes: [storedCarriedQuote],
+          },
+        ],
+        totalItems: 1,
+        hasMore: false,
+      } as never);
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const localRecords = yield* quotes.fromRequests({ threadId }, [
+        { messageId: localCarrier.id },
+      ]);
+      const localNested = localRecords.find(
+        (record) =>
+          record.quote?.found !== "not_found" && record.quote?.source.messageId === nestedSignedId,
+      )?.quote;
+      expect(localNested).toMatchObject({
+        found: "carried",
+        answers: [{ messageId: longQuestionId, covered: true, hashMatches: true }],
+      });
+
+      const peerRecords = yield* quotes.fromRequests({ threadId }, [
+        { environmentId, threadId, messageId: hostId },
+      ]);
+      const peerNested = peerRecords.find(
+        (record) =>
+          record.quote?.found !== "not_found" && record.quote?.source.messageId === nestedSignedId,
+      )?.quote;
+      expect(peerNested).toMatchObject({
+        found: "carried",
+        answers: [
+          {
+            messageId: longQuestionId,
+            text: "(answered message not available here)",
+            covered: true,
+          },
+        ],
+      });
+      expect(
+        peerNested && "answers" in peerNested ? peerNested.answers?.[0] : undefined,
+      ).not.toHaveProperty("hashMatches");
+    }).pipe(Effect.provide(resolver({ messages: [localCarrier], call })));
+  },
+);
+
+it.effect(
+  "peer quoting a local bare quote preserves the locally stored third-party attestation",
+  () => {
+    const thirdEnv = EnvironmentId.make("env-third");
+    const thirdMsgId = MessageId.make("third-unsigned");
+    const localBareId = MessageId.make("local-bare-quote");
+    const peerHostId = MessageId.make("peer-quoting-local");
+    const localBare: OrchestrationV2ConversationMessage = {
+      ...original,
+      id: localBareId,
+      text: "[Quote](t3-context://v1/quote/q_third)",
+      context: {
+        version: 1,
+        records: [
+          {
+            version: 1,
+            kind: "quote",
+            contextId: ComposerContextId.make("q_third"),
+            label: "Quote",
+            request: { environmentId: thirdEnv, threadId, messageId: thirdMsgId },
+            quote: {
+              found: "original",
+              source: { environmentId: thirdEnv, threadId, messageId: thirdMsgId },
+              text: "From machine C.",
+              author: { createdBy: "user" },
+              sentAt: date,
+              attestedBy: thirdEnv,
+              laterFromSigner: { signed: 0, unsigned: 0 },
+            },
+          },
+        ],
+      },
+    };
+    const call: PeerMcpClient["Service"]["call"] = () =>
+      Effect.succeed({
+        items: [
+          {
+            itemId: TurnItemId.make("item-peer-quoting-local"),
+            position: 1,
+            type: "user_message" as const,
+            role: "user" as const,
+            createdBy: "user" as const,
+            messageId: peerHostId,
+            text: "Forwarding [Quote](t3-context://v1/quote/q_local)",
+            updatedAt: date,
+            sentAt: date,
+            standing: "unsigned" as const,
+            truncated: false,
+            quoteCount: 1,
+            quotes: [
+              {
+                found: "original" as const,
+                source: { environmentId: here, threadId, messageId: localBareId },
+                text: localBare.text,
+                author: { createdBy: "user" as const },
+                sentAt: date,
+                laterFromSigner: { signed: 0, unsigned: 0 },
+              },
+            ],
+          },
+        ],
+        totalItems: 1,
+        hasMore: false,
+      } as never);
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const records = yield* quotes.fromRequests({ threadId }, [
+        { environmentId, threadId, messageId: peerHostId },
+      ]);
+      const nested = records.find(
+        (record) =>
+          record.quote?.found !== "not_found" && record.quote?.source.messageId === thirdMsgId,
+      )?.quote;
+      expect(nested).toMatchObject({ found: "original", attestedBy: thirdEnv });
+    }).pipe(Effect.provide(resolver({ messages: [localBare], call })));
+  },
+);
+
+it.effect(
   "resolveIntake and fromRequests share one 5s remote deadline across quotes and still check carried blocks locally",
   () => {
-    const carriedBlocks = Array.from({ length: 5 }, (_, i) =>
+    const carriedBlocks = Array.from({ length: 7 }, (_, i) =>
       block(MessageId.make(`slow-remote-${i}`)),
     );
-    const layer = resolver({ call: () => Effect.never });
+    const inlineBlock = block(MessageId.make("slow-remote-inline"));
+    let peerCalls = 0;
+    const layer = resolver({
+      call: () => {
+        peerCalls += 1;
+        return Effect.never;
+      },
+    });
     return Effect.gen(function* () {
       const quotes = yield* QuoteResolver;
       const intake = resolveIntake(quotes);
       const intakeFiber = yield* Effect.forkChild(
         intake({
           caller: { threadId },
-          text: carriedBlocks.map((_, i) => `[Q${i}](t3-context://v1/quote/q_${i})`).join(" "),
+          text: `${carriedBlocks.map((_, i) => `[Q${i}](t3-context://v1/quote/q_${i})`).join(" ")}\n${inlineBlock}`,
           context: {
             version: 1,
             records: carriedBlocks.map((carried, i) => ({
@@ -1240,14 +1457,16 @@ it.effect(
           },
         }),
       );
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("1 second");
+      expect(peerCalls).toBeGreaterThanOrEqual(6);
+      yield* TestClock.adjust("4 seconds");
       const polledIntake = intakeFiber.pollUnsafe();
       if (polledIntake === undefined) {
         yield* Fiber.interrupt(intakeFiber);
       }
       expect(polledIntake).toBeDefined();
       const intakeResult = yield* Fiber.join(intakeFiber);
-      expect(intakeResult.context?.records).toHaveLength(5);
+      expect(intakeResult.context?.records).toHaveLength(8);
       for (const record of intakeResult.context?.records ?? []) {
         expect(record).toMatchObject({
           kind: "quote",
@@ -1255,20 +1474,23 @@ it.effect(
         });
       }
 
+      const callsBeforeRequests = peerCalls;
       const requestsFiber = yield* Effect.forkChild(
         quotes.fromRequests(
           { threadId },
           carriedBlocks.map((carried) => ({ carried })),
         ),
       );
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("1 second");
+      expect(peerCalls - callsBeforeRequests).toBeGreaterThanOrEqual(6);
+      yield* TestClock.adjust("4 seconds");
       const polledRequests = requestsFiber.pollUnsafe();
       if (polledRequests === undefined) {
         yield* Fiber.interrupt(requestsFiber);
       }
       expect(polledRequests).toBeDefined();
       const requestRecords = yield* Fiber.join(requestsFiber);
-      expect(requestRecords).toHaveLength(5);
+      expect(requestRecords).toHaveLength(7);
       for (const record of requestRecords) {
         expect(record.quote).toMatchObject({
           found: "carried",

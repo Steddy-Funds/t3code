@@ -25,6 +25,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -42,12 +43,14 @@ const layerMailbox = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
   Layer.provide(Layer.mergeAll(MailWriter.layer, MailScreener.layer, MailPush.layer)),
 );
 
-/** What outlives a restart: the database, the T3 home and the clock. */
 export const layerMachine = Layer.mergeAll(
   SqlitePersistence.layerMemory,
   ServerSettings.layerTest(),
-  ServerConfig.layerTest(process.cwd(), { prefix: "t3-mailbox-test-" }),
-).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  ServerSecretStore.layer,
+).pipe(
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mailbox-test-" })),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
 
 export const startMailbox = Effect.gen(function* () {
   const scope = yield* Scope.fork(yield* Effect.scope);

@@ -23,7 +23,7 @@ export const ReadPromptIdentity = Context.Reference<Read>(
 
 type OverridesReader = Overrides.Overrides["Service"]["ofMany"];
 
-export class PromptIdentityOverridesBridge extends Context.Service<
+class PromptIdentityOverridesBridge extends Context.Service<
   PromptIdentityOverridesBridge,
   {
     readonly set: (read: OverridesReader) => Effect.Effect<void>;

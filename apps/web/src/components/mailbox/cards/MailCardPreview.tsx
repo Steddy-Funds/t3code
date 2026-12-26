@@ -432,6 +432,7 @@ function DrawingPreviewFrame({
   }
   return (
     <div
+      inert
       className="overflow-hidden rounded-md border border-border bg-background"
       style={{ height }}
     >

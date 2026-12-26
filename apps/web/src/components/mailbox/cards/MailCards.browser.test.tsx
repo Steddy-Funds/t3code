@@ -147,7 +147,7 @@ const mail = Schema.decodeSync(MailDetail)({
         },
         flow: {
           title: "Checkout review",
-          preview: { show: "drawing", html: "flow.html" },
+          preview: { show: "drawing", html: "flow.html", note: "Checkout walkthrough" },
           full: { preset: "html", file: "flow.html" },
         },
         spec: {
@@ -618,17 +618,28 @@ it("keeps page text out of the reader's own comment and queues both part and who
     </RegistryContext>,
     { router: `/mailbox/${mailId}` },
   );
-  await screen.getByRole("button", { name: "checkout flow" }).click();
-  const dialog = page.getByRole("dialog", { name: "Checkout review" });
-  registry
-    .ensureNode(environmentSession.preparedConnectionValueAtom(environmentId))
-    .setInitialValue(preparedConnection);
-  registry.ensureNode(url).setInitialValue(
-    AsyncResult.success({
-      relativeUrl: `data:text/html,${encodeURIComponent(html)}`,
-      expiresAt: 4_000_000_000_000,
-    }),
+  const loadPage = () => {
+    registry
+      .ensureNode(environmentSession.preparedConnectionValueAtom(environmentId))
+      .setInitialValue(preparedConnection);
+    registry.ensureNode(url).setInitialValue(
+      AsyncResult.success({
+        relativeUrl: `data:text/html,${encodeURIComponent(html)}`,
+        expiresAt: 4_000_000_000_000,
+      }),
+    );
+  };
+  await screen.getByRole("button", { name: "checkout flow" }).hover();
+  await expect.element(page.getByText("Checkout walkthrough")).toBeVisible();
+  loadPage();
+  const preview = page.elementLocator(
+    document.querySelector<HTMLElement>('[data-mail-card-preview="flow"]')!,
   );
+  await expect.element(preview.getByTitle("Cart")).toBeVisible();
+  await preview.click();
+  const dialog = page.getByRole("dialog", { name: "Checkout review" });
+  await expect.element(dialog).toBeVisible();
+  loadPage();
   await expect.element(dialog.getByTitle("Cart")).toBeVisible();
   const frame = page.frameLocator(dialog.getByTitle("Cart"));
   await frame.getByText("Approve payment").click();

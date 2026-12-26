@@ -1872,9 +1872,7 @@ it("every word sent by a thread composer panel fill is visible on screen", async
 
 const panelPicker = (title: string) =>
   page.frameLocator(
-    page
-      .frameLocator(page.getByTitle(title, { exact: true }))
-      .getByTitle(title, { exact: true }),
+    page.frameLocator(page.getByTitle(title, { exact: true })).getByTitle(title, { exact: true }),
   );
 
 async function answerPanelPage(picks: ReadonlyArray<string>): Promise<Disposable> {
@@ -2056,9 +2054,7 @@ it("a mail panel's new pick replaces its last one after Undo and after another m
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const pick = async (mail: MailDetail, option: string) => {
-    await expect
-      .element(page.getByTitle(`${mail.title} options`, { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByTitle(`${mail.title} options`, { exact: true })).toBeVisible();
     await panelPicker(`${mail.title} options`).getByRole("button", { name: option }).click();
   };
 

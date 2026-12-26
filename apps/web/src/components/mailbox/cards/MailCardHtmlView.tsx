@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import {
   clampHtmlRenderHeight,
+  HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_FULLSCREEN_PARAM,
   type HtmlRenderCommentPart,
 } from "@t3tools/shared/htmlRender";
@@ -16,12 +17,16 @@ import { T, useGT } from "gt-react";
 import { CircleAlertIcon, MessageCircleIcon, Trash2Icon } from "lucide-react";
 import { type RefObject, useImperativeHandle, useState } from "react";
 
-import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
+import { useBoxWidth } from "~/hooks/useBoxWidth";
+import { useFramedPage } from "~/hooks/useFramedPage";
+import { useHtmlRenderStill } from "~/hooks/useHtmlRenderStill";
+import { usePageAddress } from "~/hooks/usePageAddress";
 import { cn, randomUUID } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
 import { HtmlRenderDocument } from "../../files/BrowserDocumentFrame";
+import { FramedPage } from "../../files/FramedPage";
 import { Button } from "../../ui/button";
 import { Skeleton } from "../../ui/skeleton";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
@@ -119,6 +124,7 @@ export function MailCardHtmlView({
         </p>
       ) : (
         <HtmlCardFrame
+          key={`${canComment ? "comment" : "read"} ${file.sha256}`}
           environmentId={mailRef.environmentId}
           mailId={mailRef.mailId}
           title={file.page?.title ?? card.title}
@@ -256,25 +262,27 @@ function HtmlCardFrame({
   readonly onCommentPart: ((context: HtmlRenderCommentPart) => void) | undefined;
   readonly onUnhandledEscape?: (() => void) | undefined;
 }) {
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const assetUrl = useLongLivedAssetUrl(loadedSrc === null ? environmentId : null, {
-    _tag: "mail-file",
-    mailId,
-    sha256: file.sha256,
-  });
-  if (loadedSrc === null && assetUrl._tag === "Success") {
-    setLoadedSrc(assetUrl.url);
-  }
+  const resource = { _tag: "mail-file", mailId, sha256: file.sha256 } as const;
+  const { src, failed, renewSrc, prepare, renew } = usePageAddress(environmentId, resource);
+  const page = useFramedPage();
+  const { width, boxRef } = useBoxWidth(HTML_RENDER_COLUMN_WIDTH);
+  const still = useHtmlRenderStill(JSON.stringify(resource), src, width, renewSrc);
   const [contentHeight, setContentHeight] = useState<number>();
   const height = clampHtmlRenderHeight(
-    contentHeight ?? file.page?.height ?? DEFAULT_HTML_CARD_HEIGHT,
+    (page.keepsHeight ? contentHeight : undefined) ??
+      still?.height ??
+      file.page?.height ??
+      DEFAULT_HTML_CARD_HEIGHT,
   );
 
-  if (loadedSrc === null) {
-    return assetUrl._tag === "Failure" ? (
+  if (src === null) {
+    return failed ? (
       <p role="alert" className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
         <CircleAlertIcon aria-hidden className="size-4 shrink-0" />
         <T>This page couldn't be loaded.</T>
+        <Button size="xs" variant="outline" onClick={() => void renew()}>
+          <T>Try again</T>
+        </Button>
       </p>
     ) : (
       <Skeleton className="h-64 w-full" />
@@ -282,18 +290,21 @@ function HtmlCardFrame({
   }
   return (
     <div
+      ref={boxRef}
       className="overflow-hidden rounded-lg border border-border bg-background"
       style={{ height }}
     >
-      <HtmlRenderDocument
-        key={onCommentPart === undefined ? "read" : "comment"}
-        src={htmlCardSrc(loadedSrc, onUnhandledEscape !== undefined)}
-        title={title}
-        className="block size-full"
-        onContentHeight={setContentHeight}
-        onCommentPart={onCommentPart}
-        {...(onUnhandledEscape === undefined ? {} : { onUnhandledEscape })}
-      />
+      <FramedPage page={page} title={title} still={still} className="size-full" prepare={prepare}>
+        <HtmlRenderDocument
+          frameRef={page.frameRef}
+          src={htmlCardSrc(src, onUnhandledEscape !== undefined)}
+          title={title}
+          className="block size-full"
+          onContentHeight={setContentHeight}
+          onCommentPart={onCommentPart}
+          {...(onUnhandledEscape === undefined ? {} : { onUnhandledEscape })}
+        />
+      </FramedPage>
     </div>
   );
 }

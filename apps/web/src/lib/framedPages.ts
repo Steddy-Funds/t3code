@@ -203,7 +203,7 @@ function createGuard(view: Window) {
     }
     if (entered !== undefined) resume(entered);
     leaveAllBut(entered);
-    if (still?.sandbox.length !== 0) return;
+    if (!still || still.sandbox.contains("allow-scripts")) return;
     still.blur();
     if (lastFocused?.isConnected) lastFocused.focus({ preventScroll: true });
   };

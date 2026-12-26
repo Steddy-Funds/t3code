@@ -8,7 +8,9 @@ import {
   type ComposerPanelOwner,
   composerPanelFillFor,
   forgetComposerPanelFill,
+  composerPanelStateFor,
   pickComposerPanelFill,
+  putBackComposerPanelFill,
   REMEMBERED_COMPOSER_PANEL_FILLS,
   rememberedComposerPanelFillAtom,
   takeBackComposerPanelFill,
@@ -87,9 +89,62 @@ describe("the last pick of an agent panel", () => {
     const draft = draftOf();
     pickComposerPanelFill(registry, panelOf(mail), "Approve Option B", draft);
     const refusing = { read: draft.read, write: () => false };
-    expect(pickComposerPanelFill(registry, panelOf(mail), "Too long", refusing)).toBe(false);
+    expect(pickComposerPanelFill(registry, panelOf(mail), "Too long", refusing).picked).toBe(false);
     pickComposerPanelFill(registry, panelOf(mail), "Approve Option C", draft);
     expect(draft.text).toBe("Approve Option C");
+  });
+
+  it("keeps the panel's state until its next pick, and gives it to no other panel", () => {
+    const registry = AtomRegistry.make();
+    const draft = draftOf();
+    const stateIn = (key: ComposerPanelKey) =>
+      composerPanelStateFor(registry.get(rememberedComposerPanelFillAtom(key)), key);
+    pickComposerPanelFill(registry, panelOf(mail), "Monday", draft, {
+      state: '["Monday"]',
+      isFirstOfPage: true,
+    });
+    expect(stateIn(panelOf(mail))).toBe('["Monday"]');
+    expect(stateIn(panelOf(mail, "3:panel.html"))).toBeUndefined();
+    expect(stateIn(panelOf(otherMail))).toBeUndefined();
+    pickComposerPanelFill(registry, panelOf(mail), "Tuesday", draft, { isFirstOfPage: false });
+    expect(stateIn(panelOf(mail))).toBeUndefined();
+  });
+
+  it.each([
+    { pick: "a time from a page that forgot the day", rawFill: "at 09:00", replaced: "Monday" },
+    { pick: "the same day", rawFill: "Monday", replaced: null },
+    { pick: "more words around the day", rawFill: "Monday at 09:00", replaced: null },
+    { pick: "a longer word", rawFill: "Mondays", replaced: "Monday" },
+    { pick: "a time with state", rawFill: "at 09:00", state: "[]", replaced: null },
+    { pick: "a later one of the page", rawFill: "Friday", isFirstOfPage: false, replaced: null },
+    { pick: "one after a changed draft", rawFill: "Friday", typed: " or so", replaced: null },
+  ])(
+    "tells what $pick replaced",
+    ({ rawFill, state, isFirstOfPage = true, typed = "", replaced }) => {
+      const registry = AtomRegistry.make();
+      const draft = draftOf("Hello");
+      pickComposerPanelFill(registry, panelOf(mail), "Monday", draft);
+      draft.text += typed;
+      const pick = { state, isFirstOfPage };
+      expect(pickComposerPanelFill(registry, panelOf(mail), rawFill, draft, pick)).toEqual({
+        picked: true,
+        replaced,
+      });
+    },
+  );
+
+  it("puts a replaced pick back beside the new one, which the next pick replaces", () => {
+    const registry = AtomRegistry.make();
+    const draft = draftOf("Hello");
+    pickComposerPanelFill(registry, panelOf(mail), "Monday", draft);
+    pickComposerPanelFill(registry, panelOf(mail), "at 09:00", draft);
+    expect(putBackComposerPanelFill(registry, panelOf(mail), "Monday", draft)).toBe(true);
+    expect(draft.text).toBe("Hello\n\nMonday\n\nat 09:00");
+    pickComposerPanelFill(registry, panelOf(mail), "at 11:30", draft);
+    expect(draft.text).toBe("Hello\n\nMonday\n\nat 11:30");
+    draft.text += " sharp";
+    putBackComposerPanelFill(registry, panelOf(mail), "at 14:00", draft);
+    expect(draft.text).toBe("Hello\n\nMonday\n\nat 11:30 sharp\n\nat 14:00");
   });
 
   it("belongs to one mail and one panel of it", () => {

@@ -46,6 +46,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
+import { DAY_AND_TIME, livePanel, openPanel } from "../../test/composerPanel";
 import { act, render, stubGlobal } from "../../test/render";
 
 const PNG = Uint8Array.from(
@@ -1304,8 +1305,9 @@ it("a composer panel only fills the thread draft and leaves quick actions alone"
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   const html = injectHtmlRenderBootstrap(
     `<!doctype html><html><body>
-    <button onclick="window.t3Fill('Run tonight')">Tonight</button>
+    <button onclick="window.t3Fill('Run tonight', null)">Tonight</button>
     <button onclick="window.t3Fill('Run Monday')">Monday</button>
+    ${DAY_AND_TIME}
     <script>window.t3Fill('On load'); document.querySelector('button').click()</script>
   </body></html>`,
     { composerPanel: true },
@@ -1318,9 +1320,11 @@ it("a composer panel only fills the thread draft and leaves quick actions alone"
     })
   ).json()) as { url: string };
   const panelUrl = new URL(panelPath, window.location.href).href;
-  using _asset = answerRpc(WS_METHODS.assetsCreateUrl, () =>
-    Effect.succeed({ relativeUrl: panelUrl, expiresAt: 4102444800000 }),
-  );
+  let addresses = 0;
+  using _asset = answerRpc(WS_METHODS.assetsCreateUrl, () => {
+    addresses += 1;
+    return Effect.succeed({ relativeUrl: panelUrl, expiresAt: 4102444800000 });
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -1331,27 +1335,50 @@ it("a composer panel only fills the thread draft and leaves quick actions alone"
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const editor = page.getByTestId("composer-editor");
-  const frame = page.getByTitle("Schedule", { exact: true });
-  const picker = page.frameLocator(
-    page.frameLocator(frame).getByTitle("Schedule", { exact: true }),
-  );
   await expect.element(page.getByRole("button", { name: "Skip this run" })).toBeVisible();
-  await expect.element(frame).toBeVisible();
   expect(editor.element().textContent).toBe("");
   await editor.click();
   await insertText("Keep it under $100.");
+  expect(livePanel()).toBeNull();
+  const addressesBeforeOpening = addresses;
+  vi.setSystemTime(4102444800000 - 60_000);
+  let picker = await openPanel("Schedule");
+  await vi.waitFor(() => expect(livePanel()).not.toBeNull());
+  vi.useRealTimers();
+  expect(addresses).toBe(addressesBeforeOpening + 1);
   await picker.getByRole("button", { name: "Tonight" }).click();
   const draft = () => readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, thread.id));
   await vi.waitFor(() => expect(draft()).toBe("Keep it under $100.\n\nRun tonight"));
   await picker.getByRole("button", { name: "Monday" }).click();
   await vi.waitFor(() => expect(draft()).toBe("Keep it under $100.\n\nRun Monday"));
   await vi.waitFor(() => expect(editor.element().textContent).toContain("Run Monday"));
+  await editor.click();
+  expect(livePanel()).toBeNull();
+  picker = await openPanel("Schedule");
+  await picker.getByRole("button", { name: "Tonight" }).click();
+  await vi.waitFor(() => expect(draft()).toBe("Keep it under $100.\n\nRun tonight"));
+  await expect.element(page.getByText("Replaced: Run Monday")).toBeVisible();
+  await picker.getByRole("button", { name: "Friday" }).click();
+  await vi.waitFor(() => expect(draft()).toBe("Keep it under $100.\n\nFriday"));
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  expect(draft()).toBe("Keep it under $100.\n\nRun Monday\n\nFriday");
+  await expect.element(page.getByText("Replaced: Run Monday")).not.toBeInTheDocument();
+
+  await (await openPanel("Schedule")).getByRole("button", { name: "09:00" }).click();
+  await vi.waitFor(() =>
+    expect(draft()).toBe("Keep it under $100.\n\nRun Monday\n\nFriday at 09:00"),
+  );
+  expect(page.getByText(/^Replaced:/).query()).toBeNull();
+  await editor.click();
+  await insertText(" please");
+  await (await openPanel("Schedule")).getByRole("button", { name: "09:00" }).click();
+  await vi.waitFor(() => expect(draft()).toMatch(/ please[^]*\n\nFriday at 09:00$/));
   expect(
     dispatchedCommands().filter((command) => command.type === "message.dispatch"),
   ).toHaveLength(0);
   await page.viewport(800, 420);
   await vi.waitFor(() =>
-    expect(frame.element().getBoundingClientRect().height).toBeLessThanOrEqual(147),
+    expect(livePanel()?.getBoundingClientRect().height).toBeLessThanOrEqual(147),
   );
   await expect.element(editor).toBeVisible();
 });
@@ -1439,6 +1466,7 @@ it("a composer panel in an open mail only fills the visible reply", async () => 
     `<!doctype html><html><body>
     <button onclick="window.t3Fill('Monday');parent.postMessage({method:'send'},'*')">Monday</button>
     <button onclick="window.t3Fill('Tuesday')">Tuesday</button>
+    ${DAY_AND_TIME}
     <script>window.t3Fill('On load'); document.querySelector('button').click()</script>
   </body></html>`,
     { composerPanel: true },
@@ -1451,30 +1479,38 @@ it("a composer panel in an open mail only fills the visible reply", async () => 
     })
   ).json()) as { url: string };
   const panelUrl = new URL(panelPath, window.location.href).href;
+  let isAway = true;
   using _asset = answerRpc(WS_METHODS.assetsCreateUrl, () =>
-    Effect.succeed({ relativeUrl: panelUrl, expiresAt: 4102444800000 }),
+    isAway
+      ? Effect.fail(new LaunchRefused())
+      : Effect.succeed({ relativeUrl: panelUrl, expiresAt: 4102444800000 }),
   );
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, onboardingCompletedAt: at });
   const router = getRouter(createMemoryHistory({ initialEntries: [`/mailbox/${id}`] }));
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const editor = page.getByRole("textbox", { name: /Reply to/ });
-  const frame = page.getByTitle("Schedule", { exact: true });
   await expect.element(page.getByRole("button", { name: "Skip this run" })).toBeVisible();
-  await expect.element(frame).toBeVisible();
   expect(document.body.innerText).not.toContain("slot.html");
   await expect.element(editor).toHaveValue("");
+  await expect.element(page.getByText("Unable to load Schedule")).toBeVisible();
+  isAway = false;
+  await page.getByRole("button", { name: "Try again" }).click();
   await editor.fill("Keep the backup.");
-  const picker = page.frameLocator(
-    page.frameLocator(frame).getByTitle("Schedule", { exact: true }),
-  );
-  await picker.getByRole("button", { name: "Monday" }).click();
+  await (await openPanel("Schedule")).getByRole("button", { name: "Monday" }).click();
   await expect.element(editor).toHaveValue("Keep the backup.\n\nMonday");
   await editor.fill("Keep the backup.\n\nMonday after 9");
-  await picker.getByRole("button", { name: "Tuesday" }).click();
+  expect(livePanel()).toBeNull();
+  await (await openPanel("Schedule")).getByRole("button", { name: "Tuesday" }).click();
   await expect.element(editor).toHaveValue("Keep the backup.\n\nMonday after 9\n\nTuesday");
+  await editor.click();
+  await (await openPanel("Schedule")).getByRole("button", { name: "Friday" }).click();
+  await expect.element(editor).toHaveValue("Keep the backup.\n\nMonday after 9\n\nFriday");
+  await editor.fill("Keep the backup.\n\nFriday");
+  await (await openPanel("Schedule")).getByRole("button", { name: "09:00" }).click();
+  await expect.element(editor).toHaveValue("Keep the backup.\n\nFriday at 09:00");
   expect(readMailDraft(ref)).toEqual({
-    text: "Keep the backup.\n\nMonday after 9\n\nTuesday",
+    text: "Keep the backup.\n\nFriday at 09:00",
     answers: {},
     comments: [],
     files: [],
@@ -1666,9 +1702,7 @@ it("a composer panel fill stays plain text, handles refusals, and scrolls to the
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const editor = page.getByTestId("composer-editor");
-  const frame = page.getByTitle("Picker", { exact: true });
-  await expect.element(frame).toBeVisible();
-  const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Picker", { exact: true }));
+  const picker = await openPanel("Picker");
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   const draft = () => readComposerDraftPrompt(threadRef);
   const refusedNotice = page.getByText("That pick couldn't be added to the reply.", {
@@ -1807,11 +1841,7 @@ it("every word sent by a thread composer panel fill is visible on screen", async
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const editor = page.getByTestId("composer-editor");
-  const frame = page.getByTitle("Markdown picker", { exact: true });
-  await expect.element(frame).toBeVisible();
-  const picker = page.frameLocator(
-    page.frameLocator(frame).getByTitle("Markdown picker", { exact: true }),
-  );
+  const picker = await openPanel("Markdown picker");
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
 
   await picker.getByRole("button", { name: "Fill", exact: true }).click();
@@ -1872,11 +1902,6 @@ it("every word sent by a thread composer panel fill is visible on screen", async
   }
 });
 
-const panelPicker = (title: string) =>
-  page.frameLocator(
-    page.frameLocator(page.getByTitle(title, { exact: true })).getByTitle(title, { exact: true }),
-  );
-
 async function answerPanelPage(picks: ReadonlyArray<string>): Promise<Disposable> {
   const html = injectHtmlRenderBootstrap(
     `<!doctype html><html><body>${picks
@@ -1931,8 +1956,7 @@ it("a thread panel's new pick replaces its last one after leaving and after a se
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const pick = async (panel: string, option: string) => {
-    await expect.element(page.getByTitle(panel, { exact: true })).toBeVisible();
-    await panelPicker(panel).getByRole("button", { name: option }).click();
+    await (await openPanel(panel)).getByRole("button", { name: option }).click();
   };
   const draftIn = ({ id }: { readonly id: ThreadId }) =>
     readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, id));
@@ -2006,8 +2030,7 @@ it("deleting a side chat closes its tab and forgets its panel pick", async () =>
         panel: `${runId}:side-options`,
       }),
     );
-  await expect.element(page.getByTitle("Side options", { exact: true })).toBeVisible();
-  await panelPicker("Side options").getByRole("button", { name: "Approve Option B" }).click();
+  await (await openPanel("Side options")).getByRole("button", { name: "Approve Option B" }).click();
   await vi.waitFor(() => expect(rememberedPick()).not.toBeNull());
 
   await page.getByRole("button", { name: "Delete side chat", exact: true }).click();
@@ -2112,8 +2135,7 @@ it("a mail panel's new pick replaces its last one after Undo and after another m
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const pick = async (mail: MailDetail, option: string) => {
-    await expect.element(page.getByTitle(`${mail.title} options`, { exact: true })).toBeVisible();
-    await panelPicker(`${mail.title} options`).getByRole("button", { name: option }).click();
+    await (await openPanel(`${mail.title} options`)).getByRole("button", { name: option }).click();
   };
 
   await pick(release, "Approve Option B");
@@ -2127,9 +2149,9 @@ it("a mail panel's new pick replaces its last one after Undo and after another m
   expect(textOf(budget)).toBe("Approve Option B");
 
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect.element(page.getByText('Sent "Approve Option C"')).toBeVisible();
+  await expect.element(page.getByText('Sent "Approve Option C"').first()).toBeVisible();
   await vi.waitFor(() => expect(textOf(release)).toBe(""));
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
   await vi.waitFor(() => expect(textOf(release)).toBe("Approve Option C"));
   await router.navigate({ to: "/mailbox/$mailId", params: { mailId: release.id } });
   await pick(release, "Approve Option B");
@@ -2298,9 +2320,7 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const editor = page.getByRole("textbox", { name: /Reply to/ });
-  const frame = page.getByTitle("Picker", { exact: true });
-  await expect.element(frame).toBeVisible();
-  const picker = page.frameLocator(page.frameLocator(frame).getByTitle("Picker", { exact: true }));
+  let picker = await openPanel("Picker");
   const refusedNotice = page.getByText("That pick couldn't be added to the reply.", {
     exact: true,
   });
@@ -2346,6 +2366,7 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
   await userEvent.click(editor);
   await userEvent.type(editor, " please");
   await expect.element(editor).toHaveValue("Assign to Kim please");
+  picker = await openPanel("Picker");
   await picker.getByRole("button", { name: "Link", exact: true }).click();
   await expect.element(refusedNotice).toBeVisible();
   await expect.element(editor).toHaveValue("Assign to Kim please");
@@ -2353,6 +2374,7 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
   const nearLimit = "a".repeat(MAIL_REPLY_MAX_CHARS - 10);
   await editor.fill(nearLimit);
   await expect.element(editor).toHaveValue(nearLimit);
+  picker = await openPanel("Picker");
   await picker.getByRole("button", { name: "Kim", exact: true }).click();
   await vi.waitFor(() => expect(fillResults.at(-1)).toEqual({ key: "kim", result: false }));
   await expect.element(refusedNotice).toBeVisible();
@@ -2365,6 +2387,7 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
 
   await userEvent.clear(editor);
   await expect.element(editor).toHaveValue("");
+  picker = await openPanel("Picker");
   await picker.getByRole("button", { name: "Long", exact: true }).click();
   await expect.element(editor).toHaveValue(expectedLong);
   const textarea = editor.element() as HTMLTextAreaElement;
@@ -2488,11 +2511,7 @@ it("every word sent by a mail composer panel fill is visible on screen", async (
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   const editor = page.getByRole("textbox", { name: /Reply to/ });
-  const frame = page.getByTitle("Mail markdown picker", { exact: true });
-  await expect.element(frame).toBeVisible();
-  const picker = page.frameLocator(
-    page.frameLocator(frame).getByTitle("Mail markdown picker", { exact: true }),
-  );
+  const picker = await openPanel("Mail markdown picker");
 
   await picker.getByRole("button", { name: "Fill", exact: true }).click();
   const textarea = editor.element() as HTMLTextAreaElement;

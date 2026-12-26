@@ -13,6 +13,7 @@ import {
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
   COMPOSER_FILL_METHOD,
+  COMPOSER_PANEL_OPENING_CLICK_METHOD,
   COMMENT_PART_METHOD,
   COMMENT_PART_FRAGMENT_KEY,
   COMMENT_PART_LIMIT,
@@ -45,10 +46,13 @@ import {
   COMPOSER_FILL_LIMIT_METHOD,
   COMPOSER_PANEL_ERROR_METHOD,
   HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
+  HTML_RENDER_MAX_COMPOSER_PANEL_STATE_CHARS,
   normalizeComposerFillText,
 } from "./htmlRender/composerFill.ts";
 import { graphemeCutIndex } from "./String.ts";
 
+export { pagePress } from "./htmlRender/pagePress.ts";
+export { stillCleaner } from "./htmlRender/stillCleaner.ts";
 export { COMPOSER_FILL_METHOD, COMPOSER_PANEL_ERROR_METHOD, HTML_RENDER_MAX_COMPOSER_FILL_CHARS };
 
 export const HTML_RENDER_TOOL_NAME = "html_render";
@@ -565,7 +569,7 @@ export function readHtmlRenderImageRequest(
 }
 
 export type HtmlRenderComposerFillResult =
-  | { readonly status: "accepted"; readonly text: string }
+  | { readonly status: "accepted"; readonly text: string; readonly state?: string }
   | { readonly status: "refused" };
 
 export function readHtmlRenderComposerFillResult(
@@ -575,7 +579,7 @@ export function readHtmlRenderComposerFillResult(
   const { jsonrpc, method, params } = data as Record<string, unknown>;
   if (jsonrpc !== "2.0" || method !== COMPOSER_FILL_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
-  const { text } = params as Record<string, unknown>;
+  const { text, state } = params as Record<string, unknown>;
   if (typeof text !== "string") return undefined;
   const normalized = normalizeComposerFillText(text);
   if (normalized.status === "refused") return normalized;
@@ -587,7 +591,9 @@ export function readHtmlRenderComposerFillResult(
   ) {
     return { status: "refused" };
   }
-  return { status: "accepted", text: defused };
+  return typeof state === "string" && state.length <= HTML_RENDER_MAX_COMPOSER_PANEL_STATE_CHARS
+    ? { status: "accepted", text: defused, state }
+    : { status: "accepted", text: defused };
 }
 
 export function readHtmlRenderComposerFill(data: unknown): string | undefined {
@@ -707,8 +713,11 @@ function composerPanelRelayFrameSource(src: string): string {
     return "'none'";
   }
   const path = url.pathname.replaceAll(";", "%3B").replaceAll(",", "%2C").replaceAll("'", "%27");
-  const expression = `${url.origin}${path}`;
-  return /[\s'"<>]/.test(expression) ? "'none'" : expression;
+  if (/[\s'"<>]/.test(path)) return "'none'";
+  const pathComparedUndecodedByFirefox = path.replaceAll("%", "%25");
+  return [...new Set([path, pathComparedUndecodedByFirefox])]
+    .map((each) => `${url.origin}${each}`)
+    .join(" ");
 }
 
 export function composerPanelRelayCsp(src: string): string {
@@ -724,6 +733,19 @@ export function htmlRenderComposerFillLimitMessage(maxChars: number) {
   } as const;
 }
 
+export interface ComposerPanelOpeningClick {
+  readonly x: number;
+  readonly y: number;
+  readonly scrollTop: number;
+  readonly at: number;
+  readonly place: string;
+  readonly placeApartFromPicks: string;
+}
+
+const OPENING_CLICK_LASTS_MS = 3_000;
+const OPENING_FILL_LASTS_MS = 1_500;
+const POINTER_WAITS_AT_MOST_MS = 250;
+
 export function composerPanelRelayDocument(
   src: string,
   options?: {
@@ -731,16 +753,27 @@ export function composerPanelRelayDocument(
     readonly title?: string;
     readonly appearance?: ThemeAppearance;
     readonly maxFillChars?: number;
+    readonly openingClick?: ComposerPanelOpeningClick;
+    readonly state?: string;
   },
 ): string {
   const scriptValue = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
   const cspAttr = composerPanelRelayCsp(src).replaceAll("&", "&amp;");
   const secret = options?.secret ?? null;
   const title = options?.title ?? "";
+  const state = options?.state ?? "";
   const initialFillLimit =
     options?.maxFillChars !== undefined
       ? htmlRenderComposerFillLimitMessage(options.maxFillChars)
       : null;
+  const openingClick =
+    options?.openingClick === undefined
+      ? null
+      : {
+          jsonrpc: "2.0",
+          method: COMPOSER_PANEL_OPENING_CLICK_METHOD,
+          params: options.openingClick,
+        };
   const scheme =
     options?.appearance === "light"
       ? "light"
@@ -751,7 +784,23 @@ export function composerPanelRelayDocument(
 <style>:root{color-scheme:${scheme}}html,body,iframe{margin:0;border:0;display:block;width:100%;height:100%;overflow:hidden;background:transparent}</style></head>
 <body><script>(function(){
 const frame=document.createElement("iframe"),secret=${scriptValue(secret)};
-let ready=false,loaded=false,live=true,theme=null,fillLimit=${scriptValue(initialFillLimit)};
+const openingClick=${scriptValue(openingClick)};
+let ready=false,loaded=false,live=true,theme=null,openingFill=false,fillLimit=${scriptValue(initialFillLimit)};
+function takeOpeningFill(){const allowed=openingFill;openingFill=false;return allowed}
+function takeThePointer(){frame.style.pointerEvents=""}
+if(openingClick){
+frame.style.pointerEvents="none";
+setTimeout(takeThePointer,openingClick.params.at+${OPENING_CLICK_LASTS_MS}-Date.now());
+}
+function passOpeningClickOn(){
+if(!openingClick)return;
+if(!live||!frame.contentWindow||Date.now()-openingClick.params.at>${OPENING_CLICK_LASTS_MS}){takeThePointer();return}
+if(!document.hasFocus()){setTimeout(passOpeningClickOn,16);return}
+frame.focus();
+openingFill=true;
+setTimeout(()=>{openingFill=false},${OPENING_FILL_LASTS_MS});
+frame.contentWindow.postMessage(openingClick,"*");
+}
 function setScheme(m){const s=m?.params?.theme;if((s==="light"||s==="dark")&&document.documentElement?.style)document.documentElement.style.colorScheme=s}
 function send(message){
 if(secret!==null){window.ReactNativeWebView.postMessage(JSON.stringify({secret,message}));return}
@@ -771,6 +820,8 @@ frame.addEventListener("load",()=>{
   loaded=true;
   if(theme&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
   if(fillLimit&&frame.contentWindow)frame.contentWindow.postMessage(fillLimit,"*");
+  if(openingClick)setTimeout(takeThePointer,${POINTER_WAITS_AT_MOST_MS});
+  passOpeningClickOn();
   if(!ready)setTimeout(()=>{if(!ready)fail()},1500);
 });
 window.addEventListener("message",e=>{
@@ -779,6 +830,12 @@ window.addEventListener("message",e=>{
       theme=e.data;
       setScheme(theme);
       if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
+      return;
+    }
+    if(e.data.method===${scriptValue(PAGE_ENTERED_METHOD)}){
+      if(!live||!frame.contentWindow)return;
+      if(document.activeElement!==frame)frame.focus();
+      frame.contentWindow.postMessage(e.data,"*");
       return;
     }
     if(e.data.method===${scriptValue(COMPOSER_FILL_LIMIT_METHOD)}){
@@ -795,12 +852,19 @@ window.addEventListener("message",e=>{
     }
     return;
   }
-  if(e.data.method!==${scriptValue(COMPOSER_FILL_METHOD)}||document.activeElement!==frame||!navigator.userActivation?.isActive)return;
-  if(typeof e.data.params?.text==="string")send({jsonrpc:"2.0",method:e.data.method,params:{text:e.data.params.text}});
+  if(e.data.method===${scriptValue(COMPOSER_PANEL_OPENING_CLICK_METHOD)}){takeThePointer();return}
+  if(e.data.method===${scriptValue(FILE_WINDOW_METHOD)}){
+    if(secret===null)window.parent.postMessage({jsonrpc:"2.0",method:e.data.method},"*",[...e.ports]);
+    else e.ports[0]?.postMessage(null);
+    return;
+  }
+  if(e.data.method!==${scriptValue(COMPOSER_FILL_METHOD)}||!(document.activeElement===frame&&navigator.userActivation?.isActive||takeOpeningFill()))return;
+  if(typeof e.data.params?.text==="string")send({jsonrpc:"2.0",method:e.data.method,params:{text:e.data.params.text,state:e.data.params.state}});
 });
 frame.setAttribute("sandbox","allow-scripts");
 frame.setAttribute("referrerpolicy","no-referrer");
 if(${scriptValue(title)})frame.setAttribute("title",${scriptValue(title)});
+frame.name=${scriptValue(state)};
 frame.src=${scriptValue(src)};
 document.body.append(frame);
 })();</script></body></html>`;

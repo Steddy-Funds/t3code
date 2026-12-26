@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { ComposerPanelProps } from "@t3tools/client-runtime/state/composer-panel";
 import {
   type KeybindingCommand,
   type KeybindingShortcut,
@@ -8,6 +9,7 @@ import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import {
+  type ComposerPanelOpeningClick,
   composerPanelRelayDocument,
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,
@@ -493,9 +495,11 @@ export function HtmlRenderDocument(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
-  readonly onComposerFill?: ((text: string) => void) | undefined;
+  readonly onComposerFill?: ComposerPanelProps["onFill"] | undefined;
   readonly onComposerFillRefused?: (() => void) | undefined;
   readonly maxComposerFillChars?: number | undefined;
+  readonly openingClick?: ComposerPanelOpeningClick | undefined;
+  readonly composerPanelState?: string | undefined;
   readonly onCommentPart?: ((context: HtmlRenderCommentPart) => void) | undefined;
   readonly onLoadError?: (() => void) | undefined;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
@@ -507,7 +511,6 @@ export function HtmlRenderDocument(props: {
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? internalFrameRef;
   const isComposerPanel = props.onComposerFill !== undefined;
-  const trackPageInput = isComposerPanel || props.onCommentPart !== undefined;
   const [frameSource] = useState<{ readonly src?: string; readonly srcDoc?: string }>(() => {
     const base = props.src.split("#", 1)[0] ?? "";
     const fragments = `${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}${props.onCommentPart ? HTML_RENDER_COMMENT_PART_FRAGMENT : ""}`;
@@ -520,6 +523,8 @@ export function HtmlRenderDocument(props: {
         ...(props.maxComposerFillChars !== undefined
           ? { maxFillChars: props.maxComposerFillChars }
           : {}),
+        ...(props.openingClick !== undefined ? { openingClick: props.openingClick } : {}),
+        ...(props.composerPanelState !== undefined ? { state: props.composerPanelState } : {}),
       }),
     };
   });
@@ -632,14 +637,11 @@ export function HtmlRenderDocument(props: {
     }
     void openLink(url, { event: modifiers }).catch((cause: unknown) => console.error(cause));
   });
-  // Links, keys and images require frame focus and recent reader activity, which includes the
-  // click that opened the page.
-  const pointerOverFrameRef = useRef(false);
-  const frameInteractedRef = useRef(false);
-  const lastHostPointerDownAtRef = useRef(-Infinity);
-  const lastTabRef = useRef<{ readonly event: KeyboardEvent; readonly at: number } | null>(null);
   const loadedOnceRef = useRef(false);
   const navigatedRef = useRef(false);
+  const hasPickedRef = useRef(false);
+  // Links, keys and images require frame focus and recent reader activity, which includes the
+  // click that opened the page.
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
     if (isComposerPanel && navigatedRef.current) return;
     if (isComposerPanel && isHtmlRenderComposerPanelError(event.data)) {
@@ -656,15 +658,11 @@ export function HtmlRenderDocument(props: {
     const view = frame.ownerDocument.defaultView ?? window;
     if (props.onComposerFill !== undefined) {
       if (!view.navigator.userActivation?.isActive) return;
-      const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
-      const pointerOnFrame =
-        hoverCapable && (pointerOverFrameRef.current || frame.matches(":hover"));
-      if (!frameInteractedRef.current && !pointerOnFrame) {
-        return;
-      }
       const fill = readHtmlRenderComposerFillResult(event.data);
-      if (fill?.status === "accepted") props.onComposerFill(fill.text);
-      else if (fill?.status === "refused") props.onComposerFillRefused?.();
+      if (fill?.status === "accepted") {
+        const pick = { state: fill.state, isFirstOfPage: !hasPickedRef.current };
+        if (props.onComposerFill(fill.text, pick) !== false) hasPickedRef.current = true;
+      } else if (fill?.status === "refused") props.onComposerFillRefused?.();
       return;
     }
     const key = readHtmlRenderKeyDown(event.data);
@@ -677,15 +675,7 @@ export function HtmlRenderDocument(props: {
     if (props.onCommentPart !== undefined) {
       const context = readHtmlRenderCommentPart(event.data);
       if (context !== undefined) {
-        const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
-        if (
-          !hoverCapable ||
-          pointerOverFrameRef.current ||
-          frame.matches(":hover") ||
-          frameInteractedRef.current
-        ) {
-          props.onCommentPart(context);
-        }
+        props.onCommentPart(context);
         return;
       }
     }
@@ -716,77 +706,11 @@ export function HtmlRenderDocument(props: {
     const onMessage = (event: MessageEvent) => {
       if (event.source === frame.contentWindow) onFrameMessage(frame, event);
     };
-    const onPointerEnter = () => {
-      pointerOverFrameRef.current = true;
-    };
-    const onPointerLeave = () => {
-      pointerOverFrameRef.current = false;
-    };
     // A frame in a thread pop-out posts to the pop-out's window.
-    const doc = frame.ownerDocument;
-    const view = doc.defaultView ?? window;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.isTrusted &&
-        event.key === "Tab" &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        !event.metaKey
-      ) {
-        lastTabRef.current = { event, at: view.performance.now() };
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.isTrusted && event.target !== frame) {
-        lastHostPointerDownAtRef.current = view.performance.now();
-        frameInteractedRef.current = false;
-      }
-    };
-    const onFocusIn = (event: FocusEvent) => {
-      if (event.target !== frame) {
-        frameInteractedRef.current = false;
-      }
-    };
-    const onWindowBlur = () => {
-      if (doc.activeElement !== frame) return;
-      const now = view.performance.now();
-      const lastTab = lastTabRef.current;
-      const tabbedIn =
-        lastTab !== null && !lastTab.event.defaultPrevented && now - lastTab.at < 250;
-      const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
-      const pointerIn = hoverCapable
-        ? pointerOverFrameRef.current || frame.matches(":hover")
-        : now - lastHostPointerDownAtRef.current >= 250;
-      if (tabbedIn || pointerIn) {
-        frameInteractedRef.current = true;
-      }
-    };
-    const onWindowFocus = () => {
-      frameInteractedRef.current = false;
-    };
+    const view = frame.ownerDocument.defaultView ?? window;
     view.addEventListener("message", onMessage);
-    if (trackPageInput) {
-      frame.addEventListener("pointerenter", onPointerEnter);
-      frame.addEventListener("pointerleave", onPointerLeave);
-      view.addEventListener("keydown", onKeyDown, true);
-      doc.addEventListener("pointerdown", onPointerDown, true);
-      doc.addEventListener("focusin", onFocusIn);
-      view.addEventListener("blur", onWindowBlur);
-      view.addEventListener("focus", onWindowFocus);
-    }
-    return () => {
-      view.removeEventListener("message", onMessage);
-      if (trackPageInput) {
-        frame.removeEventListener("pointerenter", onPointerEnter);
-        frame.removeEventListener("pointerleave", onPointerLeave);
-        view.removeEventListener("keydown", onKeyDown, true);
-        doc.removeEventListener("pointerdown", onPointerDown, true);
-        doc.removeEventListener("focusin", onFocusIn);
-        view.removeEventListener("blur", onWindowBlur);
-        view.removeEventListener("focus", onWindowFocus);
-      }
-    };
-  }, [frameRef, trackPageInput]);
+    return () => view.removeEventListener("message", onMessage);
+  }, [frameRef]);
   return (
     <iframe
       ref={frameRef}

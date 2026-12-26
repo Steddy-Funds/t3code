@@ -1,6 +1,11 @@
 import type { MailAnswer, MailDetail, MailReply, OpenMailQuestion } from "@t3tools/contracts";
 
-import { type AgentMailMessage, isUsersTurn, type MailMessages } from "./mailReply.ts";
+import {
+  type AgentMailMessage,
+  isUsersTurn,
+  type MailMessages,
+  newestMailSeq,
+} from "./mailReply.ts";
 
 export const isPolicyAgentQuestion = (
   question: Pick<OpenMailQuestion, "askedBy"> | undefined,
@@ -139,3 +144,10 @@ export function isPolicyOnlyReply(messages: MailMessages, reply: MailReply): boo
     hasPolicyContent && answerIds.every(isPolicyAnswer) && reply.comments.every(isPolicyComment)
   );
 }
+
+export const newestReplySeq = (messages: MailMessages): number =>
+  newestMailSeq(
+    messages.filter(
+      (message) => message.by === "user" && !isPolicyOnlyReply(messages, message.reply),
+    ),
+  );

@@ -740,12 +740,14 @@ it("keeps page text out of the reader's own comment and queues both part and who
   const preview = page.elementLocator(
     document.querySelector<HTMLElement>('[data-mail-card-preview="flow"]')!,
   );
-  await expect.element(preview.getByTitle("Cart")).toBeVisible();
+  await expect.element(preview.getByText("Cart")).toBeVisible();
+  expect(preview.element().querySelector("iframe")).toBeNull();
   await preview.click();
   const dialog = page.getByRole("dialog", { name: "Checkout review" });
   await expect.element(dialog).toBeVisible();
   loadPage();
-  await expect.element(dialog.getByTitle("Cart")).toBeVisible();
+  const open = dialog.getByRole("button", { name: "Open Cart" });
+  await open.click();
   const frame = page.frameLocator(dialog.getByTitle("Cart"));
   await frame.getByText("Approve payment").click();
   await expect.element(dialog.getByText("Totals", { exact: true })).toBeVisible();
@@ -753,6 +755,8 @@ it("keeps page text out of the reader's own comment and queues both part and who
   const editor = dialog.getByRole("textbox");
   await expect.element(editor).toHaveValue("");
   await editor.fill("Show the tax first");
+  expect(dialog.element().querySelector("iframe")).toBeNull();
+  await open.click();
   await frame.getByRole("button", { name: "Items" }).click();
   await expect.element(editor).toHaveValue("Show the tax first");
   expect(onReply.mock.lastCall?.[0].comments).toEqual([]);
@@ -810,6 +814,7 @@ it("closes an HTML card on Escape after clicking into the page and adds t3-fulls
   const dialog = page.getByRole("dialog", { name: "Checkout review" });
   await expect.element(dialog).toBeVisible();
   setAssetUrl("/api/assets/token-1/flow.html");
+  await dialog.getByRole("button", { name: "Open Cart" }).click();
   await expect.element(dialog.getByTitle("Cart")).toBeVisible();
   const iframeSrc = (dialog.getByTitle("Cart").element() as HTMLIFrameElement).getAttribute("src");
   expect(iframeSrc).toContain(`${HTML_RENDER_FULLSCREEN_PARAM}=`);
@@ -819,7 +824,7 @@ it("closes an HTML card on Escape after clicking into the page and adds t3-fulls
   await screen.getByRole("button", { name: "checkout flow" }).click();
   await expect.element(dialog).toBeVisible();
   setAssetUrl(`data:text/html,${encodeURIComponent(html)}`);
-  await expect.element(dialog.getByTitle("Cart")).toBeVisible();
+  await dialog.getByRole("button", { name: "Open Cart" }).click();
   await page
     .frameLocator(dialog.getByTitle("Cart"))
     .getByRole("button", { name: "Inspect checkout" })

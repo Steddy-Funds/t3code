@@ -12,6 +12,7 @@ import {
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -98,6 +99,15 @@ function PageWithImages(props: { readonly src: string; readonly title: string })
       <HtmlRenderDocument {...props} className="h-72 w-60" onExpandImages={expandImages} />
       {expandedImages}
     </>
+  );
+}
+
+function OpenablePage(props: Omit<ComponentProps<typeof HtmlRenderDocument>, "frameRef">) {
+  const page = useFramedPage();
+  return (
+    <FramedPage page={page} title={props.title} still={null} className={props.className ?? ""}>
+      <HtmlRenderDocument {...props} frameRef={page.frameRef} className="block size-full" />
+    </FramedPage>
   );
 }
 
@@ -588,11 +598,6 @@ describe("HtmlRenderDocument", () => {
           if (event.data?.type === "nested-done") {
             signal("nested-done");
           }
-          if (event.data === "post-after-blur") {
-            document.getElementById("script-btn").focus();
-            rawFill("after-blur");
-            signal("done-blur");
-          }
         });
         signal("panel-ready");
       </script>
@@ -607,16 +612,18 @@ describe("HtmlRenderDocument", () => {
     using _messages = { [Symbol.dispose]: () => window.removeEventListener("message", onMessage) };
     await using screen = await render(
       <>
-        <HtmlRenderDocument
+        <OpenablePage
           src={src}
           title="Schedule panel"
           className="h-44 w-80"
-          onComposerFill={onComposerFill}
+          onComposerFill={(text) => onComposerFill(text)}
         />
         <textarea aria-label="Composer" />
       </>,
     );
 
+    expect(signals).toEqual([]);
+    await screen.getByRole("button", { name: "Open Schedule panel" }).click();
     await vi.waitFor(() => expect(signals).toContain("panel-ready"));
     expect(onComposerFill).not.toHaveBeenCalled();
 
@@ -655,12 +662,11 @@ describe("HtmlRenderDocument", () => {
     expect(onComposerFill).toHaveBeenCalledTimes(1);
 
     await userEvent.click(screen.getByRole("textbox", { name: "Composer" }));
-    iframeEl.contentWindow?.frames[0]?.postMessage("post-after-blur", "*");
-    await vi.waitFor(() => expect(signals).toContain("done-blur"));
+    expect(iframeEl.isConnected).toBe(false);
     expect(onComposerFill).toHaveBeenCalledTimes(1);
   });
 
-  it("opens a part only for the focused card, never from a nested or inactive page", async () => {
+  it("opens a part only for the open card, never from a script click or a nested page", async () => {
     const comment = vi.fn();
     const html = injectHtmlRenderBootstrap(`<!doctype html><body>
       <section data-comment="header"><span>Cart totals</span></section>
@@ -671,18 +677,10 @@ describe("HtmlRenderDocument", () => {
       }</script>"></iframe>
       <script>
         const message = {jsonrpc:'2.0', method:'t3/notifications/comment-part', params:{part:'forged'}};
-        parent.postMessage(message, '*');
-        parent.postMessage('ready', '*');
         document.querySelector('button').onclick = () => {
           document.querySelector('section').click();
           parent.postMessage({...message, params:{part:'x', quote:42}}, '*');
           frames[0].postMessage(message, '*');
-        };
-        onmessage = e => {
-          if (e.data !== 'try-after-blur') return;
-          document.querySelector('button').focus();
-          parent.postMessage(message, '*');
-          parent.postMessage('after-blur', '*');
         };
       </script>`);
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
@@ -695,14 +693,13 @@ describe("HtmlRenderDocument", () => {
     using _messages = { [Symbol.dispose]: () => window.removeEventListener("message", listener) };
     await using screen = await render(
       <>
-        <HtmlRenderDocument src={src} title="Checkout" onCommentPart={comment} />
+        <OpenablePage src={src} title="Checkout" className="h-72 w-80" onCommentPart={comment} />
         <textarea aria-label="Reply" />
       </>,
     );
+    await screen.getByRole("button", { name: "Open Checkout" }).click();
     const card = screen.getByTitle("Checkout");
     const frame = page.frameLocator(card);
-    await vi.waitFor(() => expect(signals).toContain("ready"));
-    expect(comment).not.toHaveBeenCalled();
     await frame.getByRole("button", { name: "Try script" }).click();
     await vi.waitFor(() => expect(signals).toContain("nested"));
     expect(comment).not.toHaveBeenCalled();
@@ -715,8 +712,7 @@ describe("HtmlRenderDocument", () => {
       expect(comment).toHaveBeenCalledWith({ part: "link", quote: "Tax rate" }),
     );
     await screen.getByRole("textbox").click();
-    (card.element() as HTMLIFrameElement).contentWindow?.postMessage("try-after-blur", "*");
-    await vi.waitFor(() => expect(signals).toContain("after-blur"));
+    expect(card.query()).toBeNull();
     expect(comment).toHaveBeenCalledTimes(2);
   });
 });
@@ -982,7 +978,7 @@ describe("BrowserDocumentFrame", () => {
       <button id="first" type="button">First</button>
       <button id="second" type="button" onclick="window.t3Fill('Chosen option')">Second</button>
     </body></html>`);
-    const onComposerFill = vi.fn();
+    const onComposerFill = vi.fn(() => true).mockReturnValueOnce(false);
     await using screen = await render(
       <>
         <style>{`iframe[title="Panel"] { display: block; width: 300px; height: 120px; }`}</style>
@@ -994,9 +990,12 @@ describe("BrowserDocumentFrame", () => {
     const panel = composerPanelFrame(screen.getByTitle("Panel"), "Panel");
     await panel.getByRole("button", { name: "First" }).click();
     await userEvent.hover(screen.getByRole("button", { name: "Outside" }));
-    await userEvent.keyboard("{Tab}{Enter}");
+    await userEvent.keyboard("{Tab}{Enter}{Enter}{Enter}");
 
-    await vi.waitFor(() => expect(onComposerFill).toHaveBeenCalledWith("Chosen option"));
+    const pick = (isFirstOfPage: boolean) => ["Chosen option", { isFirstOfPage }];
+    await vi.waitFor(() =>
+      expect(onComposerFill.mock.calls).toEqual([pick(true), pick(true), pick(false)]),
+    );
   });
 
   it("reports a load error and ignores fills if a composer panel navigates to a second document", async () => {
@@ -1127,7 +1126,11 @@ describe("BrowserDocumentFrame", () => {
     await using screen = await render(
       <>
         <style>{`iframe[title="Panel RTC"] { display: block; width: 300px; height: 120px; }`}</style>
-        <HtmlRenderDocument src={url} title="Panel RTC" onComposerFill={onComposerFill} />
+        <HtmlRenderDocument
+          src={url}
+          title="Panel RTC"
+          onComposerFill={(text) => onComposerFill(text)}
+        />
       </>,
     );
     const panel = composerPanelFrame(screen.getByTitle("Panel RTC"), "Panel RTC");
@@ -1765,9 +1768,44 @@ describe("a page's still copy", () => {
     ]);
   });
 
+  it("reads its policy before anything the page wrote", async () => {
+    const picture = `url("data:image/gif;base64,R0lGODlhAQABAAAAACw=")`;
+    const image = "background: url(https://example.com/a.png)";
+    const cleaned =
+      await cleanCopy(`<!doctype html><!--a--><html lang="en" data-x="${"x".repeat(1_000)}"
+      style='list-style: ${picture}; color: blue'>
+      <head style="display: block; ${image}"><meta name="color-scheme" content="dark"></head>
+      <body style="margin: 0"><img name="documentElement"><p>Report</p></body></html>`);
+    const policy = `<meta http-equiv="Content-Security-Policy" content="${HTML_RENDER_STILL_POLICY}">`;
+    expect(cleaned.startsWith(`<!doctype html>${policy}<html lang="en" data-x="x`)).toBe(true);
+    using shown = await openFrame(cleaned, "allow-same-origin");
+    const { document: copy } = shown.view;
+    const root = copy.querySelector("html")!;
+    expect(root.lang).toBe("en");
+    expect(getComputedStyle(root).color).toBe("rgb(0, 0, 255)");
+    expect(getComputedStyle(root).listStyleImage).toBe(picture);
+    expect(copy.head.attributes).toHaveLength(0);
+    expect(copy.body.style.margin).toBe("0px");
+  });
+
+  it.each(["html", "body", "p"])(
+    "has no copy of a page with thousands of attributes on its %s",
+    async (name) => {
+      using frame = await openFrame("<!doctype html>");
+      frame.view.eval(HTML_RENDER_STILL_CLEAN_SCRIPT);
+      const names = Array.from({ length: 2_000 }, (_, index) => `data-${index}`).join(" ");
+      const copy = `<!doctype html><html><body><p>Report</p></body></html>`.replace(
+        `<${name}`,
+        `<${name} ${names}`,
+      );
+      expect(frame.view.t3CleanStill(copy, "t3-still-1-", HTML_RENDER_STILL_POLICY)).toBeNull();
+    },
+  );
+
   it("loads nothing and goes nowhere", async () => {
     const address = new URL("/still-copy-test", location.href).href;
-    const markup = await cleanCopy(`<!doctype html><html onload="1"><head><base href="${address}">
+    const markup = await cleanCopy(`<!doctype html><html onload="1"
+      style="background: url(${address})"><head><base href="${address}">
       <meta http-equiv="refresh" content="0;url=${address}"><link rel="stylesheet" href="${address}">
       <style>@import "${address}"; body { background: url(${address}) }</style></head>
       <body background="${address}"><img src="${address}" srcset="${address} 2x" onerror="1">
@@ -1796,7 +1834,10 @@ describe("a page's still copy", () => {
     expect(
       elements
         .flatMap((element) => [...element.attributes])
-        .filter(({ name, value }) => /^on|^autofocus$/.test(name) || value.includes(address)),
+        .filter(
+          ({ name, value }) =>
+            /^on|^autofocus$/.test(name) || (name !== "style" && value.includes(address)),
+        ),
     ).toEqual([]);
     expect([...copy.links].map((link) => link.getAttribute("href"))).toEqual([
       "#t3-still",

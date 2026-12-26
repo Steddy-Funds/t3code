@@ -2,9 +2,13 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type ComposerPanelDraft,
   composerPanelFillFor,
+  composerPanelStateFor,
   type ComposerPanelKey,
   type ComposerPanelProps,
+  type ReplacedComposerPanelFill,
+  holdsWords,
   pickComposerPanelFill,
+  putBackComposerPanelFill,
   rememberedComposerPanelFillAtom,
   resolveComposerPanel,
   takeBackComposerPanelFill,
@@ -14,33 +18,52 @@ import {
   clampComposerPanelHeight,
   remainingComposerPanelFillChars,
 } from "@t3tools/shared/composerPanel";
-import { T, Var } from "gt-react";
+import {
+  type ComposerPanelOpeningClick,
+  HTML_RENDER_COLUMN_WIDTH,
+} from "@t3tools/shared/htmlRender";
+import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
-import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
+import { useBoxWidth } from "~/hooks/useBoxWidth";
+import { useFramedPage } from "~/hooks/useFramedPage";
+import { useHtmlRenderStill } from "~/hooks/useHtmlRenderStill";
+import { usePageAddress } from "~/hooks/usePageAddress";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
+import { FramedPage } from "../files/FramedPage";
+import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function useComposerPanelFill(
   key: ComposerPanelKey | null,
   draft: ComposerPanelDraft,
   limit?: { readonly draft: string; readonly maxChars: number },
 ): {
-  readonly onFill: (rawFill: string) => void;
+  readonly onFill: ComposerPanelProps["onFill"];
   readonly onRefused: () => void;
   readonly refused: boolean;
   readonly maxFillChars: number | undefined;
+  readonly state: string | undefined;
+  readonly replaced: ReplacedComposerPanelFill | null;
 } {
-  const lastPick = composerPanelFillFor(useAtomValue(rememberedComposerPanelFillAtom(key)), key);
+  const remembered = useAtomValue(rememberedComposerPanelFillAtom(key));
+  const lastPick = composerPanelFillFor(remembered, key);
   const shownPanel = key === null ? null : JSON.stringify(key);
   const [refusedPanel, setRefusedPanel] = useState<string | null>(null);
+  const [replaced, setReplaced] = useState<{ panel: string | null; text: string } | null>(null);
 
   return {
-    onFill: (rawFill: string) => {
-      if (key === null) return;
-      const picked = pickComposerPanelFill(appAtomRegistry, key, rawFill, draft);
-      setRefusedPanel(picked ? null : shownPanel);
+    onFill: (rawFill, pick) => {
+      if (key === null) return false;
+      const result = pickComposerPanelFill(appAtomRegistry, key, rawFill, draft, pick);
+      setRefusedPanel(result.picked ? null : shownPanel);
+      if (result.replaced !== null) setReplaced({ panel: shownPanel, text: result.replaced });
+      else if (result.picked && replaced !== null && holdsWords(rawFill, replaced.text)) {
+        setReplaced(null);
+      }
+      return result.picked;
     },
     onRefused: () => {
       if (key === null) return;
@@ -52,16 +75,44 @@ export function useComposerPanelFill(
       limit === undefined
         ? undefined
         : remainingComposerPanelFillChars(limit.draft, lastPick, limit.maxChars),
+    state: composerPanelStateFor(remembered, key),
+    replaced:
+      key === null || lastPick === null || replaced?.panel !== shownPanel
+        ? null
+        : {
+            text: replaced.text,
+            undo: () => {
+              const isBack = putBackComposerPanelFill(appAtomRegistry, key, replaced.text, draft);
+              setRefusedPanel(isBack ? null : shownPanel);
+              if (isBack) setReplaced(null);
+            },
+          },
   };
 }
 
-function ComposerPanelFailure({ title }: { readonly title: string }) {
+function ComposerPanelFailure({
+  title,
+  onRetry,
+}: {
+  readonly title: string;
+  readonly onRetry?: () => void;
+}) {
   return (
-    <p data-composer-panel="error" className="truncate px-2 py-0.5 text-muted-foreground text-xs">
-      <T>
-        Unable to load <Var>{title}</Var>
-      </T>
-    </p>
+    <div
+      data-composer-panel="error"
+      className="flex min-w-0 items-center gap-1 px-2 py-0.5 text-muted-foreground text-xs"
+    >
+      <span className="min-w-0 truncate">
+        <T>
+          Unable to load <Var>{title}</Var>
+        </T>
+      </span>
+      {onRetry === undefined ? null : (
+        <Button size="micro" variant="ghost" onClick={onRetry}>
+          <T>Try again</T>
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -73,13 +124,27 @@ function ComposerPanelBody({
   onRefused,
   refused,
   maxFillChars,
+  state,
+  replaced,
 }: ComposerPanelProps & { readonly resource: AssetResource }) {
-  const [src, setSrc] = useState<string | null>(null);
-  const asset = useLongLivedAssetUrl(src === null ? environmentId : null, resource);
-  if (src === null && asset._tag === "Success") setSrc(asset.url);
+  const {
+    src,
+    failed: hasNoAddress,
+    renewSrc,
+    prepare,
+    renew,
+  } = usePageAddress(environmentId, resource);
+  const gt = useGT();
   const [failed, setFailed] = useState(false);
-  if (failed || (src === null && asset._tag === "Failure")) {
-    return <ComposerPanelFailure title={title} />;
+  const page = useFramedPage();
+  const { width, boxRef } = useBoxWidth(HTML_RENDER_COLUMN_WIDTH);
+  const still = useHtmlRenderStill(JSON.stringify(resource), src, width, renewSrc);
+  const [openingClick, setOpeningClick] = useState<ComposerPanelOpeningClick>();
+  if (failed || hasNoAddress) {
+    const retry = async () => {
+      if (await renew()) setFailed(false);
+    };
+    return <ComposerPanelFailure title={title} onRetry={() => void retry()} />;
   }
   return (
     <section
@@ -106,21 +171,55 @@ function ComposerPanelBody({
           <T>That pick couldn't be added to the reply.</T>
         </p>
       ) : null}
+      {replaced ? (
+        <div
+          role="status"
+          data-composer-panel="replaced"
+          className="flex min-w-0 items-center gap-1 px-2 pt-1 text-2xs text-muted-foreground"
+        >
+          <SharedTooltipTrigger
+            label={replaced.text}
+            render={
+              <span className="min-w-0 truncate">
+                <T>
+                  Replaced: <Var>{replaced.text}</Var>
+                </T>
+              </span>
+            }
+          />
+          <Button size="micro" variant="ghost" onClick={replaced.undo}>
+            {gt`Undo`}
+          </Button>
+        </div>
+      ) : null}
       <div
+        ref={boxRef}
         className="max-h-[min(24rem,35dvh)] w-full overflow-hidden"
         style={{ height: clampComposerPanelHeight(height) }}
       >
         {src !== null ? (
-          <HtmlRenderDocument
-            src={src}
+          <FramedPage
+            page={page}
             title={title}
-            className="block size-full"
-            containScroll
-            onComposerFill={onFill}
-            onComposerFillRefused={onRefused}
-            maxComposerFillChars={maxFillChars}
-            onLoadError={() => setFailed(true)}
-          />
+            still={still}
+            className="size-full"
+            prepare={prepare}
+            onOpening={setOpeningClick}
+          >
+            <HtmlRenderDocument
+              frameRef={page.frameRef}
+              src={src}
+              title={title}
+              className="block size-full"
+              containScroll
+              openingClick={openingClick}
+              composerPanelState={state}
+              onComposerFill={onFill}
+              onComposerFillRefused={onRefused}
+              maxComposerFillChars={maxFillChars}
+              onLoadError={() => setFailed(true)}
+            />
+          </FramedPage>
         ) : null}
       </div>
     </section>

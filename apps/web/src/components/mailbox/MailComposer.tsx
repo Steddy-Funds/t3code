@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { mailPanelForReply } from "@t3tools/client-runtime/state/composer-panel";
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
+import { newestReplySeq } from "@t3tools/client-runtime/state/mailQuestions";
 import { type ComposerAction, MAIL_REPLY_MAX_CHARS, type MailFile } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, FileIcon, XIcon } from "lucide-react";
@@ -73,7 +74,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       : null;
   const panelKey = panel && {
     owner: { environmentId: mailRef.environmentId, id: mailRef.mailId },
-    panel: `${panel.seq}:${panel.page.file}`,
+    panel: `${newestReplySeq(control.messages)}:${panel.seq}:${panel.page.file}`,
   };
   const fill = useComposerPanelFill(
     panelKey,
@@ -173,6 +174,8 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
             onRefused={fill.onRefused}
             refused={fill.refused}
             maxFillChars={fill.maxFillChars}
+            state={fill.state}
+            replaced={fill.replaced}
           />
         </div>
       ) : null}

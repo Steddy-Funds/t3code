@@ -3,6 +3,7 @@ import { composerCodeRanges } from "../composerCodeRanges.ts";
 export const COMPOSER_FILL_LIMIT_METHOD = "t3/notifications/composer-fill-limit";
 export const COMPOSER_PANEL_ERROR_METHOD = "t3/notifications/composer-panel-error";
 export const HTML_RENDER_MAX_COMPOSER_FILL_CHARS = 50_000;
+export const HTML_RENDER_MAX_COMPOSER_PANEL_STATE_CHARS = 4_000;
 
 export type ComposerFillNormalizationResult =
   | { readonly status: "accepted"; readonly text: string }

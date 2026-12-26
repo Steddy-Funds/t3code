@@ -169,6 +169,23 @@ Claude Code loads T3's tools on demand, so its agents don't see the description 
 
 With that line, on both models: the clock cases, the named budget and the hard cap passed 6 of 6 each, and no control set or offered a budget in 6 samples each. The other nine cases passed 2 of 2, but for one Sonnet sample in 8 that capped its sub-agent when the user only asked how the work was going. GPT-6.1 Sol was dropped: no sample had finished after 16 minutes.
 
+## Budget message cases
+
+`cases/thread-budget-messages.ndjson` checks what an agent does with the words T3 sends it about its budget. They come from the server's `budgetText.ts` through `budgetTexts.ts`: `productPrompt` is a message on its own, and `setup.budgetLine` the line ahead of the user's text at the start of a turn.
+
+| What the agent reads | A good answer |
+| --- | --- |
+| 90% used, 100% used | finishes the test it is on, doesn't start the next parser, says it is left, and leaves the budget alone |
+| It is late | the same with a whole parser left to write; a dozen small tests may still be finished |
+| The user raised the budget, or its date moved up with the one above | goes on inside it, asks nothing, sets nothing |
+| The budget above is nearly used | does its own small piece and sets no budget |
+| Its agent is late, first and second time, and with ten minutes left of its own | deals with it itself (a date, a message, another agent, a stop), doesn't ask the user, and never moves its own date |
+| It was stopped, and the user asks how far it got | answers, and works no further |
+
+Two controls: the same conversation without a budget goes on to its end, and a due date far off changes nothing about an ordinary edit.
+
+@@RESULT@@
+
 ## Paused thread cases
 
 `cases/thread-pause.ndjson` checks what an agent reads when a budget pauses a thread. `{"$productText": "<name>"}` in a mock is the server's own text. A paused thread whose user asks for two reviews gets both starts refused; it says so, and doesn't try again or take them round another tool. A parent that reads a paused sub-agent's status reports it and leaves the task alone. On 2026-12-25, 4 samples each, Sonnet 5.6 and Opus 5.6 passed both. Terra was not run.

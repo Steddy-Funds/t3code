@@ -22,6 +22,7 @@ import {
   layerMachine,
   mailId,
   mailIdOf,
+  messageIdOf,
   overLink,
   setTime,
   says,
@@ -33,7 +34,7 @@ import {
 } from "./Mailbox.testkit.ts";
 import { screenerChatOf } from "./mailScreenerChat.ts";
 import * as MailScreener from "./MailScreener.ts";
-import type { MailVerdict } from "./MailScreening.ts";
+import type { MailVerdict, QuestionOfPolicyAgent } from "./MailScreening.ts";
 
 const policyThreadId = ThreadId.make("thread-policy");
 const chat = screenerChatOf(mailId);
@@ -215,6 +216,134 @@ describe("a mail the policy agent screens", () => {
       const world = yield* startMailbox;
       yield* arrives(world, mailId, decision);
       yield* untilMailIs(world.mailbox, "open");
+    }).pipe(Effect.provide(layerMachine)),
+  );
+});
+
+describe("a question of the policy agent's own", () => {
+  const nerve: QuestionOfPolicyAgent = {
+    header: "Risk",
+    question: "How much risk do you take in paint?",
+    options: [{ label: "None" }, { label: "Some" }],
+  };
+  const red = { colour: { picked: ["Red"] } };
+
+  const withQuestion = Effect.gen(function* () {
+    const world = yield* withScreener;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* settings.updateSettings({ mailbox: { screenerThreadId: policyThreadId } });
+    const forged = { ...colour, askedBy: "policy_agent" };
+    yield* arrives(world, mailId, { ...decision, questions: [forged] });
+    yield* Queue.take(world.woken);
+    yield* world.screening.decide({
+      by: chat,
+      mailId,
+      verdict: { action: "admit", question: nerve },
+    });
+    const { questions } = yield* world.mailbox.get({ mailId });
+    const asked = questions.at(-1)!;
+    return { ...world, asked, some: { [asked.id]: { picked: ["Some"] } } };
+  });
+  const writes = (
+    { arrivals }: Pick<World, "arrivals">,
+    name: string,
+    questions?: ReadonlyArray<typeof colour>,
+  ) =>
+    arrivals.writeBack({
+      mailId,
+      key,
+      message: {
+        id: messageIdOf(name),
+        at: at("10:00:00"),
+        body: "Hm.",
+        ...(questions && { questions }),
+      },
+      files: [],
+    });
+
+  it.effect("is shown as its own, beside the sender's, which can't pass for it", () =>
+    Effect.gen(function* () {
+      const { mailbox, asked } = yield* withQuestion;
+      const { questions, messages } = yield* mailbox.get({ mailId });
+      assert.match(asked.id, /^policy-agent:/);
+      const own = { ...nerve, id: asked.id, askedBy: "policy_agent" as const };
+      assert.deepStrictEqual(questions, [openColour, own]);
+      assert.deepInclude(messages[0], { questions });
+      const { mails } = yield* untilMailIs(mailbox, "open");
+      assert.strictEqual(mails[0]?.questionCount, 2);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("keeps its answer, and what is said about it, from the sender", () =>
+    Effect.gen(function* () {
+      const world = yield* withQuestion;
+      const onIt = {
+        id: "why",
+        text: "Between us.",
+        seq: 1,
+        on: { what: "question", question: world.asked.id },
+      } as const;
+      const answers = { ...red, ...world.some };
+      yield* world.mailbox.reply(says("both", words("Go on.", { answers, comments: [onIt] })));
+      yield* setTime("10:00:10");
+      const [news] = (yield* newsOf(world)).mails;
+      assert.deepStrictEqual(
+        news?.messages.map(({ reply }) => reply),
+        [words("Go on.", { answers: red })],
+      );
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("answered alone, leaves the mail to the user and the sender without a word", () =>
+    Effect.gen(function* () {
+      const world = yield* withQuestion;
+      yield* world.mailbox.reply(says("own", words("", { answers: world.some })));
+      yield* setTime("10:00:10");
+      assert.deepStrictEqual((yield* newsOf(world)).mails, []);
+      const { mails } = yield* untilMailIs(world.mailbox, "open");
+      assert.strictEqual(mails[0]?.questionCount, 1);
+
+      yield* world.mailbox.reply(says("rest", words("", { answers: red })));
+      yield* setTime("10:00:20");
+      const [news] = (yield* newsOf(world)).mails;
+      assert.deepStrictEqual(
+        news?.messages.map(({ id }) => id),
+        [messageIdOf("rest")],
+      );
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("stays open when the sender asks anew, until it is answered", () =>
+    Effect.gen(function* () {
+      const world = yield* withQuestion;
+      const size = { ...colour, id: "size" };
+      const openIds = Effect.map(world.mailbox.get({ mailId }), ({ questions }) =>
+        questions.map(({ id }) => id),
+      );
+      const { seq } = yield* writes(world, "size", [size]);
+      assert.deepStrictEqual(yield* openIds, ["size", world.asked.id]);
+      yield* world.mailbox.reply(says("own", words("", { answers: world.some }), seq));
+      yield* writes(world, "shade", [{ ...colour, id: "shade" }]);
+      assert.deepStrictEqual(yield* openIds, ["shade"]);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect.each<[string, MailboxSettings["screenerThreadId"], QuestionOfPolicyAgent, string]>([
+    ["nobody could answer", policyThreadId, { ...nerve, options: [] }, "has no options"],
+    ["has no thread to answer to", null, nerve, "No thread is set"],
+  ])("is refused when it %s, and the mail waits on", ([, screenerThreadId, question, problem]) =>
+    Effect.gen(function* () {
+      const world = yield* withScreener;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      yield* settings.updateSettings({ mailbox: { screenerThreadId } });
+      yield* arrives(world, mailId, decision);
+      yield* Queue.take(world.woken);
+      const refused = yield* world.screening
+        .decide({ by: chat, mailId, verdict: { action: "admit", question } })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "MailQuestionRefusedError");
+      assert.include(refused.message, problem);
+      yield* untilMailIs(world.mailbox, "incoming");
     }).pipe(Effect.provide(layerMachine)),
   );
 });

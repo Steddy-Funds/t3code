@@ -11,6 +11,7 @@ import * as MailPush from "./MailPush.ts";
 import * as MailScreener from "./MailScreener.ts";
 import * as MailScreening from "./MailScreening.ts";
 import * as MailStore from "./MailStore.ts";
+import * as MailToPolicyAgent from "./MailToPolicyAgent.ts";
 import * as MailToThread from "./MailToThread.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxFiles from "./OutboxFiles.ts";
@@ -19,6 +20,7 @@ import * as ReplyAttachments from "./ReplyAttachments.ts";
 
 export const layerWithoutHtmlRender = Layer.mergeAll(
   MailCourier.layer,
+  MailToPolicyAgent.layer,
   MailToThread.layer.pipe(Layer.provide(ReplyAttachments.layer)),
   MailOutbox.layer,
 ).pipe(

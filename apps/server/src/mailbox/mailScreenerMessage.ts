@@ -58,7 +58,7 @@ export const mailScreenerMessage = ({ mail, open }: MailToWake) => {
   return [
     "T3 Code holds a mail to the user until you decide on it with `t3_mail_screen`. Only this side chat has that tool: if you don't see it, search for it by name. Decide once, then end your turn.",
     [
-      "- `admit`: the user gets the mail. This is the default.",
+      "- `admit`: the user gets the mail. This is the default. No words of theirs cover such mails, and one rule from them would settle the next ones? Put a `question` of your own with it that asks for that rule, such as how much risk they take in these. Never what the mail asks itself. Its answer goes to your policy thread only, not to the sender.",
       "- `bundle`: the user gets it in one row with mails they have open already. Only for a small ask on the same subject as those, that one look settles together. Name them in `with` by their id, and give the row a `title`. Mails from outside clients and mails from our own threads never go together.",
       "- `return`: the user never sees the mail, and its sender gets it back with the user's words. Only when the user said, in their own words, what answers everything the mail asks. Quote those words exactly and say where they are.",
     ].join("\n"),

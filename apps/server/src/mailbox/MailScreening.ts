@@ -2,17 +2,22 @@ import {
   type IsoDateTime,
   MAIL_BATCH_MAX,
   type MailboxError,
+  MailboxStorageError,
   type MailBundle,
   MailId,
+  type MailQuestion,
+  mailWriteBackProblem,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { admitted, type MailRecord, senderKindOf } from "./mailRecord.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import { admitted, type MailRecord, type PolicyQuestion, senderKindOf } from "./mailRecord.ts";
 import { incomingOf } from "./mailStanding.ts";
 import * as MailStore from "./MailStore.ts";
 
@@ -52,13 +57,24 @@ export class MailNotToBundleError extends Schema.TaggedError<MailNotToBundleErro
   }
 }
 
+export class MailQuestionRefusedError extends Schema.TaggedError<MailQuestionRefusedError>()(
+  "MailQuestionRefusedError",
+  { mailId: MailId, problem: Schema.String },
+) {
+  override get message() {
+    return `Your question can't go with this mail. ${this.problem} The mail still waits for you.`;
+  }
+}
+
+export type QuestionOfPolicyAgent = Omit<MailQuestion, "id" | "predicted" | "card" | "icon">;
+
 export interface BundleVerdict extends Omit<MailBundle, "id"> {
   readonly action: "bundle";
   readonly mailIds: ReadonlyArray<MailId>;
 }
 
 export type MailVerdict =
-  | { readonly action: "admit" }
+  | { readonly action: "admit"; readonly question?: QuestionOfPolicyAgent }
   | BundleVerdict
   | { readonly action: "return"; readonly policyAgentWords: string };
 
@@ -75,6 +91,7 @@ export class MailScreening extends Context.Service<
       | MailScreenedAlreadyError
       | MailWithUserError
       | MailNotToBundleError
+      | MailQuestionRefusedError
       | MailboxError
     >;
   }
@@ -82,6 +99,34 @@ export class MailScreening extends Context.Service<
 
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
+  const settings = yield* ServerSettingsService;
+  const random = yield* SecureRandom.SecureRandom;
+
+  const ask = Effect.fn("MailScreening.ask")(function* (
+    mailId: MailId,
+    asked: QuestionOfPolicyAgent,
+  ) {
+    const { mailbox } = yield* settings.getSettings.pipe(
+      Effect.mapError(
+        (cause) => new MailboxStorageError({ operation: "screening.policyThread", cause }),
+      ),
+    );
+    const askedBy = mailbox.screenerThreadId;
+    const question = { ...asked, id: `policy-agent:${yield* random.uuidV4()}` };
+    const problem =
+      askedBy === null
+        ? "No thread is set as the policy agent's, so nobody would get the answer."
+        : mailWriteBackProblem([], { questions: [question] });
+    if (askedBy === null || problem !== null) {
+      return yield* new MailQuestionRefusedError({ mailId, problem: problem ?? "" });
+    }
+    const policyQuestion: PolicyQuestion = {
+      question: { ...question, askedBy: "policy_agent" },
+      askedBy,
+    };
+    yield* store.askForPolicyAgent(mailId, policyQuestion);
+    return policyQuestion;
+  });
 
   const bundleWith = Effect.fn("MailScreening.bundleWith")(function* (
     record: MailRecord,
@@ -148,7 +193,11 @@ const make = Effect.gen(function* () {
     }
     if (verdict.action !== "return") {
       const bundle = verdict.action === "bundle" ? yield* bundleWith(record, verdict, now) : null;
-      yield* store.update(record, { ...admitted(record, now), bundle }, now);
+      const policyQuestion =
+        verdict.action === "admit" && verdict.question !== undefined
+          ? yield* ask(mailId, verdict.question)
+          : null;
+      yield* store.update({ ...record, policyQuestion }, { ...admitted(record, now), bundle }, now);
       yield* store.event(mailId, "screened", now);
       return;
     }

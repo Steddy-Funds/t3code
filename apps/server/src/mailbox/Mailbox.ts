@@ -67,6 +67,7 @@ import * as MailPush from "./MailPush.ts";
 import {
   admitted,
   agentMessagesOf,
+  asTheUserSeesIt,
   draftWithoutClick,
   isPastUndo,
   mailDetailOf,
@@ -84,6 +85,7 @@ import { incomingOf, isUsersTurn, type StoredStanding, withIncoming } from "./ma
 import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
+import { replyForPolicyAgent, replyForSender } from "./policyAnswer.ts";
 
 const UNDO_TIME = Duration.seconds(10);
 const WRITER_TIME = Duration.seconds(90);
@@ -287,10 +289,13 @@ const make = Effect.gen(function* () {
     }
     const newest = newestAgentSeq(record);
     if (lastSeen < newest) return yield* new MailMovedOnError({ mailId, newest });
-    if (mailReplyTakesTurn(reply) && !isUsersTurn(record.standing)) {
+    const policyQuestionId = record.policyQuestion?.question.id ?? null;
+    const forSender = replyForSender(reply, policyQuestionId);
+    const takesTurn = forSender !== null && mailReplyTakesTurn(forSender);
+    if (takesTurn && !isUsersTurn(record.standing)) {
       return yield* new MailNotYourTurnError({ mailId });
     }
-    const problem = mailReplyProblem(messagesOf(record), reply);
+    const problem = mailReplyProblem(messagesOf(asTheUserSeesIt(record)), reply);
     if (problem !== null) return yield* new MailReplyRefusedError({ mailId, problem });
     if (reply.files.length > 0) {
       const uploaded = yield* store.uploadedFiles(mailId);
@@ -313,13 +318,17 @@ const make = Effect.gen(function* () {
       reply,
     };
     const said = yield* store.addUserMessage(record, message, undoUntil);
+    if (policyQuestionId !== null && replyForPolicyAgent(reply, policyQuestionId) !== null) {
+      yield* store.holdForPolicyAgent(mailId, messageId, undoUntil);
+    }
     const { standing } = record;
-    const staysClosed =
-      standing.state === "closed" &&
-      (standing.outcome === "withdrawn" || standing.outcome === "returned");
+    const staysAsItIs =
+      forSender === null ||
+      (standing.state === "closed" &&
+        (standing.outcome === "withdrawn" || standing.outcome === "returned"));
     yield* store.update(
       said,
-      staysClosed
+      staysAsItIs
         ? {}
         : {
             standing: {
@@ -417,7 +426,7 @@ const make = Effect.gen(function* () {
           if (standing.state === "held" || standing.state === "closed") {
             return yield* new MailAlreadyClosedError({ mailId, outcome: standing.outcome });
           }
-          if (mailOpenAsks(messagesOf(record)).questions.length > 0) {
+          if (mailOpenAsks(messagesOf(asTheUserSeesIt(record))).questions.length > 0) {
             return yield* new MailHasQuestionsError({ mailId });
           }
           const held: StoredStanding = {

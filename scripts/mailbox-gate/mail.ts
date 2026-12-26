@@ -254,7 +254,7 @@ export const untilUndoIsOver = (desk: Machine, mailId: MailId) =>
     read(desk, mailId).pipe(Effect.map(({ status }) => (status.state === "closed" ? true : null))),
   );
 
-export const inThread = (machine: Machine, messageId: MailMessageId) =>
+export const inThread = (machine: Machine, messageId: string) =>
   machine.database(
     (sql) => sql<{ readonly thread_id: string; readonly run_id: string | null }>`
       SELECT thread_id, run_id FROM orchestration_v2_projection_messages

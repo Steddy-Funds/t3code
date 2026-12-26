@@ -31,7 +31,7 @@ const ALL_QUOTES_MAX_CHARS = 10_000;
 const OPEN_QUESTIONS_SHOWN = 10;
 
 export interface MailReplyMessageInput {
-  readonly writtenBy: "agent" | "t3";
+  readonly writtenBy: "agent" | "t3" | "policy_agent";
   readonly mailId: MailId;
   readonly title: string;
   readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
@@ -276,16 +276,26 @@ export const clickedAction = (
   action &&
   mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
 
-const openingOf = ({ writtenBy, title, mailId }: MailReplyMessageInput) =>
-  writtenBy === "t3"
-    ? [
-        `The user answered a mail from T3 Code about this thread, ${named(title)} (${mailId}).`,
-        "T3 Code wrote that mail, not you, so don't answer it with `t3_mail`.",
-      ]
-    : [
-        `The user answered your mail ${named(title)} (${mailId}).`,
+const openingOf = ({ writtenBy, title, mailId }: MailReplyMessageInput) => {
+  const mail = `${named(title)} (${mailId})`;
+  switch (writtenBy) {
+    case "agent":
+      return [
+        `The user answered your mail ${mail}.`,
         "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",
       ];
+    case "t3":
+      return [
+        `The user answered a mail from T3 Code about this thread, ${mail}.`,
+        "T3 Code wrote that mail, not you, so don't answer it with `t3_mail`.",
+      ];
+    case "policy_agent":
+      return [
+        `The user answered the question you put to them in the mail ${mail}.`,
+        "Another thread sent that mail and doesn't get this answer. It can't be answered with `t3_mail`.",
+      ];
+  }
+};
 
 export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage => {
   const { earlier, message, attached } = input;

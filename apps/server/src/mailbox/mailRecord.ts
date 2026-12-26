@@ -21,6 +21,7 @@ import {
   type MailUserMessage,
   type MailWritten,
   NonNegativeInt,
+  type OpenMailQuestion,
   type ThreadId,
   withoutPrediction,
 } from "@t3tools/contracts";
@@ -44,6 +45,11 @@ export interface UserSaid {
 
 export type Said = AgentSaid | UserSaid;
 
+export interface PolicyQuestion {
+  readonly question: OpenMailQuestion;
+  readonly askedBy: ThreadId;
+}
+
 export interface MailRecord {
   readonly id: MailId;
   readonly keyHash: string;
@@ -60,6 +66,7 @@ export interface MailRecord {
   readonly bundle: MailBundle | null;
   readonly written: MailWritten | null;
   readonly screenerThreadId: ThreadId | null;
+  readonly policyQuestion: PolicyQuestion | null;
   readonly said: ReadonlyArray<Said>;
 }
 
@@ -115,6 +122,26 @@ export const messagesOf = ({ said }: Pick<MailRecord, "said">) =>
 export const agentMessagesOf = ({ said }: Pick<MailRecord, "said">) =>
   said.flatMap((each) => (each.by === "agent" ? [each.message] : []));
 
+export const asTheUserSeesIt = <Mail extends Pick<MailRecord, "said" | "policyQuestion">>(
+  mail: Mail,
+): Mail => {
+  if (mail.policyQuestion === null) return mail;
+  const { question } = mail.policyQuestion;
+  const answered = mail.said.findIndex(
+    (each) =>
+      each.by === "user" &&
+      standsStill(each) &&
+      Object.hasOwn(each.message.reply.answers, question.id),
+  );
+  const said = mail.said.map((each, index) => {
+    if (each.by === "user" || (answered !== -1 && index > answered)) return each;
+    const { questions } = each.message;
+    if (index > 0 && questions === undefined) return each;
+    return { ...each, message: { ...each.message, questions: [...(questions ?? []), question] } };
+  });
+  return { ...mail, said };
+};
+
 export const newestAgentSeq = (record: Pick<MailRecord, "said">) =>
   Math.max(...agentMessagesOf(record).map(({ seq }) => seq));
 
@@ -127,26 +154,31 @@ export const userSaidWith = ({ said }: Pick<MailRecord, "said">, id: MailMessage
 export const isPastUndo = (said: UserSaid, now: IsoDateTime) =>
   said.handedOutAt !== null || said.deliverAfter <= now;
 
+export const saysNothing = ({ text, answers, comments, files }: MailReply) =>
+  text.trim() === "" &&
+  Object.keys(answers).length === 0 &&
+  comments.length === 0 &&
+  files.length === 0;
+
 export const draftWithoutClick = (
-  { text, answers, comments, files }: MailReply,
+  reply: MailReply,
   savedAt: IsoDateTime,
 ): MailReplyDraft | null => {
-  const hasSomething =
-    text.trim() !== "" ||
-    Object.keys(answers).length > 0 ||
-    comments.length > 0 ||
-    files.length > 0;
-  return hasSomething ? { reply: { text, answers, comments, files }, savedAt } : null;
+  const { text, answers, comments, files } = reply;
+  return saysNothing(reply) ? null : { reply: { text, answers, comments, files }, savedAt };
 };
 
 export const rowSummaryOf = (
-  record: Pick<MailRecord, "envelope" | "written" | "bundle" | "iconId" | "said">,
+  record: Pick<
+    MailRecord,
+    "envelope" | "written" | "bundle" | "iconId" | "said" | "policyQuestion"
+  >,
 ): typeof MailRowSummary.Type => {
   const { kind, title, risk, amount } = record.envelope.draft;
   return {
     kind,
     title: record.written?.title ?? title,
-    questionCount: mailOpenAsks(messagesOf(record)).questions.length,
+    questionCount: mailOpenAsks(messagesOf(asTheUserSeesIt(record))).questions.length,
     fileCount: agentMessagesOf(record).reduce((count, { files }) => {
       const phoneVersions = new Set(files.map(({ mobile }) => mobile));
       return count + files.filter(({ name }) => !phoneVersions.has(name)).length;
@@ -218,7 +250,7 @@ const predictionsOf = (record: MailRecord, now: IsoDateTime): MailDetail["predic
 };
 
 export const mailDetailOf = (
-  record: MailRecord,
+  stored: MailRecord,
   {
     now,
     draft,
@@ -229,11 +261,12 @@ export const mailDetailOf = (
     readonly stateOf: (file: MailFile) => MailFileState;
   },
 ): MailDetail | null => {
+  const record = asTheUserSeesIt(stored);
   const { envelope, written, standing } = record;
   const summary = mailSummaryOf({
     ...record,
     sentAt: envelope.sentAt,
-    summary: rowSummaryOf(record),
+    summary: rowSummaryOf(stored),
   });
   const [first, ...later] = record.said.filter(standsStill).map(messageViewOf(now, stateOf));
   if (summary === null || first === undefined) return null;

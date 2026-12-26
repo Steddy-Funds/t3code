@@ -37,8 +37,7 @@ const shared = {
 const questionFields = MailQuestion.fields;
 const optionFields = questionFields.options.value.fields;
 
-const AskedQuestion = Schema.Struct({
-  id: questionFields.id,
+const askedFields = {
   header: questionFields.header,
   question: questionFields.question,
   options: Schema.Array(
@@ -50,6 +49,11 @@ const AskedQuestion = Schema.Struct({
   allowCustomAnswer: questionFields.allowCustomAnswer.annotate({
     description: "Adds a text field. With `options: []` it must be true.",
   }),
+};
+
+const AskedQuestion = Schema.Struct({
+  id: questionFields.id,
+  ...askedFields,
   predicted: questionFields.predicted.annotate({
     description: "Your guess, by label. The user never sees it before they answer.",
   }),
@@ -203,6 +207,9 @@ const MailTool = Tool.make("t3_mail", {
 
 const MailScreenParameters = Schema.Struct({
   action: Schema.Literals(["admit", "bundle", "return"]),
+  question: Schema.optional(Schema.Struct(askedFields)).annotate({
+    description: "For `admit`: your own question, for a rule. Its answer reaches only you.",
+  }),
   with: Schema.optional(Schema.Array(NamedMailId)).annotate({
     description: "For `bundle`: ids of mails the user has open.",
   }),

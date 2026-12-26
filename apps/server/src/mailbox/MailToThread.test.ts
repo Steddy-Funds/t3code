@@ -31,6 +31,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -271,8 +272,10 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider, goOn: Go
       creationSource: "web",
     });
   yield* createThread(threadId, "Paint the door");
-  const command = (type: "thread.archive" | "thread.settle" | "thread.delete") =>
-    orchestrator.dispatch({ type, commandId: commandId(), threadId });
+  const command = (
+    type: "thread.archive" | "thread.settle" | "thread.delete",
+    of: ThreadId = threadId,
+  ) => orchestrator.dispatch({ type, commandId: commandId(), threadId: of });
   const move = (
     expected: OrchestrationV2ThreadHandoff["state"] | null,
     handoff: OrchestrationV2ThreadHandoff | null,
@@ -354,8 +357,8 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider, goOn: Go
     return publish({ ...payload, status: "resolved", resolvedAt: now });
   });
 
-  const messagesOf = Effect.fnUntraced(function* (prefix: string) {
-    const { messages, runs, turnItems } = yield* orchestrator.getThreadProjection(threadId);
+  const messagesOf = Effect.fnUntraced(function* (prefix: string, of: ThreadId = threadId) {
+    const { messages, runs, turnItems } = yield* orchestrator.getThreadProjection(of);
     return messages.flatMap((message) => {
       if (!message.id.startsWith(prefix)) return [];
       const run = runs.find((each) => each.userMessageId === message.id);
@@ -380,6 +383,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider, goOn: Go
     });
   });
   const inThread = messagesOf("mail-reply:");
+  const inPolicyThread = messagesOf("mail-reply:", policyThreadId);
   const toldReturned = messagesOf("mail-returned:");
 
   const start = Effect.gen(function* () {
@@ -438,8 +442,30 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider, goOn: Go
         const verdict = { action: "return", policyAgentWords } as const;
         yield* screening.decide({ by, mailId: id, verdict });
       });
-      return { id, giveBack };
+      const letInWithQuestion = Effect.gen(function* () {
+        const question = {
+          header: "Risk",
+          question: "How much risk do you take in paint?",
+          options: [{ label: "None" }, { label: "Some" }],
+        };
+        yield* screening.decide({ by, mailId: id, verdict: { action: "admit", question } });
+        const { questions } = yield* mailbox.get({ mailId: id });
+        return { [questions.at(-1)!.id]: { picked: ["Some"] } };
+      });
+      return { id, giveBack, letInWithQuestion };
     });
+    const answeredPolicyAgent = (id: Sent) =>
+      mailbox.changes.pipe(
+        Stream.mapEffect(() => mailbox.get({ mailId: id })),
+        Stream.map(({ messages }) =>
+          messages.flatMap((said) =>
+            said.by === "user" && said.delivery.reached !== "not_yet" ? [said.delivery] : [],
+          ),
+        ),
+        Stream.filter((arrivals) => arrivals.length > 0),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
     const isTold = (id: Sent) =>
       until(
         Effect.all([store.mail(id), store.returnToTell(id)]).pipe(store.read("test")),
@@ -458,19 +484,32 @@ const makeWorld = Effect.fn("makeWorld")(function* (provider: Provider, goOn: Go
       yield* Queue.take(looks);
       assert.deepStrictEqual(yield* inThread, []);
     });
-    return { ...services, send, sendFromT3, reply, hears, sendToScreen, isTold, arrived, isHeld };
+    return {
+      ...services,
+      send,
+      sendFromT3,
+      reply,
+      hears,
+      sendToScreen,
+      answeredPolicyAgent,
+      isTold,
+      arrived,
+      isHeld,
+    };
   });
 
   return {
     laptop,
     orchestrator,
     start,
+    createThread,
     command,
     move,
     moveAway,
     startTurn,
     openRequest,
     inThread,
+    inPolicyThread,
     toldReturned,
     next,
     calls,
@@ -830,6 +869,105 @@ describe("a mail the policy agent returned", () => {
         assert.deepStrictEqual(world.sent, []);
       }),
     ),
+  );
+});
+
+describe("the user's answer to the policy agent's own question", () => {
+  const asking = (world: Effect.Success<ReturnType<typeof makeWorld>>) =>
+    Effect.gen(function* () {
+      const running = yield* world.start;
+      const { id, letInWithQuestion } = yield* running.sendToScreen;
+      const some = yield* letInWithQuestion;
+      return { ...running, id, some };
+    });
+
+  it.effect("goes to the policy thread as their own words, the rest to the sender's", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, some, reply, arrived } = yield* asking(world);
+        const answers = { colour: { picked: ["Blue"] }, ...some };
+        yield* reply(id, "both", words("Not too dark.", { answers }));
+        yield* arrived(id);
+        const [toSender, ...moreToSender] = yield* world.inThread;
+        assert.deepStrictEqual(moreToSender, []);
+        assert.include(toSender!.text, '- "Which colour?": "Blue"');
+        assert.include(toSender!.text, "Not too dark.");
+        assert.notInclude(toSender!.text, "risk");
+
+        const [toPolicy, ...moreToPolicy] = yield* world.inPolicyThread;
+        assert.deepStrictEqual(moreToPolicy, []);
+        assert.deepInclude(toPolicy, { by: "user", source: "web" });
+        assert.include(toPolicy!.text, '- "How much risk do you take in paint?": "Some"');
+        assert.notInclude(toPolicy!.text, "Which colour?");
+        assert.notInclude(toPolicy!.text, "Not too dark.");
+      }),
+    ),
+  );
+
+  it.effect("goes there once, also over a restart, and alone tells the sender nothing", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, some, reply, answeredPolicyAgent, stop } = yield* asking(world);
+        yield* reply(id, "own", words("", { answers: some }));
+        assert.strictEqual((yield* answeredPolicyAgent(id))[0]?.reached, "thread");
+        yield* stop;
+
+        yield* world.laptop.sql`UPDATE mailbox_policy_answer SET arrived_at = NULL`;
+        yield* world.laptop.sql`UPDATE mailbox_message SET arrival_json = NULL`;
+        const second = yield* world.start;
+        yield* second.answeredPolicyAgent(id);
+        assert.strictEqual((yield* world.inPolicyThread).length, 1);
+        assert.strictEqual(world.sent.length, 1);
+        assert.deepStrictEqual(yield* world.inThread, []);
+      }),
+    ),
+  );
+
+  it.effect("waits out a stop of the server before its 10 seconds are over", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, some, mailbox, stop } = yield* asking(world);
+        yield* mailbox.reply(says("own", words("", { answers: some }), 1, id));
+        yield* stop;
+        const { answeredPolicyAgent } = yield* world.start;
+        assert.deepStrictEqual(yield* world.inPolicyThread, []);
+        yield* TestClock.adjust("10 seconds");
+        yield* answeredPolicyAgent(id);
+        assert.strictEqual((yield* world.inPolicyThread).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("goes nowhere when the user takes it back, and can be given again", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, some, mailbox, reply, answeredPolicyAgent } = yield* asking(world);
+        yield* mailbox.reply(says("own", words("", { answers: some }), 1, id));
+        yield* mailbox.undo({ mails: [{ mailId: id, messageId: messageIdOf("own") }] });
+        yield* reply(id, "again", words("", { answers: some }));
+        yield* answeredPolicyAgent(id);
+        assert.strictEqual((yield* world.inPolicyThread).length, 1);
+        assert.strictEqual(world.sent.length, 1);
+      }),
+    ),
+  );
+
+  it.effect(
+    "goes to the thread that is the policy agent's now when the one that asked is gone",
+    () =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const { id, some, reply, answeredPolicyAgent } = yield* asking(world);
+          const now = ThreadId.make("thread-policy-now");
+          yield* world.createThread(now, "User policy");
+          yield* world.laptop.settings.updateSettings({ mailbox: { screenerThreadId: now } });
+          yield* world.command("thread.delete", policyThreadId);
+          yield* reply(id, "own", words("", { answers: some }));
+          yield* answeredPolicyAgent(id);
+          const { messages } = yield* world.orchestrator.getThreadProjection(now);
+          assert.strictEqual(messages.length, 1);
+        }),
+      ),
   );
 });
 

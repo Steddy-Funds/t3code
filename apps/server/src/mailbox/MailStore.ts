@@ -48,6 +48,8 @@ import {
   StoredStanding,
   wakesAt,
 } from "./mailStanding.ts";
+import { replyForSender } from "./policyAnswer.ts";
+import { makePolicyQuestionRows, type PolicyQuestionRows } from "./policyQuestionRows.ts";
 
 const MailRow = Schema.Struct({
   id: MailId,
@@ -101,6 +103,7 @@ const NewMessageRow = Schema.Struct({
   mailId: MailId,
   message: Schema.fromJsonString(MailUserMessage),
   deliverAfter: IsoDateTime,
+  policyQuestionId: Schema.NullOr(Schema.String),
 });
 
 const decodeMailRow = Schema.decodeUnknownEffect(MailRow);
@@ -156,88 +159,89 @@ interface EventDetail {
 
 export class MailStore extends Context.Service<
   MailStore,
-  MailDatabase & {
-    readonly changes: Effect.Effect<PubSub.Subscription<void>, never, Scope.Scope>;
+  MailDatabase &
+    PolicyQuestionRows & {
+      readonly changes: Effect.Effect<PubSub.Subscription<void>, never, Scope.Scope>;
 
-    readonly load: (mailId: MailId, now: IsoDateTime) => Rows<MailRecord, MailNotFoundError>;
-    readonly insert: (input: {
-      readonly envelope: MailEnvelope;
-      readonly keyHash: MailKeyHash;
-      readonly origin: MailOrigin;
-      readonly now: IsoDateTime;
-    }) => Rows<void>;
-    readonly update: (
-      record: MailRecord,
-      change: Partial<Changeable>,
-      now: IsoDateTime,
-      options?: { readonly announces: boolean },
-    ) => Rows<MailRecord>;
-    readonly event: (
-      mailId: MailId,
-      type: MailEventType,
-      at: IsoDateTime,
-      detail?: EventDetail,
-    ) => Rows<void>;
-    readonly wasOpened: (mailId: MailId) => Rows<boolean>;
-    readonly inBundles: (bundleIds: ReadonlyArray<string>) => Rows<ReadonlyArray<MailId>>;
+      readonly load: (mailId: MailId, now: IsoDateTime) => Rows<MailRecord, MailNotFoundError>;
+      readonly insert: (input: {
+        readonly envelope: MailEnvelope;
+        readonly keyHash: MailKeyHash;
+        readonly origin: MailOrigin;
+        readonly now: IsoDateTime;
+      }) => Rows<void>;
+      readonly update: (
+        record: MailRecord,
+        change: Partial<Changeable>,
+        now: IsoDateTime,
+        options?: { readonly announces: boolean },
+      ) => Rows<MailRecord>;
+      readonly event: (
+        mailId: MailId,
+        type: MailEventType,
+        at: IsoDateTime,
+        detail?: EventDetail,
+      ) => Rows<void>;
+      readonly wasOpened: (mailId: MailId) => Rows<boolean>;
+      readonly inBundles: (bundleIds: ReadonlyArray<string>) => Rows<ReadonlyArray<MailId>>;
 
-    readonly mailOfMessage: (id: MailMessageId) => Rows<MailId | null>;
-    readonly addAgentMessage: (record: MailRecord, message: MailAgentMessage) => Rows<MailRecord>;
-    readonly addUserMessage: (
-      record: MailRecord,
-      message: MailUserMessage,
-      deliverAfter: IsoDateTime,
-    ) => Rows<MailRecord>;
-    readonly markUndone: (
-      record: MailRecord,
-      messageId: MailMessageId,
-      now: IsoDateTime,
-    ) => Rows<MailRecord>;
-    readonly recordArrival: (
-      record: MailRecord,
-      messageId: MailMessageId,
-      arrival: MailArrival,
-    ) => Rows<MailRecord>;
+      readonly mailOfMessage: (id: MailMessageId) => Rows<MailId | null>;
+      readonly addAgentMessage: (record: MailRecord, message: MailAgentMessage) => Rows<MailRecord>;
+      readonly addUserMessage: (
+        record: MailRecord,
+        message: MailUserMessage,
+        deliverAfter: IsoDateTime,
+      ) => Rows<MailRecord>;
+      readonly markUndone: (
+        record: MailRecord,
+        messageId: MailMessageId,
+        now: IsoDateTime,
+      ) => Rows<MailRecord>;
+      readonly recordArrival: (
+        record: MailRecord,
+        messageId: MailMessageId,
+        arrival: MailArrival,
+      ) => Rows<MailRecord>;
 
-    readonly draft: (mailId: MailId) => Rows<MailReplyDraft | null>;
-    readonly putDraft: (mailId: MailId, draft: MailReplyDraft | null) => Rows<void>;
+      readonly draft: (mailId: MailId) => Rows<MailReplyDraft | null>;
+      readonly putDraft: (mailId: MailId, draft: MailReplyDraft | null) => Rows<void>;
 
-    readonly uploadedFile: (mailId: MailId, attachmentId: string) => Rows<MailFile | null>;
-    readonly uploadedFiles: (mailId: MailId) => Rows<ReadonlyArray<MailFile>>;
-    readonly putUploadedFile: (input: {
-      readonly mailId: MailId;
-      readonly attachmentId: string;
-      readonly file: MailFile;
-      readonly now: IsoDateTime;
-    }) => Rows<void>;
+      readonly uploadedFile: (mailId: MailId, attachmentId: string) => Rows<MailFile | null>;
+      readonly uploadedFiles: (mailId: MailId) => Rows<ReadonlyArray<MailFile>>;
+      readonly putUploadedFile: (input: {
+        readonly mailId: MailId;
+        readonly attachmentId: string;
+        readonly file: MailFile;
+        readonly now: IsoDateTime;
+      }) => Rows<void>;
 
-    readonly inQueue: Rows<MailRows>;
-    readonly closedPage: (input: {
-      readonly cursor: string | undefined;
-      readonly limit: number;
-    }) => Rows<ClosedRows>;
-    readonly icons: (
-      iconIds: ReadonlyArray<string>,
-    ) => Rows<Readonly<Record<string, MailProjectIcon>>>;
+      readonly inQueue: Rows<MailRows>;
+      readonly closedPage: (input: {
+        readonly cursor: string | undefined;
+        readonly limit: number;
+      }) => Rows<ClosedRows>;
+      readonly icons: (
+        iconIds: ReadonlyArray<string>,
+      ) => Rows<Readonly<Record<string, MailProjectIcon>>>;
 
-    readonly dueBy: (now: IsoDateTime) => Rows<ReadonlyArray<MailId>>;
-    readonly nextWake: Rows<IsoDateTime | null>;
-    readonly awaitingIntake: Rows<ReadonlyArray<MailId>>;
-    readonly lastEventId: Rows<number>;
-    readonly queuedSince: (
-      eventId: number,
-    ) => Rows<ReadonlyArray<{ readonly eventId: number; readonly mailId: MailId }>>;
+      readonly dueBy: (now: IsoDateTime) => Rows<ReadonlyArray<MailId>>;
+      readonly nextWake: Rows<IsoDateTime | null>;
+      readonly awaitingIntake: Rows<ReadonlyArray<MailId>>;
+      readonly lastEventId: Rows<number>;
+      readonly queuedSince: (
+        eventId: number,
+      ) => Rows<ReadonlyArray<{ readonly eventId: number; readonly mailId: MailId }>>;
 
-    readonly answers: (
-      asks: ReadonlyArray<MailAsk>,
-      now: IsoDateTime,
-    ) => Rows<Pick<MailAnswersResponse, "mails" | "notFound">>;
-    readonly markHandedOut: (
-      messages: ReadonlyArray<MailMessageId>,
-      now: IsoDateTime,
-    ) => Rows<void>;
-    readonly nextDelivery: (now: IsoDateTime) => Rows<IsoDateTime | null>;
-  }
+      readonly answers: (
+        asks: ReadonlyArray<MailAsk>,
+        now: IsoDateTime,
+      ) => Rows<Pick<MailAnswersResponse, "mails" | "notFound">>;
+      readonly markHandedOut: (
+        messages: ReadonlyArray<MailMessageId>,
+        now: IsoDateTime,
+      ) => Rows<void>;
+      readonly nextDelivery: (now: IsoDateTime) => Rows<IsoDateTime | null>;
+    }
 >()("t3/mailbox/MailStore") {}
 
 const make = Effect.gen(function* () {
@@ -330,6 +334,8 @@ const make = Effect.gen(function* () {
   `;
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_event_mail ON mailbox_event (mail_id, type)`;
 
+  const policyQuestions = yield* makePolicyQuestionRows(sql);
+
   const event = Effect.fn("MailStore.event")(function* (
     mailId: MailId,
     type: MailEventType,
@@ -368,6 +374,7 @@ const make = Effect.gen(function* () {
       visible: visible || (stored.state === "not_due" && standing.state !== "not_due"),
       bundle: summary.bundle ?? null,
       iconId: summary.iconId ?? null,
+      policyQuestion: yield* policyQuestions.policyQuestionOf(mailId),
       said,
     };
     return record;
@@ -449,7 +456,14 @@ const make = Effect.gen(function* () {
         ? { state: "not_due", deliverAt: draft.deliverAt }
         : { state: "incoming", waitsFor: "writer", until: null };
     const said: AgentSaid = { by: "agent", message: first };
-    const summary = rowSummaryOf({ envelope, written: null, bundle: null, iconId, said: [said] });
+    const summary = rowSummaryOf({
+      envelope,
+      written: null,
+      bundle: null,
+      iconId,
+      policyQuestion: null,
+      said: [said],
+    });
     yield* sql`
       INSERT INTO mailbox_mail (
         mail_id, key_hash, revision, state, standing_json, visible, wake_at, waits_for, sent_at,
@@ -480,6 +494,7 @@ const make = Effect.gen(function* () {
 
   return MailStore.of({
     ...mailDatabase(sql, changes),
+    ...policyQuestions,
     changes: PubSub.subscribe(changes),
 
     load,
@@ -530,6 +545,7 @@ const make = Effect.gen(function* () {
     ),
     markUndone: Effect.fn("MailStore.markUndone")(function* (record, messageId, now) {
       yield* sql`UPDATE mailbox_message SET undone_at = ${now} WHERE message_id = ${messageId}`;
+      yield* policyQuestions.dropForPolicyAgent(messageId);
       return {
         ...record,
         said: record.said.map((said) =>
@@ -684,10 +700,12 @@ const make = Effect.gen(function* () {
       const heard = known.map(({ id: mailId, after }) => ({ mailId, after }));
       const messages = yield* sql`
         SELECT said.mail_id AS "mailId", said.message_json AS "message",
-          said.deliver_after AS "deliverAfter"
+          said.deliver_after AS "deliverAfter",
+          json_extract(policy.question_json, '$.id') AS "policyQuestionId"
         FROM json_each(${yield* jsonOf.asks(heard)}) ask
         JOIN mailbox_message said ON said.mail_id = json_extract(ask.value, '$.mailId')
           AND said.seq > json_extract(ask.value, '$.after')
+        LEFT JOIN mailbox_policy_question policy ON policy.mail_id = said.mail_id
         WHERE said.author = 'user' AND said.undone_at IS NULL
         ORDER BY said.mail_id, said.seq
       `.pipe(Effect.flatMap(decodeNewMessageRows));
@@ -697,7 +715,12 @@ const make = Effect.gen(function* () {
         mails: known.flatMap(({ id, standing, closedAt }) => {
           const news = messages.filter(({ mailId }) => mailId === id);
           const held = news.findIndex(({ deliverAfter }) => deliverAfter > now);
-          const ready = (held === -1 ? news : news.slice(0, held)).map(({ message }) => message);
+          const ready = (held === -1 ? news : news.slice(0, held)).flatMap(
+            ({ message, policyQuestionId }) => {
+              const reply = replyForSender(message.reply, policyQuestionId);
+              return reply === null ? [] : [{ ...message, reply }];
+            },
+          );
           const closing = closingKnownToSender(settledAt(standing, now));
           return ready.length > 0 || (closing?.closedAt ?? null) !== closedAt
             ? [{ mailId: id, messages: ready, closing }]

@@ -583,6 +583,25 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         ...bundle,
       });
 
+      const question = {
+        header: "Doors",
+        question: "May I return every mail about a door's colour?",
+        options: [{ label: "Yes" }, { label: "No" }],
+      };
+      yield* call("t3_mail_screen", { action: "admit", question });
+      expect(decided.at(-1)?.verdict).toEqual({ action: "admit", question });
+      const decidedBefore = decided.length;
+      for (const verdict of [
+        { action: "bundle", with: [otherMailId], ...bundle },
+        { action: "return", userWords, saidIn: "Doors, 24 December" },
+      ] as const) {
+        expect(yield* call("t3_mail_screen", { ...verdict, question })).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("`admit`"),
+        });
+      }
+      expect(decided).toHaveLength(decidedBefore);
+
       const elsewhere = yield* harness();
       expect(yield* elsewhere.call("t3_mail_screen", { action: "admit" })).toMatchObject({
         code: "capability_denied",

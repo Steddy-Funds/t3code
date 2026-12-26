@@ -1349,7 +1349,7 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
       const holderBeforeNotify = yield* alpha.rpc((c) =>
         c["orchestration.getThreadProjection"]({
           threadId: holderThread,
-          fields: ["messages", "turnItems"],
+          fields: ["messages", "runs", "turnItems"],
         }),
       );
       const activeBeforeNotify = yield* alpha.rpc((c) =>
@@ -1364,7 +1364,7 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
         holderBeforeNotify.thread.settledAt,
       );
       const settledCountBeforeNotify = holderBeforeNotify.messages.length;
-      const settledTurnItemCountBeforeNotify = holderBeforeNotify.turnItems.length;
+      const settledRunsBeforeNotify = holderBeforeNotify.runs.length;
       const activeIdsBeforeNotify = new Set(activeBeforeNotify.messages.map((m) => m.id));
       const activeTurnItemIdsBeforeNotify = new Set(activeBeforeNotify.turnItems.map((i) => i.id));
 
@@ -1486,13 +1486,19 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
         alpha.rpc((c) =>
           c["orchestration.getThreadProjection"]({
             threadId: holderThread,
-            fields: ["messages", "turnItems"],
+            fields: ["messages", "runs", "turnItems"],
           }),
         ),
       ]);
       const newActiveNotices = activeAfterIdle.turnItems.filter(
         (item) =>
           !activeTurnItemIdsBeforeNotify.has(item.id) &&
+          item.type === "notification" &&
+          (item.resumeMessageId?.startsWith("message:override-notify:") ||
+            item.source.kind === "system"),
+      );
+      const settledOverrideNotices = holderAfterNotify.turnItems.filter(
+        (item) =>
           item.type === "notification" &&
           (item.resumeMessageId?.startsWith("message:override-notify:") ||
             item.source.kind === "system"),
@@ -1506,7 +1512,8 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
           (noticeText.includes(retractReason) || noticeText.includes("withdrawn")) &&
           activeAfterIdle.messages.length > activeIdsBeforeNotify.size &&
           holderAfterNotify.messages.length === settledCountBeforeNotify &&
-          holderAfterNotify.turnItems.length === settledTurnItemCountBeforeNotify &&
+          holderAfterNotify.runs.length === settledRunsBeforeNotify &&
+          settledOverrideNotices.length === 0 &&
           holderAfterNotify.thread.settledAt !== null,
         {
           activeBeforeCount: activeIdsBeforeNotify.size,
@@ -1515,8 +1522,9 @@ const runGate = Effect.fn("signedMessagesGate.run")(function* (flags: {
           newActiveNoticeText: noticeText,
           settledBefore: settledCountBeforeNotify,
           settledAfter: holderAfterNotify.messages.length,
-          settledTurnItemsBefore: settledTurnItemCountBeforeNotify,
-          settledTurnItemsAfter: holderAfterNotify.turnItems.length,
+          settledRunsBefore: settledRunsBeforeNotify,
+          settledRunsAfter: holderAfterNotify.runs.length,
+          settledOverrideNoticeIds: settledOverrideNotices.map((item) => item.id),
           settledAt: holderAfterNotify.thread.settledAt,
         },
       );

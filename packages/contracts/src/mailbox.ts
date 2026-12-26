@@ -855,6 +855,21 @@ export const MailMessageView = Schema.Union([
 ]);
 export type MailMessageView = typeof MailMessageView.Type;
 
+export const MailReturnedWith = Schema.Struct({
+  userWords: Schema.NonEmptyString,
+  message: Schema.String,
+  at: IsoDateTime,
+  saidIn: Schema.Struct({
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    messageId: MessageId,
+  }),
+  threadTitle: Schema.String,
+  machine: Schema.String,
+  note: Schema.optionalKey(Schema.String),
+});
+export type MailReturnedWith = typeof MailReturnedWith.Type;
+
 export const MailDetail = Schema.Struct({
   ...mailSummaryFields,
   icon: ForwardCompatibleOptional(MailProjectIcon),
@@ -870,6 +885,7 @@ export const MailDetail = Schema.Struct({
   about: Schema.Array(MailThreadRef),
   userAskedIn: Schema.optionalKey(MailThreadRef),
   closing: Schema.NullOr(MailClosing),
+  returnedWith: Schema.optionalKey(MailReturnedWith),
 });
 export type MailDetail = typeof MailDetail.Type;
 

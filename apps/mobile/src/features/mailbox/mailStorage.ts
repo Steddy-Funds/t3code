@@ -80,6 +80,8 @@ export function createKeptPerMail<Kept, Encoded>(
   const decodeEntry = Schema.decodeUnknownOption(kept);
   const encodeEntry = Schema.encodeOption(kept);
 
+  const lastValidEncoded = new Map<string, Encoded>();
+
   const decodeAll = (raw: string): Record<string, Kept> => {
     let parsed: unknown;
     try {
@@ -91,7 +93,11 @@ export function createKeptPerMail<Kept, Encoded>(
     const entries: Array<readonly [string, Kept]> = [];
     for (const [key, value] of Object.entries(parsed)) {
       const decoded = decodeEntry(value);
-      if (Option.isSome(decoded)) entries.push([key, decoded.value]);
+      if (Option.isSome(decoded)) {
+        entries.push([key, decoded.value]);
+        const reencoded = encodeEntry(decoded.value);
+        if (Option.isSome(reencoded)) lastValidEncoded.set(key, reencoded.value);
+      }
     }
     return Object.fromEntries(entries);
   };
@@ -102,12 +108,20 @@ export function createKeptPerMail<Kept, Encoded>(
     const encodedEntries: Array<readonly [string, Encoded]> = [];
     for (const [key, value] of entries) {
       const encoded = encodeEntry(value);
-      if (Option.isNone(encoded)) continue;
-      try {
-        JSON.stringify(encoded.value);
-        encodedEntries.push([key, encoded.value]);
-      } catch {
-        continue;
+      let wrote = false;
+      if (Option.isSome(encoded)) {
+        try {
+          JSON.stringify(encoded.value);
+          lastValidEncoded.set(key, encoded.value);
+          encodedEntries.push([key, encoded.value]);
+          wrote = true;
+        } catch {
+          wrote = false;
+        }
+      }
+      if (!wrote) {
+        const fallback = lastValidEncoded.get(key);
+        if (fallback !== undefined) encodedEntries.push([key, fallback]);
       }
     }
     if (encodedEntries.length === 0) return Option.none();
@@ -159,6 +173,9 @@ export function createKeptPerMail<Kept, Encoded>(
           data = Object.fromEntries(nextEntries);
         }
         for (const listener of Array.from(loadListeners)) listener(stored);
+        for (const key of Array.from(lastValidEncoded.keys())) {
+          if (!(key in data)) lastValidEncoded.delete(key);
+        }
         state = "loaded";
         if (dirty) {
           dirty = false;
@@ -195,6 +212,7 @@ export function createKeptPerMail<Kept, Encoded>(
       if (value !== null) next[key] = value;
       data = next;
       if (state === "loaded") {
+        if (value === null) lastValidEncoded.delete(key);
         persist(data);
         return;
       }

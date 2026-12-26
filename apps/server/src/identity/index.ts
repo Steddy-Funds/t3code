@@ -32,7 +32,7 @@ export const watchRoster = Effect.gen(function* () {
         const next = new Map(snapshot.keys.map((k) => [k.fingerprint, k]));
         for (const [fp, key] of next) {
           const before = previous.get(fp);
-          if (!before || before.removedAt !== key.removedAt) {
+          if (!before || before.removedAt !== key.removedAt || before.publicKey !== key.publicKey) {
             yield* check.recheckUnknown(fp).pipe(Effect.ignore);
             if (key.removedAt) yield* check.recheckRemoved(fp).pipe(Effect.ignore);
           }

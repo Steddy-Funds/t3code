@@ -368,6 +368,3 @@ export const make = Effect.fn("GitHubKeys.make")(function* (options?: GitHubKeys
 });
 
 export const layer = Layer.effect(GitHubKeys, make());
-
-export const layerWithOptions = (options: GitHubKeysOptions) =>
-  Layer.effect(GitHubKeys, make(options));

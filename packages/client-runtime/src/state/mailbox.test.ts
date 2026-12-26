@@ -6,6 +6,8 @@ import {
   isMailDelayed,
   machinesToTell,
   machinesWithAnotherMailbox,
+  mailboxAwayTarget,
+  mailboxReadyAway,
   mailDelayed,
   mailDelayedCount,
   mailQueue,
@@ -156,5 +158,27 @@ it("merges closed mail pages in order without repeating overlap, and reads close
     mails: [closedA, closedB],
     icons: { a: iconA, b: iconB },
     nextCursor: null,
+  });
+});
+
+it("classifies ready mailbox connection phases and targets away states", () => {
+  expect(mailboxReadyAway("connected")).toEqual({ away: null });
+  expect(mailboxReadyAway("connecting")).toEqual({ away: "reconnecting" });
+  expect(mailboxReadyAway("reconnecting")).toEqual({ away: "reconnecting" });
+  expect(mailboxReadyAway("offline")).toEqual({ away: "offline" });
+  expect(mailboxReadyAway("error")).toBeNull();
+  expect(mailboxReadyAway("unsupported")).toBeNull();
+
+  expect(mailboxAwayTarget({ state: "loading" })).toBeNull();
+  expect(mailboxAwayTarget({ state: "ready", environmentId: server, away: null })).toBeNull();
+  expect(mailboxAwayTarget({ state: "ready", environmentId: server, away: "offline" })).toEqual({
+    environmentId: server,
+    away: "offline",
+  });
+  expect(
+    mailboxAwayTarget({ state: "ready", environmentId: server, away: "reconnecting" }),
+  ).toEqual({
+    environmentId: server,
+    away: "reconnecting",
   });
 });

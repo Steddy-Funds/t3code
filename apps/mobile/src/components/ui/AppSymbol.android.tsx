@@ -58,6 +58,7 @@ import IconClipboard from "@tabler/icons-react-native/IconClipboard";
 import IconCode from "@tabler/icons-react-native/IconCode";
 import IconCopy from "@tabler/icons-react-native/IconCopy";
 import IconCpu from "@tabler/icons-react-native/IconCpu";
+import IconCurrencyDollar from "@tabler/icons-react-native/IconCurrencyDollar";
 import IconCursorText from "@tabler/icons-react-native/IconCursorText";
 import IconDatabase from "@tabler/icons-react-native/IconDatabase";
 import IconDeviceDesktop from "@tabler/icons-react-native/IconDeviceDesktop";
@@ -91,6 +92,7 @@ import IconGitMerge from "@tabler/icons-react-native/IconGitMerge";
 import IconGitPullRequest from "@tabler/icons-react-native/IconGitPullRequest";
 import IconHammer from "@tabler/icons-react-native/IconHammer";
 import IconHome from "@tabler/icons-react-native/IconHome";
+import IconInbox from "@tabler/icons-react-native/IconInbox";
 import IconInfoCircle from "@tabler/icons-react-native/IconInfoCircle";
 import IconKeyboard from "@tabler/icons-react-native/IconKeyboard";
 import IconKeyboardHide from "@tabler/icons-react-native/IconKeyboardHide";
@@ -235,6 +237,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   doc: IconFileText,
   "doc.on.doc": IconCopy,
   "doc.text": IconFileText,
+  dollarsign: IconCurrencyDollar,
   "drop.fill": IconDropletFilled,
   "file.diff": IconFileDiff,
   ellipsis: IconDots,
@@ -338,6 +341,8 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "textformat.size.smaller": IconTextDecrease,
   "tray.and.arrow.down": IconDownload,
   "tray.and.arrow.up": IconUpload,
+  tray: IconInbox,
+  "tray.fill": IconInbox,
   trash: IconTrash,
   wifi: IconWifi,
   "wifi.slash": IconWifiOff,

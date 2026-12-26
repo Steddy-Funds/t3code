@@ -73,6 +73,45 @@ function normalizeThreadDeepLink(value: string): string | null {
   }
 }
 
+export function encodeMailDeepLink(input: {
+  readonly environmentId: string;
+  readonly mailId: string;
+}): string | null {
+  if (input.environmentId.length === 0 || input.mailId.length === 0) {
+    return null;
+  }
+  try {
+    return `/mailbox/${encodeURIComponent(input.environmentId)}/${encodeURIComponent(input.mailId)}`;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeMailDeepLink(value: string): string | null {
+  if (
+    value.trim() !== value ||
+    value.startsWith("//") ||
+    value.includes("?") ||
+    value.includes("#")
+  ) {
+    return null;
+  }
+
+  const parts = value.split("/");
+  if (parts.length !== 4 || parts[0] !== "" || parts[1] !== "mailbox") {
+    return null;
+  }
+
+  try {
+    return encodeMailDeepLink({
+      environmentId: decodeURIComponent(parts[2] ?? ""),
+      mailId: decodeURIComponent(parts[3] ?? ""),
+    });
+  } catch {
+    return null;
+  }
+}
+
 export function threadDeepLinkOnScreen(pathname: string): string | null {
   const match = /^\/threads\/([^/]+)\/([^/]+)(?:\/|$)/.exec(pathname);
   if (!match?.[1] || !match[2]) {
@@ -81,11 +120,64 @@ export function threadDeepLinkOnScreen(pathname: string): string | null {
   return `/threads/${match[1]}/${match[2]}`;
 }
 
+export function mailDeepLinkOnScreen(pathname: string): string | null {
+  const scoped = /^\/mailbox\/([^/]+)\/([^/]+)(?:\/|$)/.exec(pathname);
+  if (scoped?.[1] && scoped[2]) {
+    return `/mailbox/${scoped[1]}/${scoped[2]}`;
+  }
+  const bare = /^\/mailbox\/([^/]+)(?:\/|$)/.exec(pathname);
+  if (bare?.[1]) {
+    return `/mailbox/${bare[1]}`;
+  }
+  return null;
+}
+
+function mailDeepLinkParts(
+  deepLink: string,
+): { readonly environmentId: string | null; readonly mailId: string } | null {
+  const parts = deepLink.split("/");
+  if (parts[0] !== "" || parts[1] !== "mailbox") return null;
+  try {
+    if (parts.length === 4 && parts[2] && parts[3]) {
+      return {
+        environmentId: decodeURIComponent(parts[2]),
+        mailId: decodeURIComponent(parts[3]),
+      };
+    }
+    if (parts.length === 3 && parts[2]) {
+      return {
+        environmentId: null,
+        mailId: decodeURIComponent(parts[2]),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function isSameNotificationDeepLink(
+  target: string | null,
+  onScreen: string | null,
+): boolean {
+  if (target === null || onScreen === null) return false;
+  if (target === onScreen) return true;
+  const targetMail = mailDeepLinkParts(target);
+  const screenMail = mailDeepLinkParts(onScreen);
+  if (targetMail === null || screenMail === null) return false;
+  if (targetMail.mailId !== screenMail.mailId) return false;
+  return (
+    targetMail.environmentId === null ||
+    screenMail.environmentId === null ||
+    targetMail.environmentId === screenMail.environmentId
+  );
+}
+
 export function extractAgentNotificationDeepLink(response: unknown): string | null {
   const data = dataFromNotificationResponse(response);
   const deepLink = data?.deepLink;
   if (typeof deepLink === "string") {
-    const normalizedDeepLink = normalizeThreadDeepLink(deepLink);
+    const normalizedDeepLink = normalizeThreadDeepLink(deepLink) ?? normalizeMailDeepLink(deepLink);
     if (normalizedDeepLink) {
       return normalizedDeepLink;
     }
@@ -95,6 +187,10 @@ export function extractAgentNotificationDeepLink(response: unknown): string | nu
   const threadId = data?.threadId;
   if (typeof environmentId === "string" && typeof threadId === "string") {
     return encodeThreadDeepLink({ environmentId, threadId });
+  }
+  const mailId = data?.mailId;
+  if (typeof environmentId === "string" && typeof mailId === "string") {
+    return encodeMailDeepLink({ environmentId, mailId });
   }
   return null;
 }

@@ -25,6 +25,7 @@ const router = { ...base, ...workspaceDetailRouter(base) };
 const options = {
   routeNames: [
     "Home",
+    "Mail",
     "Thread",
     "ThreadFiles",
     "PullRequest",
@@ -39,6 +40,7 @@ const options = {
 type State = ReturnType<typeof base.getInitialState>;
 type RouterAction = Parameters<typeof base.getStateForAction>[1];
 
+const mailA = { name: "Mail", params: { environmentId: "env", mailId: "m-1" } } as const;
 const threadA = { name: "Thread", params: { environmentId: "env", threadId: "a" } } as const;
 const threadB = { name: "Thread", params: { environmentId: "env", threadId: "b" } } as const;
 const pullRequest = {
@@ -146,6 +148,9 @@ describe("pushing a pull request", () => {
 
 describe("workspaceDetailLinkAction", () => {
   it("selects a linked thread or pull request, and leaves other links alone", () => {
+    expect(workspaceDetailLinkAction({ routes: [{ name: "Home" }, mailA] })).toEqual(
+      selectWorkspaceDetail(mailA),
+    );
     expect(workspaceDetailLinkAction({ routes: [{ name: "Home" }, threadA] })).toEqual(
       selectWorkspaceDetail(threadA),
     );

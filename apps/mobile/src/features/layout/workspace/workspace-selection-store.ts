@@ -58,6 +58,7 @@ function withoutRouteKeys(saved: WorkspaceSelections | undefined): WorkspaceSele
   const omitKey = <Selection extends { readonly key?: string }>({ key: _, ...rest }: Selection) =>
     rest;
   const {
+    mail,
     threads,
     pullRequests,
     issues,
@@ -67,6 +68,7 @@ function withoutRouteKeys(saved: WorkspaceSelections | undefined): WorkspaceSele
   } = saved ?? {};
   return {
     ...rest,
+    ...(mail ? { mail: omitKey(mail) } : {}),
     ...(threads ? { threads: omitKey(threads) } : {}),
     ...(pullRequests ? { pullRequests: omitKey(pullRequests) } : {}),
     ...(issues ? { issues: omitKey(issues) } : {}),
@@ -146,6 +148,8 @@ function environmentRemoved(environmentId: string) {
 
 /** Reads what `rememberedThreadReopens` decides from: the shell rows and the removals it applied. */
 export const workspaceSelectionCheck: WorkspaceSelectionCheck = {
+  mail: (selection) =>
+    selection.environmentId === undefined || !environmentRemoved(selection.environmentId),
   thread: (selection) => {
     if (environmentRemoved(selection.environmentId)) return false;
     const environmentId = selection.environmentId as EnvironmentId;

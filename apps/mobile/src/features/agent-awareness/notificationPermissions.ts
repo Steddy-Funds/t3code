@@ -41,22 +41,26 @@ export class NotificationPermissionRequestError extends Schema.TaggedError<Notif
   }
 }
 
+export async function ensureAgentAlertsChannel(): Promise<void> {
+  if (Platform.OS !== "android") return;
+  const m = await getMessages();
+  await Notifications.setNotificationChannelAsync("agent-alerts", {
+    name: m(msg("Agent alerts")),
+    importance: Notifications.AndroidImportance.HIGH,
+  });
+}
+
 export const requestAgentNotificationPermission: Effect.Effect<
   NotificationPermissionResult,
   NotificationPermissionReadError | NotificationPermissionRequestError
 > = Effect.gen(function* () {
-  const m = yield* Effect.promise(() => getMessages());
   if (Platform.OS !== "ios" && Platform.OS !== "android") {
     return { type: "unsupported" };
   }
 
   if (Platform.OS === "android") {
     yield* Effect.tryPromise({
-      try: () =>
-        Notifications.setNotificationChannelAsync("agent-alerts", {
-          name: m(msg("Agent alerts")),
-          importance: Notifications.AndroidImportance.HIGH,
-        }),
+      try: () => ensureAgentAlertsChannel(),
       catch: (cause) => new NotificationPermissionRequestError({ cause }),
     });
   }

@@ -28555,5 +28555,9 @@
   "13b82c9c44fd37c4": "Voir le message résumé",
   "c5cef962664c63f1": "Message d'origine",
   "31e588b657f61760": "Affichage du message d'origine",
-  "9f8c8420d7fd325b": "Voir le message résumé"
+  "9f8c8420d7fd325b": "Voir le message résumé",
+  "dd02fa6f15d1ff8c": "Filtré par",
+  "c7ef6e2f465cc849": "Vérifie les nouveaux courriers selon vos règles avant qu’ils ne vous parviennent.",
+  "5aab6ca9e6fb8c2e": "Impossible de modifier qui filtre le courrier",
+  "fac64c9c5fd171df": "courrier boîte aux lettres agent de règles filtre fil règles"
 }

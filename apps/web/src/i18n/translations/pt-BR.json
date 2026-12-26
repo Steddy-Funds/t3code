@@ -28389,5 +28389,9 @@
   "13b82c9c44fd37c4": "Ver mensagem resumida",
   "c5cef962664c63f1": "Mensagem original",
   "31e588b657f61760": "Exibindo mensagem original",
-  "9f8c8420d7fd325b": "Ver mensagem resumida"
+  "9f8c8420d7fd325b": "Ver mensagem resumida",
+  "dd02fa6f15d1ff8c": "Triagem por",
+  "c7ef6e2f465cc849": "Verifica novas mensagens segundo suas regras antes que cheguem até você.",
+  "5aab6ca9e6fb8c2e": "Não foi possível alterar quem faz a triagem das mensagens",
+  "fac64c9c5fd171df": "mensagens caixa de mensagens agente de regras triagem thread regras"
 }

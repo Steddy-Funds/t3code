@@ -34,6 +34,7 @@ import {
   type ScopedThreadRef,
   type ThreadBudget,
   type ThreadBudgetAgent,
+  type ThreadBudgetRead,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
@@ -293,6 +294,8 @@ function ByAgent(props: {
   readonly maxHeight: number;
 }) {
   const gt = useGT();
+  const hasOthers = useAtomValue(threadBudgets.hasOthersAtom(props.thread));
+  if (!hasOthers) return <NotCountedAlone thread={props.thread} />;
   const isOpen = props.fold !== "folded";
   return (
     <>
@@ -328,6 +331,21 @@ function ByAgent(props: {
       ) : null}
     </>
   );
+}
+
+function NotCountedAlone({ thread }: { readonly thread: ScopedThreadRef }) {
+  const { environmentId, threadId } = thread;
+  const { data } = useEnvironmentQuery(threadBudgets.read({ environmentId, input: { threadId } }));
+  return data === null ? null : <NotCounted read={data} />;
+}
+
+function NotCounted({ read }: { readonly read: ThreadBudgetRead }) {
+  const m = useMessages();
+  return notCountedWords(read, m).map((words) => (
+    <Text key={words} className="py-1.5 text-xs text-foreground-muted">
+      {words}
+    </Text>
+  ));
 }
 
 function ByAgentRows(props: {
@@ -384,11 +402,7 @@ function ByAgentRows(props: {
           cost={formatBudgetUsd(apps.usedUsd, "down")}
         />
       )}
-      {notCountedWords(query.data, m).map((words) => (
-        <Text key={words} className="pt-1.5 text-xs text-foreground-muted">
-          {words}
-        </Text>
-      ))}
+      <NotCounted read={query.data} />
     </View>
   );
 }

@@ -46,6 +46,7 @@ import { AppearancePreferencesProvider } from "../settings/appearance/Appearance
 import { ThreadListRow } from "./thread-list-items";
 import { ThreadBudgetLines } from "./ThreadBudgetLines";
 import { ThreadBudgetNoticeRow } from "./ThreadBudgetNoticeRow";
+import { ThreadBudgetRow } from "./ThreadBudgetRow";
 
 const environmentId = EnvironmentId.make("studio");
 const threadId = ThreadId.make("thread");
@@ -457,6 +458,18 @@ it("lists what each agent and the app calls cost, which adds up to the amount us
   expect(rows.reduce((sum, row) => sum + Number(row.split("$")[1]), 0)).toBe(552);
 });
 
+it("folds costs by agent only where there are some, and says what isn't counted", async () => {
+  const shown = async (read: Partial<ThreadBudgetRead>) => {
+    await using screen = await open({ budget: {}, read }, lines);
+    return ["By agent", "example-model"].filter((words) => screen.text()?.includes(words));
+  };
+  const unpricedModels = ["example-model"];
+  expect(await shown({})).toEqual([]);
+  expect(await shown({ unpricedModels })).toEqual(["example-model"]);
+  expect(await shown({ unpricedModels, rest: { agents: 1, usedUsd: 0 } })).toEqual(["By agent"]);
+  expect(await shown({ apps: [{ label: "one", usedUsd: 1, calls: 1 }] })).toEqual(["By agent"]);
+});
+
 it.each([{ connected: false }, { mayChange: false }])(
   "shows the amount but no way to change it: %o",
   async (phone) => {
@@ -538,4 +551,23 @@ it("marks the thread in the list by what is left, or by the budget that stopped 
   ]);
   expect(await shown({ budget: {}, stoppedBy: "budget-above" })).toEqual([]);
   expect(await shown({ budget: {}, serverHasBudgets: false })).toEqual([]);
+});
+
+it("says above the composer what is left of which budget, until that stops the thread", async () => {
+  const onPress = vi.fn();
+  const shown = async (phone: Phone) => {
+    await using screen = await open(phone, (shell) => (
+      <ThreadBudgetRow thread={presentThreadShell(environmentId, shell)} onPress={onPress} />
+    ));
+    const [label] = screen.labels();
+    if (label !== undefined) await screen.press(label);
+    return screen.text();
+  };
+  expect(await shown({ budget: {} })).toBe("$48 left$600");
+  expect(await shown({ budget: {}, usedUsd: 684 })).toBe("$84 over$600");
+  expect(await shown({ budget: { usd: null, dueAt: inHours(-1) } })).toBe("1h 0m late5:00 PM");
+  expect(onPress).toHaveBeenCalledTimes(3);
+  expect(await shown({ budget: {}, usedUsd: 500 })).toBe("");
+  expect(await shown({ budget: {}, usedUsd: 760, stoppedBy: "budget" })).toBe("");
+  expect(await shown({ budget: {}, stoppedBy: ABOVE })).toBe("");
 });

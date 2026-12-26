@@ -1726,13 +1726,16 @@ export function applyToProjection(
             : message,
         ),
         turnItems: projection.turnItems.map((item) =>
-          item.type === "user_message" && item.messageId === event.payload.messageId
+          (item.type === "user_message" && item.messageId === event.payload.messageId) ||
+          (item.type === "notification" && item.resumeMessageId === event.payload.messageId)
             ? { ...item, signature: event.payload.signature }
             : item,
         ),
         visibleTurnItems: projection.visibleTurnItems.map((projected) =>
-          projected.item.type === "user_message" &&
-          projected.item.messageId === event.payload.messageId
+          (projected.item.type === "user_message" &&
+            projected.item.messageId === event.payload.messageId) ||
+          (projected.item.type === "notification" &&
+            projected.item.resumeMessageId === event.payload.messageId)
             ? {
                 ...projected,
                 item: { ...projected.item, signature: event.payload.signature },
@@ -4076,8 +4079,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 UPDATE orchestration_v2_projection_turn_items
                 SET payload_json = json_set(payload_json, '$.signature', json(${signatureJson}))
                 WHERE thread_id = ${event.threadId}
-                  AND type = 'user_message'
-                  AND json_extract(payload_json, '$.messageId') = ${event.payload.messageId}
+                  AND ((type = 'user_message' AND json_extract(payload_json, '$.messageId') = ${event.payload.messageId})
+                    OR (type = 'notification' AND json_extract(payload_json, '$.resumeMessageId') = ${event.payload.messageId}))
               `,
               );
               break;

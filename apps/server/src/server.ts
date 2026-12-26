@@ -19,7 +19,7 @@ import * as NodeHttp from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentHttpApi, IdentityError, type RepositoryIdentity } from "@t3tools/contracts";
+import { EnvironmentHttpApi, type RepositoryIdentity } from "@t3tools/contracts";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -307,6 +307,8 @@ import * as TurnUsageCorrections from "./usage/TurnUsageCorrections.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
+import * as PromptIdentity from "./orchestration-v2/PromptIdentity.ts";
+import * as AcceptedReplacement from "./orchestration-v2/AcceptedReplacement.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -1033,22 +1035,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
   Layer.effectDiscard(
     Effect.gen(function* () {
-      const bridge = yield* Identity.SignatureCheck.SignatureAttachBridge;
-      const orchestrator = yield* OrchestratorV2;
-      yield* bridge.bind((command) =>
-        orchestrator.dispatch(command).pipe(
-          Effect.asVoid,
-          Effect.mapError(
-            (cause) =>
-              new IdentityError({
-                code: "storage_error",
-                message: "Could not attach rechecked signature.",
-                cause,
-              }),
-          ),
-        ),
-      );
+      yield* PromptIdentity.bindOverrides;
+      yield* AcceptedReplacement.bindRechecks;
       yield* Identity.watchRoster;
+      yield* AcceptedReplacement.watchImported;
     }),
   ),
   Layer.effectDiscard(
@@ -1080,7 +1070,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(
     Identity.layerOrchestration.pipe(
       Layer.provideMerge(
-        layerOrchestrationApplication.pipe(Layer.provideMerge(Identity.layerBase)),
+        layerOrchestrationApplication.pipe(
+          Layer.provideMerge(PromptIdentity.layer),
+          Layer.provideMerge(Identity.layerBase),
+        ),
       ),
     ),
   ),
@@ -1220,6 +1213,7 @@ const layerCommandReadiness = HttpRouter.middleware(
 );
 
 const layerMakeRoutes = Layer.mergeAll(
+  Layer.effectDiscard(AcceptedReplacement.recover.pipe(Effect.forkScoped)),
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
       Layer.provide(AuthHttp.layer),

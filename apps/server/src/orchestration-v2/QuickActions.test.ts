@@ -16,12 +16,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Identity from "../identity/index.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -85,9 +88,19 @@ const layerTest = Layer.mergeAll(
   ),
 );
 
-const layerIntake = ServerConfig.layerTest(process.cwd(), { prefix: "t3-quick-actions-" }).pipe(
-  Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-  Layer.provideMerge(ServerSettings.layerTest()),
+const layerIntake = Layer.mergeAll(
+  ServerEnvironment.layerIdentity,
+  Identity.layerBase.pipe(Layer.provide(layerDatabase)),
+  Identity.Overrides.layerStub,
+).pipe(
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "t3-quick-actions-" }).pipe(
+      Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+      Layer.provideMerge(ServerSettings.layerTest()),
+      Layer.provideMerge(NodeCrypto.layer),
+      Layer.provideMerge(FetchHttpClient.layer),
+    ),
+  ),
 );
 
 const setup = Effect.gen(function* () {

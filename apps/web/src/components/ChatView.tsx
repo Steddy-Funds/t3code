@@ -4737,7 +4737,7 @@ export default function ChatView(props: ChatViewProps) {
                       data-chat-composer-above="true"
                       className="mb-2 flex flex-col gap-2 empty:hidden"
                     >
-                      {isMobileViewport && isServerThread && activeThreadRef ? (
+                      {isMobileViewport && !embedded && isServerThread && activeThreadRef ? (
                         <ThreadBudgetComposerRow
                           threadRef={activeThreadRef}
                           onOpenDetails={openThreadDetailsStable}

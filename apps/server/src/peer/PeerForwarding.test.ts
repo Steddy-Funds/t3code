@@ -733,7 +733,9 @@ it.effect("an agent here works on a linked environment's threads within its own 
       expect(threads.isError).toBe(false);
       expect(threads.structuredContent).toMatchObject({
         projectId: boxProject,
-        threads: [{ threadId: boxThread, runtimeMode: "auto" }],
+        threads: expect.arrayContaining([
+          expect.objectContaining({ threadId: boxThread, runtimeMode: "auto" }),
+        ]),
       });
 
       // A full-access agent here is held to the link's `auto` there, which

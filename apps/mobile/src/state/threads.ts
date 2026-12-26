@@ -43,6 +43,7 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
 export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
+  (ref) => environmentThreadShells.quietThreadShellAtom(ref),
 );
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,

@@ -17,6 +17,7 @@ export interface AppKeyRow {
   readonly ownCapUsd: number | null;
   readonly budgetCapUsd: number | null;
   readonly stopAt: DateTime.Utc | null;
+  readonly usedUsd: number;
   readonly usedBeforeUsd: number;
   readonly sent: ChildKeyTerms | null;
   readonly refusedAt: DateTime.Utc | null;
@@ -35,6 +36,7 @@ interface StoredRow {
   readonly own_cap_usd: number | null;
   readonly budget_cap_usd: number | null;
   readonly stop_at: string | null;
+  readonly used_usd: number;
   readonly used_before_usd: number;
   readonly sent_cap_usd: number | null;
   readonly sent_expires_at: string | null;
@@ -109,6 +111,7 @@ export const make = Effect.gen(function* () {
         ownCapUsd: row.own_cap_usd,
         budgetCapUsd: row.budget_cap_usd,
         stopAt: timeOf(row.stop_at),
+        usedUsd: row.used_usd,
         usedBeforeUsd: row.used_before_usd,
         sent:
           expiresAt === null
@@ -120,9 +123,16 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  const storedRows = sql`
+    SELECT *, (
+      SELECT COALESCE(SUM(used_usd), 0) FROM thread_app_usage_read WHERE key_id = thread_app_keys.id
+    ) AS used_usd
+    FROM thread_app_keys
+  `;
+
   const find = Effect.fnUntraced(function* ({ gateway, id }: AppKeyRef) {
     const rows = yield* sql<StoredRow>`
-      SELECT * FROM thread_app_keys WHERE gateway = ${gateway} AND id = ${id}
+      ${storedRows} WHERE gateway = ${gateway} AND id = ${id}
     `;
     return (yield* load(rows))[0];
   }, sqlError("find"));
@@ -164,13 +174,13 @@ export const make = Effect.gen(function* () {
     }, sqlError("enroll")),
     ofThread: Effect.fnUntraced(function* (threadId: ThreadId) {
       const rows = yield* sql<StoredRow>`
-        SELECT * FROM thread_app_keys WHERE thread_id = ${threadId}
+        ${storedRows} WHERE thread_id = ${threadId}
       `;
       return yield* load(rows);
     }, sqlError("ofThread")),
     remembered: Effect.fnUntraced(function* (now: DateTime.Utc) {
       const rows = yield* sql<StoredRow>`
-        SELECT * FROM thread_app_keys
+        ${storedRows}
         WHERE sent_ended = 0 OR sent_expires_at > ${DateTime.formatIso(now)}
       `;
       return yield* load(rows);

@@ -13,6 +13,8 @@ import {
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
+  type ThreadBudgetAlerts,
+  ThreadBudgetId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -115,6 +117,21 @@ function waitingChild(
     ...overrides,
   });
 }
+
+const budgetWith = (alerts: ThreadBudgetAlerts): OrchestrationV2ThreadShell["budget"] => ({
+  id: ThreadBudgetId.make("budget"),
+  startedAt: DateTime.makeUnsafe(NOW),
+  changedAt: DateTime.makeUnsafe(NOW),
+  offsetUsd: 0,
+  usd: 10,
+  dueAt: null,
+  hard: false,
+  wentOnTo: {},
+  usedUsd: 11,
+  warnedPercent: { usd: 10, due: 0 },
+  linked: [],
+  alerts,
+});
 
 const PublishPayload = Schema.Struct({ state: Schema.NullOr(RelayAgentActivityState) });
 const decodePublishPayload = Schema.decodeUnknownSync(Schema.fromJsonString(PublishPayload));
@@ -492,6 +509,80 @@ describe("AgentAwarenessRelay", () => {
       yield* relay.publishThread(CHILD_THREAD_ID);
       assert.equal(publications.length, 4);
       assert.equal(publications[3]?.state?.phase, "running");
+    }),
+  );
+
+  it.effect("alerts once for each thing a budget tells, until the thread is opened", () =>
+    Effect.gen(function* () {
+      const at = (minutes: number) => DateTime.add(DateTime.makeUnsafe(NOW), { minutes });
+      const over = { over: { key: "budget:over", at: at(1) } };
+      const stopped = { ...over, stopped: { key: "budget:stopped", at: at(9) } };
+      const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+      const pulls = yield* Queue.unbounded<void>();
+      const { relay, publications, currentShell, shellReads } = yield* makeTestRelay({
+        domainEvents: Stream.fromEffectRepeat(
+          Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(events))),
+        ),
+      });
+      const told = () =>
+        publications.map(({ state }) => [state?.phase, state?.headline, state?.updatedAt]);
+      const publish = (overrides: Partial<OrchestrationV2ThreadShell>) =>
+        Ref.set(currentShell, shell(overrides)).pipe(
+          Effect.andThen(relay.publishThread(THREAD_ID)),
+        );
+      const visit = (id: string, visitedAt: DateTime.Utc) =>
+        Queue.offer(events, {
+          id: EventId.make(id),
+          type: "thread.visit-recorded",
+          threadId: THREAD_ID,
+          occurredAt: visitedAt,
+          payload: { lastVisitedAt: visitedAt },
+        }).pipe(Effect.andThen(Queue.take(pulls)), Effect.andThen(relay.drain));
+
+      yield* publish({ budget: budgetWith(over) });
+      yield* publish({ budget: budgetWith(over), updatedAt: at(5) });
+      yield* publish({ budget: budgetWith(over), updatedAt: at(6), title: "Renamed" });
+      yield* publish({ budget: budgetWith(stopped), updatedAt: at(9), title: "Renamed" });
+      const overAt = DateTime.formatIso(at(1));
+      const stoppedAt = DateTime.formatIso(at(9));
+      assert.deepEqual(told(), [
+        ["waiting_for_input", "Over its budget", overAt],
+        ["waiting_for_input", "Over its budget", overAt],
+        ["waiting_for_input", "Stopped by its budget", stoppedAt],
+      ]);
+
+      yield* relay.start();
+      yield* Queue.take(pulls);
+      yield* Ref.set(
+        currentShell,
+        shell({ budget: budgetWith(stopped), lastVisitedAt: at(10), title: "Renamed" }),
+      );
+      yield* visit("event:opened", at(10));
+      assert.deepEqual(told()[3]?.slice(0, 2), ["running", "Agent is working"]);
+
+      const reads = shellReads.length;
+      yield* visit("event:opened-again", at(11));
+      assert.equal(shellReads.length, reads);
+    }),
+  );
+
+  it.effect("tells a budget's alert once the child's request is answered", () =>
+    Effect.gen(function* () {
+      const over = { over: { key: "budget:over", at: DateTime.makeUnsafe(NOW) } };
+      const child = yield* Ref.make(waitingChild());
+      const { relay, publications } = yield* makeTestRelay({
+        readShell: (threadId) =>
+          threadId === CHILD_THREAD_ID
+            ? Ref.get(child)
+            : Effect.succeed(shell({ budget: budgetWith(over) })),
+      });
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      yield* Ref.set(child, waitingChild({ pendingRuntimeRequest: null }));
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      assert.deepEqual(
+        publications.map(({ state }) => state?.headline),
+        ["Approval needed", "Over its budget"],
+      );
     }),
   );
 

@@ -3782,6 +3782,17 @@
   "dbdf2bf688ab29ef": "Detener",
   "82da957e7e4f0b27": "No se pudo detener el flujo de trabajo",
   "00dc6c25d399e444": "No se pudo detener el agente",
+  "348fd6433d0f108f": ["Vence: ", ["time"]],
+  "3ced79b8525fd2c5": [["used"], " de ", ["limit"]],
+  "cc6fd531d29c4c20": "Importe en dólares",
+  "2433487df2fd7093": "Eso no es un importe. Déjalo vacío para quitar el importe.",
+  "b14f217cd1dabcdb": ["Gastado: ", ["used"], ". Déjalo vacío para quitar el importe."],
+  "4887364035e440f9": "¿Quitar el importe?",
+  "7a3a9d7cdf975411": "Está fuera de plazo. Sin importe, el hilo se detiene.",
+  "381c8866bbd26797": "Quitar",
+  "1dff9a28a08e0acd": "Plazo",
+  "6907706bb7fb7189": "Sin plazo",
+  "67721b2b0de62c9c": "No se pudo cambiar el presupuesto",
   "c0ba1ec68e4e3faf": "Comando",
   "d5fc26bc0e251a53": "No hay nada ejecutándose en segundo plano.",
   "52dc93a40982a2a0": "No se pudo actualizar el hilo",
@@ -8561,6 +8572,98 @@
   "f5655e9e3559a718": "Trabajando",
   "8f87dd57633cf866": "Necesita aprobación",
   "775c4a4f12684201": "Necesita tu respuesta",
+  "8cd4abe646d0d310": [["amount"], " de más"],
+  "9d077fd976b240fa": ["quedan ", ["amount"]],
+  "330774e4bcfd5576": ["quedan ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " de retraso"],
+  "503fa95dd2751f9f": "Fuera de plazo",
+  "ed3604c14baa5c2c": "Sin presupuesto",
+  "d9484c96fea5e647": "Por encima de su presupuesto",
+  "e953303d60bd8ffe": "Fuera de plazo",
+  "1f952b11dc5bab25": "Detenido por su presupuesto",
+  "b1214a64d0cb4cde": ["Detenido al vencer el plazo: ", ["time"]],
+  "48e23fa68262519e": "Detenido junto con el hilo superior.",
+  "477f02c1490be56c": ["Detenido junto con ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Detenido con ", ["used"], " gastados de su presupuesto de ", ["limit"]],
+  "e885333e4a220d54": [
+    "Detenido con ",
+    ["used"],
+    " gastados, un ",
+    ["percent"],
+    " % por encima de su presupuesto de ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Vence: ", ["time"], ". Se detiene entonces."],
+  "3db58b59e46d5db8": ["Vence: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Venció: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Venció: ", ["time"], ". Sigue hasta ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " por encima de su presupuesto de ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " por encima de su presupuesto de ",
+    ["limit"],
+    ". Se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Quedan ", ["amount"], " de su presupuesto de ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Quedan ",
+    ["amount"],
+    " de su presupuesto de ",
+    ["limit"],
+    ". Se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": ["Ya se gastaron ", ["used"], ", así que esto detiene el hilo."],
+  "cb85ab90322ce999": [
+    "Ya se gastaron ",
+    ["used"],
+    ". Con esto, el hilo se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "a5950b9316b9269b": "El hilo superior vence antes.",
+  "fde783b88a186a93": "El presupuesto superior no tiene margen para eso.",
+  "6d45bb0f3a3c1a51": "No puedes cambiar este presupuesto.",
+  "ddd28774da5fe2bd": "Su equipo necesita una versión más reciente de T3 Code para los presupuestos.",
+  "f335eeb33cd25318": [["machine"], " no responde. Sus hilos se detienen por sí solos."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["models"], " no tienen precio y no se cuentan."],
+        "one": [["models"], " no tiene precio y no se cuenta."],
+        "other": [["models"], " no tienen precio y no se cuentan."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Detenido por un presupuesto en otra máquina",
+  "d997fe276e7293c7": [["thread"], " vence: ", ["time"], ". Esto no puede ser más tarde."],
+  "e8295413471c68ed": ["Detenido por un presupuesto en ", ["machine"]],
+  "559611604b2ed4d5": ["Detenido junto con ", ["thread"], ", que está fuera de plazo"],
+  "5f4dc8c011839e40": ["Detenido junto con ", ["thread"], ", que se quedó sin presupuesto"],
+  "f7a09b6f55f03b01": ["Detenido por el presupuesto de ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Detenido con el plazo vencido (",
+    ["time"],
+    ") y ",
+    ["used"],
+    " gastados de su presupuesto de ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agente avisado: ", ["timeLeft"], ", vence: ", ["time"]],
+  "99d1120c54a1331f": ["Agente avisado: ", ["used"], " de ", ["limit"], " gastados"],
+  "27371e681109dcba": [
+    "Agente avisado: ",
+    ["used"],
+    " de ",
+    ["limit"],
+    " gastados, ",
+    ["timeLeft"]
+  ],
   "7648cd8201317d85": "Falló",
   "cfc3f175863ddf0f": "Detenido",
   "914c456caa0095e0": ["Cargando plugins de ", ["provider"]],
@@ -8632,6 +8735,24 @@
       "v": "v"
     }
   ],
+  "e0021368afe3af3a": "Plazo",
+  "9b121858326991ed": "Cambia el plazo.",
+  "06a270b502a67635": "Cambia el importe.",
+  "4b30ce644007847a": "Por agente",
+  "1a6a41c75df5063c": "Este hilo",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["count"], " más"],
+        "one": [["count"], " más"],
+        "other": [["count"], " más"]
+      }
+    ]
+  ],
+  "23e92e3261917fe3": "Llamadas de apps",
+  "e976825cbf7180e1": ["vence: ", ["time"]],
   "3e1325a7c4923f84": "Te necesita",
   "94d9357656f20c22": ["Esperándote · ", ["tasks"]],
   "d0a56145cb89b208": "Esperando a un subagente",
@@ -11990,6 +12111,36 @@
   "db1e3734340dd332": "No se pudo guardar el permiso de enrutamiento de pull requests",
   "f7b7925a1f069786": "Vuelve a intentarlo antes de salir de esta pantalla.",
   "126e9cbfa92cec84": "Elige los entornos en los que confías para compartir datos de PR y usar el acceso al control de versiones de los demás. Activa ambos entornos. Solo se aplica a este cliente.",
+  "f8d4c476090f9a7f": ["Vinculado a ", ["environment"]],
+  "4705deaef3d4efeb": "No se pudo quitar el vínculo",
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Este vínculo caducó, pero aún detiene ", ["count"], " hilo."],
+        "other": ["Este vínculo caducó, pero aún detiene ", ["count"], " hilos."]
+      }
+    ]
+  ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " hilo que detuvo un presupuesto de allí continúa en 2 minutos, con sus agentes."
+        ],
+        "other": [
+          ["count"],
+          " hilos que detuvo un presupuesto de allí continúan en 2 minutos, con sus agentes."
+        ]
+      }
+    ]
+  ],
+  "62c10d6ec3807a1d": "Quitar",
+  "bc8f9473b1100ba6": "Quitar",
   "98ea6718b81be04d": ["Los permisos de ", ["environment"], " han cambiado"],
   "84e3d9146dd3e79f": "Esta conexión aún usa los permisos anteriores, así que puede que algunas acciones ya no estén disponibles. Vuelve a emparejar con un enlace nuevo que tenga los permisos que necesitas.",
   "c3aeaa45820bf6e8": "Entendido",
@@ -13253,6 +13404,8 @@
   "04999b7c7a17727c": "resolver",
   "fdd539ba2fe4dd04": "posponer",
   "57e6431f84386644": "tareas de los agentes",
+  "efbc0862d8070158": "presupuestos",
+  "c05bee43365dabf4": "plazo",
   "c574c9ec59fa6145": "límites de uso",
   "0fd8b9a4441ca901": "reanudación automática",
   "4fa5f8de74277060": "comportamiento de los hilos",
@@ -13346,6 +13499,9 @@
   "66f7a4348b77956c": "Cantidad de tiempo",
   "409315b93a11c682": "Unidad de tiempo",
   "5b5b588ee3da3387": "Cancelar posposición personalizada",
+  "ab056f525bec3934": "Cómo fijar el plazo",
+  "66ad6b15ba8e006c": "Vence el",
+  "edffdf1a7d687773": "Dejar el plazo como está",
   "0ced932c4cb4e668": ["Elegir entorno, ", ["label"], ", sin conexión"],
   "bfb9a8421ee70d25": ["Elegir entorno, ", ["label"], ", conectado"],
   "df5fdc7a4d8c2be3": [
@@ -14090,6 +14246,7 @@
   "dcdf040dcbb09692": "Reintentar la preparación del espacio de trabajo",
   "63023e9894d35df8": [["summary"], ": ", ["message"]],
   "7d74a624fd65f8a2": "Mantén pulsado para copiar.",
+  "addac2714e172cb5": "Abre el hilo superior. Mantén pulsado para copiar.",
   "8657b4fbc05cc08e": "Verificar cuenta de Google",
   "5bc8a1e94c73fec7": [["preview"], ", falló la llamada a la herramienta"],
   "8c619cae0c6c6a08": [["preview"], ", sesión iniciada"],
@@ -14489,6 +14646,16 @@
   "74676ac4a7cd9524": "Prefijo de rama",
   "ea59a37d51ad7dd7": "Instrucciones para nombrar ramas",
   "2bc57a197d6e6d26": "Añade instrucciones al prompt de nombres.",
+  "108269e690af714a": [["percent"], " % por encima"],
+  "0ba0d1d29225bef5": "Presupuestos",
+  "20562fd54d0f30a1": "Avisarme en",
+  "309874a62c9b1564": "Antes solo se avisa a su agente. Los agentes de un hilo informan a ese hilo.",
+  "f36733bd0166dfc1": "Avisarme con un retraso de",
+  "8cd50474ddc577b4": "Del tiempo que se le dio.",
+  "a5ff62baaeb2c6e2": "Detener un hilo en",
+  "3bd3da478ce50303": "Sus agentes se detienen con él. Un plazo sin importe lo detiene a su hora.",
+  "5e2b7d8dcf10cdfe": "Avisar al agente cada",
+  "9dc76d2b73ee33f8": "A partir del 90 % del presupuesto.",
   "e476c7992bc7bd3e": "Recuperar espacio de la base de datos",
   "60edca873aeab5aa": "Estas bases de datos aún ocupan el espacio liberado al limpiar el historial. Ejecuta el comando en cada máquina para recuperarlo. Reinicia el servicio en segundo plano. Si la app de escritorio aloja el entorno, ciérrala primero.",
   "4bc26e3e2f357d11": [["size"], " GiB"],
@@ -15269,6 +15436,11 @@
   "9a0dec0467a9d35e": ["No se pudo conectar con ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " no está en línea en T3 Code."],
   "8b02d3cdb4d6ac64": "Inicia T3 Code allí y vuelve a conectar para vincular sin un código de emparejamiento.",
+  "308cc6f4ce992c57": [
+    "El vínculo anterior sigue en ",
+    ["label"],
+    ". Revócalo allí en Ajustes → Compartir y acceso."
+  ],
   "652e3e4292197762": "Solo cuando un hilo te necesita",
   "c484a6192b725afd": "Aprobaciones, preguntas y fallos. Los turnos terminados no avisan.",
   "733b1f24386eec96": "No se pudieron actualizar las notificaciones",
@@ -15602,6 +15774,46 @@
       {
         "one": ["Tried to use machine buckets ", ["count"], " time"],
         "other": ["Tried to use machine buckets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leyó el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Leyó el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó leer el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Intentó leer el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Estableció el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Estableció el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó establecer el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Intentó establecer el presupuesto del hilo ", ["count"], " veces"]
       }
     ]
   ],

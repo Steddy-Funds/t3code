@@ -5,8 +5,9 @@ import type {
   OrchestrationV2ThreadShell,
   Project,
   ThreadId,
+  ThreadBudget,
 } from "@t3tools/contracts";
-import { ProviderInstanceId, RuntimeRequestId } from "@t3tools/contracts";
+import { ProviderInstanceId, RuntimeRequestId, ThreadBudgetId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { projectThreadAwarenessV2, subagentUserWait } from "./agentAwareness.ts";
@@ -24,14 +25,18 @@ describe("projectThreadAwarenessV2", () => {
       Pick<
         OrchestrationV2ThreadShell,
         | "activityRunStatus"
+        | "budget"
         | "budgetStop"
+        | "lastVisitedAt"
         | "latestRunBackgroundWake"
+        | "latestRunCompletedAt"
         | "latestRunStopRequested"
         | "status"
         | "pendingBackgroundTasks"
         | "pendingRuntimeRequest"
         | "lineage"
         | "settledOverride"
+        | "updatedAt"
       >
     > = {},
   ) => ({
@@ -46,8 +51,83 @@ describe("projectThreadAwarenessV2", () => {
     status: "running" as const,
     pendingRuntimeRequest: null,
     settledOverride: null,
+    lastVisitedAt: null,
+    latestRunCompletedAt: null,
     updatedAt,
     ...overrides,
+  });
+
+  describe("a budget's alerts", () => {
+    const minute = (minutes: number) => DateTime.add(updatedAt, { minutes });
+    const alerted = {
+      id: ThreadBudgetId.make("budget-1"),
+      startedAt: updatedAt,
+      changedAt: updatedAt,
+      offsetUsd: 0,
+      usd: 10,
+      dueAt: null,
+      hard: false,
+      wentOnTo: {},
+      usedUsd: 11,
+      warnedPercent: { usd: 0, due: 0 },
+      linked: [],
+      alerts: {
+        over: { key: "over", at: minute(10) },
+        stopped: { key: "stopped", at: minute(20) },
+      },
+    } satisfies ThreadBudget;
+    const awarenessOf = (overrides: Parameters<typeof v2Thread>[0]) =>
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({ budget: alerted, ...overrides }),
+      });
+
+    it.each([
+      ["tells the newest of them", {}, "Stopped by its budget"],
+      ["tells it on a thread that rests", { status: "interrupted" }, "Stopped by its budget"],
+      [
+        "still tells one after an earlier visit",
+        { lastVisitedAt: minute(15) },
+        "Stopped by its budget",
+      ],
+      ["is quiet once the thread was opened", { lastVisitedAt: minute(20) }, "Agent is working"],
+      [
+        "comes before an older result",
+        { status: "completed", latestRunCompletedAt: minute(19) },
+        "Stopped by its budget",
+      ],
+      [
+        "gives way to a newer result",
+        { status: "completed", latestRunCompletedAt: minute(21) },
+        "Agent finished",
+      ],
+      [
+        "is quiet on a settled thread",
+        { settledOverride: "settled", status: "completed" },
+        undefined,
+      ],
+      [
+        "gives way to the agent's question",
+        {
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("question"),
+            kind: "user_input",
+            createdAt: updatedAt,
+          },
+        },
+        "Waiting for input",
+      ],
+    ] as const)("%s", (_name, overrides, headline) => {
+      expect(awarenessOf(overrides)?.headline).toBe(headline);
+    });
+
+    it("dates the state by the alert", () => {
+      expect(awarenessOf({ updatedAt: minute(30) })).toMatchObject({
+        phase: "waiting_for_input",
+        updatedAt: DateTime.formatIso(minute(20)),
+      });
+    });
   });
 
   it.each([

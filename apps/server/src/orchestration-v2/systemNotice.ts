@@ -1,4 +1,9 @@
-import { CommandId, type OrchestrationV2Run, type ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  type OrchestrationV2Run,
+  type ThreadBudgetNotice,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -16,6 +21,8 @@ export const writeSystemNotice = Effect.fn("writeSystemNotice")(function* (input
   readonly title: string;
   readonly message: string;
   readonly mcpSignIn?: { readonly server: string; readonly requested?: true };
+  readonly level?: "info" | "warning" | "error";
+  readonly budget?: ThreadBudgetNotice;
 }) {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
@@ -51,6 +58,8 @@ export const writeSystemNotice = Effect.fn("writeSystemNotice")(function* (input
           type: "system_notice",
           message: input.message,
           ...(input.mcpSignIn === undefined ? {} : { mcpSignIn: input.mcpSignIn }),
+          ...(input.level === undefined ? {} : { level: input.level }),
+          ...(input.budget === undefined ? {} : { budget: input.budget }),
         },
       },
     ],

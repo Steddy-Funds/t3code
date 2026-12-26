@@ -16802,41 +16802,6 @@
       "v": "v"
     }
   ],
-  "59671f49b1cc2992": [
-    ["provider"],
-    " está desativado, então os agentes daqui não podem iniciar outros."
-  ],
-  "3f809a57ff1cef06": [
-    ["provider"],
-    " não existe mais, então suas mensagens ficam em ",
-    ["own"],
-    "."
-  ],
-  "268ed73bc16ebaa6": [
-    ["provider"],
-    " não existe mais, então os agentes daqui não podem iniciar outros."
-  ],
-  "438eb7c5875e2205": [
-    ["provider"],
-    " não oferece ",
-    ["models"],
-    ". Mensagens com um modelo não oferecido ficam em ",
-    ["own"],
-    "."
-  ],
-  "fe1032eecf7fed72": "Agentes iniciados aqui são executados em",
-  "7da65f11f41e3383": [
-    ["provider"],
-    " não está instalado ou conectado, então suas mensagens ficam em ",
-    ["own"],
-    "."
-  ],
-  "7201881e716c4bea": [
-    ["provider"],
-    " está desativado, então suas mensagens ficam em ",
-    ["own"],
-    "."
-  ],
   "e2965944edd98775": "Não foi possível instalar o t3",
   "53d25c6a8148e181": "Não foi possível remover o t3",
   "c5e4d388ae5d901d": "Não foi possível adicionar o t3 ao PATH",
@@ -18472,7 +18437,6 @@
       "c": "Mais informações"
     }
   ],
-  "e2f95efd342f60f1": "Suas mensagens aqui são executadas em",
   "b98758fde5f1896b": "Alertas do sistema quando uma thread termina, falha ou precisa de uma resposta ou aprovação. Vale para este dispositivo enquanto o T3 Code está aberto.",
   "8f3543ce0f2efc8f": "As notificações exigem um navegador compatível via HTTPS ou o app desktop. A opção só som continua disponível.",
   "ef17f1556922239b": "As notificações não estão disponíveis neste navegador. A opção só som continua disponível.",

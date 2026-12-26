@@ -1,12 +1,15 @@
 import {
   CommandId,
   type MailArrival,
+  type MailboxStorageError,
   type MailId,
   type MailUserMessage,
+  type MailWait,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 
 import { forkParked } from "../serverActivation.ts";
@@ -56,6 +59,7 @@ const make = Effect.gen(function* () {
     message: MailReplyMessage,
     { id, surface }: MailUserMessage,
     refusals: number,
+    noteWait: (wait: MailWait) => Effect.Effect<void, MailboxStorageError>,
   ) {
     const messageId = `${POLICY_REPLY_ID}${id}`;
     const commandId = CommandId.make(`server:${messageId}:${refusals}`);
@@ -81,7 +85,7 @@ const make = Effect.gen(function* () {
         message,
         reception.machine,
       );
-      if (yield* reception.passToMovedThread(received, messageId, words)) {
+      if (yield* reception.passToMovedThread(received, messageId, words, noteWait)) {
         const { environmentId, threadId: movedTo } = received.moved;
         const arrival: MailArrival = {
           reached: "moved_thread",
@@ -117,7 +121,19 @@ const make = Effect.gen(function* () {
       asked.askedBy,
       ...(mailbox.screenerThreadId === null ? [] : [mailbox.screenerThreadId]),
     ]);
-    const arrival = yield* intoOneOf(threadIds, message, said.message, refusals);
+    const isOnlyForPolicyAgent = replyForSender(said.message.reply, asked.question.id) === null;
+    const noteWait = Effect.fn("MailToPolicyAgent.noteWait")(function* (wait: MailWait) {
+      if (!isOnlyForPolicyAgent || Equal.equals(wait, said.wait)) return;
+      const now = yield* nowIso;
+      yield* Effect.gen(function* () {
+        yield* store.recordWait(messageId, wait);
+        yield* store.update(yield* store.load(mailId, now), {}, now);
+      }).pipe(
+        Effect.catchTags({ MailNotFoundError: () => Effect.void }),
+        store.change("toPolicyAgent.recordWait"),
+      );
+    });
+    const arrival = yield* intoOneOf(threadIds, message, said.message, refusals, noteWait);
     if (arrival === null) return "held" as const;
     if (arrival.reached === "nobody") {
       yield* Effect.logWarning("the user's answer reaches no policy thread: it is deleted", {
@@ -125,7 +141,6 @@ const make = Effect.gen(function* () {
       });
     }
 
-    const isOnlyForPolicyAgent = replyForSender(said.message.reply, asked.question.id) === null;
     yield* Effect.gen(function* () {
       const now = yield* nowIso;
       yield* store.policyAgentHasIt(messageId, arrival);

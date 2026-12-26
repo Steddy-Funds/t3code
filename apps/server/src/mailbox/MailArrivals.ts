@@ -201,6 +201,17 @@ const make = Effect.gen(function* () {
     yield* store.event(mailId, "delivered", now, { messageId });
   });
 
+  const takeWait = Effect.fn("MailArrivals.takeWait")(function* (
+    { mailId, messageId, wait }: NonNullable<MailAnswersRequest["waits"]>[number],
+    keyHash: string,
+    now: IsoDateTime,
+  ) {
+    const record = yield* loadWithKey(mailId, keyHash, now);
+    if (userSaidWith(record, messageId)?.arrival !== null) return;
+    yield* store.recordWait(messageId, wait);
+    yield* store.update(record, {}, now);
+  });
+
   const handOut = Effect.fn("MailArrivals.handOut")(function* (
     asks: ReadonlyArray<MailStore.MailAsk>,
   ) {
@@ -227,6 +238,7 @@ const make = Effect.gen(function* () {
   const answers: MailArrivals["Service"]["answers"] = Effect.fn("MailArrivals.answers")(function* ({
     asks,
     arrivals,
+    waits = [],
     waitSeconds,
   }) {
     const hashed = yield* Effect.forEach(asks, ({ key, ...ask }) =>
@@ -235,14 +247,17 @@ const make = Effect.gen(function* () {
     const reported = yield* Effect.forEach(arrivals, ({ key, ...arrived }) =>
       Effect.map(hashOf(key), (keyHash) => ({ ...arrived, key, keyHash })),
     );
-    if (reported.length > 0) {
+    const waiting = yield* Effect.forEach(waits, ({ key, ...held }) =>
+      Effect.map(hashOf(key), (keyHash) => ({ ...held, key, keyHash })),
+    );
+    if (reported.length > 0 || waiting.length > 0) {
       const now = yield* nowIso;
       yield* Effect.forEach(
-        reported,
-        (arrived) =>
-          takeArrival(arrived, arrived.keyHash, now).pipe(
-            Effect.catchTags({ MailNotFoundError: () => Effect.void }),
-          ),
+        [
+          ...waiting.map((held) => takeWait(held, held.keyHash, now)),
+          ...reported.map((arrived) => takeArrival(arrived, arrived.keyHash, now)),
+        ],
+        Effect.catchTags({ MailNotFoundError: () => Effect.void }),
         { discard: true },
       ).pipe(store.change("mailbox.arrivals"));
     }

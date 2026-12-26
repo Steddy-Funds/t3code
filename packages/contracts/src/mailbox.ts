@@ -548,8 +548,17 @@ const mailArrivals = <Time extends Schema.Top>(at: Time) =>
 export const MailArrival = Schema.Union(mailArrivals(IsoDateTime));
 export type MailArrival = typeof MailArrival.Type;
 
+export const MailWait = Schema.Struct({
+  reason: Schema.Literals(["link_access"]),
+  thread: ScopedThreadRef,
+});
+export type MailWait = typeof MailWait.Type;
+
 export const MailDelivery = Schema.Union([
-  Schema.Struct({ reached: Schema.Literal("not_yet") }),
+  Schema.Struct({
+    reached: Schema.Literal("not_yet"),
+    waits: Schema.optionalKey(MailWait),
+  }),
   ...mailArrivals(IsoDateTime),
 ]);
 export type MailDelivery = typeof MailDelivery.Type;
@@ -1195,6 +1204,11 @@ export const MailAnswersRequest = Schema.Struct({
       arrival: Schema.Union(mailArrivals(MailInstant)),
     }),
   ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
+  waits: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ ...MailAndKey.fields, messageId: MailMessageId, wait: MailWait }),
+    ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
+  ),
   waitSeconds: Schema.Int.check(
     Schema.isBetween({ minimum: 0, maximum: MAIL_ANSWERS_WAIT_MAX_SECONDS }),
   ),

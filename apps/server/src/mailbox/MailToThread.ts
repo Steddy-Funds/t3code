@@ -4,10 +4,12 @@ import {
   type MailArrival,
   type MailId,
   type MailUserMessage,
+  type MailWait,
   MessageId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 
 import type { QuickActionClick } from "../orchestration-v2/QuickActions.ts";
@@ -128,7 +130,11 @@ const make = Effect.gen(function* () {
         reception.machine,
       );
       const clientRequestId = `${MAIL_REPLY_ID}${message.id}`;
-      if (!(yield* reception.passToMovedThread(received, clientRequestId, words))) {
+      const noteWait = (wait: MailWait) =>
+        Equal.equals(wait, next.wait)
+          ? Effect.void
+          : store.recordWait(message.id, wait).pipe(store.change("toThread.recordWait"));
+      if (!(yield* reception.passToMovedThread(received, clientRequestId, words, noteWait))) {
         return yield* nobody("thread_deleted");
       }
       const arrival: MailArrival = {

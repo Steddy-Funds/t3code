@@ -65,6 +65,7 @@ const harness = Effect.fnUntraced(function* (options?: {
   readonly title?: () => string;
   readonly deleted?: boolean;
   readonly sandboxFile?: (path: string) => Effect.Effect<Uint8Array, ComputeFailure>;
+  readonly copyLeftByKilledServer?: string;
   readonly outbox?: Partial<MailOutbox.MailOutbox["Service"]>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -147,6 +148,12 @@ const harness = Effect.fnUntraced(function* (options?: {
     Layer.provideMerge(ServerConfig.layerTest(root, path.join(root, "home"))),
     Layer.build,
   );
+  const { secretsDir, stateDir } = Context.get(dependencies, ServerConfig.ServerConfig);
+  if (options?.copyLeftByKilledServer !== undefined) {
+    const left = path.join(stateDir, "mail-from-sandbox", "thread", "mail");
+    yield* fs.makeDirectory(left, { recursive: true });
+    yield* fs.writeFileString(path.join(left, "file"), options.copyLeftByKilledServer);
+  }
   const kit = yield* MailboxToolkit.pipe(
     Effect.provide(
       McpToolAccess.HandlersLayer.layer(MailboxHandlers.layer).pipe(
@@ -164,7 +171,6 @@ const harness = Effect.fnUntraced(function* (options?: {
       Effect.map((results) => results.at(-1)?.result),
       Effect.provide(dependencies),
     );
-  const { secretsDir, stateDir } = Context.get(dependencies, ServerConfig.ServerConfig);
   return { checkout, outside, secretsDir, stateDir, sent, replied, asked, decided, call };
 });
 
@@ -544,6 +550,14 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         });
       }
       expect(carried).toHaveLength(3);
+    }),
+  );
+
+  it.effect("a server's start clears the copies of a sandbox's files that a killed one left", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { stateDir } = yield* harness({ copyLeftByKilledServer: "the sandbox's" });
+      expect(yield* fs.exists(`${stateDir}/mail-from-sandbox`)).toBe(false);
     }),
   );
 

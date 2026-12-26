@@ -38,6 +38,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import * as MailCarriers from "./MailCarriers.ts";
 import type { Rows } from "./mailDatabase.ts";
 import { MailDraftRefusedError, type MailFileUnreadableError, packDraft } from "./mailPacking.ts";
+import { deliveryOf } from "./mailRecord.ts";
 import { mailSenderOf, withTheirTitles } from "./mailSender.ts";
 import * as OutboxFiles from "./OutboxFiles.ts";
 import * as OutboxStore from "./OutboxStore.ts";
@@ -188,7 +189,7 @@ const statusOf = (
 const messageOf = (said: OutboxStore.OutboxSaid): SentMailMessage =>
   said.by === "agent"
     ? { ...said.message, seq: said.seq }
-    : { ...said.message, delivery: said.arrival ?? { reached: "not_yet" } };
+    : { ...said.message, delivery: deliveryOf(said) };
 
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;

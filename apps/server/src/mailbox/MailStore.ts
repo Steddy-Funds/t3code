@@ -17,6 +17,7 @@ import {
   type MailSummary,
   type MailSurface,
   MailUserMessage,
+  MailWait,
   MailWritten,
   ThreadId,
 } from "@t3tools/contracts";
@@ -76,6 +77,7 @@ const SaidRow = Schema.Union([
     handedOutAt: Schema.NullOr(IsoDateTime),
     undoneAt: Schema.NullOr(IsoDateTime),
     arrival: Schema.NullOr(Schema.fromJsonString(MailArrival)),
+    wait: Schema.NullOr(Schema.fromJsonString(MailWait)),
   }),
 ]);
 
@@ -125,6 +127,7 @@ const jsonOf = {
   agentMessage: Schema.encodeEffect(Schema.fromJsonString(MailAgentMessage)),
   userMessage: Schema.encodeEffect(Schema.fromJsonString(MailUserMessage)),
   arrival: Schema.encodeEffect(Schema.fromJsonString(MailArrival)),
+  wait: Schema.encodeEffect(Schema.fromJsonString(MailWait)),
   reply: Schema.encodeEffect(Schema.fromJsonString(MailReply)),
   file: Schema.encodeEffect(Schema.fromJsonString(MailFile)),
   icon: Schema.encodeEffect(Schema.fromJsonString(MailProjectIcon)),
@@ -203,6 +206,7 @@ export class MailStore extends Context.Service<
         messageId: MailMessageId,
         arrival: MailArrival,
       ) => Rows<MailRecord>;
+      readonly recordWait: (messageId: MailMessageId, wait: MailWait) => Rows<void>;
 
       readonly draft: (mailId: MailId) => Rows<MailReplyDraft | null>;
       readonly putDraft: (mailId: MailId, draft: MailReplyDraft | null) => Rows<void>;
@@ -308,6 +312,12 @@ const make = Effect.gen(function* () {
     WHERE author = 'user' AND handed_out_at IS NULL AND undone_at IS NULL
   `;
   yield* sql`
+    CREATE TABLE IF NOT EXISTS mailbox_message_wait (
+      message_id TEXT PRIMARY KEY,
+      wait_json TEXT NOT NULL
+    )
+  `;
+  yield* sql`
     CREATE TABLE IF NOT EXISTS mailbox_draft (
       mail_id TEXT PRIMARY KEY,
       reply_json TEXT NOT NULL,
@@ -362,7 +372,9 @@ const make = Effect.gen(function* () {
     const { standing: stored, visible, summary, ...mail } = yield* decodeMailRow(row);
     const said = yield* sql`
       SELECT author AS "by", message_json AS "message", deliver_after AS "deliverAfter",
-        handed_out_at AS "handedOutAt", undone_at AS "undoneAt", arrival_json AS "arrival"
+        handed_out_at AS "handedOutAt", undone_at AS "undoneAt", arrival_json AS "arrival",
+        (SELECT wait_json FROM mailbox_message_wait held
+          WHERE held.message_id = mailbox_message.message_id) AS "wait"
       FROM mailbox_message WHERE mail_id = ${mailId} ORDER BY seq
     `.pipe(Effect.flatMap(decodeSaidRows));
     const policyAnswers = yield* policyQuestions.policyAnswersOf(mailId);
@@ -547,6 +559,7 @@ const make = Effect.gen(function* () {
           undoneAt: null,
           arrival: null,
           policyAnswer: null,
+          wait: null,
         };
         return { ...record, said: [...record.said, said] };
       },
@@ -561,6 +574,14 @@ const make = Effect.gen(function* () {
         ),
       };
     }),
+    recordWait: Effect.fn("MailStore.recordWait")(function* (messageId, wait) {
+      yield* sql`
+        INSERT INTO mailbox_message_wait (message_id, wait_json)
+        VALUES (${messageId}, ${yield* jsonOf.wait(wait)})
+        ON CONFLICT (message_id) DO UPDATE SET wait_json = excluded.wait_json
+      `;
+    }),
+
     recordArrival: Effect.fn("MailStore.recordArrival")(function* (record, messageId, arrival) {
       yield* sql`
         UPDATE mailbox_message SET arrival_json = ${yield* jsonOf.arrival(arrival)}

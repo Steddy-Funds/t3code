@@ -7,8 +7,10 @@ import {
   EventId,
   MailFileName,
   type ComposerAction,
+  type MailDelivery,
   type MailReply,
   type MailUserMessage,
+  type MailWait,
   MessageId,
   NodeId,
   type OrchestrationV2ProviderCapabilities,
@@ -205,6 +207,17 @@ type MessageCommand = QuickActions.MessageDispatchCommand;
 
 type Provider = Effect.Success<typeof makeProvider>["provider"];
 
+const linkRefuses = (threadId: ThreadId): MailWait => ({
+  reason: "link_access",
+  thread: { environmentId: elsewhere.environmentId, threadId },
+});
+
+const refusalWhereItMoved = {
+  archived: "thread_not_sendable",
+  gone: "thread_not_found",
+  "out of reach": "capability_denied",
+} as const;
+
 const makeWorld = Effect.fn("makeWorld")(function* (
   provider: Provider,
   goOn: GoOn,
@@ -222,7 +235,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
   const clicks: Array<QuickActions.QuickActionClick | undefined> = [];
   const next: {
     is: (command: MessageCommand) => MessageCommand;
-    movedIs: "open" | "archived" | "gone";
+    movedIs: keyof typeof refusalWhereItMoved | "open";
   } = { is: (command) => command, movedIs: "open" };
   const receipts = Context.get(
     yield* Layer.build(CommandReceiptStore.layer),
@@ -257,7 +270,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
             return Effect.succeed({ sequence: 1 });
           }
           if (next.movedIs === "open") return Effect.succeed({});
-          const code = next.movedIs === "gone" ? "thread_not_found" : "thread_not_sendable";
+          const code = refusalWhereItMoved[next.movedIs];
           return Effect.fail(new OrchestratorMcpFailure({ code, message: "No." }));
         }),
     } as unknown as PeerMcpClient.PeerMcpClient["Service"],
@@ -290,19 +303,21 @@ const makeWorld = Effect.fn("makeWorld")(function* (
   const move = (
     expected: OrchestrationV2ThreadHandoff["state"] | null,
     handoff: OrchestrationV2ThreadHandoff | null,
+    of: ThreadId = threadId,
   ) =>
     orchestrator.dispatch({
       type: "thread.handoff.update",
       commandId: commandId(),
-      threadId,
+      threadId: of,
       expected,
       handoff,
     });
-  const moveAway = Effect.gen(function* () {
-    yield* move(null, { ...elsewhere, state: "pending" });
-    yield* move("pending", { ...elsewhere, state: "departing" });
-    yield* move("departing", { ...elsewhere, state: "departed", threadId: there });
+  const moveAwayOf = Effect.fnUntraced(function* (of: ThreadId) {
+    yield* move(null, { ...elsewhere, state: "pending" }, of);
+    yield* move("pending", { ...elsewhere, state: "departing" }, of);
+    yield* move("departing", { ...elsewhere, state: "departed", threadId: there }, of);
   });
+  const moveAway = moveAwayOf(threadId);
 
   const startTurn = Effect.fnUntraced(function* (
     turns: Partial<OrchestrationV2ProviderCapabilities["turns"]> = {},
@@ -505,18 +520,21 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       });
       return { id, by, giveBack, letInWithQuestion };
     });
-    const answeredPolicyAgent = (id: Sent, count = 1) =>
+    const deliveries = (id: Sent, are: (delivery: MailDelivery) => boolean, count = 1) =>
       mailbox.changes.pipe(
         Stream.mapEffect(() => mailbox.get({ mailId: id })),
         Stream.map(({ messages }) =>
           messages.flatMap((said) =>
-            said.by === "user" && said.delivery.reached !== "not_yet" ? [said.delivery] : [],
+            said.by === "user" && are(said.delivery) ? [said.delivery] : [],
           ),
         ),
-        Stream.filter((arrivals) => arrivals.length >= count),
+        Stream.filter((found) => found.length >= count),
         Stream.runHead,
         Effect.map(Option.getOrThrow),
       );
+    const answeredPolicyAgent = (id: Sent, count = 1) =>
+      deliveries(id, ({ reached }) => reached !== "not_yet", count);
+    const heldBack = (id: Sent) => deliveries(id, (delivery) => "waits" in delivery);
     const isTold = (id: Sent) =>
       until(
         Effect.all([store.mail(id), store.returnToTell(id)]).pipe(store.read("test")),
@@ -543,6 +561,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       hears,
       sendToScreen,
       answeredPolicyAgent,
+      heldBack,
       isTold,
       arrived,
       isHeld,
@@ -557,6 +576,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     command,
     move,
     moveAway,
+    moveAwayOf,
     startTurn,
     openRequest,
     cameWithDoors,
@@ -781,6 +801,27 @@ describe("the user's message in the thread that sent the mail", () => {
         assert.strictEqual(unarchive?.tool, "t3_thread_organize");
         assert.deepStrictEqual(unarchive?.arguments, { threadId: there, action: "unarchive" });
         assert.deepStrictEqual(again?.arguments, first?.arguments);
+      }),
+    ),
+  );
+
+  it.effect("says in the mail that the other machine's link refuses it, until it may go", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived, heldBack, outbox, answeredPolicyAgent } = yield* world.start;
+        const id = yield* send();
+        yield* world.moveAway;
+        world.next.movedIs = "out of reach";
+        yield* reply(id, "answer", blue("Not too dark."));
+        const waiting: MailDelivery = { reached: "not_yet", waits: linkRefuses(there) };
+        assert.deepStrictEqual(yield* heldBack(id), [waiting]);
+        const { messages } = yield* outbox.read({ caller: agent, mailId: id });
+        assert.deepInclude(messages.at(-1), { delivery: waiting });
+
+        world.next.movedIs = "open";
+        yield* TestClock.adjust("5 minutes");
+        assert.strictEqual((yield* arrived(id))[0]?.reached, "moved_thread");
+        assert.strictEqual((yield* answeredPolicyAgent(id))[0]?.reached, "moved_thread");
       }),
     ),
   );
@@ -1103,6 +1144,20 @@ describe("the user's answer to the policy agent's own question", () => {
         assert.strictEqual((yield* world.inPolicyThread).length, 1);
         assert.strictEqual(world.sent.length, 1);
         assert.deepStrictEqual(yield* world.inThread, []);
+      }),
+    ),
+  );
+
+  it.effect("says in the mail that the policy thread's new machine refuses it", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, some, reply, heldBack } = yield* asking(world);
+        yield* world.moveAwayOf(policyThreadId);
+        world.next.movedIs = "out of reach";
+        yield* reply(id, "own", words("", { answers: some }));
+        assert.deepStrictEqual(yield* heldBack(id), [
+          { reached: "not_yet", waits: linkRefuses(there) },
+        ]);
       }),
     ),
   );

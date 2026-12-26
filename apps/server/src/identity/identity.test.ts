@@ -28,7 +28,7 @@ const SAMPLE_STATEMENT: SignedStatement = {
 
 describe("identity empty wiring and seams (A2, A3, A8)", () => {
   it.effect(
-    "answers empty collections with an empty roster, validates roster/GitHub inputs, and keeps unbuilt piece seams typed not_available",
+    "answers empty collections with an empty roster and validates roster, GitHub, quote, confirm and override RPCs",
     () =>
       Effect.gen(function* () {
         const handlers = yield* Identity.identityHandlers;
@@ -83,7 +83,7 @@ describe("identity empty wiring and seams (A2, A3, A8)", () => {
             text: "hello",
           }),
         );
-        expect(confirmError.code).toBe("not_available");
+        expect(confirmError.code).toBe("invalid_input");
 
         const notifyError = yield* Effect.flip(
           handlers[WS_METHODS.identityNotifyOverride]({
@@ -91,7 +91,7 @@ describe("identity empty wiring and seams (A2, A3, A8)", () => {
             threadIds: [THREAD_1],
           }),
         );
-        expect(notifyError.code).toBe("not_available");
+        expect(notifyError.code).toBe("not_found");
       }).pipe(Effect.provide(makeMcpTestBaseLayer())),
   );
 });

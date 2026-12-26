@@ -47,14 +47,16 @@ export const watchRoster = Effect.gen(function* () {
   );
 });
 
-export const layer = Layer.mergeAll(
+export const layerCoreOnly = Layer.mergeAll(
   SignatureCheck.layer.pipe(
     Layer.provideMerge(IdentityRoster.layer),
     Layer.provideMerge(SignatureCheck.layerAttachBridge),
   ),
   GitHubKeys.layer,
-  Overrides.layer,
-  BackSigning.layer,
+);
+
+export const layer = Layer.mergeAll(Overrides.layer, BackSigning.layer).pipe(
+  Layer.provideMerge(layerCoreOnly),
 );
 
 export const identityHandlers = Effect.gen(function* () {

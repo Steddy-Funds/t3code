@@ -4553,7 +4553,7 @@ describe("mailbox bundles", () => {
   });
 
   it("stays on the bundle when the lead leaves with two or more open mails, keeps typed words, and replaces history so Back returns to the prior page", async () => {
-    const { m1, m2, m3, m4, bundle } = makeCaseIds(46);
+    const { m1, m2, m3, m4, bundle } = makeCaseIds(49);
     const deployBundle = bundle("Lead leaves 3 to 2", undefined);
     using env = controller.start([
       makeStoredMail({

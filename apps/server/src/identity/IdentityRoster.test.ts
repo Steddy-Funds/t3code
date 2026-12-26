@@ -208,3 +208,55 @@ it.effect("late re-adds restore historical removals on the live server as well a
     expect(live).toEqual(restarted);
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
+
+it.effect("accepts a 1 ms key replacement batch in wrong order with the new key active", () =>
+  Effect.gen(function* () {
+    const roster = yield* Roster.IdentityRoster;
+    const oldKey = yield* key("ash");
+    const newKey = yield* key("ash");
+    yield* clock(10);
+    yield* roster.pinFirst(oldKey);
+    yield* clock(12);
+    const addAt = "2026-01-05T12:00:00.000Z";
+    const removeAt = "2026-01-05T12:00:00.001Z";
+    const addNew = yield* Effect.promise(() =>
+      signRosterEntry(
+        {
+          kind: "key-add",
+          person: newKey.person,
+          github: newKey.github,
+          role: "person",
+          publicKey: newKey.publicKey,
+          createdAt: addAt,
+          signedBy: oldKey.fingerprint,
+        },
+        oldKey.privateKey,
+        addAt,
+      ),
+    );
+    const removeOld = yield* Effect.promise(() =>
+      signRosterEntry(
+        {
+          kind: "key-remove",
+          person: oldKey.person,
+          github: oldKey.github,
+          role: "person",
+          publicKey: oldKey.publicKey,
+          createdAt: removeAt,
+          signedBy: oldKey.fingerprint,
+        },
+        oldKey.privateKey,
+        removeAt,
+      ),
+    );
+    const synced = yield* roster.sync([removeOld, addNew]);
+    expect(synced.added).toBe(2);
+    expect(synced.rejected).toBe(0);
+    expect(
+      synced.roster.keys.find((k) => k.fingerprint === newKey.fingerprint)?.removedAt,
+    ).toBeUndefined();
+    expect(synced.roster.keys.find((k) => k.fingerprint === oldKey.fingerprint)?.removedAt).toBe(
+      removeAt,
+    );
+  }).pipe(Effect.provide(fresh)),
+);

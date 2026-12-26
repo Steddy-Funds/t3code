@@ -977,7 +977,13 @@ export function AddPersonDialog({
                                     className="mt-1 shrink-0 accent-primary"
                                   />
                                 ) : null}
-                                <span className="min-w-0 font-mono text-xs leading-relaxed text-foreground select-all">
+                                <span
+                                  className={
+                                    foundKeys.length > 1
+                                      ? "min-w-0 font-mono text-xs leading-relaxed text-foreground"
+                                      : "min-w-0 font-mono text-xs leading-relaxed text-foreground select-all"
+                                  }
+                                >
                                   {lines.map((line) => (
                                     <span key={line} className="block">
                                       {line}

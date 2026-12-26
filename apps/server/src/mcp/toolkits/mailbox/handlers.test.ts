@@ -19,6 +19,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
@@ -29,6 +30,7 @@ import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
 import { screenerChatOf } from "../../../mailbox/mailScreenerChat.ts";
 import * as MailScreening from "../../../mailbox/MailScreening.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
@@ -169,6 +171,49 @@ const harness = Effect.fnUntraced(function* (options?: {
 });
 
 const decision = { title: "Staging?", body: "It is ready.", kind: "decision" } as const;
+
+it("advertises card shapes once and still validates cards on replies", () => {
+  const { t3_mail_send, t3_mail } = MailboxToolkit.tools;
+  expect(advertisedJsonSchema(t3_mail_send)).toMatchObject({
+    properties: {
+      cards: {
+        additionalProperties: {
+          required: expect.arrayContaining(["title", "preview", "full"]),
+          properties: {
+            preview: {
+              properties: {
+                show: { enum: expect.arrayContaining(["bullets", "pictures", "drawing"]) },
+              },
+            },
+            full: {
+              properties: {
+                preset: {
+                  enum: expect.arrayContaining([
+                    "gallery",
+                    "results",
+                    "before_after",
+                    "document",
+                    "html",
+                  ]),
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  expect(advertisedJsonSchema(t3_mail)).toMatchObject({
+    properties: { cards: { type: "object", description: expect.stringContaining("t3_mail_send") } },
+  });
+  const decode = Schema.decodeUnknownOption(t3_mail.parametersSchema);
+  const reply = { action: "reply", mailId, body: "[Updated](card:shots)" };
+  const card = { title: "Screenshots", full: { preset: "gallery" } };
+  expect(decode({ ...reply, cards: { shots: card } })._tag).toBe("None");
+  const valid = { ...card, preview: { show: "bullets", bullets: ["New header"] } };
+  expect(decode({ ...reply, cards: { "bad id": valid } })._tag).toBe("None");
+  expect(decode({ ...reply, cards: { shots: valid } })._tag).toBe("Some");
+});
 
 it.layer(NodeServices.layer)("mail tools", (it) => {
   it.effect("a mail goes out as its own thread's, with files and threads the outbox can use", () =>
@@ -422,6 +467,130 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
     }),
   );
 
+  it.effect("cards, question icons and cards, and HTML files pass through and validate", () =>
+    Effect.gen(function* () {
+      const { checkout, sent, replied, call } = yield* harness();
+      const cards = {
+        checks: {
+          title: "14 contract checks",
+          preview: {
+            show: "bullets" as const,
+            bullets: ["14 passed, 0 failed."],
+            badge: "14 / 14 passed",
+          },
+          full: {
+            preset: "results" as const,
+            rows: [{ id: "retry", title: "Webhook retries", state: "passed" as const }],
+          },
+        },
+        diagram: {
+          title: "Flow diagram",
+          preview: { show: "drawing" as const, html: "flow.html" },
+          full: { preset: "html" as const, file: "flow.html" },
+        },
+      };
+      const files = [
+        { path: "today.png" },
+        {
+          html: '<div data-comment="header">Flow</div>',
+          name: "flow.html",
+          title: "Flow diagram",
+          height: 320,
+        },
+      ];
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          body: "See [14 contract checks](card:checks) and [Flow diagram](card:diagram).",
+          cards,
+          files,
+          questions: [
+            {
+              id: "cert",
+              header: "Cert",
+              question: "Renew cert?",
+              card: "checks",
+              icon: { logo: "cloudflare.com" },
+              options: [{ label: "Yes" }, { label: "No" }],
+            },
+            {
+              id: "shot",
+              header: "Shot",
+              question: "Ship the screenshot?",
+              icon: { picture: "today.png" },
+              options: [{ label: "Yes" }, { label: "No" }],
+            },
+          ],
+        }),
+      ).toMatchObject({ mail: { mailId } });
+      expect(sent[0]?.draft).toMatchObject({
+        cards,
+        files: [
+          { path: `${checkout}/today.png` },
+          {
+            html: '<div data-comment="header">Flow</div>',
+            name: "flow.html",
+            title: "Flow diagram",
+            height: 320,
+          },
+        ],
+        questions: [
+          { id: "cert", card: "checks", icon: { logo: "cloudflare.com" } },
+          { id: "shot", icon: { picture: "today.png" } },
+        ],
+      });
+
+      expect(
+        yield* call("t3_mail", {
+          action: "reply",
+          mailId,
+          body: "Updated [diagram](card:diagram).",
+          cards: { diagram: cards.diagram },
+          files: [files[1]!],
+        }),
+      ).toMatchObject({ mail: { mailId } });
+      expect(replied[0]?.said).toMatchObject({
+        cards: { diagram: cards.diagram },
+        files: [
+          {
+            html: '<div data-comment="header">Flow</div>',
+            name: "flow.html",
+            title: "Flow diagram",
+            height: 320,
+          },
+        ],
+      });
+
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          questions: [
+            {
+              id: "lost",
+              header: "Lost",
+              question: "Lost card?",
+              card: "missing",
+              options: [{ label: "Yes" }],
+            },
+          ],
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining('names the card "missing"'),
+      });
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          cards: { diagram: cards.diagram },
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining('names the file "flow.html"'),
+      });
+      expect(sent).toHaveLength(1);
+      expect(replied).toHaveLength(1);
+    }),
+  );
   it.effect(
     "only full access sends a file from outside the checkout, and none sends T3's own",
     () =>

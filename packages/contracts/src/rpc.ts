@@ -623,6 +623,8 @@ import {
   MailUndoNotNewestError,
   MailUndoTooLateError,
   MailboxError,
+  MailboxLogoInput,
+  MailboxLogoResult,
   MailboxSnapshot,
 } from "./mailbox.ts";
 import {
@@ -821,6 +823,7 @@ export const WS_METHODS = {
   mailboxPushKey: "mailbox.pushKey",
   mailboxPushSubscribe: "mailbox.pushSubscribe",
   mailboxPushUnsubscribe: "mailbox.pushUnsubscribe",
+  mailboxLogo: "mailbox.logo",
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
@@ -2818,6 +2821,12 @@ const WsMailboxPushUnsubscribeRpc = Rpc.make(WS_METHODS.mailboxPushUnsubscribe, 
   error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
 });
 
+const WsMailboxLogoRpc = Rpc.make(WS_METHODS.mailboxLogo, {
+  payload: MailboxLogoInput,
+  success: MailboxLogoResult,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
 const WsServedSitesSubscribeRpc = Rpc.make(WS_METHODS.servedSitesSubscribe, {
   payload: Schema.Struct({}),
   success: ServedSitesSnapshot,
@@ -3720,6 +3729,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMailboxPushKeyRpc,
   WsMailboxPushSubscribeRpc,
   WsMailboxPushUnsubscribeRpc,
+  WsMailboxLogoRpc,
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,

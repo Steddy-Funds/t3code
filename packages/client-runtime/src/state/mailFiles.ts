@@ -1,4 +1,10 @@
-import type { MailFile } from "@t3tools/contracts";
+import {
+  linkedMailCardIds,
+  mailCardFiles,
+  type MailCards,
+  type MailFile,
+  type OpenMailQuestion,
+} from "@t3tools/contracts";
 import {
   formatComposerContextHref,
   toComposerContextId,
@@ -121,9 +127,33 @@ export interface MailFileGroup<File> {
   readonly files: ReadonlyArray<{ readonly file: File; readonly place: number }>;
 }
 
+export function mailCardNamedFiles({
+  body,
+  cards,
+  questions,
+}: {
+  readonly body: string;
+  readonly cards?: MailCards | undefined;
+  readonly questions?: ReadonlyArray<Pick<OpenMailQuestion, "card" | "icon">> | undefined;
+}): ReadonlySet<string> {
+  const linked = linkedMailCardIds(body);
+  const onQuestion = new Set(
+    (questions ?? []).flatMap(({ card }) => (card === undefined ? [] : [card])),
+  );
+  return new Set([
+    ...Object.entries(cards ?? {}).flatMap(([id, card]) =>
+      linked.has(id) || onQuestion.has(id) ? mailCardFiles(card) : [],
+    ),
+    ...(questions ?? []).flatMap(({ icon }) =>
+      icon !== undefined && "picture" in icon ? [icon.picture] : [],
+    ),
+  ]);
+}
+
 export function mailFilesToShow<File extends NamedFile>(
   files: ReadonlyArray<File>,
   named: ReadonlySet<string>,
+  inCards: ReadonlySet<string> = new Set(),
 ): {
   readonly pictures: ReadonlyArray<File>;
   readonly groups: ReadonlyArray<MailFileGroup<File>>;
@@ -131,6 +161,7 @@ export function mailFilesToShow<File extends NamedFile>(
 } {
   const phones = new Set([...phoneVersions(files).values()].map(({ name }) => name));
   const isNamed = ({ name }: File) => named.has(name);
+  const isOnlyInCard = ({ name, group }: File) => group === undefined && inCards.has(name);
   const groups = new Map<string | null, Array<File>>();
   for (const file of files) {
     if (phones.has(file.name) || mailFileShows(file) === "download") continue;
@@ -143,12 +174,16 @@ export function mailFilesToShow<File extends NamedFile>(
   const inOrder = [...groups]
     .map(([title, inGroup]) => ({
       title,
-      files: inGroup.map((file) => ({ file, place: ++place })).filter(({ file }) => !isNamed(file)),
+      files: inGroup
+        .map((file) => ({ file, place: ++place }))
+        .filter(({ file }) => !isNamed(file) && !isOnlyInCard(file)),
     }))
     .filter((group) => group.files.length > 0);
   return {
     pictures: inOrder.flatMap((group) => group.files.map(({ file }) => file)),
     groups: inOrder,
-    downloads: files.filter((file) => mailFileShows(file) === "download" && !isNamed(file)),
+    downloads: files.filter(
+      (file) => mailFileShows(file) === "download" && !isNamed(file) && !inCards.has(file.name),
+    ),
   };
 }

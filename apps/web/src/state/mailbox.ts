@@ -68,7 +68,7 @@ export type MailboxState =
       readonly view: MailboxView;
     };
 
-const mailboxStateAtom = Atom.make((get): MailboxState => {
+export const mailboxStateAtom = Atom.make((get): MailboxState => {
   if (!get(environmentCatalog.catalogValueAtom).isReady) return { state: "loading" };
   const presentations = get(environmentPresentations.presentationsAtom);
   const environmentId = get(mailboxEnvironmentIdAtom);

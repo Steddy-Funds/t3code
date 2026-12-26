@@ -5,7 +5,7 @@ import {
   type LinkedThreadTarget,
   linkedThreadFailure,
 } from "@t3tools/client-runtime/linked-thread";
-import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stoppedAgents";
+import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stopped-agents";
 import {
   buildThreadFeed,
   createThreadFeedCache,

@@ -4,7 +4,7 @@ import {
   deriveThreadActivityRun,
   deriveThreadStructureRuntime,
 } from "@t3tools/client-runtime/state/thread-execution";
-import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stoppedAgents";
+import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stopped-agents";
 import { createQuestionHistoryProjector } from "@t3tools/client-runtime/state/thread-requests";
 import {
   EnvironmentId,

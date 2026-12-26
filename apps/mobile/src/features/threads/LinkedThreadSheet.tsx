@@ -10,7 +10,7 @@ import {
   type LinkedThreadFailure,
   type LinkedThreadTarget,
 } from "@t3tools/client-runtime/linked-thread";
-import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stoppedAgents";
+import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stopped-agents";
 import {
   toolCallLines,
   turnItemDetailRevision,

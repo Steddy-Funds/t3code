@@ -56,7 +56,7 @@ export const layerBase = Layer.mergeAll(rosterAndCheck, GitHubKeys.layer);
 
 export const layerOrchestration = Layer.mergeAll(Overrides.layer, BackSigning.layer);
 
-export const layer = layerOrchestration.pipe(Layer.provideMerge(layerBase));
+const layer = layerOrchestration.pipe(Layer.provideMerge(layerBase));
 
 export const identityHandlers = Effect.gen(function* () {
   return handlerGroup<`identity.${string}`>()({

@@ -17,6 +17,7 @@ import {
   applyAntigravityAcpModelSelection,
 } from "../provider/acp/AntigravityAcpSupport.ts";
 import { removeAntigravitySessionFiles } from "../provider/acp/AntigravitySessionFiles.ts";
+import { watchAntigravityPromptOutcome } from "../provider/acp/AntigravityTurnOutcome.ts";
 import {
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   isAntigravitySignInRequiredError,
@@ -256,6 +257,12 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
               }
             }
 
+            const outcomeOf = yield* watchAntigravityPromptOutcome(
+              options.profileDirectory,
+              sessionId,
+              undefined,
+              options.gateway,
+            );
             const prompt = runtime.prompt({
               prompt: [
                 {
@@ -283,6 +290,16 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
               return yield* new TextGenerationError({
                 operation,
                 detail: "Antigravity text generation was cancelled.",
+              });
+            }
+            const outcome = yield* outcomeOf(result);
+            if (outcome !== undefined && outcome !== "completed") {
+              const { message, resetAt } = outcome.failure;
+              return yield* new TextGenerationError({
+                operation,
+                detail: message,
+                cause: outcome.failure,
+                ...(resetAt && { resetAt }),
               });
             }
             return (yield* Ref.get(output)).trim();

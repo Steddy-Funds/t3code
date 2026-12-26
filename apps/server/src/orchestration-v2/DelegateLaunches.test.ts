@@ -83,6 +83,8 @@ const LOCKED = "in a vault that waits to be unlocked";
 const makeLogin = Effect.fnUntraced(function* (
   initial: ServerProvider["auth"],
   {
+    driver = "claudeAgent",
+    names = ["one", "two"],
     others = [],
     supportsTextGeneration = true,
     sourceResetsAt = null,
@@ -94,6 +96,8 @@ const makeLogin = Effect.fnUntraced(function* (
     otherKeys = {},
     areKeysSet = true,
   }: {
+    readonly driver?: string;
+    readonly names?: ReadonlyArray<string>;
     readonly otherKeys?: OtherKeys;
     readonly areKeysSet?: boolean;
     readonly gatewayAccess?: Effect.Effect<GatewayAccess | undefined>;
@@ -116,7 +120,7 @@ const makeLogin = Effect.fnUntraced(function* (
   const words = new Map<string, string>();
   const resets = new Map<string, string>();
   const published: Array<ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>>> = [];
-  const models = known.limited ? [{ slug: "one" }, { slug: "two" }] : [];
+  const models = known.limited ? names.map((slug) => ({ slug })) : [];
   let shown: ReadonlyMap<string, ReadonlyArray<ProviderOutage>> = new Map(Object.entries(known));
   let auth = initial;
   let checkedAt = "1970-01-01T00:00:00.000Z";
@@ -124,7 +128,7 @@ const makeLogin = Effect.fnUntraced(function* (
   const report = (instanceId: ProviderInstanceId) =>
     ({
       instanceId,
-      driver: "claudeAgent",
+      driver,
       auth,
       checkedAt,
       models,
@@ -162,7 +166,7 @@ const makeLogin = Effect.fnUntraced(function* (
     (instanceId) =>
       ({
         instanceId,
-        driverKind: "claudeAgent",
+        driverKind: driver,
         ...(gatewayAccess && { gatewayAccess }),
         auth: { credentialBinding: { owner: "provider", key: "limited" } },
         snapshot: {
@@ -247,10 +251,14 @@ const makeLogin = Effect.fnUntraced(function* (
     ),
   );
   const outages = (id: string = limited) => shown.get(id) ?? [];
-  const publish = Effect.fnUntraced(function* (usedPercent: number, resetsAt: string) {
+  const publish = Effect.fnUntraced(function* (
+    usedPercent: number,
+    resetsAt: string,
+    id = "five_hour",
+  ) {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
     const window = {
-      id: "five_hour",
+      id,
       kind: "session",
       label: "5h",
       usedPercent,
@@ -1771,6 +1779,30 @@ it.effect("a plan's usage limit is one outage after a restart, until its report 
       yield* publish(20, resetsAt);
       yield* TestClock.adjust("40 seconds");
       assert.deepEqual([outages(), started, asked], [[], ["one"], []]);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("Gemini's used-up quota on a Google login is out for Gemini's models alone", () =>
+  Effect.gen(function* () {
+    const { layer, outages, publish, refuse, check } = yield* makeLogin(plan, {
+      driver: "antigravity",
+      names: ["gemini-4-neon", "claude-opus-5-5"],
+      known: { limited: [] },
+    });
+    yield* Effect.gen(function* () {
+      yield* publish(90, week, "gemini-weekly");
+      yield* refuse("gemini-4-neon", week);
+      yield* TestClock.adjust("1 minute");
+      yield* publish(100, week, "gemini-weekly");
+      yield* settle;
+      const shown = outages().map(({ kind, model, resetsAt }) => [kind, model, resetsAt]);
+      assert.deepEqual(shown, [["usage_limit", "gemini-4-neon", week]]);
+      assert.propertyVal(yield* check("gemini-4-neon"), "kind", "usage_limit");
+      assert.isUndefined(yield* check("claude-opus-5-5"));
+      yield* publish(20, week, "gemini-weekly");
+      yield* settle;
+      assert.isEmpty(outages());
     }).pipe(Effect.provide(layer));
   }),
 );

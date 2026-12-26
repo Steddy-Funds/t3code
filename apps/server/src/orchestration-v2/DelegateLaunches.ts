@@ -22,6 +22,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import {
+  antigravityWindowLimitsModel,
   exhaustedUsageWindow,
   planUsageWindows,
   windowLimitsModel,
@@ -316,6 +317,31 @@ function updateLogin(account: Account, report: UsageReport) {
   if (isEndpoint(account.login.auth)) holdByModel(account);
 }
 
+const METERS_ITS_MODELS_APART = /^(?:gemini|claude|gpt|3p)-/u;
+
+function withMeteredModels(report: UsageReport): UsageReport {
+  const { driver, models, usageLimits } = report;
+  if (driver !== "antigravity" || !usageLimits) return report;
+  const slugs = models.map(({ slug }) => slug);
+  const windows = usageLimits.windows.map((window) =>
+    METERS_ITS_MODELS_APART.test(window.id)
+      ? {
+          ...window,
+          modelIds: slugs.filter((slug) => antigravityWindowLimitsModel(window, slug)),
+        }
+      : window,
+  );
+  return { ...report, usageLimits: { ...usageLimits, windows } };
+}
+
+const metersModel = (
+  window: Pick<ServerProviderUsageWindow, "id" | "modelIds">,
+  model: string | null,
+) =>
+  window.modelIds === undefined
+    ? windowLimitsModel(window, model)
+    : model !== null && window.modelIds.includes(model);
+
 function limitingWindow(provider: UsageReport, model: QuotaHold["model"], now: number) {
   return model === undefined
     ? exhaustedUsageWindow(provider, now, null)
@@ -336,7 +362,7 @@ function isReported(
     const windows =
       model === undefined
         ? planUsageWindows(report.driver, report.usageLimits?.windows ?? []).filter(
-            (window) => !window.modelIds && !window.providerIds && windowLimitsModel(window, null),
+            (window) => !window.providerIds && metersModel(window, null),
           )
         : [limitingWindow(report, model, now)];
     return windows.some(
@@ -492,11 +518,7 @@ function limit(account: Account, now: number, until = now) {
 }
 
 function holdsModel(id: string, { model: window }: QuotaHold, model: string) {
-  return (
-    id === model ||
-    (typeof window === "object" &&
-      (window.modelIds?.includes(model) ?? windowLimitsModel(window, model)))
-  );
+  return id === model || (typeof window === "object" && metersModel(window, model));
 }
 
 function modelBlocked({ modelResets }: Account, model: string | undefined) {
@@ -965,7 +987,8 @@ const make = Effect.gen(function* () {
       sources.set(snapshot.instanceId, { key, provider: provider ?? snapshot });
     }
     const latest = new Map<string, UsageReport[]>();
-    for (const report of sources.values().flatMap(({ provider }) => usageReports(provider))) {
+    const all = [...sources.values()].flatMap(({ provider }) => usageReports(provider));
+    for (const report of all.map(withMeteredModels)) {
       const { key } = sources.get(report.instanceId)!;
       const { usageLimits } = report;
       if (report.driver === "opencode" && usageLimits) {
@@ -1057,7 +1080,7 @@ const make = Effect.gen(function* () {
       for (const window of usageLimits.windows) {
         if (window.usedPercent < 100 || modelResets.has(window.id)) continue;
         const budget = provider.driver === "opencode" && (window.modelIds || window.providerIds);
-        if (!budget && windowLimitsModel(window, null)) continue;
+        if (!budget && metersModel(window, null)) continue;
         // Claude can publish a rejected window before the terminal identifies
         // the model. Match both the family and reset before using older evidence.
         if (Date.parse(usageLimits.checkedAt) <= since) {
@@ -1068,7 +1091,7 @@ const make = Effect.gen(function* () {
               (candidate) =>
                 typeof candidate.model === "string" &&
                 candidate.reset === Date.parse(window.resetsAt ?? "") &&
-                windowLimitsModel(window, candidate.model),
+                metersModel(window, candidate.model),
             );
           if (hold) modelResets.set(window.id, { ...hold, model: window, reported: true });
           continue;

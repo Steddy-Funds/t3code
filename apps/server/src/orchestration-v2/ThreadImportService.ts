@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
+import * as SignatureCheck from "../identity/SignatureCheck.ts";
 import * as ImportedHistory from "./importedHistory.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -96,6 +97,7 @@ export class ThreadImportService extends Context.Service<
 const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const checker = yield* SignatureCheck.SignatureCheck;
   const crypto = yield* Digest.Digest;
   const imports = yield* KeyedLock.make<ThreadId>();
 
@@ -113,18 +115,34 @@ const make = Effect.gen(function* () {
         Effect.orDie,
       );
 
-  const historyEvents = (
+  const historyEvents = Effect.fn("ThreadImportService.historyEvents")(function* (
     threadId: ThreadId,
     messages: OrchestratorMcpThreadImportInput["messages"],
-  ): ReadonlyArray<OrchestrationV2DomainEvent> =>
-    messages.flatMap((message, index) =>
-      ImportedHistory.importedMessageEvents({
-        prefix: IMPORT_EVENT_PREFIX,
-        threadId,
-        index,
-        message,
-      }),
-    );
+  ) {
+    const events: OrchestrationV2DomainEvent[] = [];
+    for (const [index, message] of messages.entries()) {
+      const signature =
+        message.role === "user" && message.signature
+          ? yield* checker
+              .check(
+                { statement: message.signature.statement, armored: message.signature.armored },
+                message.text,
+                { checkReplay: false },
+              )
+              .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })))
+          : undefined;
+      events.push(
+        ...ImportedHistory.importedMessageEvents({
+          prefix: IMPORT_EVENT_PREFIX,
+          threadId,
+          index,
+          message,
+          signature,
+        }),
+      );
+    }
+    return events;
+  });
 
   const importThread: ThreadImportService["Service"]["importThread"] = Effect.fn(
     "ThreadImportService.importThread",
@@ -138,6 +156,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.orElseSucceed(() => null));
         let landed = existing;
         if (existing === null) {
+          const history = yield* historyEvents(threadId, input.messages);
           const workspace =
             input.workspace === undefined ? undefined : yield* input.workspace(threadId);
           const now = yield* DateTime.now;
@@ -199,7 +218,7 @@ const make = Effect.gen(function* () {
                   occurredAt: now,
                   payload: thread,
                 },
-                ...historyEvents(threadId, input.messages),
+                ...history,
               ],
             })
             .pipe(

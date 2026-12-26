@@ -153,6 +153,7 @@ export function useComposerContextImport(input: {
   const addComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.addEnvironmentContexts,
   );
+  const addComposerDraftQuoteContexts = useComposerDraftStore((store) => store.addQuoteContexts);
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, { reportFailure: false });
   const loadThreadTranscript = useAtomCommand(orchestrationEnvironment.threadTranscript, {
     reportFailure: false,
@@ -439,7 +440,9 @@ export function useComposerContextImport(input: {
                     ? existing.record.id
                     : undefined,
                 })
-              : existing?.kind === "thread" || existing?.kind === "environment"
+              : existing?.kind === "thread" ||
+                  existing?.kind === "environment" ||
+                  existing?.kind === "quote"
                 ? existing.record
                 : existing
                   ? (uploadedContextRecordFromDraft(existing) ?? undefined)
@@ -530,6 +533,17 @@ export function useComposerContextImport(input: {
             appendReference: false,
           });
           rewritten.set(record.contextId, record.contextId);
+          break;
+        }
+        case "quote": {
+          const quotes = getComposerDraft(composerDraftTarget)?.quoteContexts ?? [];
+          const imported = quotes.some((entry) => entry.contextId === record.contextId)
+            ? { ...record, contextId: toKindScopedComposerContextId("quote", randomUUID()) }
+            : record;
+          addComposerDraftQuoteContexts(composerDraftTarget, [imported], {
+            appendReference: false,
+          });
+          rewritten.set(record.contextId, imported.contextId);
           break;
         }
         case "image":

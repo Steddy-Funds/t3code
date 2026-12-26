@@ -1,3 +1,4 @@
+import type { RosterKey, OverrideRecord } from "./identity.ts";
 import { ImageCommentAnchor, OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
@@ -15,6 +16,7 @@ import {
   AgentFeedbackTrace,
 } from "./agentFeedback.ts";
 import {
+  ClientSurface,
   GitRefName,
   AuthSessionId,
   CheckpointId,
@@ -137,6 +139,7 @@ import {
   ToolActivitySource,
 } from "./providerRuntime.ts";
 import { ThreadTokenUsageSnapshot } from "./providerRuntime.ts";
+import { MessageSignature, SignedMessageSubmission, SignedOnlyRejection } from "./signedMessage.ts";
 
 export const OrchestrationV2Actor = Schema.Literals(["user", "agent", "system"]);
 export type OrchestrationV2Actor = typeof OrchestrationV2Actor.Type;
@@ -856,7 +859,107 @@ export function isCompactionCommandMessage(message: CompactionMessageFields): bo
   );
 }
 
-const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
+export const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
+
+export interface MessageSenderIdentity {
+  readonly keys: ReadonlyArray<RosterKey>;
+  readonly overrides: ReadonlyArray<OverrideRecord>;
+}
+
+export const breakSenderImitations = (text: string) =>
+  text.replace(/\[(?=T3 Code:)|<(?=\/?sig[\s>/])/giu, "$&\u2060");
+
+function signatureNote(
+  signature: MessageSignature,
+  identity: MessageSenderIdentity | undefined,
+  local: boolean,
+) {
+  const { statement, verdict } = signature;
+  if (verdict.is === "bad")
+    return `[T3 Code: this message carries a signature that doesn't hold: ${verdict.why}. Nothing proves who wrote it.]`;
+  const key =
+    verdict.is === "valid"
+      ? identity?.keys.find(
+          (candidate) =>
+            candidate.fingerprint.trim().toUpperCase() ===
+            signature.fingerprint.trim().toUpperCase(),
+        )
+      : undefined;
+  if (!key)
+    return local
+      ? "[T3 Code: unsigned, from a signed-in client of this environment, signed with a key nobody here has added.]"
+      : "[T3 Code: unsigned, signed with a key nobody here has added.]";
+  const signer = `${key.person}${key.github.length ? ` (GitHub ${key.github.join(", ")})` : ""}`;
+  const notes = [`signed by ${key.role === "person" ? "" : `${key.role} `}${signer}.`];
+  if (statement.kind === "confirm")
+    notes.push(`Sent ${statement.sent}, signed later on ${statement.date}.`);
+  if (key.removedAt) notes.push(`The key was removed on ${key.removedAt}.`);
+  const unchecked = statement.signers.filter((signer) => !signer.startsWith("github:"));
+  if (unchecked.length) notes.push(`Unchecked signers: ${unchecked.join(", ")}.`);
+  const override = identity?.overrides.find(
+    ({ target }) =>
+      target.messageId === statement.id &&
+      target.threadId === statement.to.threadId &&
+      target.environmentId === statement.to.environmentId,
+  );
+  if (override)
+    notes.push(
+      `Signed ${statement.date}, ${override.how} on ${override.at} by message ${JSON.stringify(override.by.messageId)}.`,
+    );
+  notes.push(
+    `Message id ${JSON.stringify(statement.id)}. Quote it by that id instead of retelling it.`,
+  );
+  return `[T3 Code: ${breakSenderImitations(notes.join(" ")).replace(/[\r\n\]]/gu, " ")}]`;
+}
+
+function scheduledTaskSignatureNote(
+  scheduledTaskId: ScheduledTaskId,
+  signature: MessageSignature,
+  identity: MessageSenderIdentity | undefined,
+  templateOnly = false,
+) {
+  const base = `scheduled task ${JSON.stringify(scheduledTaskId)} sent this prompt, not the user typing in this chat.`;
+  const subject = templateOnly ? "prompt template" : "prompt";
+  const { statement, verdict } = signature;
+  const normalizedFingerprint = signature.fingerprint.trim().toUpperCase();
+  const key =
+    normalizedFingerprint.length > 0
+      ? identity?.keys.find(
+          (candidate) => candidate.fingerprint.trim().toUpperCase() === normalizedFingerprint,
+        )
+      : undefined;
+  const signerLabel = key
+    ? `${key.person}${key.github.length ? ` (GitHub ${key.github.join(", ")})` : ""}`
+    : undefined;
+  const notes = [base];
+  if (verdict.is === "bad") {
+    if (verdict.why === "key_removed") {
+      notes.push(
+        key?.removedAt !== undefined && signerLabel !== undefined
+          ? `The key that signed this ${subject} (${signerLabel}) was removed on ${key.removedAt}.`
+          : `The key that signed this ${subject} was removed.`,
+      );
+    } else {
+      notes.push(`Its ${subject} carries a signature that doesn't hold: ${verdict.why}.`);
+    }
+  } else if (verdict.is === "unknown_key" || !key) {
+    notes.push(`Its ${subject} was signed with a key nobody here has added.`);
+  } else if (key.removedAt !== undefined) {
+    notes.push(
+      `The key that signed this ${subject} (${signerLabel}) was removed on ${key.removedAt}.`,
+    );
+  } else {
+    const uncovered = templateOnly
+      ? "the webhook payload data, schedule, timing, and thread are not covered by the signature"
+      : "the schedule, timing, and thread are not covered by the signature";
+    notes.push(
+      `Its ${templateOnly ? "prompt template" : "prompt text"} was signed on ${statement.date} by ${key.role === "person" ? "" : `${key.role} `}${signerLabel}; ${uncovered}.`,
+    );
+    const unchecked = statement.signers.filter((signer) => !signer.startsWith("github:"));
+    if (unchecked.length) notes.push(`Unchecked signers: ${unchecked.join(", ")}.`);
+  }
+  return `[T3 Code: ${breakSenderImitations(notes.join(" ")).replace(/[\r\n\]]/gu, " ")}]`;
+}
 
 /**
  * Who sent a message, in a line the model reads before its text, or the text unchanged when a
@@ -865,6 +968,12 @@ const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
  */
 export function withMessageSenderNote(
   message: {
+    readonly signature?: MessageSignature | undefined;
+    readonly scheduledTaskTemplateSignature?: MessageSignature | undefined;
+    readonly notification?: OrchestrationV2Notification | undefined;
+    readonly delegatedCompletion?: unknown;
+    readonly context?: OrchestrationMessageContext | undefined;
+    readonly attachments?: ReadonlyArray<unknown> | undefined;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly scheduledTaskId?: ScheduledTaskId | undefined;
@@ -872,20 +981,66 @@ export function withMessageSenderNote(
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
   },
   text: string,
+  identity?: MessageSenderIdentity,
 ): string {
+  const hostedPrefix =
+    message.createdBy === "agent" &&
+    message.creationSource === "server" &&
+    message.notification?.source.kind === "hosted_page"
+      ? `[T3 Code: this came from the published page ${JSON.stringify(message.notification.source.site)}, not from the user.]\n`
+      : undefined;
+  const safeText =
+    hostedPrefix && text.startsWith(hostedPrefix)
+      ? `${hostedPrefix}${breakSenderImitations(text.slice(hostedPrefix.length))}`
+      : breakSenderImitations(text);
+  if (
+    !message.attachments?.length &&
+    (/^\/(compact|logout)$/iu.test(text.trim()) || parseGoalCommand({ text }) !== null)
+  )
+    return safeText;
   const agent = message.createdBy === "agent";
-  const note =
+  const hasRoster = (identity?.keys.length ?? 0) > 0;
+  const existing =
     agent && message.linkedSender !== undefined
       ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user.]`
       : agent && message.senderThreadId !== undefined
         ? `[T3 Code: the agent in T3 thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.]`
         : message.scheduledTaskId !== undefined
-          ? `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
+          ? hasRoster && message.signature !== undefined
+            ? scheduledTaskSignatureNote(message.scheduledTaskId, message.signature, identity)
+            : hasRoster && message.scheduledTaskTemplateSignature !== undefined
+              ? scheduledTaskSignatureNote(
+                  message.scheduledTaskId,
+                  message.scheduledTaskTemplateSignature,
+                  identity,
+                  true,
+                )
+              : `[T3 Code: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
             ? "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
             : undefined;
-  if (note === undefined || LEADING_COMMAND.test(text)) return text;
-  return text === "" ? note : `${note}\n\n${text}`;
+  let note = existing;
+  if (message.context?.editedByAgent) {
+    note = "[T3 Code: an agent edited this message. The user did not sign these words.]";
+  } else if (
+    !note &&
+    message.createdBy === "user" &&
+    !message.notification &&
+    !message.delegatedCompletion
+  ) {
+    const local =
+      !message.context?.guest &&
+      (message.creationSource === "web" || message.creationSource === "mobile");
+    if (message.signature && !message.context?.guest)
+      note = signatureNote(message.signature, identity, local);
+    else if (identity?.keys.length)
+      note = local
+        ? "[T3 Code: unsigned, from a signed-in client of this environment.]"
+        : "[T3 Code: unsigned.]";
+  }
+  if (!note) return safeText;
+  if (!safeText) return note;
+  return LEADING_COMMAND.test(text) ? `${safeText}\n\n${note}` : `${note}\n\n${safeText}`;
 }
 
 export type OrchestrationV2GoalCommand =
@@ -1333,6 +1488,7 @@ export const OrchestrationV2Subagent = Schema.Struct({
   remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
   nativeTaskRef: Schema.NullOr(OrchestrationV2ProviderRef),
   prompt: Schema.String,
+  context: Schema.optional(OrchestrationMessageContext),
   title: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
@@ -1364,6 +1520,7 @@ export const OrchestrationV2Subagent = Schema.Struct({
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
   updatedAt: Schema.DateTimeUtc,
   /** Omitted or preview-compacted on the wire by body deduplication or `compactItemBodies` (non-failed settled records); a matching `subagent` turn item can fetch full detail via `getTurnItem`. */
+  contextOmitted: DedupedBodyMarker,
   promptOmitted: DedupedBodyMarker,
   resultOmitted: DedupedBodyMarker,
 });
@@ -1753,6 +1910,7 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  signature: Schema.optional(MessageSignature),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
@@ -1847,7 +2005,10 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
       urgent: Schema.optional(Schema.Literal(true)),
     }),
     Schema.Struct({ kind: Schema.Literal("background_task") }),
-    Schema.Struct({ kind: Schema.Literal("system") }),
+    Schema.Struct({
+      kind: Schema.Literal("system"),
+      urgent: Schema.optional(Schema.Literal(true)),
+    }),
     /** What somebody said on a page the thread published. Never the user's own message. */
     Schema.Struct({
       kind: Schema.Literal("hosted_page"),
@@ -1904,6 +2065,9 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   text: Schema.String,
   context: Schema.optional(OrchestrationMessageContext),
   attachments: Schema.Array(ChatAttachment),
+  signature: Schema.optional(MessageSignature),
+  scheduledTaskTemplateSignature: Schema.optional(MessageSignature),
+  clientSurface: Schema.optional(ClientSurface),
   mediaSizes: Schema.optional(OrchestrationV2MessageMediaSizes),
   streaming: Schema.Boolean,
   createdAt: Schema.DateTimeUtc,
@@ -2455,6 +2619,9 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       ...base,
       type: Schema.Literal("notification"),
       ...OrchestrationV2Notification.fields,
+      resumeMessageId: Schema.optional(MessageId),
+      signature: Schema.optional(MessageSignature),
+      clientSurface: Schema.optional(ClientSurface),
       detailTruncated: Schema.optional(Schema.Boolean),
     }),
     Schema.Struct({
@@ -2474,8 +2641,12 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       text: Schema.String,
       /** Same as the text of message `messageId`. */
       textOmitted: DedupedBodyMarker,
+      contextOmitted: DedupedBodyMarker,
+      signatureOmitted: DedupedBodyMarker,
       context: Schema.optional(OrchestrationMessageContext),
       attachments: Schema.Array(ChatAttachment),
+      signature: Schema.optional(MessageSignature),
+      clientSurface: Schema.optional(ClientSurface),
       modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
     }),
     Schema.Struct({
@@ -2760,6 +2931,13 @@ const OrchestrationV2EventBase = Schema.Struct({
   occurredAt: Schema.DateTimeUtc,
 });
 
+export const OrchestrationV2MessageSignatureAttached = Schema.Struct({
+  messageId: MessageId,
+  signature: MessageSignature,
+});
+export type OrchestrationV2MessageSignatureAttached =
+  typeof OrchestrationV2MessageSignatureAttached.Type;
+
 export const OrchestrationV2DomainEvent = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -2877,6 +3055,11 @@ export const OrchestrationV2DomainEvent = Schema.Union([
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("message.updated"),
     payload: OrchestrationV2ConversationMessage,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("message.signature-attached"),
+    payload: OrchestrationV2MessageSignatureAttached,
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -3784,6 +3967,11 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("message.signature-attached"),
+    payload: OrchestrationV2MessageSignatureAttached,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("turn-item.updated"),
     payload: OrchestrationV2TurnItemJson,
   }),
@@ -3887,6 +4075,7 @@ export const OrchestrationV2Command = Schema.Union([
         text: Schema.String,
         attachments: Schema.Array(ChatAttachment),
         context: Schema.optional(OrchestrationMessageContext),
+        clientSurface: Schema.optional(ClientSurface),
         titleSeed: Schema.optional(TrimmedNonEmptyString),
         scheduledTaskId: Schema.optional(ScheduledTaskId),
         senderThreadId: Schema.optional(ThreadId),
@@ -4201,6 +4390,8 @@ export const OrchestrationV2Command = Schema.Union([
     text: Schema.String,
     context: Schema.optional(OrchestrationMessageContext),
     attachments: Schema.Array(ChatAttachment),
+    signature: Schema.optional(SignedMessageSubmission),
+    clientSurface: Schema.optional(ClientSurface),
     titleSeed: Schema.optional(TrimmedNonEmptyString),
     modelSelection: Schema.optional(ModelSelection),
     sourcePlanRef: Schema.optional(Schema.Struct({ threadId: ThreadId, planId: PlanId })),
@@ -4333,6 +4524,8 @@ export const OrchestrationV2Command = Schema.Union([
     text: Schema.String,
     // Replaces all attachments; absent preserves them for older clients editing text.
     attachments: Schema.optional(Schema.Array(ChatAttachment)),
+    signature: Schema.optional(SignedMessageSubmission),
+    clientSurface: Schema.optional(ClientSurface),
   }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),
@@ -4348,6 +4541,8 @@ export const OrchestrationV2Command = Schema.Union([
     /** Who answered, stamped by the server. Absent when the responder is unknown. */
     createdBy: Schema.optional(OrchestrationV2Actor),
     creationSource: Schema.optional(OrchestrationV2CreationSource),
+    signature: Schema.optional(SignedMessageSubmission),
+    clientSurface: Schema.optional(ClientSurface),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.user-input.dismiss"),
@@ -4396,6 +4591,7 @@ export const OrchestrationV2Command = Schema.Union([
     parentRunId: RunId,
     parentNodeId: NodeId,
     task: TrimmedNonEmptyString,
+    context: Schema.optional(OrchestrationMessageContext),
     title: Schema.optional(TrimmedNonEmptyString),
     modelSelection: ModelSelection,
     runtimeMode: RuntimeMode,
@@ -4468,6 +4664,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     cause: OrchestrationV2ThreadPauseCause,
     onlyWhileRunning: Schema.optional(RunId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.pause.restate"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    causeId: TrimmedNonEmptyString,
+    isUsedUp: Schema.Boolean,
+    isPastDue: Schema.Boolean,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pause.drop"),
@@ -4626,6 +4830,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     parentRunId: RunId,
     parentNodeId: NodeId,
     task: TrimmedNonEmptyString,
+    context: Schema.optional(OrchestrationMessageContext),
     title: Schema.optional(TrimmedNonEmptyString),
     driver: ProviderDriverKind,
     modelSelection: ModelSelection,
@@ -4858,6 +5063,24 @@ const OrchestrationV2InternalCommand = Schema.Union([
     turnItemId: TurnItemId,
     reply: OrchestrationV2ReviewReply.mapFields(Struct.omit(["kind", "runId"])),
   }),
+  /**
+   * Attaches a verified signature to an existing message and its turn item quietly (single-message
+   * confirm or recheckUnknown after pinning a person). Changes no time, order or unread state.
+   */
+  Schema.Struct({
+    type: Schema.Literal("message.signature.attach"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    messageId: MessageId,
+    signature: MessageSignature,
+    expectedSignature: Schema.optional(
+      Schema.Struct({
+        ...SignedMessageSubmission.fields,
+        text: Schema.String,
+        verdict: MessageSignature.fields.verdict,
+      }),
+    ),
+  }),
 ]);
 export type OrchestrationV2InternalCommand = typeof OrchestrationV2InternalCommand.Type;
 
@@ -4984,6 +5207,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
       text: Schema.String,
       context: Schema.optional(OrchestrationMessageContext),
       attachments: Schema.Array(ChatAttachment),
+      signature: Schema.optional(SignedMessageSubmission),
+      clientSurface: Schema.optional(ClientSurface),
     }),
   ),
 });
@@ -5400,6 +5625,7 @@ export class OrchestrationV2DispatchCommandError extends Schema.TaggedError<Orch
     commandType: Schema.String,
     message: Schema.String,
     detail: Schema.optional(Schema.String),
+    signedOnly: Schema.optional(SignedOnlyRejection),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
@@ -5427,6 +5653,7 @@ export class OrchestrationV2ThreadLaunchError extends Schema.TaggedError<Orchest
     commandId: CommandId,
     projectId: ProjectId,
     message: Schema.String,
+    signedOnly: Schema.optional(SignedOnlyRejection),
     cause: Schema.optional(Schema.Defect()),
     // Nothing was created: the requested thread id belongs to another thread, so retry with a new one.
     threadIdTaken: Schema.optional(Schema.Literal(true)),
@@ -5474,6 +5701,7 @@ export const OrchestrationV2SendQuickActionInput = Schema.Struct({
   timeZone: Schema.optional(Schema.String),
   clock: Schema.optional(ReaderClock),
   context: Schema.optional(OrchestrationMessageContext),
+  signature: Schema.optional(SignedMessageSubmission),
   attachments: Schema.Array(ChatAttachment),
   modelSelection: Schema.optional(ModelSelection),
   freshContext: Schema.optional(Schema.Boolean),

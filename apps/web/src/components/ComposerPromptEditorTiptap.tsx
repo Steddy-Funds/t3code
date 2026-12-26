@@ -232,6 +232,7 @@ export interface ComposerPromptEditorProps {
   cursor: number;
   richTextEnabled?: boolean;
   literalText?: boolean;
+  allowSignedQuotes?: boolean;
   contextRecords: ComposerDraftContextRecords;
   buildContextClipboardFragment?:
     | ((contextIds: ReadonlyArray<string>) => string | null)
@@ -1383,6 +1384,7 @@ function ComposerPromptEditorTiptapInner(
     cursor,
     richTextEnabled,
     literalText = false,
+    allowSignedQuotes = true,
     contextRecords,
     buildContextClipboardFragment,
     importContextFragment,
@@ -1427,6 +1429,7 @@ function ComposerPromptEditorTiptapInner(
     onPageScrollRelease,
     isPathQueryActive,
     importContextFragment,
+    allowSignedQuotes,
   }));
 
   const { environmentId } = use(ComposerContextActionsContext);
@@ -2096,8 +2099,13 @@ function ComposerPromptEditorTiptapInner(
           if (!clipboardData) return false;
           const captured = capturedPastes.current.get(event);
           capturedPastes.current.delete(event);
+          const inCode = isInCode(view);
           const paste =
-            captured ?? readPastedComposerClipboard(clipboardData, literalText || isInCode(view));
+            captured ??
+            readPastedComposerClipboard(clipboardData, literalText || inCode, {
+              keepRawSignedBlocks: inCode,
+              allowQuotes: readCallbacks().allowSignedQuotes,
+            });
           if (!captured && clipboardData.files.length > 0 && !paste.context?.records.length)
             return false;
           if (!insertClipboardText(view, paste)) return false;
@@ -2125,15 +2133,25 @@ function ComposerPromptEditorTiptapInner(
               // Between list items a paragraph does not fit; ProseMirror's drop adds an item there.
               if (!$target.parent.canReplaceWith(index, index, paragraph)) return false;
               view.focus();
-              return insertClipboardText(view, readPastedComposerClipboard(data, literalText), pos);
+              return insertClipboardText(
+                view,
+                readPastedComposerClipboard(data, literalText, {
+                  allowQuotes: readCallbacks().allowSignedQuotes,
+                }),
+                pos,
+              );
             }
           }
           view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
           // Handling the drop skips ProseMirror's own focus call.
           view.focus();
+          const inCode = isInCode(view);
           return insertClipboardText(
             view,
-            readPastedComposerClipboard(data, literalText || isInCode(view)),
+            readPastedComposerClipboard(data, literalText || inCode, {
+              keepRawSignedBlocks: inCode,
+              allowQuotes: readCallbacks().allowSignedQuotes,
+            }),
           );
         },
       },
@@ -2161,9 +2179,14 @@ function ComposerPromptEditorTiptapInner(
 
   const onClipboardPasteCapture = (event: React.ClipboardEvent<HTMLElement>) => {
     onPaste(event, (plainTextOnly) => {
+      const inCode = editor !== null && isInCode(editor.view);
       const paste = readPastedComposerClipboard(
         event.clipboardData,
-        plainTextOnly || literalText || (editor !== null && isInCode(editor.view)),
+        plainTextOnly || literalText || inCode,
+        {
+          keepRawSignedBlocks: inCode && !plainTextOnly,
+          allowQuotes: readCallbacks().allowSignedQuotes,
+        },
       );
       capturedPastes.current.set(event.nativeEvent, paste);
       return paste;

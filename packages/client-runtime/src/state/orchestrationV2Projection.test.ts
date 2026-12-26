@@ -6,20 +6,28 @@ import {
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2Run,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  type MessageSignature,
+  EnvironmentId,
   EventId,
+  IsoDateTime,
   MessageId,
   PlanId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
   NodeId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
+  Signer,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { approvalMessageId } from "@t3tools/shared/questionAnswers";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -1334,6 +1342,73 @@ describe("compacted reasoning live settle", () => {
       text: expectedText,
       textOmitted: true,
       streaming: false,
+    });
+  });
+});
+
+describe("message.signature-attached on approval runtime requests", () => {
+  it("updates runtimeRequests signature in both directions (unknown_key -> valid -> key_removed)", () => {
+    const requestId = RuntimeRequestId.make("req-recheck-1");
+    const baseSig: MessageSignature = {
+      statement: {
+        version: 1,
+        signers: [Signer.make("github:mreed-acme")],
+        to: { environmentId: EnvironmentId.make("env-1"), threadId },
+        id: approvalMessageId(requestId),
+        date: IsoDateTime.make("2026-12-25T10:00:00.000Z"),
+        kind: "approval",
+        files: [],
+      },
+      armored: "-----BEGIN PGP SIGNATURE-----\nAAAA\n-----END PGP SIGNATURE-----",
+      fingerprint: "A".repeat(40),
+      checkedAt: IsoDateTime.make("2026-12-25T10:00:01.000Z"),
+      verdict: { is: "unknown_key" },
+    };
+    const request: OrchestrationV2RuntimeRequest = {
+      id: requestId,
+      nodeId: NodeId.make("node-recheck"),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "command",
+      status: "resolved",
+      responseCapability: {
+        type: "live",
+        providerSessionId: ProviderSessionId.make("sess-recheck"),
+      },
+      signature: baseSig,
+      createdAt: now,
+      resolvedAt: now,
+    };
+    const initial: OrchestrationV2ThreadProjection = {
+      ...emptyProjection,
+      runtimeRequests: [request],
+    };
+
+    const promoted = applyOrchestrationV2ProjectionEvent(initial, {
+      id: EventId.make("ev-sig-promoted"),
+      type: "message.signature-attached",
+      threadId,
+      occurredAt: now,
+      payload: {
+        messageId: approvalMessageId(requestId),
+        signature: { ...baseSig, verdict: { is: "valid" } },
+      },
+    });
+    expect(promoted?.runtimeRequests[0]?.signature?.verdict).toEqual({ is: "valid" });
+
+    const revoked = applyOrchestrationV2ProjectionEvent(promoted, {
+      id: EventId.make("ev-sig-revoked"),
+      type: "message.signature-attached",
+      threadId,
+      occurredAt: now,
+      payload: {
+        messageId: approvalMessageId(requestId),
+        signature: { ...baseSig, verdict: { is: "bad", why: "key_removed" } },
+      },
+    });
+    expect(revoked?.runtimeRequests[0]?.signature?.verdict).toEqual({
+      is: "bad",
+      why: "key_removed",
     });
   });
 });

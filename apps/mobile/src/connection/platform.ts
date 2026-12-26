@@ -1,4 +1,8 @@
-import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
+import {
+  ClientCapabilities,
+  MessageSigner,
+  PlatformConnectionSource,
+} from "@t3tools/client-runtime/platform";
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
@@ -186,6 +190,7 @@ type ConnectionPlatformLayerSource =
   | typeof layerConnectivity
   | typeof layerWakeups
   | typeof layerProvidedCapabilities
+  | typeof MessageSigner.unavailableLayer
   | typeof layerPlatformConnectionSource
   | typeof EnvironmentOwnedDataCleanup.layer;
 
@@ -199,6 +204,7 @@ export const layer: Layer.Layer<
   layerConnectivity,
   layerWakeups,
   layerProvidedCapabilities,
+  MessageSigner.unavailableLayer,
   layerPlatformConnectionSource,
   EnvironmentOwnedDataCleanup.layer,
 );

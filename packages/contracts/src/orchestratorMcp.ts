@@ -60,6 +60,22 @@ import {
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import {
+  MessageStanding,
+  MessageRef,
+  Quoted,
+  QuotedRemovedKey,
+  QuotedSigner,
+  SignatureVerdict,
+  Quote,
+  QuoteRequest,
+  SignedMessageSubmission,
+  Signer,
+} from "./signedMessage.ts";
+
+export const OrchestratorMcpQuotesInput = Schema.optional(
+  Schema.Array(QuoteRequest).check(Schema.isMaxLength(20)),
+);
 
 export const OrchestratorMcpPlace = Schema.optional(
   ComputeStartPlace.annotate({
@@ -250,6 +266,7 @@ export const OrchestratorMcpLaunchedBudget = {
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
+  quotes: OrchestratorMcpQuotesInput,
   // Some providers send the whole target object as JSON text.
   target: Schema.optional(
     Schema.Union([OrchestratorMcpTarget, Schema.fromJsonString(OrchestratorMcpTarget)]),
@@ -425,6 +442,7 @@ export type OrchestratorMcpTaskCancelResult = typeof OrchestratorMcpTaskCancelRe
 
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),
+  quotes: OrchestratorMcpQuotesInput,
   title: Schema.optional(OrchestratorMcpTitle),
   target: Schema.optional(OrchestratorMcpTarget),
   runtimeMode: Schema.optional(
@@ -633,6 +651,7 @@ export const OrchestratorMcpThreadReadInput = Schema.Struct({
   maxCharsPerItem: Schema.optional(clampedPositiveInt(20_000)).annotate({
     description: "Max 20000.",
   }),
+  signed: Schema.optional(Schema.Literals(["sig", "gpg"])),
 });
 export type OrchestratorMcpThreadReadInput = typeof OrchestratorMcpThreadReadInput.Type;
 
@@ -729,6 +748,26 @@ export const OrchestratorMcpThreadRun = Schema.Struct({
 });
 export type OrchestratorMcpThreadRun = typeof OrchestratorMcpThreadRun.Type;
 
+const QuotePreview = Schema.Struct({
+  found: Schema.Literal("preview"),
+  state: Schema.Literals(["original", "carried", "not_found"]),
+  source: Schema.optional(MessageRef),
+  author: Schema.optional(Quoted.fields.author),
+  signer: Schema.optional(QuotedSigner),
+  removedKey: Schema.optional(QuotedRemovedKey),
+  sentAt: Schema.optional(IsoDateTime),
+  signedAt: Schema.optional(IsoDateTime),
+  verdict: Schema.optional(SignatureVerdict),
+  attestedBy: Schema.optional(EnvironmentId),
+  overridden: Schema.optional(Schema.Literals(["withdrawn", "replaced"])),
+  carriedTextDiffers: Schema.optional(Schema.Literal(true)),
+  answerHashMismatch: Schema.optional(Schema.Literal(true)),
+  laterFromSigner: Schema.optional(Quoted.fields.laterFromSigner),
+  text: Schema.String,
+  textTruncated: Schema.Boolean,
+  fullLength: NonNegativeInt,
+  fullQuoteWithItemId: TurnItemId,
+});
 export const OrchestratorMcpThreadTimelineItem = Schema.Struct({
   position: NonNegativeInt,
   visibility: Schema.Literals(["local", "inherited", "synthetic"]),
@@ -753,6 +792,12 @@ export const OrchestratorMcpThreadTimelineItem = Schema.Struct({
   commandOutput: Schema.optional(Schema.String),
   textTruncated: Schema.Boolean,
   nextTextOffset: Schema.optional(Schema.NullOr(NonNegativeInt)),
+  standing: Schema.optional(MessageStanding),
+  signers: Schema.optional(Schema.Array(Signer)),
+  signedBlock: Schema.optional(Schema.String),
+  quotes: Schema.optional(Schema.Array(Schema.Union([Quote, QuotePreview]))),
+  quoteCount: Schema.optional(NonNegativeInt),
+  sentAt: Schema.optional(IsoDateTime),
   updatedAt: IsoDateTime,
 });
 export type OrchestratorMcpThreadTimelineItem = typeof OrchestratorMcpThreadTimelineItem.Type;
@@ -774,6 +819,7 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId,
   message: OrchestratorMcpPrompt,
+  quotes: OrchestratorMcpQuotesInput,
   mode: Schema.optional(Schema.Literals(["auto", "queue", "steer", "restart"])),
   freshContext: Schema.optional(
     Schema.Boolean.annotate({
@@ -929,6 +975,7 @@ export const OrchestratorMcpImportedMessage = Schema.Struct({
   role: Schema.Literals(["user", "assistant"]),
   text: Schema.String.check(Schema.isMaxLength(200_000)),
   createdAt: IsoDateTime,
+  signature: Schema.optional(SignedMessageSubmission),
 });
 export type OrchestratorMcpImportedMessage = typeof OrchestratorMcpImportedMessage.Type;
 

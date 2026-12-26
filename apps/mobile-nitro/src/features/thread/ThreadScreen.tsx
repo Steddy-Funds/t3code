@@ -2059,6 +2059,10 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   ]);
 
   const workRowCopyRef = useRef<WorkRowCopyCoordinator | null>(null);
+  const projectionMessagesRef = useRef(projection?.messages);
+  useLayoutEffect(() => {
+    projectionMessagesRef.current = projection?.messages;
+  }, [projection?.messages]);
   useEffect(() => () => workRowCopyRef.current?.cancel(), []);
   useEffect(
     () => navigation.addListener("blur", () => workRowCopyRef.current?.cancel()),
@@ -2112,6 +2116,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           environmentId,
           input: { threadId },
         }),
+      findMessageText: (messageId) =>
+        projectionMessagesRef.current?.find((candidate) => candidate.id === messageId)?.text,
     }),
     [canQuote, cwd, environmentId, foldExpansion, openAgents, threadId, threadRef],
   );

@@ -1,4 +1,5 @@
 import * as ClientState from "@t3tools/client-runtime/state/client-state";
+import * as IdentityRelay from "@t3tools/client-runtime/state/identity-relay";
 import { Connection, type ConnectionTarget } from "@t3tools/client-runtime/connection";
 import { ClientCapabilities } from "@t3tools/client-runtime/platform";
 import type { ServerConfigSubscriptionOptions } from "@t3tools/client-runtime/state/server";
@@ -10,6 +11,7 @@ import {
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import { Atom } from "effect/reactivity";
 
 import { isGuestPage } from "../guestPage";
@@ -57,7 +59,8 @@ type ConnectionLayerSource =
   | typeof Runtime.layer
   | typeof ConnectionPlatform.layer
   | typeof BackgroundActivityReporter.layerObserver
-  | typeof BackgroundActivityReporter.layer;
+  | typeof BackgroundActivityReporter.layer
+  | typeof layerIdentityRelay;
 
 const layerProvidedClientConnection = layerClientState.pipe(
   Layer.provideMerge(layerSnapshotLoader),
@@ -76,7 +79,42 @@ const layerProvidedClientConnection = layerClientState.pipe(
   ),
 );
 
-const layerConnection = BackgroundActivityReporter.layer.pipe(
+const layerIdentityRelay = IdentityRelay.layer({
+  isActive: Effect.tryPromise({
+    try: async () => {
+      const identity = window.desktopBridge?.identity;
+      if (identity === undefined) return false;
+      const state = await identity.getKeysState();
+      return state.supported;
+    },
+    catch: () => false,
+  }).pipe(Effect.orElseSucceed(() => false)),
+  localRosterChanges: Stream.suspend(() =>
+    Stream.merge(
+      Stream.fromEventListener(window, "t3:local-roster-pinned"),
+      Stream.fromEventListener(window, "t3:local-roster-changed"),
+    ),
+  ),
+  getLocalRoster: Effect.tryPromise({
+    try: async () => {
+      const identity = window.desktopBridge?.identity;
+      if (identity === undefined) throw new Error("Missing desktop identity bridge.");
+      return identity.getLocalRoster();
+    },
+    catch: () => "Could not read local roster.",
+  }),
+  syncLocalRoster: (entries) =>
+    Effect.tryPromise({
+      try: async () => {
+        const identity = window.desktopBridge?.identity;
+        if (identity === undefined) throw new Error("Missing desktop identity bridge.");
+        return identity.syncLocalRoster(entries);
+      },
+      catch: () => "Could not sync local roster.",
+    }),
+});
+
+const layerConnection = Layer.mergeAll(BackgroundActivityReporter.layer, layerIdentityRelay).pipe(
   Layer.provideMerge(layerProvidedClientConnection),
 );
 

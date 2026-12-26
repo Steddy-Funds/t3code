@@ -75,6 +75,7 @@ import {
 } from "../operations/commands.ts";
 import { connectionProjectionPhase } from "../connection/model.ts";
 import type { EnvironmentNotRegisteredError, EnvironmentRegistry } from "../connection/registry.ts";
+import type * as MessageSigner from "../platform/messageSigner.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
@@ -97,6 +98,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     | EnvironmentThreads.EnvironmentThreads
     | ThreadCommandQueue.ThreadCommandQueue
     | SecureRandom.SecureRandom
+    | MessageSigner.MessageSigner
     | R,
     E
   >,
@@ -126,6 +128,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     | EnvironmentThreads.EnvironmentThreads
     | ThreadCommandQueue.ThreadCommandQueue
     | SecureRandom.SecureRandom
+    | MessageSigner.MessageSigner
     | R;
   function threadCommand<Input extends { readonly threadId: ThreadId }, A, CE>(
     name: string,

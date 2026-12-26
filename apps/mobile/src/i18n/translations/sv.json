@@ -2831,6 +2831,10 @@
   "b8a24f3edd6bceda": "Blandat. Ange instruktioner för alla valda mål.",
   "44ee1be42114cad0": ["Använd ", ["prefix"], " följt av ärendets id och en kort beskrivning."],
   "4852645639b5285a": "Save instructions",
+  "748544ea27e89c12": "Nycklar ej tillgängliga",
+  "3fa8f2db539948b2": "Läser in",
+  "050c2bdff0e2df26": "Fäst en nyckel här först",
+  "4d31937626456359": "Saknar behörighet att ändra inställningar",
   "2766377be360c044": "Kunde inte spara inställningarna",
   "1a4a8e845b1c3a17": "Välj ett projekt med en utcheckning i en ansluten miljö.",
   "fcfd9931dae568c4": "Anslut en miljö för att ändra dess inställningar.",
@@ -2852,6 +2856,7 @@
   "5930c9e40418961b": "Agenternas uppgifter på datorn",
   "fab797610f6e1fe3": "Agenternas uppgifter i sandlådor",
   "6e01051c277edcf0": "Strömning av svar",
+  "a2882a3d64b43fcd": "Endast signerade",
   "080216bcb7953282": "Förhandsvisningswebbläsare",
   "cc274ca68179cb42": "Agenters webbläsaråtkomst",
   "f10b70ce3d236ea6": "Låt agenter använda förhandsvisningswebbläsaren i appen.",
@@ -3545,9 +3550,12 @@
   "071b8c1c6ac06f60": "Skicka ett meddelande för att avböja och styra om agenten",
   "38a21c63de1daf72": "Det gick inte att lägga till citatet",
   "ec3d4812e6db0664": "Citatet gör meddelandet för långt för att skickas. Korta ned utkastet eller markera mindre text.",
+  "9c90e0aea9fad328": "Det gick inte att nå den andra datorn i tid för att kontrollera citatet.",
+  "ec39071d6e97325e": "Citatet kan inte hittas.",
   "63fb55da2b0d1aa9": "Redigerar köat meddelande",
   "13f7bdd4cffdd47c": "Modellen är inte tillgänglig. Öppna modellinställningarna.",
   "d718fdf33b5ef28a": "Ditt nästa meddelande startar en ny session. Agenten ser inte tidigare meddelanden i tråden.",
+  "4304f3ced19b36b9": "Den här servern tar bara emot signerade meddelanden. Skicka från Mac-appen för att signera.",
   "771962ef67527f6f": "Mellanslag för att använda",
   "59d08d0655f9c685": "Den här anslutningen kan inte styra uppgiften. Du kan fortfarande redigera ditt utkast.",
   "0fd616f271df36e3": "öppen",
@@ -3680,6 +3688,16 @@
   "a10f79215faceff5": [["preview"], ", avstängd"],
   "9fe86c1eda93d28b": ["Bilden är inte tillgänglig. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Den här anslutningen kan inte läsa värdens filer. Parkoppla igen med en ny länk för att visa den.",
+  "357dba8861447ef5": "Den här nyckeln finns inte på den här serverns lista.",
+  "8d2fd603f7b69b7b": "Ogiltig signatur",
+  "1d5239e7d4439d16": "Signerat med en okänd nyckel",
+  "324260c9bbcb6714": "Signerat meddelande",
+  "609195eede9271fb": "Agentmeddelande",
+  "125e23451a487f44": "Inte signerad",
+  "998223e98edc1803": "Nyckel borttagen",
+  "4480ed17d49271bf": "Ersatt",
+  "0626108ab74fb9ea": "Tillbakadragen",
+  "9944111b23c3bb0f": "Lägg till den här personen i identitetsinställningarna för att känna igen nyckeln.",
   "bd07c6957afd1119": "Kunde inte läsa in underagentens arbete.",
   "8deda35b623b297e": "Endast läsning. De här subagenterna kan inte ta emot meddelanden.",
   "660d4592c4e9501d": "Leverantören har ingen uppgift om vilka subagenter det här anropet startade.",
@@ -3713,6 +3731,45 @@
       {
         "one": [["count"], " köad"],
         "other": [["count"], " köade"]
+      }
+    ]
+  ],
+  "1bd6cbce8aeaade3": "Inte kontrollerad",
+  "40c519a1074b55b2": [
+    "Det gick inte att nå den andra datorn i tid för att kontrollera meddelande ",
+    ["id"]
+  ],
+  "c03213a004ba08db": ["Citatet kunde inte hittas för meddelande ", ["id"]],
+  "08c6b334958f5fd1": [["sender"], "s ord"],
+  "eadf6d75e8303282": "Citerade ord",
+  "3502ea2e17641d7f": "Osignerad",
+  "f1ef826ffb8e0fc1": ["Enligt ", ["machine"]],
+  "7f3f00f5e06f37bf": "Original",
+  "46ab4e26a6236726": "Originalet kan inte nås",
+  "8e6260f07ace2db6": "Se ersättning",
+  "087b6d49dc1d88a4": "Besvarade en annan text",
+  "b51b19f1bc5c04b5": "Besvarad text är inte signerad",
+  "eed60eeb52660882": "Dölj jämförelse",
+  "ebe2fff8a6e26f9b": "Jämför",
+  "5113e1ab4737cc38": "Vidarebefordrad text skiljer sig från originalet",
+  "cfbedd2df9a961e4": "Den vidarebefordrade texten var tom.",
+  "5fce01ab64cc2fa7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " senare meddelande från den här personen (inget signerat)"],
+        "other": [["count"], " senare meddelanden från den här personen (inga signerade)"]
+      }
+    ]
+  ],
+  "75197b90401f38ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " senare meddelande från den här personen"],
+        "other": [["count"], " senare meddelanden från den här personen"]
       }
     ]
   ],
@@ -4168,6 +4225,8 @@
   "46f608cd8fa95054": "Worktree:n är redo, konfigurationsskriptet misslyckades",
   "817181fac980f349": "Avbryt konfigurationen",
   "4566e8a4ab1dd088": "Arbeta lokalt",
+  "ad8ddeedb4bd1f1c": "Den andra datorn svarade inte i tid",
+  "7e42ba5a68cca2de": "Hittades inte",
   "730db67b8fa5c1ac": [["label"], " · inte tillgänglig"],
   "04c97ae61f290b83": "Sidochattar startar efter det första meddelandet.",
   "a3bf0c85c10be78d": "Sidochattar kan inte starta sidochattar.",
@@ -4815,6 +4874,14 @@
   ],
   "a279312cbf1d834e": "Väntar i den ursprungliga tråden",
   "ba8d5d38bac36bdf": "Skickat",
+  "9af30506fb3e6f7c": "Tid",
+  "ce72141802188578": "Signerad",
+  "02e8f2a8d8d69274": "Nyckelfingeravtryck",
+  "8add4081e25298b3": "Besvarade",
+  "b2e0a881f0f5fc98": ["Orsak: ", ["reason"]],
+  "c4bc4c81212aa54a": "Öppna ersättningsmeddelande",
+  "a05453acbf72671d": "Ersätter ett tidigare meddelande",
+  "d0beeb968023f758": "Meddelandedetaljer",
   "d9fb5f81e4193e31": "Inte skickat",
   "f41c35d5ff8f3efe": "Stängd utan att skickas",
   "d71f604a01deec35": "Bugg",
@@ -5179,6 +5246,32 @@
   "a5d0450a81e31cfa": "Klistra in hemligheten",
   "5b9acf8a434c232e": "Sparad säkert och hålls privat",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
+  "bd2380a09a89996f": "Signaturen kunde inte läsas.",
+  "5a3199383b33a5d9": "Texten eller signaturen ändrades efter signering",
+  "76f495b505cb33de": "Signerat för en annan tråd eller server.",
+  "c09dbc991ae4e506": "Den här signaturen har redan använts på ett annat meddelande.",
+  "75d3472bbe34c157": "Signerat för en äldre version av det här meddelandet.",
+  "952c4a1c3ffcb56a": "En bifogad fil stämmer inte med det som signerades.",
+  "ae2f0944e9b7cd1d": "Bifogad kontext stämmer inte med det som signerades.",
+  "d1fa5eac69050714": [
+    "Signerat med en av ",
+    ["person"],
+    "s nycklar som togs bort ",
+    ["date"],
+    "; den här datorn hade inte kontrollerat det innan dess."
+  ],
+  "1acb0fa94526bb56": "Signerat med en borttagen nyckel; den här datorn hade inte kontrollerat det innan dess.",
+  "4c7e9a189fd1e093": "Signeringsnyckeln matchar inte den angivna undertecknaren.",
+  "4155ba9575884394": "Skickat från datorappen, enligt egen uppgift",
+  "24986dcfde6b463a": "Skickat från en webbläsare, enligt egen uppgift",
+  "a48fa2277e0dec6f": "Skickat från en telefon, enligt egen uppgift",
+  "eb548b869f6b3192": "Skickat från CLI, enligt egen uppgift",
+  "1487e84c43224b5b": "Skickat från en agent, enligt egen uppgift",
+  "8229f20f53ade866": "Skickat av servern, enligt egen uppgift",
+  "101e6795aaed2724": "Okänt ursprung",
+  "58fa4651274543f5": "Den här servern tar bara emot signerade meddelanden.",
+  "cdc35d2f14abaed2": "Din signeringsnyckel är inte fäst på den här servern.",
+  "08d3a1bd16f4c921": "Citat",
   "6e0ac92f285866e9": ["Inte tillgängligt på den här servern: ", ["hint"]],
   "a033a865a7861bfe": ["Autentiserad som ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Autentiserad som ", ["account"]],
@@ -7777,6 +7870,11 @@
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
   "8926458a96d123cb": "Den snabbåtgärden erbjuds inte längre. Inget skickades.",
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
+  "2cc242e2cf66d78c": "Att ersätta ett meddelande kräver en signatur.",
+  "80edb9efc84a088a": "Att ersätta ett meddelande kräver en signeringsnyckel på den här Mac-datorn.",
+  "29fabda8baca62d7": "Den här servern stöder inte ersättning av signerade meddelanden.",
+  "66df99a91a0f3dc8": "Kunde inte beräkna filhash för signering.",
+  "c07b5f46812340b4": "Kunde inte hasha meddelandekontexten för signering.",
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Ange hela namnet ägare/repo.",
@@ -7791,6 +7889,7 @@
   "52e0f2acd8eefc92": "Bifogad bild",
   "a9406cb603a18154": "Bifogade bilder",
   "d18a37db2d462005": ["Fil: ", ["name"]],
+  "7970f626a3af2a8b": "Den begärda signeringsnyckeln hittades inte på den här datorn.",
   "9de35f14a75f98a8": "Du har kontrollen",
   "643c9b87c32198a6": "Agenten har kontrollen",
   "d7e20b83b8345d80": "En annan tittare har kontrollen",
@@ -11170,6 +11269,7 @@
   "2b4bba10fa47d233": "Sökväg",
   "f9c26ab7f31b864b": "Tråd",
   "9387a8d2fa579d7d": "Dator",
+  "79fa293db881da1b": "Undertecknare",
   "4430660a0919afca": "Färdighet",
   "0b63f56d3b1ca80b": "Ingen beskrivning finns för den här färdigheten.",
   "d42a2b9261acefcf": "Visa instruktioner",
@@ -13461,6 +13561,29 @@
   ],
   "22061afc7cad5f74": "Adressen till sidan som webbläsaren öppnade",
   "8aecbd38f1facf71": "Godkänn åtkomsten i webbläsaren. Den öppnar sedan en sida som kanske inte laddas: kopiera sidans adress och klistra in den här.",
+  "1bf90546f38b72ed": "Kopiera nyckelfingeravtryck",
+  "423c216bb326e5db": ["Signerat av ", ["name"]],
+  "9217042367bb70ca": "Signerat av en person",
+  "340e9ebae502ed50": "Skickat av en agent",
+  "75d4c94bec6b6d77": "Nyckel borttagen",
+  "f3be6c3191bd25e8": "Ersatt",
+  "d5d2b6c41bfcb4d8": "Tillbakadragen",
+  "791aaf8f83555f69": "Lägg till den här personen i identitetsinställningarna för att känna igen nyckeln.",
+  "13bf9789a6242ea3": "Skickad",
+  "45fadeb3f2729fc2": "Tid",
+  "bbc376f14711c6fb": "Signerad",
+  "8196a1ca289c7b30": "Nyckelfingeravtryck",
+  "868cf870dcb75675": "Besvarade",
+  "1b05b20f77a4479c": [
+    "Orsak: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "12728675ff789aa7": "Öppna ersättningsmeddelande",
+  "a6327154f3c52c6d": "Ersätter ett tidigare meddelande",
+  "c665c9c42929adc8": "Ogiltig signatur",
   "4740c38b2edd194d": "Endast läsning. De här subagenterna kan inte ta emot meddelanden.",
   "5a0125dd9241cdec": "Läser in…",
   "292cccd1075abd6e": "Leverantören har ingen uppgift om vilka subagenter det här anropet startade.",
@@ -13582,6 +13705,49 @@
     ". Den körs på egen hand och kan inte ta emot meddelanden."
   ],
   "3c7d6219554ab7dc": "För många bilagor.",
+  "db4c7b81bec277a0": ["Bevisdetaljer för citat från ", ["author"]],
+  "8ced4b5746234df4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " citat"],
+        "other": [["count"], " citat"]
+      }
+    ]
+  ],
+  "920c5e84aca64d97": "Inte kontrollerad",
+  "eedb711ecf37c7c8": [
+    "Det gick inte att nå den andra datorn i tid för att kontrollera meddelande ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd5cc2847a7f1fdc": [
+    "Citatet kunde inte hittas för meddelande ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "702a3f52f4206cd8": [
+    "Enligt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Original",
+  "99fce061a9dbf708": "Originalet kan inte nås",
+  "b07e3314e6b16077": "Se ersättning",
+  "c04a8d8f939da550": "Besvarade en annan text",
+  "ad26a3e4e414c2c8": "Besvarad text är inte signerad",
+  "58a56cb3f0905132": "Visa mer",
+  "4cab1c7d9a41c2c0": "Dölj jämförelse",
+  "a42c3f8ae084f3f5": "Jämför",
+  "9474c28eba68fc84": "Vidarebefordrad text skiljer sig från originalet",
+  "9205df90d294be5b": "Den vidarebefordrade texten var tom.",
   "7a107d22578ec4fd": ["Referens för ", ["label"], " i ", ["source"]],
   "6de8e51516a62beb": ["Stoppar arbetsflödet ", ["label"]],
   "008cfd4cecc13fd4": ["Stoppa arbetsflödet ", ["label"]],
@@ -13657,6 +13823,10 @@
   "c2cd1abeed1da46d": "Kontextkomprimering",
   "c37f986818531665": "Redigera väntande meddelande",
   "de5331276861cb54": "Kopiera meddelande",
+  "a56dca2ba7e88684": "Kopiera signerat meddelande",
+  "34aae43fced759e0": "Kopiera endast text",
+  "3cf47cdf06b81012": "Kopiera för gpg",
+  "57de144a7eacc295": "Kunde inte formatera signaturen för gpg.",
   "afe99176d9110617": "Forka från det här svaret",
   "5280dada1f877583": "Dela svar",
   "da64789fe051c23a": "Fil",
@@ -17380,5 +17550,13 @@
   "b673dea00adb5b7d": [
     "Stoppa de här först, här eller på maskinen som skapade dem: ",
     ["sandboxes"]
-  ]
+  ],
+  "a6595affbbfb0d68": ["Prompt signerad av ", ["signer"], " den ", ["date"]],
+  "2c82068ffc542815": ["Prompt signerad av ", ["signer"], "; nyckeln har tagits bort"],
+  "a3df8c76afc75162": "Prompt signerad med en nyckel som inte finns i den här miljöns lista",
+  "4f361da09f2cf468": "Promptens signatur är ogiltig",
+  "19020a22474bf864": "Att spara den här ändringen av prompten från den här klienten tar bort dess signatur.",
+  "b36288d860ec4625": "Att redigera prompten från den här klienten tar bort dess signatur.",
+  "8b84d863cb6ca347": "Att spara den här ändringen av prompten från den här klienten tar bort dess signatur.",
+  "5a5dbebab9bb104c": "Att redigera prompten från den här klienten tar bort dess signatur."
 }

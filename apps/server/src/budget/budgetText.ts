@@ -1,4 +1,8 @@
-import type { ThreadBudget, ThreadBudgetNotice } from "@t3tools/contracts";
+import {
+  breakSenderImitations,
+  type ThreadBudget,
+  type ThreadBudgetNotice,
+} from "@t3tools/contracts";
 import { usdText } from "@t3tools/shared/threadBudgetGoOn";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -60,7 +64,7 @@ export const dueNoticeOf = (dueAt: DateTime.Utc | null, standing: BudgetStanding
 const moneySentence = ({ usedUsd, usd, stopUsd }: Money, above: string | null = null) =>
   above === null
     ? `${usdText(usedUsd)} of this thread's ${usdText(usd)} budget is used. The thread and all agents under it stop at ${usdText(stopUsd)}.`
-    : `${usdText(usedUsd)} of the ${usdText(usd)} budget of "${above}", which this thread works under, is used. All of it stops at ${usdText(stopUsd)}, this thread too.`;
+    : `${usdText(usedUsd)} of the ${usdText(usd)} budget of "${breakSenderImitations(above)}", which this thread works under, is used. All of it stops at ${usdText(stopUsd)}, this thread too.`;
 
 const dueSentence = (due: SaidDue, now: DateTime.Utc) =>
   `This thread ${isLate(due, now) ? "" : "is "}${dueText(due, now)}.${due.stopTime === null ? "" : ` The thread and all agents under it stop at ${due.stopTime}.`}`;

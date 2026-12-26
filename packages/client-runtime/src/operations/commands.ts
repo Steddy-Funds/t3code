@@ -1,5 +1,5 @@
 import { msg } from "gt-i18n";
-import { type MarkedText, markedTextEnglish, translatableMessage } from "../errors/translatable.ts";
+import { MarkedText, markedTextEnglish, translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
   type ThreadAutonomy,
@@ -18,6 +18,7 @@ import {
   type ChatAttachment,
   type ComputeStartAccess,
   type ComputeStartPlace,
+  type IsoDateTime,
   MessageId,
   type ModelSelection,
   type NodeId,
@@ -26,17 +27,28 @@ import {
   type PinTagSlug,
   type OrchestrationV2GetThreadProjectionInput,
   type OrchestrationV2SendQuickActionInput,
+  type OrchestrationV2UserInputQuestion,
   type PlanId,
   type ProjectId,
   type ProjectIconOverride,
   type ProjectScript,
   type ProjectTrackedFolder,
   type ProviderApprovalDecision,
+  type ProviderApprovalFullAccessOverride,
+  type ProviderApprovalOption,
+  type ProviderApprovalPushHooks,
   type ProviderInteractionMode,
+  type ProviderRequestKind,
   type ProviderUserInputAnswers,
   type RunId,
   type RuntimeMode,
   type RuntimeRequestId,
+  ScheduledTaskId,
+  type ScheduledTaskUpsertInput,
+  type Sha256Hex,
+  type SignedAnswerRef,
+  type SignedStatement,
+  type SignedStatementKind,
   type ThreadGroup,
   ThreadId,
   type ReaderClock,
@@ -47,17 +59,31 @@ import {
   type GuestMessageId,
 } from "@t3tools/contracts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  approvalMessageId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  composeUserInputAnswerText,
+  computeUserInputAnswerContextSha256,
+  formatApprovalSignedText,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
+import { quickActionMessageForClick } from "@t3tools/shared/quickActions";
+import { computeContextSha256 } from "@t3tools/shared/signedText";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import * as MessageSigner from "../platform/messageSigner.ts";
 import {
   currentSession,
   EnvironmentRpcUnavailableError,
@@ -70,6 +96,7 @@ import {
 import type { RpcSession } from "../rpc/session.ts";
 import type { QuickActionReading } from "../state/quickActions.ts";
 import { findRevertCheckpoint } from "../state/threadCheckpoints.ts";
+import { buildAttachmentHashesMap, buildSignedFiles } from "./signedMessageHelpers.ts";
 
 interface CommandMetadata {
   readonly commandId?: CommandId;
@@ -268,8 +295,31 @@ export class QuickActionStaleError extends Schema.TaggedError<QuickActionStaleEr
 
 export const isQuickActionStale = Schema.is(QuickActionStaleError);
 
+export class MessageSigningFailedError extends Schema.TaggedError<MessageSigningFailedError>()(
+  "MessageSigningFailedError",
+  {
+    cause: Schema.optional(Schema.String),
+    message: Schema.String,
+    i18nMessage: Schema.optional(MarkedText),
+  },
+) {}
+
+export const isMessageSigningFailedError = Schema.is(MessageSigningFailedError);
+
+type AttachmentHashes = () => Promise<Readonly<Record<string, Sha256Hex>>>;
+type SubmissionAnswers =
+  | ReadonlyArray<SignedAnswerRef>
+  | ReturnType<typeof import("./signedMessageHelpers.ts").captureSignedAnswers>;
 export interface StartThreadTurnInput extends ThreadCommandInput {
+  readonly onDispatch?: () => void;
   readonly manualContinuationOfRunId?: RunId;
+  readonly projectId?: ProjectId;
+  readonly previousDate?: IsoDateTime;
+  readonly answers?: SubmissionAnswers;
+  readonly attachmentHashes?: AttachmentHashes;
+  readonly sendUnsigned?: boolean;
+  readonly overrides?: import("@t3tools/contracts").MessageRef;
+  readonly signingFingerprint?: string;
   readonly message: {
     readonly messageId: MessageId;
     readonly role: "user";
@@ -303,10 +353,24 @@ export interface InterruptThreadTurnInput extends ThreadCommandInput {
   readonly turnId?: string;
 }
 
+export interface ApprovalSigningMetadata {
+  readonly requestKind: ProviderRequestKind;
+  readonly prompt?: string | undefined;
+  readonly title?: string | null | undefined;
+  readonly reason?: string | undefined;
+  readonly fullAccessOverride?: ProviderApprovalFullAccessOverride | undefined;
+  readonly appName?: string | undefined;
+  readonly pushHooks?: ProviderApprovalPushHooks | undefined;
+  readonly options?: ReadonlyArray<ProviderApprovalOption> | undefined;
+}
+
 export interface RespondToThreadApprovalInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
   readonly decision: ProviderApprovalDecision;
   readonly feedback?: string;
+  readonly projectId?: ProjectId;
+  readonly approval?: ApprovalSigningMetadata;
+  readonly sendUnsigned?: boolean;
 }
 
 export interface RespondToThreadUserInputInput extends ThreadCommandInput {
@@ -314,7 +378,17 @@ export interface RespondToThreadUserInputInput extends ThreadCommandInput {
   readonly answers: ProviderUserInputAnswers;
   readonly modelSelection?: ModelSelection;
   readonly attachmentsByQuestionId?: import("@t3tools/contracts").UserInputAttachments;
+  readonly projectId?: ProjectId;
+  readonly questions?: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+  readonly responseMode?: "live" | "message";
+  readonly attachmentHashes?: AttachmentHashes;
+  readonly sendUnsigned?: boolean;
 }
+
+export type UpsertScheduledTaskCommandInput = ScheduledTaskUpsertInput & {
+  readonly sendUnsigned?: boolean;
+  readonly keepExistingSignature?: boolean;
+};
 
 export interface DismissThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
@@ -376,6 +450,11 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly modelSelection?: ModelSelection;
   readonly runId: RunId;
   readonly text: string;
+  readonly projectId?: ProjectId;
+  readonly previousDate?: IsoDateTime;
+  readonly answers?: SubmissionAnswers;
+  readonly attachmentHashes?: AttachmentHashes;
+  readonly sendUnsigned?: boolean;
   /**
    * Full replacement attachment list for the queued message. Omitted =
    * text-only edit that leaves attachments untouched.
@@ -1034,10 +1113,168 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
 
+function nextStrictlyLaterIsoDate(now: DateTime.DateTime, previousDate?: string): string {
+  const nowMs = DateTime.toEpochMillis(now);
+  if (previousDate !== undefined) {
+    const previousMs = Date.parse(previousDate);
+    if (Number.isFinite(previousMs) && nowMs <= previousMs) {
+      return DateTime.formatIso(DateTime.makeUnsafe(previousMs + 1));
+    }
+  }
+  return DateTime.formatIso(now);
+}
+
+const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubmission")(
+  function* (input: {
+    readonly kind: SignedStatementKind;
+    readonly threadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly text: string;
+    readonly date: string;
+    readonly projectId?: ProjectId | undefined;
+    readonly answers?: SubmissionAnswers | undefined;
+    readonly originalAttachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
+    readonly persistedAttachments: ReadonlyArray<ChatAttachment>;
+    readonly attachmentHashes?: AttachmentHashes | undefined;
+    readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
+    readonly contextSha256Override?: (
+      hashMap: ReadonlyMap<string, Sha256Hex>,
+    ) => Sha256Hex | undefined;
+    readonly sendUnsigned?: boolean | undefined;
+    readonly overrides?: import("@t3tools/contracts").MessageRef | undefined;
+    readonly signingFingerprint?: string | undefined;
+  }) {
+    if (input.sendUnsigned === true) {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError(
+          translatableMessage(msg("Replacing a message requires signing.")),
+        );
+      }
+      return undefined;
+    }
+    const signer = yield* MessageSigner.MessageSigner;
+    if (signer === MessageSigner.unavailable) {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError(
+          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
+        );
+      }
+      return undefined;
+    }
+    const config = yield* getInitialServerConfig();
+    if (config.environment.capabilities.signedMessages !== true) {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError(
+          translatableMessage(msg("This server does not support signed message replacement.")),
+        );
+      }
+      return undefined;
+    }
+    const keyOptions =
+      input.projectId !== undefined || input.signingFingerprint !== undefined
+        ? {
+            ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+            ...(input.signingFingerprint !== undefined
+              ? { fingerprint: input.signingFingerprint }
+              : {}),
+          }
+        : undefined;
+    const activeKey = yield* signer.resolveKey(keyOptions);
+    if (activeKey.is === "unavailable") {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError(
+          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
+        );
+      }
+      return undefined;
+    }
+    if (activeKey.is === "failed") {
+      return yield* new MessageSigningFailedError({ message: activeKey.message });
+    }
+    const answers =
+      typeof input.answers === "function"
+        ? input.answers(input.context, input.text)
+        : input.answers;
+    const hashMap = yield* Effect.tryPromise({
+      try: async () =>
+        buildAttachmentHashesMap({
+          originalAttachments: input.originalAttachments,
+          persistedAttachments: input.persistedAttachments,
+          attachmentHashes: await input.attachmentHashes?.(),
+        }),
+      catch: () =>
+        new MessageSigningFailedError(
+          translatableMessage(msg("Could not compute file hash for signing.")),
+        ),
+    });
+    const signedFiles = buildSignedFiles(input.persistedAttachments, hashMap);
+    if (!signedFiles.ok) {
+      return yield* new MessageSigningFailedError(
+        translatableMessage(msg("Could not compute file hash for signing.")),
+      );
+    }
+    const digest = yield* Effect.result(
+      Effect.try({
+        try: () =>
+          input.contextSha256Override !== undefined
+            ? input.contextSha256Override(hashMap)
+            : computeContextSha256(input.context?.records ?? [], hashMap),
+        catch: () => "context-hash-failed",
+      }),
+    );
+    if (Result.isFailure(digest))
+      return yield* new MessageSigningFailedError(
+        translatableMessage(msg("Could not hash message context for signing.")),
+      );
+    if (input.contextSha256Override !== undefined && digest.success === undefined) {
+      return yield* new MessageSigningFailedError(
+        translatableMessage(msg("Could not compute file hash for signing.")),
+      );
+    }
+    const contextSha256 = digest.success;
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const statement: SignedStatement = {
+      version: 1,
+      signers: [...activeKey.signers],
+      to: {
+        environmentId: supervisor.target.environmentId,
+        threadId: input.threadId,
+      },
+      id: input.messageId,
+      date: input.date,
+      kind: input.kind,
+      ...(input.overrides !== undefined ? { overrides: input.overrides } : {}),
+      ...(answers !== undefined && answers.length > 0 ? { answers: [...answers] } : {}),
+      files: [...signedFiles.files],
+      ...(contextSha256 !== undefined ? { contextSha256 } : {}),
+    };
+    const signed = yield* signer.sign(statement, input.text, {
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      fingerprint: input.signingFingerprint ?? activeKey.fingerprint,
+    });
+    if (signed.is === "unavailable") {
+      if (input.overrides !== undefined) {
+        return yield* new MessageSigningFailedError(
+          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
+        );
+      }
+      return undefined;
+    }
+    if (signed.is === "failed") {
+      return yield* new MessageSigningFailedError({ message: signed.message });
+    }
+    return {
+      statement,
+      armored: signed.armored,
+    };
+  },
+);
+
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
   input: StartThreadTurnInput,
 ) {
   const commandId = yield* allocateCommandId(input);
+  const messageDate = input.createdAt ?? DateTime.formatIso(yield* DateTime.now);
   const attachments = yield* persistAttachments(
     input.threadId,
     input.message.messageId,
@@ -1060,6 +1297,22 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       (existingThread !== undefined && input.modelSelection !== undefined
         ? { ...existingThread, modelSelection: input.modelSelection }
         : (yield* getProjection(input.threadId, { fields: [] })).thread);
+    const launchSignature = yield* maybeSignUserSubmission({
+      kind: "message",
+      threadId: input.threadId,
+      messageId: input.message.messageId,
+      text: input.message.text,
+      date: messageDate,
+      projectId: input.projectId ?? thread.projectId,
+      answers: input.answers,
+      originalAttachments: input.message.attachments,
+      persistedAttachments: attachments,
+      attachmentHashes: input.attachmentHashes,
+      context,
+      sendUnsigned: input.sendUnsigned,
+      overrides: input.overrides,
+      signingFingerprint: input.signingFingerprint,
+    });
     const workspaceStrategy =
       prepareWorktree !== undefined
         ? {
@@ -1114,13 +1367,39 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         text: input.message.text,
         ...(context ? { context } : {}),
         attachments,
+        ...(launchSignature !== undefined ? { signature: launchSignature } : {}),
       },
     });
+    input.onDispatch?.();
     return yield* resend ? resendAfterSocketLoss(launch, maxResends) : launch;
   }
 
   const requestedMode = input.dispatchMode ?? "auto";
   if (input.quickAction !== undefined) {
+    const resolvedQuickAction = quickActionMessageForClick({
+      ...input.quickAction,
+      context,
+    });
+    const quickActionSignature =
+      resolvedQuickAction !== null
+        ? yield* maybeSignUserSubmission({
+            kind: "message",
+            threadId: input.threadId,
+            messageId: input.message.messageId,
+            text: resolvedQuickAction.text,
+            date: messageDate,
+            projectId: input.projectId,
+            answers: input.answers,
+            originalAttachments: input.message.attachments,
+            persistedAttachments: attachments,
+            attachmentHashes: input.attachmentHashes,
+            context: resolvedQuickAction.context,
+            sendUnsigned: input.sendUnsigned,
+            overrides: input.overrides,
+            signingFingerprint: input.signingFingerprint,
+          })
+        : undefined;
+    input.onDispatch?.();
     return yield* sendQuickAction(
       {
         ...input.quickAction,
@@ -1129,6 +1408,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         threadId: input.threadId,
         messageId: input.message.messageId,
         ...(context ? { context } : {}),
+        ...(quickActionSignature !== undefined ? { signature: quickActionSignature } : {}),
         attachments,
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         ...(input.freshContext ? { freshContext: true } : {}),
@@ -1144,6 +1424,29 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     );
   }
   if (requestedMode === "start") {
+    const startText =
+      input.manualContinuationOfRunId !== undefined &&
+      input.message.text.trim().length === 0 &&
+      attachments.length === 0
+        ? MANUAL_CONTINUATION_FALLBACK_TEXT
+        : input.message.text;
+    const startSignature = yield* maybeSignUserSubmission({
+      kind: "message",
+      threadId: input.threadId,
+      messageId: input.message.messageId,
+      text: input.manualContinuationOfRunId === undefined ? startText : "",
+      date: messageDate,
+      projectId: input.projectId,
+      answers: input.answers,
+      originalAttachments: input.message.attachments,
+      persistedAttachments: attachments,
+      attachmentHashes: input.attachmentHashes,
+      context,
+      sendUnsigned: input.sendUnsigned,
+      overrides: input.overrides,
+      signingFingerprint: input.signingFingerprint,
+    });
+    input.onDispatch?.();
     return yield* dispatchMessage(
       {
         type: "message.dispatch",
@@ -1155,13 +1458,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         ...(input.manualContinuationOfRunId === undefined
           ? {}
           : { manualContinuationOfRunId: input.manualContinuationOfRunId }),
-        text:
-          input.manualContinuationOfRunId !== undefined &&
-          input.message.text.trim().length === 0 &&
-          attachments.length === 0
-            ? MANUAL_CONTINUATION_FALLBACK_TEXT
-            : input.message.text,
+        text: startText,
         ...(context ? { context } : {}),
+        ...(startSignature !== undefined ? { signature: startSignature } : {}),
         ...(input.message.idleCompaction === undefined
           ? {}
           : { idleCompaction: input.message.idleCompaction }),
@@ -1183,6 +1482,23 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     requestedMode === "queue"
       ? ({ type: "queue_after_active" } as const)
       : ({ type: "start_immediately" } as const);
+  const messageSignature = yield* maybeSignUserSubmission({
+    kind: "message",
+    threadId: input.threadId,
+    messageId: input.message.messageId,
+    text: input.message.text,
+    date: messageDate,
+    projectId: input.projectId,
+    answers: input.answers,
+    originalAttachments: input.message.attachments,
+    persistedAttachments: attachments,
+    attachmentHashes: input.attachmentHashes,
+    context,
+    sendUnsigned: input.sendUnsigned,
+    overrides: input.overrides,
+    signingFingerprint: input.signingFingerprint,
+  });
+  input.onDispatch?.();
   return yield* dispatchMessage(
     {
       type: "message.dispatch",
@@ -1193,6 +1509,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       messageId: input.message.messageId,
       text: input.message.text,
       ...(context ? { context } : {}),
+      ...(messageSignature !== undefined ? { signature: messageSignature } : {}),
       ...(input.message.idleCompaction === undefined
         ? {}
         : { idleCompaction: input.message.idleCompaction }),
@@ -1313,6 +1630,32 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
 
 export const respondToThreadApproval = Effect.fn("EnvironmentCommands.respondToThreadApproval")(
   function* (input: RespondToThreadApprovalInput) {
+    const date = input.createdAt ?? DateTime.formatIso(yield* DateTime.now);
+    const signedText = formatApprovalSignedText({
+      decision: input.decision,
+      options: input.approval?.options,
+      ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
+    });
+    const answerRefs: ReadonlyArray<SignedAnswerRef> = [
+      {
+        id: input.requestId,
+        ...(input.approval !== undefined
+          ? { sha256: approvalRequestAnswerValue(input.approval).sha256 }
+          : {}),
+      },
+    ];
+    const signature = yield* maybeSignUserSubmission({
+      kind: "approval",
+      threadId: input.threadId,
+      messageId: approvalMessageId(input.requestId),
+      text: signedText,
+      date,
+      projectId: input.projectId,
+      answers: answerRefs,
+      originalAttachments: [],
+      persistedAttachments: [],
+      sendUnsigned: input.sendUnsigned,
+    });
     return yield* dispatch({
       type: "runtime-request.respond",
       commandId: yield* allocateCommandId(input),
@@ -1320,12 +1663,58 @@ export const respondToThreadApproval = Effect.fn("EnvironmentCommands.respondToT
       requestId: input.requestId,
       decision: input.decision,
       ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
+      ...(signature === undefined ? {} : { signature }),
     });
   },
 );
 
 export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondToThreadUserInput")(
   function* (input: RespondToThreadUserInputInput) {
+    const date = input.createdAt ?? DateTime.formatIso(yield* DateTime.now);
+    const flatAttachments =
+      input.attachmentsByQuestionId !== undefined
+        ? Object.values(input.attachmentsByQuestionId).flat()
+        : [];
+    const composed = composeUserInputAnswerText({
+      mode: input.responseMode ?? "live",
+      questions: input.questions ?? [],
+      answers: input.answers,
+      ...(input.attachmentsByQuestionId === undefined
+        ? {}
+        : { attachmentsByQuestionId: input.attachmentsByQuestionId }),
+    });
+    const answerRefs: ReadonlyArray<SignedAnswerRef> = [
+      {
+        id: input.requestId,
+        ...(input.questions !== undefined && input.questions.length > 0
+          ? { sha256: userInputRequestAnswerValue(input.questions).sha256 }
+          : {}),
+      },
+    ];
+    const signature = yield* maybeSignUserSubmission({
+      kind: "answer",
+      threadId: input.threadId,
+      messageId: asyncAnswerMessageId(input.requestId),
+      text: composed.ok ? composed.text : "",
+      date,
+      projectId: input.projectId,
+      answers: answerRefs,
+      originalAttachments: flatAttachments,
+      persistedAttachments: flatAttachments,
+      attachmentHashes: input.attachmentHashes,
+      ...(input.questions !== undefined && input.questions.length > 0
+        ? {
+            contextSha256Override: (hashMap) =>
+              computeUserInputAnswerContextSha256({
+                questions: input.questions ?? [],
+                answers: input.answers,
+                attachmentsByQuestionId: input.attachmentsByQuestionId,
+                attachmentHashes: hashMap,
+              }),
+          }
+        : {}),
+      sendUnsigned: input.sendUnsigned,
+    });
     return yield* dispatch({
       type: "runtime-request.respond",
       commandId: yield* allocateCommandId(input),
@@ -1336,7 +1725,61 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
       ...(input.attachmentsByQuestionId === undefined
         ? {}
         : { attachmentsByQuestionId: input.attachmentsByQuestionId }),
+      ...(signature === undefined ? {} : { signature }),
     });
+  },
+);
+
+export const signScheduledTaskUpsert = Effect.fn("EnvironmentCommands.signScheduledTaskUpsert")(
+  function* (input: UpsertScheduledTaskCommandInput) {
+    const { sendUnsigned, keepExistingSignature, ...wireInput } = input;
+    if (
+      sendUnsigned === true ||
+      keepExistingSignature === true ||
+      wireInput.signature !== undefined
+    ) {
+      return wireInput;
+    }
+    const maybeSigner = yield* Effect.serviceOption(MessageSigner.MessageSigner);
+    if (Option.isNone(maybeSigner) || maybeSigner.value === MessageSigner.unavailable) {
+      return wireInput;
+    }
+    const config = yield* getInitialServerConfig();
+    if (config.environment.capabilities.signedMessages !== true) {
+      return wireInput;
+    }
+    const existingRandom = yield* Effect.serviceOption(SecureRandom.SecureRandom);
+    const taskId =
+      wireInput.id ??
+      ScheduledTaskId.make(
+        `scheduled-task:${yield* Option.match(existingRandom, {
+          onNone: () =>
+            Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4()).pipe(
+              Effect.provide(SecureRandom.layerWebCrypto),
+            ),
+          onSome: (random) => random.uuidV4(),
+        })}`,
+      );
+    const date = DateTime.formatIso(yield* DateTime.now);
+    const signature = yield* maybeSignUserSubmission({
+      kind: "schedule",
+      threadId: ThreadId.make(taskId),
+      messageId: MessageId.make(taskId),
+      text: wireInput.prompt,
+      date,
+      projectId: wireInput.projectId,
+      originalAttachments: [],
+      persistedAttachments: [],
+      sendUnsigned,
+    }).pipe(Effect.provideService(MessageSigner.MessageSigner, maybeSigner.value));
+    if (signature === undefined) {
+      return wireInput;
+    }
+    return {
+      ...wireInput,
+      id: taskId,
+      signature,
+    };
   },
 );
 
@@ -1532,10 +1975,34 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
 export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(function* (
   input: EditQueuedRunInput,
 ) {
+  const editDate =
+    input.createdAt ?? nextStrictlyLaterIsoDate(yield* DateTime.now, input.previousDate);
   const attachments =
     input.edit === undefined
       ? undefined
       : yield* persistAttachments(input.threadId, input.edit.messageId, input.edit.attachments);
+  const remappedContext =
+    input.edit?.context && attachments
+      ? remapComposerContextAttachments(input.edit.context, input.edit.attachments, attachments)
+      : undefined;
+  const editMessageId = input.edit?.messageId;
+  const signature =
+    editMessageId !== undefined
+      ? yield* maybeSignUserSubmission({
+          kind: "edit",
+          threadId: input.threadId,
+          messageId: editMessageId,
+          text: input.text,
+          date: editDate,
+          projectId: input.projectId,
+          answers: input.answers,
+          originalAttachments: input.edit?.attachments ?? [],
+          persistedAttachments: attachments ?? [],
+          attachmentHashes: input.attachmentHashes,
+          context: remappedContext,
+          sendUnsigned: input.sendUnsigned,
+        })
+      : undefined;
   return yield* dispatch({
     type: "queued-run.edit",
     commandId: yield* allocateCommandId(input),
@@ -1544,15 +2011,8 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
     text: input.text,
     ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
     ...(attachments === undefined ? {} : { attachments }),
-    ...(input.edit?.context && attachments
-      ? {
-          context: remapComposerContextAttachments(
-            input.edit.context,
-            input.edit.attachments,
-            attachments,
-          ),
-        }
-      : {}),
+    ...(remappedContext !== undefined ? { context: remappedContext } : {}),
+    ...(signature !== undefined ? { signature } : {}),
   });
 });
 

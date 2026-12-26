@@ -11,6 +11,7 @@ import {
   OrchestratorMcpThreadSendResult,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -19,6 +20,9 @@ import * as Option from "effect/Option";
 
 import type * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import type * as IdentityRoster from "../identity/IdentityRoster.ts";
+import type * as Overrides from "../identity/Overrides.ts";
+import type * as SignatureCheck from "../identity/SignatureCheck.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import type { QuickActionClick } from "../orchestration-v2/QuickActions.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -73,6 +77,11 @@ export const makeThreadReception = Effect.gen(function* () {
     | FileSystem.FileSystem
     | DocumentText.DocumentText
     | ServerSettings.ServerSettingsService
+    | IdentityRoster.IdentityRoster
+    | SignatureCheck.SignatureCheck
+    | Overrides.Overrides
+    | Digest.Digest
+    | ServerEnvironment.ServerEnvironmentIdentity
   >();
 
   const receive = Effect.fn("threadReception.receive")(function* (

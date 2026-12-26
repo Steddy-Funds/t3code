@@ -8,6 +8,9 @@ import {
   type ProviderInstanceId,
   type ProviderInteractionMode,
   type OrchestrationV2LinkedSender,
+  type PeerAttestedQuote,
+  type PeerAttestedQuoteAnswer,
+  type PeerSignedQuoteMeta,
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -61,6 +64,10 @@ export interface McpClientCaller {
   readonly spendsSpareTokens?: boolean | undefined;
   /** An outside client's thread links go through this hosted app, as Copy thread's do. */
   readonly hostedAppUrl?: string | undefined;
+  readonly peerEnvironmentId?: EnvironmentId | undefined;
+  readonly peerAttestedQuotes?: ReadonlyArray<PeerAttestedQuote> | undefined;
+  readonly peerQuoteAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer> | undefined;
+  readonly peerSignedQuotesMeta?: ReadonlyArray<PeerSignedQuoteMeta> | undefined;
 }
 
 /**
@@ -95,6 +102,12 @@ export const QUESTION_CURSOR_HEADER = "t3-question-cursor";
  * Read only from a linked client.
  */
 export const LINK_LABEL_HEADER = "t3-link-label";
+
+export const PEER_ATTESTED_QUOTES_META_KEY = "t3/peerAttestedQuotes";
+
+export const PEER_QUOTE_ANSWERS_META_KEY = "t3/peerQuoteAnswers";
+
+export const PEER_SIGNED_QUOTES_META_KEY = "t3/peerSignedQuotesMeta";
 
 export interface ClientModes {
   readonly runtimeMode: RuntimeMode;

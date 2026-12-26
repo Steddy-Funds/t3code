@@ -38,8 +38,36 @@ export const OrchestrationV2BudgetPauseCause = Schema.Struct({
   id: TrimmedNonEmptyString,
   at: IsoDateTime,
   stoppedAtDueDate: Schema.optional(Schema.Literal(true)),
+  isUsedUpToo: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2BudgetPauseCause = typeof OrchestrationV2BudgetPauseCause.Type;
+
+export interface BudgetStopReason {
+  readonly isUsedUp: boolean;
+  readonly isPastDue: boolean;
+}
+
+export const budgetStopReasonOf = ({
+  stoppedAtDueDate,
+  isUsedUpToo,
+}: Pick<
+  OrchestrationV2BudgetPauseCause,
+  "stoppedAtDueDate" | "isUsedUpToo"
+>): BudgetStopReason => ({
+  isUsedUp: stoppedAtDueDate !== true || isUsedUpToo === true,
+  isPastDue: stoppedAtDueDate === true,
+});
+
+export const budgetPauseCauseOf = (
+  { id, at }: Pick<OrchestrationV2BudgetPauseCause, "id" | "at">,
+  { isUsedUp, isPastDue }: BudgetStopReason,
+): OrchestrationV2BudgetPauseCause => ({
+  type: "budget",
+  id,
+  at,
+  ...(isPastDue && { stoppedAtDueDate: true }),
+  ...(isPastDue && isUsedUp && { isUsedUpToo: true }),
+});
 
 const threadPauseCauses = [OrchestrationV2LoadPauseCause, OrchestrationV2BudgetPauseCause] as const;
 export const OrchestrationV2ThreadPauseCause = Schema.Union(threadPauseCauses);

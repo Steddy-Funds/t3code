@@ -42,6 +42,8 @@ const ignore = () => {};
 export function ReadOnlyThreadTimeline(props: {
   /** Keys the list. It holds no ":" so the timeline finds no environment thread behind it. */
   readonly threadKey: string;
+  /** Scoped key (`env:thread`) for message-jump requests targeting this read-only thread. */
+  readonly messageJumpThreadKey?: string | undefined;
   readonly projection: OrchestrationV2ThreadProjection;
   readonly historyControls: MessagesTimelineHistoryControls | undefined;
   /** Where expanded rows read an item's detail. */
@@ -110,6 +112,7 @@ export function ReadOnlyThreadTimeline(props: {
             turnDiffSummaries={NO_TURN_DIFFS}
             runs={projection.runs}
             routeThreadKey={threadKey}
+            messageJumpThreadKey={props.messageJumpThreadKey}
             onOpenThread={ignore}
             supportsConversationRollback={false}
             onRevertToTurnCount={ignore}

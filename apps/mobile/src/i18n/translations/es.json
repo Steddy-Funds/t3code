@@ -2857,6 +2857,10 @@
     " seguido del ID de la incidencia y una breve descripción."
   ],
   "4852645639b5285a": "Guardar instrucciones",
+  "748544ea27e89c12": "Claves no disponibles",
+  "3fa8f2db539948b2": "Cargando",
+  "050c2bdff0e2df26": "Fija primero una clave aquí",
+  "4d31937626456359": "Sin permiso para cambiar la configuración",
   "2766377be360c044": "No se pudieron guardar los ajustes",
   "1a4a8e845b1c3a17": "Selecciona un proyecto con un checkout en un entorno conectado.",
   "fcfd9931dae568c4": "Conecta un entorno para cambiar sus ajustes.",
@@ -2878,6 +2882,7 @@
   "5930c9e40418961b": "Tareas de los agentes en la máquina",
   "fab797610f6e1fe3": "Tareas de los agentes en sandboxes",
   "6e01051c277edcf0": "Streaming de respuestas",
+  "a2882a3d64b43fcd": "Solo firmados",
   "080216bcb7953282": "Navegador de vista previa",
   "cc274ca68179cb42": "Acceso de agentes al navegador",
   "f10b70ce3d236ea6": "Permite que los agentes usen el navegador de vista previa de la app.",
@@ -3575,9 +3580,12 @@
   "071b8c1c6ac06f60": "Envía un mensaje para rechazar y redirigir al agente",
   "38a21c63de1daf72": "No se pudo agregar la cita",
   "ec3d4812e6db0664": "Esta cita haría que el mensaje sea demasiado largo para enviarlo. Acorta el borrador o selecciona menos texto.",
+  "9c90e0aea9fad328": "No se pudo contactar con la otra máquina a tiempo para comprobar esta cita.",
+  "ec39071d6e97325e": "No se encuentra la cita.",
   "63fb55da2b0d1aa9": "Editando mensaje en cola",
   "13f7bdd4cffdd47c": "Modelo no disponible. Abre los ajustes del modelo.",
   "d718fdf33b5ef28a": "Tu próximo mensaje inicia una sesión nueva. El agente no verá los mensajes anteriores de este hilo.",
+  "4304f3ced19b36b9": "Este servidor solo acepta mensajes firmados. Envía desde la app de Mac para firmar.",
   "771962ef67527f6f": "Espacio para usar",
   "59d08d0655f9c685": "Esta conexión no puede controlar esta tarea. Aún puedes editar tu borrador.",
   "0fd616f271df36e3": "abierta",
@@ -3710,6 +3718,16 @@
   "a10f79215faceff5": [["preview"], ", desactivado"],
   "9fe86c1eda93d28b": ["Imagen no disponible. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Esta conexión no puede leer archivos del host. Vuelve a emparejar con un enlace nuevo para verlo.",
+  "357dba8861447ef5": "Esta clave no está en la lista de este servidor.",
+  "8d2fd603f7b69b7b": "Firma no válida",
+  "1d5239e7d4439d16": "Firmado con una clave desconocida",
+  "324260c9bbcb6714": "Mensaje firmado",
+  "609195eede9271fb": "Mensaje del agente",
+  "125e23451a487f44": "Sin firmar",
+  "998223e98edc1803": "Clave eliminada",
+  "4480ed17d49271bf": "Reemplazado",
+  "0626108ab74fb9ea": "Retirado",
+  "9944111b23c3bb0f": "Añade a esta persona en Ajustes de identidad para reconocer su clave.",
   "bd07c6957afd1119": "No se pudo cargar el trabajo del subagente.",
   "8deda35b623b297e": "Solo lectura. Estos subagentes no pueden recibir mensajes.",
   "660d4592c4e9501d": "El proveedor no tiene registro de qué subagentes inició esta llamada.",
@@ -3740,6 +3758,45 @@
       {
         "one": [["count"], " en cola"],
         "other": [["count"], " en cola"]
+      }
+    ]
+  ],
+  "1bd6cbce8aeaade3": "Sin comprobar",
+  "40c519a1074b55b2": [
+    "No se pudo contactar con la otra máquina a tiempo para comprobar el mensaje ",
+    ["id"]
+  ],
+  "c03213a004ba08db": ["No se encontró la cita para el mensaje ", ["id"]],
+  "08c6b334958f5fd1": ["Palabras de ", ["sender"]],
+  "eadf6d75e8303282": "Palabras citadas",
+  "3502ea2e17641d7f": "Sin firmar",
+  "f1ef826ffb8e0fc1": ["Según ", ["machine"]],
+  "7f3f00f5e06f37bf": "Original",
+  "46ab4e26a6236726": "Original no accesible",
+  "8e6260f07ace2db6": "Ver reemplazo",
+  "087b6d49dc1d88a4": "Respondió a un texto diferente",
+  "b51b19f1bc5c04b5": "Texto respondido sin firmar",
+  "eed60eeb52660882": "Ocultar comparación",
+  "ebe2fff8a6e26f9b": "Comparar",
+  "5113e1ab4737cc38": "El texto transmitido difiere del original",
+  "cfbedd2df9a961e4": "El texto transmitido estaba vacío.",
+  "5fce01ab64cc2fa7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensaje posterior de esta persona (ninguno firmado)"],
+        "other": [["count"], " mensajes posteriores de esta persona (ninguno firmado)"]
+      }
+    ]
+  ],
+  "75197b90401f38ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensaje posterior de esta persona"],
+        "other": [["count"], " mensajes posteriores de esta persona"]
       }
     ]
   ],
@@ -4199,6 +4256,8 @@
   "46f608cd8fa95054": "Worktree listo, falló el script de configuración",
   "817181fac980f349": "Cancelar configuración",
   "4566e8a4ab1dd088": "Trabajar en local",
+  "ad8ddeedb4bd1f1c": "La otra máquina no respondió a tiempo",
+  "7e42ba5a68cca2de": "No encontrado",
   "730db67b8fa5c1ac": [["label"], " · no disponible"],
   "04c97ae61f290b83": "Los chats laterales empiezan después del primer mensaje.",
   "a3bf0c85c10be78d": "Los chats laterales no pueden iniciar chats laterales.",
@@ -4852,6 +4911,14 @@
   ],
   "a279312cbf1d834e": "En espera en el hilo original",
   "ba8d5d38bac36bdf": "Enviado",
+  "9af30506fb3e6f7c": "Hora",
+  "ce72141802188578": "Firmado",
+  "02e8f2a8d8d69274": "Huella digital de la clave",
+  "8add4081e25298b3": "Respondió a",
+  "b2e0a881f0f5fc98": ["Motivo: ", ["reason"]],
+  "c4bc4c81212aa54a": "Abrir mensaje de reemplazo",
+  "a05453acbf72671d": "Reemplaza un mensaje anterior",
+  "d0beeb968023f758": "Detalles del mensaje",
   "d9fb5f81e4193e31": "No enviado",
   "f41c35d5ff8f3efe": "Cerrado sin enviar",
   "d71f604a01deec35": "Error",
@@ -5231,6 +5298,32 @@
   "a5d0450a81e31cfa": "Pega el secreto",
   "5b9acf8a434c232e": "Guardado de forma segura y privada",
   "383ec0d25615ca90": ["Usa una referencia de 1Password como ", ["example"], "."],
+  "bd2380a09a89996f": "No se pudo leer la firma.",
+  "5a3199383b33a5d9": "El texto o la firma cambió después de firmar",
+  "76f495b505cb33de": "Firmado para otro hilo o servidor.",
+  "c09dbc991ae4e506": "Esta firma ya se usó en otro mensaje.",
+  "75d3472bbe34c157": "Firmado para una versión anterior de este mensaje.",
+  "952c4a1c3ffcb56a": "Un archivo adjunto no coincide con lo que se firmó.",
+  "ae2f0944e9b7cd1d": "El contexto adjunto no coincide con lo que se firmó.",
+  "d1fa5eac69050714": [
+    "Firmado con una clave de ",
+    ["person"],
+    " eliminada el ",
+    ["date"],
+    "; este equipo no la había comprobado antes."
+  ],
+  "1acb0fa94526bb56": "Firmado con una clave eliminada; este equipo no la había comprobado antes.",
+  "4c7e9a189fd1e093": "La clave de firma no coincide con el firmante declarado.",
+  "4155ba9575884394": "Enviado desde la aplicación de escritorio, según indica",
+  "24986dcfde6b463a": "Enviado desde un navegador, según indica",
+  "a48fa2277e0dec6f": "Enviado desde un teléfono, según indica",
+  "eb548b869f6b3192": "Enviado desde la CLI, según indica",
+  "1487e84c43224b5b": "Enviado por un agente, según indica",
+  "8229f20f53ade866": "Enviado por el servidor, según indica",
+  "101e6795aaed2724": "Origen desconocido",
+  "58fa4651274543f5": "Este servidor solo acepta mensajes firmados.",
+  "cdc35d2f14abaed2": "Tu clave de firma no está fijada en este servidor.",
+  "08d3a1bd16f4c921": "Cita",
   "6e0ac92f285866e9": ["No disponible en este servidor: ", ["hint"]],
   "a033a865a7861bfe": ["Autenticado como ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Autenticado como ", ["account"]],
@@ -7831,6 +7924,11 @@
   "6fe2a1d2cdd2b639": "Puede que esté sobrecargado, en reposo o fuera de la red.",
   "8926458a96d123cb": "Esa acción rápida ya no se ofrece. No se ha enviado nada.",
   "94bf1f38fc8b649e": [["host"], " no confirmó el mensaje en 60 segundos."],
+  "2cc242e2cf66d78c": "Reemplazar un mensaje requiere una firma.",
+  "80edb9efc84a088a": "Reemplazar un mensaje requiere una clave de firma en este Mac.",
+  "29fabda8baca62d7": "Este servidor no admite el reemplazo de mensajes firmados.",
+  "66df99a91a0f3dc8": "No se pudo calcular el hash del archivo para firmar.",
+  "c07b5f46812340b4": "No se pudo calcular el hash del contexto del mensaje para firmar.",
   "43f8b64a91308514": "URL de Git",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Introduce el nombre completo propietario/repositorio.",
@@ -7845,6 +7943,7 @@
   "52e0f2acd8eefc92": "Imagen adjunta",
   "a9406cb603a18154": "Imágenes adjuntas",
   "d18a37db2d462005": ["Archivo: ", ["name"]],
+  "7970f626a3af2a8b": "No se encontró la clave de firma solicitada en este Mac.",
   "9de35f14a75f98a8": "Tienes el control",
   "643c9b87c32198a6": "El agente tiene el control",
   "d7e20b83b8345d80": "Otro espectador tiene el control",
@@ -11286,6 +11385,7 @@
   "2b4bba10fa47d233": "Ruta",
   "f9c26ab7f31b864b": "Hilo",
   "9387a8d2fa579d7d": "Máquina",
+  "79fa293db881da1b": "Firmante",
   "4430660a0919afca": "Skill",
   "0b63f56d3b1ca80b": "No hay descripción disponible para esta skill.",
   "d42a2b9261acefcf": "Ver instrucciones",
@@ -13605,6 +13705,29 @@
   ],
   "22061afc7cad5f74": "Dirección de la página que abrió tu navegador",
   "8aecbd38f1facf71": "Aprueba el acceso en tu navegador. Después abrirá una página que puede no cargar: copia la dirección de esa página y pégala aquí.",
+  "1bf90546f38b72ed": "Copiar huella digital de la clave",
+  "423c216bb326e5db": ["Firmado por ", ["name"]],
+  "9217042367bb70ca": "Firmado por una persona",
+  "340e9ebae502ed50": "Enviado por un agente",
+  "75d4c94bec6b6d77": "Clave eliminada",
+  "f3be6c3191bd25e8": "Reemplazado",
+  "d5d2b6c41bfcb4d8": "Retirado",
+  "791aaf8f83555f69": "Añade a esta persona en Ajustes de identidad para reconocer su clave.",
+  "13bf9789a6242ea3": "Enviado",
+  "45fadeb3f2729fc2": "Hora",
+  "bbc376f14711c6fb": "Firmado",
+  "8196a1ca289c7b30": "Huella digital de la clave",
+  "868cf870dcb75675": "Respondió a",
+  "1b05b20f77a4479c": [
+    "Motivo: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "12728675ff789aa7": "Abrir mensaje de reemplazo",
+  "a6327154f3c52c6d": "Reemplaza un mensaje anterior",
+  "c665c9c42929adc8": "Firma no válida",
   "4740c38b2edd194d": "Solo lectura. Estos subagentes no pueden recibir mensajes.",
   "5a0125dd9241cdec": "Cargando…",
   "292cccd1075abd6e": "El proveedor no tiene registro de qué subagentes inició esta llamada.",
@@ -13726,6 +13849,49 @@
     ". Funciona por su cuenta y no acepta mensajes."
   ],
   "3c7d6219554ab7dc": "Demasiados adjuntos.",
+  "db4c7b81bec277a0": ["Detalles de prueba de la cita de ", ["author"]],
+  "8ced4b5746234df4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cita"],
+        "other": [["count"], " citas"]
+      }
+    ]
+  ],
+  "920c5e84aca64d97": "Sin comprobar",
+  "eedb711ecf37c7c8": [
+    "No se pudo contactar con la otra máquina a tiempo para comprobar el mensaje ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "fd5cc2847a7f1fdc": [
+    "No se encontró la cita para el mensaje ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "702a3f52f4206cd8": [
+    "Según ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Original",
+  "99fce061a9dbf708": "Original no accesible",
+  "b07e3314e6b16077": "Ver reemplazo",
+  "c04a8d8f939da550": "Respondió a un texto diferente",
+  "ad26a3e4e414c2c8": "Texto respondido sin firmar",
+  "58a56cb3f0905132": "Mostrar más",
+  "4cab1c7d9a41c2c0": "Ocultar comparación",
+  "a42c3f8ae084f3f5": "Comparar",
+  "9474c28eba68fc84": "El texto transmitido difiere del original",
+  "9205df90d294be5b": "El texto transmitido estaba vacío.",
   "7a107d22578ec4fd": ["Referencia de ", ["label"], " en ", ["source"]],
   "6de8e51516a62beb": ["Deteniendo el flujo de trabajo ", ["label"]],
   "008cfd4cecc13fd4": ["Detener el flujo de trabajo ", ["label"]],
@@ -13801,6 +13967,10 @@
   "c2cd1abeed1da46d": "Compactación del contexto",
   "c37f986818531665": "Editar mensaje pendiente",
   "de5331276861cb54": "Copiar mensaje",
+  "a56dca2ba7e88684": "Copiar mensaje firmado",
+  "34aae43fced759e0": "Copiar solo texto",
+  "3cf47cdf06b81012": "Copiar para gpg",
+  "57de144a7eacc295": "No se pudo dar formato a la firma para gpg.",
   "afe99176d9110617": "Bifurcar desde esta respuesta",
   "5280dada1f877583": "Compartir respuesta",
   "da64789fe051c23a": "Archivo",
@@ -17615,5 +17785,13 @@
   "98136af50f89d07a": "No ha cambiado nada: los límites de gasto de esa máquina han terminado.",
   "6c7acfe260732be7": "Actualiza primero T3 Code en esa máquina.",
   "91af52bddebae9ef": "No ha cambiado nada: esa máquina no ha respondido. Inténtalo de nuevo.",
-  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]]
+  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]],
+  "a6595affbbfb0d68": ["Prompt firmado por ", ["signer"], " el ", ["date"]],
+  "2c82068ffc542815": ["Prompt firmado por ", ["signer"], "; la clave se eliminó"],
+  "a3df8c76afc75162": "Prompt firmado con una clave que no está en la lista de este entorno",
+  "4f361da09f2cf468": "La firma del prompt no es válida",
+  "19020a22474bf864": "Guardar esta edición del prompt desde este cliente eliminará su firma.",
+  "b36288d860ec4625": "Editar el prompt desde este cliente eliminará su firma.",
+  "8b84d863cb6ca347": "Guardar esta edición del prompt desde este cliente eliminará su firma.",
+  "5a5dbebab9bb104c": "Editar el prompt desde este cliente eliminará su firma."
 }

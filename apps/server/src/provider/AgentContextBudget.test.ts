@@ -30,6 +30,7 @@ import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Identity from "../identity/index.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
 import * as GatewayBudgetClient from "../gatewayBudget/GatewayBudgetClient.ts";
@@ -233,6 +234,7 @@ const layerSecrets = Layer.mergeAll(
 
 const layerIdentityAndStores = Layer.mergeAll(
   ServerEnvironment.layer,
+  Identity.layerBase,
   AssetSigner.layer,
   AnalyticsService.layer,
   DocumentText.layer,
@@ -325,13 +327,18 @@ const layerVcsStatusAndTasks = Layer.mergeAll(
 
 const layerRuntime = RuntimeLayer.layerProduction.pipe(Layer.provideMerge(layerVcsStatusAndTasks));
 
-const layerPeerCore = Layer.mergeAll(PeerLinks.layer, HandoffGit.layer).pipe(
-  Layer.provideMerge(layerRuntime),
-);
+const layerPeerCore = Layer.mergeAll(
+  Identity.layerOrchestration,
+  PeerLinks.layer,
+  HandoffGit.layer,
+).pipe(Layer.provideMerge(layerRuntime));
 
 const layerPeerClients = PeerMcpClient.layer.pipe(Layer.provideMerge(layerPeerCore));
 
-const layerPeerForwarding = PeerForwarding.layer.pipe(Layer.provideMerge(layerPeerClients));
+const layerPeerForwarding = PeerForwarding.layer.pipe(
+  Layer.provideMerge(Identity.layerWithQuotes),
+  Layer.provideMerge(layerPeerClients),
+);
 
 const layerPeersAndHandoff = Layer.mergeAll(
   PeerLinkRequests.layer,
@@ -409,6 +416,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   ),
   Layer.provide(
     TalkTo.layer.pipe(
+      Layer.provide(layerPeerForwarding),
       Layer.provide(
         Layer.mergeAll(RuntimeLayer.layerEventSink, IdAllocator.layer, McpClientOAuth.layer),
       ),

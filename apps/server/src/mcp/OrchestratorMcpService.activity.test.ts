@@ -1,10 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import {
+  ComposerContextId,
   EnvironmentId,
+  IsoDateTime,
   MailId,
   MessageId,
   NodeId,
+  type MessageSignature,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadProjection,
@@ -13,13 +18,25 @@ import {
   OrchestratorMcpThreadReadResult,
   ProjectId,
   ProviderInstanceId,
+  ProviderSessionId,
   RunAttemptId,
   RunId,
+  RuntimeRequestId,
   SECRET_REQUEST_UNSAVED_NOTE,
+  Signer,
   ThreadId,
   type ThreadPullRequestLink,
   TurnItemId,
 } from "@t3tools/contracts";
+import {
+  approvalFeedbackMessageId,
+  approvalMessageId,
+  approvalRequestAnswerValue,
+  asyncAnswerMessageId,
+  userInputRequestAnswerValue,
+} from "@t3tools/shared/questionAnswers";
+import { canonicalAnswerSha256 } from "@t3tools/shared/signedText";
+import { generateThrowawayKey } from "@t3tools/shared/signatureVerify.testkit";
 import {
   expandAssistantCitationsForProvider,
   serializeAssistantCitation,
@@ -38,6 +55,12 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as Identity from "../identity/index.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -1015,6 +1038,233 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
       }),
   );
 
+  it.effect(
+    "pages quote openings within the item budget and omits unsigned standing without a roster",
+    () =>
+      Effect.gen(function* () {
+        const shell = makeShell({ threadId: parentThreadId, title: "Parent" });
+        const id = MessageId.make("message");
+        const itemId = TurnItemId.make("item");
+        const projection = makeProjection(shell);
+        const source = { environmentId, threadId: parentThreadId, messageId: id };
+        const text = "q".repeat(10000);
+        const row = makeAssistantMessageTimelineRow({
+          position: 0,
+          sourceThreadId: parentThreadId,
+          sourceItemId: itemId,
+          messageId: id,
+          text: "ok",
+        });
+        let quoted = false;
+        const layer = layerService({
+          getThreadShell: () => Effect.succeed(shell),
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...projection,
+              messages: [
+                {
+                  threadId: parentThreadId,
+                  id,
+                  text: "ok",
+                  createdBy: "user" as const,
+                  creationSource: "mcp" as const,
+                  role: "user" as const,
+                  attachments: [],
+                  streaming: false,
+                  runId: null,
+                  nodeId: null,
+                  createdAt: now,
+                  updatedAt: now,
+                  ...(quoted
+                    ? {
+                        context: {
+                          version: 1 as const,
+                          records: [
+                            {
+                              kind: "quote" as const,
+                              version: 1 as const,
+                              contextId: ComposerContextId.make("quote0"),
+                              label: "quote",
+                              request: source,
+                              quote: {
+                                found: "original" as const,
+                                source,
+                                text,
+                                carriedText: "altered pasted words",
+                                attestedBy: environmentId,
+                                author: { createdBy: "user" as const },
+                                sentAt: DateTime.formatIso(now),
+                                signature: {
+                                  statement: {
+                                    version: 1 as const,
+                                    kind: "message" as const,
+                                    signers: ["github:mreed-acme"],
+                                    to: { environmentId, threadId: parentThreadId },
+                                    id,
+                                    date: DateTime.formatIso(now),
+                                    files: [],
+                                  },
+                                  armored:
+                                    "-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----",
+                                  fingerprint: "A".repeat(40),
+                                  checkedAt: DateTime.formatIso(now),
+                                  verdict: {
+                                    is: "bad" as const,
+                                    why: "key_removed" as const,
+                                  },
+                                },
+                                removedKey: {
+                                  person: "Meredith",
+                                  removedAt: "2026-01-05T14:00:00.000Z",
+                                },
+                                overridden: {
+                                  by: source,
+                                  how: "withdrawn" as const,
+                                  at: DateTime.formatIso(now),
+                                  reason: "superseded",
+                                },
+                                laterFromSigner: { signed: 2, unsigned: 1 },
+                                answers: [
+                                  {
+                                    messageId: id,
+                                    text,
+                                    covered: true,
+                                    hashMatches: false,
+                                  },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "quote" as const,
+                              version: 1 as const,
+                              contextId: ComposerContextId.make("quote1"),
+                              label: "quote",
+                              request: source,
+                              quote: {
+                                found: "original" as const,
+                                source,
+                                text: "ok",
+                                attestedBy: environmentId,
+                                author: { createdBy: "user" as const },
+                                sentAt: DateTime.formatIso(now),
+                                laterFromSigner: { signed: 0, unsigned: 0 },
+                              },
+                            },
+                            {
+                              kind: "quote" as const,
+                              version: 1 as const,
+                              contextId: ComposerContextId.make("quote2"),
+                              label: "quote",
+                              request: source,
+                              quote: {
+                                found: "not_found" as const,
+                                claimed: source,
+                                text: "Quote cannot be found for message msg-quoted.",
+                              },
+                            },
+                          ],
+                        },
+                      }
+                    : {}),
+                },
+              ],
+            }),
+          getProjectThreadRecords: () => Effect.succeed(projection),
+          getTimelinePage: () =>
+            Effect.succeed({ items: [row], totalItems: 1, hasMore: false, hasEarlier: false }),
+          getRunCount: () => Effect.succeed(0),
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const request = { threadId: parentThreadId, maxCharsPerItem: 500 };
+          const bare = yield* service.readThread(makeScope(), request);
+          expect.soft(bare.items[0]).not.toHaveProperty("standing");
+          quoted = true;
+          const page = yield* service.readThread(makeScope(), request);
+          const preview = page.items[0]?.quotes?.[0];
+          expect(preview).toMatchObject({
+            found: "preview",
+            state: "original",
+            attestedBy: environmentId,
+            verdict: { is: "bad", why: "key_removed" },
+            removedKey: { person: "Meredith", removedAt: "2026-01-05T14:00:00.000Z" },
+            overridden: "withdrawn",
+            carriedTextDiffers: true,
+            answerHashMismatch: true,
+            laterFromSigner: { signed: 2, unsigned: 1 },
+            fullLength: text.length,
+            textTruncated: true,
+            fullQuoteWithItemId: itemId,
+          });
+          expect(preview).not.toHaveProperty("signer");
+          expect(page.items[0]?.quotes).toHaveLength(3);
+          expect(page.items[0]?.quotes?.[2]).toMatchObject({
+            found: "preview",
+            state: "not_found",
+            source,
+          });
+          expect(preview).not.toHaveProperty("answers");
+          expect(preview).not.toHaveProperty("carriedText");
+          const tiny = yield* service.readThread(makeScope(), {
+            threadId: parentThreadId,
+            maxCharsPerItem: 1,
+          });
+          expect(tiny.items[0]?.quotes?.[0]).toMatchObject({
+            found: "preview",
+            state: "original",
+            attestedBy: environmentId,
+            verdict: { is: "bad", why: "key_removed" },
+            removedKey: { person: "Meredith", removedAt: "2026-01-05T14:00:00.000Z" },
+            overridden: "withdrawn",
+            carriedTextDiffers: true,
+            answerHashMismatch: true,
+            laterFromSigner: { signed: 2, unsigned: 1 },
+            text: "",
+            textTruncated: true,
+            fullLength: text.length,
+            fullQuoteWithItemId: itemId,
+          });
+          expect(tiny.items[0]?.quotes?.[0]).not.toHaveProperty("signer");
+          expect(tiny.items[0]?.quotes?.[2]).toMatchObject({
+            found: "preview",
+            state: "not_found",
+            text: "",
+            textTruncated: true,
+          });
+          const longer = yield* service.readThread(makeScope(), {
+            ...request,
+            maxCharsPerItem: 12000,
+          });
+          expect(longer.items[0]?.quotes?.[1]).toMatchObject({
+            found: "preview",
+            textTruncated: false,
+            fullLength: 2,
+            text: "ok",
+          });
+          expect(longer.items[0]?.quotes?.[1]).not.toHaveProperty("laterFromSigner");
+          expect(longer.items[0]?.quotes?.[1]).not.toHaveProperty("carriedTextDiffers");
+          expect(longer.items[0]?.quotes?.[1]).not.toHaveProperty("answerHashMismatch");
+          expect(preview?.text.length).toBeLessThanOrEqual(498);
+          const full = yield* service.readThread(makeScope(), {
+            ...request,
+            itemId,
+            signed: "sig",
+          });
+          expect(full.items[0]).not.toHaveProperty("signedBlock");
+          expect(full.items[0]?.quotes?.map((q) => q.found)).toEqual([
+            "original",
+            "original",
+            "not_found",
+          ]);
+          expect(full.items[0]?.quotes?.[0]).toMatchObject({
+            text,
+            carriedText: "altered pasted words",
+            answers: [{ text, hashMatches: false }],
+          });
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
   it.effect("readThread and sendToThread reach threads in other projects", () =>
     Effect.gen(function* () {
       let parentShell: OrchestrationV2ThreadShell | null = null;
@@ -1569,5 +1819,604 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
         expect(sends).toEqual([delegatedChildId]);
       }).pipe(Effect.provide(layer));
     }),
+  );
+
+  it.effect(
+    "readThread keeps full itemId quotes within the 30KB response budget and omits quotes on textOffset > 0",
+    () =>
+      Effect.gen(function* () {
+        const shell = makeShell({ threadId: parentThreadId, title: "Parent" });
+        const id = MessageId.make("msg-big-quotes");
+        const itemId = TurnItemId.make("item-big-quotes");
+        const projection = makeProjection(shell);
+        const source = { environmentId, threadId: parentThreadId, messageId: id };
+        const bodyText = "x".repeat(400);
+        const row = makeAssistantMessageTimelineRow({
+          position: 0,
+          sourceThreadId: parentThreadId,
+          sourceItemId: itemId,
+          messageId: id,
+          text: bodyText,
+        });
+        const quotes = Array.from({ length: 6 }, (_, idx) => ({
+          kind: "quote" as const,
+          version: 1 as const,
+          contextId: ComposerContextId.make(`quote_${idx}`),
+          label: `quote ${idx}`,
+          request: source,
+          quote: {
+            found: "original" as const,
+            source,
+            text: `${idx}:` + "a".repeat(8_000),
+            author: { createdBy: "user" as const },
+            sentAt: DateTime.formatIso(now),
+            laterFromSigner: { signed: 0, unsigned: 0 },
+          },
+        }));
+        const layer = layerService({
+          getThreadShell: () => Effect.succeed(shell),
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...projection,
+              messages: [
+                {
+                  threadId: parentThreadId,
+                  id,
+                  text: bodyText,
+                  createdBy: "user" as const,
+                  creationSource: "mcp" as const,
+                  role: "user" as const,
+                  attachments: [],
+                  streaming: false,
+                  runId: null,
+                  nodeId: null,
+                  createdAt: now,
+                  updatedAt: now,
+                  context: { version: 1 as const, records: quotes },
+                },
+              ],
+            }),
+          getProjectThreadRecords: () => Effect.succeed(projection),
+          getTimelinePage: () =>
+            Effect.succeed({ items: [row], totalItems: 1, hasMore: false, hasEarlier: false }),
+          getRunCount: () => Effect.succeed(0),
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const full = yield* service.readThread(makeScope(), {
+            threadId: parentThreadId,
+            itemId,
+          });
+          const encoded = yield* encodeThreadRead(full);
+          expect(Buffer.byteLength(JSON.stringify(encoded), "utf8")).toBeLessThanOrEqual(30_000);
+          expect(full.items[0]?.quoteCount).toBe(6);
+          expect(full.items[0]?.quotes?.length ?? 0).toBeGreaterThan(0);
+          expect(full.items[0]?.quotes?.length ?? 0).toBeLessThan(6);
+          expect(full.items[0]?.quotes?.every((q) => q.found === "original")).toBe(true);
+
+          const laterSlice = yield* service.readThread(makeScope(), {
+            threadId: parentThreadId,
+            itemId,
+            textOffset: 100,
+          });
+          expect(laterSlice.items[0]).not.toHaveProperty("quotes");
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect(
+    "createThreads validates quotes before creating any thread and treats quote-only entries as starting work",
+    () =>
+      Effect.gen(function* () {
+        const parentShell = makeShell({ threadId: parentThreadId, title: "Parent" });
+        const dispatched: Array<OrchestrationV2ServerCommand> = [];
+        const layer = layerService({
+          getThreadShell: (id) => Effect.succeed(id === parentThreadId ? parentShell : null),
+          getThreadRecords: () =>
+            Effect.succeed(
+              makeProjection(parentShell, {
+                runs: [
+                  makeRun({ id: activeRunId, ordinal: 1, status: "running", rootNodeId: taskId }),
+                ],
+              }),
+            ),
+          getProjectThreadRecords: () =>
+            Effect.succeed(
+              makeProjection(parentShell, {
+                runs: [
+                  makeRun({ id: activeRunId, ordinal: 1, status: "running", rootNodeId: taskId }),
+                ],
+              }),
+            ),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+              return emptyDispatchResult;
+            }),
+        });
+        const readyCodex: ServerProvider = {
+          instanceId: parentInstanceId,
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          installed: true,
+          version: "test",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: DateTime.formatIso(now),
+          models: [{ slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null }],
+          slashCommands: [],
+          skills: [],
+        };
+        const readyCodexAdapter = {
+          instanceId: parentInstanceId,
+          driver: ProviderDriverKind.make("codex"),
+          getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+          planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+          openSession: () => Effect.die("unused"),
+        } as ProviderAdapter.ProviderAdapter["Service"];
+        const mockedThreads = Layer.effect(
+          ThreadManagementService.ThreadManagementService,
+          Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
+            ThreadManagementService.ThreadManagementService.of({
+              ...real,
+              getThreadShell: (id) => Effect.succeed(id === parentThreadId ? parentShell : null),
+              getThreadRecords: () =>
+                Effect.succeed(
+                  makeProjection(parentShell, {
+                    runs: [
+                      makeRun({
+                        id: activeRunId,
+                        ordinal: 1,
+                        status: "running",
+                        rootNodeId: taskId,
+                      }),
+                    ],
+                  }),
+                ),
+              getProjectThreadRecords: () =>
+                Effect.succeed(
+                  makeProjection(parentShell, {
+                    runs: [
+                      makeRun({
+                        id: activeRunId,
+                        ordinal: 1,
+                        status: "running",
+                        rootNodeId: taskId,
+                      }),
+                    ],
+                  }),
+                ),
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  dispatched.push(command);
+                  return emptyDispatchResult;
+                }),
+            }),
+          ),
+        );
+        const layerWithProvider = OrchestratorMcpService.layer.pipe(
+          Layer.provide(Layer.fresh(Identity.QuoteResolver.layer)),
+          Layer.provide(mockedThreads),
+          Layer.provide(
+            Layer.mergeAll(
+              ProviderRegistryMock.layer([readyCodex]),
+              ProviderAdapterRegistry.layerFromAdapters([readyCodexAdapter]),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const quoteOnlyNoProvider = yield* service
+            .createThreads(makeScope(), {
+              threads: [
+                {
+                  title: "Quote only",
+                  quotes: [{ messageId: MessageId.make("any") }],
+                },
+              ],
+            })
+            .pipe(Effect.flip);
+          expect(quoteOnlyNoProvider.code).toBe("provider_unavailable");
+        }).pipe(Effect.provide(layer));
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const failed = yield* service
+            .createThreads(makeScope(), {
+              threads: [
+                { title: "First valid", prompt: "hello" },
+                {
+                  title: "Second missing quote",
+                  quotes: [{ messageId: MessageId.make("does-not-exist") }],
+                },
+              ],
+            })
+            .pipe(Effect.flip);
+          expect(failed.code).toBe("capability_denied");
+          expect(failed.message).toBe("Cannot quote that message.");
+          expect(dispatched.filter((c) => c.type === "thread.create")).toHaveLength(0);
+        }).pipe(Effect.provide(layerWithProvider));
+      }),
+  );
+
+  it.effect(
+    "t3_thread_read surfaces standing, signers, and Gate 12 mismatch notes for signed answers, approvals, and approval feedback",
+    () =>
+      Effect.gen(function* () {
+        const roster = yield* Identity.IdentityRoster.IdentityRoster;
+        const keypair = yield* Effect.promise(() =>
+          generateThrowawayKey("Morgan Reed", "mreed@acme.test", "2026-01-01T00:00:00.000Z"),
+        );
+        yield* roster.pinFirst({
+          person: "Morgan Reed",
+          github: ["mreed-acme"],
+          publicKey: keypair.publicKey,
+        });
+
+        const shell = makeShell({ threadId: parentThreadId, title: "Signed Requests" });
+        const projection = makeProjection(shell);
+        const qReqId = RuntimeRequestId.make("req-read-q");
+        const qMismatchReqId = RuntimeRequestId.make("req-read-q-mismatch");
+        const qEditedReqId = RuntimeRequestId.make("req-read-q-edited");
+        const aReqId = RuntimeRequestId.make("req-read-a");
+        const aMismatchReqId = RuntimeRequestId.make("req-read-a-mismatch");
+
+        const questions = [
+          {
+            id: "env",
+            header: "Target",
+            question: "Deploy to staging?",
+            options: [{ label: "Yes", description: "Go" }],
+          },
+        ];
+        const approvalOptions = [
+          { decision: "accept" as const, label: "Allow" },
+          { decision: "decline" as const, label: "Deny" },
+        ];
+        const makeSig = (
+          id: MessageId,
+          requestId: RuntimeRequestId,
+          kind: "answer" | "approval",
+          answerSha256: string,
+        ): MessageSignature => ({
+          statement: {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId, threadId: parentThreadId },
+            id,
+            date: IsoDateTime.make("2026-01-05T12:00:00.000Z"),
+            kind,
+            answers: [{ id: requestId, sha256: answerSha256 }],
+            files: [],
+          },
+          armored: "-----BEGIN PGP SIGNATURE-----\nAAAA\n-----END PGP SIGNATURE-----",
+          fingerprint: keypair.fingerprint,
+          checkedAt: IsoDateTime.make("2026-01-05T12:00:01.000Z"),
+          verdict: { is: "valid" },
+        });
+
+        const qSig = makeSig(
+          asyncAnswerMessageId(qReqId),
+          qReqId,
+          "answer",
+          userInputRequestAnswerValue(questions).sha256,
+        );
+        const qMismatchSig = makeSig(
+          asyncAnswerMessageId(qMismatchReqId),
+          qMismatchReqId,
+          "answer",
+          canonicalAnswerSha256("a completely different question"),
+        );
+        const qEditedSig: MessageSignature = {
+          statement: {
+            version: 1,
+            signers: [Signer.make("github:mreed-acme")],
+            to: { environmentId, threadId: parentThreadId },
+            id: asyncAnswerMessageId(qEditedReqId),
+            date: IsoDateTime.make("2026-01-05T12:00:00.000Z"),
+            kind: "edit",
+            files: [],
+          },
+          armored: "-----BEGIN PGP SIGNATURE-----\nAAAA\n-----END PGP SIGNATURE-----",
+          fingerprint: keypair.fingerprint,
+          checkedAt: IsoDateTime.make("2026-01-05T12:00:01.000Z"),
+          verdict: { is: "valid" },
+        };
+        const aSig = makeSig(
+          approvalMessageId(aReqId),
+          aReqId,
+          "approval",
+          approvalRequestAnswerValue({
+            requestKind: "command",
+            title: "Run staging script",
+            prompt: "pnpm staging",
+            options: approvalOptions,
+          }).sha256,
+        );
+        const aMismatchSig = makeSig(
+          approvalMessageId(aMismatchReqId),
+          aMismatchReqId,
+          "approval",
+          canonicalAnswerSha256("a different approval request"),
+        );
+
+        const qItem: Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" }> = {
+          id: TurnItemId.make("item-q-ok"),
+          type: "user_input_request",
+          threadId: parentThreadId,
+          runId: null,
+          nodeId: taskId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          requestId: qReqId,
+          questions,
+          questionAnswer: {
+            requestId: qReqId,
+            answers: { env: "Yes" },
+            attachmentsByQuestionId: {},
+          },
+        };
+        const qMismatchItem: Extract<
+          OrchestrationV2TurnItem,
+          { readonly type: "user_input_request" }
+        > = {
+          ...qItem,
+          id: TurnItemId.make("item-q-mismatch"),
+          ordinal: 2,
+          requestId: qMismatchReqId,
+        };
+        const qEditedItem: Extract<
+          OrchestrationV2TurnItem,
+          { readonly type: "user_input_request" }
+        > = {
+          ...qItem,
+          id: TurnItemId.make("item-q-edited"),
+          ordinal: 6,
+          requestId: qEditedReqId,
+        };
+        const aItem: Extract<OrchestrationV2TurnItem, { readonly type: "approval_request" }> = {
+          id: TurnItemId.make("item-a-ok"),
+          type: "approval_request",
+          threadId: parentThreadId,
+          runId: null,
+          nodeId: taskId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 3,
+          status: "completed",
+          title: "Run staging script",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          requestId: aReqId,
+          requestKind: "command",
+          prompt: "pnpm staging",
+          options: approvalOptions,
+        };
+        const aFeedbackItem: OrchestrationV2TurnItem = {
+          id: TurnItemId.make("item-a-feedback"),
+          type: "user_message",
+          threadId: parentThreadId,
+          runId: null,
+          nodeId: null,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 4,
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          messageId: approvalFeedbackMessageId(aReqId),
+          text: "Staging only",
+          createdBy: "user",
+          creationSource: "web",
+          inputIntent: "turn_start",
+          attachments: [],
+        };
+        const aMismatchItem: Extract<
+          OrchestrationV2TurnItem,
+          { readonly type: "approval_request" }
+        > = {
+          ...aItem,
+          id: TurnItemId.make("item-a-mismatch"),
+          ordinal: 5,
+          requestId: aMismatchReqId,
+        };
+
+        const rows = [qItem, qMismatchItem, aItem, aFeedbackItem, aMismatchItem, qEditedItem].map(
+          (item, position) => ({
+            position,
+            visibility: "local" as const,
+            sourceThreadId: parentThreadId,
+            sourceItemId: item.id,
+            item,
+          }),
+        );
+        const messages: OrchestrationV2ConversationMessage[] = [
+          {
+            id: asyncAnswerMessageId(qReqId),
+            threadId: parentThreadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Target: Yes",
+            attachments: [],
+            signature: qSig,
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: asyncAnswerMessageId(qMismatchReqId),
+            threadId: parentThreadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Target: Yes",
+            attachments: [],
+            signature: qMismatchSig,
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: asyncAnswerMessageId(qEditedReqId),
+            threadId: parentThreadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Edited queued text",
+            attachments: [],
+            signature: qEditedSig,
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: approvalFeedbackMessageId(aReqId),
+            threadId: parentThreadId,
+            runId: null,
+            nodeId: null,
+            role: "user",
+            createdBy: "user",
+            creationSource: "web",
+            text: "Staging only",
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ];
+        const liveCapability = {
+          type: "live" as const,
+          providerSessionId: ProviderSessionId.make("sess-activity"),
+        };
+        const runtimeRequests: OrchestrationV2RuntimeRequest[] = [
+          {
+            id: qReqId,
+            nodeId: taskId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "resolved",
+            responseCapability: liveCapability,
+            answers: { env: "Yes" },
+            createdAt: now,
+            resolvedAt: now,
+          },
+          {
+            id: qMismatchReqId,
+            nodeId: taskId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "resolved",
+            responseCapability: liveCapability,
+            answers: { env: "Yes" },
+            createdAt: now,
+            resolvedAt: now,
+          },
+          {
+            id: aReqId,
+            nodeId: taskId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "resolved",
+            responseCapability: liveCapability,
+            decision: "accept",
+            feedback: "Staging only",
+            signature: aSig,
+            createdAt: now,
+            resolvedAt: now,
+          },
+          {
+            id: aMismatchReqId,
+            nodeId: taskId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "resolved",
+            responseCapability: liveCapability,
+            decision: "accept",
+            signature: aMismatchSig,
+            createdAt: now,
+            resolvedAt: now,
+          },
+        ];
+
+        const layer = layerService({
+          getThreadShell: () => Effect.succeed(shell),
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...projection,
+              messages,
+              runtimeRequests,
+              turnItems: rows.map((row) => row.item),
+            }),
+          getProjectThreadRecords: () => Effect.succeed(projection),
+          getTimelinePage: () =>
+            Effect.succeed({
+              items: rows,
+              totalItems: rows.length,
+              hasMore: false,
+              hasEarlier: false,
+            }),
+          getRunCount: () => Effect.succeed(0),
+        });
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const result = yield* service.readThread(makeScope(), {
+            threadId: parentThreadId,
+            limit: 10,
+          });
+          const byId = new Map(result.items.map((item) => [item.itemId, item]));
+          const qOk = byId.get(qItem.id);
+          const qBad = byId.get(qMismatchItem.id);
+          const qEdited = byId.get(qEditedItem.id);
+          const aOk = byId.get(aItem.id);
+          const aFeedback = byId.get(aFeedbackItem.id);
+          const aBad = byId.get(aMismatchItem.id);
+
+          expect(qOk?.standing).toBe("person");
+          expect(qOk?.signers).toEqual(["github:mreed-acme"]);
+          expect(qOk?.text).not.toContain("answered a different text");
+
+          expect(qBad?.standing).toBe("person");
+          expect(qBad?.text).toContain("[T3 Code: answered a different text than the one here.]");
+
+          expect(qEdited?.standing).toBe("unsigned");
+          expect(qEdited?.signers).toBeUndefined();
+
+          expect(aOk?.standing).toBe("person");
+          expect(aOk?.signers).toEqual(["github:mreed-acme"]);
+          expect(aOk?.text).not.toContain("answered a different text");
+
+          expect(aFeedback?.standing).toBe("person");
+          expect(aFeedback?.signers).toEqual(["github:mreed-acme"]);
+
+          expect(aBad?.standing).toBe("person");
+          expect(aBad?.text).toContain("[T3 Code: answered a different text than the one here.]");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(layerBase)),
   );
 });

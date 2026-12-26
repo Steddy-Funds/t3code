@@ -1,4 +1,8 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  extractSignedOnlyRejection,
+  signedOnlyRejectionMessage,
+} from "@t3tools/client-runtime/signed-message-ui";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
@@ -407,6 +411,10 @@ async function deliver(chat: QueuedNewChat) {
 
 function retryOrFail(chat: QueuedNewChat, cause: Cause.Cause<unknown>, fallback: string) {
   const error = Cause.squash(cause);
+  const rejection = extractSignedOnlyRejection(error);
+  if (rejection) {
+    return fail(chat, mNow(signedOnlyRejectionMessage(rejection, { isMobile: true })));
+  }
   if (Cause.hasInterrupts(cause) || shouldRetryThreadOutboxDelivery(error)) {
     scheduleRetry(chat);
     return Promise.resolve();

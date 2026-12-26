@@ -24,8 +24,12 @@ import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "eff
 import {
   AuthSessionId,
   DeviceToolError,
+  EnvironmentId,
   managedCapabilityDenial,
   OrchestratorMcpFailure,
+  PeerAttestedQuote,
+  PeerAttestedQuoteAnswer,
+  PeerSignedQuoteMeta,
   PreviewAutomationError,
   ProviderInteractionMode,
   type RunId,
@@ -356,6 +360,77 @@ const withLinkLabel = (
     : { ...invocation, client: { ...invocation.client, label } };
 };
 
+const withPeerIdentity = (
+  scope: McpInvocationContext.McpInvocationScope,
+): McpInvocationContext.McpInvocationScope => {
+  const client = scope.client;
+  if (
+    client?.linked !== true ||
+    scope.thread !== undefined ||
+    client.peerEnvironmentId !== undefined
+  )
+    return scope;
+  const name = client.label.replace(/^T3 Code · /, "").trim();
+  return {
+    ...scope,
+    client: { ...client, peerEnvironmentId: EnvironmentId.make(name || client.sessionId) },
+  };
+};
+
+const decodePeerAttestedQuotes = Schema.decodeUnknownOption(Schema.Array(PeerAttestedQuote));
+const decodePeerQuoteAnswers = Schema.decodeUnknownOption(Schema.Array(PeerAttestedQuoteAnswer));
+const decodePeerSignedQuotesMeta = Schema.decodeUnknownOption(Schema.Array(PeerSignedQuoteMeta));
+
+const withPeerQuotes = Effect.fnUntraced(function* (
+  invocation: McpInvocationContext.McpInvocationScope,
+  request: HttpServerRequest.HttpServerRequest,
+) {
+  if (
+    invocation.client?.linked !== true ||
+    invocation.thread !== undefined ||
+    request.method !== "POST"
+  ) {
+    return invocation;
+  }
+  const body = yield* Effect.orElseSucceed(request.json, () => undefined);
+  if (!Predicate.isReadonlyObject(body) || body.method !== "tools/call") return invocation;
+  const params = body.params;
+  if (!Predicate.isReadonlyObject(params) || !Predicate.isReadonlyObject(params._meta)) {
+    return invocation;
+  }
+  const meta = params._meta;
+  const rawAttested = meta[McpInvocationContext.PEER_ATTESTED_QUOTES_META_KEY];
+  const rawAnswers = meta[McpInvocationContext.PEER_QUOTE_ANSWERS_META_KEY];
+  const rawSignedMeta = meta[McpInvocationContext.PEER_SIGNED_QUOTES_META_KEY];
+  const peerAttestedQuotes =
+    rawAttested === undefined
+      ? undefined
+      : Option.getOrUndefined(decodePeerAttestedQuotes(rawAttested));
+  const peerQuoteAnswers =
+    rawAnswers === undefined
+      ? undefined
+      : Option.getOrUndefined(decodePeerQuoteAnswers(rawAnswers));
+  const peerSignedQuotesMeta =
+    rawSignedMeta === undefined
+      ? undefined
+      : Option.getOrUndefined(decodePeerSignedQuotesMeta(rawSignedMeta));
+  if (
+    peerAttestedQuotes === undefined &&
+    peerQuoteAnswers === undefined &&
+    peerSignedQuotesMeta === undefined
+  )
+    return invocation;
+  return {
+    ...invocation,
+    client: {
+      ...invocation.client,
+      ...(peerAttestedQuotes === undefined ? {} : { peerAttestedQuotes }),
+      ...(peerQuoteAnswers === undefined ? {} : { peerQuoteAnswers }),
+      ...(peerSignedQuotesMeta === undefined ? {} : { peerSignedQuotesMeta }),
+    },
+  };
+});
+
 // Unanswered by then, the request goes on with forge tools listed, as when the lookup fails.
 const FORGE_LOOKUP_WAIT = Duration.seconds(1);
 const FORGE_LOOKUP_WAIT_NANOS = Duration.toNanosUnsafe(FORGE_LOOKUP_WAIT);
@@ -505,11 +580,15 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       });
     }
     const asked = withModeLimit(
-      withSpareTokens(withLinkLabel(withSenderThread(invocation, request), request), request),
+      withSpareTokens(
+        withLinkLabel(withSenderThread(withPeerIdentity(invocation), request), request),
+        request,
+      ),
       request,
     );
     if (asked === undefined) return invalidModeLimit;
-    const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
+    const withQuotes = yield* withPeerQuotes(asked, request);
+    const limited = McpInvocationContext.withRuntimeModeCeiling(withQuotes, runtimeModeCeiling);
     const boundary = limited.thread
       ? yield* computeBoundary(limited.thread).pipe(Effect.orElseSucceed(() => "denied" as const))
       : {};

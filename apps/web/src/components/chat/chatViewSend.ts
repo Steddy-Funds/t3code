@@ -438,6 +438,10 @@ export function restoreComposerDraft(
       (record) => record.contextId,
     ),
   );
+  store.setQuoteContexts(
+    draftTarget,
+    withRestored(current?.quoteContexts, snapshot.quoteContexts, (record) => record.contextId),
+  );
   return images;
 }
 

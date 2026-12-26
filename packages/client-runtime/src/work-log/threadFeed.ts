@@ -182,6 +182,8 @@ export interface ThreadFeedMessage {
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: import("@t3tools/contracts").OrchestrationV2LinkedSender;
   readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
+  readonly signature?: import("@t3tools/contracts").MessageSignature;
+  readonly clientSurface?: import("@t3tools/contracts").ClientSurface;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly sourceThreadId: ThreadId;
   readonly createdAt: string;
@@ -3714,6 +3716,8 @@ export function buildThreadFeed(
                 ...(item.senderThreadId ? { senderThreadId: item.senderThreadId } : {}),
                 ...(item.linkedSender ? { linkedSender: item.linkedSender } : {}),
                 ...(item.idleCompaction ? { idleCompaction: item.idleCompaction } : {}),
+                ...(item.signature ? { signature: item.signature } : {}),
+                ...(item.clientSurface ? { clientSurface: item.clientSurface } : {}),
               }
             : {}),
           visibility: row.visibility,

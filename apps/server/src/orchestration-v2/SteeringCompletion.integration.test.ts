@@ -1,6 +1,9 @@
 import { assert, it } from "@effect/vitest";
 import * as TestClock from "effect/testing/TestClock";
 import {
+  IsoDateTime,
+  Signer,
+  type MessageSignature,
   ChatAttachmentId,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   ComposerContextId,
@@ -42,6 +45,7 @@ import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
@@ -736,6 +740,70 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
   };
 });
 
+it.effect("a queued signature survives steering and replay on both rows", () =>
+  Effect.gen(function* () {
+    const { layer, startFirstTurn } = yield* nextTurnSelectionHarness("signed-steer");
+    yield* Effect.gen(function* () {
+      const threadId = yield* startFirstTurn;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const messageId = MessageId.make("steer-message");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("steer-queue"),
+        threadId,
+        messageId,
+        text: "queued",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const before = yield* orchestrator.getThreadProjection(threadId);
+      const queuedRunId = before.runs.find((r) => r.userMessageId === messageId)!.id;
+      const signature: MessageSignature = {
+        statement: {
+          version: 1,
+          kind: "confirm",
+          signers: [Signer.make("github:alice")],
+          to: { environmentId: EnvironmentId.make("example"), threadId },
+          id: messageId,
+          files: [],
+          date: IsoDateTime.make("2026-12-25T10:00:00.000Z"),
+          sent: IsoDateTime.make("2026-12-25T09:59:00.000Z"),
+        },
+        armored: "signature",
+        fingerprint: "test",
+        checkedAt: IsoDateTime.make("2026-12-25T10:00:00.000Z"),
+        verdict: { is: "valid" },
+      };
+      const attached = yield* orchestrator.dispatch({
+        type: "message.signature.attach",
+        commandId: CommandId.make("steer-sign"),
+        threadId,
+        messageId,
+        signature,
+      });
+      const promoted = yield* orchestrator.dispatch({
+        type: "queued-message.promote-to-steer",
+        commandId: CommandId.make("steer-promote"),
+        threadId,
+        queuedRunId,
+        targetRunId: before.runs[0]!.id,
+      });
+      const replayed = [...attached.storedEvents, ...promoted.storedEvents].reduce(
+        (acc, { event }) => ProjectionStore.applyToProjection(acc, event),
+        before,
+      );
+      for (const projection of [yield* orchestrator.getThreadProjection(threadId), replayed]) {
+        assert.deepEqual(projection.messages.find((m) => m.id === messageId)?.signature, signature);
+        const item = projection.turnItems.find(
+          (item) => item.type === "user_message" && item.messageId === messageId,
+        );
+        assert.deepEqual(item?.type === "user_message" ? item.signature : undefined, signature);
+      }
+    }).pipe(Effect.provide(layer));
+  }),
+);
 it.effect.each([
   { notice: "delegated task question", goal: null, steers: true },
   { notice: "delegated task question", goal: null, steers: false, summary: "/review is ready" },
@@ -3574,7 +3642,10 @@ it.effect.each(["steers", "restarts"])(
         });
         yield* worker.drain();
         const message = steers ? delivered[0] : started[1]?.message;
-        assert.equal(message?.text, "$\u2060deploy by user");
+        assert.equal(
+          message?.text,
+          "$\u2060deploy by user\n\n[T3 Code: an agent edited this message. The user did not sign these words.]",
+        );
         assert.equal(message?.typedLength, 0);
         assert.isUndefined(started[0]!.message.typedLength);
       }).pipe(Effect.provide(layer));

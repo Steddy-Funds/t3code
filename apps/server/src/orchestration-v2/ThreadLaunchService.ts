@@ -9,6 +9,7 @@ import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   WORKTREE_SETUP_STAGE_ORDER,
   type ChatAttachment,
+  type ClientSurface,
   type ComputeAdapterId,
   type ComputeRunInput,
   type ComputeStartPlace,
@@ -33,6 +34,7 @@ import {
   type RunId,
   type RuntimeMode,
   type ScheduledTaskId,
+  type SignedMessageSubmission,
   type GitCommandError,
   type GitManagerServiceError,
   TaskFolderError,
@@ -130,11 +132,16 @@ export interface ThreadLaunchInitialMessage {
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
+  readonly signature?: SignedMessageSubmission | undefined;
+  readonly clientSurface?: ClientSurface | undefined;
   /** Ask the first run for a result as data matching this JSON Schema. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
 }
 
 export interface ThreadLaunchInput {
+  readonly onMessageAccepted?: (
+    result: Orchestrator.OrchestratorV2DispatchResult,
+  ) => Effect.Effect<void>;
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
@@ -1883,6 +1890,9 @@ const make = Effect.gen(function* () {
                 : { linkedSender: input.initialMessage.linkedSender }),
               attachments: input.initialMessage.attachments,
               ...(input.initialMessage.context ? { context: input.initialMessage.context } : {}),
+              ...(input.initialMessage.clientSurface === undefined
+                ? {}
+                : { clientSurface: input.initialMessage.clientSurface }),
               ...(input.initialMessage.outputSchema === undefined
                 ? {}
                 : { outputSchema: input.initialMessage.outputSchema }),
@@ -1981,6 +1991,7 @@ const make = Effect.gen(function* () {
               Effect.mapError(mapError(input, "dispatch-message", threadId)),
             );
         }
+        if (input.onMessageAccepted) yield* input.onMessageAccepted(accepted);
         // A concurrent retry can read no receipt and still replay the dispatch.
         messageWasAlreadyAccepted ||= accepted.replayed === true;
         messageSequence = accepted.sequence;

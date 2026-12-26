@@ -244,17 +244,36 @@ export function setComposerDraftText(key: string, text: string): void {
  * message can carry. A record already attached is replaced, so a renamed thread sends its new title.
  */
 export function addComposerDraftRecord(key: string, record: ComposerContextRecord): boolean {
+  return addComposerDraftRecords(key, [record]);
+}
+
+export function addComposerDraftRecords(
+  key: string,
+  incoming: ReadonlyArray<ComposerContextRecord>,
+): boolean {
+  if (incoming.length === 0) return true;
   const { records } = readComposerDraft(key);
-  const attached = records.some((existing) => existing.contextId === record.contextId);
-  if (!attached && records.length >= COMPOSER_CONTEXT_MAX_RECORDS) return false;
-  update(key, (draft) => ({
-    ...draft,
-    records: attached
-      ? draft.records.map((existing) =>
-          existing.contextId === record.contextId ? record : existing,
-        )
-      : [...draft.records, record],
-  }));
+  const existingIds = new Set(records.map((existing) => existing.contextId));
+  const additions = new Map<ComposerContextRecord["contextId"], ComposerContextRecord>();
+  for (const record of incoming) {
+    additions.set(record.contextId, record);
+  }
+  let netNew = 0;
+  for (const id of additions.keys()) {
+    if (!existingIds.has(id)) netNew += 1;
+  }
+  if (records.length + netNew > COMPOSER_CONTEXT_MAX_RECORDS) return false;
+  update(key, (draft) => {
+    const next = draft.records.map((existing) => additions.get(existing.contextId) ?? existing);
+    const seen = new Set(draft.records.map((existing) => existing.contextId));
+    for (const record of additions.values()) {
+      if (!seen.has(record.contextId)) {
+        next.push(record);
+        seen.add(record.contextId);
+      }
+    }
+    return { ...draft, records: next };
+  });
   return true;
 }
 

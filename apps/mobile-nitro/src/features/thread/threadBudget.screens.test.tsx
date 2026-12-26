@@ -44,6 +44,7 @@ import { threadVisitTracker } from "../../state/threadVisits.ts";
 import { ThreadListRow } from "../home/ThreadListRow.tsx";
 import { buildIntentCatalog } from "../intents/intentCatalog.ts";
 import { ThreadBudgetNoticeRow } from "./ThreadBudgetNoticeRow.tsx";
+import { ThreadBudgetRow } from "./ThreadBudgetRow.tsx";
 import { useThreadBudgetMenu } from "./useThreadBudgetMenu.ts";
 
 const environmentId = EnvironmentId.make("studio");
@@ -415,6 +416,19 @@ it("marks the thread in the list by what is left, or by the budget that stopped 
   ]);
   expect(await shown({ budget: {}, stoppedBy: "budget-above" })).toEqual([]);
   expect(await shown({ budget: {}, serverHasBudgets: false })).toEqual([]);
+});
+
+it("says above the composer what is left of which budget, until that stops the thread", async () => {
+  const shown = async (phone: Phone) => {
+    await using screen = await open(phone, () => <ThreadBudgetRow threadRef={thread} />);
+    return screen.text();
+  };
+  expect(await shown({ budget: {} })).toBe("$48 left$600");
+  expect(await shown({ budget: {}, usedUsd: 684 })).toBe("$84 over$600");
+  expect(await shown({ budget: { usd: null, dueAt: inHours(-1) } })).toBe("1h 0m late5:00 PM");
+  expect(await shown({ budget: {}, usedUsd: 500 })).toBe("");
+  expect(await shown({ budget: {}, usedUsd: 760, stoppedBy: "budget" })).toBe("");
+  expect(await shown({ budget: {}, stoppedBy: "budget-above" })).toBe("");
 });
 
 it("tells Siri and Shortcuts that a thread its own budget stopped, or a new alert, needs the user", () => {

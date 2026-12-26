@@ -3767,6 +3767,8 @@
   "b1214a64d0cb4cde": ["Parada no fim do prazo: ", ["time"]],
   "48e23fa68262519e": "Parada junto com a thread acima.",
   "477f02c1490be56c": ["Parada junto com ", ["thread"], "."],
+  "9d1793e9b72e852a": "Pergunte algo ou diga para continuar",
+  "ed3a3a1d8afc1858": "Pergunte algo a ela",
   "d603ebcea143e3a6": ["Parada com ", ["used"], " gastos do orçamento de ", ["limit"]],
   "e885333e4a220d54": [
     "Parada com ",

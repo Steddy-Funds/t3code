@@ -693,6 +693,10 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   loadPaused: Schema.optional(Schema.Literal(true)),
   budgetStop: OrchestratorMcpBudgetStop,
   budget: OrchestratorMcpThreadBudget,
+  pausedByBudget: Schema.optional(Schema.String).annotate({
+    description:
+      "Present only while a budget has it stopped, its own or one above: why, and what it waits for.",
+  }),
   /** Load management may pause only low-priority threads. Absent from older servers. */
   effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
   /** Absent from linked environments that predate it. */

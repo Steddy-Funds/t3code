@@ -1365,9 +1365,6 @@ const isSaidOnPage = (
   projection.messages.find((message) => message.id === run.userMessageId)?.notification?.source
     .kind === "hosted_page";
 
-const isReleasable = (run: OrchestrationV2Run, staysHeldRunIds: ReadonlyArray<RunId> = []) =>
-  run.status === "queued" && run.queueHeld === true && !staysHeldRunIds.includes(run.id);
-
 const waitsForPause = (
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
   run: OrchestrationV2Run,
@@ -10335,7 +10332,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       !startsWhilePaused &&
       startsOrQueuesRun &&
       !worktreeSetupUnresolved
-        ? projection.runs.filter((run) => isReleasable(run, owed?.staysHeldRunIds))
+        ? projection.runs.filter((run) => ThreadPause.isReleasable(run, owed?.staysHeldRunIds))
         : [];
     // A pause's continuation behind the run it continues goes first; the queue follows it.
     const continuationQueuesFirst = owed !== undefined && shouldQueue && !worktreeSetupUnresolved;
@@ -17677,7 +17674,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     now: DateTime.Utc,
   ) =>
     Effect.forEach(
-      runs.filter((run) => isReleasable(run, staysHeldRunIds)),
+      runs.filter((run) => ThreadPause.isReleasable(run, staysHeldRunIds)),
       (run) =>
         emit(
           events,

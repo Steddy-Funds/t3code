@@ -921,6 +921,7 @@ const ownThread = new Set([
   "t3_thread_organize",
   "t3_mail_send",
   "t3_mail",
+  "t3_mail_screen",
   "t3_composer_panel",
   "t3_quick_actions",
 ]);

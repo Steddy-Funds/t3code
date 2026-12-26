@@ -27,6 +27,22 @@ export function resolveSnoozePresets(
   return resolveSharedSnoozePresets(now, snoozeOptions(timestampFormat, environmentId), resolve);
 }
 
+export function pickSnoozeChoice(
+  shown: ReadonlyArray<SnoozePreset>,
+  id: string,
+  timestampFormat: TimestampFormat,
+  environmentId: EnvironmentId,
+  resolve: MessageResolver = mSource,
+): SnoozePreset | undefined {
+  return pickSharedSnoozePreset({
+    shown,
+    id,
+    now: new Date(),
+    ...snoozeOptions(timestampFormat, environmentId),
+    resolve,
+  });
+}
+
 /** A shown menu choice as picked; see the shared `pickSnoozePreset`. */
 export function pickSnoozePreset(
   shown: ReadonlyArray<SnoozePreset>,
@@ -35,13 +51,7 @@ export function pickSnoozePreset(
   environmentId: EnvironmentId,
   resolve: MessageResolver = mSource,
 ): SnoozePreset | undefined {
-  const picked = pickSharedSnoozePreset({
-    shown,
-    id,
-    now: new Date(),
-    ...snoozeOptions(timestampFormat, environmentId),
-    resolve,
-  });
+  const picked = pickSnoozeChoice(shown, id, timestampFormat, environmentId, resolve);
   if (!picked) {
     toastManager.add({
       type: "warning",

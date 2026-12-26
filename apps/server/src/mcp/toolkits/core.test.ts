@@ -7,6 +7,7 @@ import {
   EnvironmentId,
   EventId,
   GitRefName,
+  MailId,
   MessageId,
   NodeId,
   OrchestratorMcpThreadReadResult,
@@ -58,6 +59,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as ThreadArtifacts from "../../persistence/ThreadArtifacts.ts";
+import { screenerChatOf } from "../../mailbox/mailScreenerChat.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -74,6 +76,7 @@ import * as EnvironmentHandlers from "./environment/handlers.ts";
 const environmentId = EnvironmentId.make("mcp-core-environment");
 const threadId = ThreadId.make("mcp-core-thread");
 const fullAccessThreadId = ThreadId.make("mcp-core-full-access-thread");
+const screeningChat = screenerChatOf(MailId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e11"));
 
 const declaredFailure = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
@@ -2034,6 +2037,7 @@ it.effect("saves a design file as it is, from where the thread may read, and fin
         const failed = yield* call("t3_record_note", { name: "taken", ...args });
         expect(declaredFailure(failed)).toMatchObject({ code: "invalid_request" });
       }
+      expect((yield* save("ux/link.feature", screeningChat)).isError).toBe(false);
       const listed = (query: string) =>
         call("t3_record_list", { query }, fullAccessThreadId).pipe(
           Effect.map(({ structuredContent }) =>
@@ -2086,7 +2090,11 @@ it.effect("saves a design file as it is, from where the thread may read, and fin
           Layer.provideMerge(
             layerCoreSupport({
               prefix: "t3-mcp-design-",
-              seedThreads: [shell(own, "auto"), shell(fullAccessThreadId, "full-access")],
+              seedThreads: [
+                shell(own, "auto"),
+                shell(fullAccessThreadId, "full-access"),
+                shell(screeningChat, "auto"),
+              ],
             }),
           ),
         ),

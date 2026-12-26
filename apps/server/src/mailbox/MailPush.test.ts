@@ -32,6 +32,7 @@ import {
   envelopeOf,
   key,
   layerMachine,
+  layerNoScreener,
   mailId,
   messageIdOf,
   overLink,
@@ -54,7 +55,6 @@ import {
   makePushTransport,
   parsePushEndpoint,
 } from "./mailPushEndpoint.ts";
-import * as MailScreener from "./MailScreener.ts";
 import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
@@ -902,7 +902,7 @@ describe("Mailbox.notify message text", () => {
         const services = yield* Layer.build(
           Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
             Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
-            Layer.provide(Layer.mergeAll(writerLayer, MailScreener.layer, pushLayer)),
+            Layer.provide(Layer.mergeAll(writerLayer, layerNoScreener, pushLayer)),
           ),
         );
         const mailbox = Context.get(services, Mailbox.Mailbox);

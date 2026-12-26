@@ -6,11 +6,11 @@ import {
   mailTag,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
-import type { MailProjectIcon, MailSummary } from "@t3tools/contracts";
+import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contracts";
 import { Link, useMatch } from "@tanstack/react-router";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { useMailboxState, useStuckMail } from "~/state/mailbox";
@@ -19,13 +19,7 @@ import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { ScrollArea } from "../ui/scroll-area";
 import { useSidebarMobile } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
-import {
-  AnsweredLine,
-  closeAnsweredMail,
-  MailAnsweredList,
-  openAnsweredMail,
-  useShowingAnsweredMail,
-} from "./MailAnswered";
+import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
 import { StuckMailNotice } from "./StuckMailNotice";
 
@@ -42,21 +36,17 @@ export function useOpenMailId(): string | null {
 export function MailQueue() {
   const mailbox = useMailboxState();
   const stuck = useStuckMail();
-  const showingAnswered = useShowingAnsweredMail();
+  const list = useEffectiveMailList(mailbox);
   return (
     <>
       <ScrollArea className="min-h-0 flex-1">
         <div className="@container/mail-queue flex flex-col gap-0.5 px-(--sidebar-content-inset) py-2">
           {mailbox.state === "loading" ? <LoadingRows /> : null}
           {mailbox.state === "ready" ? (
-            showingAnswered ? (
-              <MailAnsweredList
-                environmentId={mailbox.environmentId}
-                view={mailbox.view}
-                onBack={closeAnsweredMail}
-              />
+            list !== "queue" ? (
+              <MailSublist list={list} environmentId={mailbox.environmentId} view={mailbox.view} />
             ) : (
-              <MailRows view={mailbox.view} />
+              <MailRows environmentId={mailbox.environmentId} view={mailbox.view} />
             )
           ) : null}
         </div>
@@ -86,7 +76,7 @@ export function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next.focus();
 }
 
-function MailRows({ view }: { view: MailboxView }) {
+function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view: MailboxView }) {
   const gt = useGT();
   const openMailId = useOpenMailId();
   const mails = mailQueue(view.mails);
@@ -124,7 +114,7 @@ function MailRows({ view }: { view: MailboxView }) {
           ))}
         </ul>
       ) : null}
-      <AnsweredLine hasQueue={mails.length > 0} onOpen={openAnsweredMail} />
+      <MailListLinks environmentId={environmentId} view={view} hasQueue={mails.length > 0} />
     </>
   );
 }
@@ -133,33 +123,37 @@ export function MailRow({
   mail,
   icon,
   isOpen,
+  time,
+  action,
 }: {
   mail: MailSummary;
   icon: MailProjectIcon | null | undefined;
   isOpen: boolean;
+  time?: ReactNode;
+  action?: ReactNode;
 }) {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const beingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
   return (
-    <Link
-      to="/mailbox/$mailId"
-      params={{ mailId: mail.id }}
-      aria-current={isOpen ? "page" : undefined}
-      onClick={() => {
-        if (isMobile) setOpenMobile(false);
-      }}
+    <div
       className={cn(
-        "flex w-full min-w-0 gap-2 rounded-lg px-2 py-1.5 outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
+        "relative grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] rounded-lg px-2 py-1.5",
         isOpen
           ? "bg-sidebar-row-active forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
           : "hover:bg-sidebar-row-hover",
       )}
     >
-      <span className="flex h-5 shrink-0 items-center">
-        <MailIcon icon={icon} origin={mail.origin} />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex h-5 min-w-0 items-center gap-2 text-sm">
+      <Link
+        to="/mailbox/$mailId"
+        params={{ mailId: mail.id }}
+        aria-current={isOpen ? "page" : undefined}
+        onClick={() => {
+          if (isMobile) setOpenMobile(false);
+        }}
+        className="col-span-2 col-start-1 row-span-2 row-start-1 grid grid-cols-subgrid grid-rows-subgrid outline-hidden after:absolute after:inset-0 after:rounded-lg after:ring-ring focus-visible:after:ring-2 focus-visible:after:ring-inset"
+      >
+        <span className="col-span-2 flex h-5 min-w-0 items-center gap-2 text-sm">
+          <MailIcon icon={icon} origin={mail.origin} />
           <span
             className={cn(
               "min-w-0 flex-1 truncate",
@@ -173,15 +167,25 @@ export function MailRow({
             {mail.title}
           </span>
           <span className="shrink-0 text-2xs tabular-nums text-sidebar-muted-foreground">
-            {beingWritten ? <T>Writing…</T> : <RelativeTimeLabel timestamp={mailRowTime(mail)} />}
+            {time ??
+              (beingWritten ? (
+                <T>Writing…</T>
+              ) : (
+                <RelativeTimeLabel timestamp={mailRowTime(mail)} />
+              ))}
           </span>
         </span>
-        <span className="flex h-4.5 min-w-0 items-center gap-2 text-2xs text-sidebar-muted-foreground">
+        <span className="flex h-4.5 min-w-0 items-center gap-2 ps-6 text-2xs text-sidebar-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{mailAgentName(mail.origin)}</span>
-          <MailTagBadge mail={mail} />
+          {action ? null : <MailTagBadge mail={mail} />}
         </span>
-      </span>
-    </Link>
+      </Link>
+      {action ? (
+        <div className="pointer-events-none relative col-start-2 row-start-2 flex h-4.5 items-center ps-2 text-2xs [&>*]:pointer-events-auto">
+          {action}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

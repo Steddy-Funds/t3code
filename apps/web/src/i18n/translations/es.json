@@ -1462,6 +1462,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Revisó el correo",
+  "085f0e8f5963f035": "Intentó revisar el correo",
   "f3bc0766ea1bd8df": "Listó los correos",
   "3c16b46f6baa45a2": "Intentó listar los correos",
   "1e6e81e23532c670": [
@@ -28412,5 +28414,43 @@
       "v": "v"
     },
     " comentarios por respuesta."
-  ]
+  ],
+  "239e02315a53e240": "Mensaje",
+  "22c3f74b661aa973": ["Por ", ["writer"]],
+  "13b82c9c44fd37c4": "Ver mensaje resumido",
+  "c5cef962664c63f1": "Mensaje original",
+  "31e588b657f61760": "Mostrando el mensaje original",
+  "9f8c8420d7fd325b": "Ver mensaje resumido",
+  "f28a6dd2e5c4e2e7": "Elegir fecha de regreso",
+  "10525b9d5f72e872": "Editar opciones de tiempo",
+  "34892cdfe4c4c129": "Se perdió la conexión",
+  "d1d759e4c7a6cd4a": [
+    "Es posible que «",
+    ["mail"],
+    "» ya se haya pospuesto. La lista se actualizará cuando vuelvas a estar en línea."
+  ],
+  "6bae053f82e9c606": "Es posible que esto ya se haya deshecho. La lista se actualizará cuando vuelvas a estar en línea.",
+  "b49cc3f8407c84b9": "La máquina del buzón necesita una versión más reciente de T3 Code para hacer eso.",
+  "a32eae7d0c61c82d": "Posponer hasta",
+  "7fa8f0b7ebc57296": "Posponer hasta",
+  "7a1b563637e91f13": "Posponer durante",
+  "0199b556ba125874": "Posponer",
+  "1656d4d1c5ec967b": "Posponer",
+  "841005f07ce84d4d": ["«", ["mail"], "»: no pospuesto"],
+  "9af34eeec7d2d597": "No se pudo posponer el mensaje",
+  "6899b043726cca2a": "Esa hora ya pasó. Elige otra.",
+  "2fb0add55a14ceb7": ["«", ["mail"], "»: no recuperado"],
+  "2f88b1fcd84a0c17": ["Pospuesto hasta ", ["when"]],
+  "195b10b09743fc6c": [
+    "Es posible que «",
+    ["mail"],
+    "» ya haya vuelto. La lista se actualizará cuando vuelvas a estar en línea."
+  ],
+  "83f9e0d063c6d52d": "Traer ahora",
+  "189bc5dc87d208c7": "Correos pospuestos",
+  "c9ee04b0f7713b87": "Pospuestos",
+  "dd02fa6f15d1ff8c": "Filtrado por",
+  "c7ef6e2f465cc849": "Revisa el correo nuevo según tus reglas antes de que te llegue.",
+  "5aab6ca9e6fb8c2e": "No se pudo cambiar quién filtra el correo",
+  "fac64c9c5fd171df": "correo buzón agente de políticas filtro hilo reglas"
 }

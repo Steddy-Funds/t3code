@@ -138,10 +138,7 @@ describe("mailRouteParams", () => {
   it("matches full and two-segment mail routes and rejects navigated-away states", () => {
     const fullState = {
       index: 1,
-      routes: [
-        { name: "Home" },
-        { name: "Mail", params: { environmentId: ENV, mailId: MAIL_A } },
-      ],
+      routes: [{ name: "Home" }, { name: "Mail", params: { environmentId: ENV, mailId: MAIL_A } }],
     } as unknown as NavigationState;
     const bareState = {
       index: 0,

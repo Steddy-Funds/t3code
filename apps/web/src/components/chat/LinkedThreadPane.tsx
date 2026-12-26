@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isLinkedThreadWorking, linkedThreadFailure } from "@t3tools/client-runtime/linked-thread";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -229,6 +230,7 @@ export function LinkedThread(props: {
         <ReadOnlyThreadTimeline
           // No ":" so the timeline finds no environment thread behind the key.
           threadKey={`linked-${encodeURIComponent(surface.id)}`}
+          messageJumpThreadKey={scopedThreadKey(surface.environmentId, surface.threadId)}
           projection={projection}
           historyControls={historyControls}
           turnItemSource={turnItemSource}

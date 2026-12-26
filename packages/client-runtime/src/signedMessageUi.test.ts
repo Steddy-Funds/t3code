@@ -845,6 +845,17 @@ describe("Review findings regression guards (Cluster A)", () => {
       laterFromSigner: { signed: 0, unsigned: 0 },
     };
     expect(quoteCardStanding(quote, { keys: [] })).toBe("unsigned");
+    expect(quoteCardStanding(quote, null)).toBe("unsigned");
+    expect(resolveQuoteProofDisplay(quote, { keys: [] }).display).toMatchObject({
+      visible: false,
+      effectiveStanding: "unsigned",
+      rosterKey: null,
+    });
+    expect(resolveQuoteProofDisplay(quote, null).display).toMatchObject({
+      visible: false,
+      effectiveStanding: "unsigned",
+      rosterKey: null,
+    });
     expect(formatShortFingerprint(FP_MARA)).toBe("9900 AABB CCDD 1122");
     expect(
       isOwnDesktopKey(

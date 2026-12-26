@@ -1352,7 +1352,11 @@ function UserTimelineRow({
             ? handleSignMessage
             : undefined
         }
-        onOpenMessageRef={(ref) => ctx.onOpenThread(ref.threadId, ref.environmentId)}
+        onOpenMessageRef={(ref) =>
+          ctx.onOpenMessageRef
+            ? ctx.onOpenMessageRef(ref)
+            : ctx.onOpenThread(ref.threadId, ref.environmentId)
+        }
       />
     ) : null;
   const footerActions =

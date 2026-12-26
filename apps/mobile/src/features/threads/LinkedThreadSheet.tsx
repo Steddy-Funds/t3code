@@ -4,6 +4,7 @@ import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   isLinkedThreadWorking,
   linkedThreadFailure,
@@ -21,7 +22,7 @@ import {
   transitionThreadHistoryAutoLoad,
   type ThreadHistoryAutoLoadState,
 } from "@t3tools/client-runtime/state/threads";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, type MessageId, ThreadId } from "@t3tools/contracts";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import type * as React from "react";
@@ -48,7 +49,21 @@ import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import type { LinkedThreadRouteParams } from "./linkedThreadRoute";
 import { ReadOnlyComposerBar } from "./ReadOnlyComposerBar";
 import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./thread-inspector-header";
+import {
+  finishThreadMessageJump,
+  pendingThreadMessageJump,
+  subscribeThreadMessageJump,
+} from "./threadMessageJump";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
+
+const LINKED_JUMP_MAX_HISTORY_PAGES = 20;
+const LINKED_JUMP_HIGHLIGHT_MS = 1_800;
+
+function linkedEntryMatchesMessage(entry: ThreadFeedEntry, messageId: MessageId): boolean {
+  if (entry.type === "message") return entry.message.id === messageId;
+  if (entry.type === "sent-message") return entry.id === messageId;
+  return false;
+}
 
 function ActivityRow(props: {
   readonly activity: ThreadFeedActivity;
@@ -299,6 +314,22 @@ export function LinkedThreadView(props: {
     view !== null && view.thread.historyCursor !== null && view.history.failed;
   const lastLayoutHadHistoryError = useRef(false);
   const linkedThreadKey = `${target.viaEnvironmentId}:${target.environmentId}:${target.threadId}`;
+  const jumpThreadKey = scopedThreadKey(target.environmentId, target.threadId);
+  const jumpMessageId = useSyncExternalStore(subscribeThreadMessageJump, () =>
+    pendingThreadMessageJump(jumpThreadKey),
+  );
+  const [highlightedMessageId, setHighlightedMessageId] = useState<MessageId | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const entryPositionsRef = useRef(new Map<string, number>());
+  const [entryLayoutVersion, setEntryLayoutVersion] = useState(0);
+  const jumpHistoryPagesRef = useRef<{ messageId: MessageId | null; pages: number }>({
+    messageId: null,
+    pages: 0,
+  });
+  const jumpTargetEntry =
+    jumpMessageId === null
+      ? undefined
+      : feed.find((entry) => linkedEntryMatchesMessage(entry, jumpMessageId));
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
     INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
   );
@@ -406,6 +437,53 @@ export function LinkedThreadView(props: {
       }),
     [historyHasMore, historyLeadingItemId, historyLoading, linkedThreadKey, showHistoryError],
   );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pages earlier history in the read-only linked thread until a jump target loads or history runs out
+  useEffect(() => {
+    if (jumpMessageId === null || view === null || projection === null) return;
+    if (jumpTargetEntry !== undefined) return;
+    if (view.history.loading) return;
+    if (jumpHistoryPagesRef.current.messageId !== jumpMessageId) {
+      jumpHistoryPagesRef.current = { messageId: jumpMessageId, pages: 0 };
+    }
+    if (
+      view.thread.historyCursor === null ||
+      showHistoryError ||
+      jumpHistoryPagesRef.current.pages >= LINKED_JUMP_MAX_HISTORY_PAGES
+    ) {
+      finishThreadMessageJump(jumpThreadKey);
+      return;
+    }
+    atEnd.current = false;
+    jumpHistoryPagesRef.current.pages += 1;
+    view.loadEarlier();
+  }, [
+    jumpMessageId,
+    jumpTargetEntry,
+    jumpThreadKey,
+    projection,
+    showHistoryError,
+    view,
+    view?.history.loading,
+    view?.thread.historyCursor,
+  ]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the read-only linked thread to the jump target once its layout position is measured
+  useEffect(() => {
+    if (jumpMessageId === null || jumpTargetEntry === undefined) return;
+    const y = entryPositionsRef.current.get(jumpTargetEntry.id);
+    if (y === undefined) return;
+    atEnd.current = false;
+    hasInitializedScrollRef.current = true;
+    scroll.current?.scrollTo({ y: Math.max(0, y - 24), animated: true });
+    setHighlightedMessageId(jumpMessageId);
+    if (highlightTimerRef.current !== null) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => {
+      highlightTimerRef.current = null;
+      setHighlightedMessageId((current) => (current === jumpMessageId ? null : current));
+    }, LINKED_JUMP_HIGHLIGHT_MS);
+    finishThreadMessageJump(jumpThreadKey);
+  }, [entryLayoutVersion, jumpMessageId, jumpTargetEntry, jumpThreadKey]);
+
   const working = projection !== null && isLinkedThreadWorking(projection);
   const connection = useConnectLinkedEnvironment(target);
   const connectState = connection.state;
@@ -419,6 +497,10 @@ export function LinkedThreadView(props: {
       if (autoLoadSettleFrameRef.current !== null) {
         cancelAnimationFrame(autoLoadSettleFrameRef.current);
         autoLoadSettleFrameRef.current = null;
+      }
+      if (highlightTimerRef.current !== null) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
       }
     };
   }, []);
@@ -531,6 +613,7 @@ export function LinkedThreadView(props: {
               return;
             }
             if (
+              jumpMessageId === null &&
               atEnd.current &&
               !historyErrorChanged &&
               (historyAutoLoadRef.current.phase === "idle" ||
@@ -583,9 +666,28 @@ export function LinkedThreadView(props: {
                   <T>Nothing in this thread yet.</T>
                 </Text>
               ) : null}
-              {feed.map((entry) => (
-                <LinkedThreadEntry key={entry.id} entry={entry} target={target} />
-              ))}
+              {feed.map((entry) => {
+                const highlighted =
+                  highlightedMessageId !== null &&
+                  linkedEntryMatchesMessage(entry, highlightedMessageId);
+                return (
+                  <View
+                    key={entry.id}
+                    className={highlighted ? "rounded-2xl bg-accent/15 p-1" : undefined}
+                    onLayout={({ nativeEvent }) => {
+                      const nextY = nativeEvent.layout.y;
+                      if (entryPositionsRef.current.get(entry.id) !== nextY) {
+                        entryPositionsRef.current.set(entry.id, nextY);
+                        if (jumpTargetEntry?.id === entry.id) {
+                          setEntryLayoutVersion((version) => version + 1);
+                        }
+                      }
+                    }}
+                  >
+                    <LinkedThreadEntry entry={entry} target={target} />
+                  </View>
+                );
+              })}
               {failure === null ? null : <FailureCard failure={failure} stale onRetry={retry} />}
             </>
           )}

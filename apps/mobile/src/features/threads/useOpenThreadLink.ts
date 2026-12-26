@@ -1,10 +1,12 @@
 import { RegistryContext } from "@effect/atom-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, MessageId, ScopedThreadRef } from "@t3tools/contracts";
 import { useContext } from "react";
 
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { environmentPresentations } from "../../state/presentation";
+import { requestThreadMessageJump } from "./threadMessageJump";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
 /**
@@ -16,7 +18,14 @@ export function useOpenThreadLink(viaEnvironmentId: EnvironmentId | null) {
   const openThread = useOpenLinkedThread();
   const openLinkedRead = useOpenLinkedThreadRead();
   const linkedEnvironments = useLinkedEnvironments(viaEnvironmentId);
-  return (thread: ScopedThreadRef, title: string | null = null) => {
+  return (
+    thread: ScopedThreadRef,
+    title: string | null = null,
+    messageId?: MessageId | undefined,
+  ) => {
+    if (messageId !== undefined) {
+      requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.threadId), messageId);
+    }
     const label = linkedEnvironments.get(thread.environmentId);
     const own = registry.get(environmentPresentations.presentationAtom(thread.environmentId));
     if (

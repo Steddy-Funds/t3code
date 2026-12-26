@@ -3522,7 +3522,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           description: (
             <button
               type="button"
-              className="cursor-pointer hover:text-foreground"
+              className="max-w-full cursor-pointer truncate align-bottom hover:text-foreground"
               onClick={() => {
                 const { citation } = replyTo;
                 const source = readThreadShell(
@@ -3547,16 +3547,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           id: "replacing-message",
           variant: "default",
           icon: <RefreshCwIcon />,
-          title: (
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0 font-medium">
-                {gt({ context: "banner title; the message being replaced follows" })`Replacing`}
-              </span>
-              <span className="min-w-0 truncate text-muted-foreground">
-                {replacingMessage.preview}
-              </span>
-            </span>
-          ),
+          title: gt({ context: "banner title; the message being replaced follows" })`Replacing`,
+          description: replacingMessage.preview,
           dismissLabel: gt`Cancel replace`,
           ...(!speechInput.freezesEditor && {
             onDismiss: () => setComposerReplacingMessage(composerDraftTarget, null),

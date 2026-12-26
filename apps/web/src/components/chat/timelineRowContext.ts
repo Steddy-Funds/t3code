@@ -14,6 +14,7 @@ import type {
 import {
   type EnvironmentId,
   type MessageId,
+  type MessageRef,
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ScopedThreadRef,
@@ -116,6 +117,8 @@ export interface TimelineRowSharedState {
     /** How the click asked to open a subagent or side chat; a plain click when absent. */
     intent?: SideThreadOpenIntent,
   ) => void;
+  /** Opens the thread holding `ref` and scrolls to `ref.messageId`. */
+  onOpenMessageRef?: ((ref: MessageRef) => void) | undefined;
   workflowOpening: WorkflowOpening | null;
   /** Absent hides "Fork from this response", as in the guest view. */
   onForkFromRun:

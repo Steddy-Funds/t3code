@@ -22206,8 +22206,8 @@
   "8a87fc86137536a5": "工作表",
   "397d7cee615a9376": [["count"], "+ 页"],
   "36e79f10e316305e": "预览仅限 1,000 页。",
-  "cb3c370029f3b349": "Couldn't save dictated reply: too long for one message",
-  "7b4549a40d8164d1": "Couldn't save dictated reply",
+  "cb3c370029f3b349": "无法保存听写回复：单条消息过长",
+  "7b4549a40d8164d1": "无法保存听写回复",
   "3cc486f46aa4c995": "上一组",
   "87f7df408602b76f": "下一组",
   "76849f77dcd74b79": "更改前",
@@ -26487,8 +26487,9 @@
   "1f8f9f8881e49dfb": "无法加载",
   "5da611e4cc8a97a8": "原始消息",
   "b73ae6607294e30c": ["查看第 ", ["row"], " 行"],
-  "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
-  "5e1682bc422e336e": "Only one mail is left in this bundle. Click the button on this mail to send it.",
+  "e3f0ce00e70cd833": ["未保留“", ["action"], "”"],
+  "5e1682bc422e336e": "此分组中只剩一封邮件。请点击该邮件上的按钮发送。",
+  "63c0feebe79f2c3f": "无法保留共享回复",
   "dc0b5eb975b1bfa8": ["单条消息过长。请缩短共同回复或第 ", ["row"], " 行的备注。"],
   "ce13e1b07d63acaf": "单条消息过长。请缩短此备注或共同回复。",
   "03e8b946c7e923b6": "未发送任何内容：此邮件包中的一封邮件有新消息",
@@ -26504,30 +26505,25 @@
   "98a064e1084afe47": "发送前有一封邮件离开了此邮件包。请查看其余行后再发送。",
   "ab405c12a2e8d091": ["未发送任何内容：“", ["mail"], "”已变更"],
   "5df476d5d291cc2a": "请查看更新后的行后再发送。",
-  "a7f35d2f24cb7601": [
-    "You left \"",
-    ["bundle"],
-    "\" before dictation finished. Your words were kept in the draft."
-  ],
-  "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
+  "a7f35d2f24cb7601": ["你在听写完成前离开了“", ["bundle"], "”。你的内容已保留在草稿中。"],
+  "aea3f3237504fc05": ["你在听写完成前离开了“", ["bundle"], "”。"],
   "f4d0727fc3f4e9ae": ["第 ", ["row"], " 行（“", ["mail"], "”）没有可发送的内容"],
   "a380f41a89c32b6a": "请先回复该行或在输入框中添加备注，然后再发送。",
   "1d09e159cbfe5117": ["请检查第 ", ["row"], " 行的回答后重试。"],
   "b58e8320e37edeb6": ["无法在“", ["mail"], "”上恢复“", ["action"], "”"],
-  "79dacc4455f93659": "此操作不再可用。发送前请选择其他选项或编辑回复。",
-  "ac9c770edeba50fa": ["第 ", ["row"], " 行不再提供此操作。发送前请选择其他选项或编辑回复。"],
-  "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
+  "697380d76660a1e0": "此行在你发送后已发生变化。重新发送前请先查看最新消息。",
+  "b0eb4248b02f25c8": ["第 ", ["row"], " 行在你发送后已发生变化。重新发送前请先查看最新消息。"],
+  "440c5a411de1221f": ["“", ["mail"], "”上的“", ["action"], "”"],
   "5263587877cd9d44": [
-    "Couldn't restore ",
+    "无法恢复 ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " picked action"],
-        "other": [["count"], " picked actions"]
+        "other": [["count"], " 个已选操作"]
       }
     ]
   ],
-  "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
+  "e9b217ab43753d0e": [["items"], "。发送前请选择其他选项或编辑你的回复。"],
   "e64d0e82ac82a7db": ["完成 (", ["count"], ")"]
 }

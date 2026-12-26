@@ -28047,6 +28047,7 @@
   "b73ae6607294e30c": ["View row ", ["row"]],
   "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
   "5e1682bc422e336e": "Only one mail is left in this bundle. Click the button on this mail to send it.",
+  "63c0feebe79f2c3f": "Couldn't keep shared reply",
   "dc0b5eb975b1bfa8": [
     "Too long for one message. Shorten the shared reply or row ",
     ["row"],
@@ -28080,11 +28081,11 @@
   "a380f41a89c32b6a": "Answer this row or add a note in the composer, then send again.",
   "1d09e159cbfe5117": ["Check your answer on row ", ["row"], " and try again."],
   "b58e8320e37edeb6": ["Couldn't restore \"", ["action"], "\" on \"", ["mail"], "\""],
-  "79dacc4455f93659": "This action is no longer offered. Pick another option or edit your reply before sending.",
-  "ac9c770edeba50fa": [
+  "697380d76660a1e0": "This row changed after you sent it. Check the latest message before sending again.",
+  "b0eb4248b02f25c8": [
     "Row ",
     ["row"],
-    " no longer offers this action. Pick another option or edit your reply before sending."
+    " changed after you sent it. Check the latest message before sending again."
   ],
   "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
   "5263587877cd9d44": [

@@ -25597,8 +25597,8 @@
   "8a87fc86137536a5": "Arkusze",
   "397d7cee615a9376": [["count"], "+ stron"],
   "36e79f10e316305e": "Podgląd ograniczony do 1000 stron.",
-  "cb3c370029f3b349": "Couldn't save dictated reply: too long for one message",
-  "7b4549a40d8164d1": "Couldn't save dictated reply",
+  "cb3c370029f3b349": "Nie udało się zapisać podyktowanej odpowiedzi: za długa jak na jedną wiadomość",
+  "7b4549a40d8164d1": "Nie udało się zapisać podyktowanej odpowiedzi",
   "3cc486f46aa4c995": "Poprzednia para",
   "87f7df408602b76f": "Następna para",
   "76849f77dcd74b79": "Przed",
@@ -30523,8 +30523,9 @@
   "1f8f9f8881e49dfb": "Nie udało się wczytać",
   "5da611e4cc8a97a8": "Oryginalna wiadomość",
   "b73ae6607294e30c": ["Pokaż wiersz ", ["row"]],
-  "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
-  "5e1682bc422e336e": "Only one mail is left in this bundle. Click the button on this mail to send it.",
+  "e3f0ce00e70cd833": ["Nie zachowano akcji „", ["action"], "”"],
+  "5e1682bc422e336e": "W tej paczce została już tylko jedna wiadomość. Kliknij przycisk w tej wiadomości, aby ją wysłać.",
+  "63c0feebe79f2c3f": "Nie udało się zachować wspólnej odpowiedzi",
   "dc0b5eb975b1bfa8": [
     "Za długie na jedną wiadomość. Skróć wspólną odpowiedź lub notatkę w wierszu ",
     ["row"],
@@ -30549,33 +30550,35 @@
   "ab405c12a2e8d091": ["Nic nie wysłano: „", ["mail"], "” się zmieniła"],
   "5df476d5d291cc2a": "Sprawdź zaktualizowany wiersz i wyślij ponownie.",
   "a7f35d2f24cb7601": [
-    "You left \"",
+    "Opuszczono „",
     ["bundle"],
-    "\" before dictation finished. Your words were kept in the draft."
+    "” przed zakończeniem dyktowania. Twoje słowa zostały zachowane w wersji roboczej."
   ],
-  "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
+  "aea3f3237504fc05": ["Opuszczono „", ["bundle"], "” przed zakończeniem dyktowania."],
   "f4d0727fc3f4e9ae": ["Wiersz ", ["row"], " („", ["mail"], "”) nie ma nic do wysłania"],
   "a380f41a89c32b6a": "Odpowiedz w tym wierszu lub dodaj notatkę w polu odpowiedzi, a potem wyślij ponownie.",
   "1d09e159cbfe5117": ["Sprawdź odpowiedź w wierszu ", ["row"], " i spróbuj ponownie."],
   "b58e8320e37edeb6": ["Nie udało się przywrócić „", ["action"], "” w „", ["mail"], "”"],
-  "79dacc4455f93659": "Ta akcja nie jest już dostępna. Wybierz inną opcję lub edytuj odpowiedź przed wysłaniem.",
-  "ac9c770edeba50fa": [
+  "697380d76660a1e0": "Ten wiersz zmienił się po wysłaniu. Sprawdź najnowszą wiadomość przed ponownym wysłaniem.",
+  "b0eb4248b02f25c8": [
     "Wiersz ",
     ["row"],
-    " nie oferuje już tej akcji. Wybierz inną opcję lub edytuj odpowiedź przed wysłaniem."
+    " zmienił się po wysłaniu. Sprawdź najnowszą wiadomość przed ponownym wysłaniem."
   ],
-  "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
+  "440c5a411de1221f": ["„", ["action"], "” w „", ["mail"], "”"],
   "5263587877cd9d44": [
-    "Couldn't restore ",
+    "Nie udało się przywrócić ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " picked action"],
-        "other": [["count"], " picked actions"]
+        "one": [["count"], " wybranej akcji"],
+        "few": [["count"], " wybranych akcji"],
+        "many": [["count"], " wybranych akcji"],
+        "other": [["count"], " wybranej akcji"]
       }
     ]
   ],
-  "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
+  "e9b217ab43753d0e": [["items"], ". Wybierz inne opcje lub edytuj odpowiedź przed wysłaniem."],
   "e64d0e82ac82a7db": ["Gotowe (", ["count"], ")"]
 }

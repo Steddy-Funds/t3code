@@ -22619,8 +22619,8 @@
   "8a87fc86137536a5": "시트",
   "397d7cee615a9376": [["count"], "+페이지"],
   "36e79f10e316305e": "미리 보기는 1,000페이지로 제한됩니다.",
-  "cb3c370029f3b349": "Couldn't save dictated reply: too long for one message",
-  "7b4549a40d8164d1": "Couldn't save dictated reply",
+  "cb3c370029f3b349": "받아쓴 답장을 저장할 수 없습니다: 한 메시지에 너무 깁니다",
+  "7b4549a40d8164d1": "받아쓴 답장을 저장할 수 없습니다",
   "3cc486f46aa4c995": "이전 쌍",
   "87f7df408602b76f": "다음 쌍",
   "76849f77dcd74b79": "변경 전",
@@ -27032,8 +27032,9 @@
   "1f8f9f8881e49dfb": "불러올 수 없음",
   "5da611e4cc8a97a8": "원본 메시지",
   "b73ae6607294e30c": ["행 ", ["row"], " 보기"],
-  "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
-  "5e1682bc422e336e": "Only one mail is left in this bundle. Click the button on this mail to send it.",
+  "e3f0ce00e70cd833": ["\"", ["action"], "\"이(가) 유지되지 않았습니다"],
+  "5e1682bc422e336e": "이 묶음에 메일이 하나만 남았습니다. 보내려면 이 메일의 버튼을 클릭하세요.",
+  "63c0feebe79f2c3f": "공통 답장을 유지할 수 없습니다",
   "dc0b5eb975b1bfa8": [
     "메시지 하나에 넣기에는 너무 깁니다. 공통 답장이나 ",
     ["row"],
@@ -27062,33 +27063,33 @@
   "ab405c12a2e8d091": ["아무것도 전송되지 않았습니다: \"", ["mail"], "\" 메일이 변경되었습니다"],
   "5df476d5d291cc2a": "업데이트된 행을 확인한 뒤 다시 보내세요.",
   "a7f35d2f24cb7601": [
-    "You left \"",
+    "받아쓰기가 끝나기 전에 \"",
     ["bundle"],
-    "\" before dictation finished. Your words were kept in the draft."
+    "\"에서 나갔습니다. 입력한 내용은 임시 저장에 보관되었습니다."
   ],
-  "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
+  "aea3f3237504fc05": ["받아쓰기가 끝나기 전에 \"", ["bundle"], "\"에서 나갔습니다."],
   "f4d0727fc3f4e9ae": ["행 ", ["row"], "(“", ["mail"], "”)에 보낼 내용이 없습니다"],
   "a380f41a89c32b6a": "이 행에 답하거나 입력창에 메모를 추가한 뒤 다시 보내세요.",
   "1d09e159cbfe5117": ["행 ", ["row"], "의 답변을 확인하고 다시 시도하세요."],
   "b58e8320e37edeb6": ["“", ["mail"], "”에서 “", ["action"], "” 작업을 복원하지 못했습니다"],
-  "79dacc4455f93659": "이 작업은 더 이상 제공되지 않습니다. 보내기 전에 다른 옵션을 선택하거나 답변을 수정하세요.",
-  "ac9c770edeba50fa": [
-    "행 ",
+  "697380d76660a1e0": "보낸 뒤에 이 행이 변경되었습니다. 다시 보내기 전에 최신 메시지를 확인하세요.",
+  "b0eb4248b02f25c8": [
+    "보낸 뒤에 ",
     ["row"],
-    "에서는 이 작업이 더 이상 제공되지 않습니다. 보내기 전에 다른 옵션을 선택하거나 답변을 수정하세요."
+    "행이 변경되었습니다. 다시 보내기 전에 최신 메시지를 확인하세요."
   ],
-  "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
+  "440c5a411de1221f": ["\"", ["mail"], "\"의 \"", ["action"], "\""],
   "5263587877cd9d44": [
-    "Couldn't restore ",
+    "선택한 작업 ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " picked action"],
-        "other": [["count"], " picked actions"]
+        "other": [["count"], "개"]
       }
-    ]
+    ],
+    "를 복원할 수 없습니다"
   ],
-  "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
+  "e9b217ab43753d0e": [["items"], ". 보내기 전에 다른 옵션을 선택하거나 답장을 수정하세요."],
   "e64d0e82ac82a7db": ["완료 (", ["count"], ")"]
 }

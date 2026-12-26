@@ -23971,8 +23971,8 @@
   "8a87fc86137536a5": "Feuilles",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Aperçu limité à 1 000 pages.",
-  "cb3c370029f3b349": "Couldn't save dictated reply: too long for one message",
-  "7b4549a40d8164d1": "Couldn't save dictated reply",
+  "cb3c370029f3b349": "Impossible d’enregistrer la réponse dictée : trop longue pour un seul message",
+  "7b4549a40d8164d1": "Impossible d’enregistrer la réponse dictée",
   "3cc486f46aa4c995": "Paire précédente",
   "87f7df408602b76f": "Paire suivante",
   "76849f77dcd74b79": "Avant",
@@ -28689,8 +28689,9 @@
   "1f8f9f8881e49dfb": "Impossible de charger",
   "5da611e4cc8a97a8": "Message d'origine",
   "b73ae6607294e30c": ["Voir la ligne ", ["row"]],
-  "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
-  "5e1682bc422e336e": "Only one mail is left in this bundle. Click the button on this mail to send it.",
+  "e3f0ce00e70cd833": ["« ", ["action"], " » n’a pas été conservée"],
+  "5e1682bc422e336e": "Il ne reste qu’un seul message dans ce lot. Cliquez sur le bouton de ce message pour l’envoyer.",
+  "63c0feebe79f2c3f": "Impossible de conserver la réponse partagée",
   "dc0b5eb975b1bfa8": [
     "Trop long pour un seul message. Raccourcissez la réponse commune ou la note de la ligne ",
     ["row"],
@@ -28715,33 +28716,36 @@
   "ab405c12a2e8d091": ["Rien n’a été envoyé : « ", ["mail"], " » a changé"],
   "5df476d5d291cc2a": "Vérifiez la ligne mise à jour, puis renvoyez.",
   "a7f35d2f24cb7601": [
-    "You left \"",
+    "Vous avez quitté « ",
     ["bundle"],
-    "\" before dictation finished. Your words were kept in the draft."
+    " » avant la fin de la dictée. Vos mots ont été conservés dans le brouillon."
   ],
-  "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
+  "aea3f3237504fc05": ["Vous avez quitté « ", ["bundle"], " » avant la fin de la dictée."],
   "f4d0727fc3f4e9ae": ["La ligne ", ["row"], " (« ", ["mail"], " ») n’a rien à envoyer"],
   "a380f41a89c32b6a": "Répondez à cette ligne ou ajoutez une note dans le champ de réponse, puis renvoyez.",
   "1d09e159cbfe5117": ["Vérifiez votre réponse à la ligne ", ["row"], " et réessayez."],
   "b58e8320e37edeb6": ["Impossible de restaurer « ", ["action"], " » sur « ", ["mail"], " »"],
-  "79dacc4455f93659": "Cette action n’est plus proposée. Choisissez une autre option ou modifiez votre réponse avant d’envoyer.",
-  "ac9c770edeba50fa": [
+  "697380d76660a1e0": "Cette ligne a changé après votre envoi. Vérifiez le dernier message avant de renvoyer.",
+  "b0eb4248b02f25c8": [
     "La ligne ",
     ["row"],
-    " ne propose plus cette action. Choisissez une autre option ou modifiez votre réponse avant d’envoyer."
+    " a changé après votre envoi. Vérifiez le dernier message avant de renvoyer."
   ],
-  "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
+  "440c5a411de1221f": ["« ", ["action"], " » sur « ", ["mail"], " »"],
   "5263587877cd9d44": [
-    "Couldn't restore ",
+    "Impossible de restaurer ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " picked action"],
-        "other": [["count"], " picked actions"]
+        "one": [["count"], " action sélectionnée"],
+        "other": [["count"], " actions sélectionnées"]
       }
     ]
   ],
-  "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
+  "e9b217ab43753d0e": [
+    ["items"],
+    ". Choisissez d’autres options ou modifiez votre réponse avant d’envoyer."
+  ],
   "e64d0e82ac82a7db": ["Terminé (", ["count"], ")"]
 }

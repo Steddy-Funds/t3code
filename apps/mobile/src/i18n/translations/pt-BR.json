@@ -6106,6 +6106,88 @@
   "6783923ca6581fcb": "Tentou ler o TalkTo",
   "75d7bfffbbe16453": "Saiu do TalkTo",
   "519f58bd17a2e607": "Tentou sair do TalkTo",
+  "cfcd300779a70693": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Enviou ", ["count"], " e-mail"],
+        "other": ["Enviou ", ["count"], " e-mails"]
+      }
+    ]
+  ],
+  "3ff31484d7397070": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou enviar ", ["count"], " e-mail"],
+        "other": ["Tentou enviar ", ["count"], " e-mails"]
+      }
+    ]
+  ],
+  "f3bc0766ea1bd8df": "Listou os e-mails",
+  "3c16b46f6baa45a2": "Tentou listar os e-mails",
+  "1e6e81e23532c670": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leu ", ["count"], " e-mail"],
+        "other": ["Leu ", ["count"], " e-mails"]
+      }
+    ]
+  ],
+  "5c64d05f2492bf8e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou ler ", ["count"], " e-mail"],
+        "other": ["Tentou ler ", ["count"], " e-mails"]
+      }
+    ]
+  ],
+  "edb18e895d036a2a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Respondeu a ", ["count"], " e-mail"],
+        "other": ["Respondeu a ", ["count"], " e-mails"]
+      }
+    ]
+  ],
+  "bef73cefb317be40": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou responder a ", ["count"], " e-mail"],
+        "other": ["Tentou responder a ", ["count"], " e-mails"]
+      }
+    ]
+  ],
+  "dea14994183b97a0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Retirou ", ["count"], " e-mail"],
+        "other": ["Retirou ", ["count"], " e-mails"]
+      }
+    ]
+  ],
+  "b658ed1d1acaa2d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou retirar ", ["count"], " e-mail"],
+        "other": ["Tentou retirar ", ["count"], " e-mails"]
+      }
+    ]
+  ],
   "e4a7f1518d581cbb": "Ofereceu ações rápidas",
   "bc2470c18eff3d91": "Tentou oferecer ações rápidas",
   "2fdb19ea67ff5c1b": [
@@ -10962,6 +11044,12 @@
   "80aef62df7099103": "Pré-visualizar uma página HTML",
   "adc1435d48c7bf60": "Renderizar uma página HTML",
   "badd5d18a9ce67c5": "Enviar uma mensagem",
+  "852432dcf5037edc": "Enviar um e-mail",
+  "10501b2cd3dcfe70": "Verificar os e-mails",
+  "e167afd759e33c58": "Listar os e-mails",
+  "04884b7e5b417233": "Ler um e-mail",
+  "845e465e5c37631b": "Responder a um e-mail",
+  "46e5832c32461557": "Retirar um e-mail",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "ad2f325760285323": [
     "A cor de \"",

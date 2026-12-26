@@ -362,6 +362,7 @@ import {
   withUsageLimitsCommands,
 } from "@t3tools/shared/usageLimits";
 import { ComputeService } from "./compute/ComputeService.ts";
+import * as Mailbox from "./mailbox/Mailbox.ts";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
@@ -369,6 +370,7 @@ import { requestUrl } from "./requestUrl.ts";
 import { codeIntelHandlers } from "./wsHandlers/codeIntel.ts";
 import { computeActorOf, computeHandlers } from "./wsHandlers/compute.ts";
 import { machineHandlers } from "./wsHandlers/machine.ts";
+import { mailboxHandlers } from "./wsHandlers/mailbox.ts";
 import { threadBudgetHandlers } from "./wsHandlers/threadBudgets.ts";
 import { servedSitesHandlers } from "./wsHandlers/servedSites.ts";
 import { threadHandlers } from "./wsHandlers/threads.ts";
@@ -3725,6 +3727,7 @@ const layerWsRpc = (
         });
 
         const compute = yield* ComputeService;
+        const mailbox = yield* Mailbox.Mailbox;
         const handlers = RemainingWsRpcGroup.of({
           ...(yield* threadHandlers),
           ...(yield* codeIntelHandlers),
@@ -3732,6 +3735,7 @@ const layerWsRpc = (
           ...(yield* machineHandlers()),
           ...(yield* threadBudgetHandlers()),
           ...(yield* servedSitesHandlers),
+          ...(yield* mailboxHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -4905,6 +4909,14 @@ const layerWsRpc = (
                     Effect.mapError(() => new AssetWorkspaceAssetNotFoundError({ resource })),
                   );
                 return yield* issueAssetUrl({ resource, runFile });
+              }
+              if (input.resource._tag === "mail-file") {
+                const { resource } = input;
+                const mailFile = yield* mailbox.file(resource).pipe(
+                  Effect.tapError(({ _tag }) => Effect.logInfo("No file of that mail", { _tag })),
+                  Effect.mapError(() => new AssetWorkspaceAssetNotFoundError({ resource })),
+                );
+                return yield* issueAssetUrl({ resource, mailFile });
               }
               if (input.resource._tag === "draft-workspace-file") {
                 return yield* issueAssetUrl({

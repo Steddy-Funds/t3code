@@ -9,6 +9,7 @@ import {
   ForwardCompatibleOptional,
   GuestMessageId,
   GuestShareId,
+  MailId,
   NonNegativeInt,
   PositiveInt,
   ThreadId,
@@ -17,6 +18,7 @@ import {
 } from "./baseSchemas.ts";
 import { QuickActionTaken } from "./composerAction.ts";
 import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
+import { MailFileName } from "./mailFile.ts";
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
 
@@ -212,6 +214,12 @@ export const CommentedImage = Schema.Union([
   Schema.Struct({
     source: Schema.Literal("url"),
     url: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  }),
+  Schema.Struct({
+    source: Schema.Literal("mail-file"),
+    mailId: MailId,
+    seq: PositiveInt,
+    file: MailFileName,
   }),
 ]);
 export type CommentedImage = typeof CommentedImage.Type;

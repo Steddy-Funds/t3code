@@ -6,6 +6,7 @@
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",
     "./list-format": "./src/listFormat.ts",
+    "./mail-pins": "./src/mailPins.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
     "./navigation-entries": {
@@ -1059,6 +1060,22 @@
     "./state/loadPause": {
       "types": "./src/state/loadPause.ts",
       "default": "./src/state/loadPause.ts"
+    },
+    "./state/mailbox": {
+      "types": "./src/state/mailbox.ts",
+      "default": "./src/state/mailbox.ts"
+    },
+    "./state/mailFiles": {
+      "types": "./src/state/mailFiles.ts",
+      "default": "./src/state/mailFiles.ts"
+    },
+    "./state/mailQuestions": {
+      "types": "./src/state/mailQuestions.ts",
+      "default": "./src/state/mailQuestions.ts"
+    },
+    "./state/mailReply": {
+      "types": "./src/state/mailReply.ts",
+      "default": "./src/state/mailReply.ts"
     },
     "./state/servedSites": {
       "types": "./src/state/servedSites.ts",

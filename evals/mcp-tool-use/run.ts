@@ -150,6 +150,7 @@ import {
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
+import { MailboxToolkit } from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { ThreadRecordToolkit } from "../../apps/server/src/mcp/toolkits/threadRecord/tools.ts";
 import { ThreadBudgetToolkit } from "../../apps/server/src/mcp/toolkits/threadBudget/tools.ts";
@@ -630,12 +631,17 @@ const pausedByBudget = {
   cutRunId: null,
   causes: [{ type: "budget" as const, id: "budget-1", at: "2026-12-25T14:05:00.000Z" }],
 };
+const pausedAtDueDate = {
+  cutRunId: null,
+  causes: pausedByBudget.causes.map((cause) => ({ ...cause, stoppedAtDueDate: true as const })),
+};
+const pausedTaskNext = (pause: Parameters<typeof ThreadPause.pausedTaskNext>[0]) =>
+  ThreadPause.pausedTaskNext(pause, cancelIfPausedCall(NodeId.make("task-1")));
 const PRODUCT_TEXTS: Readonly<Record<string, string>> = {
   "paused-start-refusal": ThreadPause.startRefusal(pausedByBudget),
-  "paused-task-next": ThreadPause.pausedTaskNext(
-    pausedByBudget,
-    cancelIfPausedCall(NodeId.make("task-1")),
-  ),
+  "paused-task-next": pausedTaskNext(pausedByBudget),
+  "paused-at-due-date-start-refusal": ThreadPause.startRefusal(pausedAtDueDate),
+  "paused-at-due-date-task-next": pausedTaskNext(pausedAtDueDate),
 };
 const withProductTexts = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(withProductTexts);
@@ -779,6 +785,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ServedSitesToolkit,
   ThemeToolkit,
   HomeWidgetToolkit,
+  MailboxToolkit,
   FeedbackToolkit,
   PreviewControlsToolkit,
   WorktreeToolkit,

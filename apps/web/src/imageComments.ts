@@ -298,22 +298,24 @@ export function commentedImageSource(
       return media.access === "direct" ? { url: media.uri } : { resource: media.resource };
     }
     case "tool-output":
+    case "mail-file":
       return null;
   }
 }
 
 const MARKED_COPY_MAX_EDGE = 2048;
 
+interface MarkedCopyInput {
+  readonly src: string;
+  readonly name: string;
+  readonly pins: ReadonlyArray<{ readonly x: number; readonly y: number; readonly number: number }>;
+}
+
 /**
  * The image with its pins drawn on and numbered, for the agent to see where each one sits.
  * Null when the browser cannot read the image's pixels (another origin without CORS).
  */
-async function drawMarkedCopy(input: {
-  readonly id: string;
-  readonly src: string;
-  readonly name: string;
-  readonly pins: ReadonlyArray<{ readonly x: number; readonly y: number; readonly number: number }>;
-}): Promise<ComposerImageAttachment | null> {
+export async function drawMarkedCopyFile(input: MarkedCopyInput): Promise<File | null> {
   try {
     const image = new Image();
     image.crossOrigin = "anonymous";
@@ -361,20 +363,29 @@ async function drawMarkedCopy(input: {
       anchorName(input.name)
         .replace(/\.[^.]+$/u, "")
         .slice(0, IMAGE_NAME_MAX_CHARS - suffix.length) || "image";
-    const file = new File([blob], `${baseName}${suffix}`, { type: blob.type });
-    return {
-      type: "image",
-      id: input.id,
-      name: file.name,
-      mimeType: blob.type,
-      sizeBytes: file.size,
-      previewUrl: URL.createObjectURL(file),
-      file,
-    };
+    return new File([blob], `${baseName}${suffix}`, { type: blob.type });
   } catch {
     // A tainted canvas or an image that no longer loads: the pins still go, as words.
     return null;
   }
+}
+
+async function drawMarkedCopy({
+  id,
+  ...input
+}: MarkedCopyInput & { readonly id: string }): Promise<ComposerImageAttachment | null> {
+  const file = await drawMarkedCopyFile(input);
+  return (
+    file && {
+      type: "image",
+      id,
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      previewUrl: URL.createObjectURL(file),
+      file,
+    }
+  );
 }
 
 /** Sends review comments to a thread: `sendReviewComments` from the composer's send. */

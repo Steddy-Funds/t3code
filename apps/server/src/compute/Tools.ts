@@ -919,6 +919,8 @@ const ownThread = new Set([
   "delete_scheduled_task",
   // Its handler lets a thread in a sandbox settle itself, and do nothing else.
   "t3_thread_organize",
+  "t3_mail_send",
+  "t3_mail",
   "t3_quick_actions",
 ]);
 /** The tools a bound thread's harness may see. `own`: one of the user's own, with full access. */

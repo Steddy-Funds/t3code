@@ -24,6 +24,7 @@ import * as Schema from "effect/Schema";
 
 import { sentByPerson } from "../compute/Authority.ts";
 import { isNextMessage } from "../compute/SwitchMessage.ts";
+import { isMailReply } from "../mailbox/mailReplyMessage.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -533,6 +534,7 @@ export const make = Effect.gen(function* () {
             message.id === run.userMessageId &&
             ((continueAfterRestart &&
               (waited.some(({ id }) => id === run.id) ||
+                isMailReply(message.id) ||
                 (!retryableMessageIds.has(message.id) &&
                   (message.notification === undefined || isOwnNext(run)) &&
                   message.delegatedCompletion === undefined &&
@@ -636,9 +638,10 @@ export const make = Effect.gen(function* () {
       // A saved user message the provider never accepted stays available through the held queue.
       const retryableRuns = unstartedRuns.filter(
         (run) =>
-          retryableMessageIds.has(run.userMessageId) ||
-          mergedBatchRunIds.has(run.id) ||
-          waitForPauseEndRunIds.has(run.id),
+          !resentRuns.some((resent) => resent.id === run.id) &&
+          (retryableMessageIds.has(run.userMessageId) ||
+            mergedBatchRunIds.has(run.id) ||
+            waitForPauseEndRunIds.has(run.id)),
       );
       const keptRuns = [...retryableRuns, ...resentRuns];
       for (const run of keptRuns) {
@@ -673,6 +676,7 @@ export const make = Effect.gen(function* () {
       }
       for (const item of unstartedItems) {
         if (item.type !== "user_message" || item.runId === null) continue;
+        if (resentRuns.some((run) => run.id === item.runId)) continue;
         if (
           !retryableMessageIds.has(item.messageId) &&
           !mergedBatchRunIds.has(item.runId) &&

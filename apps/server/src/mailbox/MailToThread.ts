@@ -3,6 +3,7 @@ import {
   type MailAgentMessage,
   type MailArrival,
   type MailId,
+  type MailReply,
   type MailUserMessage,
   type MailWait,
   MessageId,
@@ -76,6 +77,17 @@ const messageFrom = (
 
 const whatWasAnswered = (mail: OutboxStore.OutgoingMail) =>
   isFromT3(mail) ? "a mail that T3 Code sent about this thread" : "a mail that this thread sent";
+
+const hasWords = ({ text, comments, answers }: MailReply) =>
+  text.trim() !== "" ||
+  comments.length > 0 ||
+  Object.values(answers).some((answer) => "typed" in answer);
+
+const awaitsAnAnswer = (
+  mail: OutboxStore.OutgoingMail,
+  { message }: OutboxStore.ReceivedSaid,
+  { reached }: MailArrival,
+) => reached === "thread" && !isFromT3(mail) && hasWords(message.reply);
 
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;
@@ -235,7 +247,14 @@ const make = Effect.gen(function* () {
       if (next?.by !== "user") return "all_arrived" as const;
       const arrival = yield* deliver(mail, said, next);
       if (arrival === null) return "held" as const;
-      yield* store.recordArrival(next.id, arrival).pipe(store.change("toThread.recordArrival"));
+      yield* store
+        .recordArrival(next.id, arrival)
+        .pipe(
+          Effect.andThen(
+            awaitsAnAnswer(mail, next, arrival) ? store.awaitTurn(mailId, next.id) : Effect.void,
+          ),
+          store.change("toThread.recordArrival"),
+        );
     }
   });
 

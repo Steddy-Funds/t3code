@@ -13,6 +13,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import { FreeDiskBytes } from "../assets/AttachmentUpload.ts";
 import * as ServerConfig from "../config.ts";
@@ -129,12 +130,12 @@ const threadsTitled = (
       }),
   }) as unknown as Threads;
 
+type ReadsTurns = Pick<Threads, "getThreadRecords" | "streamDomainEvents">;
+
 interface SenderMachine {
   readonly mailboxIs?: EnvironmentId;
-  readonly threads?: Pick<
-    Threads,
-    "getThreadShell" | "dispatch" | "getMessagesById" | "getThreadRecords"
-  >;
+  readonly threads?: Pick<Threads, "getThreadShell" | "dispatch" | "getMessagesById"> &
+    Partial<ReadsTurns>;
   readonly peers?: PeerMcpClient.PeerMcpClient["Service"];
   readonly receipts?: CommandReceiptStore.CommandReceiptStoreV2["Service"];
   readonly prepareHtml?: HtmlRender.HtmlRender["Service"]["prepare"];
@@ -147,7 +148,10 @@ const layerWorkspace = (
   generateMailMessage?: SenderMachine["generateMailMessage"],
 ) =>
   Layer.mergeAll(
-    Layer.succeed(ThreadManagementService.ThreadManagementService, threads as Threads),
+    Layer.succeed(ThreadManagementService.ThreadManagementService, {
+      streamDomainEvents: Stream.never,
+      ...threads,
+    } as Threads),
     Layer.succeed(DocumentText.DocumentText, { ensure: () => Effect.undefined }),
     Layer.succeed(ProjectService.ProjectService, {
       getById: () => Effect.succeedSome({ title: "House", workspaceRoot: "/nowhere" }),

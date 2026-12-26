@@ -1689,3 +1689,93 @@ it.effect(
       assert.isTrue(skillPrompt.startsWith("$deploy @file\n\n[T3 Code: unsigned"));
     }).pipe(Effect.provide(PromptIdentity.layer.pipe(Layer.provideMerge(layerTest)))),
 );
+
+it.effect(
+  "with signedMessages on and no key pinned, prompts, stored rows, and wire payloads stay unchanged",
+  () =>
+    Effect.gen(function* () {
+      const roster = yield* IdentityRoster.IdentityRoster;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sql = yield* SqlClient.SqlClient;
+      const { threadId } = yield* seedRunningParentThread("empty-roster-no-change");
+
+      const currentRoster = yield* roster.current;
+      assert.isEmpty(currentRoster.keys);
+
+      const messageId = MessageId.make("msg:empty-roster-plain");
+      const text = "Check the status of staging.";
+      yield* send({
+        type: "message.dispatch",
+        commandId: CommandId.make("send:empty-roster-plain"),
+        messageId,
+        threadId,
+        createdBy: "user",
+        creationSource: "web",
+        text,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      }).pipe(Effect.provide(ServerSettings.layerTest({ signedMessagesOnly: false })));
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const storedMessage = projection.messages.find((m) => m.id === messageId)!;
+      assert.isDefined(storedMessage);
+      assert.isUndefined(storedMessage.signature);
+      assert.strictEqual(storedMessage.text, text);
+
+      const wire = dedupeSnapshotBodies(projection);
+      const wireMessage = wire.messages.find((m) => m.id === messageId)!;
+      assert.isUndefined(wireMessage.signature);
+      assert.notProperty(wireMessage, "signature");
+      assert.deepEqual(restoreSnapshotBodies(wire), projection);
+
+      const promptWithIdentity = messageTextForProvider(storedMessage, {
+        reviewReplies: false,
+        identity: { keys: currentRoster.keys, overrides: [] },
+      });
+      const promptWithoutIdentity = messageTextForProvider(storedMessage, {
+        reviewReplies: false,
+      });
+      assert.strictEqual(promptWithIdentity, text);
+      assert.strictEqual(promptWithIdentity, promptWithoutIdentity);
+
+      const signedRows = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM signed_messages
+      `;
+      const rosterRows = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM identity_log
+      `;
+      const overrideRows = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM overrides
+      `;
+      assert.strictEqual(Number(signedRows[0]?.count ?? 0), 0);
+      assert.strictEqual(Number(rosterRows[0]?.count ?? 0), 0);
+      assert.strictEqual(Number(overrideRows[0]?.count ?? 0), 0);
+
+      const hostedMessageId = MessageId.make("msg:preview-page-comment");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("send:preview-page-comment"),
+        messageId: hostedMessageId,
+        threadId,
+        createdBy: "agent",
+        creationSource: "server",
+        text: "Looks good, ship it.",
+        notification: {
+          source: {
+            kind: "hosted_page",
+            site: "preview-site",
+            url: "https://preview-site.example/",
+          },
+          outcome: "updated",
+          summary: "Comment from preview page",
+        },
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const hostedStored = (yield* orchestrator.getThreadProjection(threadId)).messages.find(
+        (m) => m.id === hostedMessageId,
+      )!;
+      assert.isUndefined(hostedStored.signature);
+      assert.strictEqual(hostedStored.createdBy, "agent");
+    }).pipe(Effect.provide(PromptIdentity.layer.pipe(Layer.provideMerge(layerTest)))),
+);

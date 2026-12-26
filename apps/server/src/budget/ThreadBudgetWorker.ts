@@ -46,9 +46,11 @@ import {
 import { leftUsdOf, oversOf } from "./budgetSets.ts";
 import {
   type BudgetStop,
+  isSameReason,
   lineStopsOf,
   lineThreadsOf,
   pairKey,
+  reasonsByPair,
   stopsOf,
   stoppedThreadsByLink,
 } from "./budgetStops.ts";
@@ -295,7 +297,7 @@ export const make = Effect.gen(function* () {
   const stopAll = Effect.fn("ThreadBudgetWorker.stopAll")(function* (
     stops: ReadonlyArray<BudgetStop>,
     isStillOut: (at: BudgetPauses.BudgetStoppedThread) => boolean,
-    stopped: ReadonlyArray<BudgetPauses.BudgetStoppedThread>,
+    stopped: ReadonlyArray<BudgetPauses.BudgetPausedThread>,
     isStopped: ReadonlySet<string>,
   ) {
     const wanted = new Map(
@@ -304,14 +306,23 @@ export const make = Effect.gen(function* () {
         .toSorted((a, b) => Number(b.thread.isAtWork) - Number(a.thread.isAtWork))
         .map((stop) => [pairKey(stop.at), stop] as const),
     );
+    const reasons = reasonsByPair(stops);
     yield* Effect.forEach(
       stopped.filter((at) => !isStillOut(at)),
       (at) => pauses.goOn(at).pipe(quietly(at.threadId)),
       { discard: true },
     );
     yield* Effect.forEach(
+      stopped.flatMap((at) => {
+        const reason = reasons.get(pairKey(at));
+        return reason === undefined || isSameReason(reason, at.reason) ? [] : [{ at, reason }];
+      }),
+      ({ at, reason }) => pauses.restate(at, reason).pipe(quietly(at.threadId)),
+      { discard: true },
+    );
+    yield* Effect.forEach(
       [...wanted].filter(([key]) => !isStopped.has(key)),
-      ([, { at, thread, key, textWith, notice }]) =>
+      ([pair, { at, thread, key, textWith, notice }]) =>
         Effect.gen(function* () {
           if (thread.isAtWork || !thread.isSettled)
             yield* messages.line(thread.id, {
@@ -321,7 +332,7 @@ export const make = Effect.gen(function* () {
               level: "warning",
               notice,
             });
-          yield* pauses.stop({ ...at, isAtDueDate: notice.money === null && notice.due !== null });
+          yield* pauses.stop(at, reasons.get(pair)!);
         }).pipe(quietly(at.threadId)),
       { discard: true },
     );

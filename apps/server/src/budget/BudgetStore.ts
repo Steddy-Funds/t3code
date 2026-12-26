@@ -1,4 +1,5 @@
 import {
+  budgetStopReasonOf,
   EnvironmentId,
   ForwardCompatibleArray,
   isMovedThreadId,
@@ -254,8 +255,12 @@ const make = Effect.gen(function* () {
     readonly thread_id: string;
     readonly budget_id: string;
     readonly held_by_load: number;
+    readonly at_due_date: number | null;
+    readonly used_up_too: number | null;
   }>`
     SELECT t.thread_id, json_extract(cause.value, '$.id') AS budget_id,
+      json_extract(cause.value, '$.stoppedAtDueDate') AS at_due_date,
+      json_extract(cause.value, '$.isUsedUpToo') AS used_up_too,
       EXISTS (
         SELECT 1 FROM json_each(${field("$.pause.causes")}) other
         WHERE json_extract(other.value, '$.type') = 'load'
@@ -266,10 +271,14 @@ const make = Effect.gen(function* () {
       AND json_extract(cause.value, '$.type') = 'budget'
   `.pipe(
     Effect.map((rows) =>
-      rows.map(({ thread_id, budget_id, held_by_load }) => ({
+      rows.map(({ thread_id, budget_id, held_by_load, at_due_date, used_up_too }) => ({
         threadId: ThreadId.make(thread_id),
         budgetId: ThreadBudgetId.make(budget_id),
         isHeldByLoad: held_by_load === 1,
+        reason: budgetStopReasonOf({
+          ...(at_due_date === 1 && { stoppedAtDueDate: true }),
+          ...(used_up_too === 1 && { isUsedUpToo: true }),
+        }),
       })),
     ),
   );

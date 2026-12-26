@@ -4456,6 +4456,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     onlyWhileRunning: Schema.optional(RunId),
   }),
   Schema.Struct({
+    type: Schema.Literal("thread.pause.restate"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    causeId: TrimmedNonEmptyString,
+    isUsedUp: Schema.Boolean,
+    isPastDue: Schema.Boolean,
+  }),
+  Schema.Struct({
     type: Schema.Literal("thread.pause.drop"),
     commandId: CommandId,
     threadId: ThreadId,

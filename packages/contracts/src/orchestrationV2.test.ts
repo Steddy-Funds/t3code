@@ -549,7 +549,7 @@ describe("thread open stats", () => {
     ).toHaveLength(1);
   });
 
-  it("lets a client only resume a load pause, never add or drop a cause", () => {
+  it("lets a client only resume a load pause, never add, restate or drop a cause", () => {
     const decode = Schema.decodeUnknownExit(OrchestrationV2Command);
     const base = { commandId: "command-test", threadId: "thread-test" };
     expect(
@@ -561,6 +561,13 @@ describe("thread open stats", () => {
       { ...base, type: "thread.metadata.update", loadPause: { resume: false } },
       { ...base, type: "thread.metadata.update", loadPause: null },
       { ...base, type: "thread.pause.drop", causeId: "budget:1" },
+      {
+        ...base,
+        type: "thread.pause.restate",
+        causeId: "budget:1",
+        isUsedUp: false,
+        isPastDue: true,
+      },
       {
         ...base,
         type: "thread.pause.add",

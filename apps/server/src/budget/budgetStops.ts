@@ -1,5 +1,6 @@
 import type {
   AuthSessionId,
+  BudgetStopReason,
   EnvironmentId,
   ThreadBudgetNotice,
   ThreadId,
@@ -12,6 +13,7 @@ import { type BudgetThread, managersOf } from "./budgetTree.ts";
 
 export interface BudgetStop {
   readonly at: BudgetStoppedThread;
+  readonly reason: BudgetStopReason;
   readonly thread: BudgetThread;
   readonly isTop: boolean;
   readonly linkSessionId: AuthSessionId | null;
@@ -21,6 +23,22 @@ export interface BudgetStop {
 }
 
 export const pairKey = ({ threadId, budgetId }: BudgetStoppedThread) => `${budgetId} ${threadId}`;
+
+export const reasonsByPair = (
+  stops: ReadonlyArray<BudgetStop>,
+): ReadonlyMap<string, BudgetStopReason> =>
+  new Map(
+    [...Map.groupBy(stops, ({ at }) => pairKey(at))].map(([key, together]) => [
+      key,
+      {
+        isUsedUp: together.some(({ reason }) => reason.isUsedUp),
+        isPastDue: together.some(({ reason }) => reason.isPastDue),
+      },
+    ]),
+  );
+
+export const isSameReason = (a: BudgetStopReason, b: BudgetStopReason) =>
+  a.isUsedUp === b.isUsedUp && a.isPastDue === b.isPastDue;
 
 export const stopsOf = (
   hereId: EnvironmentId,
@@ -38,6 +56,7 @@ export const stopsOf = (
       : { environmentId: hereId, threadId: one.thread.id, title: one.thread.title };
     return {
       at: { threadId: thread.id, budgetId: one.budget.id },
+      reason: { isUsedUp: one.parts.money !== null, isPastDue: one.parts.due !== null },
       thread,
       isTop,
       linkSessionId: null,
@@ -62,11 +81,12 @@ const isTopIn = ({ threads, under }: HeldLine) => {
 
 export const lineStopsOf = (held: ReadonlyArray<HeldLine>): ReadonlyArray<BudgetStop> =>
   held.filter(isHeldOut).flatMap((one) => {
-    const { line, isOutOfTime } = one;
+    const { line, isOutOfMoney, isOutOfTime } = one;
     const { dueAt } = line;
     const label = one.threads.find(({ linkLabel }) => linkLabel !== null)?.linkLabel;
     const title = line.title ?? label ?? "The thread on another machine";
     const stop = {
+      reason: { isUsedUp: isOutOfMoney, isPastDue: isOutOfTime },
       linkSessionId: line.linkSessionId,
       key: `budget-stop:${line.id}:${line.linkSessionId}:${line.revision}`,
       textWith: (due: SaidDue | null) => lineStopText(one, title, due),

@@ -1,4 +1,7 @@
 import {
+  budgetPauseCauseOf,
+  type BudgetStopReason,
+  budgetStopReasonOf,
   isPaused,
   isStoppedByBudget,
   loadPauseCauseOf,
@@ -89,13 +92,14 @@ export const workCutByPause = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
 };
 
 const budgetCauseInWords = (
-  { id, stoppedAtDueDate }: OrchestrationV2BudgetPauseCause,
+  { id }: OrchestrationV2BudgetPauseCause,
+  reason: "used up" | "past due",
   whose: { readonly ownBudgetId: string | undefined } | undefined,
 ) => {
   const isOwn = whose !== undefined && id === whose.ownBudgetId;
   const article = isOwn ? "its" : "a";
   const above = whose === undefined || isOwn ? "" : " above it";
-  return stoppedAtDueDate
+  return reason === "past due"
     ? `${article} due date${above} has passed`
     : `${article} budget${above} is used up`;
 };
@@ -106,15 +110,18 @@ const causeInWords = (
 ) => {
   const isLoad = causes.some(({ type }) => type === "load");
   const budgets = causes.filter((cause) => cause.type === "budget");
-  const pastDue = budgets.filter(({ stoppedAtDueDate }) => stoppedAtDueDate);
-  const usedUp = budgets.filter(({ stoppedAtDueDate }) => !stoppedAtDueDate);
+  const usedUp = budgets.filter((cause) => budgetStopReasonOf(cause).isUsedUp);
+  const pastDue = budgets.filter((cause) => budgetStopReasonOf(cause).isPastDue);
   const needs = [
     ...(usedUp.length > 0 ? ["the budget is raised"] : []),
     ...(pastDue.length > 0 ? ["the due date is moved"] : []),
   ].join(" and ");
   return {
     why: [
-      ...new Set([...usedUp, ...pastDue].map((cause) => budgetCauseInWords(cause, whose))),
+      ...new Set([
+        ...usedUp.map((cause) => budgetCauseInWords(cause, "used up", whose)),
+        ...pastDue.map((cause) => budgetCauseInWords(cause, "past due", whose)),
+      ]),
       ...(isLoad ? ["this machine is under load"] : []),
     ].join(" and "),
     needs,
@@ -169,6 +176,13 @@ export const dropCause = (pause: Pause, causeId: string): Pause | null =>
     pause,
     pause.causes.filter((cause) => cause.id !== causeId),
   );
+
+export const restateCause = (pause: Pause, causeId: string, reason: BudgetStopReason): Pause => ({
+  ...pause,
+  causes: pause.causes.map((cause) =>
+    cause.type === "budget" && cause.id === causeId ? budgetPauseCauseOf(cause, reason) : cause,
+  ),
+});
 
 const withoutCut = ({ cutOnlyBackgroundWork: _cut, ...pause }: Pause): Pause => ({
   ...pause,

@@ -32,12 +32,13 @@ import {
   type AssistantCitation,
   type EnvironmentId,
   type MessageId,
+  type MessageRef,
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
 import { flushSync } from "react-dom";
@@ -64,6 +65,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentRef,
   type ReactNode,
   type Ref,
@@ -186,6 +188,15 @@ import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
+import {
+  finishThreadMessageJump,
+  pendingThreadMessageJump,
+  requestThreadMessageJump,
+  subscribeThreadMessageJump,
+} from "./threadMessageJump";
+
+const MESSAGE_JUMP_HIGHLIGHT_MS = 1_800;
+const MESSAGE_JUMP_MAX_HISTORY_PAGES = 20;
 
 function timelineListStateFor(identity: string): {
   readonly identity: string;
@@ -327,6 +338,8 @@ interface MessagesTimelineProps {
   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
   routeThreadKey: string;
   displayThreadKey?: string;
+  /** Scoped key (`env:thread`) for message-jump requests when `routeThreadKey` is synthetic. */
+  messageJumpThreadKey?: string | undefined;
   /** Off where another region already speaks the thread's status, like a subagent's bar. */
   announceTurnStatus?: boolean;
   onOpenToolDiff?: (target: ToolCallDiffTarget) => void;
@@ -338,6 +351,7 @@ interface MessagesTimelineProps {
     /** How the click asked to open a subagent or side chat; a plain click when absent. */
     intent?: SideThreadOpenIntent,
   ) => void;
+  onOpenMessageRef?: TimelineRowSharedState["onOpenMessageRef"];
   renderHtmlRender?: TimelineRowSharedState["renderHtmlRender"];
   liveMachineCards?: boolean;
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
@@ -479,10 +493,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
   turnDiffSummaries,
   routeThreadKey,
   displayThreadKey,
+  messageJumpThreadKey,
   announceTurnStatus = true,
   onOpenToolDiff,
   onOpenTurnDiff,
   onOpenThread,
+  onOpenMessageRef,
   subagentRequests,
   renderHtmlRender,
   liveMachineCards = true,
@@ -533,6 +549,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const contentInsetEndAdjustment =
     previewEndInset == null ? composerInsetEnd : Math.max(composerInsetEnd, previewEndInset);
   const listIdentityKey = displayThreadKey ?? routeThreadKey;
+  const jumpThreadKey = messageJumpThreadKey ?? routeThreadKey;
+  const jumpRequest = useSyncExternalStore(subscribeThreadMessageJump, () =>
+    pendingThreadMessageJump(jumpThreadKey),
+  );
+  const [highlightedMessageId, setHighlightedMessageId] = useState<MessageId | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpHistoryRef = useRef<{ token: number; pages: number }>({ token: -1, pages: 0 });
   // LegendList keys its WeakMap size cache by keyExtractor; a per-mount instance lets
   // unmounted timelines and their detached DOM be collected.
   const [keyExtractor] = useState(createTimelineKeyExtractor);
@@ -579,6 +602,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     : listState;
   if (identityChanged) {
     setPlayingAudioRows(new Map());
+    setHighlightedMessageId(null);
     setListState({
       identity: listIdentityKey,
       rememberedPosition,
@@ -692,7 +716,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const toolCallVisibility =
     findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
-  const revealedMessageId = citationRequest?.citation.messageId ?? null;
+  const revealedMessageId = citationRequest?.citation.messageId ?? jumpRequest?.messageId ?? null;
   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
   const findFoldRunIds = findActive
     ? timelineTurnFoldRunIdsByEntryId(
@@ -769,6 +793,44 @@ const ConversationTimeline = memo(function ConversationTimeline({
       );
     }
   }
+  const [jumpExpandedToken, setJumpExpandedToken] = useState<number | null>(null);
+  const jumpEntry = jumpRequest
+    ? timelineEntries.find(
+        (entry) =>
+          (entry.kind === "message" && entry.message.id === jumpRequest.messageId) ||
+          ((entry.kind === "sent-message" || entry.kind === "proposed-plan") &&
+            entry.id === jumpRequest.messageId),
+      )
+    : undefined;
+  if (jumpRequest && jumpEntry && jumpExpandedToken !== jumpRequest.token) {
+    const jumpRunId = (
+      findFoldRunIds ??
+      timelineTurnFoldRunIdsByEntryId(
+        {
+          timelineEntries,
+          latestRun,
+          runningRunId,
+          isWorking,
+          runlessWorkActive,
+          toolCallVisibility,
+          revealedMessageId,
+        },
+        m,
+      )
+    ).get(jumpEntry.id);
+    setJumpExpandedToken(jumpRequest.token);
+    if (jumpRunId) {
+      setExpandedRunIds((previous) =>
+        previous.has(jumpRunId) ? previous : new Set(previous).add(jumpRunId),
+      );
+    }
+    const jumpAttempt = jumpEntry.attempt;
+    if (jumpAttempt?.status === "superseded") {
+      setExpandedAttemptIds((previous) =>
+        previous.has(jumpAttempt.id) ? previous : new Set(previous).add(jumpAttempt.id),
+      );
+    }
+  }
   const visibleExpandedRunIds =
     !activeFindRunId || paintedExpandedRunIds.has(activeFindRunId)
       ? paintedExpandedRunIds
@@ -822,6 +884,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
     detailRuns,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  const jumpRowIndex = jumpRequest
+    ? rows.findIndex(
+        (row) =>
+          (row.kind === "message" && row.message.id === jumpRequest.messageId) ||
+          ((row.kind === "sent-message" || row.kind === "proposed-plan") &&
+            row.id === jumpRequest.messageId),
+      )
+    : -1;
+  const jumpRow = jumpRowIndex >= 0 ? rows[jumpRowIndex] : undefined;
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -941,7 +1012,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     heldOpeningTarget &&
     (heldOpeningTarget.identity !== listIdentityKey ||
       anchorMessageId !== null ||
-      citationRequest !== null)
+      citationRequest !== null ||
+      jumpRequest !== null)
   ) {
     setHeldOpeningTarget(null);
   }
@@ -962,7 +1034,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       listOpenedOn,
       rememberedPosition,
       anchorLastUserMessage,
-      citationPending: citationRequest !== null,
+      citationPending: citationRequest !== null || jumpRequest !== null,
       releaseForFind: findOpenAtOpening,
       onLeftEnd: reportLeftEnd,
       onAnchored: (target) => setHeldOpeningTarget({ identity: listIdentityKey, target }),
@@ -974,6 +1046,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     attachedViewport,
     citationRequest,
     findOpenAtOpening,
+    jumpRequest,
     listIdentityKey,
     listOpenedOn,
     listRef,
@@ -1040,6 +1113,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     ...(firstMessageRow ? [firstMessageRow.id] : []),
     ...(lastMessageRow && lastMessageRow !== firstMessageRow ? [lastMessageRow.id] : []),
     ...(citationAlwaysRender?.keys ?? []),
+    ...(jumpRow ? [jumpRow.id] : []),
     ...(fullscreenAppRowId === null ? [] : [fullscreenAppRowId]),
     ...new Set(
       [...playingAudioRows].filter(([audio]) => audio.isConnected).map(([, rowId]) => rowId),
@@ -1217,6 +1291,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     settlingListIdentity !== null ||
     findActive ||
     citationPositioning ||
+    jumpRequest !== null ||
     anchoredEndSpace !== undefined;
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
     INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
@@ -1416,6 +1491,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   });
   const maintainScrollAtEnd =
     citationPositioning ||
+    jumpRequest !== null ||
     (restoringThreadPosition && opensAwayFromEnd) ||
     anchoredEndSpace ||
     !liveFollowEnabled ||
@@ -1536,6 +1612,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
       .filter(isVisiblePendingApproval)
       .map((approval) => [approval.requestId, approval]),
   );
+  const openMessageRef = useStableCallback((ref: MessageRef) => {
+    if (onOpenMessageRef) {
+      onOpenMessageRef(ref);
+      return;
+    }
+    requestThreadMessageJump(
+      scopedThreadKey({ environmentId: ref.environmentId, threadId: ref.threadId }),
+      ref.messageId,
+    );
+    onOpenThread(ref.threadId, ref.environmentId);
+  });
   const sharedState: TimelineRowSharedState = {
     pendingApprovals: pendingApprovalsByRequestId,
     respondingRequestIds,
@@ -1570,6 +1657,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onOpenToolDiff,
     onOpenTurnDiff,
     onOpenThread,
+    onOpenMessageRef: openMessageRef,
     subagentRequests,
     renderHtmlRender,
     liveMachineCards,
@@ -1685,6 +1773,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       !anchoredEndSpace &&
       !findActive &&
       !citationPositioning &&
+      jumpRequest === null &&
       !restoringThreadPosition,
   );
   // Stable so the list attaches once per mount, not on every render.
@@ -1816,6 +1905,85 @@ const ConversationTimeline = memo(function ConversationTimeline({
     contentInsetEndAdjustment,
   });
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cleans up the jump-highlight timer on unmount
+  useEffect(
+    () => () => {
+      if (highlightTimerRef.current !== null) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pages earlier history until a pending message-jump target loads or history runs out
+  useEffect(() => {
+    if (!jumpRequest || jumpEntry !== undefined) return;
+    if (syncing || historyLoading) return;
+    if (jumpHistoryRef.current.token !== jumpRequest.token) {
+      jumpHistoryRef.current = { token: jumpRequest.token, pages: 0 };
+    }
+    if (historyError !== null || jumpHistoryRef.current.pages >= MESSAGE_JUMP_MAX_HISTORY_PAGES) {
+      finishThreadMessageJump(jumpThreadKey, jumpRequest.token);
+      return;
+    }
+    if (historyControls?.hasMoreHistory) {
+      jumpHistoryRef.current.pages += 1;
+      historyControls.onLoadEarlier(jumpRequest.messageId);
+      return;
+    }
+    const firstGap = historyControls?.gaps?.[0];
+    if (firstGap && historyControls?.onLoadGap) {
+      jumpHistoryRef.current.pages += 1;
+      void historyControls.onLoadGap(firstGap.seamItemId);
+      return;
+    }
+    finishThreadMessageJump(jumpThreadKey, jumpRequest.token);
+  }, [
+    historyControls,
+    historyError,
+    historyLoading,
+    jumpEntry,
+    jumpRequest,
+    jumpThreadKey,
+    syncing,
+  ]);
+
+  const scrollToJumpTarget = useEffectEvent(
+    (target: {
+      readonly messageId: MessageId;
+      readonly token: number;
+      readonly rowIndex: number;
+    }) => {
+      const list = listRef.current;
+      if (!list) return;
+      navigateTimeline();
+      void list.scrollToIndex({
+        index: target.rowIndex,
+        animated: !prefersReducedMotion,
+        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+      });
+      setHighlightedMessageId(target.messageId);
+      if (highlightTimerRef.current !== null) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => {
+        highlightTimerRef.current = null;
+        setHighlightedMessageId((current) => (current === target.messageId ? null : current));
+      }, MESSAGE_JUMP_HIGHLIGHT_MS);
+      finishThreadMessageJump(jumpThreadKey, target.token);
+    },
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls LegendList to the pending jump target once its row is present
+  useEffect(() => {
+    if (!jumpRequest || jumpRowIndex < 0) return;
+    if (restoringThreadPosition || !findListReady) return;
+    scrollToJumpTarget({
+      messageId: jumpRequest.messageId,
+      token: jumpRequest.token,
+      rowIndex: jumpRowIndex,
+    });
+  }, [findListReady, jumpRequest, jumpRowIndex, restoringThreadPosition]);
+
   // LegendList moves rows one commit late; per-row providers prevent thread context leaks.
   const onAudioPlaybackChange = (rowId: string, event: SyntheticEvent) => {
     const audio = event.target;
@@ -1851,32 +2019,40 @@ const ConversationTimeline = memo(function ConversationTimeline({
             />
           ))
       : null;
-  const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
-    <TimelineRowCtx value={sharedState}>
-      {gapControls(item.id)}
-      <div
-        className="messages-timeline-row-frame"
-        onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
-        onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
-        onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
-      >
+  const renderItem = ({ item }: { item: MessagesTimelineRow }) => {
+    const highlighted =
+      highlightedMessageId !== null &&
+      ((item.kind === "message" && item.message.id === highlightedMessageId) ||
+        ((item.kind === "sent-message" || item.kind === "proposed-plan") &&
+          item.id === highlightedMessageId));
+    return (
+      <TimelineRowCtx value={sharedState}>
+        {gapControls(item.id)}
         <div
-          ref={observeLaneWidth}
-          // An HTML preview can run wider than this lane, which stays the chat column's width.
-          className={cn("chat-content-lane", item.kind !== "html-render" && "overflow-x-clip")}
-          data-timeline-root="true"
+          className="messages-timeline-row-frame"
+          onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
+          onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
+          onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
         >
-          <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
-          </AudioPreviewUnmountContext>
+          <div
+            ref={observeLaneWidth}
+            // An HTML preview can run wider than this lane, which stays the chat column's width.
+            className={cn("chat-content-lane", item.kind !== "html-render" && "overflow-x-clip")}
+            data-timeline-root="true"
+          >
+            <AudioPreviewUnmountContext value={onAudioUnmount}>
+              <TimelineRowContent row={item} highlighted={highlighted} />
+            </AudioPreviewUnmountContext>
+          </div>
         </div>
-      </div>
-    </TimelineRowCtx>
-  );
+      </TimelineRowCtx>
+    );
+  };
   const listExtraData = {
     identity: listIdentityKey,
     rowCount: rows.length,
     sharedState,
+    highlightedMessageId,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
@@ -1983,7 +2159,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
               getItemType={getItemType}
               renderItem={renderItem}
               estimatedItemSize={90}
-              initialScrollAtEnd={!findActive && citationRequest === null && !opensAwayFromEnd}
+              initialScrollAtEnd={
+                !findActive && citationRequest === null && jumpRequest === null && !opensAwayFromEnd
+              }
               // Legend needs a data refresh to mount new pins without a scroll event.
               dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
               {...(alwaysRender ? { alwaysRender } : {})}
@@ -1995,7 +2173,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               // A restore owns the scroll position until it lands. Anchoring would
               // move it for the previous thread's header as the list swaps threads.
               maintainVisibleContentPosition={
-                findActive || citationPositioning || restoringThreadPosition
+                findActive || citationPositioning || jumpRequest !== null || restoringThreadPosition
                   ? false
                   : maintainVisibleContentPosition
               }
@@ -2191,7 +2369,13 @@ function getItemType(item: MessagesTimelineRow) {
     : `message:${item.message.id}`;
 }
 
-const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+const TimelineRowContent = memo(function TimelineRowContent({
+  row,
+  highlighted = false,
+}: {
+  row: TimelineRow;
+  highlighted?: boolean;
+}) {
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isWorkLogEvent =
     row.kind === "event" &&
@@ -2236,9 +2420,12 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           row.kind === "assistant-meta"
           ? "group/assistant"
           : null,
+        highlighted &&
+          "rounded-xl bg-primary/10 ring-2 ring-primary/45 transition-colors duration-300",
       )}
       data-timeline-row-id={row.id}
       data-timeline-row-kind={row.kind}
+      data-message-jump-highlight={highlighted ? "true" : undefined}
       data-message-id={
         row.kind === "message" || row.kind === "assistant-meta" ? row.message.id : undefined
       }

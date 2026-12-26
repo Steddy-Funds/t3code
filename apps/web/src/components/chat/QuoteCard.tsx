@@ -24,6 +24,7 @@ import { use, useState, type ReactNode } from "react";
 import { useQuietThreadShellSelector } from "~/state/entities";
 import { useEnvironment } from "~/state/environments";
 import { identityEnvironment } from "~/state/identity";
+import { useLinkedEnvironments } from "~/state/peerLinks";
 import {
   useEnvironmentOverrides,
   useEnvironmentRoster,
@@ -146,6 +147,15 @@ export function QuoteCard({
   const sourceEnvironment = useEnvironment(
     quote && quote.found === "original" ? quote.source.environmentId : null,
   );
+  const linkedEnvironments = useLinkedEnvironments(
+    quote &&
+      quote.found === "original" &&
+      quote.source.environmentId !== ctx.activeThreadEnvironmentId &&
+      sourceEnvironment === null
+      ? ctx.activeThreadEnvironmentId
+      : null,
+    quote && quote.found === "original" ? quote.source.environmentId : undefined,
+  );
   const originalThreadRef =
     quote && quote.found === "original" && quote.source.threadId.length > 0
       ? scopeThreadRef(quote.source.environmentId, quote.source.threadId)
@@ -203,7 +213,9 @@ export function QuoteCard({
         {quote.text ? (
           <div className="space-y-0.5 text-foreground">
             <div className="flex items-center gap-1 text-muted-foreground text-2xs">
-              {senderStanding ? <StandingMarkIcon standing={senderStanding} size="xs" /> : null}
+              {roster !== null && roster.keys.length > 0 && senderStanding ? (
+                <StandingMarkIcon standing={senderStanding} size="xs" />
+              ) : null}
               <span>{senderLabel ? gt`${{ sender: senderLabel }}’s words` : gt`Quoted words`}</span>
             </div>
             <div className="whitespace-pre-wrap wrap-break-word">{quote.text}</div>
@@ -225,19 +237,37 @@ export function QuoteCard({
   } = resolveQuoteProofDisplay(quote, roster, { localCheck, liveOverride });
 
   const standing: MessageStanding = proofDisplay.effectiveStanding;
-  const authorName =
-    standing === "bad_signature"
+  const showProof = proofDisplay.visible;
+  const authorName = !showProof
+    ? quote.author.createdBy === "agent"
+      ? gt`Agent`
+      : gt`Quote`
+    : standing === "bad_signature"
       ? gt`Bad signature`
       : (quote.signer?.person ?? (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`));
+
+  const openMessageRef = (ref: {
+    readonly environmentId: typeof quote.source.environmentId;
+    readonly threadId: typeof quote.source.threadId;
+    readonly messageId: typeof quote.source.messageId;
+  }) => {
+    if (ctx.onOpenMessageRef) {
+      ctx.onOpenMessageRef(ref);
+      return;
+    }
+    ctx.onOpenThread(ref.threadId, ref.environmentId);
+  };
 
   const canOpenOriginal =
     quote.found === "original" &&
     quote.source.threadId.length > 0 &&
-    (quote.source.environmentId === ctx.activeThreadEnvironmentId || sourceEnvironment !== null);
+    (quote.source.environmentId === ctx.activeThreadEnvironmentId ||
+      sourceEnvironment !== null ||
+      linkedEnvironments.has(quote.source.environmentId));
 
   const openOriginal = () => {
     if (quote.found !== "original" || quote.source.threadId.length === 0) return;
-    ctx.onOpenThread(quote.source.threadId, quote.source.environmentId);
+    openMessageRef(quote.source);
   };
 
   const answersInspection = inspectQuoteAnswers(quote.answers);
@@ -268,8 +298,9 @@ export function QuoteCard({
       ? (attestedEnvironment?.label ?? quote.attestedBy)
       : null;
 
-  const quoteProblem =
-    proofSignature?.verdict.is === "bad"
+  const quoteProblem = !showProof
+    ? null
+    : proofSignature?.verdict.is === "bad"
       ? m(signatureProblemMessage(proofSignature.verdict.why, quoteRemovedKey, locale))
       : localCheck?.verdict.is === "bad"
         ? m(signatureProblemMessage(localCheck.verdict.why, null, locale))
@@ -383,50 +414,59 @@ export function QuoteCard({
     <div
       data-markdown-copy={copyMarkdown}
       data-quote-card={quote.found}
-      data-quote-standing={standing}
+      data-quote-standing={showProof ? standing : undefined}
       className={cn(
         "space-y-1.5 border-s-2 ps-3 py-0.5 text-left text-xs text-foreground",
-        standing === "person"
-          ? "border-s-primary/70"
-          : standing === "bad_signature"
-            ? "border-s-warning-foreground/70"
-            : standing === "unsigned"
-              ? "border-s-border/80 border-dashed"
-              : "border-s-border",
+        !showProof
+          ? "border-s-border"
+          : standing === "person"
+            ? "border-s-primary/70"
+            : standing === "bad_signature"
+              ? "border-s-warning-foreground/70"
+              : standing === "unsigned"
+                ? "border-s-border/80 border-dashed"
+                : "border-s-border",
       )}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Popover>
-          <PopoverTrigger
-            openOnHover
-            delay={180}
-            closeDelay={120}
-            render={
-              <button
-                type="button"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm font-semibold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+        {showProof ? (
+          <Popover>
+            <PopoverTrigger
+              openOnHover
+              delay={180}
+              closeDelay={120}
+              render={
+                <button
+                  type="button"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm font-semibold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                />
+              }
+            >
+              <StandingMarkIcon standing={standing} size="sm" />
+              <span>{authorName}</span>
+            </PopoverTrigger>
+            <PopoverPopup side="bottom" align="start" width="md" padding="default">
+              <PopoverTitle className="sr-only">{authorName}</PopoverTitle>
+              <ProofDetailsContent
+                display={proofDisplay}
+                environmentId={quote.source.environmentId}
+                messageRef={quoteMessageRef}
+                text={quote.text}
+                createdAt={quote.sentAt}
+                signature={proofSignature}
+                timestampFormat={ctx.timestampFormat}
+                answersPreview={primaryAnswer?.text}
+                removedKey={quoteRemovedKey}
+                onOpenMessageRef={openMessageRef}
               />
-            }
-          >
-            <StandingMarkIcon standing={standing} size="sm" />
+            </PopoverPopup>
+          </Popover>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
+            <QuoteIcon aria-hidden="true" className="size-3.5 shrink-0" />
             <span>{authorName}</span>
-          </PopoverTrigger>
-          <PopoverPopup side="bottom" align="start" width="md" padding="default">
-            <PopoverTitle className="sr-only">{authorName}</PopoverTitle>
-            <ProofDetailsContent
-              display={proofDisplay}
-              environmentId={quote.source.environmentId}
-              messageRef={quoteMessageRef}
-              text={quote.text}
-              createdAt={quote.sentAt}
-              signature={proofSignature}
-              timestampFormat={ctx.timestampFormat}
-              answersPreview={primaryAnswer?.text}
-              removedKey={quoteRemovedKey}
-              onOpenMessageRef={(ref) => ctx.onOpenThread(ref.threadId, ref.environmentId)}
-            />
-          </PopoverPopup>
-        </Popover>
+          </span>
+        )}
 
         {canOpenOriginal ? (
           <button
@@ -525,7 +565,7 @@ export function QuoteCard({
           </span>
           <button
             type="button"
-            onClick={() => ctx.onOpenThread(override.by.threadId, override.by.environmentId)}
+            onClick={() => openMessageRef(override.by)}
             className="inline-flex min-w-0 cursor-pointer items-center gap-1 text-foreground hover:underline"
           >
             <span className="truncate">

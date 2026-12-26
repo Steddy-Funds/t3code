@@ -3161,6 +3161,7 @@ export default function ChatView(props: ChatViewProps) {
     handleSwitchCheckoutToThreadStable,
     isRestoringThreadBranch,
     onOpenRelatedThreadStable,
+    onOpenMessageRefStable,
     sendStandaloneCommand,
     setBranchMismatchDismissTick,
     showBranchMismatchBanner,
@@ -4638,6 +4639,7 @@ export default function ChatView(props: ChatViewProps) {
                     ? {}
                     : { onOpenTurnDiff: onOpenTurnDiffStable, onForkFromRun: onForkFromRunStable })}
                   onOpenThread={onOpenRelatedThreadStable}
+                  onOpenMessageRef={onOpenMessageRefStable}
                   {...(canOperateThread && isServerThread
                     ? {
                         reviewNoteReplies: {

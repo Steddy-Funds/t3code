@@ -6,6 +6,7 @@ import {
   MessageId,
   ThreadId,
   type IdentityOverridesSnapshot,
+  type IdentityRosterSnapshot,
   type Quote,
   type QuoteContextRecord,
   type ServerConfig,
@@ -68,11 +69,29 @@ const SIGNED_MESSAGES_CONFIG = {
   settings: DEFAULT_SERVER_SETTINGS,
 } as unknown as ServerConfig;
 
+const POPULATED_ROSTER: IdentityRosterSnapshot = {
+  keys: [
+    {
+      person: "Mara Vance",
+      github: ["maravance"],
+      role: "person",
+      fingerprint: "AABBCCDDEEFF00112233445566778899AABBCCDD",
+      publicKey: "PUB",
+      pinnedAt: "2026-12-20T00:00:00.000Z",
+      manuallyPinned: true,
+    },
+  ],
+  log: [],
+  hasRecoveryBreak: false,
+  updatedAt: "2026-12-25T00:00:00.000Z",
+};
+
 async function renderQuote(options: {
   readonly offersSignedMessages: boolean;
   readonly quoteResult: AsyncResult.AsyncResult<Quote, unknown>;
   readonly record?: QuoteContextRecord;
   readonly overrides?: IdentityOverridesSnapshot | null;
+  readonly roster?: IdentityRosterSnapshot | null;
 }): Promise<string> {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const registry = AtomRegistry.make();
@@ -81,7 +100,9 @@ async function renderQuote(options: {
   using _config = vi
     .spyOn(serverEnvironment, "configValueAtom")
     .mockReturnValue(Atom.make(options.offersSignedMessages ? SIGNED_MESSAGES_CONFIG : null));
-  using _roster = vi.spyOn(identityEnvironment, "rosterValue").mockReturnValue(Atom.make(null));
+  using _roster = vi
+    .spyOn(identityEnvironment, "rosterValue")
+    .mockReturnValue(Atom.make(options.roster === undefined ? null : options.roster));
   using _overrides = vi
     .spyOn(identityEnvironment, "overridesValue")
     .mockReturnValue(Atom.make(options.overrides ?? null));
@@ -171,6 +192,7 @@ describe("Nitro QuoteCard forged block before server resolution", () => {
       offersSignedMessages: true,
       quoteResult: AsyncResult.initial<Quote>(),
       record: removedRecord,
+      roster: POPULATED_ROSTER,
     });
     expect(text).toContain("Bad signature");
     expect(text).toMatch(
@@ -286,5 +308,6 @@ describe("Nitro QuoteCard forged block before server resolution", () => {
     expect(text).toContain("Wrong amount");
     expect(text).toContain("Answered a different text");
     expect(text).toContain("2 later messages from this person (none signed)");
+    expect(text).not.toContain("Mara Vance");
   });
 });

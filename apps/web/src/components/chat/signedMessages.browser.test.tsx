@@ -15,7 +15,10 @@ import {
   type QuoteContextRecord,
   type Signer,
 } from "@t3tools/contracts";
+import type { LegendListRef } from "@legendapp/list/react";
+import { createRef, useState } from "react";
 import { buildSignedMessageClipboard } from "@t3tools/client-runtime/signed-message-ui";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
@@ -51,11 +54,14 @@ import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readPastedComposerClipboard } from "../composerInlineTokenPaste";
 import { ComposerBannerStack } from "./ComposerBannerStack";
 import { MessageIdentityMenu } from "./MessageIdentityMenu";
+import { MessagesTimeline } from "./MessagesTimeline";
 import { OverrideNotifyDialog, WithdrawMessageDialog } from "./MessageOverrideDialogs";
 import { MessageStandingMark } from "./MessageStandingMark";
 import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
 import { useSigningComposerBannerItems } from "./SigningComposerBanner";
+import { clearThreadMessageJump, pendingThreadMessageJump } from "./threadMessageJump";
 import { TimelineRowCtx, type TimelineRowSharedState } from "./timelineRowContext";
+import type { TimelineEntry } from "../../session-logic";
 
 const ENV_ID = EnvironmentId.make("env-test-signed");
 const THREAD_ID = ThreadId.make("thread-test-signed");
@@ -1067,7 +1073,7 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
 
   it("renders Quote.removedKey design v7 wording on a key_removed quote card and popover even without local roster entry", async () => {
     setup();
-    appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, { ...ROSTER, keys: [] }]]));
+    appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, ROSTER]]));
     const removedQuote: Quote = {
       found: "original",
       source: TARGET_REF,
@@ -1321,10 +1327,25 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
       <AppAtomRegistryProvider>
         <TimelineRowCtx value={makeTimelineCtx()}>
           <FoldedQuoteChips records={[quoteRecord]} />
+          <QuoteCard record={quoteRecord} />
         </TimelineRowCtx>
       </AppAtomRegistryProvider>,
     );
-    expect(emptyScreen.container.textContent?.trim()).toBe("");
+    expect(emptyScreen.container.querySelector("[data-quote-standing]")).toBeNull();
+    expect(emptyScreen.container.querySelector("[data-message-standing]")).toBeNull();
+    expect(emptyScreen.container.textContent).not.toContain("Mara Vance");
+    expect(emptyScreen.container.textContent).toContain("Quote");
+
+    appAtomRegistry.set(seededIdentityRosterAtom, new Map());
+    await using nullRosterScreen = await render(
+      <AppAtomRegistryProvider>
+        <TimelineRowCtx value={makeTimelineCtx()}>
+          <QuoteCard record={quoteRecord} />
+        </TimelineRowCtx>
+      </AppAtomRegistryProvider>,
+    );
+    expect(nullRosterScreen.container.querySelector("[data-quote-standing]")).toBeNull();
+    expect(nullRosterScreen.container.textContent).not.toContain("Mara Vance");
 
     appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, ROSTER]]));
     const liveOverride: OverrideRecord = {
@@ -1690,6 +1711,166 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
       } else {
         Reflect.deleteProperty(navigator, "clipboard");
       }
+    }
+  });
+
+  it("jumps to the target message on Original click, paging earlier history when unloaded and highlighting briefly", async () => {
+    setup();
+    clearThreadMessageJump();
+    appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, ROSTER]]));
+
+    const targetId = MessageId.make("msg-jump-target");
+    const missingId = MessageId.make("msg-jump-missing");
+    const routeKey = `${ENV_ID}:${THREAD_ID}`;
+
+    const makeEntry = (
+      id: MessageId,
+      text: string,
+      createdAt: string,
+      records: QuoteContextRecord[] = [],
+    ): TimelineEntry => ({
+      id,
+      kind: "message",
+      createdAt,
+      message: {
+        id,
+        runId: null,
+        role: "user",
+        text,
+        createdAt,
+        updatedAt: createdAt,
+        streaming: false,
+        ...(records.length > 0 ? { context: { version: 1, records } } : {}),
+      },
+    });
+
+    const targetQuoteRecord: QuoteContextRecord = {
+      version: 1,
+      contextId: ComposerContextId.make("quote-jump-target"),
+      kind: "quote",
+      label: "Ship the release",
+      request: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: targetId },
+      quote: {
+        found: "original",
+        source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: targetId },
+        text: "Ship the release after staging passes",
+        author: { createdBy: "user" },
+        signer: { person: "Mara Vance", github: ["maravance"], role: "person" },
+        sentAt: "2026-12-25T10:00:00.000Z",
+        signature: makeSignature(),
+        laterFromSigner: { signed: 0, unsigned: 0 },
+      },
+    };
+    const missingQuoteRecord: QuoteContextRecord = {
+      version: 1,
+      contextId: ComposerContextId.make("quote-jump-missing"),
+      kind: "quote",
+      label: "Missing message",
+      request: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: missingId },
+      quote: {
+        found: "original",
+        source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: missingId },
+        text: "This message was removed from history",
+        author: { createdBy: "user" },
+        signer: { person: "Mara Vance", github: ["maravance"], role: "person" },
+        sentAt: "2026-12-25T10:01:00.000Z",
+        signature: makeSignature(),
+        laterFromSigner: { signed: 0, unsigned: 0 },
+      },
+    };
+
+    const earlierEntries: ReadonlyArray<TimelineEntry> = [
+      makeEntry(targetId, "Ship the release after staging passes", "2026-12-25T10:00:00.000Z"),
+      ...Array.from({ length: 12 }, (_, idx) =>
+        makeEntry(
+          MessageId.make(`msg-filler-${idx}`),
+          `Filler message ${idx} with enough text to push the list past one viewport.`,
+          `2026-12-25T10:${String(idx + 2).padStart(2, "0")}:00.000Z`,
+        ),
+      ),
+    ];
+
+    const latestEntry = makeEntry(
+      MessageId.make("msg-latest-quoting"),
+      `${formatComposerContextReference(targetQuoteRecord)}\n${formatComposerContextReference(missingQuoteRecord)}\nPlease confirm both.`,
+      "2026-12-25T10:30:00.000Z",
+      [targetQuoteRecord, missingQuoteRecord],
+    );
+
+    const loadCalls: Array<string | undefined> = [];
+    const listRef = createRef<LegendListRef | null>();
+
+    function JumpHarness() {
+      const [loadedEarlier, setLoadedEarlier] = useState(false);
+      const entries = loadedEarlier ? [...earlierEntries, latestEntry] : [latestEntry];
+      return (
+        <div className="h-[320px] w-[640px]">
+          <MessagesTimeline
+            listRef={listRef}
+            timelineEntries={entries}
+            isWorking={false}
+            latestRun={null}
+            turnDiffSummaries={[]}
+            runs={[]}
+            routeThreadKey={routeKey}
+            onOpenThread={() => {}}
+            supportsConversationRollback={false}
+            onRevertToTurnCount={() => {}}
+            isRevertingCheckpoint={false}
+            onImageExpand={() => {}}
+            activeThreadEnvironmentId={ENV_ID}
+            markdownCwd={undefined}
+            resolvedTheme="light"
+            timestampFormat="24-hour"
+            workspaceRoot={undefined}
+            anchorMessageId={null}
+            onAnchorReady={() => {}}
+            onAnchorSizeChanged={() => {}}
+            contentInsetEndAdjustment={0}
+            emptyPlaceholderInset={0}
+            liveFollowEnabled={false}
+            onIsAtEndChange={() => {}}
+            historyControls={{
+              hasMoreHistory: !loadedEarlier,
+              loading: false,
+              error: null,
+              onLoadEarlier: (throughEntryId) => {
+                loadCalls.push(throughEntryId);
+                setLoadedEarlier(true);
+              },
+            }}
+          />
+        </div>
+      );
+    }
+
+    try {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <JumpHarness />
+        </AppAtomRegistryProvider>,
+      );
+
+      const originalButtons = screen.getByRole("button", { name: "Original" });
+      await expect.element(originalButtons.first()).toBeVisible();
+      await userEvent.click(originalButtons.first());
+
+      await expect.poll(() => loadCalls).toEqual([targetId]);
+      await expect
+        .element(
+          page.elementLocator(
+            screen.container.querySelector(
+              `[data-message-id="${targetId}"][data-message-jump-highlight="true"]`,
+            ) as HTMLElement,
+          ),
+        )
+        .toBeVisible();
+      expect(pendingThreadMessageJump(routeKey)).toBeNull();
+
+      await userEvent.click(screen.getByRole("button", { name: "Original" }).nth(1));
+      await expect.poll(() => pendingThreadMessageJump(routeKey)).toBeNull();
+    } finally {
+      clearThreadMessageJump();
     }
   });
 });

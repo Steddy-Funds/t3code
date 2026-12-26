@@ -896,18 +896,14 @@ export function quoteCardStanding(
   roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined,
 ): MessageStanding | "not_found" {
   if (quote.found === "not_found") return "not_found";
-  if (roster && roster.keys.length === 0) {
-    if (quote.signature?.verdict.is === "bad") return "bad_signature";
+  if (!roster || roster.keys.length === 0) {
     return quote.author.createdBy === "agent" ? "agent" : "unsigned";
   }
   if (quote.signature) {
-    if (roster) {
-      return messageStanding(
-        { createdBy: quote.author.createdBy, signature: quote.signature },
-        roster,
-      );
-    }
-    if (quote.signature.verdict.is === "bad") return "bad_signature";
+    return messageStanding(
+      { createdBy: quote.author.createdBy, signature: quote.signature },
+      roster,
+    );
   }
   if (quote.signer) {
     return quote.signer.role === "person" ? "person" : "agent";
@@ -927,14 +923,34 @@ export function resolveQuoteProofDisplay(
   readonly signature?: MessageSignature | undefined;
   readonly removedKey: Pick<RosterKey, "person" | "removedAt"> | null;
 } {
-  const standing = quoteCardStanding(quote, roster);
-  const baseStanding: MessageStanding = standing === "not_found" ? "unsigned" : standing;
   const checkedLiveOverride =
     options?.liveOverride && options.liveOverride.targetUnchecked !== true
       ? options.liveOverride
       : null;
+  if (!roster || roster.keys.length === 0) {
+    const baseStanding: MessageStanding = quote.author.createdBy === "agent" ? "agent" : "unsigned";
+    return {
+      display: {
+        visible: false,
+        baseStanding,
+        effectiveStanding: baseStanding,
+        rosterKey: null,
+        isUnknownKey: false,
+        keyRemovedLater: false,
+        multiplePeopleInRoster: false,
+        macComparison: null,
+        localCheck: options?.localCheck ?? null,
+        override: checkedLiveOverride,
+        replaces: null,
+      },
+      signature: quote.signature,
+      removedKey: null,
+    };
+  }
+  const standing = quoteCardStanding(quote, roster);
+  const baseStanding: MessageStanding = standing === "not_found" ? "unsigned" : standing;
   const synthesizedRosterKey: RosterKey | null =
-    baseStanding !== "bad_signature" && quote.signer && (!roster || roster.keys.length > 0)
+    baseStanding !== "bad_signature" && quote.signer
       ? {
           fingerprint: quote.signature?.fingerprint ?? "",
           person: quote.signer.person,
@@ -946,7 +962,7 @@ export function resolveQuoteProofDisplay(
         }
       : null;
 
-  if (quote.signature && roster && roster.keys.length > 0) {
+  if (quote.signature) {
     const resolved = resolveMessageStandingDisplay({
       message: { createdBy: quote.author.createdBy, signature: quote.signature },
       roster,
@@ -988,11 +1004,11 @@ export function resolveQuoteProofDisplay(
       ? "bad_signature"
       : baseStanding;
   const display: MessageStandingDisplay = {
-    visible: !roster || roster.keys.length > 0,
+    visible: true,
     baseStanding,
     effectiveStanding,
     rosterKey: synthesizedRosterKey,
-    isUnknownKey: quote.signature?.verdict.is === "unknown_key",
+    isUnknownKey: false,
     keyRemovedLater: quote.signer?.keyRemovedLater === true,
     multiplePeopleInRoster: false,
     macComparison,

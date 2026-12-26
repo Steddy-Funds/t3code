@@ -3,7 +3,6 @@ import {
   diffQuotedWords,
   findOverrideForMessage,
   inspectQuoteAnswers,
-  quoteCardStanding,
   resolveQuoteProofDisplay,
   signatureProblemMessage,
   uncheckedQuoteWords,
@@ -172,10 +171,18 @@ export function QuoteCard({
     ? findOverrideForMessage(sourceOverrides.overrides, quote.source)
     : null;
   const effectiveOverride = quote.overridden ?? overrideRecordSummary(liveOverride);
-  const rawStanding = quoteCardStanding(quote, roster);
-  const standing: MessageStanding = rawStanding === "not_found" ? "unsigned" : rawStanding;
-  const authorName =
-    standing === "bad_signature"
+  const { display: standingDisplay, removedKey: quoteRemovedKey } = resolveQuoteProofDisplay(
+    quote,
+    roster,
+    { liveOverride },
+  );
+  const standing: MessageStanding = standingDisplay.effectiveStanding;
+  const showProof = standingDisplay.visible;
+  const authorName = !showProof
+    ? quote.author.createdBy === "agent"
+      ? gt`Agent`
+      : gt`Quote`
+    : standing === "bad_signature"
       ? gt`Bad signature`
       : (quote.signer?.person ?? (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`));
 
@@ -195,14 +202,9 @@ export function QuoteCard({
   const laterCount = quote.laterFromSigner.signed + quote.laterFromSigner.unsigned;
   const laterSignedCount = quote.laterFromSigner.signed;
 
-  const { display: standingDisplay, removedKey: quoteRemovedKey } = resolveQuoteProofDisplay(
-    quote,
-    roster,
-    { liveOverride },
-  );
-
-  const quoteProblem =
-    quote.signature?.verdict.is === "bad"
+  const quoteProblem = !showProof
+    ? null
+    : quote.signature?.verdict.is === "bad"
       ? m(signatureProblemMessage(quote.signature.verdict.why, quoteRemovedKey, locale))
       : null;
 
@@ -217,27 +219,44 @@ export function QuoteCard({
     <>
       <View className="mt-2 gap-1.5 rounded-xl bg-user-bubble-foreground/10 px-2.5 py-2">
         <View className="flex-row flex-wrap items-center justify-between gap-1.5">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Quote proof details for ${{ author: authorName }}`}
-            onPress={() => setSheetOpen(true)}
-            className="flex-row items-center gap-1.5"
-          >
-            <StandingMarkSymbol standing={standing} size={13} />
-            <Text className="font-t3-medium text-xs text-user-bubble-foreground">{authorName}</Text>
-            {attestedBy ? (
-              <Text className="text-[11px] text-user-bubble-foreground-muted">
-                <T>
-                  According to <Var>{attestedBy}</Var>
-                </T>
+          {showProof ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Quote proof details for ${{ author: authorName }}`}
+              onPress={() => setSheetOpen(true)}
+              className="flex-row items-center gap-1.5"
+            >
+              <StandingMarkSymbol standing={standing} size={13} />
+              <Text className="font-t3-medium text-xs text-user-bubble-foreground">
+                {authorName}
               </Text>
-            ) : null}
-          </Pressable>
+              {attestedBy ? (
+                <Text className="text-[11px] text-user-bubble-foreground-muted">
+                  <T>
+                    According to <Var>{attestedBy}</Var>
+                  </T>
+                </Text>
+              ) : null}
+            </Pressable>
+          ) : (
+            <View className="flex-row items-center gap-1.5">
+              <SymbolView
+                name="quote.bubble"
+                size={13}
+                tintColorClassName="accent-user-bubble-foreground-muted"
+              />
+              <Text className="text-[11px] text-user-bubble-foreground-muted">{authorName}</Text>
+            </View>
+          )}
           {canOpenOriginal ? (
             <Pressable
               accessibilityRole="link"
               onPress={() =>
-                openThreadLink(scopeThreadRef(quote.source.environmentId, quote.source.threadId))
+                openThreadLink(
+                  scopeThreadRef(quote.source.environmentId, quote.source.threadId),
+                  null,
+                  quote.source.messageId,
+                )
               }
             >
               <Text className="font-t3-medium text-[11px] text-user-bubble-foreground-muted underline">
@@ -274,6 +293,8 @@ export function QuoteCard({
                       effectiveOverride.by!.environmentId,
                       effectiveOverride.by!.threadId,
                     ),
+                    null,
+                    effectiveOverride.by!.messageId,
                   )
                 }
               >
@@ -392,6 +413,8 @@ export function QuoteCard({
                   onPress={() =>
                     openThreadLink(
                       scopeThreadRef(quote.source.environmentId, quote.source.threadId),
+                      null,
+                      quote.source.messageId,
                     )
                   }
                 >
@@ -406,7 +429,7 @@ export function QuoteCard({
           : null}
       </View>
 
-      {sheetOpen ? (
+      {showProof && sheetOpen ? (
         <ProofDetailsSheet
           environmentId={environmentId}
           display={standingDisplay}

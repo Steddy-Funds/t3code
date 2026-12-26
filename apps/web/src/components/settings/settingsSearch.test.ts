@@ -160,6 +160,7 @@ describe("searchSettings", () => {
       "linked-environments",
       "mailbox",
       "mailbox-screener",
+      "mailbox-notify",
       "agent-feedback",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
@@ -185,6 +186,14 @@ describe("searchSettings", () => {
     );
     expect(screenOnly).toContain("mailbox");
     expect(screenOnly).toContain("mailbox-screener");
+    expect(screenOnly).not.toContain("mailbox-notify");
+
+    const notifyOnly = filterAvailableSettingsSearchItems({ ...base, canNotifyMailbox: true }).map(
+      (item) => item.id,
+    );
+    expect(notifyOnly).toContain("mailbox");
+    expect(notifyOnly).toContain("mailbox-notify");
+    expect(notifyOnly).not.toContain("mailbox-screener");
   });
 
   it("finds keybinding commands by label, command id, and default key", () => {

@@ -171,6 +171,12 @@ export function getMailPushAvailability(
   return { available: true };
 }
 
+export function canShowMailPushSetting(env?: MailPushEnvironment): boolean {
+  if (env === undefined && typeof window === "undefined") return false;
+  const availability = getMailPushAvailability(env);
+  return availability.available || availability.reason !== "unsupported";
+}
+
 /** @public */
 export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const padded =

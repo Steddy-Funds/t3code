@@ -1,14 +1,24 @@
 import { filesWithoutMarkedCopies, withoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
-import { askedMailQuestion } from "@t3tools/client-runtime/state/mailQuestions";
-import type { AgentMailMessage, UserMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import type { MailFile } from "@t3tools/contracts";
+import {
+  askedMailQuestion,
+  isPolicyAgentQuestion,
+  isPolicyOnlyReply,
+} from "@t3tools/client-runtime/state/mailQuestions";
+import type {
+  AgentMailMessage,
+  MailMessages,
+  UserMailMessage,
+} from "@t3tools/client-runtime/state/mailReply";
+import type { MailDelivery, MailFile, MailWait, OpenMailQuestion } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon, FileIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { useEnvironment } from "~/state/environments";
 import { markdownProseDirection } from "~/textDirection";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 
@@ -16,7 +26,7 @@ import { Button } from "../ui/button";
 import type { MailRef } from "./mailDraft";
 import { AnswerWords, MailQuestions } from "./MailQuestions";
 import { MailText } from "./MailText";
-import { MailThreadLink } from "./MailThreadLink";
+import { MailThreadLink, useMailThread } from "./MailThreadLink";
 import type { MailReplyControl } from "./useMailReply";
 import { SentMailComments } from "./SentMailComments";
 import { useUndoMail } from "./useUndoMail";
@@ -104,6 +114,21 @@ function UserMessage({
     answer,
     question: askedMailQuestion(messages, id),
   }));
+  const policyAgentLabel = gt`Policy agent`;
+  const questionLabel = (question: OpenMailQuestion | undefined) => {
+    const header = question?.header;
+    if (!isPolicyAgentQuestion(question)) return header ?? gt`Question`;
+    const normalized = header?.trim().toLowerCase();
+    if (
+      normalized === undefined ||
+      normalized === "" ||
+      normalized === "policy agent" ||
+      normalized === policyAgentLabel.trim().toLowerCase()
+    ) {
+      return policyAgentLabel;
+    }
+    return `${policyAgentLabel} · ${header}`;
+  };
   return (
     <div className="flex max-w-9/10 flex-col items-end gap-1 self-end">
       <div className="flex max-w-full flex-col gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm">
@@ -113,7 +138,7 @@ function UserMessage({
             {answered.map(({ id, question, answer }) => (
               <div key={id} className="flex min-w-0 flex-col">
                 <dt className="text-2xs text-muted-foreground wrap-anywhere">
-                  {question?.header ?? gt`Question`}
+                  {questionLabel(question)}
                 </dt>
                 <dd className="font-medium">
                   <AnswerWords question={question} answer={answer} />
@@ -156,7 +181,12 @@ function UserMessage({
           {gt`Undo`}
         </Button>
       ) : (
-        <WhereItWent message={message} machine={machine} agent={control.agent} />
+        <WhereItWent
+          message={message}
+          messages={messages}
+          machine={machine}
+          agent={control.agent}
+        />
       )}
     </div>
   );
@@ -196,11 +226,94 @@ function SentFile({
 const ON_ITS_WAY_MS = 60_000;
 
 function WhereItWent({
-  message: { at, delivery },
+  message,
+  messages,
   machine,
   agent,
 }: {
   message: UserMailMessage;
+  messages: MailMessages;
+  machine: string;
+  agent: string;
+}) {
+  if (isPolicyOnlyReply(messages, message.reply)) {
+    const policyDelivery =
+      message.policyAnswer === undefined
+        ? message.delivery
+        : message.policyAnswer.reached === "not_yet" &&
+            message.policyAnswer.waits === undefined &&
+            message.delivery.reached === "not_yet" &&
+            message.delivery.waits !== undefined
+          ? message.delivery
+          : message.policyAnswer;
+    return <PolicyDeliveryLine at={message.at} delivery={policyDelivery} />;
+  }
+  return (
+    <>
+      <AgentDeliveryLine
+        at={message.at}
+        delivery={message.delivery}
+        machine={machine}
+        agent={agent}
+      />
+      {message.policyAnswer === undefined ? null : (
+        <PolicyDeliveryLine at={message.at} delivery={message.policyAnswer} quietWhileWaiting />
+      )}
+    </>
+  );
+}
+
+function LinkAccessWaitLine({
+  wait,
+  forPolicyAgent = false,
+}: {
+  wait: MailWait;
+  forPolicyAgent?: boolean;
+}) {
+  const gt = useGT();
+  const targetMachine = useEnvironment(wait.thread.environmentId)?.label ?? null;
+  const { title: threadTitle, isInThisApp } = useMailThread(wait.thread);
+  const message = forPolicyAgent
+    ? targetMachine !== null
+      ? gt`Your answer to the policy agent waits: the link to ${{ machine: targetMachine }} refused it`
+      : gt`Your answer to the policy agent waits: another machine's link refused it`
+    : targetMachine !== null
+      ? gt`Waiting: the link to ${{ machine: targetMachine }} refused this answer`
+      : gt`Waiting: another machine's link refused this answer`;
+  return (
+    <DeliveryLine>
+      {message}
+      {isInThisApp ? (
+        <>
+          {" · "}
+          <MailThreadLink
+            thread={wait.thread}
+            className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
+          >
+            {threadTitle}
+            <ExternalLinkIcon aria-hidden className="size-3" />
+          </MailThreadLink>
+        </>
+      ) : null}
+      {" · "}
+      <Link
+        to="/settings/connections"
+        className="underline underline-offset-2 hover:text-foreground"
+      >
+        {gt`Connections`}
+      </Link>
+    </DeliveryLine>
+  );
+}
+
+function AgentDeliveryLine({
+  at,
+  delivery,
+  machine,
+  agent,
+}: {
+  at: string;
+  delivery: MailDelivery;
   machine: string;
   agent: string;
 }) {
@@ -210,6 +323,9 @@ function WhereItWent({
     case "thread":
       return null;
     case "not_yet":
+      if (delivery.waits?.reason === "link_access") {
+        return <LinkAccessWaitLine wait={delivery.waits} />;
+      }
       return now - Date.parse(at) < ON_ITS_WAY_MS ? null : (
         <DeliveryLine>{gt`Goes to ${{ machine }} when it's back`}</DeliveryLine>
       );
@@ -231,6 +347,48 @@ function WhereItWent({
           {delivery.reason === "thread_deleted"
             ? gt`This reached nobody: its thread was deleted`
             : gt`Waits here until ${{ agent }} looks`}
+        </DeliveryLine>
+      );
+  }
+}
+
+function PolicyDeliveryLine({
+  at,
+  delivery,
+  quietWhileWaiting = false,
+}: {
+  at: string;
+  delivery: MailDelivery;
+  quietWhileWaiting?: boolean;
+}) {
+  const gt = useGT();
+  const now = useNowMinuteMs();
+  switch (delivery.reached) {
+    case "thread":
+      return null;
+    case "not_yet":
+      if (delivery.waits?.reason === "link_access") {
+        return <LinkAccessWaitLine wait={delivery.waits} forPolicyAgent />;
+      }
+      return quietWhileWaiting || now - Date.parse(at) < ON_ITS_WAY_MS ? null : (
+        <DeliveryLine>{gt`Waiting for the policy thread`}</DeliveryLine>
+      );
+    case "moved_thread":
+      return (
+        <DeliveryLine>
+          <MailThreadLink
+            thread={delivery.thread}
+            className="inline-flex items-center gap-1 hover:text-foreground"
+          >
+            {gt`Your answer to the policy agent went to its thread's new place`}
+            <ExternalLinkIcon aria-hidden className="size-3" />
+          </MailThreadLink>
+        </DeliveryLine>
+      );
+    case "nobody":
+      return (
+        <DeliveryLine>
+          {gt`Your answer to the policy agent reached nobody: its thread was deleted`}
         </DeliveryLine>
       );
   }

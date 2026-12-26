@@ -13360,11 +13360,15 @@
   "e3ab2e2511c53475": "Enviando",
   "fa0a5b9eecf63d72": "Arquivos ainda estão sendo enviados",
   "f31917b6fa995267": "Enviar",
+  "a0d2096ba137d22e": "Agente de regras",
   "cd510d9826cff631": "Pergunta",
   "cd3b0a50129211f8": ["Vai para ", ["machine"], " quando ela voltar"],
   "ae71490018d87d78": "Foi para o novo local da thread",
   "b71e29e3014e6d88": "Não chegou a ninguém: a thread foi excluída",
   "0635f8341438f70c": ["Aguarda aqui até ", ["agent"], " olhar"],
+  "78c914f97bf4e27a": "Aguardando a thread de regras",
+  "c82ef99a8f6971aa": "Sua resposta ao agente de regras foi para o novo local da thread dele",
+  "ab95500267090c4c": "Sua resposta ao agente de regras não chegou a ninguém: a thread dele foi excluída",
   "b54f1f020eab0cbe": "Detalhes da solicitação",
   "7f8c6929439f7ed5": "Externo",
   "98c079c44da88468": ["diz se chamar ", ["name"]],
@@ -13406,6 +13410,7 @@
       }
     ]
   ],
+  "6d92cdcdc5fbbfdf": ["Vai para a sua thread de regras, não para ", ["agent"]],
   "d81bca7296f8b278": "Nenhuma destas",
   "b5f87080ee35357e": ["Selecione pelo menos ", ["count"]],
   "65ad422d24f5314e": "Selecione todas as que se aplicam",
@@ -28482,5 +28487,15 @@
   "dd02fa6f15d1ff8c": "Triagem por",
   "c7ef6e2f465cc849": "Verifica novas mensagens segundo suas regras antes que cheguem até você.",
   "5aab6ca9e6fb8c2e": "Não foi possível alterar quem faz a triagem das mensagens",
-  "fac64c9c5fd171df": "mensagens caixa de mensagens agente de regras triagem thread regras"
+  "fac64c9c5fd171df": "mensagens caixa de mensagens agente de regras triagem thread regras",
+  "57290c1c3d7b91ee": "mensagens caixa de mensagens push notificações iphone tela de início alerta",
+  "8e3e28d6ce0e1d95": ["Nota do agente: \"", ["reason"], "\""],
+  "4d8d489c65a0bca6": [
+    "Sua resposta ao agente de regras aguarda: o vínculo com ",
+    ["machine"],
+    " a recusou"
+  ],
+  "240310f26ae3b334": "Sua resposta ao agente de regras aguarda: o vínculo de outra máquina a recusou",
+  "13ff0625bd8c7b27": ["Aguardando: o vínculo com ", ["machine"], " recusou esta resposta"],
+  "431f1273698d7f82": "Aguardando: o vínculo de outra máquina recusou esta resposta"
 }

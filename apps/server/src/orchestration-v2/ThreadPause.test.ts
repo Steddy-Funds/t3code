@@ -11,6 +11,7 @@ import {
   mayGoOn,
   mayStart,
   mayStartQueued,
+  startRefusal,
 } from "./ThreadPause.ts";
 
 const AT = "2026-12-01T10:00:00.000Z";
@@ -95,6 +96,24 @@ describe("causes", () => {
     });
     expect(recut.cutRunId).toBe(nextRun);
     expect(recut.cutOnlyBackgroundWork).toBeUndefined();
+  });
+});
+
+describe("what an agent reads", () => {
+  const pastDue = { ...parentBudget, stoppedAtDueDate: true as const };
+  it.each([
+    [[ownBudget], "a budget is used up", "when the budget is raised"],
+    [[pastDue], "a due date has passed", "when the due date is moved"],
+    [
+      [ownBudget, pastDue],
+      "a budget is used up and a due date has passed",
+      "when the budget is raised and the due date is moved",
+    ],
+    [[load], "this machine is under load", "by itself when the load is gone"],
+  ])("says why, and what it goes on with (%#)", (causes, why, goesOn) => {
+    const text = startRefusal({ cutRunId: null, causes });
+    expect(text).toContain(`paused because ${why}, so`);
+    expect(text).toContain(`It goes on ${goesOn}.`);
   });
 });
 

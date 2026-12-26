@@ -21,7 +21,9 @@ export class BudgetPauses extends Context.Service<
   BudgetPauses,
   {
     readonly stopped: Effect.Effect<ReadonlyArray<BudgetPausedThread>, ThreadBudgetError>;
-    readonly stop: (at: BudgetStoppedThread) => Effect.Effect<void, ThreadBudgetError>;
+    readonly stop: (
+      at: BudgetStoppedThread & { readonly isAtDueDate: boolean },
+    ) => Effect.Effect<void, ThreadBudgetError>;
     readonly goOn: (at: BudgetStoppedThread) => Effect.Effect<void, ThreadBudgetError>;
   }
 >()("t3/budget/BudgetPauses") {}
@@ -35,10 +37,15 @@ export const make = Effect.gen(function* () {
   const pauses = yield* ThreadPauseService.ThreadPauseService;
   return BudgetPauses.of({
     stopped: store.stopped,
-    stop: Effect.fn("BudgetPauses.stop")(function* ({ threadId, budgetId }) {
+    stop: Effect.fn("BudgetPauses.stop")(function* ({ threadId, budgetId, isAtDueDate }) {
       const at = DateTime.formatIso(yield* DateTime.now);
       yield* pauses
-        .add(threadId, { type: "budget", id: budgetId, at })
+        .add(threadId, {
+          type: "budget",
+          id: budgetId,
+          at,
+          ...(isAtDueDate && { stoppedAtDueDate: true }),
+        })
         .pipe(Effect.mapError(notDone("The thread could not be stopped.")));
     }),
     goOn: Effect.fn("BudgetPauses.goOn")(function* ({ threadId, budgetId }) {

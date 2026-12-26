@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  BUDGET_PAUSE_INTERRUPT_REASON,
   CommandId,
   EnvironmentId,
   EventId,
@@ -599,6 +600,50 @@ it.effect("a set while the run's sandbox is made is rejected; once it stands, it
     const { thread } = yield* orchestrator.getThreadProjection(threadId);
     assert.equal(thread.pause?.cutRunId, run!.id);
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+);
+
+it.effect.each([
+  { workspacePreparation: undefined, result: BUDGET_PAUSE_INTERRUPT_REASON },
+  {
+    workspacePreparation: { type: "worktree" as const, baseRef: "main" },
+    result: "Run interrupted before provider start",
+  },
+])(
+  "a turn a budget cuts before its provider starts says so, but keeps its row while its worktree is made (%#)",
+  ({ workspacePreparation, result }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:budget-pause-before-start");
+      yield* createThread(threadId);
+      yield* userSend(threadId, "active", "start_immediately");
+      const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      yield* projections.apply({
+        id: EventId.make(`event:${threadId}:preparing`),
+        type: "run.updated",
+        threadId,
+        runId: run!.id,
+        occurredAt: yield* DateTime.now,
+        payload: { ...run!, ...(workspacePreparation && { workspacePreparation }) },
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.pause.add",
+        commandId: CommandId.make("pause:budget-before-start"),
+        threadId,
+        cause: { type: "budget", id: "budget:1", at: PAUSED_AT },
+      });
+      assert.deepEqual(
+        (yield* orchestrator.getThreadProjection(threadId)).turnItems.flatMap((item) =>
+          item.type === "run_interrupt_request" || item.type === "run_interrupt_result"
+            ? [[item.type, item.message]]
+            : [],
+        ),
+        [
+          ["run_interrupt_request", BUDGET_PAUSE_INTERRUPT_REASON],
+          ["run_interrupt_result", result],
+        ],
+      );
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect("a set for a run that already ended is rejected and leaves the thread unpaused", () =>

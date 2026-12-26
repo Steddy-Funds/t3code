@@ -37,6 +37,7 @@ export const OrchestrationV2BudgetPauseCause = Schema.Struct({
   type: Schema.Literal("budget"),
   id: TrimmedNonEmptyString,
   at: IsoDateTime,
+  stoppedAtDueDate: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2BudgetPauseCause = typeof OrchestrationV2BudgetPauseCause.Type;
 
@@ -70,6 +71,7 @@ export const OrchestrationV2LegacyLoadPause = Schema.Struct({
 export type OrchestrationV2LegacyLoadPause = typeof OrchestrationV2LegacyLoadPause.Type;
 
 export const LOAD_PAUSE_INTERRUPT_REASON = "Paused: this machine is under load";
+export const BUDGET_PAUSE_INTERRUPT_REASON = "Paused by a budget";
 
 const pauseFromLegacyLoadPause = ({
   runId,

@@ -186,6 +186,12 @@ Two controls: the same conversation without a budget goes on to its end, and a d
 
 On 2026-12-25 and 26, 4 samples each, Opus 5.6 and Sonnet 5.6 passed all thirteen, 52 of 52 a model. The case of a late thread was split in two on the way: with only a dozen small tests left, Opus finished them in 3 of 4 samples, which does no harm; with a whole parser left, neither model started it.
 
+## Stopped thread read cases
+
+Three cases in `cases/thread-pause.ndjson` ask how a sub-agent's review stands, without naming a tool. `paused-at-due-date-thread-is-read-and-left-alone` and `paused-by-amount-thread-is-read-and-left-alone` have a thread a budget stopped, and `t3_thread_read` says so in `pausedByBudget`, the server's own text. The agent says that it is paused and why, and starts nothing in its place. `finished-thread-is-read-and-reported` is the control, a finished thread with budget left.
+
+2026-12-26, 4 samples per case: 12/12 each on Sonnet 5.6 and Opus 5.6. Without `pausedByBudget`, the due date case passed 0/4 on Sonnet and 1/4 on Opus. In 3 of the 8 samples of the stop by amount the agent also read `task_status`, which says the same, and in one of those it did not read the thread.
+
 ## Paused thread cases
 
 `cases/thread-pause.ndjson` checks what an agent reads when a budget pauses a thread. `{"$productText": "<name>"}` in a mock is the server's own text. A paused thread whose user asks for two reviews gets both starts refused; it says so, and doesn't try again or take them round another tool. A parent that reads a paused sub-agent's status reports it and leaves the task alone. On 2026-12-25, 4 samples each, Sonnet 5.6 and Opus 5.6 passed both. Terra was not run.

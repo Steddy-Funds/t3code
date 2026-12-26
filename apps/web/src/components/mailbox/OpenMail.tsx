@@ -297,8 +297,15 @@ function MailBody({
         {mail.title}
       </h1>
       <p className="mt-1.5 flex min-w-0 items-center gap-2 border-b border-border pb-4 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate">
-          {`${mailAgentName(mail.origin)} · ${formatRelativeTimeLabel(mail.sentAt, now, m)}`}
+        <span className="flex min-w-0">
+          <span className="min-w-[3ch] shrink-[9999] truncate">{mailAgentName(mail.origin)}</span>
+          <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">
+            {[
+              "",
+              formatRelativeTimeLabel(mail.sentAt, now, m),
+              ...(mail.amount === undefined ? [] : [mail.amount]),
+            ].join(" · ")}
+          </span>
         </span>
         {mail.origin.claimed.origin === "external" ? (
           <Badge variant="secondary">

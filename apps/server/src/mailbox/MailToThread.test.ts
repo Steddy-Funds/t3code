@@ -1005,7 +1005,7 @@ describe("the user's message in the thread that sent the mail", () => {
   it.effect("stays in the outbox of a client outside T3 Code, which reads it itself", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
-        const { send, reply, arrived, outbox } = yield* world.start;
+        const { send, reply, arrived, outbox, turns } = yield* world.start;
         const caller = {
           origin: "external",
           client: "Terminal",
@@ -1020,6 +1020,7 @@ describe("the user's message in the thread that sent the mail", () => {
         assert.deepStrictEqual(world.sent, []);
         const { messages } = yield* outbox.read({ caller, mailId: id });
         assert.deepInclude(messages.at(-1), { by: "user", reply: blue("Hello") });
+        assert.deepStrictEqual(yield* turns, []);
       }),
     ),
   );

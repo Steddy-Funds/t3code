@@ -1,16 +1,3 @@
-import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
-import {
-  isPolicyAgentQuestion,
-  mailOptionDescription,
-  mailOptionValue,
-} from "@t3tools/client-runtime/state/mailQuestions";
-import {
-  isMailReplyEmpty,
-  isUsersTurn,
-  type MailMessages,
-  newestAgentSeq,
-  openMailReply,
-} from "@t3tools/client-runtime/state/mailReply";
 import {
   type ComposerAction,
   type EnvironmentId,
@@ -24,6 +11,16 @@ import {
   type MailSummary,
   type OpenMailQuestion,
 } from "@t3tools/contracts";
+
+import { mailAgentName } from "./mailbox.ts";
+import { isPolicyAgentQuestion, mailOptionDescription, mailOptionValue } from "./mailQuestions.ts";
+import {
+  isMailReplyEmpty,
+  isUsersTurn,
+  type MailMessages,
+  newestAgentSeq,
+  openMailReply,
+} from "./mailReply.ts";
 
 export interface OpenMailBundleSummary {
   readonly id: string;

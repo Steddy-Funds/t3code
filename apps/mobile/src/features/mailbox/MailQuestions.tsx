@@ -44,7 +44,7 @@ import type { MailReplyControl } from "./useMailReply";
 
 type SetAnswer = (answer: MailAnswer | null) => void;
 
-const isPolicyAgentHeading = (header: string, label: string) => {
+export const isPolicyAgentHeading = (header: string, label: string) => {
   const normalized = header.trim().toLowerCase();
   return (
     normalized === "" || normalized === "policy agent" || normalized === label.trim().toLowerCase()
@@ -307,7 +307,7 @@ function QuestionIcon(props: {
   return <QuestionPictureIcon environmentId={environmentId} mailId={mailId} file={file} />;
 }
 
-function QuestionPrompt(props: {
+export function QuestionPrompt(props: {
   readonly environmentId: EnvironmentId;
   readonly mailId: MailId;
   readonly message: AgentMailMessage;
@@ -444,7 +444,7 @@ function QuestionRow(props: {
   );
 }
 
-function QuestionSection(props: {
+export function QuestionSection(props: {
   readonly environmentId: EnvironmentId;
   readonly mailId: MailId;
   readonly message: AgentMailMessage;
@@ -563,7 +563,7 @@ function CheckboxIndicator(props: { readonly checked: boolean }) {
   );
 }
 
-function OpenQuestion(props: {
+export function OpenQuestion(props: {
   readonly question: OpenMailQuestion;
   readonly answer: MailAnswer | undefined;
   readonly disabled: boolean;

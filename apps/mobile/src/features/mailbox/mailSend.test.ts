@@ -15,10 +15,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { replyProblem } from "./mailReplyProblem";
 import {
+  bundleStorageKey,
   createMailSender,
+  type HeldMailItem,
   type MailCommandOutcome,
   newestHeldMailNotice,
   type OneMail,
+  UnclearBatchSendSchema,
   UnclearSendSchema,
 } from "./mailSendCore";
 import { createKeptPerMail, mailKey, type MailRef, type MailStorageBacking } from "./mailStorage";
@@ -798,5 +801,509 @@ describe("createKeptPerMail storage safety", () => {
       other: { text: "ok" },
       added: { text: "new" },
     });
+  });
+});
+
+describe("batch send, delay, done, undo, and unclear batch persistence", () => {
+  const mailIdA = MailId.make(uuidOf(201));
+  const mailIdB = MailId.make(uuidOf(202));
+  const detailOf = (id: MailId, list?: ReadonlyArray<MailMessageView>): MailDetail => ({
+    ...mailDetail(list),
+    id,
+  });
+
+  it("sends a bundle reply in one batch, clears drafts and row actions, and restores both on Undo", async () => {
+    const postedBatches: Array<ReadonlyArray<OneMail>> = [];
+    const undoBatches: Array<
+      ReadonlyArray<{ readonly mailId: MailId; readonly messageId: MailMessageId | null }>
+    > = [];
+    const clearedDrafts: Array<MailId> = [];
+    const clearedActions: Array<ReadonlyArray<MailId>> = [];
+    const restoredDrafts: Array<{
+      readonly mailId: MailId;
+      readonly messageId: MailMessageId;
+      readonly reply: MailReply;
+    }> = [];
+    const restoredActions: Array<{
+      readonly bundleId: string;
+      readonly items: ReadonlyArray<HeldMailItem>;
+    }> = [];
+    let nextId = 300;
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(memoryBacking(), UnclearBatchSendSchema),
+      newId: () => uuidOf(nextId++),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        postedBatches.push(mails);
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => detailOf(target.mailId),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      postUndoBatch: async (_env, mails) => {
+        undoBatches.push(mails);
+        return { _tag: "Success", value: undefined };
+      },
+      clearSentDraft: (target) => {
+        clearedDrafts.push(target.mailId);
+      },
+      putBackUndone: (target, undone) => {
+        restoredDrafts.push({ mailId: target.mailId, ...undone });
+      },
+      onClearBundleRowActions: (_env, ids) => {
+        clearedActions.push(ids);
+      },
+      onRestoreBundleRowActions: (_env, bundleId, items) => {
+        restoredActions.push({ bundleId, items });
+      },
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mailAWithAction = detailOf(mailIdA, [
+      {
+        ...mailDetail().messages[0]!,
+        actions: [{ id: "ok", label: "OK" }],
+      } as unknown as MailMessageView,
+    ]);
+    const replyA: MailReply = { ...baseReply, text: "Ship A", action: { id: "ok", label: "OK" } };
+    const replyB: MailReply = { ...baseReply, text: "Ship B" };
+
+    expect(
+      await sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-1",
+        label: "Yes to all 2",
+        entries: [
+          { mail: mailAWithAction, lastSeen: 1, reply: replyA },
+          { mail: detailOf(mailIdB), lastSeen: 1, reply: replyB },
+        ],
+      }),
+    ).toEqual({ state: "sent" });
+
+    expect(postedBatches).toHaveLength(1);
+    expect(postedBatches[0]!.map(({ mailId }) => mailId)).toEqual([mailIdA, mailIdB]);
+    expect(clearedDrafts).toEqual([mailIdA, mailIdB]);
+    expect(clearedActions).toEqual([[mailIdA, mailIdB]]);
+
+    const [held] = sender.getHeldList();
+    expect(held).toMatchObject({
+      kind: "reply",
+      bundleId: "bundle-1",
+      label: "Yes to all 2",
+    });
+    expect(held?.kind === "reply" ? held.items : []).toHaveLength(2);
+
+    expect(await sender.undoMail(held!)).toBeNull();
+    expect(undoBatches).toEqual([
+      [
+        { mailId: mailIdA, messageId: MailMessageId.make(uuidOf(300)) },
+        { mailId: mailIdB, messageId: MailMessageId.make(uuidOf(301)) },
+      ],
+    ]);
+    expect(restoredDrafts).toEqual([
+      { mailId: mailIdA, messageId: MailMessageId.make(uuidOf(300)), reply: replyA },
+      { mailId: mailIdB, messageId: MailMessageId.make(uuidOf(301)), reply: replyB },
+    ]);
+    expect(restoredActions).toHaveLength(1);
+    expect(restoredActions[0]!.bundleId).toBe("bundle-1");
+    expect(restoredActions[0]!.items.map(({ mailId }) => mailId)).toEqual([mailIdA, mailIdB]);
+    expect(sender.getHeldList()).toEqual([]);
+  });
+
+  it("persists unclear batch messageIds in v2 across restart, holds deferDiskLoad on every mail, and retries without double-sending", async () => {
+    const v1Backing = memoryBacking();
+    const v2Backing = memoryBacking();
+    const postedBatches: Array<ReadonlyArray<OneMail>> = [];
+    const sendStates: Array<{
+      readonly mailId: MailId;
+      readonly sending: boolean;
+      readonly deferDiskLoad: boolean;
+    }> = [];
+    let cleared = 0;
+    let nextId = 400;
+    const outcomes: Array<MailCommandOutcome<MailHeldResult>> = [
+      { _tag: "Unknown" },
+      { _tag: "Failure", error: { _tag: "MailboxUnreachableError" } },
+      { _tag: "Success", value: HELD },
+    ];
+
+    const makeSender = () => {
+      const unclearV1 = createKeptPerMail(v1Backing, UnclearSendSchema);
+      const unclearV2 = createKeptPerMail(v2Backing, UnclearBatchSendSchema);
+      return {
+        unclearV1,
+        unclearV2,
+        sender: createMailSender({
+          unclearSends: unclearV1,
+          unclearBatchSends: unclearV2,
+          newId: () => uuidOf(nextId++),
+          withMarkedCopies: async ({ reply }) => reply,
+          postReply: async () => ({ _tag: "Success", value: HELD }),
+          postReplyBatch: async (_env, mails) => {
+            postedBatches.push(mails);
+            return outcomes.shift() ?? { _tag: "Success", value: HELD };
+          },
+          readMail: async (target) => {
+            const committedId = target.mailId === mailIdA ? uuidOf(400) : uuidOf(401);
+            return detailOf(target.mailId, [
+              mailDetail().messages[0]!,
+              {
+                id: MailMessageId.make(committedId),
+                seq: 2,
+                at: AT,
+                by: "user",
+                lastSeen: 1,
+                surface: "mobile",
+                reply: { ...baseReply, text: "Approve all" },
+                delivery: { reached: "not_yet" },
+              } as unknown as MailMessageView,
+            ]);
+          },
+          postDone: async () => ({ _tag: "Success", value: HELD }),
+          postDelay: async () => ({ _tag: "Success", value: undefined }),
+          postUndo: async () => ({ _tag: "Success", value: undefined }),
+          clearSentDraft: () => {
+            cleared += 1;
+          },
+          putBackUndone: () => undefined,
+          onSendStateChange: (target, state) => {
+            sendStates.push({ mailId: target.mailId, ...state });
+          },
+          schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+        }),
+      };
+    };
+
+    const entries = [
+      { mail: detailOf(mailIdA), lastSeen: 1, reply: { ...baseReply, text: "Approve all" } },
+      { mail: detailOf(mailIdB), lastSeen: 1, reply: { ...baseReply, text: "Approve all" } },
+    ];
+
+    const firstInstance = makeSender();
+    expect(
+      await firstInstance.sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-v2",
+        entries,
+      }),
+    ).toEqual({ state: "unclear", what: "reply" });
+    await firstInstance.unclearV2.flush();
+    expect(v2Backing.raw).not.toBeNull();
+    expect(
+      firstInstance.unclearV2.read()[bundleStorageKey(ref.environmentId, "bundle-v2")],
+    ).toBeDefined();
+    expect(cleared).toBe(0);
+    expect(sendStates.slice(-2)).toEqual([
+      { mailId: mailIdA, sending: false, deferDiskLoad: true },
+      { mailId: mailIdB, sending: false, deferDiskLoad: true },
+    ]);
+
+    const restarted = makeSender();
+    const offlineRetry = await restarted.sender.sendMailBatch({
+      environmentId: ref.environmentId,
+      bundleId: "bundle-v2",
+      entries,
+    });
+    await restarted.unclearV2.flush();
+    expect(offlineRetry.state).toBe("refused");
+    expect(v2Backing.raw).not.toBeNull();
+    expect(sendStates.slice(-2)).toEqual([
+      { mailId: mailIdA, sending: false, deferDiskLoad: true },
+      { mailId: mailIdB, sending: false, deferDiskLoad: true },
+    ]);
+
+    expect(
+      await restarted.sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-v2",
+        entries,
+      }),
+    ).toEqual({ state: "sent" });
+    await restarted.unclearV2.flush();
+    expect(cleared).toBe(2);
+    expect(v2Backing.raw).toBeNull();
+    expect(sendStates.slice(-2)).toEqual([
+      { mailId: mailIdA, sending: false, deferDiskLoad: false },
+      { mailId: mailIdB, sending: false, deferDiskLoad: false },
+    ]);
+    expect(postedBatches).toHaveLength(3);
+    expect(postedBatches.map((batch) => batch.map(({ messageId }) => messageId))).toEqual([
+      [MailMessageId.make(uuidOf(400)), MailMessageId.make(uuidOf(401))],
+      [MailMessageId.make(uuidOf(400)), MailMessageId.make(uuidOf(401))],
+      [MailMessageId.make(uuidOf(400)), MailMessageId.make(uuidOf(401))],
+    ]);
+  });
+
+  it("resends a batch with fresh messageIds if any mail was undone elsewhere, and still reads legacy v1 single-mail records", async () => {
+    const v1Backing = memoryBacking();
+    const v2Backing = memoryBacking();
+    const postedBatches: Array<ReadonlyArray<OneMail>> = [];
+    let nextId = 500;
+    const outcomes: Array<MailCommandOutcome<MailHeldResult>> = [
+      { _tag: "Unknown" },
+      { _tag: "Success", value: HELD },
+      { _tag: "Success", value: HELD },
+    ];
+
+    const unclearV1 = createKeptPerMail(v1Backing, UnclearSendSchema);
+    const unclearV2 = createKeptPerMail(v2Backing, UnclearBatchSendSchema);
+    const sender = createMailSender({
+      unclearSends: unclearV1,
+      unclearBatchSends: unclearV2,
+      newId: () => uuidOf(nextId++),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        postedBatches.push(mails);
+        return outcomes.shift() ?? { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) =>
+        target.mailId === mailIdA
+          ? detailOf(mailIdA, [
+              mailDetail().messages[0]!,
+              {
+                id: MailMessageId.make(uuidOf(500)),
+                seq: 2,
+                at: AT,
+                by: "user",
+                lastSeen: 1,
+                surface: "mobile",
+                reply: { ...baseReply, text: "Yes" },
+                delivery: { reached: "not_yet" },
+              } as unknown as MailMessageView,
+            ])
+          : detailOf(mailIdB),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: () => undefined,
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const entries = [
+      { mail: detailOf(mailIdA), lastSeen: 1, reply: { ...baseReply, text: "Yes" } },
+      { mail: detailOf(mailIdB), lastSeen: 1, reply: { ...baseReply, text: "Yes" } },
+    ];
+
+    expect(
+      await sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-undone",
+        entries,
+      }),
+    ).toEqual({ state: "unclear", what: "reply" });
+    expect(
+      await sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-undone",
+        entries,
+      }),
+    ).toEqual({ state: "sent" });
+    expect(postedBatches.map((batch) => batch.map(({ messageId }) => messageId))).toEqual([
+      [MailMessageId.make(uuidOf(500)), MailMessageId.make(uuidOf(501))],
+      [MailMessageId.make(uuidOf(500)), MailMessageId.make(uuidOf(501))],
+      [MailMessageId.make(uuidOf(502)), MailMessageId.make(uuidOf(503))],
+    ]);
+
+    const legacyId = MailMessageId.make(uuidOf(550));
+    const singleReply: MailReply = { ...baseReply, text: "Legacy retry" };
+    v1Backing.raw = JSON.stringify({
+      [mailKey(ref)]: {
+        typed: singleReply,
+        message: { mailId: ref.mailId, messageId: legacyId, lastSeen: 1, reply: singleReply },
+      },
+    });
+    const legacyPosted: Array<ReadonlyArray<OneMail>> = [];
+    const v1Store = createKeptPerMail(v1Backing, UnclearSendSchema);
+    const v2Store = createKeptPerMail(memoryBacking(), UnclearBatchSendSchema);
+    const legacySender = createMailSender({
+      unclearSends: v1Store,
+      unclearBatchSends: v2Store,
+      newId: () => uuidOf(599),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        legacyPosted.push(mails);
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async () =>
+        mailDetail([
+          mailDetail().messages[0]!,
+          {
+            id: legacyId,
+            seq: 2,
+            at: AT,
+            by: "user",
+            lastSeen: 1,
+            surface: "mobile",
+            reply: singleReply,
+            delivery: { reached: "not_yet" },
+          } as unknown as MailMessageView,
+        ]),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: () => undefined,
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    expect(await legacySender.sendMailReply(ref, mailDetail(), 1, singleReply)).toEqual({
+      state: "sent",
+    });
+    await v1Store.flush();
+    expect(legacyPosted).toEqual([
+      [{ mailId: ref.mailId, messageId: legacyId, lastSeen: 1, reply: singleReply }],
+    ]);
+    expect(v1Backing.raw).toBeNull();
+  });
+
+  it("handles finishMailBatch, delayMailBatch, terminal undo errors, and policy-only batch staysOpen", async () => {
+    const doneBatches: Array<
+      ReadonlyArray<{ readonly mailId: MailId; readonly lastSeen: number }>
+    > = [];
+    const delayBatches: Array<{
+      readonly mailIds: ReadonlyArray<MailId>;
+      readonly until: string | null;
+    }> = [];
+    const undoBatches: Array<
+      ReadonlyArray<{ readonly mailId: MailId; readonly messageId: MailMessageId | null }>
+    > = [];
+    let nextUndoOutcome: MailCommandOutcome<unknown> = { _tag: "Success", value: undefined };
+    let putBackCalls = 0;
+    let nextId = 600;
+    const later = "2026-12-26T15:00:00.000Z";
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(memoryBacking(), UnclearBatchSendSchema),
+      newId: () => uuidOf(nextId++),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async () => ({ _tag: "Success", value: HELD }),
+      readMail: async (target) => detailOf(target.mailId),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDoneBatch: async (_env, mails) => {
+        doneBatches.push(mails);
+        return { _tag: "Success", value: HELD };
+      },
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postDelayBatch: async (_env, mailIds, until) => {
+        delayBatches.push({ mailIds, until });
+        return { _tag: "Success", value: undefined };
+      },
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      postUndoBatch: async (_env, mails) => {
+        undoBatches.push(mails);
+        return nextUndoOutcome;
+      },
+      clearSentDraft: () => undefined,
+      putBackUndone: () => {
+        putBackCalls += 1;
+      },
+      now: () => Date.parse(AT),
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    expect(
+      await sender.finishMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-ops",
+        mails: [
+          { mailId: mailIdA, lastSeen: 1 },
+          { mailId: mailIdB, lastSeen: 2 },
+        ],
+      }),
+    ).toEqual({ state: "sent" });
+    expect(doneBatches).toEqual([
+      [
+        { mailId: mailIdA, lastSeen: 1 },
+        { mailId: mailIdB, lastSeen: 2 },
+      ],
+    ]);
+    const doneHeld = sender.getHeldList()[0]!;
+    expect(await sender.undoMail(doneHeld)).toBeNull();
+    expect(undoBatches).toEqual([
+      [
+        { mailId: mailIdA, messageId: null },
+        { mailId: mailIdB, messageId: null },
+      ],
+    ]);
+    expect(putBackCalls).toBe(0);
+
+    expect(
+      await sender.delayMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-ops",
+        mailIds: [mailIdA, mailIdB],
+        until: later,
+      }),
+    ).toEqual({ state: "delayed" });
+    const delayHeld = sender.getHeldList()[0]!;
+    expect(await sender.undoMail(delayHeld)).toBeNull();
+    expect(delayBatches).toEqual([
+      { mailIds: [mailIdA, mailIdB], until: later },
+      { mailIds: [mailIdA, mailIdB], until: null },
+    ]);
+
+    expect(
+      await sender.finishMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-ops",
+        mails: [
+          { mailId: mailIdA, lastSeen: 1 },
+          { mailId: mailIdB, lastSeen: 1 },
+        ],
+      }),
+    ).toEqual({ state: "sent" });
+    nextUndoOutcome = { _tag: "Failure", error: { _tag: "MailUndoTooLateError" } };
+    expect(await sender.undoMail(sender.getHeldList()[0]!)).not.toBeNull();
+    expect(sender.getHeldList()).toEqual([]);
+
+    const policyMsg = (id: string): MailMessageView =>
+      ({
+        id: MailMessageId.make(uuidOf(650)),
+        seq: 1,
+        at: AT,
+        by: "agent",
+        body: "Policy check",
+        files: [],
+        questions: [
+          {
+            id,
+            header: "Standing rule",
+            question: "Allow always?",
+            options: [{ label: "Always" }, { label: "Ask me" }],
+            askedBy: "policy_agent",
+          },
+        ],
+      }) as unknown as MailMessageView;
+    expect(
+      await sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-policy",
+        entries: [
+          {
+            mail: detailOf(mailIdA, [policyMsg("policy-agent:a")]),
+            lastSeen: 1,
+            reply: { ...baseReply, answers: { "policy-agent:a": { picked: ["Always"] } } },
+          },
+          {
+            mail: detailOf(mailIdB, [policyMsg("policy-agent:b")]),
+            lastSeen: 1,
+            reply: { ...baseReply, answers: { "policy-agent:b": { picked: ["Always"] } } },
+          },
+        ],
+      }),
+    ).toEqual({ state: "sent" });
+    const policyHeld = sender.getHeldList().at(-1);
+    expect(policyHeld?.kind === "reply" ? policyHeld.items?.every((i) => i.staysOpen) : false).toBe(
+      true,
+    );
   });
 });

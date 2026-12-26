@@ -4,6 +4,7 @@ import {
   pickSnoozePreset,
   resolveSnoozePresets,
 } from "@t3tools/client-runtime/state/thread-settled";
+import type { EnvironmentId, MailId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -19,7 +20,7 @@ import { serverEnvironment } from "../../state/server";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import { mailboxEnvironment } from "./mailboxState";
 import { saveMailDraft } from "./mailDraft";
-import { delayMail, useIsMailSending } from "./mailSend";
+import { delayMail, delayMailBatch, useIsMailSending } from "./mailSend";
 import type { MailRef } from "./mailStorage";
 import { useMailboxAway } from "./useMailboxAway";
 import type { MailReplyControl } from "./useMailReply";
@@ -33,23 +34,26 @@ export function mailReturnTime(until: string, locale: string) {
   });
 }
 
-export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => void) {
+function useDelayMenuCore(options: {
+  readonly environmentId: EnvironmentId;
+  readonly mailIds: ReadonlyArray<MailId>;
+  readonly bundleId?: string;
+  readonly title: string;
+  readonly enabled: boolean;
+  readonly itemDisabled: boolean;
+  readonly onDelayed: () => void;
+}) {
   const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
-  const { mailRef, mail, usersTurn, sending, awayReason } = control;
-  const { environmentId } = mailRef;
+  const { environmentId, mailIds, bundleId, title, enabled, itemDisabled, onDelayed } = options;
   const canDelay = useAtomValue(mailboxEnvironment.delay.permissionAtom(environmentId));
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const enabled =
-    usersTurn &&
-    canDelay &&
-    config !== null &&
-    config.environment.capabilities.mailboxDelay === true;
-  const itemDisabled = sending || awayReason !== null;
-  const now = useNowMinuteMs(enabled);
+  const active =
+    enabled && canDelay && config !== null && config.environment.capabilities.mailboxDelay === true;
+  const now = useNowMinuteMs(active);
   const [custom, setCustom] = useState(false);
-  if (!enabled) {
+  if (!active) {
     if (custom) setCustom(false);
     return { menus: [], customSheet: null };
   }
@@ -58,11 +62,14 @@ export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => voi
     (preset) => !isIndefiniteSnooze(preset.snoozedUntil),
   );
   const apply = async (until: string) => {
-    void saveMailDraft(mailRef);
-    const result = await delayMail(mailRef, until);
+    for (const mailId of mailIds) void saveMailDraft({ environmentId, mailId });
+    const result =
+      bundleId !== undefined || mailIds.length > 1
+        ? await delayMailBatch({ environmentId, bundleId, mailIds, until })
+        : await delayMail({ environmentId, mailId: mailIds[0]! }, until);
     if (result.state === "delayed") onDelayed();
     else if (result.state === "refused")
-      Dialog.alert(gt`"${{ mail: mail.title }}": not put off`, m(result.why));
+      Dialog.alert(gt`"${{ mail: title }}": not put off`, m(result.why));
   };
   const menu: AppBarMenu = {
     title: gt`Put off`,
@@ -110,6 +117,38 @@ export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => voi
       </View>
     ) : null,
   };
+}
+
+export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => void) {
+  const { mailRef, mail, usersTurn, sending, awayReason } = control;
+  return useDelayMenuCore({
+    environmentId: mailRef.environmentId,
+    mailIds: [mailRef.mailId],
+    title: mail.title,
+    enabled: usersTurn,
+    itemDisabled: sending || awayReason !== null,
+    onDelayed,
+  });
+}
+
+export function useMailBundleDelayMenu(options: {
+  readonly environmentId: EnvironmentId;
+  readonly bundleId: string;
+  readonly mailIds: ReadonlyArray<MailId>;
+  readonly title: string;
+  readonly enabled: boolean;
+  readonly disabled: boolean;
+  readonly onDelayed: () => void;
+}) {
+  return useDelayMenuCore({
+    environmentId: options.environmentId,
+    bundleId: options.bundleId,
+    mailIds: options.mailIds,
+    title: options.title,
+    enabled: options.enabled,
+    itemDisabled: options.disabled,
+    onDelayed: options.onDelayed,
+  });
 }
 
 type BringBackProps = { readonly mailRef: MailRef; readonly title: string };

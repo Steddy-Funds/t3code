@@ -66,7 +66,10 @@ import {
   MailTextCommentViewport,
   useMailTextComments,
 } from "../MailTextComments";
-import { isSingleInlineRowQuestion, offeredBundleRowActions } from "./mailBundle.logic";
+import {
+  isSingleInlineRowQuestion,
+  offeredBundleRowActions,
+} from "@t3tools/client-runtime/state/mailBundle";
 import type { BundleRowState, MailBundleControl } from "./useMailBundle";
 
 const isPolicyAgentHeading = (header: string, label: string) => {

@@ -45,7 +45,7 @@ import {
 import { Spinner } from "../../ui/spinner";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { MailIcon } from "../MailIcon";
-import { bundleVoiceOwnerKey } from "./mailBundle.logic";
+import { bundleVoiceOwnerKey } from "@t3tools/client-runtime/state/mailBundle";
 import {
   type BundleCommentEntry,
   type BundleFileEntry,

@@ -107,23 +107,20 @@ export function useMailCards(): MailCardsContextValue {
   return value;
 }
 
-export function useOpenMailComment({ id, seq, on }: MailComment): (() => void) | null {
-  const { open } = useMailPins();
-  const cards = useOptionalMailCards();
-  if (on.what === "picture") return () => open(seq, on.file, id);
-  if (cards === null) return null;
+export function findMailCardForComment(
+  messages: ReadonlyArray<MailMessageView>,
+  { seq, on }: MailComment,
+): { readonly cardId: string; readonly focus?: CardFocusTarget | undefined } | null {
   if (on.what === "result") {
-    return hasMailResultRow(cards.messages, { seq, card: on.card, row: on.row })
-      ? () => cards.openFull(seq, on.card, { rowId: on.row })
+    return hasMailResultRow(messages, { seq, card: on.card, row: on.row })
+      ? { cardId: on.card, focus: { rowId: on.row } }
       : null;
   }
   if (on.what === "html") {
-    return hasMailHtmlCard(cards.messages, { seq, card: on.card })
-      ? () => cards.openFull(seq, on.card)
-      : null;
+    return hasMailHtmlCard(messages, { seq, card: on.card }) ? { cardId: on.card } : null;
   }
   if (on.what !== "text" || on.file === null) return null;
-  const message = cards.messages.find((each) => each.seq === seq);
+  const message = messages.find((each) => each.seq === seq);
   if (message?.by !== "agent" || message.cards === undefined) return null;
   if (message.documents?.some(({ file }) => file === on.file)) return null;
   const match = Object.entries(message.cards).find(([, { full }]) =>
@@ -144,7 +141,17 @@ export function useOpenMailComment({ id, seq, on }: MailComment): (() => void) |
         ? "after"
         : "before"
       : undefined;
-  return () => cards.openFull(seq, cardId, pairIndex >= 0 ? { pairIndex, side } : undefined);
+  return { cardId, focus: pairIndex >= 0 ? { pairIndex, side } : undefined };
+}
+
+export function useOpenMailComment(comment: MailComment): (() => void) | null {
+  const { open } = useMailPins();
+  const cards = useOptionalMailCards();
+  const { id, seq, on } = comment;
+  if (on.what === "picture") return () => open(seq, on.file, id);
+  if (cards === null) return null;
+  const target = findMailCardForComment(cards.messages, comment);
+  return target === null ? null : () => cards.openFull(seq, target.cardId, target.focus);
 }
 
 export function MailCardsProvider(props: {

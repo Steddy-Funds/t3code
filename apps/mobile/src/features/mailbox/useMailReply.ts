@@ -57,6 +57,32 @@ export interface MailReplyNotice {
 
 export type MailReplyControl = ReturnType<typeof useMailReply>;
 
+export function readMailTurn(
+  mail: MailDetail,
+  draft: MailReply,
+  shownBefore: number,
+  showNewest: boolean,
+) {
+  const shownSeq = nextShownSeq(mail.messages, shownBefore, showNewest);
+  const messages = shownMailMessages(mail.messages, shownSeq);
+  const seen = newestAgentSeq(messages);
+  const waiting = waitingAgentMessages(mail.messages, shownSeq);
+  const usersTurn = isUsersTurn(mail);
+  const { questions } = mailOpenAsks(messages);
+  const answerableQuestions = answerableMailQuestions(mail, questions);
+  const reply = openMailReply(draft, answerableQuestions);
+  return {
+    shownSeq,
+    messages,
+    seen,
+    waiting,
+    usersTurn,
+    questions,
+    answerableQuestions,
+    reply,
+  };
+}
+
 export function useMailReply(
   ref: MailRef,
   mail: MailDetail,
@@ -80,20 +106,15 @@ export function useMailReply(
   const awayReason = useMailboxAway()?.says ?? null;
   const [notice, setNotice] = useState<MailReplyNotice | null>(null);
   const [shownBefore, setShownSeq] = useState(() => newestAgentSeq(mail.messages));
-  const shownSeq = nextShownSeq(
-    mail.messages,
+  const turn = readMailTurn(
+    mail,
+    draft,
     shownBefore,
     isMailReplyEmpty(draft) && uploads.length === 0,
   );
-  if (shownSeq !== shownBefore) setShownSeq(shownSeq);
+  if (turn.shownSeq !== shownBefore) setShownSeq(turn.shownSeq);
 
-  const messages = shownMailMessages(mail.messages, shownSeq);
-  const seen = newestAgentSeq(messages);
-  const waiting = waitingAgentMessages(mail.messages, shownSeq);
-  const usersTurn = isUsersTurn(mail);
-  const { questions } = mailOpenAsks(messages);
-  const answerableQuestions = answerableMailQuestions(mail, questions);
-  const reply = openMailReply(draft, answerableQuestions);
+  const { messages, seen, waiting, usersTurn, questions, answerableQuestions, reply } = turn;
   const isEmpty = isMailReplyEmpty(reply);
   const agent = mailAgentName(mail.origin);
   const change = (update: (reply: MailReply) => MailReply) => {

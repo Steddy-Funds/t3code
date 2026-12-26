@@ -1,0 +1,842 @@
+import { mailMachine } from "@t3tools/client-runtime/state/mailbox";
+import {
+  isSingleInlineRowQuestion,
+  offeredBundleRowActions,
+} from "@t3tools/client-runtime/state/mailBundle";
+import {
+  canAnswerMailQuestion,
+  isPolicyAgentQuestion,
+  isPicked,
+  mailOptionValue,
+} from "@t3tools/client-runtime/state/mailQuestions";
+import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import {
+  MAIL_REPLY_MAX_CHARS,
+  mailCardOf,
+  mailCombinedAnswers,
+  type MailCard,
+  type MailComment,
+  type MailId,
+  mailOpenAsks,
+  type MailProjectIcon,
+  type MailReply,
+  type OpenMailQuestion,
+} from "@t3tools/contracts";
+import { textDirection } from "@t3tools/shared/textDirection";
+import * as Equal from "effect/Equal";
+import { T, useGT } from "gt-react-native";
+import { useEffect, useRef, useState } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  TextInput,
+  useWindowDimensions,
+  View,
+  type TextInputInstance,
+  type ViewInstance,
+} from "react-native";
+
+import { RelativeTime } from "../../../components/RelativeTime";
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
+import { cn } from "../../../lib/cn";
+import { useStableCallback } from "../../../lib/useStableCallback";
+import { MailCardPresetIcon } from "../cards/MailCardPreview";
+import {
+  findMailCardForComment,
+  MailCardsProvider,
+  useOptionalMailCards,
+} from "../cards/MailCardsContext";
+import { MailCommentEditorsProvider, useMailCommentSettlement } from "../mailCommentEditor";
+import { LinkAccessWaitLine, mailLinkAccessWaits, MailUserMessage } from "../MailConversation";
+import { registerMailDraftEditor, saveMailDraft } from "../mailDraft";
+import { MailIcon } from "../MailIcon";
+import { MailPinsProvider, useMailPins } from "../MailPins";
+import { isPolicyAgentHeading, OpenQuestion, QuestionSection } from "../MailQuestions";
+import { MailText } from "../MailText";
+import { MailTextCommentsProvider, useMailTextComments } from "../MailTextComments";
+import type { BundleRowState, MailBundleControl } from "./useMailBundle";
+
+export function MailBundleItemRow(props: {
+  readonly row: BundleRowState;
+  readonly icon: MailProjectIcon | null | undefined;
+  readonly control: MailBundleControl;
+  readonly isBlockerRow: boolean;
+  readonly scrollToElement: (node: ViewInstance) => void;
+  readonly onRegisterNode: (mailId: MailId, node: ViewInstance | null) => void;
+}) {
+  const { row, icon, control, isBlockerRow, scrollToElement, onRegisterNode } = props;
+  const mailId = row.summary.id;
+  const mailRef = { environmentId: control.environmentId, mailId };
+  const isExpanded = control.expandedMailIds.has(mailId);
+  const canComment = control.canReply && !control.sending;
+
+  const updateRowDraft = (update: (reply: MailReply) => MailReply): boolean =>
+    control.changeRowDraft(mailId, update);
+
+  const flushDraft = () => {
+    void saveMailDraft(mailRef);
+  };
+
+  const registerDraftEditor = (flush: () => void) => registerMailDraftEditor(mailRef, flush);
+
+  const content = (
+    <BundleItemRowContent row={row} icon={icon} control={control} isExpanded={isExpanded} />
+  );
+
+  return (
+    <View
+      ref={(node) => onRegisterNode(mailId, node)}
+      collapsable={false}
+      className={cn(isBlockerRow && "bg-danger/45")}
+    >
+      {row.detail !== null ? (
+        <MailCommentEditorsProvider mailId={mailId} sending={control.sending}>
+          <MailPinsProvider
+            mailRef={mailRef}
+            machine={mailMachine(row.detail.origin)}
+            messages={row.shownMessages}
+            comments={row.draft.comments}
+            canComment={canComment}
+            sending={control.sending}
+            onChange={updateRowDraft}
+            onFlushDraft={flushDraft}
+            onRegisterEditor={registerDraftEditor}
+          >
+            <MailCardsProvider
+              mail={row.detail}
+              mailRef={mailRef}
+              machine={mailMachine(row.detail.origin)}
+              messages={row.shownMessages}
+              comments={row.draft.comments}
+              canComment={canComment}
+              sending={control.sending}
+              onChange={updateRowDraft}
+              onFlushDraft={flushDraft}
+              onRegisterEditor={registerDraftEditor}
+            >
+              <MailTextCommentsProvider
+                mailId={mailId}
+                messages={row.shownMessages}
+                comments={row.draft.comments}
+                canComment={canComment}
+                sending={control.sending}
+                onChange={updateRowDraft}
+                onFlushDraft={flushDraft}
+                onRegisterEditor={registerDraftEditor}
+                scrollToElement={scrollToElement}
+              >
+                <RowCommentBridge mailId={mailId} isExpanded={isExpanded} control={control} />
+                {content}
+              </MailTextCommentsProvider>
+            </MailCardsProvider>
+          </MailPinsProvider>
+        </MailCommentEditorsProvider>
+      ) : (
+        content
+      )}
+    </View>
+  );
+}
+
+function BundleItemRowContent(props: {
+  readonly row: BundleRowState;
+  readonly icon: MailProjectIcon | null | undefined;
+  readonly control: MailBundleControl;
+  readonly isExpanded: boolean;
+}) {
+  const gt = useGT();
+  const { fontScale } = useWindowDimensions();
+  const commentInputRef = useRef<TextInputInstance>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [showOriginal, setShowOriginal] = useState(false);
+
+  const { row, icon, control, isExpanded } = props;
+  const mailId = row.summary.id;
+  const isCommenting = control.commentingMailIds.has(mailId);
+  const locked = !control.canReply || control.sending;
+  const disabled = locked || !row.usersTurn;
+  const isQuestionDisabled = (question: OpenMailQuestion) =>
+    locked || row.detail === null || !canAnswerMailQuestion(row.detail, question);
+  const canShowOriginal = row.detail?.written != null;
+  const showingOriginal = showOriginal && canShowOriginal;
+
+  const agentQuestions = row.openQuestions.filter((question) => !isPolicyAgentQuestion(question));
+  const policyQuestions = row.openQuestions.filter(isPolicyAgentQuestion);
+  const inlineQuestion = isSingleInlineRowQuestion(agentQuestions) ? agentQuestions[0]! : null;
+  const complexAgentQuestions = inlineQuestion === null ? agentQuestions : [];
+  const openAsks = row.usersTurn ? mailOpenAsks(row.shownMessages) : null;
+  const combinedChoices = openAsks?.combined ?? [];
+  const offeredActions =
+    row.detail === null
+      ? []
+      : offeredBundleRowActions(row.detail, row.shownMessages, row.openQuestions);
+  const linkWaits = mailLinkAccessWaits(row.shownMessages);
+
+  const messageForQuestion = (questionId: string): AgentMailMessage | undefined =>
+    row.shownMessages.findLast(
+      (message): message is AgentMailMessage =>
+        message.by === "agent" &&
+        message.questions?.some((question) => question.id === questionId) === true,
+    );
+
+  const inlineMessage = inlineQuestion === null ? undefined : messageForQuestion(inlineQuestion.id);
+  const inlineCard =
+    inlineQuestion?.card === undefined || inlineMessage === undefined
+      ? undefined
+      : mailCardOf(inlineMessage.cards, inlineQuestion.card);
+
+  const mailTitle = showingOriginal
+    ? row.detail.originalTitle
+    : (row.detail?.title ?? row.summary.title);
+  const title = inlineQuestion ? inlineQuestion.question : mailTitle;
+  const titleDir = textDirection(title);
+  const mailTitleDir = textDirection(mailTitle);
+  const showNote = row.note !== "" || isCommenting;
+  const noteDisabled = disabled || !control.hasLoadedOnce || row.detail === null;
+  const hasRowNoteOrComments = row.note !== "" || row.draft.comments.length > 0;
+  const policyAgentLabel = gt`Policy agent`;
+  const stackControls =
+    (containerWidth > 0 && containerWidth < 340) ||
+    fontScale >= 1.3 ||
+    (inlineCard !== undefined && inlineQuestion !== null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the per-row note input when toggled open
+  useEffect(() => {
+    if (!isCommenting) return;
+    commentInputRef.current?.focus();
+  }, [isCommenting]);
+
+  const firstMessage = row.shownMessages[0];
+  const laterMessages = row.shownMessages.slice(1);
+
+  return (
+    <View onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}>
+      <View
+        className={cn(
+          "px-4 py-3",
+          stackControls ? "gap-2.5" : "flex-row items-center justify-between gap-3",
+        )}
+      >
+        <View className={cn("flex-row items-center gap-3", !stackControls && "min-w-0 flex-1")}>
+          <View
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            className="size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-screen"
+          >
+            <MailIcon icon={icon} origin={row.summary.origin} size={20} />
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${title}, ${row.agent}`}
+            accessibilityState={{ expanded: isExpanded }}
+            onPress={() => control.toggleExpanded(mailId)}
+            className="min-w-0 flex-1 gap-0.5 py-0.5 active:opacity-75"
+          >
+            <View className="flex-row items-center gap-1.5">
+              <Text
+                textRole="body"
+                className="min-w-0 shrink font-t3-medium text-foreground"
+                style={titleDir ? { writingDirection: titleDir } : undefined}
+              >
+                {title}
+              </Text>
+              <View accessible={false} importantForAccessibility="no-hide-descendants">
+                <SymbolView
+                  name={isExpanded ? "chevron.up" : "chevron.down"}
+                  size={12}
+                  tintColorClassName="accent-icon-muted"
+                />
+              </View>
+            </View>
+            <View className="flex-row flex-wrap items-center gap-1.5">
+              <Text textRole="caption" numberOfLines={1} className="shrink text-foreground-muted">
+                {row.agent}
+              </Text>
+              {row.waitingCount > 0 ? (
+                <View className="rounded-md bg-warning/20 px-1.5 py-0.5">
+                  <Text
+                    textRole="caption"
+                    numberOfLines={1}
+                    className="font-t3-medium text-warning-foreground"
+                  >
+                    <T>New message</T>
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </Pressable>
+        </View>
+
+        <View
+          className={cn(
+            "flex-row flex-wrap items-center gap-1.5",
+            stackControls ? "self-end" : "shrink-0",
+          )}
+        >
+          {row.isLoading ? (
+            <View
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel={gt`Loading`}
+              className="h-8 w-20 rounded-xl bg-subtle-strong"
+            />
+          ) : row.hasError ? (
+            <View className="flex-row items-center gap-2">
+              <Text textRole="caption" className="text-foreground-muted">
+                <T>Couldn't load</T>
+              </Text>
+              <Button
+                label={gt`Retry`}
+                size="compact"
+                tone="secondary"
+                onPress={() => control.refreshMail(mailId)}
+              />
+            </View>
+          ) : (
+            <>
+              {inlineCard !== undefined &&
+              inlineQuestion?.card !== undefined &&
+              inlineMessage !== undefined ? (
+                <InlineCardChip
+                  seq={inlineMessage.seq}
+                  cardId={inlineQuestion.card}
+                  card={inlineCard}
+                />
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Comment for ${{ agent: row.agent }}`}
+                accessibilityState={{ selected: showNote, disabled: noteDisabled }}
+                disabled={noteDisabled}
+                hitSlop={4}
+                onPress={() => {
+                  if (row.note !== "") {
+                    commentInputRef.current?.focus();
+                    return;
+                  }
+                  control.setCommenting(mailId, !isCommenting);
+                }}
+                className={cn(
+                  "size-9 items-center justify-center rounded-xl border",
+                  hasRowNoteOrComments || isCommenting
+                    ? "border-primary/40 bg-primary/10"
+                    : "border-transparent bg-transparent active:bg-subtle",
+                  noteDisabled && "opacity-45",
+                )}
+              >
+                <SymbolView
+                  name="bubble.left"
+                  size={15}
+                  tintColorClassName={
+                    hasRowNoteOrComments || isCommenting ? "accent-primary" : "accent-icon-muted"
+                  }
+                />
+              </Pressable>
+              {inlineQuestion !== null ? (
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={inlineQuestion.question}
+                  className="flex-row overflow-hidden rounded-xl border border-border bg-subtle"
+                >
+                  {inlineQuestion.options.map((option, index) => {
+                    const value = mailOptionValue(option);
+                    const selected = isPicked(row.draft.answers[inlineQuestion.id], value);
+                    const choiceDisabled = isQuestionDisabled(inlineQuestion);
+                    return (
+                      <Pressable
+                        key={value}
+                        accessibilityRole="radio"
+                        accessibilityLabel={option.label}
+                        accessibilityState={{ selected, disabled: choiceDisabled }}
+                        disabled={choiceDisabled}
+                        onPress={() =>
+                          control.setRowAnswer(
+                            mailId,
+                            inlineQuestion.id,
+                            selected ? null : { picked: [value] },
+                          )
+                        }
+                        style={
+                          index > 0 ? { borderLeftWidth: StyleSheet.hairlineWidth } : undefined
+                        }
+                        className={cn(
+                          "min-h-[36px] min-w-[56px] items-center justify-center px-3 py-1.5",
+                          index > 0 && "border-border",
+                          selected ? "bg-primary" : "bg-transparent active:bg-subtle-strong",
+                          choiceDisabled && !selected && "opacity-45",
+                        )}
+                      >
+                        <Text
+                          textRole="footnote"
+                          numberOfLines={1}
+                          className={cn(
+                            "font-t3-medium",
+                            selected ? "text-primary-foreground" : "text-foreground",
+                          )}
+                        >
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </>
+          )}
+        </View>
+      </View>
+
+      {!isExpanded && linkWaits.length > 0 ? (
+        <View
+          style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+          className="gap-1 border-border bg-subtle/40 px-4 py-2"
+        >
+          {linkWaits.map(({ id, wait, forPolicyAgent }) => (
+            <LinkAccessWaitLine
+              key={`${id}:${forPolicyAgent ? "policy" : "agent"}`}
+              environmentId={control.environmentId}
+              wait={wait}
+              forPolicyAgent={forPolicyAgent}
+              align="start"
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {showNote ? (
+        <View className="gap-1 px-4 pb-3">
+          <View className="flex-row items-center gap-2">
+            <TextInput
+              ref={commentInputRef}
+              multiline
+              maxLength={MAIL_REPLY_MAX_CHARS}
+              editable={!noteDisabled}
+              accessibilityLabel={gt`Note for ${{ agent: row.agent }}`}
+              placeholder={gt`Note for ${{ agent: row.agent }} only…`}
+              placeholderTextColorClassName="accent-placeholder"
+              selectionColorClassName="accent-focus/32"
+              cursorColorClassName="accent-focus"
+              selectionHandleColorClassName="accent-focus"
+              value={row.note}
+              onChangeText={(value) => control.setRowNote(mailId, value)}
+              className={cn(
+                "min-h-[40px] flex-1 rounded-xl border border-border bg-screen px-3 py-2 text-sm text-foreground",
+                noteDisabled && "opacity-60",
+              )}
+            />
+            {row.note !== "" ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Remove note for ${{ agent: row.agent }}`}
+                accessibilityState={{ disabled: noteDisabled }}
+                disabled={noteDisabled}
+                hitSlop={6}
+                onPress={() => {
+                  control.setRowNote(mailId, "");
+                  control.setCommenting(mailId, false);
+                }}
+                className="size-8 items-center justify-center rounded-full active:bg-subtle"
+              >
+                <SymbolView name="xmark" size={13} tintColorClassName="accent-icon-muted" />
+              </Pressable>
+            ) : null}
+          </View>
+          {row.noteLimitError !== null ? (
+            <Text
+              textRole="caption"
+              accessibilityLiveRegion="polite"
+              className="text-danger-foreground"
+            >
+              {row.noteLimitError}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      {combinedChoices.length > 0 ? (
+        <View
+          style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+          className="flex-row flex-wrap gap-1.5 border-border px-4 py-2.5"
+        >
+          {combinedChoices.map((choice) => {
+            const answers = mailCombinedAnswers(choice);
+            const entries = Object.entries(answers);
+            const choiceKey = `${choice.label}:${entries
+              .map(([questionId, value]) => `${questionId}=${JSON.stringify(value)}`)
+              .join("&")}`;
+            const selected =
+              entries.length > 0 &&
+              entries.every(([questionId, value]) =>
+                Equal.equals(row.draft.answers[questionId], value),
+              );
+            return (
+              <Pressable
+                key={choiceKey}
+                accessibilityRole="button"
+                accessibilityLabel={choice.label}
+                accessibilityState={{ selected, disabled }}
+                disabled={disabled}
+                onPress={() => control.toggleRowCombined(mailId, answers)}
+                className={cn(
+                  "min-h-[34px] justify-center rounded-xl border px-3 py-1.5 active:opacity-75",
+                  selected ? "border-primary/40 bg-primary/10" : "border-border bg-screen",
+                  disabled && "opacity-45",
+                )}
+              >
+                <Text
+                  textRole="footnote"
+                  numberOfLines={1}
+                  className={cn(
+                    "font-t3-medium",
+                    selected ? "text-primary-text" : "text-foreground",
+                  )}
+                >
+                  {choice.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {complexAgentQuestions.length > 0 ? (
+        <View style={{ borderTopWidth: StyleSheet.hairlineWidth }} className="border-border">
+          {complexAgentQuestions.map((question, index) => {
+            const message = messageForQuestion(question.id);
+            if (message === undefined) return null;
+            return (
+              <View
+                key={question.id}
+                style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined}
+                className={index > 0 ? "border-border" : undefined}
+              >
+                <QuestionSection
+                  environmentId={control.environmentId}
+                  mailId={mailId}
+                  message={message}
+                  question={question}
+                  place={
+                    complexAgentQuestions.length > 1
+                      ? `${index + 1}/${complexAgentQuestions.length}`
+                      : null
+                  }
+                >
+                  <OpenQuestion
+                    question={question}
+                    answer={row.draft.answers[question.id]}
+                    disabled={isQuestionDisabled(question)}
+                    setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
+                  />
+                </QuestionSection>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {policyQuestions.length > 0 ? (
+        <View
+          accessibilityLabel={policyAgentLabel}
+          style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+          className="border-border"
+        >
+          <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-subtle/60 px-4 py-2.5">
+            <View className="flex-row items-center gap-1.5">
+              <View accessible={false} importantForAccessibility="no-hide-descendants">
+                <SymbolView name="shield" size={14} tintColorClassName="accent-icon-muted" />
+              </View>
+              <Text textRole="caption" className="font-t3-semibold text-foreground">
+                {policyAgentLabel}
+              </Text>
+            </View>
+            <Text textRole="caption" className="min-w-0 shrink text-foreground-muted">
+              {gt`Goes to your policy thread, not ${{ agent: row.agent }}`}
+            </Text>
+          </View>
+          {policyQuestions.map((question, index) => {
+            const message = messageForQuestion(question.id);
+            if (message === undefined) return null;
+            return (
+              <View
+                key={question.id}
+                style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+                className="border-border"
+              >
+                <QuestionSection
+                  environmentId={control.environmentId}
+                  mailId={mailId}
+                  message={message}
+                  question={question}
+                  place={
+                    policyQuestions.length > 1 ? `${index + 1}/${policyQuestions.length}` : null
+                  }
+                  omitHeader={isPolicyAgentHeading(question.header, policyAgentLabel)}
+                >
+                  <OpenQuestion
+                    question={question}
+                    answer={row.draft.answers[question.id]}
+                    disabled={isQuestionDisabled(question)}
+                    setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
+                  />
+                </QuestionSection>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {offeredActions.length > 0 ? (
+        <View className="flex-row flex-wrap gap-1.5 px-4 pb-3">
+          {offeredActions.map((action) => {
+            const selected = row.action?.id === action.id && row.action.label === action.label;
+            return (
+              <Pressable
+                key={action.id}
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                accessibilityState={{ selected, disabled }}
+                disabled={disabled}
+                onPress={() =>
+                  control.setRowAction(
+                    mailId,
+                    selected ? undefined : { id: action.id, label: action.label },
+                  )
+                }
+                className={cn(
+                  "min-h-[34px] justify-center rounded-xl border px-3 py-1.5 active:opacity-75",
+                  selected ? "border-primary/40 bg-primary/10" : "border-border bg-screen",
+                  disabled && "opacity-45",
+                )}
+              >
+                <Text
+                  textRole="footnote"
+                  numberOfLines={1}
+                  className={cn(
+                    "font-t3-medium",
+                    selected ? "text-primary-text" : "text-foreground",
+                  )}
+                >
+                  {action.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {isExpanded && row.detail !== null
+        ? (() => {
+            const detail = row.detail;
+            return (
+              <View
+                style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+                className="gap-3 border-border bg-screen/60 px-4 py-3"
+              >
+                {showingOriginal ? (
+                  <View className="flex-row flex-wrap items-center justify-between gap-2">
+                    <View className="flex-row items-center gap-1.5">
+                      <SymbolView
+                        name="doc.text"
+                        size={14}
+                        tintColorClassName="accent-icon-muted"
+                      />
+                      <Text textRole="caption" className="text-foreground-muted">
+                        <T>Showing original message</T>
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setShowOriginal(false)}
+                      hitSlop={6}
+                    >
+                      <Text textRole="caption" className="font-t3-semibold text-primary-text">
+                        <T>View summarized message</T>
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : canShowOriginal ? (
+                  <View className="flex-row justify-end">
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setShowOriginal(true)}
+                      hitSlop={6}
+                      className="flex-row items-center gap-1.5 active:opacity-70"
+                    >
+                      <SymbolView
+                        name="doc.text"
+                        size={14}
+                        tintColorClassName="accent-icon-muted"
+                      />
+                      <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                        <T>Original message</T>
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                {inlineQuestion !== null && mailTitle !== inlineQuestion.question ? (
+                  <Text
+                    textRole="caption"
+                    className="font-t3-medium text-foreground-muted"
+                    style={mailTitleDir ? { writingDirection: mailTitleDir } : undefined}
+                  >
+                    {mailTitle}
+                  </Text>
+                ) : null}
+
+                {firstMessage?.by === "agent" ? (
+                  <MailText
+                    message={firstMessage}
+                    text={
+                      showingOriginal || detail.written === null
+                        ? firstMessage.body
+                        : detail.written.message
+                    }
+                  />
+                ) : null}
+
+                {laterMessages.map((message) =>
+                  message.by === "agent" ? (
+                    <View
+                      key={message.id}
+                      style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+                      className="gap-1.5 border-border pt-3"
+                    >
+                      <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+                        {row.agent}
+                        {" · "}
+                        <RelativeTime timestamp={message.at} />
+                      </Text>
+                      <MailText message={message} />
+                    </View>
+                  ) : (
+                    <View
+                      key={message.id}
+                      style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+                      className="border-border pt-3"
+                    >
+                      <MailUserMessage
+                        mailRef={{ environmentId: control.environmentId, mailId }}
+                        messages={row.shownMessages}
+                        agent={row.agent}
+                        canReply={control.canReply}
+                        message={message}
+                        machine={mailMachine(detail.origin)}
+                        canUndo={false}
+                      />
+                    </View>
+                  ),
+                )}
+
+                {row.waitingCount > 0 ? (
+                  <View className="self-start">
+                    <Button
+                      label={gt`${{ agent: row.agent }} wrote`}
+                      size="compact"
+                      tone="secondary"
+                      onPress={() => control.showRowWaiting(mailId)}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            );
+          })()
+        : null}
+    </View>
+  );
+}
+
+function InlineCardChip(props: {
+  readonly seq: number;
+  readonly cardId: string;
+  readonly card: MailCard;
+}) {
+  const gt = useGT();
+  const cards = useOptionalMailCards();
+  if (cards === null) return null;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={gt`Preview ${{ title: props.card.title }}`}
+      onPress={() => cards.openPreview(props.seq, props.cardId)}
+      className="min-h-[34px] max-w-[160px] flex-row items-center gap-1.5 rounded-xl border border-border bg-screen px-2.5 py-1 active:bg-subtle"
+    >
+      <MailCardPresetIcon card={props.card} size={13} />
+      <Text textRole="caption" numberOfLines={1} className="shrink font-t3-medium text-foreground">
+        {props.card.title}
+      </Text>
+    </Pressable>
+  );
+}
+
+function RowCommentBridge(props: {
+  readonly mailId: MailId;
+  readonly isExpanded: boolean;
+  readonly control: MailBundleControl;
+}) {
+  const { mailId, isExpanded, control } = props;
+  const settlement = useMailCommentSettlement();
+  const pins = useMailPins();
+  const textComments = useMailTextComments();
+  const cards = useOptionalMailCards();
+
+  const settle = useStableCallback(() => settlement.settleBeforeSend());
+  const hasPending = useStableCallback(() => settlement.hasPendingComment);
+  const openText = useStableCallback((commentId: string) => textComments.openComment(commentId));
+  const openCardComment = useStableCallback((comment: MailComment): boolean => {
+    if (comment.on.what === "picture") {
+      pins.open(comment.seq, comment.on.file, comment.id);
+      return true;
+    }
+    if (cards === null) return false;
+    const target = findMailCardForComment(cards.messages, comment);
+    if (target === null) return false;
+    cards.openFull(comment.seq, target.cardId, target.focus);
+    return true;
+  });
+
+  const register = useStableCallback((present: boolean) => {
+    control.registerRowBridge(
+      mailId,
+      present
+        ? {
+            settleBeforeSend: settle,
+            hasPendingComment: hasPending,
+            openTextComment: openText,
+            openCardComment,
+          }
+        : null,
+    );
+  });
+
+  const syncPending = useStableCallback(() => {
+    control.syncPendingRowComment();
+  });
+
+  const consumePending = useStableCallback(() => {
+    if (!isExpanded) return;
+    const comment = control.consumePendingRowComment(mailId);
+    if (comment === null) return;
+    if (openCardComment(comment)) return;
+    if (comment.on.what === "text") {
+      textComments.openComment(comment.id);
+    }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers per-row comment settlement and jump handlers with the bundle composer
+  useEffect(() => {
+    register(true);
+    return () => register(false);
+  }, [register]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors pending comment state so the bundle Send button stays enabled
+  useEffect(syncPending, [syncPending, settlement.hasPendingComment]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens a pending text comment once the row expands and mounts its text blocks
+  useEffect(consumePending, [consumePending, control.pendingRowComment, isExpanded]);
+
+  return null;
+}

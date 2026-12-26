@@ -1,4 +1,4 @@
-import { mailDraftReply } from "@t3tools/client-runtime/state/mailReply";
+import { type LocalMailDraft, mailDraftReply } from "@t3tools/client-runtime/state/mailReply";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { MailDetail, MailMessageId, MailReply } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -95,4 +95,8 @@ export function useMailDraft(ref: MailRef, mail: MailDetail): MailReply {
     () => store.getLocal(ref),
   );
   return mailDraftReply(local, mail);
+}
+
+export function useLocalMailDrafts(): Readonly<Record<string, LocalMailDraft>> {
+  return useSyncExternalStore(store.subscribe, store.getAllLocals, store.getAllLocals);
 }

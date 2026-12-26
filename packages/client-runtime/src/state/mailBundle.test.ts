@@ -30,7 +30,7 @@ import {
   resolveMailRouteTarget,
   splitBundleDraftTexts,
   stripSharedSuffix,
-} from "./mailBundle.logic";
+} from "./mailBundle.ts";
 
 const ENV_ID = EnvironmentId.make("bundle-logic-test-env");
 
@@ -128,7 +128,7 @@ const makeSource = (
   };
 };
 
-describe("mailBundle.logic", () => {
+describe("mailBundle", () => {
   it("collapses two or more open mails in a bundle into one row ordered by newest queuedAt and members oldest-first", () => {
     const m1 = makeSummary("11111111-1111-4111-8111-111111111111", {
       origin: makeOrigin("Deploy bot"),

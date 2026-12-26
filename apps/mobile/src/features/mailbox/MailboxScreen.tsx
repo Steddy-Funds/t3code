@@ -12,6 +12,7 @@ import {
   type MailIcons,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
+import { mailQueueRows } from "@t3tools/client-runtime/state/mailBundle";
 import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -40,6 +41,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
+import { MailBundleNotice } from "./bundle/MailBundleNotice";
+import { MailBundleRow } from "./bundle/MailBundleRow";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import {
   mailboxEnvironment,
@@ -159,6 +162,7 @@ export function MailboxScreen(props: {
         onLayout={(event) => setNoticeHeight(event.nativeEvent.layout.height)}
       >
         <MailboxAwayNotice />
+        <MailBundleNotice />
         <MailUndoNotice openMailKey={selectedKey} />
       </View>
     </View>
@@ -322,7 +326,9 @@ function AnsweredMail(props: MailListProps & { readonly label: string }) {
 
 function MailQueueContent(props: MailListProps) {
   const gt = useGT();
+  const selectDetail = useSelectWorkspaceDetail();
   const mails = mailQueue(props.view.mails);
+  const rows = mailQueueRows(mails);
   const crowd = mailCrowd(mails);
 
   if (mails.length === 0) {
@@ -372,7 +378,64 @@ function MailQueueContent(props: MailListProps) {
           </Text>
         </View>
       ) : null}
-      <MailRows {...props} label={gt`Mail waiting for you`} mails={mails} />
+      <View
+        accessibilityRole="list"
+        accessibilityLabel={gt`Mail waiting for you`}
+        className={
+          props.sidebar ? "gap-0.5" : "overflow-hidden rounded-2xl border border-border bg-card"
+        }
+      >
+        {rows.map((row, index) => (
+          <View
+            key={row.kind === "bundle" ? `bundle:${row.bundle.id}` : row.mail.id}
+            style={
+              !props.sidebar && index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined
+            }
+            className={!props.sidebar && index > 0 ? "border-border" : undefined}
+          >
+            {row.kind === "bundle" ? (
+              <MailBundleRow
+                bundle={row.bundle}
+                isOpen={row.bundle.mails.some(({ id }) =>
+                  isSelectedMailKey(props.selectedKey, String(props.environmentId), id),
+                )}
+                sidebar={props.sidebar}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  selectDetail({
+                    name: "Mail",
+                    params: {
+                      environmentId: String(props.environmentId),
+                      mailId: String(row.bundle.leadMailId),
+                    },
+                  });
+                }}
+              />
+            ) : (
+              <MailQueueRow
+                mail={row.mail}
+                icon={row.mail.iconId === undefined ? null : props.view.icons[row.mail.iconId]}
+                isOpen={isSelectedMailKey(
+                  props.selectedKey,
+                  String(props.environmentId),
+                  row.mail.id,
+                )}
+                sidebar={props.sidebar}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  selectDetail({
+                    name: "Mail",
+                    params: {
+                      environmentId: String(props.environmentId),
+                      mailId: String(row.mail.id),
+                    },
+                  });
+                }}
+              />
+            )}
+          </View>
+        ))}
+      </View>
     </View>
   );
 }

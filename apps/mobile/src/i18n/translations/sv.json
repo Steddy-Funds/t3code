@@ -33132,8 +33132,21 @@
   "38e8a35b2c51e763": "Det gick inte att hitta markeringen",
   "f7c1ba04636b4698": "Markera text inom ett stycke, eller tryck och håll på en rubrik eller rad.",
   "e532fa4d373a7f47": "Välj stycke",
-  "9711896ec9d993f4": [["current"], " / ", ["total"]],
-  "b1e5351adc95a635": ["Kommentera ", ["label"]],
+  "9711896ec9d993f4": [
+    [
+      "current"
+    ],
+    " / ",
+    [
+      "total"
+    ]
+  ],
+  "b1e5351adc95a635": [
+    "Kommentera ",
+    [
+      "label"
+    ]
+  ],
   "af7899e312a4e8a6": "Lägg till en kommentar…",
   "55ea4384a5bea291": "Spara",
   "b1701e0a7a1fe21d": [
@@ -33141,8 +33154,18 @@
       "count",
       "plural",
       {
-        "one": [["count"], " avsnittskommentar"],
-        "other": [["count"], " avsnittskommentarer"]
+        "one": [
+          [
+            "count"
+          ],
+          " avsnittskommentar"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " avsnittskommentarer"
+        ]
       }
     ]
   ],
@@ -33150,23 +33173,326 @@
   "8f836df9bf16df0b": "Kommentera avsnitt",
   "759c072cd90aa78a": "Tryck och håll för att kommentera den här raden",
   "306eafdc4f7c7318": "Kommentera rad",
-  "d707f985db37b8ea": ["Redigera kommentar: ", ["text"]],
-  "5b24a3932518c9e9": ["Ta bort kommentar på ", ["label"]],
-  "359ff224b44b0637": ["Rad: ", ["row"]],
+  "d707f985db37b8ea": [
+    "Redigera kommentar: ",
+    [
+      "text"
+    ]
+  ],
+  "5b24a3932518c9e9": [
+    "Ta bort kommentar på ",
+    [
+      "label"
+    ]
+  ],
+  "359ff224b44b0637": [
+    "Rad: ",
+    [
+      "row"
+    ]
+  ],
   "7cc4f7bad77f0a3f": "Innehåll",
   "c33e2667518bac9c": "Avsnitt",
-  "13ff0625bd8c7b27": ["Väntar: länken till ", ["machine"], " nekade svaret"],
+  "13ff0625bd8c7b27": [
+    "Väntar: länken till ",
+    [
+      "machine"
+    ],
+    " nekade svaret"
+  ],
   "240310f26ae3b334": "Ditt svar till policyagenten väntar: en annan dators länk nekade det",
   "431f1273698d7f82": "Väntar: en annan dators länk nekade svaret",
   "4d8d489c65a0bca6": [
     "Ditt svar till policyagenten väntar: länken till ",
-    ["machine"],
+    [
+      "machine"
+    ],
     " nekade det"
   ],
-  "6d92cdcdc5fbbfdf": ["Går till din policytråd, inte till ", ["agent"]],
+  "6d92cdcdc5fbbfdf": [
+    "Går till din policytråd, inte till ",
+    [
+      "agent"
+    ]
+  ],
   "78c914f97bf4e27a": "Väntar på policytråden",
-  "8e3e28d6ce0e1d95": ["Agentens anteckning: \"", ["reason"], "\""],
+  "8e3e28d6ce0e1d95": [
+    "Agentens anteckning: \"",
+    [
+      "reason"
+    ],
+    "\""
+  ],
   "a0d2096ba137d22e": "Policyagent",
   "ab95500267090c4c": "Ditt svar till policyagenten nådde ingen: dess tråd är borttagen",
-  "c82ef99a8f6971aa": "Ditt svar till policyagenten gick till trådens nya plats"
+  "c82ef99a8f6971aa": "Ditt svar till policyagenten gick till trådens nya plats",
+  "e64d0e82ac82a7db": [
+    "Klar (",
+    [
+      "count"
+    ],
+    ")"
+  ],
+  "e92274de681ad470": [
+    "Skickat till ",
+    [
+      "count"
+    ],
+    " mejl"
+  ],
+  "b49cc3f8407c84b9": "Datorn med brevlådan behöver en nyare version av T3 Code för det.",
+  "7fe9ec3a4f14bc23": "De här mejlen ingår inte längre i samma bunt.",
+  "b97075b3ecb96d7c": "Det här mejlet kan bara besvaras enskilt.",
+  "0d1eb605c7deb39b": "Ett av de här mejlen är inte längre öppet.",
+  "e8c9c9f038be43dd": [
+    "Ja till alla ",
+    [
+      "count"
+    ]
+  ],
+  "1e137a964ea9bd7c": [
+    "Ja till återstående ",
+    [
+      "count"
+    ]
+  ],
+  "48fd91bb6621c569": [
+    "Svara alla ",
+    [
+      "count"
+    ]
+  ],
+  "b5f6af8e0db8df4b": [
+    "Svara alla ",
+    [
+      "count"
+    ],
+    "…"
+  ],
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "answered"
+          ],
+          "/",
+          [
+            "count"
+          ],
+          " fråga"
+        ],
+        "other": [
+          [
+            "answered"
+          ],
+          "/",
+          [
+            "count"
+          ],
+          " frågor"
+        ]
+      }
+    ]
+  ],
+  "31d0692c3f4fe587": [
+    "Ta bort ",
+    [
+      "name"
+    ],
+    " för ",
+    [
+      "agent"
+    ]
+  ],
+  "3aa68d84d4fdcf91": [
+    "Kommentar för ",
+    [
+      "agent"
+    ]
+  ],
+  "753f9c0caac3e1cf": [
+    "Anteckning för ",
+    [
+      "agent"
+    ]
+  ],
+  "cb2b8b04f965f101": [
+    "Anteckning endast för ",
+    [
+      "agent"
+    ],
+    "…"
+  ],
+  "f30e8c0126e0f701": [
+    "Ta bort anteckning för ",
+    [
+      "agent"
+    ]
+  ],
+  "bc975d9ae412d9e4": "Nytt meddelande",
+  "1f8f9f8881e49dfb": "Kunde inte läsas in",
+  "5da611e4cc8a97a8": "Ursprungligt meddelande",
+  "b73ae6607294e30c": [
+    "Visa rad ",
+    [
+      "row"
+    ]
+  ],
+  "e3f0ce00e70cd833": [
+    "\"",
+    [
+      "action"
+    ],
+    "\" behölls inte"
+  ],
+  "d94205753bbca749": "Det finns bara ett meddelande kvar i den här gruppen. Tryck på knappen i meddelandet för att skicka det.",
+  "63c0feebe79f2c3f": "Kunde inte behålla det gemensamma svaret",
+  "a8dcf2b2c9819649": "Kopiera",
+  "dc0b5eb975b1bfa8": [
+    "För långt för ett meddelande. Korta ner det gemensamma svaret eller anteckningen på rad ",
+    [
+      "row"
+    ],
+    "."
+  ],
+  "b58e8320e37edeb6": [
+    "Kunde inte återställa ”",
+    [
+      "action"
+    ],
+    "” på ”",
+    [
+      "mail"
+    ],
+    "”"
+  ],
+  "697380d76660a1e0": "Den här raden ändrades efter att du skickade den. Kontrollera det senaste meddelandet innan du skickar igen.",
+  "b0eb4248b02f25c8": [
+    "Rad ",
+    [
+      "row"
+    ],
+    " ändrades efter att du skickade den. Kontrollera det senaste meddelandet innan du skickar igen."
+  ],
+  "440c5a411de1221f": [
+    "\"",
+    [
+      "action"
+    ],
+    "\" i \"",
+    [
+      "mail"
+    ],
+    "\""
+  ],
+  "5263587877cd9d44": [
+    "Kunde inte återställa ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " vald åtgärd"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " valda åtgärder"
+        ]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [
+    [
+      "items"
+    ],
+    ". Välj andra alternativ eller redigera ditt svar innan du skickar."
+  ],
+  "03e8b946c7e923b6": "Inget skickades: ett mejl i den här bunten har ett nytt meddelande",
+  "1d30b6c28e685cd4": [
+    [
+      "agent"
+    ],
+    " skrev i ”",
+    [
+      "mail"
+    ],
+    "”"
+  ],
+  "7d3aa0897f5e9268": [
+    "Inget skickades. Läs det nya meddelandet på rad ",
+    [
+      "row"
+    ],
+    " och skicka igen."
+  ],
+  "458f8639851350ea": [
+    "”",
+    [
+      "mail"
+    ],
+    "” har inget att skicka"
+  ],
+  "f4d0727fc3f4e9ae": [
+    "Rad ",
+    [
+      "row"
+    ],
+    " (”",
+    [
+      "mail"
+    ],
+    "”) har inget att skicka"
+  ],
+  "a380f41a89c32b6a": "Svara på den här raden eller lägg till en anteckning i svarsfältet och skicka igen.",
+  "6fb41fba6be79b8f": [
+    "Inget skickades: ”",
+    [
+      "mail"
+    ],
+    "”"
+  ],
+  "d28bd29bddc7af15": "Kontrollera ditt svar och försök igen.",
+  "1d09e159cbfe5117": [
+    "Kontrollera ditt svar på rad ",
+    [
+      "row"
+    ],
+    " och försök igen."
+  ],
+  "38da6794d46999e8": "Den här raden har inte det gemensamma svaret. Kontrollera dess utkast innan du skickar igen.",
+  "37c384cb95ff4c71": [
+    "Rad ",
+    [
+      "row"
+    ],
+    " har inte det gemensamma svaret. Kontrollera dess utkast innan du skickar igen."
+  ],
+  "ce13e1b07d63acaf": "För långt för ett meddelande. Korta ner den här anteckningen eller det gemensamma svaret.",
+  "9048022a56d6109e": "Inget skickades",
+  "e8e21136517f34fe": [
+    "Inget skickades: \"",
+    [
+      "mail"
+    ],
+    "\" lades till i den här bunten"
+  ],
+  "0e829824968cbade": "Granska den nya raden innan du skickar.",
+  "f224eda84598f4eb": "Inget skickades: den här bunten ändrades",
+  "98a064e1084afe47": "Ett mejl lämnade den här bunten innan det skickades. Granska de kvarvarande raderna och skicka igen.",
+  "ab405c12a2e8d091": [
+    "Inget skickades: \"",
+    [
+      "mail"
+    ],
+    "\" ändrades"
+  ],
+  "5df476d5d291cc2a": "Granska den uppdaterade raden och skicka igen."
 }

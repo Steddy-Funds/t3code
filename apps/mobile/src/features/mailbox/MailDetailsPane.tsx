@@ -53,7 +53,7 @@ export function MailDetailsPane(props: {
           }}
         >
           <View className="overflow-hidden rounded-2xl border border-border bg-card">
-            <DetailRow
+            <MailDetailRow
               icon={isExternal ? "globe" : "robot"}
               label={
                 isExternal
@@ -75,8 +75,8 @@ export function MailDetailsPane(props: {
                   </Text>
                 </View>
               ) : null}
-            </DetailRow>
-            <DetailRow
+            </MailDetailRow>
+            <MailDetailRow
               icon="server.rack"
               label={
                 claimed.machine === machine
@@ -95,23 +95,31 @@ export function MailDetailsPane(props: {
                   </Text>
                 )}
               </View>
-            </DetailRow>
+            </MailDetailRow>
             {claimed.project ? (
-              <DetailRow icon="folder" label={`${gt`Project`}, ${claimed.project.title}`} divider>
+              <MailDetailRow
+                icon="folder"
+                label={`${gt`Project`}, ${claimed.project.title}`}
+                divider
+              >
                 <Text textRole="body" numberOfLines={1} className="min-w-0 flex-1 text-foreground">
                   {claimed.project.title}
                 </Text>
-              </DetailRow>
+              </MailDetailRow>
             ) : null}
             {mail.risk === undefined ? null : (
-              <DetailRow icon="exclamationmark.shield" label={`${gt`Risk`}, ${mail.risk}`} divider>
+              <MailDetailRow
+                icon="exclamationmark.shield"
+                label={`${gt`Risk`}, ${mail.risk}`}
+                divider
+              >
                 <Text textRole="footnote" className="shrink-0 text-foreground-muted">
                   <T>Risk</T>
                 </Text>
                 <Text textRole="footnote" className="min-w-0 flex-1 text-right text-foreground">
                   {mail.risk}
                 </Text>
-              </DetailRow>
+              </MailDetailRow>
             )}
           </View>
 
@@ -126,7 +134,7 @@ export function MailDetailsPane(props: {
               </Text>
               <View className="overflow-hidden rounded-2xl border border-border bg-card">
                 {threads.map((thread, index) => (
-                  <ThreadRow
+                  <MailThreadDetailRow
                     key={`${thread.environmentId}:${thread.threadId}`}
                     viaEnvironmentId={environmentId}
                     thread={thread}
@@ -165,7 +173,7 @@ export function MailDetailsPane(props: {
   );
 }
 
-function DetailRow(props: {
+export function MailDetailRow(props: {
   readonly icon: AppSymbolName;
   readonly label: string;
   readonly divider?: boolean;
@@ -189,7 +197,7 @@ function DetailRow(props: {
   );
 }
 
-function ThreadRow(props: {
+export function MailThreadDetailRow(props: {
   readonly viaEnvironmentId: EnvironmentId;
   readonly thread: MailThreadRef;
   readonly divider: boolean;

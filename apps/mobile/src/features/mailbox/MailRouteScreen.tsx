@@ -1,4 +1,5 @@
-import { mailMachine, mailToOpenNextFrom } from "@t3tools/client-runtime/state/mailbox";
+import { mailMachine, mailQueue, mailToOpenNextFrom } from "@t3tools/client-runtime/state/mailbox";
+import { leadMailIdForOpenMail, openBundleForMail } from "@t3tools/client-runtime/state/mailBundle";
 import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import {
   type EnvironmentId,
@@ -42,6 +43,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Inspector, useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { MailBundleNotice } from "./bundle/MailBundleNotice";
+import { OpenMailBundle } from "./bundle/OpenMailBundle";
 import { MailCardsProvider } from "./cards/MailCardsContext";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { MailboxErrorCard } from "./MailboxScreen";
@@ -85,11 +88,29 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
     (props.route.params.environmentId as EnvironmentId | undefined) ?? activeMailboxEnv;
   const mailId = props.route.params.mailId as MailId;
   const mails = mailbox.state === "ready" ? mailbox.view.mails : [];
+  const queue = mailQueue(mails);
+  const bundle =
+    environmentId !== null && mailbox.state === "ready" ? openBundleForMail(queue, mailId) : null;
   const summaryTitle = mails.find(({ id }) => id === mailId)?.title;
 
   const { data, error, failure, isPending, refresh } = useEnvironmentQuery(
-    environmentId === null ? null : mailboxEnvironment.mail({ environmentId, input: { mailId } }),
+    environmentId === null || bundle !== null
+      ? null
+      : mailboxEnvironment.mail({ environmentId, input: { mailId } }),
   );
+
+  if (environmentId !== null && mailbox.state === "ready" && bundle !== null) {
+    return (
+      <OpenMailBundle
+        key={`${environmentId}:${bundle.id}`}
+        environmentId={environmentId}
+        bundle={bundle}
+        icons={mailbox.view.icons}
+        queue={queue}
+        returnToList={returnToList}
+      />
+    );
+  }
 
   if (environmentId !== null && data !== null) {
     return (
@@ -214,9 +235,10 @@ function MailPage(props: {
     if (!isStillShowing()) return;
     const next = layout.usesSplitView ? mailToOpenNextFrom(mails, mail) : null;
     if (next !== null) {
+      const nextId = leadMailIdForOpenMail(mailQueue(mails), next.id) ?? next.id;
       selectDetail({
         name: "Mail",
-        params: { environmentId: String(environmentId), mailId: String(next.id) },
+        params: { environmentId: String(environmentId), mailId: String(nextId) },
       });
       return;
     }
@@ -429,6 +451,7 @@ function MailPage(props: {
                       style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
                     >
                       <MailboxAwayNotice />
+                      <MailBundleNotice />
                       {layout.usesSplitView ? null : (
                         <MailUndoNotice openMailKey={`${environmentId}:${mail.id}`} />
                       )}

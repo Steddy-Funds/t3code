@@ -33128,8 +33128,21 @@
   "38e8a35b2c51e763": "Couldn't match that selection",
   "f7c1ba04636b4698": "Select text inside one paragraph, or long-press a heading or row.",
   "e532fa4d373a7f47": "Choose passage",
-  "9711896ec9d993f4": [["current"], " / ", ["total"]],
-  "b1e5351adc95a635": ["Comment on ", ["label"]],
+  "9711896ec9d993f4": [
+    [
+      "current"
+    ],
+    " / ",
+    [
+      "total"
+    ]
+  ],
+  "b1e5351adc95a635": [
+    "Comment on ",
+    [
+      "label"
+    ]
+  ],
   "af7899e312a4e8a6": "Add a comment…",
   "55ea4384a5bea291": "Save",
   "b1701e0a7a1fe21d": [
@@ -33137,8 +33150,18 @@
       "count",
       "plural",
       {
-        "one": [["count"], " section comment"],
-        "other": [["count"], " section comments"]
+        "one": [
+          [
+            "count"
+          ],
+          " section comment"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " section comments"
+        ]
       }
     ]
   ],
@@ -33146,23 +33169,326 @@
   "8f836df9bf16df0b": "Comment on section",
   "759c072cd90aa78a": "Long press to comment on this row",
   "306eafdc4f7c7318": "Comment on row",
-  "d707f985db37b8ea": ["Edit comment: ", ["text"]],
-  "5b24a3932518c9e9": ["Remove comment on ", ["label"]],
-  "359ff224b44b0637": ["Row: ", ["row"]],
+  "d707f985db37b8ea": [
+    "Edit comment: ",
+    [
+      "text"
+    ]
+  ],
+  "5b24a3932518c9e9": [
+    "Remove comment on ",
+    [
+      "label"
+    ]
+  ],
+  "359ff224b44b0637": [
+    "Row: ",
+    [
+      "row"
+    ]
+  ],
   "7cc4f7bad77f0a3f": "Contents",
   "c33e2667518bac9c": "Section",
-  "13ff0625bd8c7b27": ["Waiting: the link to ", ["machine"], " refused this answer"],
+  "13ff0625bd8c7b27": [
+    "Waiting: the link to ",
+    [
+      "machine"
+    ],
+    " refused this answer"
+  ],
   "240310f26ae3b334": "Your answer to the policy agent waits: another machine's link refused it",
   "431f1273698d7f82": "Waiting: another machine's link refused this answer",
   "4d8d489c65a0bca6": [
     "Your answer to the policy agent waits: the link to ",
-    ["machine"],
+    [
+      "machine"
+    ],
     " refused it"
   ],
-  "6d92cdcdc5fbbfdf": ["Goes to your policy thread, not ", ["agent"]],
+  "6d92cdcdc5fbbfdf": [
+    "Goes to your policy thread, not ",
+    [
+      "agent"
+    ]
+  ],
   "78c914f97bf4e27a": "Waiting for the policy thread",
-  "8e3e28d6ce0e1d95": ["Agent's note: \"", ["reason"], "\""],
+  "8e3e28d6ce0e1d95": [
+    "Agent's note: \"",
+    [
+      "reason"
+    ],
+    "\""
+  ],
   "a0d2096ba137d22e": "Policy agent",
   "ab95500267090c4c": "Your answer to the policy agent reached nobody: its thread was deleted",
-  "c82ef99a8f6971aa": "Your answer to the policy agent went to its thread's new place"
+  "c82ef99a8f6971aa": "Your answer to the policy agent went to its thread's new place",
+  "e64d0e82ac82a7db": [
+    "Done (",
+    [
+      "count"
+    ],
+    ")"
+  ],
+  "e92274de681ad470": [
+    "Sent to ",
+    [
+      "count"
+    ],
+    " mails"
+  ],
+  "b49cc3f8407c84b9": "This mailbox machine needs a newer T3 Code for that.",
+  "7fe9ec3a4f14bc23": "These mails are no longer in the same bundle.",
+  "b97075b3ecb96d7c": "This mail can only be answered on its own.",
+  "0d1eb605c7deb39b": "One of these mails is no longer open.",
+  "e8c9c9f038be43dd": [
+    "Yes to all ",
+    [
+      "count"
+    ]
+  ],
+  "1e137a964ea9bd7c": [
+    "Yes to remaining ",
+    [
+      "count"
+    ]
+  ],
+  "48fd91bb6621c569": [
+    "Reply to all ",
+    [
+      "count"
+    ]
+  ],
+  "b5f6af8e0db8df4b": [
+    "Reply to all ",
+    [
+      "count"
+    ],
+    "…"
+  ],
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "answered"
+          ],
+          "/",
+          [
+            "count"
+          ],
+          " question"
+        ],
+        "other": [
+          [
+            "answered"
+          ],
+          "/",
+          [
+            "count"
+          ],
+          " questions"
+        ]
+      }
+    ]
+  ],
+  "31d0692c3f4fe587": [
+    "Remove ",
+    [
+      "name"
+    ],
+    " for ",
+    [
+      "agent"
+    ]
+  ],
+  "3aa68d84d4fdcf91": [
+    "Comment for ",
+    [
+      "agent"
+    ]
+  ],
+  "753f9c0caac3e1cf": [
+    "Note for ",
+    [
+      "agent"
+    ]
+  ],
+  "cb2b8b04f965f101": [
+    "Note for ",
+    [
+      "agent"
+    ],
+    " only…"
+  ],
+  "f30e8c0126e0f701": [
+    "Remove note for ",
+    [
+      "agent"
+    ]
+  ],
+  "bc975d9ae412d9e4": "New message",
+  "1f8f9f8881e49dfb": "Couldn't load",
+  "5da611e4cc8a97a8": "Original message",
+  "b73ae6607294e30c": [
+    "View row ",
+    [
+      "row"
+    ]
+  ],
+  "e3f0ce00e70cd833": [
+    "\"",
+    [
+      "action"
+    ],
+    "\" wasn't kept"
+  ],
+  "d94205753bbca749": "Only one mail is left in this bundle. Tap the button on this mail to send it.",
+  "63c0feebe79f2c3f": "Couldn't keep shared reply",
+  "a8dcf2b2c9819649": "Copy",
+  "dc0b5eb975b1bfa8": [
+    "Too long for one message. Shorten the shared reply or row ",
+    [
+      "row"
+    ],
+    "'s note."
+  ],
+  "b58e8320e37edeb6": [
+    "Couldn't restore \"",
+    [
+      "action"
+    ],
+    "\" on \"",
+    [
+      "mail"
+    ],
+    "\""
+  ],
+  "697380d76660a1e0": "This row changed after you sent it. Check the latest message before sending again.",
+  "b0eb4248b02f25c8": [
+    "Row ",
+    [
+      "row"
+    ],
+    " changed after you sent it. Check the latest message before sending again."
+  ],
+  "440c5a411de1221f": [
+    "\"",
+    [
+      "action"
+    ],
+    "\" on \"",
+    [
+      "mail"
+    ],
+    "\""
+  ],
+  "5263587877cd9d44": [
+    "Couldn't restore ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          [
+            "count"
+          ],
+          " picked action"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " picked actions"
+        ]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [
+    [
+      "items"
+    ],
+    ". Pick other options or edit your reply before sending."
+  ],
+  "03e8b946c7e923b6": "Nothing was sent: a mail in this bundle has a new message",
+  "1d30b6c28e685cd4": [
+    [
+      "agent"
+    ],
+    " wrote in \"",
+    [
+      "mail"
+    ],
+    "\""
+  ],
+  "7d3aa0897f5e9268": [
+    "Nothing was sent. Read the new message on row ",
+    [
+      "row"
+    ],
+    ", then send again."
+  ],
+  "458f8639851350ea": [
+    "\"",
+    [
+      "mail"
+    ],
+    "\" has nothing to send"
+  ],
+  "f4d0727fc3f4e9ae": [
+    "Row ",
+    [
+      "row"
+    ],
+    " (\"",
+    [
+      "mail"
+    ],
+    "\") has nothing to send"
+  ],
+  "a380f41a89c32b6a": "Answer this row or add a note in the composer, then send again.",
+  "6fb41fba6be79b8f": [
+    "Nothing was sent: \"",
+    [
+      "mail"
+    ],
+    "\""
+  ],
+  "d28bd29bddc7af15": "Check your answer and try again.",
+  "1d09e159cbfe5117": [
+    "Check your answer on row ",
+    [
+      "row"
+    ],
+    " and try again."
+  ],
+  "38da6794d46999e8": "This row doesn't have the shared reply. Check its draft before sending again.",
+  "37c384cb95ff4c71": [
+    "Row ",
+    [
+      "row"
+    ],
+    " doesn't have the shared reply. Check its draft before sending again."
+  ],
+  "ce13e1b07d63acaf": "Too long for one message. Shorten this note or the shared reply.",
+  "9048022a56d6109e": "Nothing was sent",
+  "e8e21136517f34fe": [
+    "Nothing was sent: \"",
+    [
+      "mail"
+    ],
+    "\" joined this bundle"
+  ],
+  "0e829824968cbade": "Review the new row before sending.",
+  "f224eda84598f4eb": "Nothing was sent: this bundle changed",
+  "98a064e1084afe47": "A mail left this bundle before sending. Review the remaining rows, then send again.",
+  "ab405c12a2e8d091": [
+    "Nothing was sent: \"",
+    [
+      "mail"
+    ],
+    "\" changed"
+  ],
+  "5df476d5d291cc2a": "Review the updated row, then send again."
 }

@@ -1,0 +1,1889 @@
+import { RegistryContext } from "@effect/atom-react";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  type ConnectionCatalogEntry,
+  EnvironmentRegistry,
+  EnvironmentSupervisor,
+  type PreparedConnection,
+  PrimaryConnectionTarget,
+  type SupervisorConnectionState,
+} from "@t3tools/client-runtime/connection";
+import type { RpcSession } from "@t3tools/client-runtime/rpc";
+import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
+import { EMPTY_MAIL_REPLY, type AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
+import {
+  AuthOrchestrationOperateScope,
+  type ComposerAction,
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  IsoDateTime,
+  MAIL_REPLY_MAX_CHARS,
+  type MailBundle,
+  type MailCombinedAnswer,
+  type MailDelayInput,
+  type MailDetail,
+  type MailDoneInput,
+  type MailFile,
+  type MailHeldResult,
+  MailId,
+  MailMessageId,
+  type MailMessageView,
+  MailMovedOnError,
+  type MailReplyDraft,
+  type MailReplyInput,
+  type MailSaveDraftInput,
+  type MailSaveDraftResult,
+  type MailSummary,
+  type MailUndoInput,
+  MailUndoTooLateError,
+  type MailboxSnapshot,
+  MailboxUnreachableError,
+  type OpenMailQuestion,
+  type ServerConfig,
+  ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import {
+  NavigationContext,
+  type NavigationProp,
+  type ParamListBase,
+} from "@react-navigation/native";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import { RpcClientError } from "effect/rpc";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { AsyncResult, type Atom } from "effect/reactivity";
+import * as Clipboard from "expo-clipboard";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { environmentCatalog } from "../../../connection/catalog";
+import { connectionAtomRuntime } from "../../../connection/runtime";
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { mobilePreferencesAtom } from "../../../state/preferences";
+import { serverEnvironment } from "../../../state/server";
+import { environmentSession } from "../../../state/session";
+import { AppearancePreferencesProvider } from "../../settings/appearance/AppearancePreferencesProvider";
+import { MailboxScreen } from "../MailboxScreen";
+import { mailboxEnvironment } from "../mailboxState";
+import { changeMailDraft, clearSentMailDraft, readMailDraft } from "../mailDraft";
+import { MailRouteScreen } from "../MailRouteScreen";
+import { clearAllBundleRowActions, readBundleRowActions } from "./bundleRowActions";
+import { MailBundleDetailsPane } from "./MailBundleDetailsPane";
+import { clearBundleNotices } from "./MailBundleNotice";
+import { type MailBundleControl, useMailBundle } from "./useMailBundle";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ENV = EnvironmentId.make("env-mobile-bundle-tests");
+const AT = IsoDateTime.make("2026-12-26T10:00:00.000Z");
+const UNDO_UNTIL = IsoDateTime.make("2026-12-26T10:00:10.000Z");
+
+let nextIdNum = 5000;
+const nextMailId = () =>
+  MailId.make(`00000000-0000-4000-8000-${String(nextIdNum++).padStart(12, "0")}`);
+const nextMsgId = () =>
+  MailMessageId.make(`00000000-0000-4000-8000-${String(nextIdNum++).padStart(12, "0")}`);
+
+const yesNoQuestion = (id: string, question: string): OpenMailQuestion => ({
+  id,
+  header: "Confirm",
+  question,
+  options: [
+    { label: "Yes", value: "yes" },
+    { label: "No", value: "no" },
+  ],
+});
+
+const policyQuestion = (id: string, question: string): OpenMailQuestion => ({
+  id,
+  header: "Standing rule",
+  question,
+  options: [{ label: "Always" }, { label: "Ask me" }],
+  askedBy: "policy_agent",
+});
+
+interface StoredMail {
+  detail: MailDetail;
+  revision: number;
+}
+
+function makeMail({
+  id = nextMailId(),
+  title,
+  originalTitle,
+  agent,
+  body,
+  kind = "decision",
+  originType = "internal",
+  machine = "desk",
+  projectTitle,
+  risk,
+  threadId,
+  bundle,
+  questions = [],
+  combined = [],
+  actions = [],
+  draft = null,
+  written = null,
+  status = { state: "open" } as MailDetail["status"],
+  extraMessages = [],
+}: {
+  readonly id?: MailId;
+  readonly title: string;
+  readonly originalTitle?: string;
+  readonly agent: string;
+  readonly body: string;
+  readonly kind?: MailDetail["kind"];
+  readonly originType?: "internal" | "external" | "t3";
+  readonly machine?: string;
+  readonly projectTitle?: string;
+  readonly risk?: string;
+  readonly threadId?: ThreadId;
+  readonly bundle?: MailBundle;
+  readonly questions?: ReadonlyArray<OpenMailQuestion>;
+  readonly combined?: ReadonlyArray<MailCombinedAnswer>;
+  readonly actions?: ReadonlyArray<ComposerAction>;
+  readonly draft?: MailReplyDraft | null;
+  readonly written?: MailDetail["written"];
+  readonly status?: MailDetail["status"];
+  readonly extraMessages?: ReadonlyArray<MailMessageView>;
+}): StoredMail {
+  const origin = {
+    arrivedOver: { via: "this_machine" as const, machine },
+    claimed: {
+      environmentId: ENV,
+      machine,
+      origin: originType,
+      client: agent,
+      ...(projectTitle ? { project: { title: projectTitle } } : {}),
+    },
+  };
+  const first: AgentMailMessage = {
+    id: nextMsgId(),
+    seq: 1,
+    at: AT,
+    by: "agent",
+    body,
+    files: [],
+    ...(questions.length > 0 ? { questions: [...questions] } : {}),
+    ...(combined.length > 0 ? { combined: [...combined] } : {}),
+    ...(actions.length > 0 ? { actions: [...actions] } : {}),
+  };
+  const detail = {
+    id,
+    revision: 1,
+    kind,
+    title,
+    originalTitle: originalTitle ?? title,
+    origin,
+    sentAt: AT,
+    queuedAt: AT,
+    ...(risk ? { risk } : {}),
+    ...(bundle ? { bundle } : {}),
+    status,
+    opened: false,
+    questionCount: questions.length,
+    fileCount: 0,
+    written,
+    questions: [...questions],
+    combined: [...combined],
+    actions: [...actions],
+    panel: null,
+    predictions: {},
+    draft,
+    messages: [first, ...extraMessages],
+    about: threadId ? [{ environmentId: ENV, threadId, title: "Deploy thread" }] : [],
+    closing: null,
+  } as unknown as MailDetail;
+  return { detail, revision: 1 };
+}
+
+function toSummary({ detail, revision }: StoredMail): MailSummary {
+  return {
+    id: detail.id,
+    revision,
+    kind: detail.kind,
+    title: detail.title,
+    origin: detail.origin,
+    sentAt: detail.sentAt,
+    ...(detail.queuedAt === undefined ? {} : { queuedAt: detail.queuedAt }),
+    ...(detail.risk === undefined ? {} : { risk: detail.risk }),
+    ...(detail.bundle === undefined ? {} : { bundle: detail.bundle }),
+    status: detail.status,
+    opened: detail.opened,
+    questionCount: detail.questionCount,
+    fileCount: detail.fileCount,
+  };
+}
+
+const lostTransportError = () =>
+  new RpcClientError.RpcClientError({
+    reason: new RpcClientError.RpcClientDefect({
+      message: "socket closed",
+      cause: new Error("socket closed"),
+    }),
+  });
+
+type ReplyMode = "ok" | "cut_before" | "cut_after";
+
+interface BundleHarness {
+  readonly mails: Map<MailId, StoredMail>;
+  readonly replyCalls: Array<MailReplyInput>;
+  readonly doneCalls: Array<MailDoneInput>;
+  readonly delayCalls: Array<MailDelayInput>;
+  readonly undoCalls: Array<MailUndoInput>;
+  readonly failGetIds: Set<MailId>;
+  readonly holdGetResolvers: Map<MailId, () => void>;
+  undoWindowMs: number;
+  nextReplyMode: ReplyMode;
+  movedOnOnce: { readonly mailId: MailId; readonly body: string } | null;
+  undoTooLateOnce: boolean;
+  onUndoApply: ((input: MailUndoInput) => void) | null;
+  publish: () => void;
+  add: (stored: StoredMail) => StoredMail;
+  updateMail: (mailId: MailId, mutate: (detail: MailDetail) => MailDetail) => void;
+}
+
+const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
+let activeHarness: BundleHarness | null = null;
+let rpcInstalled = false;
+
+function createHarness(): BundleHarness {
+  const mails = new Map<MailId, StoredMail>();
+  const replyCalls: Array<MailReplyInput> = [];
+  const doneCalls: Array<MailDoneInput> = [];
+  const delayCalls: Array<MailDelayInput> = [];
+  const undoCalls: Array<MailUndoInput> = [];
+  const failGetIds = new Set<MailId>();
+  const holdGetResolvers = new Map<MailId, () => void>();
+  let closedRevision = 0;
+
+  const snapshot = (): MailboxSnapshot => {
+    const active = [...mails.values()].filter(({ detail }) => detail.status.state !== "closed");
+    return {
+      now: AT,
+      mails: active.map(toSummary),
+      newIcons: {},
+      counts: {
+        open: active.filter(({ detail }) => detail.status.state === "open").length,
+        incoming: active.filter(({ detail }) => detail.status.state === "incoming").length,
+      },
+      closedRevision,
+      stuck: [],
+    };
+  };
+
+  const publish = () => {
+    const next = snapshot();
+    for (const queue of subscribers) {
+      Queue.offerUnsafe(queue, next);
+    }
+  };
+
+  const harness: BundleHarness = {
+    mails,
+    replyCalls,
+    doneCalls,
+    delayCalls,
+    undoCalls,
+    failGetIds,
+    holdGetResolvers,
+    undoWindowMs: 0,
+    nextReplyMode: "ok",
+    movedOnOnce: null,
+    undoTooLateOnce: false,
+    onUndoApply: null,
+    publish,
+    add: (stored) => {
+      mails.set(stored.detail.id, stored);
+      return stored;
+    },
+    updateMail: (mailId, mutate) => {
+      const stored = mails.get(mailId);
+      if (stored === undefined) return;
+      stored.revision += 1;
+      stored.detail = { ...mutate(stored.detail), revision: stored.revision };
+      if (stored.detail.status.state === "closed") closedRevision += 1;
+      publish();
+      appAtomRegistry.refresh(mailboxEnvironment.mail({ environmentId: ENV, input: { mailId } }));
+    },
+  };
+  return harness;
+}
+
+function commitBatchReply(
+  harness: BundleHarness,
+  input: MailReplyInput,
+  { publish = true }: { readonly publish?: boolean } = {},
+): MailHeldResult {
+  const heldUntil = harness.undoWindowMs > 0 ? UNDO_UNTIL : AT;
+  const held: MailHeldResult = { now: AT, undoUntil: heldUntil };
+  for (const entry of input.mails) {
+    const stored = harness.mails.get(entry.mailId);
+    if (stored === undefined) continue;
+    const alreadyCommitted = stored.detail.messages.some(({ id }) => id === entry.messageId);
+    if (alreadyCommitted) continue;
+    const policyOnly = isPolicyOnlyReply(stored.detail.messages, entry.reply);
+    const nextSeq = stored.detail.messages.reduce((max, { seq }) => Math.max(max, seq), 0) + 1;
+    const nextStatus: MailDetail["status"] = policyOnly
+      ? stored.detail.status
+      : harness.undoWindowMs > 0
+        ? { state: "held", outcome: "answered", undoUntil: heldUntil }
+        : { state: "closed", outcome: "answered", closedAt: AT };
+    stored.revision += 1;
+    stored.detail = {
+      ...stored.detail,
+      revision: stored.revision,
+      status: nextStatus,
+      draft: null,
+      messages: [
+        ...stored.detail.messages,
+        {
+          id: entry.messageId,
+          seq: nextSeq,
+          at: AT,
+          by: "user",
+          lastSeen: entry.lastSeen,
+          surface: input.surface,
+          reply: entry.reply,
+          ...(harness.undoWindowMs > 0 ? { undoUntil: heldUntil } : {}),
+          delivery: { reached: "not_yet" },
+        } as MailMessageView,
+      ],
+    };
+  }
+  if (publish) {
+    harness.publish();
+    for (const entry of input.mails) {
+      appAtomRegistry.refresh(
+        mailboxEnvironment.mail({ environmentId: ENV, input: { mailId: entry.mailId } }),
+      );
+    }
+  }
+  return held;
+}
+
+function installBundleRpc(harness: BundleHarness) {
+  activeHarness = harness;
+  if (!rpcInstalled) {
+    rpcInstalled = true;
+    const envRegistryLayer = Layer.effect(
+      EnvironmentRegistry.EnvironmentRegistry,
+      Effect.gen(function* () {
+        const target = new PrimaryConnectionTarget({
+          environmentId: ENV,
+          label: "desk",
+          httpBaseUrl: "https://desk.local",
+          wsBaseUrl: "wss://desk.local",
+        });
+        const state = yield* SubscriptionRef.make<SupervisorConnectionState>({
+          ...AVAILABLE_CONNECTION_STATE,
+          phase: "connected" as const,
+          desired: true,
+          network: "online" as const,
+          attempt: 1,
+          generation: 1,
+        });
+        const session = yield* SubscriptionRef.make(
+          Option.some({
+            client: {
+              [WS_METHODS.mailboxSubscribe]: () =>
+                Stream.unwrap(
+                  Effect.gen(function* () {
+                    const queue = yield* Queue.unbounded<MailboxSnapshot>();
+                    subscribers.add(queue);
+                    if (activeHarness !== null) {
+                      const active = [...activeHarness.mails.values()].filter(
+                        ({ detail }) => detail.status.state !== "closed",
+                      );
+                      yield* Queue.offer(queue, {
+                        now: AT,
+                        mails: active.map(toSummary),
+                        newIcons: {},
+                        counts: {
+                          open: active.filter(({ detail }) => detail.status.state === "open")
+                            .length,
+                          incoming: active.filter(
+                            ({ detail }) => detail.status.state === "incoming",
+                          ).length,
+                        },
+                        closedRevision: 0,
+                        stuck: [],
+                      });
+                    }
+                    return Stream.fromQueue(queue).pipe(
+                      Stream.ensuring(
+                        Effect.sync(() => {
+                          subscribers.delete(queue);
+                        }),
+                      ),
+                    );
+                  }),
+                ),
+              [WS_METHODS.mailboxGet]: (input: { readonly mailId: MailId }) =>
+                Effect.suspend(() => {
+                  const current = activeHarness!;
+                  if (current.failGetIds.has(input.mailId)) {
+                    return Effect.fail(new MailboxUnreachableError({ environmentId: ENV }));
+                  }
+                  if (current.holdGetResolvers.has(input.mailId)) {
+                    return Effect.callback<MailDetail>((resume) => {
+                      current.holdGetResolvers.set(input.mailId, () => {
+                        const latest = activeHarness?.mails.get(input.mailId)?.detail;
+                        if (latest !== undefined) resume(Effect.succeed(latest));
+                      });
+                    });
+                  }
+                  const stored = current.mails.get(input.mailId);
+                  if (stored === undefined) {
+                    return Effect.fail(new MailboxUnreachableError({ environmentId: ENV }));
+                  }
+                  return Effect.succeed(stored.detail);
+                }),
+              [WS_METHODS.mailboxReply]: (input: MailReplyInput) =>
+                Effect.suspend<
+                  MailHeldResult,
+                  MailMovedOnError | RpcClientError.RpcClientError,
+                  never
+                >(() => {
+                  const current = activeHarness!;
+                  current.replyCalls.push(input);
+                  if (current.movedOnOnce !== null) {
+                    const moved = current.movedOnOnce;
+                    current.movedOnOnce = null;
+                    const stored = current.mails.get(moved.mailId);
+                    if (stored !== undefined) {
+                      const newest =
+                        stored.detail.messages.reduce((max, { seq }) => Math.max(max, seq), 0) + 1;
+                      stored.revision += 1;
+                      stored.detail = {
+                        ...stored.detail,
+                        revision: stored.revision,
+                        messages: [
+                          ...stored.detail.messages,
+                          {
+                            id: nextMsgId(),
+                            seq: newest,
+                            at: AT,
+                            by: "agent",
+                            body: moved.body,
+                            files: [],
+                          },
+                        ],
+                      };
+                      current.publish();
+                      return Effect.fail(new MailMovedOnError({ mailId: moved.mailId, newest }));
+                    }
+                  }
+                  const mode = current.nextReplyMode;
+                  current.nextReplyMode = "ok";
+                  if (mode === "cut_before") {
+                    return Effect.fail(lostTransportError());
+                  }
+                  const held = commitBatchReply(current, input, {
+                    publish: mode !== "cut_after",
+                  });
+                  if (mode === "cut_after") {
+                    return Effect.fail(lostTransportError());
+                  }
+                  return Effect.succeed(held);
+                }),
+              [WS_METHODS.mailboxDone]: (input: MailDoneInput) =>
+                Effect.sync(() => {
+                  const current = activeHarness!;
+                  current.doneCalls.push(input);
+                  const heldUntil = current.undoWindowMs > 0 ? UNDO_UNTIL : AT;
+                  for (const item of input.mails) {
+                    const stored = current.mails.get(item.mailId);
+                    if (stored === undefined) continue;
+                    stored.revision += 1;
+                    stored.detail = {
+                      ...stored.detail,
+                      revision: stored.revision,
+                      status:
+                        current.undoWindowMs > 0
+                          ? { state: "held", outcome: "done", undoUntil: heldUntil }
+                          : { state: "closed", outcome: "done", closedAt: AT },
+                    };
+                  }
+                  current.publish();
+                  return { now: AT, undoUntil: heldUntil } satisfies MailHeldResult;
+                }),
+              [WS_METHODS.mailboxDelay]: (input: MailDelayInput) =>
+                Effect.sync(() => {
+                  const current = activeHarness!;
+                  current.delayCalls.push(input);
+                  for (const mailId of input.mailIds) {
+                    const stored = current.mails.get(mailId);
+                    if (stored === undefined) continue;
+                    stored.revision += 1;
+                    stored.detail = {
+                      ...stored.detail,
+                      revision: stored.revision,
+                      status:
+                        input.until === null
+                          ? { state: "open" }
+                          : { state: "delayed", until: input.until },
+                    };
+                  }
+                  current.publish();
+                  return { delayed: true };
+                }),
+              [WS_METHODS.mailboxUndo]: (input: MailUndoInput) =>
+                Effect.suspend(() => {
+                  const current = activeHarness!;
+                  current.undoCalls.push(input);
+                  if (current.undoTooLateOnce) {
+                    current.undoTooLateOnce = false;
+                    return Effect.fail(
+                      new MailUndoTooLateError({ mailId: input.mails[0]!.mailId }),
+                    );
+                  }
+                  if (current.onUndoApply !== null) {
+                    current.onUndoApply(input);
+                    current.publish();
+                    for (const item of input.mails) {
+                      appAtomRegistry.refresh(
+                        mailboxEnvironment.mail({
+                          environmentId: ENV,
+                          input: { mailId: item.mailId },
+                        }),
+                      );
+                    }
+                    return Effect.succeed({ undone: true });
+                  }
+                  for (const item of input.mails) {
+                    const stored = current.mails.get(item.mailId);
+                    if (stored === undefined) continue;
+                    stored.revision += 1;
+                    stored.detail = {
+                      ...stored.detail,
+                      revision: stored.revision,
+                      status: { state: "open" },
+                      messages: (item.messageId === null
+                        ? stored.detail.messages
+                        : stored.detail.messages.filter(
+                            ({ id }) => id !== item.messageId,
+                          )) as MailDetail["messages"],
+                    };
+                  }
+                  current.publish();
+                  for (const item of input.mails) {
+                    appAtomRegistry.refresh(
+                      mailboxEnvironment.mail({
+                        environmentId: ENV,
+                        input: { mailId: item.mailId },
+                      }),
+                    );
+                  }
+                  return Effect.succeed({ undone: true });
+                }),
+              [WS_METHODS.mailboxSaveDraft]: (input: MailSaveDraftInput) =>
+                Effect.sync((): MailSaveDraftResult => {
+                  const stored = activeHarness?.mails.get(input.mailId);
+                  const draft: MailReplyDraft = { reply: input.reply, savedAt: AT };
+                  if (stored !== undefined) {
+                    stored.detail = { ...stored.detail, draft };
+                  }
+                  return { outcome: "saved", draft };
+                }),
+              [WS_METHODS.mailboxOpened]: () => Effect.void,
+              [WS_METHODS.mailboxLeft]: () => Effect.void,
+            },
+            ready: Effect.void,
+          } as unknown as RpcSession),
+        );
+        const prepared = yield* SubscriptionRef.make(
+          Option.some({ httpBaseUrl: "https://desk.local" } as unknown as PreparedConnection),
+        );
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target,
+          state,
+          session,
+          prepared,
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        });
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(new Map());
+        const envRegistry = {
+          entries,
+          run: (_id, effect) =>
+            Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          followStream: (_id, stream) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          stateChanges: () => SubscriptionRef.changes(supervisor.state),
+        } satisfies Pick<
+          EnvironmentRegistry.EnvironmentRegistry["Service"],
+          "entries" | "run" | "followStream" | "stateChanges"
+        >;
+        return envRegistry as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
+      }),
+    );
+
+    const hold = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
+      appAtomRegistry.ensureNode(atom).setInitialValue(value);
+      appAtomRegistry.mount(atom);
+    };
+    const target = new PrimaryConnectionTarget({
+      environmentId: ENV,
+      label: "desk",
+      httpBaseUrl: "https://desk.local",
+      wsBaseUrl: "wss://desk.local",
+    });
+    const catalogEntries = new Map<EnvironmentId, ConnectionCatalogEntry>([
+      [
+        ENV,
+        {
+          target,
+          profile: Option.none(),
+          enabled: true,
+        },
+      ],
+    ]);
+    hold(
+      connectionAtomRuntime.layer,
+      Layer.mergeAll(
+        envRegistryLayer,
+        Layer.succeed(
+          EnvironmentSessions.EnvironmentSessions,
+          EnvironmentSessions.EnvironmentSessions.of({
+            initialConfig: () => Stream.make(Option.none()),
+            preparedConnection: () =>
+              Stream.make(
+                Option.some({
+                  httpBaseUrl: "https://desk.local",
+                } as unknown as PreparedConnection),
+              ),
+            transportSession: () => Stream.make(Option.none()),
+            sessionGeneration: () => Stream.make(1),
+            authorize: () => Effect.void,
+          }),
+        ),
+      ) as never,
+    );
+    hold(mobilePreferencesAtom, AsyncResult.success({}));
+    hold(environmentCatalog.catalogValueAtom, { isReady: true, entries: catalogEntries });
+    hold(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
+    hold(serverEnvironment.connectedProvidersAtom(ENV), []);
+    hold(serverEnvironment.configValueAtom(ENV), {
+      environment: {
+        environmentId: ENV,
+        label: "desk",
+        capabilities: { mailbox: true, mailboxDelay: true },
+        platform: { os: "linux", arch: "x64" },
+        serverVersion: "0.0.0",
+      },
+      settings: DEFAULT_SERVER_SETTINGS,
+      providers: [],
+    } as unknown as ServerConfig);
+    hold(
+      environmentSession.sessionStateAtom(ENV),
+      AsyncResult.success({
+        authenticated: true,
+        auth: {
+          policy: "remote-reachable",
+          bootstrapMethods: ["one-time-token"],
+          sessionMethods: ["bearer-access-token"],
+          sessionCookieName: "session",
+        },
+        scopes: [AuthOrchestrationOperateScope],
+      }),
+    );
+  }
+  harness.publish();
+}
+
+function makeTestNavigation(overrides?: {
+  readonly navigate?: ReturnType<typeof vi.fn>;
+  readonly goBack?: ReturnType<typeof vi.fn>;
+  readonly setOptions?: ReturnType<typeof vi.fn>;
+  readonly state?: {
+    readonly index: number;
+    readonly routes: ReadonlyArray<{ readonly name: string; readonly params?: object }>;
+  };
+}): NavigationProp<ParamListBase> {
+  return {
+    addListener: () => () => undefined,
+    canGoBack: () => true,
+    isFocused: () => true,
+    getParent: () => undefined,
+    getState: () => overrides?.state ?? { index: 0, routes: [] },
+    dispatch: vi.fn(),
+    goBack: overrides?.goBack ?? vi.fn(),
+    navigate: overrides?.navigate ?? vi.fn(),
+    setOptions: overrides?.setOptions ?? vi.fn(),
+  } as unknown as NavigationProp<ParamListBase>;
+}
+
+let container: HTMLDivElement | null = null;
+let root: ReturnType<typeof createRoot> | null = null;
+
+async function renderNode(node: ReactNode) {
+  if (container === null) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  }
+  await act(async () => {
+    root!.render(
+      <RegistryContext value={appAtomRegistry}>
+        <AppearancePreferencesProvider>{node}</AppearancePreferencesProvider>
+      </RegistryContext>,
+    );
+  });
+  return container;
+}
+
+async function flush(turns = 10) {
+  for (let i = 0; i < turns; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+async function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+function openRoute(mailId: MailId, nav?: NavigationProp<ParamListBase>) {
+  const navigation =
+    nav ??
+    makeTestNavigation({
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(mailId) } },
+        ],
+      },
+    });
+  return {
+    navigation,
+    element: (
+      <NavigationContext value={navigation}>
+        <MailRouteScreen
+          route={
+            {
+              key: `mail-${mailId}`,
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(mailId) },
+            } as never
+          }
+        />
+      </NavigationContext>
+    ),
+  };
+}
+
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  clearAllBundleRowActions();
+  clearBundleNotices();
+  if (activeHarness !== null) {
+    for (const stored of activeHarness.mails.values()) {
+      clearSentMailDraft({ environmentId: ENV, mailId: stored.detail.id }, stored.detail);
+    }
+    activeHarness.mails.clear();
+    activeHarness.publish();
+  }
+  if (root !== null) {
+    await act(async () => {
+      root!.unmount();
+    });
+    root = null;
+  }
+  container?.remove();
+  container = null;
+});
+
+describe("mobile mailbox bundles", () => {
+  it("collapses bundled open mails into one queue row, excludes money/T3 mails, and falls back to single mail at 1", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-queue", title: "Staging deploys", message: "Deploy batch" };
+    const m1 = harness.add(
+      makeMail({
+        title: "Deploy API",
+        agent: "API Bot",
+        body: "Deploy API?",
+        bundle,
+        questions: [yesNoQuestion("q1", "Deploy API?")],
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Deploy Web",
+        agent: "Web Bot",
+        body: "Deploy Web?",
+        bundle,
+        questions: [yesNoQuestion("q2", "Deploy Web?")],
+      }),
+    );
+    harness.add(
+      makeMail({
+        title: "Approve invoice",
+        agent: "Billing Bot",
+        body: "$500",
+        kind: "money",
+        bundle,
+      }),
+    );
+    harness.add(
+      makeMail({
+        title: "T3 system notice",
+        agent: "T3",
+        body: "Update",
+        originType: "t3",
+        bundle,
+      }),
+    );
+    installBundleRpc(harness);
+
+    const dom = await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailboxScreen />
+      </NavigationContext>,
+    );
+    await flush();
+
+    expect(dom.textContent).toContain("Staging deploys");
+    expect(dom.textContent).toContain("2 asks");
+    expect(dom.textContent).toContain("API Bot, Web Bot");
+    expect(dom.textContent).toContain("Approve invoice");
+    expect(dom.textContent).toContain("T3 system notice");
+    expect(dom.textContent).not.toContain("Deploy API");
+    expect(dom.textContent).not.toContain("Deploy Web");
+
+    // Closing one mail collapses the queue row back to a single normal mail row.
+    harness.updateMail(m2.detail.id, (detail) => ({
+      ...detail,
+      status: { state: "closed", outcome: "answered", closedAt: AT },
+    }));
+    await flush();
+
+    expect(dom.textContent).not.toContain("2 asks");
+    expect(dom.textContent).toContain(m1.detail.title);
+  });
+
+  it("broadcasts shared words, routes per-row answers/notes/comments strictly, displays existing files with remove, and renders no device file/media pickers", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-route", title: "Release checks", message: "Review both" };
+    const existingFile = {
+      sha256: "b".repeat(64),
+      name: "report.pdf",
+      mimeType: "application/pdf",
+      bytes: 1200,
+    } as unknown as MailFile;
+    const m1 = harness.add(
+      makeMail({
+        title: "Check A",
+        agent: "Alpha",
+        body: "Inspect canary window on Alpha.",
+        bundle,
+        questions: [yesNoQuestion("qa", "Approve Alpha?")],
+        draft: { reply: { ...EMPTY_MAIL_REPLY, files: [existingFile] }, savedAt: AT },
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Check B",
+        agent: "Beta",
+        body: "Inspect metrics on Beta.",
+        bundle,
+        questions: [yesNoQuestion("qb", "Approve Beta?")],
+      }),
+    );
+    installBundleRpc(harness);
+
+    const { element } = openRoute(m1.detail.id);
+    const dom = await renderNode(element);
+    await flush();
+
+    // Existing file from another device is visible with Remove, and NO device file/media picker buttons exist.
+    expect(dom.textContent).toContain("report.pdf");
+    expect(dom.querySelector('[aria-label="Remove report.pdf for Alpha"]')).not.toBeNull();
+    expect(dom.querySelector('[aria-label="Attach"]')).toBeNull();
+    expect(dom.querySelector('[aria-label="Add files"]')).toBeNull();
+    expect(dom.querySelector('[aria-label="Photos"]')).toBeNull();
+    expect(dom.querySelector('[aria-label="Camera"]')).toBeNull();
+
+    // Broadcast composer text.
+    const composer = dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!;
+    await setInputValue(composer, "Ship together");
+
+    // Pick Yes on Alpha and No on Beta.
+    const alphaGroup = dom.querySelector('[role="radiogroup"][aria-label="Approve Alpha?"]')!;
+    const betaGroup = dom.querySelector('[role="radiogroup"][aria-label="Approve Beta?"]')!;
+    await act(async () => {
+      alphaGroup.querySelector<HTMLElement>('[role="radio"][aria-label="Yes"]')!.click();
+      betaGroup.querySelector<HTMLElement>('[role="radio"][aria-label="No"]')!.click();
+    });
+
+    // Add a private note on Alpha only.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Comment for Alpha"]')!.click();
+    });
+    const alphaNote = dom.querySelector<HTMLInputElement>('input[aria-label="Note for Alpha"]')!;
+    await setInputValue(alphaNote, "Check logs first");
+
+    // Expand Alpha and leave a text comment open when Send is clicked (pending comment settles before send).
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Approve Alpha?, Alpha"]')!.click();
+    });
+    await flush();
+    const bodyNode = dom.querySelector<HTMLElement>("[data-enriched-markdown]")!;
+    bodyNode.dataset.selectedText = "canary window";
+    bodyNode.dataset.selectedStart = "8";
+    bodyNode.dataset.selectedEnd = "21";
+    await act(async () => {
+      bodyNode.querySelector<HTMLButtonElement>('[data-selection-menu-item="Comment"]')!.click();
+    });
+    await setInputValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!,
+      "Extend to 15m",
+    );
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(1);
+    const [sentA, sentB] = harness.replyCalls[0]!.mails;
+    expect(sentA!.mailId).toBe(m1.detail.id);
+    expect(sentA!.reply.text).toBe("Check logs first\n\nShip together");
+    expect(sentA!.reply.answers).toEqual({ qa: { picked: ["yes"] } });
+    expect(sentA!.reply.comments.map((c) => c.text)).toEqual(["Extend to 15m"]);
+    expect(sentA!.reply.files.map((f) => f.name)).toEqual(["report.pdf"]);
+
+    expect(sentB!.mailId).toBe(m2.detail.id);
+    expect(sentB!.reply.text).toBe("Ship together");
+    expect(sentB!.reply.answers).toEqual({ qb: { picked: ["no"] } });
+    expect(sentB!.reply.comments).toEqual([]);
+    expect(sentB!.reply.files).toEqual([]);
+  });
+
+  it("invariants 1 & 5: blocks Send while a row fails to load, writes shared words only to loaded rows, and unblocks after Retry", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-load", title: "Load check" };
+    const m1 = harness.add(
+      makeMail({
+        title: "Row 1",
+        agent: "Alpha",
+        body: "First",
+        bundle,
+        questions: [yesNoQuestion("q1", "Ship 1?")],
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Row 2",
+        agent: "Beta",
+        body: "Second",
+        bundle,
+        questions: [yesNoQuestion("q2", "Ship 2?")],
+      }),
+    );
+    harness.failGetIds.add(m2.detail.id);
+    installBundleRpc(harness);
+
+    const { element } = openRoute(m1.detail.id);
+    const dom = await renderNode(element);
+    await flush();
+
+    expect(dom.textContent).toContain("Couldn't load");
+    const composer = dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!;
+    expect(composer.disabled).toBe(true);
+    expect(dom.querySelector('[aria-label="Send"]')?.getAttribute("aria-disabled")).toBe("true");
+
+    // Retry loads row 2 and unlocks the composer.
+    harness.failGetIds.delete(m2.detail.id);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Retry"]')!.click();
+    });
+    await flush();
+
+    expect(dom.textContent).not.toContain("Couldn't load");
+    expect(composer.disabled).toBe(false);
+
+    // Now a 3rd row joins while failing to load: typing shared words writes ONLY to loaded open rows.
+    const m3 = harness.add(
+      makeMail({
+        title: "Row 3",
+        agent: "Gamma",
+        body: "Third",
+        bundle,
+        questions: [yesNoQuestion("q3", "Ship 3?")],
+        draft: { reply: { ...EMPTY_MAIL_REPLY, text: "Saved on desktop" }, savedAt: AT },
+      }),
+    );
+    harness.failGetIds.add(m3.detail.id);
+    harness.publish();
+    await flush();
+
+    const composer3 = dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 3"]')!;
+    await setInputValue(composer3, "All go");
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).text).toBe(
+      "All go",
+    );
+    expect(readMailDraft({ environmentId: ENV, mailId: m2.detail.id }, m2.detail).text).toBe(
+      "All go",
+    );
+    // Unloaded row 3's draft was NOT overwritten.
+    expect(readMailDraft({ environmentId: ENV, mailId: m3.detail.id }, m3.detail).text).toBe(
+      "Saved on desktop",
+    );
+    expect(dom.querySelector('[aria-label="Send"]')?.getAttribute("aria-disabled")).toBe("true");
+
+    // Retry row 3: syncLoadedRows composes its private note + shared words and unlocks Send.
+    harness.failGetIds.delete(m3.detail.id);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Retry"]')!.click();
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: m3.detail.id }, m3.detail).text).toBe(
+      "Saved on desktop\n\nAll go",
+    );
+  });
+
+  it("invariants 2 & 3: splits initial drafts and drifted rows into notes, never promotes a single-row note, and aborts Send on missing shared words", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-split", title: "Split check" };
+    const m1 = harness.add(
+      makeMail({
+        title: "Row 1",
+        agent: "Alpha",
+        body: "One",
+        bundle,
+        draft: { reply: { ...EMPTY_MAIL_REPLY, text: "Private note\n\nShared line" }, savedAt: AT },
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Row 2",
+        agent: "Beta",
+        body: "Two",
+        bundle,
+        draft: { reply: { ...EMPTY_MAIL_REPLY, text: "Shared line" }, savedAt: AT },
+      }),
+    );
+    installBundleRpc(harness);
+
+    const { element } = openRoute(m1.detail.id);
+    const dom = await renderNode(element);
+    await flush();
+
+    const composer = dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!;
+    expect(composer.value).toBe("Shared line");
+    const alphaNote = dom.querySelector<HTMLInputElement>('input[aria-label="Note for Alpha"]')!;
+    expect(alphaNote.value).toBe("Private note");
+
+    // Another device clears row 2's draft -> shared composer drops to "" and row 1 keeps its text as a private note.
+    changeMailDraft({ environmentId: ENV, mailId: m2.detail.id }, (before) => ({
+      ...before,
+      text: "",
+    }));
+    await flush();
+
+    expect(composer.value).toBe("");
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).text).toBe(
+      "Private note\n\nShared line",
+    );
+
+    // Re-set shared text, then simulate row 2 missing shared text right at send time without triggering layout resync.
+    await setInputValue(composer, "Final broadcast");
+    await flush();
+
+    let capturedControl: MailBundleControl | null = null;
+    function Capture() {
+      capturedControl = useMailBundle(
+        ENV,
+        {
+          id: bundle.id,
+          title: bundle.title,
+          leadMailId: m1.detail.id,
+          queuedAt: AT,
+          opened: false,
+          senders: ["Alpha", "Beta"],
+          isExternal: false,
+          mails: [toSummary(m1), toSummary(m2)],
+        },
+        { onSent: () => undefined },
+      );
+      return null;
+    }
+
+    await renderNode(<Capture />);
+    await flush();
+    expect(capturedControl!.composerText).toBe("Final broadcast");
+
+    // Mutate m2 draft out-of-band synchronously and call send() with stale on-screen text before re-render.
+    changeMailDraft({ environmentId: ENV, mailId: m2.detail.id }, (before) => ({
+      ...before,
+      text: "Different draft",
+    }));
+    await act(async () => {
+      await capturedControl!.send("Final broadcast", "normal");
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(0);
+    expect(capturedControl!.blocker?.title).toContain("Row 2");
+    expect(capturedControl!.blocker?.description).toContain("doesn't have the shared reply");
+    expect(capturedControl!.expandedMailIds.has(m2.detail.id)).toBe(true);
+    expect(capturedControl!.composerText).toBe("");
+  });
+
+  it("invariant 4: keeps picked row action out of draft, drops on newer seq, and names every lost row on Undo", async () => {
+    const harness = createHarness();
+    harness.undoWindowMs = 10_000;
+    const bundle: MailBundle = { id: "b-actions", title: "Action picks" };
+    const m1 = harness.add(
+      makeMail({
+        title: "Merge PR 1",
+        agent: "Alpha",
+        body: "Ready to merge 1",
+        bundle,
+        actions: [{ id: "merge", label: "Merge now" }],
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Merge PR 2",
+        agent: "Beta",
+        body: "Ready to merge 2",
+        bundle,
+        actions: [{ id: "ship", label: "Ship it" }],
+      }),
+    );
+    installBundleRpc(harness);
+
+    const { element } = openRoute(m1.detail.id);
+    const dom = await renderNode(element);
+    await flush();
+
+    // Pick actions on both rows: stays out of mail drafts, stored in bundleRowActions.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[role="button"][aria-label="Merge now"]')!.click();
+      dom.querySelector<HTMLElement>('[role="button"][aria-label="Ship it"]')!.click();
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).action).toBe(
+      undefined,
+    );
+    expect(readBundleRowActions(ENV, bundle.id)[m1.detail.id]?.action.label).toBe("Merge now");
+    expect(readBundleRowActions(ENV, bundle.id)[m2.detail.id]?.action.label).toBe("Ship it");
+
+    // When Undo runs, simulate both rows advancing to a newer agent message without those actions.
+    harness.onUndoApply = (input) => {
+      for (const item of input.mails) {
+        const stored = harness.mails.get(item.mailId)!;
+        stored.revision += 1;
+        stored.detail = {
+          ...stored.detail,
+          revision: stored.revision,
+          status: { state: "open" },
+          actions: [],
+          messages: [
+            stored.detail.messages[0],
+            ...stored.detail.messages.slice(1).filter(({ id }) => id !== item.messageId),
+            {
+              id: nextMsgId(),
+              seq: 2,
+              at: AT,
+              by: "agent",
+              body: "Hold on, CI failed.",
+              files: [],
+            },
+          ],
+        };
+      }
+    };
+
+    // Send both actions in one batch.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(harness.replyCalls[0]!.mails.map(({ reply }) => reply.action?.label)).toEqual([
+      "Merge now",
+      "Ship it",
+    ]);
+
+    // Render queue with Undo notice and tap Undo, then re-open bundle to verify action_lost blocker names BOTH rows.
+    const queueDom = await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailboxScreen />
+      </NavigationContext>,
+    );
+    await flush();
+    await act(async () => {
+      queueDom.querySelector<HTMLElement>('[role="button"][aria-label="Undo"]')!.click();
+    });
+    await flush();
+
+    const reopened = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    expect(reopened.textContent).toContain("Couldn't restore 2 picked actions");
+    expect(reopened.textContent).toContain('"Merge now" on "Merge PR 1"');
+    expect(reopened.textContent).toContain('"Ship it" on "Merge PR 2"');
+    // Both rows are expanded to show the newer agent message.
+    expect(reopened.textContent).toContain("Hold on, CI failed.");
+    expect(readBundleRowActions(ENV, bundle.id)).toEqual({});
+  });
+
+  it("invariant 5: handles MailMovedOnError with View row N and blocks send on snapshot drift", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-drift", title: "Drift check" };
+    const m1 = harness.add(
+      makeMail({
+        title: "First check",
+        agent: "Alpha",
+        body: "Ready?",
+        bundle,
+        questions: [yesNoQuestion("q1", "Go 1?")],
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Second check",
+        agent: "Beta",
+        body: "Ready?",
+        bundle,
+        questions: [yesNoQuestion("q2", "Go 2?")],
+      }),
+    );
+    harness.movedOnOnce = { mailId: m2.detail.id, body: "Wait, new diff landed." };
+    installBundleRpc(harness);
+
+    const { element } = openRoute(m1.detail.id);
+    const dom = await renderNode(element);
+    await flush();
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Yes to all 2"]')!.click();
+    });
+    await flush();
+
+    expect(dom.textContent).toContain('Beta wrote in "Second check"');
+    expect(dom.querySelector('[aria-label="View row 2"]')).not.toBeNull();
+    expect(dom.textContent).toContain("Wait, new diff landed.");
+
+    // Retry sends cleanly.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Yes to all 2"]')!.click();
+    });
+    await flush();
+    expect(harness.replyCalls).toHaveLength(2);
+
+    // Click-time snapshot drift: a new mail joins between captureSendSnapshot() and send().
+    const driftBundle: MailBundle = { id: "b-snap-drift", title: "Snapshot drift" };
+    const s1 = harness.add(
+      makeMail({ title: "Snap 1", agent: "Alpha", body: "1", bundle: driftBundle }),
+    );
+    const s2 = harness.add(
+      makeMail({ title: "Snap 2", agent: "Beta", body: "2", bundle: driftBundle }),
+    );
+    harness.publish();
+
+    let capturedControl: MailBundleControl | null = null;
+    function CaptureDrift(props: { readonly summaries: ReadonlyArray<MailSummary> }) {
+      capturedControl = useMailBundle(
+        ENV,
+        {
+          id: driftBundle.id,
+          title: driftBundle.title,
+          leadMailId: s1.detail.id,
+          queuedAt: AT,
+          opened: false,
+          senders: props.summaries.map((m) => m.origin.claimed.client ?? ""),
+          isExternal: false,
+          mails: props.summaries,
+        },
+        { onSent: () => undefined },
+      );
+      return null;
+    }
+
+    await renderNode(<CaptureDrift summaries={[toSummary(s1), toSummary(s2)]} />);
+    await flush();
+    const snapshotBeforeJoin = capturedControl!.captureSendSnapshot();
+    const s3 = harness.add(
+      makeMail({ title: "Late arrival", agent: "Gamma", body: "3", bundle: driftBundle }),
+    );
+    harness.publish();
+    await renderNode(<CaptureDrift summaries={[toSummary(s1), toSummary(s2), toSummary(s3)]} />);
+    await flush();
+
+    await act(async () => {
+      await capturedControl!.send("Ship it", "normal", snapshotBeforeJoin);
+    });
+    await flush();
+    expect(harness.replyCalls).toHaveLength(2);
+    expect(capturedControl!.blocker?.title).toContain('"Late arrival" joined this bundle');
+  });
+
+  it("invariant 6: offers Yes to all / Yes to remaining strictly on plain 2-choice Yes/No and omits for 3-choice or policy-only rows", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-yesall", title: "Quick approvals" };
+    harness.undoWindowMs = 10_000;
+    const m1 = harness.add(
+      makeMail({
+        title: "Approve 1",
+        agent: "Alpha",
+        body: "One",
+        bundle,
+        questions: [yesNoQuestion("q1", "Proceed 1?")],
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Approve 2",
+        agent: "Beta",
+        body: "Two",
+        bundle,
+        questions: [yesNoQuestion("q2", "Proceed 2?")],
+      }),
+    );
+    installBundleRpc(harness);
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    expect(dom.querySelector('[aria-label="Yes to all 2"]')).not.toBeNull();
+
+    // Answering row 1 switches chip to "Yes to remaining 1".
+    const group1 = dom.querySelector('[role="radiogroup"][aria-label="Proceed 1?"]')!;
+    await act(async () => {
+      group1.querySelector<HTMLElement>('[role="radio"][aria-label="No"]')!.click();
+    });
+    await flush();
+    expect(dom.querySelector('[aria-label="Yes to remaining 1"]')).not.toBeNull();
+
+    // Add a 3-choice row -> Yes to all disappears.
+    const m3 = harness.add(
+      makeMail({
+        title: "Pick region",
+        agent: "Gamma",
+        body: "Three",
+        bundle,
+        questions: [
+          {
+            id: "q3",
+            header: "Region",
+            question: "Which region?",
+            options: [{ label: "Yes" }, { label: "No" }, { label: "Staging" }],
+          },
+        ],
+      }),
+    );
+    harness.publish();
+    await flush();
+    expect(dom.querySelector('[aria-label^="Yes to"]')).toBeNull();
+
+    // Replace row 3 with a policy-only row -> still no Yes to all.
+    harness.updateMail(m3.detail.id, (detail) => ({
+      ...detail,
+      messages: [
+        {
+          id: nextMsgId(),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Policy only",
+          files: [],
+          questions: [policyQuestion("policy-agent:r1", "Allow always?")],
+        },
+      ],
+    }));
+    await flush();
+    expect(dom.querySelector('[aria-label^="Yes to"]')).toBeNull();
+
+    // Close row 3, send Yes to remaining 1, then Undo restores drafts.
+    harness.updateMail(m3.detail.id, (detail) => ({
+      ...detail,
+      status: { state: "closed", outcome: "done", closedAt: AT },
+    }));
+    await flush();
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Yes to remaining 1"]')!.click();
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(harness.replyCalls[0]!.mails.map(({ reply }) => reply.answers)).toEqual([
+      { q1: { picked: ["no"] } },
+      { q2: { picked: ["yes"] } },
+    ]);
+
+    const queueDom = await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailboxScreen />
+      </NavigationContext>,
+    );
+    await flush();
+    await act(async () => {
+      queueDom.querySelector<HTMLElement>('[role="button"][aria-label="Undo"]')!.click();
+    });
+    await flush();
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).answers).toEqual({
+      q1: { picked: ["no"] },
+    });
+    expect(readMailDraft({ environmentId: ENV, mailId: m2.detail.id }, m2.detail).answers).toEqual({
+      q2: { picked: ["yes"] },
+    });
+  });
+
+  it("invariant 7: notifies when 2->1 collapse drops a picked action or unsaved shared words, and Copy writes to clipboard", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-collapse", title: "Collapse check" };
+    const m1 = harness.add(
+      makeMail({
+        title: "Keep me",
+        agent: "Alpha",
+        body: "First",
+        bundle,
+        actions: [{ id: "go", label: "Run now" }],
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Leaving",
+        agent: "Beta",
+        body: "Second",
+        bundle,
+      }),
+    );
+    installBundleRpc(harness);
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[role="button"][aria-label="Run now"]')!.click();
+    });
+    await flush();
+
+    // Collapse 2 -> 1 by closing m2: OpenMailBundle unmounts into MailPage and shows the drop notice.
+    harness.updateMail(m2.detail.id, (detail) => ({
+      ...detail,
+      status: { state: "closed", outcome: "answered", closedAt: AT },
+    }));
+    await flush();
+
+    expect(dom.textContent).toContain('"Run now" wasn\'t kept');
+    expect(readBundleRowActions(ENV, bundle.id)).toEqual({});
+
+    // Now test unsaved shared words collapsing onto an unloaded surviving mail -> Copy toast.
+    clearBundleNotices();
+    const bundle2: MailBundle = { id: "b-collapse-copy", title: "Unsaved words" };
+    const a1 = harness.add(makeMail({ title: "A1", agent: "Alpha", body: "1", bundle: bundle2 }));
+    const a2 = harness.add(makeMail({ title: "A2", agent: "Beta", body: "2", bundle: bundle2 }));
+    harness.publish();
+
+    const dom2 = await renderNode(openRoute(a1.detail.id).element);
+    await flush();
+
+    const a3 = harness.add(makeMail({ title: "A3", agent: "Gamma", body: "3", bundle: bundle2 }));
+    harness.failGetIds.add(a3.detail.id);
+    harness.publish();
+    await flush();
+
+    const composer = dom2.querySelector<HTMLInputElement>('input[aria-label="Reply to all 3"]')!;
+    await setInputValue(composer, "Important shared text");
+    await flush();
+
+    // Close a1 and a2 while a3 is unloaded -> collapses to a3, OpenMailBundle unmounts, toast appears with Copy!
+    harness.failGetIds.delete(a3.detail.id);
+    harness.mails.get(a1.detail.id)!.detail = {
+      ...a1.detail,
+      status: { state: "closed", outcome: "answered", closedAt: AT },
+    };
+    harness.mails.get(a2.detail.id)!.detail = {
+      ...a2.detail,
+      status: { state: "closed", outcome: "answered", closedAt: AT },
+    };
+    harness.publish();
+    await flush();
+
+    expect(dom2.textContent).toContain("Couldn't keep shared reply");
+    expect(dom2.textContent).toContain("Important shared text");
+    await act(async () => {
+      dom2.querySelector<HTMLElement>('[aria-label="Copy"]')!.click();
+    });
+    await flush();
+
+    expect(await Clipboard.getStringAsync()).toBe("Important shared text");
+    expect(dom2.textContent).not.toContain("Couldn't keep shared reply");
+  });
+
+  it("invariant 8: shows unclear connection warning on cut and reuses messageIds without double-sending on retry", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-unclear", title: "Flaky link" };
+    const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "1", bundle }));
+    const m2 = harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "2", bundle }));
+    harness.nextReplyMode = "cut_after";
+    installBundleRpc(harness);
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    const composer = dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!;
+    await setInputValue(composer, "Go live");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+
+    expect(dom.textContent).toContain("Lost the connection while sending");
+    expect(harness.replyCalls).toHaveLength(1);
+    const firstIds = harness.replyCalls[0]!.mails.map(({ messageId }) => messageId);
+
+    // Retry Send: reuses exact same messageIds and settles cleanly without double-sending.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(2);
+    expect(harness.replyCalls[1]!.mails.map(({ messageId }) => messageId)).toEqual(firstIds);
+    expect(
+      harness.mails.get(m1.detail.id)!.detail.messages.filter((msg) => msg.by === "user"),
+    ).toHaveLength(1);
+    expect(
+      harness.mails.get(m2.detail.id)!.detail.messages.filter((msg) => msg.by === "user"),
+    ).toHaveLength(1);
+  });
+
+  it("supports policy-only stay-open, combined choices, original toggle, note limit, BundleCommentStrip Clear+Undo, Done+Undo, Put off+Undo, and Details pane", async () => {
+    const harness = createHarness();
+    harness.undoWindowMs = 10_000;
+    const bundle: MailBundle = { id: "b-rich", title: "Full features" };
+    const t1 = ThreadId.make("00000000-0000-4000-8000-000000009001");
+    const m1 = harness.add(
+      makeMail({
+        title: "Summary title 1",
+        originalTitle: "Original raw title 1",
+        agent: "Alpha",
+        body: "Raw original body 1",
+        projectTitle: "Core",
+        risk: "medium",
+        threadId: t1,
+        written: {
+          title: "Summary title 1",
+          message: "Summarized body 1",
+          writtenBy: "Screener",
+        },
+        bundle,
+        questions: [
+          yesNoQuestion("qa", "Ship A?"),
+          policyQuestion("policy-agent:a", "Always ship A?"),
+        ],
+        combined: [{ label: "Ship + Always", answers: { qa: ["yes"] } }],
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Summary title 2",
+        agent: "Beta",
+        body: "Body 2",
+        projectTitle: "Core",
+        risk: "high",
+        threadId: t1,
+        bundle,
+        questions: [
+          yesNoQuestion("qb", "Ship B?"),
+          policyQuestion("policy-agent:b", "Always ship B?"),
+        ],
+      }),
+    );
+    installBundleRpc(harness);
+
+    const goBack = vi.fn();
+    type HeaderRightItem = {
+      readonly type?: string;
+      readonly menu?: {
+        readonly items?: ReadonlyArray<{
+          readonly title?: string;
+          readonly onPress?: () => void;
+        }>;
+      };
+    };
+    const headerRightRef: { current: (() => ReadonlyArray<HeaderRightItem>) | null } = {
+      current: null,
+    };
+    const setOptions = vi.fn(
+      (opts: { readonly unstable_headerRightItems?: () => ReadonlyArray<HeaderRightItem> }) => {
+        if (opts.unstable_headerRightItems) {
+          headerRightRef.current = opts.unstable_headerRightItems;
+        }
+      },
+    );
+    const nav = makeTestNavigation({
+      goBack,
+      setOptions,
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(m1.detail.id) } },
+        ],
+      },
+    });
+
+    const dom = await renderNode(openRoute(m1.detail.id, nav).element);
+    await flush();
+
+    // Original / summarized toggle inside expanded row 1.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Ship A?, Alpha"]')!.click();
+    });
+    await flush();
+    expect(dom.textContent).toContain("Summarized body 1");
+    const originalButton = Array.from(dom.querySelectorAll<HTMLElement>('[role="button"]')).find(
+      (el) => el.textContent?.includes("Original message"),
+    )!;
+    await act(async () => {
+      originalButton.click();
+    });
+    await flush();
+    expect(dom.textContent).toContain("Showing original message");
+    expect(dom.textContent).toContain("Raw original body 1");
+
+    // Per-row note character limit error.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Comment for Alpha"]')!.click();
+    });
+    const noteInput = dom.querySelector<HTMLInputElement>('input[aria-label="Note for Alpha"]')!;
+    await setInputValue(noteInput, "x".repeat(MAIL_REPLY_MAX_CHARS + 5));
+    await flush();
+    expect(dom.textContent).toContain("Too long for one message.");
+
+    // Combined answer chip selects its answer.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Ship + Always"]')!.click();
+    });
+    await flush();
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).answers).toEqual({
+      qa: { picked: ["yes"] },
+    });
+    // Toggle off combined chip so we can test policy-only stay-open.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Ship + Always"]')!.click();
+    });
+
+    // Policy-only answers across both rows keep the bundle open on Send (goBack NOT called).
+    const policySections = Array.from(dom.querySelectorAll('[aria-label="Policy agent"]'));
+    expect(policySections).toHaveLength(2);
+    for (const section of policySections) {
+      await act(async () => {
+        section.querySelector<HTMLElement>('[role="radio"][aria-label="Always"]')!.click();
+      });
+    }
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(goBack).not.toHaveBeenCalled();
+
+    // Undo the policy-only reply cleanly.
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[role="button"][aria-label="Undo"]')!.click();
+    });
+    await flush();
+    expect(harness.undoCalls).toHaveLength(1);
+
+    // Clear comments across rows via BundleCommentStrip and restore via Undo.
+    changeMailDraft({ environmentId: ENV, mailId: m1.detail.id }, (before) => ({
+      ...before,
+      comments: [
+        {
+          id: "c-a",
+          seq: 1,
+          on: {
+            what: "text",
+            file: null,
+            quote: "Summarized",
+            start: 0,
+            end: 10,
+            prefix: "",
+            suffix: "",
+          },
+          text: "Comment A",
+        },
+      ],
+    }));
+    changeMailDraft({ environmentId: ENV, mailId: m2.detail.id }, (before) => ({
+      ...before,
+      comments: [
+        {
+          id: "c-b",
+          seq: 1,
+          on: {
+            what: "text",
+            file: null,
+            quote: "Body 2",
+            start: 0,
+            end: 6,
+            prefix: "",
+            suffix: "",
+          },
+          text: "Comment B",
+        },
+      ],
+    }));
+    await flush();
+    expect(dom.textContent).toContain("2 comments ready");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Clear"]')!.click();
+    });
+    await flush();
+    expect(dom.textContent).toContain("Removed 2 comments");
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).comments).toEqual(
+      [],
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[role="button"][aria-label="Undo"]')!.click();
+    });
+    await flush();
+    expect(
+      readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).comments[0]?.text,
+    ).toBe("Comment A");
+    expect(
+      readMailDraft({ environmentId: ENV, mailId: m2.detail.id }, m2.detail).comments[0]?.text,
+    ).toBe("Comment B");
+
+    // Put off via AppBar menu delays both mails in one call, and Undo brings both back.
+    const headerItems = headerRightRef.current?.() ?? [];
+    const delayMenu = headerItems.find((item) => item.type === "menu")?.menu?.items?.[0];
+    expect(delayMenu).toBeDefined();
+    await act(async () => {
+      delayMenu!.onPress?.();
+    });
+    await flush();
+    expect(harness.delayCalls).toHaveLength(1);
+    expect(harness.delayCalls[0]!.mailIds).toEqual([m1.detail.id, m2.detail.id]);
+
+    const queueDom = await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailboxScreen />
+      </NavigationContext>,
+    );
+    await flush();
+    await act(async () => {
+      queueDom.querySelector<HTMLElement>('[role="button"][aria-label="Undo"]')!.click();
+    });
+    await flush();
+    expect(harness.delayCalls).toHaveLength(2);
+    expect(harness.delayCalls[1]!.until).toBeNull();
+
+    // Done + Undo on a question-free bundle.
+    const doneBundle: MailBundle = { id: "b-done", title: "FYI updates" };
+    const d1 = harness.add(
+      makeMail({ title: "FYI 1", agent: "Alpha", body: "Done 1", bundle: doneBundle }),
+    );
+    const d2 = harness.add(
+      makeMail({ title: "FYI 2", agent: "Beta", body: "Done 2", bundle: doneBundle }),
+    );
+    harness.publish();
+    const doneDom = await renderNode(openRoute(d1.detail.id).element);
+    await flush();
+    await act(async () => {
+      doneDom.querySelector<HTMLElement>('[aria-label="Done"]')!.click();
+    });
+    await flush();
+    expect(harness.doneCalls).toHaveLength(1);
+    expect(harness.doneCalls[0]!.mails.map(({ mailId }) => mailId)).toEqual([
+      d1.detail.id,
+      d2.detail.id,
+    ]);
+    const queueAfterDone = await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailboxScreen />
+      </NavigationContext>,
+    );
+    await flush();
+    await act(async () => {
+      queueAfterDone.querySelector<HTMLElement>('[role="button"][aria-label="Undo"]')!.click();
+    });
+    await flush();
+    expect(harness.undoCalls).toHaveLength(2);
+
+    // MailBundleDetailsPane deduplicates Machines, Projects, Risks, and Threads.
+    const detailsDom = await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailBundleDetailsPane
+          environmentId={ENV}
+          rows={[
+            {
+              index: 0,
+              summary: toSummary(m1),
+              agent: "Alpha",
+              detail: m1.detail,
+              isLoading: false,
+              hasError: false,
+              shownMessages: m1.detail.messages,
+              waitingCount: 0,
+              seen: 1,
+              openQuestions: [],
+              draft: EMPTY_MAIL_REPLY,
+              action: undefined,
+              note: "",
+              noteLimitError: null,
+              uploads: [],
+              usersTurn: true,
+            },
+            {
+              index: 1,
+              summary: toSummary(m2),
+              agent: "Beta",
+              detail: m2.detail,
+              isLoading: false,
+              hasError: false,
+              shownMessages: m2.detail.messages,
+              waitingCount: 0,
+              seen: 1,
+              openQuestions: [],
+              draft: EMPTY_MAIL_REPLY,
+              action: undefined,
+              note: "",
+              noteLimitError: null,
+              uploads: [],
+              usersTurn: true,
+            },
+          ]}
+        />
+      </NavigationContext>,
+    );
+    await flush();
+    expect(detailsDom.textContent?.match(/desk/g)).toHaveLength(1);
+    expect(detailsDom.textContent?.match(/Core/g)).toHaveLength(1);
+    expect(detailsDom.textContent).toContain("medium");
+    expect(detailsDom.textContent).toContain("high");
+    expect(detailsDom.textContent).toContain("Threads");
+    expect(detailsDom.textContent?.match(/Deploy thread/g)).toHaveLength(1);
+  });
+});

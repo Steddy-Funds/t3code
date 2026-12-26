@@ -34,6 +34,12 @@ const MAIL_REMINDER_ID = "mail-reminder:";
 const LOOKS_AGAIN_AFTER = { minutes: 10 };
 const HOLDS_AT_MOST = { hours: 1 };
 
+const ENDED_BADLY: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
+  "failed",
+  "interrupted",
+  "cancelled",
+]);
+
 const { isTerminalRunStatus } = ThreadManagementService;
 
 type Message = OrchestrationV2ConversationMessage;
@@ -51,6 +57,13 @@ const reminderCommandId = (reminder: string) =>
 
 const isEnd = (event: OrchestrationV2DomainEvent) =>
   event.type === "run.updated" && isTerminalRunStatus(event.payload.status);
+
+const mayBeReminded = (thread: OrchestrationV2ThreadShell) =>
+  thread.latestRunStopRequested !== true &&
+  !ENDED_BADLY.has(thread.status) &&
+  thread.archivedAt === null &&
+  thread.settledAt === null &&
+  thread.settledOverride !== "settled";
 
 const isAnswer = (message: Message) =>
   message.role === "assistant" &&
@@ -127,7 +140,9 @@ const make = Effect.gen(function* () {
     return {
       run,
       leftOpen: openTasks.some(({ runId }) => runId === undefined || runId === run.id),
-      isBusy: openTasks.length > 0 || since.some(({ status }) => !isTerminalRunStatus(status)),
+      hasQueued: since.some(({ status }) => status === "queued"),
+      isRunning: since.some(({ status }) => status !== "queued" && !isTerminalRunStatus(status)),
+      hasOpenTasks: openTasks.length > 0,
     };
   });
 
@@ -144,7 +159,7 @@ const make = Effect.gen(function* () {
     const askedId = MessageId.make(`${MAIL_REPLY_ID}${messageId}`);
     const work = yield* workOf(thread, askedId);
     if (work === null) return over;
-    const { run, leftOpen, isBusy } = work;
+    const { run, leftOpen, hasQueued, isRunning, hasOpenTasks } = work;
     if (!isTerminalRunStatus(run.status)) return { is: "going_on", lookAt: null } as const;
 
     const now = yield* DateTime.now;
@@ -155,10 +170,11 @@ const make = Effect.gen(function* () {
       untilDelegatedWorkSettled: true,
       timeoutMs: 1,
     });
-    if (resultRun === undefined) {
-      const later = DateTime.formatIso(DateTime.add(now, LOOKS_AGAIN_AFTER));
-      return { is: "going_on", lookAt: later } as const;
-    }
+    const goesOn = {
+      is: "going_on",
+      lookAt: DateTime.formatIso(DateTime.add(now, LOOKS_AGAIN_AFTER)),
+    } as const;
+    if (resultRun === undefined) return goesOn;
     if (resultRun.status !== "completed") return over;
 
     const hadAllItsWords =
@@ -166,11 +182,12 @@ const make = Effect.gen(function* () {
     const message = hadAllItsWords ? yield* lastWordsIn(run, askedId) : null;
     if (message !== null) return { is: "answer", message } as const;
 
+    if (isRunning) return goesOn;
     const holdsUntil = DateTime.min(
       DateTime.add(resultRun.completedAt ?? now, LOOKS_AGAIN_AFTER),
       DateTime.add(run.completedAt ?? now, HOLDS_AT_MOST),
     );
-    return isBusy && DateTime.isLessThan(now, holdsUntil)
+    return (hasQueued || hasOpenTasks) && DateTime.isLessThan(now, holdsUntil)
       ? ({ is: "going_on", lookAt: DateTime.formatIso(holdsUntil) } as const)
       : ({ is: "unanswered", mail } as const);
   });
@@ -218,14 +235,13 @@ const make = Effect.gen(function* () {
   ) {
     const received = yield* reception.receive(threadId);
     if (received === "hold") return "held" as const;
-    if (received !== "nobody" && "here" in received) {
+    if (received !== "nobody" && "here" in received && mayBeReminded(received.here)) {
       const messageIds = new Set(turns.map(({ messageId }) => messageId));
       const text = mailReminderMessage(
         yield* Effect.forEach(mails, (mail) => wordsIn(mail, messageIds)),
       );
       const reminder = yield* random.uuidV4();
       yield* store.claimReminder(turns, reminder).pipe(store.change("fromTurn.claimReminder"));
-      yield* reception.unarchived(received.here);
       yield* threads.dispatch({
         type: "message.dispatch",
         commandId: reminderCommandId(reminder),

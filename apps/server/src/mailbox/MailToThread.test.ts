@@ -29,6 +29,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { breakMentions } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
@@ -57,8 +58,10 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as QuickActions from "../orchestration-v2/QuickActions.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import type * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { isUserMessage } from "../threadRecords/userWords.ts";
@@ -216,6 +219,12 @@ const there = ThreadId.make("thread-there");
 const policyThreadId = ThreadId.make("thread-policy");
 const doors = ThreadId.make("thread-doors");
 
+type TurnTerminal =
+  | { readonly status: "completed" | "interrupted"; readonly failure: null }
+  | Pick<
+      Extract<ProviderAdapter.ProviderAdapterEvent, { type: "turn.terminal"; status: "failed" }>,
+      "status" | "failure" | "failureItemOrdinal"
+    >;
 type PeerCall = Parameters<PeerMcpClient.PeerMcpClient["Service"]["call"]>[0];
 type MessageCommand = QuickActions.MessageDispatchCommand;
 
@@ -321,7 +330,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     });
   yield* createThread(threadId, "Paint the door");
   const command = (
-    type: "thread.archive" | "thread.settle" | "thread.delete",
+    type: "thread.archive" | "thread.settle" | "thread.stop" | "thread.delete",
     of: ThreadId = threadId,
   ) => orchestrator.dispatch({ type, commandId: commandId(), threadId: of });
   const move = (
@@ -343,7 +352,10 @@ const makeWorld = Effect.fn("makeWorld")(function* (
   });
   const moveAway = moveAwayOf(threadId);
 
-  const userSays = (text: string) =>
+  const userSays = (
+    text: string,
+    mode: "start_immediately" | "queue_after_active" = "start_immediately",
+  ) =>
     orchestrator.dispatch({
       type: "message.dispatch",
       commandId: commandId(),
@@ -351,8 +363,8 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       messageId: MessageId.make(`message:test:${++ids}`),
       text,
       attachments: [],
-      deliveryIntent: "auto",
-      dispatchMode: { type: "start_immediately" },
+      ...(mode === "start_immediately" ? { deliveryIntent: "auto" as const } : {}),
+      dispatchMode: { type: mode },
       createdBy: "user",
       creationSource: "web",
     });
@@ -532,7 +544,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       });
       yield* closesInTheRunningTurn;
     });
-    return { reports, reportsIntoTheRunningTurn, closes };
+    return { reports, reportsIntoTheRunningTurn, closes, closesInTheRunningTurn };
   });
   const handsWorkOn = handsOn("subagent");
 
@@ -550,25 +562,25 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     });
 
   const ended = new Set<string>();
-  const endTurn = Effect.fnUntraced(function* (
-    says: string | null,
-    status: "completed" | "interrupted" = "completed",
-  ) {
+  const first = <Found>(found: (event: OrchestrationV2DomainEvent) => Found | null) =>
+    orchestrator.streamDomainEventsFrom(0).pipe(
+      Stream.map(found),
+      Stream.filter((each) => each !== null),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+  const nextTurn = Effect.gen(function* () {
     yield* Stream.runForEach(orchestrator.streamDomainEventsFrom(0), () => worker.drain()).pipe(
       Effect.forkScoped,
     );
-    const first = <Found>(found: (event: OrchestrationV2DomainEvent) => Found | null) =>
-      orchestrator.streamDomainEventsFrom(0).pipe(
-        Stream.map(found),
-        Stream.filter((each) => each !== null),
-        Stream.runHead,
-        Effect.map(Option.getOrThrow),
-      );
-    const turn = yield* first(({ type, payload }) =>
+    return yield* first(({ type, payload }) =>
       type === "provider-turn.updated" && payload.status === "running" && !ended.has(payload.id)
         ? payload
         : null,
     );
+  });
+  const endTurnWith = Effect.fnUntraced(function* (says: string | null, end: TurnTerminal) {
+    const turn = yield* nextTurn;
     ended.add(turn.id);
     const { runs } = yield* orchestrator.getThreadProjection(threadId);
     const run = runs.find(({ activeAttemptId }) => activeAttemptId === turn.runAttemptId)!;
@@ -579,14 +591,56 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       providerThreadId: turn.providerThreadId,
       providerTurnId: turn.id,
       runOrdinal: run.ordinal,
-      status,
-      failure: null,
       threadDisposition: "reusable",
+      ...end,
     });
     yield* first(({ type, payload }) =>
-      type === "run.updated" && payload.id === run.id && payload.status === status ? run : null,
+      type === "run.updated" && payload.id === run.id && payload.status === end.status ? run : null,
     );
     return run.id;
+  });
+  const endTurn = (says: string | null, status: "completed" | "interrupted" = "completed") =>
+    endTurnWith(says, { status, failure: null });
+
+  const checkpointed = Effect.gen(function* () {
+    yield* worker.drain();
+    yield* first(({ type, payload }) =>
+      type === "turn-item.updated" && payload.type === "checkpoint" ? payload : null,
+    );
+  });
+
+  const endTurnAtItsLimit = Effect.fnUntraced(function* (resetAt: DateTime.Utc) {
+    yield* endTurnWith(null, {
+      status: "failed",
+      failureItemOrdinal: 1,
+      failure: makeProviderFailure({
+        message: "The usage limit is reached.",
+        class: "usage_limit",
+        resetAt: DateTime.formatIso(resetAt),
+      }),
+    });
+  });
+
+  const limitRecovery = Effect.gen(function* () {
+    const sweeps: Array<Effect.Effect<void>> = [];
+    yield* Layer.build(
+      UsageLimitRecoveryWorker.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ServerSettings.layerTest({ autoResumeLimitedThreads: true }),
+            Layer.succeed(ThreadManagementService.ThreadManagementService, management),
+            Layer.succeed(Scheduler.Scheduler, {
+              register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
+                Effect.gen(function* () {
+                  const context = yield* Effect.context<R>();
+                  sweeps.push(work.pipe(Effect.provideContext(context), Effect.orDie));
+                }),
+            }),
+          ),
+        ),
+      ),
+    );
+    return Effect.suspend(() => sweeps[0]!);
   });
 
   const openRequest = Effect.fnUntraced(function* (kind: OrchestrationV2RuntimeRequest["kind"]) {
@@ -692,6 +746,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
   const inPolicyThread = messagesOf("mail-reply:", policyThreadId);
   const toldReturned = messagesOf("mail-returned:");
   const reminded = messagesOf("mail-reminder:");
+  const resumedAfterItsLimit = messagesOf("limit-resume:");
 
   const start = Effect.gen(function* () {
     const services = yield* laptop.start;
@@ -838,7 +893,11 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     agentSays,
     handsOn,
     handsWorkOn,
+    nextTurn,
     endTurn,
+    checkpointed,
+    endTurnAtItsLimit,
+    limitRecovery,
     openRequest,
     cameWithDoors,
     userSaysInDoors,
@@ -846,6 +905,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     inPolicyThread,
     toldReturned,
     reminded,
+    resumedAfterItsLimit,
     t3Reminds,
     next,
     calls,
@@ -2216,6 +2276,112 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
         yield* TestClock.adjust("1 minute");
         yield* settled();
         assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
+  it.effect.each([true, false])(
+    "waits for a turn that runs after it, however long, and the agent answers there: %s",
+    (answersThere) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const { id, outbox, settled } = yield* steeredIn(world);
+          yield* world.userSays("And the window?", "queue_after_active");
+          yield* world.endTurn("Navy and sky.");
+          yield* world.nextTurn;
+          yield* TestClock.adjust("90 minutes");
+          assert.deepStrictEqual(yield* world.reminded, []);
+          if (answersThere) {
+            yield* outbox.reply({ caller: agent, mailId: id, said: { body: "Navy and sky." } });
+          }
+          yield* world.endTurn("The window is done.");
+          yield* settled();
+          assert.strictEqual((yield* world.reminded).length, answersThere ? 0 : 1);
+        }),
+      ),
+  );
+
+  it.effect("goes, and not the agent's last words, when a turn ran after open work", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived, settled, answers } = yield* world.start;
+        const id = yield* send();
+        yield* reply(id, "question", words("Do the tests pass?"));
+        yield* arrived(id);
+        const command = yield* world.handsOn("command");
+        yield* world.userSays("And the window?", "queue_after_active");
+        yield* world.endTurn("They are running, I'll report back.");
+        yield* world.nextTurn;
+        yield* TestClock.adjust("11 minutes");
+        yield* command.closesInTheRunningTurn;
+        yield* world.endTurn("The window is done.");
+        yield* settled();
+        assert.deepStrictEqual(yield* answers(id), []);
+        assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("isn't sent when the user stopped the turn that ran after it", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { settled } = yield* steeredIn(world);
+        yield* world.userSays("And the window?", "queue_after_active");
+        yield* world.endTurn("Navy and sky.");
+        yield* world.nextTurn;
+        yield* world.command("thread.stop");
+        yield* world.endTurn(null, "interrupted");
+        yield* TestClock.adjust("10 minutes");
+        yield* settled();
+        assert.deepStrictEqual(yield* world.reminded, []);
+      }),
+    ),
+  );
+
+  it.effect.each(["thread.stop", "thread.archive", "thread.settle"] as const)(
+    "isn't sent after a %s while the turn's command still runs",
+    (type) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const { settled } = yield* steeredIn(world);
+          yield* world.handsOn("command");
+          yield* world.endTurn("The site is up.");
+          yield* world.checkpointed;
+          yield* TestClock.adjust("1 minute");
+          yield* world.command(type);
+          const left = yield* world.orchestrator.getThreadShell(threadId);
+          yield* TestClock.adjust("10 minutes");
+          yield* settled();
+          assert.deepStrictEqual(yield* world.reminded, []);
+          const { archivedAt, settledAt, latestRunId } =
+            (yield* world.orchestrator.getThreadShell(threadId))!;
+          assert.deepStrictEqual(
+            { archivedAt, settledAt, latestRunId },
+            {
+              archivedAt: left!.archivedAt,
+              settledAt: left!.settledAt,
+              latestRunId: left!.latestRunId,
+            },
+          );
+        }),
+      ),
+  );
+
+  it.effect("leaves a thread at its usage limit to its own resume", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { settled } = yield* steeredIn(world);
+        const recovers = yield* world.limitRecovery;
+        yield* world.userSays("And the window?", "queue_after_active");
+        yield* world.endTurn("Navy and sky.");
+        yield* world.endTurnAtItsLimit(DateTime.add(yield* DateTime.now, { hours: 1 }));
+        yield* recovers;
+        yield* TestClock.adjust("10 minutes");
+        yield* settled();
+        assert.deepStrictEqual(yield* world.reminded, []);
+        yield* TestClock.adjust("1 hour");
+        yield* recovers;
+        assert.strictEqual((yield* world.resumedAfterItsLimit).length, 1);
       }),
     ),
   );

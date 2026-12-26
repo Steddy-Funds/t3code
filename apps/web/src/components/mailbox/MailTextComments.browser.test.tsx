@@ -17,6 +17,8 @@ import {
   SWIPE_REPLY_COOLDOWN_MS,
   SWIPE_REPLY_RELEASE_IDLE_MS,
 } from "../chat/messageSwipeReply.logic";
+import { MailCommentStrip } from "./MailCommentStrip";
+import { MailPinsProvider } from "./MailPins";
 import {
   MailCommentableText,
   MailTextCommentsProvider,
@@ -91,11 +93,13 @@ function MailSurface({
   messageText = MESSAGE_MARKDOWN,
   docText = DOC_MARKDOWN,
   startReply = initialReply,
+  showStrip = false,
   onReply,
 }: {
   readonly messageText?: string;
   readonly docText?: string;
   readonly startReply?: MailReply;
+  readonly showStrip?: boolean;
   readonly onReply: (reply: MailReply) => void;
 }) {
   const [reply, setReply] = useState<MailReply>(startReply);
@@ -118,6 +122,21 @@ function MailSurface({
           </MailCommentableText>
         </div>
       </MailTextCommentViewport>
+      {showStrip ? (
+        <MailPinsProvider
+          mailRef={{ environmentId, mailId }}
+          machine="Laptop"
+          messages={messages}
+          comments={reply.comments}
+          canComment
+          onChange={(change) => {
+            setReply(change);
+            return true;
+          }}
+        >
+          <MailCommentStrip />
+        </MailPinsProvider>
+      ) : null}
     </MailTextCommentsProvider>
   );
 }
@@ -254,6 +273,67 @@ describe("MailTextComments", () => {
     await page.getByRole("button", { name: "Remove comment on Row: Range by region" }).click();
     expect(onReply.mock.lastCall![0].comments.some((c) => c.id === rowComment.id)).toBe(false);
     expect(rangeRow.hasAttribute("data-mail-commented-row")).toBe(false);
+  });
+
+  it("returns from the waiting strip to the named section and row without changing the draft", async () => {
+    await page.viewport(1280, 920);
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    const draft: MailReply = {
+      ...initialReply,
+      comments: [
+        {
+          id: "section",
+          seq: 1,
+          text: "Check the sample",
+          on: {
+            what: "text",
+            file: null,
+            heading: "2. Benchmark Comparison",
+            quote: "Each candidate ran against a replayed 2-hour trace:",
+            start: 0,
+            end: 50,
+            prefix: "",
+            suffix: "",
+          },
+        },
+        {
+          id: "row",
+          seq: 1,
+          text: "Check latency",
+          on: {
+            what: "text",
+            file: null,
+            heading: "2. Benchmark Comparison",
+            quote: "| Strategy | P99 enqueue | Rebalance |\n| --- | ---: | --- |\n| **Range by region** | 14 ms | Manual split |",
+            start: 0,
+            end: 28,
+            prefix: "",
+            suffix: "",
+          },
+        },
+      ],
+    };
+    await using screen = await render(
+      <MailSurface
+        showStrip
+        startReply={draft}
+        messageText={`${MESSAGE_MARKDOWN}\n\n${"Extra notes.\n\n".repeat(40)}`}
+        onReply={onReply}
+      />,
+    );
+    const row = screen.getByRole("row", { name: /Range by region/ });
+    const editor = page.getByRole("textbox");
+    await expect.element(row).toBeVisible();
+    const viewport = row.element().closest(".overflow-y-auto")!;
+    viewport.scrollTop = viewport.scrollHeight;
+    expect(row.element().getBoundingClientRect().bottom).toBeLessThan(0);
+    await screen.getByRole("button", { name: "Row: Range by region Check latency" }).click();
+    await expect.element(editor).toHaveValue("Check latency");
+    expect(row.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+    await userEvent.keyboard("{Escape}");
+    await screen.getByRole("button", { name: "2. Benchmark Comparison Check the sample" }).click();
+    await expect.element(editor).toHaveValue("Check the sample");
+    expect(onReply.mock.lastCall?.[0]).toEqual(draft);
   });
 
   it("supports mouse selection, mouse hover on a table row, and keyboard commenting", async () => {

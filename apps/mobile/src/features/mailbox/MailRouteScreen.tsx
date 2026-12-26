@@ -1,8 +1,4 @@
-import {
-  mailMachine,
-  mailQueue,
-  mailToOpenNext,
-} from "@t3tools/client-runtime/state/mailbox";
+import { mailMachine, mailQueue, mailToOpenNext } from "@t3tools/client-runtime/state/mailbox";
 import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";

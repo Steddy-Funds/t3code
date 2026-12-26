@@ -4,7 +4,9 @@
  * any point neither loses a message nor delivers it twice.
  */
 import {
+  COMPOSER_CONTEXT_MAX_RECORDS,
   CommandId,
+  managedCapabilityDenial,
   MessageId,
   type OrchestrationV2ThreadShell,
   type QuoteContextRecord,
@@ -393,15 +395,30 @@ const make = Effect.gen(function* () {
       name: registration.name,
       serverName: registration.serverName,
     });
+    const threadShell = yield* threads
+      .getThreadShell(threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    const linkedEnvironments =
+      managedCapabilityDenial(settings.managedPolicy, "linkedEnvironments") === undefined;
+    const caller: QuoteResolver.QuoteCallerContext = {
+      threadId,
+      ...(threadShell?.linkOrigin === undefined
+        ? {}
+        : { linkOriginSessionId: threadShell.linkOrigin.sessionId }),
+      linkedEnvironments,
+      externalUntrusted: true,
+    };
     const quoteRecords: QuoteContextRecord[] = [];
     for (const message of messages) {
-      const scanned = yield* quoteResolver.fromText(message.body).pipe(
+      const remainingCapacity = COMPOSER_CONTEXT_MAX_RECORDS - quoteRecords.length;
+      if (remainingCapacity <= 0) break;
+      const scanned = yield* quoteResolver.fromText(message.body, caller).pipe(
         Effect.orElseSucceed(() => ({
           text: message.body,
           records: [] as ReadonlyArray<QuoteContextRecord>,
         })),
       );
-      quoteRecords.push(...scanned.records);
+      quoteRecords.push(...scanned.records.slice(0, remainingCapacity));
     }
     const quoted = QuoteResolver.appendQuoteReferences(baseText, quoteRecords);
     const delivery: TalkToRegistrations.Delivery = {

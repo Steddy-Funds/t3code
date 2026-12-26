@@ -6,13 +6,18 @@ import {
   EnvironmentId,
   MessageId,
   ThreadId,
+  TurnItemId,
   type SignedStatement,
   type OrchestrationV2ConversationMessage,
   type SignatureVerdict,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
-import { canonicalAnswerSha256, signedBlock } from "@t3tools/shared/signedText";
+import {
+  canonicalAnswerSha256,
+  computeContextSha256,
+  signedBlock,
+} from "@t3tools/shared/signedText";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -26,7 +31,12 @@ import { PeerLinks } from "../peer/PeerLinks.ts";
 import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 
 import * as Identity from "./index.ts";
-import { appendQuoteReferences, QuoteResolver } from "./QuoteResolver.ts";
+import {
+  appendQuoteReferences,
+  formatQuoteAsPlainFallback,
+  QuoteResolver,
+  resolveIntake,
+} from "./QuoteResolver.ts";
 
 const here = EnvironmentId.make("env-test");
 const environmentId = EnvironmentId.make("env-remote");
@@ -536,4 +546,437 @@ it.effect("one five second deadline bounds the remote work for a whole paste", (
       }),
     ),
   );
+});
+
+it.effect("multi-hop rawAnswersFor never forwards cut or placeholder display text", () => {
+  const questionId = MessageId.make("long-question");
+  const longQuestion = "Q".repeat(9_000);
+  const answerSha = canonicalAnswerSha256(longQuestion);
+  const ansStmt: SignedStatement = {
+    ...statement,
+    answers: [{ id: questionId, sha256: answerSha }],
+  };
+  const ansBlock = signedBlock.render({ statement: ansStmt, text: "yes", armored }, "sig");
+  return Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const hop1 = yield* quotes.fromRequests(
+      {
+        attestedBy: environmentId,
+        environmentId: here,
+        peerAnswers: [{ messageId: questionId, text: longQuestion }],
+      },
+      [{ carried: ansBlock }],
+    );
+    expect(hop1[0]?.quote?.found).toBe("original");
+    if (hop1[0]?.quote?.found !== "not_found") {
+      expect(hop1[0]?.quote?.answers?.[0]?.hashMatches).toBe(true);
+    }
+    const forwarded = yield* quotes.rawAnswersFor(hop1);
+    const hop2 = yield* quotes.fromRequests(
+      { attestedBy: environmentId, environmentId: here, peerAnswers: forwarded },
+      [{ carried: ansBlock }],
+    );
+    if (hop2[0]?.quote?.found !== "not_found") {
+      expect(hop2[0]?.quote?.answers?.[0]?.hashMatches).not.toBe(false);
+    }
+    const missingHop = yield* quotes.fromRequests(
+      { attestedBy: environmentId, environmentId: here },
+      [{ carried: ansBlock }],
+    );
+    expect(yield* quotes.rawAnswersFor(missingHop)).toEqual([]);
+  }).pipe(Effect.provide(resolver()));
+});
+
+it.effect("multi-hop quote chains deduplicate sources instead of multiplying exponentially", () => {
+  const messages = [original];
+  return Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    let prevId = messageId;
+    for (let hop = 1; hop <= 8; hop += 1) {
+      const records = yield* quotes.fromRequests({ threadId }, [{ messageId: prevId }]);
+      expect(records.length).toBeLessThanOrEqual(hop);
+      const id = MessageId.make(`hop-${hop}`);
+      const attached = appendQuoteReferences(`hop ${hop}`, records);
+      messages.push({ ...original, id, text: attached.text, context: attached.context! });
+      prevId = id;
+    }
+  }).pipe(Effect.provide(resolver({ messages })));
+});
+
+it.effect("plain fallback preserves withdrawal, focus, answers, and later-message warnings", () =>
+  Effect.sync(() => {
+    const plain = formatQuoteAsPlainFallback({
+      found: "original",
+      source: ref,
+      text: "deploy to staging",
+      author: { createdBy: "user" },
+      signer: { person: "Ash", github: ["ash"], role: "person" },
+      sentAt: date,
+      signedAt: date,
+      signature: {
+        statement,
+        armored,
+        fingerprint: "ACME",
+        checkedAt: date,
+        verdict: { is: "valid" },
+      },
+      focus: "staging",
+      overridden: {
+        by: { environmentId, threadId, messageId: MessageId.make("retract-1") },
+        how: "withdrawn",
+        at: date,
+        reason: "hold off",
+      },
+      answers: [
+        {
+          messageId: MessageId.make("q1"),
+          text: "ship?",
+          covered: true,
+          hashMatches: false,
+        },
+      ],
+      laterFromSigner: { signed: 2, unsigned: 1 },
+    });
+    expect(signedBlock.find(plain)).toHaveLength(1);
+    expect(plain).toContain("withdrawn");
+    expect(plain).toContain("staging");
+    expect(plain).toContain("answered a different text");
+    expect(plain).toContain("2 later");
+  }),
+);
+
+it.effect("lookupRemoteMessage does not downgrade a signed item to unsigned on block failure", () =>
+  Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const quote = yield* quotes.resolveOne(ref);
+    expect(quote.found).toBe("not_found");
+  }).pipe(
+    Effect.provide(
+      resolver({
+        call: (input) => {
+          if (input.arguments.signed === "sig") {
+            return Effect.fail({
+              _tag: "OrchestratorMcpFailure",
+              code: "unavailable",
+              message: "boom",
+            } as never);
+          }
+          return Effect.succeed({
+            items: [
+              {
+                itemId: "item-signed",
+                messageId,
+                text: "peer signed text",
+                createdBy: "user",
+                standing: "person",
+                signers: ["github:acme-test"],
+                updatedAt: date,
+              },
+            ],
+            hasMore: false,
+          } as never);
+        },
+      }),
+    ),
+  ),
+);
+
+it.effect(
+  "external untrusted text cannot read private messages using forged signature headers",
+  () => {
+    const secret = { ...original, text: "TOP SECRET PRIVATE MESSAGE" };
+    const forged = signedBlock.render(
+      {
+        statement: { ...statement, to: { environmentId: here, threadId }, id: messageId },
+        text: "guess",
+        armored,
+      },
+      "sig",
+    );
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const scanned = yield* quotes.fromText(forged, {
+        environmentId: here,
+        threadId: ThreadId.make("desk-thread"),
+        externalUntrusted: true,
+        linkedEnvironments: false,
+      });
+      expect(scanned.records[0]?.quote?.found).toBe("not_found");
+      expect(scanned.records[0]?.quote?.text).not.toContain("TOP SECRET");
+    }).pipe(
+      Effect.provide(
+        resolver({
+          messages: [secret],
+          verdict: { is: "bad", why: "mismatch" },
+        }),
+      ),
+    );
+  },
+);
+
+it.effect("re-quoting a carried record strips prior focus and stale overridden state", () => {
+  const carrier: OrchestrationV2ConversationMessage = {
+    ...original,
+    id: MessageId.make("carrier"),
+    text: "see [Quote](t3-context://v1/quote/quote_1)",
+    context: {
+      version: 1,
+      records: [
+        {
+          version: 1,
+          kind: "quote",
+          contextId: ComposerContextId.make("quote_1"),
+          label: "Quote",
+          request: ref,
+          quote: {
+            found: "carried",
+            source: ref,
+            text: "approve",
+            author: { createdBy: "user" },
+            sentAt: date,
+            signedAt: date,
+            signature: {
+              statement,
+              armored,
+              fingerprint: "ACME",
+              checkedAt: date,
+              verdict: { is: "valid" },
+            },
+            focus: "app",
+            overridden: {
+              by: { environmentId, threadId, messageId: MessageId.make("old-override") },
+              how: "withdrawn",
+              at: date,
+            },
+            laterFromSigner: { signed: 0, unsigned: 0 },
+          },
+        },
+      ],
+    },
+  };
+  return Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const resolved = yield* quotes.fromRequests({ threadId }, [{ messageId }]);
+    expect(resolved[0]?.quote).not.toHaveProperty("focus");
+    expect(resolved[0]?.quote).not.toHaveProperty("overridden");
+  }).pipe(Effect.provide(resolver({ messages: [carrier] })));
+});
+
+it.effect("fromText caps extracted quote records to stay within message context limits", () =>
+  Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const many = Array.from({ length: 205 }, (_, i) => block(MessageId.make(`spam-${i}`))).join(
+      "\n",
+    );
+    const scanned = yield* quotes.fromText(many, { linkedEnvironments: false });
+    expect(scanned.records.length).toBeLessThanOrEqual(200);
+  }).pipe(Effect.provide(resolver())),
+);
+
+it.effect(
+  "a peer forwarding a third-party carried unknown-key block cannot upgrade it to original",
+  () =>
+    Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const thirdPartyEnv = EnvironmentId.make("env-third-party");
+      const thirdPartyBlock = signedBlock.render(
+        {
+          statement: { ...statement, to: { environmentId: thirdPartyEnv, threadId } },
+          text: "approve",
+          armored,
+        },
+        "sig",
+      );
+      const res = yield* quotes.fromRequests(
+        { attestedBy: environmentId, environmentId: here, linkedEnvironments: false },
+        [{ carried: thirdPartyBlock }],
+      );
+      expect(res[0]?.quote?.found).toBe("not_found");
+      expect(res[0]?.quote).not.toHaveProperty("attestedBy");
+    }).pipe(Effect.provide(resolver({ verdict: { is: "unknown_key" } }))),
+);
+
+it.effect("resolveIntake re-resolves client quote records in-place and respects signed text", () =>
+  Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const intake = resolveIntake(quotes);
+    const clientContext = {
+      version: 1 as const,
+      records: [
+        {
+          version: 1 as const,
+          kind: "quote" as const,
+          contextId: ComposerContextId.make("quote_client_1"),
+          label: "Quote",
+          request: { threadId, messageId },
+          quote: {
+            found: "original" as const,
+            source: { environmentId: here, threadId, messageId },
+            text: "FORGED CLIENT TEXT",
+            author: { createdBy: "user" as const },
+            signer: { person: "Forged", github: ["forged"], role: "person" as const },
+            sentAt: date,
+            laterFromSigner: { signed: 0, unsigned: 0 },
+          },
+        },
+      ],
+    };
+    const originalSha = computeContextSha256(clientContext.records);
+    const pasted = `check this:\n${block(MessageId.make("pasted-1"))}`;
+    const unsignedResult = yield* intake({
+      caller: { environmentId: here, threadId, linkedEnvironments: false },
+      text: pasted,
+      context: clientContext,
+      hasSignature: false,
+    });
+    expect(unsignedResult.context?.records[0]).toMatchObject({
+      kind: "quote",
+      contextId: ComposerContextId.make("quote_client_1"),
+      quote: { found: "original", text: "approve" },
+    });
+    expect(unsignedResult.context?.records[0]).not.toHaveProperty("quote.signer");
+    expect(unsignedResult.context?.records.length).toBe(2);
+
+    const signedResult = yield* intake({
+      caller: { environmentId: here, threadId, linkedEnvironments: false },
+      text: pasted,
+      context: clientContext,
+      hasSignature: true,
+    });
+    expect(signedResult.text).toBe(pasted);
+    expect(signedResult.context?.records).toHaveLength(1);
+    expect(signedResult.context?.records[0]).toMatchObject({
+      kind: "quote",
+      contextId: ComposerContextId.make("quote_client_1"),
+      quote: { found: "original", text: "approve" },
+    });
+    expect(computeContextSha256(signedResult.context?.records ?? [])).toBe(originalSha);
+  }).pipe(Effect.provide(resolver({ messages: [original] }))),
+);
+
+it.effect("resolves an inherited message quoted from a forked thread without threadId", () => {
+  const forkThreadId = ThreadId.make("forked-thread");
+  const forkShell = liveThreadShell(forkThreadId);
+  const inheritedId = MessageId.make("inherited-msg");
+  const inheritedMsg: OrchestrationV2ConversationMessage = {
+    ...original,
+    id: inheritedId,
+    threadId,
+    text: "Inherited approval from parent.",
+  };
+  const layer = Layer.fresh(Identity.QuoteResolver.layer).pipe(
+    Layer.provide(
+      Layer.effect(
+        ThreadManagementService,
+        Effect.map(ThreadManagementService, (real) =>
+          ThreadManagementService.of({
+            ...real,
+            getThreadShell: (id) =>
+              Effect.succeed(id === forkThreadId ? forkShell : id === threadId ? shell : null),
+            getProjectThreadRecords: (input) =>
+              Effect.succeed({
+                ...idleThreadProjection(input.threadId === forkThreadId ? forkShell : shell),
+                messages: input.threadId === threadId ? [inheritedMsg] : [],
+              }),
+            getTimelinePage: (id) =>
+              Effect.succeed(
+                id === forkThreadId
+                  ? {
+                      items: [
+                        {
+                          position: 0,
+                          visibility: "inherited" as const,
+                          sourceThreadId: threadId,
+                          sourceItemId: TurnItemId.make("item-inherited"),
+                          item: {
+                            id: TurnItemId.make("item-inherited"),
+                            threadId,
+                            runId: null,
+                            nodeId: null,
+                            providerThreadId: null,
+                            providerTurnId: null,
+                            nativeItemRef: null,
+                            parentItemId: null,
+                            ordinal: 1,
+                            type: "user_message" as const,
+                            createdBy: "user" as const,
+                            creationSource: "web" as const,
+                            inputIntent: "turn_start" as const,
+                            attachments: [],
+                            messageId: inheritedId,
+                            text: inheritedMsg.text,
+                            status: "completed" as const,
+                            title: null,
+                            startedAt: now,
+                            completedAt: now,
+                            updatedAt: now,
+                          },
+                        },
+                      ],
+                      totalItems: 1,
+                      hasMore: false,
+                      hasEarlier: false,
+                    }
+                  : { items: [], totalItems: 0, hasMore: false, hasEarlier: false },
+              ),
+            getMessagesById: (id) =>
+              Effect.succeed(id === threadId ? new Map([[inheritedId, inheritedMsg]]) : new Map()),
+          }),
+        ),
+      ),
+    ),
+    Layer.provide(base),
+  );
+  return Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const records = yield* quotes.fromRequests({ threadId: forkThreadId }, [
+      { messageId: inheritedId },
+    ]);
+    expect(records[0]?.quote).toMatchObject({
+      found: "original",
+      source: { environmentId: here, threadId, messageId: inheritedId },
+      text: "Inherited approval from parent.",
+    });
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("resolves quotes targeting a raw-colon delegated task threadId", () => {
+  const encodedId = ThreadId.make("thread:delegated-task:command%3Amcp%3Aabc");
+  const rawId = ThreadId.make("thread:delegated-task:command:mcp:abc");
+  const taskShell = liveThreadShell(encodedId);
+  const taskMsg: OrchestrationV2ConversationMessage = {
+    ...original,
+    threadId: encodedId,
+    text: "Delegated task decision.",
+  };
+  const layer = Layer.fresh(Identity.QuoteResolver.layer).pipe(
+    Layer.provide(
+      Layer.effect(
+        ThreadManagementService,
+        Effect.map(ThreadManagementService, (real) =>
+          ThreadManagementService.of({
+            ...real,
+            getThreadShell: (id) => Effect.succeed(id === encodedId ? taskShell : null),
+            getProjectThreadRecords: (input) =>
+              Effect.succeed({
+                ...idleThreadProjection(taskShell),
+                messages: input.threadId === encodedId ? [taskMsg] : [],
+              }),
+            getMessagesById: (id) =>
+              Effect.succeed(id === encodedId ? new Map([[messageId, taskMsg]]) : new Map()),
+          }),
+        ),
+      ),
+    ),
+    Layer.provide(base),
+  );
+  return Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const quote = yield* quotes.resolveOne({ threadId: rawId, messageId });
+    expect(quote).toMatchObject({
+      found: "original",
+      source: { environmentId: here, threadId: encodedId, messageId },
+      text: "Delegated task decision.",
+    });
+  }).pipe(Effect.provide(layer));
 });

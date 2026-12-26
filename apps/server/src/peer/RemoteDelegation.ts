@@ -385,7 +385,7 @@ const make = Effect.gen(function* () {
       // the forwarder scopes the launch's, and the record's names it.
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const task = taskPrompt(input);
-      const localQuoteContext =
+      const localQuotedTask =
         input.quotes !== undefined && input.quotes.length > 0
           ? QuoteResolver.appendQuoteReferences(
               task,
@@ -393,7 +393,7 @@ const make = Effect.gen(function* () {
                 QuoteResolver.quoteCallerFromScope(scope),
                 input.quotes,
               ),
-            ).context
+            )
           : undefined;
       const title = input.title ?? parent.thread.title;
       const autonomy = threadAutonomy(parent.thread);
@@ -467,8 +467,8 @@ const make = Effect.gen(function* () {
           parentThreadId: scope.thread.threadId,
           parentRunId: parentRun.id,
           parentNodeId,
-          task,
-          ...(localQuoteContext === undefined ? {} : { context: localQuoteContext }),
+          task: localQuotedTask?.text ?? task,
+          ...(localQuotedTask?.context === undefined ? {} : { context: localQuotedTask.context }),
           ...(input.title === undefined ? {} : { title: input.title }),
           // The driver runs there; this side only labels the task with it.
           driver: ProviderDriverKind.make("remote"),

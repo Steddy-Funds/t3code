@@ -4,6 +4,7 @@ import {
   OrchestratorMcpFailure,
   type PeerAttestedQuote,
   type PeerAttestedQuoteAnswer,
+  type PeerSignedQuoteMeta,
   type PeerLinkError,
   type ProviderInteractionMode,
   type OrchestrationV2LinkedSender,
@@ -56,6 +57,7 @@ export class PeerMcpClient extends Context.Service<
       readonly sender?: OrchestrationV2LinkedSender;
       readonly peerAttestedQuotes?: ReadonlyArray<PeerAttestedQuote>;
       readonly peerQuoteAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer>;
+      readonly peerSignedQuotesMeta?: ReadonlyArray<PeerSignedQuoteMeta>;
       readonly spendsSpareTokens?: boolean;
       readonly success: S;
       /** Refuses the call here, with `refused` as the reason, when the peer lacks this capability. */
@@ -302,6 +304,9 @@ const make = Effect.gen(function* () {
       }
       if (input.peerQuoteAnswers !== undefined && input.peerQuoteAnswers.length > 0) {
         metaEntries[McpInvocationContext.PEER_QUOTE_ANSWERS_META_KEY] = input.peerQuoteAnswers;
+      }
+      if (input.peerSignedQuotesMeta !== undefined && input.peerSignedQuotesMeta.length > 0) {
+        metaEntries[McpInvocationContext.PEER_SIGNED_QUOTES_META_KEY] = input.peerSignedQuotesMeta;
       }
       const hasMeta = Object.keys(metaEntries).length > 0;
       const sessionKey = `${input.environmentId} ${resolved.url}`;

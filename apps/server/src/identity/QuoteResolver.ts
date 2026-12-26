@@ -1,4 +1,5 @@
 import {
+  COMPOSER_CONTEXT_MAX_RECORDS,
   type ComposerContextRecord,
   EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   EnvironmentId,
@@ -16,6 +17,7 @@ import {
   OrchestratorMcpThreadReadResult,
   type PeerAttestedQuote,
   type PeerAttestedQuoteAnswer,
+  type PeerSignedQuoteMeta,
   type Quote,
   type QuoteContextRecord,
   type QuoteOverride,
@@ -51,7 +53,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { fencingLinkOrigin } from "../mcp/linkOrigin.ts";
-import { readCaller } from "../mcp/threadAccess.ts";
+import { readableDelegatedTaskId, readCaller } from "../mcp/threadAccess.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -61,12 +63,15 @@ import * as Overrides from "./Overrides.ts";
 import * as SignatureCheck from "./SignatureCheck.ts";
 
 const ANSWER_MAX_CHARS = 8_000;
+const ANSWER_UNAVAILABLE_TEXT = "(answered message not available here)";
 const REMOTE_LOOKUP_MS = 5000;
 const MAX_REMOTE_BLOCKS = 5;
+const MAX_EXTRACTED_QUOTES = 100;
 const QUOTE_UNAVAILABLE_MESSAGE = "Cannot quote that message.";
 const MAX_FLATTEN_HOPS = 8;
 const MAX_REMOTE_PAGES = 20;
 const MAX_REMOTE_TEXT_PAGES = 20;
+const MAX_FORK_TIMELINE_PAGES = 10;
 const REMOTE_PAGE_LIMIT = 100;
 const REMOTE_PAGE_CHARS = 20_000;
 const CONTROL_AND_BIDI = /[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]+/gu;
@@ -79,6 +84,8 @@ export interface QuoteCallerContext {
   readonly attestedBy?: EnvironmentId;
   readonly linkedEnvironments?: boolean;
   readonly peerAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer>;
+  readonly peerSignedQuotesMeta?: ReadonlyArray<PeerSignedQuoteMeta>;
+  readonly externalUntrusted?: boolean;
   readonly scope?: McpInvocationContext.McpInvocationScope;
 }
 
@@ -102,6 +109,9 @@ export const quoteCallerFromScope = (
     ...(scope.client?.peerQuoteAnswers === undefined
       ? {}
       : { peerAnswers: scope.client.peerQuoteAnswers }),
+    ...(scope.client?.peerSignedQuotesMeta === undefined
+      ? {}
+      : { peerSignedQuotesMeta: scope.client.peerSignedQuotesMeta }),
     scope,
   };
 };
@@ -190,6 +200,45 @@ export const appendQuoteReferences = (
   };
 };
 
+const fallbackAnnotations = (
+  quote: Extract<Quote, { readonly found: "original" | "carried" }>,
+): ReadonlyArray<string> => {
+  const lines: string[] = [];
+  if (quote.focus !== undefined) {
+    lines.push(`Focus: ${stripControls(quote.focus)}`);
+  }
+  if (quote.signature?.verdict.is === "bad") {
+    lines.push(
+      quote.signature.verdict.why === "key_removed" && quote.removedKey !== undefined
+        ? `Warning: bad signature (key of ${stripControls(quote.removedKey.person)} removed on ${stripControls(quote.removedKey.removedAt)})`
+        : `Warning: bad signature (${quote.signature.verdict.why})`,
+    );
+  }
+  if (quote.overridden !== undefined) {
+    const reason =
+      quote.overridden.reason === undefined ? "" : ` (${stripControls(quote.overridden.reason)})`;
+    lines.push(`Note: ${quote.overridden.how} at ${stripControls(quote.overridden.at)}${reason}`);
+  }
+  for (const answer of quote.answers ?? []) {
+    lines.push(
+      `Answers ${stripControls(answer.messageId)}: ${
+        answer.hashMatches === false
+          ? "(answered a different text than the one here)"
+          : stripControls(answer.text).slice(0, 200)
+      }`,
+    );
+  }
+  const { signed, unsigned } = quote.laterFromSigner;
+  if (signed > 0 || unsigned > 0) {
+    const who = quote.signer?.person ? stripControls(quote.signer.person) : "Signer";
+    const parts: string[] = [];
+    if (signed > 0) parts.push(`${signed} later signed message${signed === 1 ? "" : "s"}`);
+    if (unsigned > 0) parts.push(`${unsigned} later unsigned message${unsigned === 1 ? "" : "s"}`);
+    lines.push(`Note: ${who} wrote ${parts.join(" and ")} there.`);
+  }
+  return lines;
+};
+
 export const formatQuoteAsPlainFallback = (quote: Quote): string => {
   if (quote.found === "not_found") {
     const id = quote.claimed?.messageId;
@@ -197,9 +246,10 @@ export const formatQuoteAsPlainFallback = (quote: Quote): string => {
       ? "Quote cannot be found."
       : `Quote cannot be found for message ${stripControls(id)}.`;
   }
+  const notes = fallbackAnnotations(quote);
   if (quote.signature !== undefined) {
     try {
-      return signedBlock.render(
+      const rendered = signedBlock.render(
         {
           statement: quote.signature.statement,
           text: quote.text,
@@ -207,6 +257,7 @@ export const formatQuoteAsPlainFallback = (quote: Quote): string => {
         },
         "sig",
       );
+      return notes.length === 0 ? rendered : `${rendered}\n${notes.join("\n")}`;
     } catch {
       return `Quote cannot be found for message ${stripControls(quote.source.messageId)}.`;
     }
@@ -224,7 +275,8 @@ export const formatQuoteAsPlainFallback = (quote: Quote): string => {
     .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)
     .map((line) => (line.length > 0 ? `> ${line}` : ">"))
     .join("\n");
-  return `[Quoted ${who} from ${source} at ${stripControls(quote.sentAt)}]\n${body}`;
+  const base = `[Quoted ${who} from ${source} at ${stripControls(quote.sentAt)}]\n${body}`;
+  return notes.length === 0 ? base : `${base}\n${notes.join("\n")}`;
 };
 
 const parseIsoMs = (value: string | undefined): number | undefined => {
@@ -442,11 +494,30 @@ const chipsFromOriginalMessage = (
   return chips;
 };
 
-const chipsFromCarriedBlock = (block: FoundSignedBlock): ReadonlyArray<QuotedChipSummary> =>
-  block.statement.files.map((file) => ({
-    kind: "file",
-    label: file.name,
-  }));
+const chipsFromCarriedBlock = (
+  block: FoundSignedBlock,
+  peerChips?: ReadonlyArray<QuotedChipSummary>,
+): ReadonlyArray<QuotedChipSummary> => {
+  const remainingPeer = [...(peerChips ?? [])];
+  const takeMatchingFile = (name: string): QuotedChipSummary | undefined => {
+    const index = remainingPeer.findIndex(
+      (chip) => (chip.kind === "file" || chip.kind === "image") && chip.label === name,
+    );
+    if (index === -1) return undefined;
+    return remainingPeer.splice(index, 1)[0];
+  };
+  const signedFiles: QuotedChipSummary[] = block.statement.files.map((file) => {
+    const matched = takeMatchingFile(file.name);
+    return {
+      kind: matched?.kind ?? "file",
+      label: file.name,
+      ...(matched?.content !== undefined && matched.content.length > 0
+        ? { content: matched.content }
+        : {}),
+    };
+  });
+  return [...signedFiles, ...remainingPeer];
+};
 
 const turnItemRequestAnswerValue = (
   item: Extract<
@@ -491,7 +562,7 @@ const resolveAnswersForMessage = (input: {
   }
   const messageById = new Map(messages.map((candidate) => [candidate.id as string, candidate]));
   const peerById = new Map(
-    (peerAnswers ?? []).map((candidate) => [candidate.messageId as string, candidate.text]),
+    (peerAnswers ?? []).map((candidate) => [candidate.messageId as string, candidate]),
   );
   const statementAnswers = message.signature?.statement.answers;
   if (statementAnswers !== undefined && statementAnswers.length > 0) {
@@ -530,20 +601,24 @@ const resolveAnswersForMessage = (input: {
           ...(hashMatches === undefined ? {} : { hashMatches }),
         };
       }
-      const peerText = peerById.get(answer.id);
-      if (peerText !== undefined) {
+      const peer = peerById.get(answer.id);
+      if (peer !== undefined) {
         const covered = answer.sha256 !== undefined;
-        const hashMatches = covered ? canonicalAnswerSha256(peerText) === answer.sha256 : undefined;
+        const hashMatches = covered
+          ? (peer.hashValue !== undefined &&
+              canonicalAnswerSha256(peer.hashValue) === answer.sha256) ||
+            canonicalAnswerSha256(peer.text) === answer.sha256
+          : undefined;
         return {
           messageId: MessageId.make(answer.id),
-          text: formatAnswerText(peerText, source, localEnvId, answer.id),
+          text: formatAnswerText(peer.text, source, localEnvId, answer.id),
           covered,
           ...(hashMatches === undefined ? {} : { hashMatches }),
         };
       }
       return {
         messageId: MessageId.make(answer.id),
-        text: "(answered message not available here)",
+        text: ANSWER_UNAVAILABLE_TEXT,
         covered: answer.sha256 !== undefined,
       };
     });
@@ -580,7 +655,7 @@ const resolveAnswersFromBlock = (
   const answers = block.statement.answers;
   if (answers === undefined || answers.length === 0) return [];
   const peerById = new Map(
-    (peerAnswers ?? []).map((candidate) => [candidate.messageId as string, candidate.text]),
+    (peerAnswers ?? []).map((candidate) => [candidate.messageId as string, candidate]),
   );
   const source: MessageRef = {
     environmentId: block.statement.to.environmentId,
@@ -588,19 +663,22 @@ const resolveAnswersFromBlock = (
     messageId: block.statement.id,
   };
   return answers.map((answer): QuotedAnswer => {
-    const rawText = peerById.get(answer.id);
-    if (rawText === undefined) {
+    const peer = peerById.get(answer.id);
+    if (peer === undefined) {
       return {
         messageId: MessageId.make(answer.id),
-        text: "(answered message not available here)",
+        text: ANSWER_UNAVAILABLE_TEXT,
         covered: answer.sha256 !== undefined,
       };
     }
     const covered = answer.sha256 !== undefined;
-    const hashMatches = covered ? canonicalAnswerSha256(rawText) === answer.sha256 : undefined;
+    const hashMatches = covered
+      ? (peer.hashValue !== undefined && canonicalAnswerSha256(peer.hashValue) === answer.sha256) ||
+        canonicalAnswerSha256(peer.text) === answer.sha256
+      : undefined;
     return {
       messageId: MessageId.make(answer.id),
-      text: formatAnswerText(rawText, source, localEnvId, answer.id),
+      text: formatAnswerText(peer.text, source, localEnvId, answer.id),
       covered,
       ...(hashMatches === undefined ? {} : { hashMatches }),
     };
@@ -742,7 +820,10 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
   ) {
     const exact = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
-    const candidate = exact === null ? delegatedTaskThreadId(threadId) : null;
+    const candidate =
+      exact === null
+        ? (delegatedTaskThreadId(threadId) ?? readableDelegatedTaskId(threadId))
+        : null;
     const shell =
       candidate === null
         ? exact
@@ -756,19 +837,29 @@ const make = Effect.gen(function* () {
       readonly messageId?: MessageId;
       readonly threadId?: ThreadId;
       readonly armored?: string;
+      readonly externalUntrusted?: boolean;
     }): Effect.fn.Return<{ readonly threadId: ThreadId; readonly messageId: MessageId } | null> {
       const targetBody = input.armored === undefined ? null : normalizedSigBody(input.armored);
       if (targetBody !== null) {
         const here = yield* localEnvironmentId;
-        const hits = yield* sql<{ readonly threadId: string; readonly messageId: string }>`
-          SELECT thread_id AS "threadId", message_id AS "messageId" FROM signed_messages
-          WHERE signature_hash = ${sha256Hex(targetBody)}
-            AND (verified_at IS NOT NULL OR (
-              environment_id = ${here} AND thread_id = ${input.threadId ?? null}
-              AND message_id = ${input.messageId ?? null}
-            ))
-          ORDER BY verified_at IS NOT NULL DESC LIMIT 1
-        `.pipe(Effect.orElseSucceed(() => []));
+        const hits = input.externalUntrusted
+          ? yield* sql<{ readonly threadId: string; readonly messageId: string }>`
+              SELECT thread_id AS "threadId", message_id AS "messageId" FROM signed_messages
+              WHERE signature_hash = ${sha256Hex(targetBody)}
+                AND environment_id = ${here}
+                AND verified_at IS NOT NULL
+              LIMIT 1
+            `.pipe(Effect.orElseSucceed(() => []))
+          : yield* sql<{ readonly threadId: string; readonly messageId: string }>`
+              SELECT thread_id AS "threadId", message_id AS "messageId" FROM signed_messages
+              WHERE signature_hash = ${sha256Hex(targetBody)}
+                AND environment_id = ${here}
+                AND (verified_at IS NOT NULL OR (
+                  thread_id = ${input.threadId ?? null}
+                  AND message_id = ${input.messageId ?? null}
+                ))
+              ORDER BY verified_at IS NOT NULL DESC LIMIT 1
+            `.pipe(Effect.orElseSucceed(() => []));
         const hit = hits[0];
         if (hit)
           return {
@@ -776,6 +867,7 @@ const make = Effect.gen(function* () {
             messageId: MessageId.make(hit.messageId),
           };
       }
+      if (input.externalUntrusted) return null;
       if (input.messageId !== undefined) {
         const rows =
           input.threadId === undefined
@@ -869,404 +961,49 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const lookupRemoteMessage = Effect.fn("QuoteResolver.lookupRemoteMessage")(function* (input: {
-    readonly environmentId: EnvironmentId;
-    readonly threadId: ThreadId;
-    readonly messageId: MessageId;
-    readonly focus?: string | undefined;
-    readonly carriedText?: string | undefined;
-    readonly remoteDeadline?: number | undefined;
-    readonly peerAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer> | undefined;
-  }): Effect.fn.Return<Quote | null> {
-    const fetchEffect = Effect.gen(function* () {
-      const link = yield* links
-        .get(input.environmentId)
-        .pipe(Effect.orElseSucceed(() => Option.none()));
-      if (Option.isNone(link)) return null;
-      const limits: PeerMcpClient.PeerCallLimits = {
-        runtimeMode: "approval-required",
-        interactionMode: "plan",
-      };
-      let afterPosition = -1;
-      let foundItem: OrchestratorMcpThreadReadResult["items"][number] | undefined;
-      for (let pageIndex = 0; pageIndex < MAX_REMOTE_PAGES; pageIndex += 1) {
-        const page = yield* peerMcp.call({
-          environmentId: input.environmentId,
-          tool: "t3_thread_read",
-          arguments: {
-            threadId: input.threadId,
-            view: "messages",
-            limit: REMOTE_PAGE_LIMIT,
-            runLimit: 0,
-            maxCharsPerItem: REMOTE_PAGE_CHARS,
-            afterPosition,
-          },
-          limits,
-          success: OrchestratorMcpThreadReadResult,
-        });
-        foundItem = page.items.find((item) => item.messageId === input.messageId);
-        if (foundItem !== undefined) break;
-        if (!page.hasMore || page.nextPosition === null) break;
-        afterPosition = page.nextPosition;
+  const quoteSourceKey = (quote: Quote): string =>
+    quote.found === "not_found"
+      ? `not_found:${quote.claimed === undefined ? quote.text : `${quote.claimed.environmentId}:${quote.claimed.threadId}:${quote.claimed.messageId}`}`
+      : `${quote.source.environmentId}:${quote.source.threadId}:${quote.source.messageId}`;
+
+  const countLaterFromRemoteItems = (
+    foundItem: OrchestratorMcpThreadReadResult["items"][number],
+    collectedItems: ReadonlyArray<OrchestratorMcpThreadReadResult["items"][number]>,
+    targetSigners: ReadonlyArray<Signer> | undefined,
+  ): { readonly signed: number; readonly unsigned: number } => {
+    if (typeof foundItem.position !== "number") return { signed: 0, unsigned: 0 };
+    if (targetSigners === undefined && foundItem.createdBy !== "user") {
+      return { signed: 0, unsigned: 0 };
+    }
+    const targetSet =
+      targetSigners === undefined
+        ? null
+        : new Set(targetSigners.map((signer) => signer.toLowerCase()));
+    let signed = 0;
+    let unsigned = 0;
+    const seen = new Set<string>();
+    for (const candidate of collectedItems) {
+      if (candidate.itemId === foundItem.itemId || seen.has(candidate.itemId)) continue;
+      seen.add(candidate.itemId);
+      if (typeof candidate.position !== "number" || candidate.position <= foundItem.position) {
+        continue;
       }
-      if (foundItem === undefined) return null;
-      let fullText = foundItem.text ?? "";
-      if (foundItem.textTruncated && foundItem.nextTextOffset == null) return null;
-      let nextOffset = foundItem.textTruncated ? (foundItem.nextTextOffset ?? null) : null;
-      for (let chunk = 0; chunk < MAX_REMOTE_TEXT_PAGES && nextOffset !== null; chunk += 1) {
-        const nextPage = yield* peerMcp.call({
-          environmentId: input.environmentId,
-          tool: "t3_thread_read",
-          arguments: {
-            threadId: input.threadId,
-            itemId: foundItem.itemId,
-            textOffset: nextOffset,
-            runLimit: 0,
-            maxCharsPerItem: REMOTE_PAGE_CHARS,
-          },
-          limits,
-          success: OrchestratorMcpThreadReadResult,
-        });
-        const nextItem = nextPage.items.find((item) => item.itemId === foundItem!.itemId);
-        if (nextItem === undefined || nextItem.messageId !== input.messageId || !nextItem.text)
-          return null;
-        if (
-          nextItem.textTruncated &&
-          (nextItem.nextTextOffset == null || nextItem.nextTextOffset <= nextOffset)
-        )
-          return null;
-        fullText += nextItem.text;
-        nextOffset = nextItem.textTruncated ? (nextItem.nextTextOffset ?? null) : null;
-      }
-      if (nextOffset !== null) return null;
-      const signedPage =
-        foundItem.standing === "person" ||
-        foundItem.standing === "bad_signature" ||
-        (foundItem.signers !== undefined && foundItem.signers.length > 0)
-          ? yield* peerMcp
-              .call({
-                environmentId: input.environmentId,
-                tool: "t3_thread_read",
-                arguments: {
-                  threadId: input.threadId,
-                  itemId: foundItem.itemId,
-                  signed: "sig",
-                  runLimit: 0,
-                },
-                limits,
-                success: OrchestratorMcpThreadReadResult,
-              })
-              .pipe(Effect.orElseSucceed(() => undefined))
-          : undefined;
-      const remoteBlockText = signedPage?.items.find(
-        (item) => item.itemId === foundItem!.itemId,
-      )?.signedBlock;
-      return { foundItem, fullText, remoteBlockText };
-    });
-    const remaining =
-      input.remoteDeadline === undefined
-        ? REMOTE_LOOKUP_MS
-        : input.remoteDeadline - (yield* Clock.currentTimeMillis);
-    if (remaining <= 0) return null;
-    const fetched = yield* fetchEffect.pipe(
-      Effect.timeoutOption(Duration.millis(remaining)),
-      Effect.orElseSucceed(() => Option.none()),
-    );
-    if (Option.isNone(fetched) || fetched.value === null) return null;
-    const { foundItem, fullText, remoteBlockText } = fetched.value;
-    const source: MessageRef = {
-      environmentId: input.environmentId,
-      threadId: input.threadId,
-      messageId: input.messageId,
-    };
-    const localEnvId = yield* localEnvironmentId;
-    if (remoteBlockText !== undefined) {
-      const parsed = signedBlock.parse(remoteBlockText);
-      if (parsed !== null) {
-        const checked = yield* checkBlockLocally(parsed, source);
-        if (!checked) return null;
-        if (checked.verdict.is === "bad" && checked.verdict.why === "key_removed") {
-          const roster = yield* currentRoster;
-          const removedKey = removedKeyFromRoster(checked, roster);
-          const overridden = yield* overrideOf(source);
-          const answers = resolveAnswersFromBlock(parsed, localEnvId, input.peerAnswers);
-          const chips = chipsFromCarriedBlock(parsed);
-          return {
-            found: "original",
-            source,
-            text: parsed.words,
-            author: {
-              createdBy: foundItem.createdBy ?? "agent",
-              ...(foundItem.senderThreadId === undefined
-                ? {}
-                : { senderThreadId: foundItem.senderThreadId }),
-            },
-            ...(removedKey === undefined ? {} : { removedKey }),
-            sentAt: foundItem.sentAt ?? parsed.statement.sent ?? parsed.statement.date,
-            signedAt: parsed.statement.date,
-            signature: checked,
-            ...(answers.length > 0 ? { answers } : {}),
-            ...(input.focus === undefined ? {} : { focus: input.focus }),
-            ...(overridden === undefined ? {} : { overridden }),
-            laterFromSigner: { signed: 0, unsigned: 0 },
-            ...(chips.length > 0 ? { chips } : {}),
-            ...(input.carriedText !== undefined && input.carriedText !== parsed.words
-              ? { carriedText: input.carriedText }
-              : {}),
-          };
+      if (candidate.standing === "person") {
+        if (targetSet === null) {
+          signed += 1;
+        } else if (
+          candidate.signers === undefined ||
+          candidate.signers.length === 0 ||
+          candidate.signers.some((signer) => targetSet.has(signer.toLowerCase()))
+        ) {
+          signed += 1;
         }
-        if (checked.verdict.is === "bad") return null;
-        if (checked.verdict.is === "valid") {
-          const roster = yield* currentRoster;
-          const signer = signerFromRoster(checked, roster);
-          const overridden = yield* overrideOf(source, checked);
-          const answers = resolveAnswersFromBlock(parsed, localEnvId, input.peerAnswers);
-          const chips = chipsFromCarriedBlock(parsed);
-          return {
-            found: "original",
-            source,
-            text: parsed.words,
-            author: {
-              createdBy: foundItem.createdBy ?? "agent",
-              ...(foundItem.senderThreadId === undefined
-                ? {}
-                : { senderThreadId: foundItem.senderThreadId }),
-            },
-            ...(signer === undefined ? {} : { signer }),
-            sentAt: foundItem.sentAt ?? parsed.statement.sent ?? parsed.statement.date,
-            signedAt: parsed.statement.date,
-            signature: checked,
-            ...(answers.length > 0 ? { answers } : {}),
-            ...(input.focus === undefined ? {} : { focus: input.focus }),
-            ...(overridden === undefined ? {} : { overridden }),
-            laterFromSigner: { signed: 0, unsigned: 0 },
-            ...(chips.length > 0 ? { chips } : {}),
-            ...(input.carriedText !== undefined && input.carriedText !== parsed.words
-              ? { carriedText: input.carriedText }
-              : {}),
-          };
-        }
+      } else if (candidate.createdBy === "user" && candidate.standing === "unsigned") {
+        unsigned += 1;
       }
     }
-    const overridden = yield* overrideOf(source);
-    return {
-      found: "original",
-      source,
-      text: fullText,
-      author: {
-        createdBy: foundItem.createdBy ?? "agent",
-        ...(foundItem.senderThreadId === undefined
-          ? {}
-          : { senderThreadId: foundItem.senderThreadId }),
-      },
-      sentAt: foundItem.sentAt ?? foundItem.updatedAt,
-      attestedBy: input.environmentId,
-      ...(input.focus === undefined ? {} : { focus: input.focus }),
-      ...(overridden === undefined ? {} : { overridden }),
-      laterFromSigner: { signed: 0, unsigned: 0 },
-      ...(input.carriedText !== undefined && input.carriedText !== fullText
-        ? { carriedText: input.carriedText }
-        : {}),
-    };
-  });
-
-  const resolveBlockWithThreeRows = Effect.fn("QuoteResolver.resolveBlockWithThreeRows")(function* (
-    block: FoundSignedBlock,
-    options: {
-      readonly caller?: QuoteCallerContext | undefined;
-      readonly focus?: string | undefined;
-      readonly attestedBy?: EnvironmentId | undefined;
-      readonly remoteDeadline?: number | undefined;
-    },
-  ): Effect.fn.Return<Quote> {
-    const localEnvId = yield* localEnvironmentId;
-    const source: MessageRef = {
-      environmentId: block.statement.to.environmentId,
-      threadId: block.statement.to.threadId,
-      messageId: block.statement.id,
-    };
-
-    const sqlHit = yield* findLocalMessageLocationBySql({
-      armored: block.armored,
-      ...(block.statement.to.environmentId === localEnvId
-        ? { messageId: block.statement.id, threadId: block.statement.to.threadId }
-        : {}),
-    });
-    const localThreadId =
-      sqlHit?.threadId ??
-      (block.statement.to.environmentId === localEnvId ? block.statement.to.threadId : undefined);
-    const localMessageId = sqlHit?.messageId ?? block.statement.id;
-    if (localThreadId !== undefined) {
-      const shell = yield* loadLocalThreadShell(localThreadId);
-      if (shell !== null) {
-        const records = yield* threads
-          .getProjectThreadRecords({ projectId: shell.projectId, threadId: shell.id }, [
-            "messages",
-            "turnItems",
-          ])
-          .pipe(Effect.orElseSucceed(() => null));
-        const target = records?.messages.find((candidate) => candidate.id === localMessageId);
-        if (records !== null && target !== undefined) {
-          return yield* buildLocalOriginalQuote({
-            threadId: shell.id,
-            message: target,
-            messages: records.messages,
-            turnItems: records.turnItems,
-            ...(options.focus === undefined ? {} : { focus: options.focus }),
-            carriedText: block.words,
-            peerAnswers: options.caller?.peerAnswers,
-          });
-        }
-      }
-    }
-
-    if (options.attestedBy !== undefined) {
-      const checked = yield* checkBlockLocally(block);
-      const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
-      const chips = chipsFromCarriedBlock(block);
-      if (checked?.verdict.is === "unknown_key") {
-        const overridden = yield* overrideOf(source);
-        return {
-          found: "original",
-          source,
-          text: block.words,
-          author: { createdBy: "user" },
-          attestedBy: options.attestedBy,
-          ...(answers.length > 0
-            ? {
-                answers: answers.map(({ messageId, text }) => ({
-                  messageId,
-                  text,
-                  covered: false,
-                })),
-              }
-            : {}),
-          ...(chips.length > 0 ? { chips } : {}),
-          ...(overridden === undefined ? {} : { overridden }),
-          sentAt: block.statement.sent ?? block.statement.date,
-          laterFromSigner: { signed: 0, unsigned: 0 },
-          ...(options.focus === undefined ? {} : { focus: options.focus }),
-        };
-      }
-      if (checked?.verdict.is === "bad" && checked.verdict.why === "key_removed") {
-        const roster = yield* currentRoster;
-        const removedKey = removedKeyFromRoster(checked, roster);
-        const overridden = yield* overrideOf(source);
-        return {
-          found: "original",
-          source,
-          text: block.words,
-          author: { createdBy: "user" },
-          ...(removedKey === undefined ? {} : { removedKey }),
-          sentAt: block.statement.sent ?? block.statement.date,
-          signedAt: block.statement.date,
-          signature: checked,
-          ...(answers.length > 0 ? { answers } : {}),
-          ...(options.focus === undefined ? {} : { focus: options.focus }),
-          ...(overridden === undefined ? {} : { overridden }),
-          laterFromSigner: { signed: 0, unsigned: 0 },
-          ...(chips.length > 0 ? { chips } : {}),
-        };
-      }
-      if (checked?.verdict.is === "valid") {
-        const roster = yield* currentRoster;
-        const signer = signerFromRoster(checked, roster);
-        const overridden = yield* overrideOf(source, checked);
-        return {
-          found: "original",
-          source,
-          text: block.words,
-          author: { createdBy: "user" },
-          ...(signer === undefined ? {} : { signer }),
-          sentAt: block.statement.sent ?? block.statement.date,
-          signedAt: block.statement.date,
-          signature: checked,
-          ...(answers.length > 0 ? { answers } : {}),
-          ...(options.focus === undefined ? {} : { focus: options.focus }),
-          ...(overridden === undefined ? {} : { overridden }),
-          laterFromSigner: { signed: 0, unsigned: 0 },
-          ...(chips.length > 0 ? { chips } : {}),
-        };
-      }
-      return {
-        found: "not_found",
-        text: block.words,
-        claimed: source,
-      };
-    }
-
-    const mayReachLinks =
-      options.caller?.linkedEnvironments !== false &&
-      options.caller?.linkOriginSessionId === undefined;
-    if (block.statement.to.environmentId !== localEnvId && mayReachLinks) {
-      const remoteOriginal = yield* lookupRemoteMessage({
-        environmentId: block.statement.to.environmentId,
-        threadId: block.statement.to.threadId,
-        messageId: block.statement.id,
-        ...(options.focus === undefined ? {} : { focus: options.focus }),
-        carriedText: block.words,
-        remoteDeadline: options.remoteDeadline,
-        peerAnswers: options.caller?.peerAnswers,
-      });
-      if (remoteOriginal !== null) return remoteOriginal;
-    }
-
-    const checked = yield* checkBlockLocally(block);
-    if (
-      checked !== undefined &&
-      checked.verdict.is === "bad" &&
-      checked.verdict.why === "key_removed"
-    ) {
-      const roster = yield* currentRoster;
-      const removedKey = removedKeyFromRoster(checked, roster);
-      const overridden = yield* overrideOf(source);
-      const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
-      const chips = chipsFromCarriedBlock(block);
-      return {
-        found: "carried",
-        source,
-        text: block.words,
-        author: { createdBy: "user" },
-        ...(removedKey === undefined ? {} : { removedKey }),
-        sentAt: block.statement.sent ?? block.statement.date,
-        signedAt: block.statement.date,
-        signature: checked,
-        ...(answers.length > 0 ? { answers } : {}),
-        ...(options.focus === undefined ? {} : { focus: options.focus }),
-        ...(overridden === undefined ? {} : { overridden }),
-        laterFromSigner: { signed: 0, unsigned: 0 },
-        ...(chips.length > 0 ? { chips } : {}),
-      };
-    }
-    if (checked !== undefined && checked.verdict.is === "valid") {
-      const roster = yield* currentRoster;
-      const signer = signerFromRoster(checked, roster);
-      const overridden = yield* overrideOf(source, checked);
-      const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
-      const chips = chipsFromCarriedBlock(block);
-      return {
-        found: "carried",
-        source,
-        text: block.words,
-        author: { createdBy: "user" },
-        ...(signer === undefined ? {} : { signer }),
-        sentAt: block.statement.sent ?? block.statement.date,
-        signedAt: block.statement.date,
-        signature: checked,
-        ...(answers.length > 0 ? { answers } : {}),
-        ...(options.focus === undefined ? {} : { focus: options.focus }),
-        ...(overridden === undefined ? {} : { overridden }),
-        laterFromSigner: { signed: 0, unsigned: 0 },
-        ...(chips.length > 0 ? { chips } : {}),
-      };
-    }
-
-    return {
-      found: "not_found",
-      text: block.words,
-      claimed: source,
-    };
-  });
+    return { signed, unsigned };
+  };
 
   const reverifyCarriedQuoteRecord = Effect.fn("QuoteResolver.reverifyCarriedQuoteRecord")(
     function* (
@@ -1276,6 +1013,7 @@ const make = Effect.gen(function* () {
         readonly focus?: string | undefined;
         readonly nested?: Quote[];
         readonly visited: Set<string>;
+        readonly seenSources?: Set<string>;
       },
     ): Effect.fn.Return<Quote | null> {
       const localEnvId = yield* localEnvironmentId;
@@ -1287,13 +1025,25 @@ const make = Effect.gen(function* () {
         );
         if (local !== null) return local;
       }
-      const { removedKey: _ignoredRemovedKey, signer: _ignoredSigner, ...sanitized } = carriedQuote;
+      const {
+        removedKey: _ignoredRemovedKey,
+        signer: _ignoredSigner,
+        overridden: _ignoredOverridden,
+        focus: _ignoredFocus,
+        ...rest
+      } = carriedQuote;
+      const preservedAttestedBy =
+        carriedQuote.found === "original" ? carriedQuote.attestedBy : undefined;
+      const sanitized =
+        "attestedBy" in rest
+          ? (({ attestedBy: _ignoredAttestedBy, ...clean }) => clean)(rest)
+          : rest;
       if (carriedQuote.signature !== undefined) {
         const checked = yield* signatureCheck
           .check(
             {
-              statement: carriedQuote.signature!.statement,
-              armored: carriedQuote.signature!.armored,
+              statement: carriedQuote.signature.statement,
+              armored: carriedQuote.signature.armored,
             },
             carriedQuote.text,
             {
@@ -1328,12 +1078,49 @@ const make = Effect.gen(function* () {
           ...(overridden === undefined ? {} : { overridden }),
         };
       }
+      if (carriedQuote.source.environmentId === localEnvId) {
+        return { found: "not_found", text: carriedQuote.text, claimed: carriedQuote.source };
+      }
       const overridden = yield* overrideOf(carriedQuote.source);
       return {
         ...sanitized,
+        ...(preservedAttestedBy === undefined ? {} : { attestedBy: preservedAttestedBy }),
         ...(options.focus === undefined ? {} : { focus: options.focus }),
         ...(overridden === undefined ? {} : { overridden }),
       };
+    },
+  );
+
+  const findInheritedSourceThreadId = Effect.fn("QuoteResolver.findInheritedSourceThreadId")(
+    function* (threadId: ThreadId, messageId: MessageId): Effect.fn.Return<ThreadId | null> {
+      let beforePosition = Number.POSITIVE_INFINITY;
+      for (let pageIndex = 0; pageIndex < MAX_FORK_TIMELINE_PAGES; pageIndex += 1) {
+        const page = yield* threads
+          .getTimelinePage(threadId, {
+            view: "messages",
+            limit: REMOTE_PAGE_LIMIT,
+            beforePosition,
+          })
+          .pipe(Effect.orElseSucceed(() => null));
+        if (page === null || page.items.length === 0) return null;
+        for (const row of page.items) {
+          if (
+            (row.item.type === "user_message" || row.item.type === "assistant_message") &&
+            row.item.messageId === messageId &&
+            row.sourceThreadId !== threadId
+          ) {
+            return row.sourceThreadId;
+          }
+        }
+        if (!page.hasEarlier) return null;
+        const earliest = page.items.reduce(
+          (min, row) => (row.position < min ? row.position : min),
+          page.items[0]!.position,
+        );
+        if (earliest >= beforePosition) return null;
+        beforePosition = earliest;
+      }
+      return null;
     },
   );
 
@@ -1345,6 +1132,7 @@ const make = Effect.gen(function* () {
       readonly focus?: string | undefined;
       readonly nested?: Quote[];
       readonly visited: Set<string>;
+      readonly seenSources?: Set<string>;
     },
   ): Effect.fn.Return<Quote | null> {
     const visitKey = `${threadId}:${messageId}`;
@@ -1377,9 +1165,16 @@ const make = Effect.gen(function* () {
         for (const record of embedded) {
           const inner = record.quote;
           if (!inner || inner.found === "not_found") {
-            options.nested?.push(inner ?? { found: "not_found", text: "" });
+            const missing = inner ?? { found: "not_found" as const, text: "" };
+            const key = quoteSourceKey(missing);
+            if (!options.seenSources?.has(key)) {
+              options.seenSources?.add(key);
+              options.nested?.push(missing);
+            }
             continue;
           }
+          const innerKey = quoteSourceKey(inner);
+          if (!bare && options.seenSources?.has(innerKey)) continue;
           const children: Quote[] = [];
           const resolved = yield* reverifyCarriedQuoteRecord(inner, {
             ...options,
@@ -1388,13 +1183,32 @@ const make = Effect.gen(function* () {
             nested: children,
           });
           if (bare && resolved !== null) {
-            options.nested?.push(...children);
+            for (const child of children) {
+              const childKey = quoteSourceKey(child);
+              if (!options.seenSources?.has(childKey)) {
+                options.seenSources?.add(childKey);
+                options.nested?.push(child);
+              }
+            }
             return resolved;
           }
-          options.nested?.push(
-            resolved ?? { found: "not_found", claimed: inner.source, text: inner.text },
-            ...children,
-          );
+          const finalInner = resolved ?? {
+            found: "not_found" as const,
+            claimed: inner.source,
+            text: inner.text,
+          };
+          const finalKey = quoteSourceKey(finalInner);
+          if (!options.seenSources?.has(finalKey)) {
+            options.seenSources?.add(finalKey);
+            options.nested?.push(finalInner);
+          }
+          for (const child of children) {
+            const childKey = quoteSourceKey(child);
+            if (!options.seenSources?.has(childKey)) {
+              options.seenSources?.add(childKey);
+              options.nested?.push(child);
+            }
+          }
         }
       }
       return yield* buildLocalOriginalQuote({
@@ -1405,6 +1219,12 @@ const make = Effect.gen(function* () {
         ...(options.focus === undefined ? {} : { focus: options.focus }),
         peerAnswers: options.caller?.peerAnswers,
       });
+    }
+
+    const inheritedThreadId = yield* findInheritedSourceThreadId(shell.id, messageId);
+    if (inheritedThreadId !== null) {
+      const inherited = yield* resolveLocalByRef(inheritedThreadId, messageId, options);
+      if (inherited !== null) return inherited;
     }
 
     for (const message of records.messages) {
@@ -1421,6 +1241,658 @@ const make = Effect.gen(function* () {
       }
     }
     return null;
+  });
+
+  const lookupRemoteMessage = Effect.fn("QuoteResolver.lookupRemoteMessage")(function* (input: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly focus?: string | undefined;
+    readonly carriedText?: string | undefined;
+    readonly remoteDeadline?: number | undefined;
+    readonly peerAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer> | undefined;
+    readonly caller?: QuoteCallerContext | undefined;
+    readonly nested?: Quote[];
+    readonly seenSources?: Set<string>;
+  }): Effect.fn.Return<Quote | null> {
+    const fetchEffect = Effect.gen(function* () {
+      const link = yield* links
+        .get(input.environmentId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isNone(link)) return null;
+      const limits: PeerMcpClient.PeerCallLimits = {
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+      };
+      const readFullItemText = Effect.fn("QuoteResolver.readFullItemText")(function* (
+        item: OrchestratorMcpThreadReadResult["items"][number],
+      ): Effect.fn.Return<string | null, OrchestratorMcpFailure> {
+        let fullText = item.text ?? "";
+        if (item.textTruncated && item.nextTextOffset == null) return null;
+        let nextOffset = item.textTruncated ? (item.nextTextOffset ?? null) : null;
+        for (let chunk = 0; chunk < MAX_REMOTE_TEXT_PAGES && nextOffset !== null; chunk += 1) {
+          const nextPage = yield* peerMcp.call({
+            environmentId: input.environmentId,
+            tool: "t3_thread_read",
+            arguments: {
+              threadId: input.threadId,
+              itemId: item.itemId,
+              textOffset: nextOffset,
+              maxCharsPerItem: REMOTE_PAGE_CHARS,
+            },
+            limits,
+            success: OrchestratorMcpThreadReadResult,
+          });
+          const nextItem = nextPage.items.find((candidate) => candidate.itemId === item.itemId);
+          if (nextItem === undefined || nextItem.text === null) return null;
+          if (item.messageId !== null && nextItem.messageId !== item.messageId) return null;
+          if (
+            nextItem.textTruncated &&
+            (nextItem.nextTextOffset == null || nextItem.nextTextOffset <= nextOffset)
+          )
+            return null;
+          fullText += nextItem.text;
+          nextOffset = nextItem.textTruncated ? (nextItem.nextTextOffset ?? null) : null;
+        }
+        return nextOffset === null ? fullText : null;
+      });
+
+      const collectedItems: Array<OrchestratorMcpThreadReadResult["items"][number]> = [];
+      let beforePosition: number | undefined;
+      let afterPosition: number | undefined;
+      let foundItem: OrchestratorMcpThreadReadResult["items"][number] | undefined;
+      for (let pageIndex = 0; pageIndex < MAX_REMOTE_PAGES; pageIndex += 1) {
+        const page = yield* peerMcp.call({
+          environmentId: input.environmentId,
+          tool: "t3_thread_read",
+          arguments: {
+            threadId: input.threadId,
+            view: "messages",
+            limit: REMOTE_PAGE_LIMIT,
+            maxCharsPerItem: REMOTE_PAGE_CHARS,
+            ...(beforePosition === undefined ? {} : { beforePosition }),
+            ...(afterPosition === undefined ? {} : { afterPosition }),
+          },
+          limits,
+          success: OrchestratorMcpThreadReadResult,
+        });
+        collectedItems.push(...page.items);
+        foundItem = page.items.find((item) => item.messageId === input.messageId);
+        if (foundItem !== undefined) break;
+        if (afterPosition === undefined && page.earlierPosition !== undefined) {
+          const earliest = page.items.reduce<number | undefined>(
+            (min, item) =>
+              typeof item.position === "number" && (min === undefined || item.position < min)
+                ? item.position
+                : min,
+            undefined,
+          );
+          if (
+            earliest === undefined ||
+            (beforePosition !== undefined && earliest >= beforePosition) ||
+            earliest <= 0
+          )
+            break;
+          beforePosition = earliest;
+        } else if (page.hasMore && page.nextPosition !== null) {
+          beforePosition = undefined;
+          afterPosition = page.nextPosition;
+        } else {
+          break;
+        }
+      }
+      if (foundItem === undefined) return null;
+      const fullText = yield* readFullItemText(foundItem);
+      if (fullText === null) return null;
+
+      const itemClaimsSigned =
+        foundItem.standing === "person" ||
+        foundItem.standing === "bad_signature" ||
+        (foundItem.signers !== undefined && foundItem.signers.length > 0);
+      let signedItem: OrchestratorMcpThreadReadResult["items"][number] | undefined;
+      if (itemClaimsSigned) {
+        const signedPage = yield* peerMcp
+          .call({
+            environmentId: input.environmentId,
+            tool: "t3_thread_read",
+            arguments: {
+              threadId: input.threadId,
+              itemId: foundItem.itemId,
+              signed: "sig",
+            },
+            limits,
+            success: OrchestratorMcpThreadReadResult,
+          })
+          .pipe(Effect.orElseSucceed(() => undefined));
+        signedItem = signedPage?.items.find((item) => item.itemId === foundItem!.itemId);
+      }
+      const remoteBlockText = signedItem?.signedBlock;
+      if (itemClaimsSigned && remoteBlockText === undefined) return null;
+
+      let remoteFullQuotes: ReadonlyArray<Quote> = [];
+      const hasEmbeddedQuotes = foundItem.quotes !== undefined && foundItem.quotes.length > 0;
+      if (hasEmbeddedQuotes) {
+        const fromSigned = (signedItem?.quotes ?? []).filter(
+          (entry): entry is Quote => entry.found !== "preview",
+        );
+        if (fromSigned.length > 0) {
+          remoteFullQuotes = fromSigned;
+        } else {
+          const itemPage = yield* peerMcp
+            .call({
+              environmentId: input.environmentId,
+              tool: "t3_thread_read",
+              arguments: {
+                threadId: input.threadId,
+                itemId: foundItem.itemId,
+                maxCharsPerItem: REMOTE_PAGE_CHARS,
+              },
+              limits,
+              success: OrchestratorMcpThreadReadResult,
+            })
+            .pipe(Effect.orElseSucceed(() => undefined));
+          const detailed = itemPage?.items.find((item) => item.itemId === foundItem!.itemId);
+          remoteFullQuotes = (detailed?.quotes ?? []).filter(
+            (entry): entry is Quote => entry.found !== "preview",
+          );
+        }
+      }
+
+      const parsed = remoteBlockText === undefined ? null : signedBlock.parse(remoteBlockText);
+      if (itemClaimsSigned && parsed === null) return null;
+
+      const remoteAnswers: PeerAttestedQuoteAnswer[] = [...(input.peerAnswers ?? [])];
+      const haveAnswerIds = new Set(remoteAnswers.map((answer) => answer.messageId as string));
+      if (parsed?.statement.answers !== undefined && parsed.statement.answers.length > 0) {
+        const missingIds = parsed.statement.answers
+          .map((answer) => answer.id)
+          .filter((id) => !haveAnswerIds.has(id));
+        if (missingIds.length > 0) {
+          const unresolved = new Set(missingIds);
+          const resolveFrom = Effect.fn("QuoteResolver.resolveRemoteAnswers")(function* (
+            items: ReadonlyArray<OrchestratorMcpThreadReadResult["items"][number]>,
+          ) {
+            for (const candidate of items) {
+              const matchId =
+                candidate.messageId !== null && unresolved.has(candidate.messageId)
+                  ? candidate.messageId
+                  : unresolved.has(candidate.itemId)
+                    ? candidate.itemId
+                    : undefined;
+              if (matchId === undefined) continue;
+              const answerText = yield* readFullItemText(candidate).pipe(
+                Effect.orElseSucceed(() => null),
+              );
+              if (answerText !== null) {
+                remoteAnswers.push({ messageId: MessageId.make(matchId), text: answerText });
+                unresolved.delete(matchId);
+              }
+            }
+          });
+          yield* resolveFrom(collectedItems);
+          if (unresolved.size > 0 && typeof foundItem.position === "number") {
+            let answerBefore = foundItem.position;
+            for (
+              let pageIndex = 0;
+              pageIndex < MAX_REMOTE_PAGES && unresolved.size > 0;
+              pageIndex += 1
+            ) {
+              if (answerBefore <= 0) break;
+              const earlierPage = yield* peerMcp
+                .call({
+                  environmentId: input.environmentId,
+                  tool: "t3_thread_read",
+                  arguments: {
+                    threadId: input.threadId,
+                    view: "messages",
+                    limit: REMOTE_PAGE_LIMIT,
+                    maxCharsPerItem: REMOTE_PAGE_CHARS,
+                    beforePosition: answerBefore,
+                  },
+                  limits,
+                  success: OrchestratorMcpThreadReadResult,
+                })
+                .pipe(Effect.orElseSucceed(() => undefined));
+              if (earlierPage === undefined || earlierPage.items.length === 0) break;
+              yield* resolveFrom(earlierPage.items);
+              if (earlierPage.earlierPosition === undefined) break;
+              const earliest = earlierPage.items.reduce<number | undefined>(
+                (min, item) =>
+                  typeof item.position === "number" && (min === undefined || item.position < min)
+                    ? item.position
+                    : min,
+                undefined,
+              );
+              if (earliest === undefined || earliest >= answerBefore) break;
+              answerBefore = earliest;
+            }
+          }
+        }
+      }
+
+      return {
+        foundItem,
+        fullText,
+        parsed,
+        remoteAnswers,
+        remoteFullQuotes,
+        collectedItems,
+      };
+    });
+    const remaining =
+      input.remoteDeadline === undefined
+        ? REMOTE_LOOKUP_MS
+        : input.remoteDeadline - (yield* Clock.currentTimeMillis);
+    if (remaining <= 0) return null;
+    const fetched = yield* fetchEffect.pipe(
+      Effect.timeoutOption(Duration.millis(remaining)),
+      Effect.orElseSucceed(() => Option.none()),
+    );
+    if (Option.isNone(fetched) || fetched.value === null) return null;
+    const { foundItem, fullText, parsed, remoteAnswers, remoteFullQuotes, collectedItems } =
+      fetched.value;
+    const source: MessageRef = {
+      environmentId: input.environmentId,
+      threadId: input.threadId,
+      messageId: input.messageId,
+    };
+    const localEnvId = yield* localEnvironmentId;
+
+    const expandRemoteNested = Effect.fn("QuoteResolver.expandRemoteNested")(function* (
+      bodyText: string,
+    ): Effect.fn.Return<Quote | null> {
+      if (remoteFullQuotes.length === 0) return null;
+      const refs = collectComposerContextReferences(bodyText);
+      const bare =
+        remoteFullQuotes.length === 1 && refs.length === 1 && bodyText.trim() === refs[0]?.source;
+      for (const inner of remoteFullQuotes) {
+        if (inner.found === "not_found") {
+          const key = quoteSourceKey(inner);
+          if (!input.seenSources?.has(key)) {
+            input.seenSources?.add(key);
+            input.nested?.push(inner);
+          }
+          continue;
+        }
+        const innerKey = quoteSourceKey(inner);
+        if (!bare && input.seenSources?.has(innerKey)) continue;
+        const children: Quote[] = [];
+        const resolved = yield* reverifyCarriedQuoteRecord(inner, {
+          caller: input.caller,
+          focus: bare ? input.focus : undefined,
+          nested: children,
+          visited: new Set<string>(),
+          ...(input.seenSources === undefined ? {} : { seenSources: input.seenSources }),
+        });
+        if (bare && resolved !== null) {
+          for (const child of children) {
+            const childKey = quoteSourceKey(child);
+            if (!input.seenSources?.has(childKey)) {
+              input.seenSources?.add(childKey);
+              input.nested?.push(child);
+            }
+          }
+          return resolved;
+        }
+        const finalInner = resolved ?? {
+          found: "not_found" as const,
+          claimed: inner.source,
+          text: inner.text,
+        };
+        const finalKey = quoteSourceKey(finalInner);
+        if (!input.seenSources?.has(finalKey)) {
+          input.seenSources?.add(finalKey);
+          input.nested?.push(finalInner);
+        }
+        for (const child of children) {
+          const childKey = quoteSourceKey(child);
+          if (!input.seenSources?.has(childKey)) {
+            input.seenSources?.add(childKey);
+            input.nested?.push(child);
+          }
+        }
+      }
+      return null;
+    });
+
+    if (parsed !== null) {
+      const checked = yield* checkBlockLocally(parsed, source);
+      if (!checked) return null;
+      const laterFromSigner = countLaterFromRemoteItems(
+        foundItem,
+        collectedItems,
+        parsed.statement.signers,
+      );
+      if (checked.verdict.is === "bad" && checked.verdict.why === "key_removed") {
+        const roster = yield* currentRoster;
+        const removedKey = removedKeyFromRoster(checked, roster);
+        const overridden = yield* overrideOf(source);
+        const answers = resolveAnswersFromBlock(parsed, localEnvId, remoteAnswers);
+        const chips = chipsFromCarriedBlock(parsed);
+        const flattened = yield* expandRemoteNested(parsed.words);
+        if (flattened !== null) return flattened;
+        return {
+          found: "original",
+          source,
+          text: parsed.words,
+          author: {
+            createdBy: foundItem.createdBy ?? "agent",
+            ...(foundItem.senderThreadId === undefined
+              ? {}
+              : { senderThreadId: foundItem.senderThreadId }),
+          },
+          ...(removedKey === undefined ? {} : { removedKey }),
+          sentAt: foundItem.sentAt ?? parsed.statement.sent ?? parsed.statement.date,
+          signedAt: parsed.statement.date,
+          signature: checked,
+          ...(answers.length > 0 ? { answers } : {}),
+          ...(input.focus === undefined ? {} : { focus: input.focus }),
+          ...(overridden === undefined ? {} : { overridden }),
+          laterFromSigner,
+          ...(chips.length > 0 ? { chips } : {}),
+          ...(input.carriedText !== undefined && input.carriedText !== parsed.words
+            ? { carriedText: input.carriedText }
+            : {}),
+        };
+      }
+      if (checked.verdict.is === "bad") return null;
+      if (checked.verdict.is === "valid") {
+        const roster = yield* currentRoster;
+        const signer = signerFromRoster(checked, roster);
+        const overridden = yield* overrideOf(source, checked);
+        const answers = resolveAnswersFromBlock(parsed, localEnvId, remoteAnswers);
+        const chips = chipsFromCarriedBlock(parsed);
+        const flattened = yield* expandRemoteNested(parsed.words);
+        if (flattened !== null) return flattened;
+        return {
+          found: "original",
+          source,
+          text: parsed.words,
+          author: {
+            createdBy: foundItem.createdBy ?? "agent",
+            ...(foundItem.senderThreadId === undefined
+              ? {}
+              : { senderThreadId: foundItem.senderThreadId }),
+          },
+          ...(signer === undefined ? {} : { signer }),
+          sentAt: foundItem.sentAt ?? parsed.statement.sent ?? parsed.statement.date,
+          signedAt: parsed.statement.date,
+          signature: checked,
+          ...(answers.length > 0 ? { answers } : {}),
+          ...(input.focus === undefined ? {} : { focus: input.focus }),
+          ...(overridden === undefined ? {} : { overridden }),
+          laterFromSigner,
+          ...(chips.length > 0 ? { chips } : {}),
+          ...(input.carriedText !== undefined && input.carriedText !== parsed.words
+            ? { carriedText: input.carriedText }
+            : {}),
+        };
+      }
+    }
+    const flattened = yield* expandRemoteNested(fullText);
+    if (flattened !== null) return flattened;
+    const laterFromSigner = countLaterFromRemoteItems(foundItem, collectedItems, undefined);
+    const overridden = yield* overrideOf(source);
+    return {
+      found: "original",
+      source,
+      text: fullText,
+      author: {
+        createdBy: foundItem.createdBy ?? "agent",
+        ...(foundItem.senderThreadId === undefined
+          ? {}
+          : { senderThreadId: foundItem.senderThreadId }),
+      },
+      sentAt: foundItem.sentAt ?? foundItem.updatedAt,
+      attestedBy: input.environmentId,
+      ...(input.focus === undefined ? {} : { focus: input.focus }),
+      ...(overridden === undefined ? {} : { overridden }),
+      laterFromSigner,
+      ...(input.carriedText !== undefined && input.carriedText !== fullText
+        ? { carriedText: input.carriedText }
+        : {}),
+    };
+  });
+
+  const resolveBlockWithThreeRows = Effect.fn("QuoteResolver.resolveBlockWithThreeRows")(function* (
+    block: FoundSignedBlock,
+    options: {
+      readonly caller?: QuoteCallerContext | undefined;
+      readonly focus?: string | undefined;
+      readonly attestedBy?: EnvironmentId | undefined;
+      readonly remoteDeadline?: number | undefined;
+      readonly nested?: Quote[];
+      readonly seenSources?: Set<string>;
+    },
+  ): Effect.fn.Return<Quote> {
+    const localEnvId = yield* localEnvironmentId;
+    const source: MessageRef = {
+      environmentId: block.statement.to.environmentId,
+      threadId: block.statement.to.threadId,
+      messageId: block.statement.id,
+    };
+    const externalUntrusted = options.caller?.externalUntrusted === true;
+
+    const sqlHit = yield* findLocalMessageLocationBySql({
+      armored: block.armored,
+      externalUntrusted,
+      ...(block.statement.to.environmentId === localEnvId
+        ? { messageId: block.statement.id, threadId: block.statement.to.threadId }
+        : {}),
+    });
+    const sameThreadForExternal =
+      options.caller?.threadId !== undefined &&
+      block.statement.to.environmentId === localEnvId &&
+      block.statement.to.threadId === options.caller.threadId;
+    const localThreadId =
+      sqlHit?.threadId ??
+      ((!externalUntrusted || sameThreadForExternal) &&
+      block.statement.to.environmentId === localEnvId
+        ? block.statement.to.threadId
+        : undefined);
+    const localMessageId = sqlHit?.messageId ?? block.statement.id;
+    if (localThreadId !== undefined) {
+      const shell = yield* loadLocalThreadShell(localThreadId);
+      if (shell !== null) {
+        const records = yield* threads
+          .getProjectThreadRecords({ projectId: shell.projectId, threadId: shell.id }, [
+            "messages",
+            "turnItems",
+          ])
+          .pipe(Effect.orElseSucceed(() => null));
+        const target = records?.messages.find((candidate) => candidate.id === localMessageId);
+        if (records !== null && target !== undefined) {
+          return yield* buildLocalOriginalQuote({
+            threadId: shell.id,
+            message: target,
+            messages: records.messages,
+            turnItems: records.turnItems,
+            ...(options.focus === undefined ? {} : { focus: options.focus }),
+            carriedText: block.words,
+            peerAnswers: options.caller?.peerAnswers,
+          });
+        }
+      }
+    }
+
+    const peerMeta = options.caller?.peerSignedQuotesMeta?.find(
+      (candidate) => candidate.messageId === block.statement.id,
+    );
+    const peerOwnsOriginal =
+      options.attestedBy !== undefined &&
+      (peerMeta !== undefined
+        ? peerMeta.isOriginal
+        : block.statement.to.environmentId === options.attestedBy);
+
+    if (options.attestedBy !== undefined && peerOwnsOriginal) {
+      const checked = yield* checkBlockLocally(block);
+      const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
+      const chips = chipsFromCarriedBlock(block, peerMeta?.chips);
+      const author = peerMeta?.author ?? { createdBy: "user" as const };
+      const laterFromSigner = peerMeta?.laterFromSigner ?? { signed: 0, unsigned: 0 };
+      if (checked?.verdict.is === "unknown_key") {
+        const overridden = yield* overrideOf(source);
+        return {
+          found: "original",
+          source,
+          text: block.words,
+          author,
+          attestedBy: options.attestedBy,
+          ...(answers.length > 0
+            ? {
+                answers: answers.map(({ messageId, text }) => ({
+                  messageId,
+                  text,
+                  covered: false,
+                })),
+              }
+            : {}),
+          ...(chips.length > 0 ? { chips } : {}),
+          ...(overridden === undefined ? {} : { overridden }),
+          sentAt: block.statement.sent ?? block.statement.date,
+          laterFromSigner,
+          ...(options.focus === undefined ? {} : { focus: options.focus }),
+        };
+      }
+      if (checked?.verdict.is === "bad" && checked.verdict.why === "key_removed") {
+        const roster = yield* currentRoster;
+        const removedKey = removedKeyFromRoster(checked, roster);
+        const overridden = yield* overrideOf(source);
+        return {
+          found: "original",
+          source,
+          text: block.words,
+          author,
+          ...(removedKey === undefined ? {} : { removedKey }),
+          sentAt: block.statement.sent ?? block.statement.date,
+          signedAt: block.statement.date,
+          signature: checked,
+          ...(answers.length > 0 ? { answers } : {}),
+          ...(options.focus === undefined ? {} : { focus: options.focus }),
+          ...(overridden === undefined ? {} : { overridden }),
+          laterFromSigner,
+          ...(chips.length > 0 ? { chips } : {}),
+        };
+      }
+      if (checked?.verdict.is === "valid") {
+        const roster = yield* currentRoster;
+        const signer = signerFromRoster(checked, roster);
+        const overridden = yield* overrideOf(source, checked);
+        return {
+          found: "original",
+          source,
+          text: block.words,
+          author,
+          ...(signer === undefined ? {} : { signer }),
+          sentAt: block.statement.sent ?? block.statement.date,
+          signedAt: block.statement.date,
+          signature: checked,
+          ...(answers.length > 0 ? { answers } : {}),
+          ...(options.focus === undefined ? {} : { focus: options.focus }),
+          ...(overridden === undefined ? {} : { overridden }),
+          laterFromSigner,
+          ...(chips.length > 0 ? { chips } : {}),
+        };
+      }
+      return {
+        found: "not_found",
+        text: block.words,
+        claimed: source,
+      };
+    }
+
+    const mayReachLinks =
+      options.caller?.linkedEnvironments !== false &&
+      options.caller?.linkOriginSessionId === undefined;
+    const checkedForExternal = externalUntrusted ? yield* checkBlockLocally(block) : undefined;
+    const externalMayLookupRemote =
+      !externalUntrusted ||
+      checkedForExternal?.verdict.is === "valid" ||
+      (checkedForExternal?.verdict.is === "bad" &&
+        checkedForExternal.verdict.why === "key_removed");
+    if (
+      block.statement.to.environmentId !== localEnvId &&
+      mayReachLinks &&
+      externalMayLookupRemote
+    ) {
+      const remoteOriginal = yield* lookupRemoteMessage({
+        environmentId: block.statement.to.environmentId,
+        threadId: block.statement.to.threadId,
+        messageId: block.statement.id,
+        ...(options.focus === undefined ? {} : { focus: options.focus }),
+        carriedText: block.words,
+        remoteDeadline: options.remoteDeadline,
+        peerAnswers: options.caller?.peerAnswers,
+        caller: options.caller,
+        ...(options.nested === undefined ? {} : { nested: options.nested }),
+        ...(options.seenSources === undefined ? {} : { seenSources: options.seenSources }),
+      });
+      if (
+        remoteOriginal !== null &&
+        (!externalUntrusted ||
+          (remoteOriginal.found !== "not_found" && remoteOriginal.signature !== undefined))
+      ) {
+        return remoteOriginal;
+      }
+    }
+
+    const checked = externalUntrusted ? checkedForExternal : yield* checkBlockLocally(block);
+    const carriedAuthor = peerMeta?.author ?? { createdBy: "user" as const };
+    const carriedLater = peerMeta?.laterFromSigner ?? { signed: 0, unsigned: 0 };
+    if (
+      checked !== undefined &&
+      checked.verdict.is === "bad" &&
+      checked.verdict.why === "key_removed"
+    ) {
+      const roster = yield* currentRoster;
+      const removedKey = removedKeyFromRoster(checked, roster);
+      const overridden = yield* overrideOf(source);
+      const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
+      const chips = chipsFromCarriedBlock(block, peerMeta?.chips);
+      return {
+        found: "carried",
+        source,
+        text: block.words,
+        author: carriedAuthor,
+        ...(removedKey === undefined ? {} : { removedKey }),
+        sentAt: block.statement.sent ?? block.statement.date,
+        signedAt: block.statement.date,
+        signature: checked,
+        ...(answers.length > 0 ? { answers } : {}),
+        ...(options.focus === undefined ? {} : { focus: options.focus }),
+        ...(overridden === undefined ? {} : { overridden }),
+        laterFromSigner: carriedLater,
+        ...(chips.length > 0 ? { chips } : {}),
+      };
+    }
+    if (checked !== undefined && checked.verdict.is === "valid") {
+      const roster = yield* currentRoster;
+      const signer = signerFromRoster(checked, roster);
+      const overridden = yield* overrideOf(source, checked);
+      const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
+      const chips = chipsFromCarriedBlock(block, peerMeta?.chips);
+      return {
+        found: "carried",
+        source,
+        text: block.words,
+        author: carriedAuthor,
+        ...(signer === undefined ? {} : { signer }),
+        sentAt: block.statement.sent ?? block.statement.date,
+        signedAt: block.statement.date,
+        signature: checked,
+        ...(answers.length > 0 ? { answers } : {}),
+        ...(options.focus === undefined ? {} : { focus: options.focus }),
+        ...(overridden === undefined ? {} : { overridden }),
+        laterFromSigner: carriedLater,
+        ...(chips.length > 0 ? { chips } : {}),
+      };
+    }
+
+    return {
+      found: "not_found",
+      text: block.words,
+      claimed: source,
+    };
   });
 
   const readableCaller = Effect.fn("QuoteResolver.readableCaller")(function* (
@@ -1447,6 +1919,7 @@ const make = Effect.gen(function* () {
     request: QuoteRequest,
     index: number,
     nested: Quote[],
+    seenSources: Set<string>,
   ): Effect.fn.Return<QuoteContextRecord, OrchestratorMcpFailure> {
     const localEnvId = yield* localEnvironmentId;
     const focus = "focus" in request ? request.focus : undefined;
@@ -1476,6 +1949,8 @@ const make = Effect.gen(function* () {
         caller,
         ...(focus === undefined ? {} : { focus }),
         attestedBy: caller.attestedBy,
+        nested,
+        seenSources,
       });
       if (focus !== undefined && quote.found !== "not_found" && !quote.text.includes(focus)) {
         return yield* new OrchestratorMcpFailure({
@@ -1483,6 +1958,7 @@ const make = Effect.gen(function* () {
           message: "Quote focus must match an exact passage of the quoted message.",
         });
       }
+      seenSources.add(quoteSourceKey(quote));
       const seed =
         quote.found === "not_found"
           ? `${parsed.statement.id}_${index}`
@@ -1513,6 +1989,7 @@ const make = Effect.gen(function* () {
         ...(focus === undefined ? {} : { focus }),
         nested,
         visited: new Set<string>(),
+        seenSources,
       });
     } else {
       if (caller.linkedEnvironments === false || caller.linkOriginSessionId !== undefined) {
@@ -1527,6 +2004,9 @@ const make = Effect.gen(function* () {
         messageId: request.messageId,
         ...(focus === undefined ? {} : { focus }),
         peerAnswers: caller.peerAnswers,
+        caller,
+        nested,
+        seenSources,
       });
     }
 
@@ -1542,6 +2022,7 @@ const make = Effect.gen(function* () {
         message: "Quote focus must match an exact passage of the quoted message.",
       });
     }
+    seenSources.add(quoteSourceKey(quote));
     const seed =
       quote.found === "not_found"
         ? `${request.messageId}_${index}`
@@ -1554,24 +2035,38 @@ const make = Effect.gen(function* () {
   )(function* (caller, requests) {
     if (requests.length === 0) return [];
     const readable = yield* readableCaller(caller);
-    const records: QuoteContextRecord[] = [];
+    const topLevel: QuoteContextRecord[] = [];
+    const allNested: Quote[] = [];
+    const seenSources = new Set<string>();
     for (let i = 0; i < requests.length; i += 1) {
       const nested: Quote[] = [];
-      records.push(yield* resolveRequestForMcp(readable, requests[i]!, i, nested));
-      for (const quote of nested) {
-        const request =
-          quote.found === "not_found"
-            ? (quote.claimed ?? { carried: quote.text || "unavailable" })
-            : quote.source;
-        records.push(buildQuoteContextRecord(request, quote, `nested_${i}_${records.length}`));
-      }
+      topLevel.push(yield* resolveRequestForMcp(readable, requests[i]!, i, nested, seenSources));
+      allNested.push(...nested);
     }
-    return records;
+    const emittedKeys = new Set<string>(
+      topLevel.flatMap((record) =>
+        record.quote === undefined ? [] : [quoteSourceKey(record.quote)],
+      ),
+    );
+    const nestedRecords: QuoteContextRecord[] = [];
+    for (const quote of allNested) {
+      const key = quoteSourceKey(quote);
+      if (emittedKeys.has(key)) continue;
+      emittedKeys.add(key);
+      const request =
+        quote.found === "not_found"
+          ? (quote.claimed ?? { carried: quote.text || "unavailable" })
+          : quote.source;
+      nestedRecords.push(
+        buildQuoteContextRecord(request, quote, `nested_${topLevel.length + nestedRecords.length}`),
+      );
+    }
+    return [...topLevel, ...nestedRecords];
   });
 
   const fromText: QuoteResolver["Service"]["fromText"] = Effect.fn("QuoteResolver.fromText")(
     function* (text, caller) {
-      const blocks = signedBlock.find(text);
+      const blocks = signedBlock.find(text).slice(0, MAX_EXTRACTED_QUOTES);
       if (blocks.length === 0) {
         return { text, records: [] };
       }
@@ -1643,7 +2138,7 @@ const make = Effect.gen(function* () {
           : {}),
         ...(item.focus === undefined ? {} : { focus: item.focus }),
         ...(overridden === undefined ? {} : { overridden }),
-        laterFromSigner: { signed: 0, unsigned: 0 },
+        laterFromSigner: item.laterFromSigner ?? { signed: 0, unsigned: 0 },
         ...(item.chips !== undefined && item.chips.length > 0 ? { chips: item.chips } : {}),
       };
       const request: QuoteRequest = {
@@ -1677,6 +2172,28 @@ const make = Effect.gen(function* () {
                 }
               : {}),
           };
+        }
+        if ("messageId" in request) {
+          if (
+            parsed.statement.id !== request.messageId ||
+            (request.threadId !== undefined && parsed.statement.to.threadId !== request.threadId) ||
+            (request.environmentId !== undefined &&
+              parsed.statement.to.environmentId !== request.environmentId)
+          ) {
+            return {
+              found: "not_found" as const,
+              text: parsed.words,
+              ...(request.threadId === undefined
+                ? {}
+                : {
+                    claimed: {
+                      environmentId: request.environmentId ?? localEnvId,
+                      threadId: request.threadId,
+                      messageId: request.messageId,
+                    },
+                  }),
+            };
+          }
         }
         const resolved = yield* resolveBlockWithThreeRows(parsed, { caller, focus });
         if (focus !== undefined && resolved.found !== "not_found" && !resolved.text.includes(focus))
@@ -1717,6 +2234,7 @@ const make = Effect.gen(function* () {
               messageId: request.messageId,
               ...(focus === undefined ? {} : { focus }),
               peerAnswers: caller?.peerAnswers,
+              caller,
             });
       if (quote === null) {
         return {
@@ -1766,7 +2284,7 @@ const make = Effect.gen(function* () {
     "QuoteResolver.rawAnswersFor",
   )(function* (records) {
     const localEnvId = yield* localEnvironmentId;
-    const byId = new Map<MessageId, string>();
+    const byId = new Map<MessageId, PeerAttestedQuoteAnswer>();
     const byThread = new Map<ThreadId, Set<MessageId>>();
     for (const record of records) {
       const quote = record.quote;
@@ -1781,10 +2299,17 @@ const make = Effect.gen(function* () {
         }
         byThread.set(quote.source.threadId, set);
       } else {
+        const shaById = new Map(statementAnswers.map((answer) => [answer.id, answer.sha256]));
         for (const answer of quote.answers ?? []) {
-          if (!byId.has(answer.messageId)) {
-            byId.set(answer.messageId, answer.text);
+          if (byId.has(answer.messageId)) continue;
+          if (answer.text === ANSWER_UNAVAILABLE_TEXT) continue;
+          const expectedSha = shaById.get(answer.messageId);
+          if (expectedSha !== undefined) {
+            if (canonicalAnswerSha256(answer.text) !== expectedSha) continue;
+          } else if (answer.text.includes("more characters; read the rest with t3_thread_read")) {
+            continue;
           }
+          byId.set(answer.messageId, { messageId: answer.messageId, text: answer.text });
         }
       }
     }
@@ -1799,22 +2324,31 @@ const make = Effect.gen(function* () {
         .pipe(Effect.orElseSucceed(() => null));
       if (loaded === null) continue;
       const msgMap = new Map(loaded.messages.map((m) => [m.id as string, m.text] as const));
-      const reqMap = new Map<string, string>();
+      const reqMap = new Map<string, { readonly text: string; readonly hashValue: unknown }>();
       for (const item of loaded.turnItems) {
         if (item.type === "user_input_request" || item.type === "approval_request") {
-          const value = turnItemRequestAnswerValue(item).text;
+          const value = turnItemRequestAnswerValue(item);
           reqMap.set(item.requestId, value);
           reqMap.set(item.id, value);
         }
       }
       for (const answerId of answerIds) {
-        const raw = msgMap.get(answerId) ?? reqMap.get(answerId);
-        if (raw !== undefined) {
-          byId.set(answerId, raw);
+        const msgText = msgMap.get(answerId);
+        if (msgText !== undefined) {
+          byId.set(answerId, { messageId: answerId, text: msgText });
+          continue;
+        }
+        const req = reqMap.get(answerId);
+        if (req !== undefined) {
+          byId.set(answerId, {
+            messageId: answerId,
+            text: req.text,
+            ...(typeof req.hashValue === "string" ? {} : { hashValue: req.hashValue }),
+          });
         }
       }
     }
-    return [...byId.entries()].map(([messageId, text]) => ({ messageId, text }));
+    return [...byId.values()];
   });
 
   return QuoteResolver.of({
@@ -1847,6 +2381,70 @@ export const outgoing = (resolver: QuoteResolver["Service"]) =>
       );
     }
     return appendQuoteReferences(text, records);
+  });
+
+export const resolveIntake = (resolver: QuoteResolver["Service"]) =>
+  Effect.fn("QuoteResolver.resolveIntake")(function* (input: {
+    readonly caller: QuoteCallerContext;
+    readonly text: string;
+    readonly context?: OrchestrationMessageContext | undefined;
+    readonly hasSignature?: boolean | undefined;
+  }) {
+    const existingRecords = input.context?.records ?? [];
+    const existingQuoteRequests = new Set<string>();
+    const resolvedRecords: ComposerContextRecord[] = [];
+    let changed = false;
+    for (const record of existingRecords) {
+      if (record.kind === "quote" && "request" in record) {
+        if (record.request.carried !== undefined) {
+          existingQuoteRequests.add(record.request.carried);
+        }
+        if ("messageId" in record.request) {
+          existingQuoteRequests.add(record.request.messageId);
+        }
+        const quote = yield* resolver
+          .resolveOne(record.request, input.caller)
+          .pipe(Effect.orElseSucceed(() => ({ found: "not_found" as const, text: "" })));
+        resolvedRecords.push({ ...record, quote });
+        changed = true;
+        continue;
+      }
+      resolvedRecords.push(record);
+    }
+    const baseContext: OrchestrationMessageContext | undefined =
+      input.context === undefined
+        ? undefined
+        : changed
+          ? { ...input.context, records: resolvedRecords }
+          : input.context;
+    if (input.hasSignature) {
+      return { text: input.text, context: baseContext };
+    }
+    const scanned = yield* resolver.fromText(input.text, input.caller).pipe(
+      Effect.orElseSucceed(() => ({
+        text: input.text,
+        records: [] as ReadonlyArray<QuoteContextRecord>,
+      })),
+    );
+    const room = Math.max(0, COMPOSER_CONTEXT_MAX_RECORDS - resolvedRecords.length);
+    const fresh = scanned.records
+      .filter((record) => {
+        if (
+          record.request.carried !== undefined &&
+          existingQuoteRequests.has(record.request.carried)
+        ) {
+          return false;
+        }
+        if ("messageId" in record.request && existingQuoteRequests.has(record.request.messageId)) {
+          return false;
+        }
+        return true;
+      })
+      .slice(0, room);
+    if (fresh.length === 0) {
+      return { text: input.text, context: baseContext };
+    }
+    return appendQuoteReferences(input.text, fresh, baseContext);
   });
 
 export const layer = Layer.effect(QuoteResolver, make);

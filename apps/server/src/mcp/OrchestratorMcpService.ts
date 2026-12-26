@@ -1568,6 +1568,7 @@ function previewQuotes(
 function timelineItem(input: {
   readonly row: OrchestrationV2ThreadProjection["visibleTurnItems"][number];
   readonly maxChars: number;
+  readonly maxQuotes?: number;
   readonly textOffset?: number;
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
   readonly roster?: IdentityRosterSnapshot;
@@ -1615,19 +1616,23 @@ function timelineItem(input: {
   const standing = annotated
     ? messageStanding(message, input.roster ?? EMPTY_IDENTITY_ROSTER_SNAPSHOT)
     : undefined;
+  const cappedQuotes =
+    input.maxQuotes === undefined ? allQuotes : allQuotes.slice(0, input.maxQuotes);
   const quotes =
-    input.textOffset !== undefined
-      ? allQuotes
-      : previewQuotes(
-          allQuotes,
-          input.row.sourceItemId,
-          input.maxChars - (text?.slice(offset, end).length ?? 0),
-        );
+    offset > 0
+      ? []
+      : input.textOffset !== undefined
+        ? cappedQuotes
+        : previewQuotes(
+            cappedQuotes,
+            input.row.sourceItemId,
+            input.maxChars - (text?.slice(offset, end).length ?? 0),
+          );
   return {
     ...(message && (annotated || input.peerRead)
       ? { sentAt: DateTime.formatIso(message.createdAt) }
       : {}),
-    ...(quotes.length < allQuotes.length ? { quoteCount: allQuotes.length } : {}),
+    ...(offset === 0 && quotes.length < allQuotes.length ? { quoteCount: allQuotes.length } : {}),
     position: input.row.position,
     visibility: input.row.visibility,
     sourceThreadId: input.row.sourceThreadId,
@@ -1685,12 +1690,27 @@ function timelineItemWithin(
   input: Parameters<typeof timelineItem>[0],
   maxBytes: number,
 ): OrchestratorMcpThreadTimelineItem {
-  const longestText = (title: string | null) => {
-    const withText = (maxChars: number) => ({ ...timelineItem({ ...input, maxChars }), title });
+  const longestText = (title: string | null, maxQuotes?: number) => {
+    const withText = (maxChars: number) => ({
+      ...timelineItem({
+        ...input,
+        maxChars,
+        ...(maxQuotes === undefined ? {} : { maxQuotes }),
+      }),
+      title,
+    });
     const chars = longestFitting(2, input.maxChars - 1, (n) => jsonBytes(withText(n)) <= maxBytes);
     return withText(Math.max(chars, 1));
   };
-  const item = longestText(input.row.item.title);
+  let item = longestText(input.row.item.title);
+  if (jsonBytes(item) > maxBytes && item.quotes !== undefined && item.quotes.length > 1) {
+    const fittingQuotes = longestFitting(
+      1,
+      item.quotes.length - 1,
+      (count) => jsonBytes(longestText(input.row.item.title, count)) <= maxBytes,
+    );
+    item = longestText(input.row.item.title, Math.max(fittingQuotes, 1));
+  }
   const title = item.title;
   if (title === null || jsonBytes(item) <= maxBytes) return item;
   // Half the budget for the title keeps `textOffset` pages of the text useful.
@@ -1701,7 +1721,10 @@ function timelineItemWithin(
     title.length - 1,
     (n) => jsonBytes({ ...item, title: cutTitle(n) }) <= maxBytes / 2,
   );
-  return longestText(cutTitle(Math.max(titleChars, 0)));
+  return longestText(
+    cutTitle(Math.max(titleChars, 0)),
+    item.quotes === undefined ? undefined : item.quotes.length,
+  );
 }
 
 /**
@@ -4462,6 +4485,9 @@ const make = Effect.gen(function* () {
                   .getThreadShell(threadId)
                   .pipe(Effect.mapError(threadManagementFailure))
               : null;
+            const hasPromptOrQuotes =
+              request.prompt !== undefined ||
+              (request.quotes !== undefined && request.quotes.length > 0);
             const target = yield* resolveStartTarget(
               {
                 parent,
@@ -4472,14 +4498,33 @@ const make = Effect.gen(function* () {
                 skipProjectEnablementFilter: isRetryOfAcceptedCreation,
                 skipAgentModeRefusal: isRetryOfAcceptedCreation,
               },
-              request.prompt === undefined ? "nothing-starts" : "never",
+              hasPromptOrQuotes ? "never" : "nothing-starts",
             );
-            return { request, index, commandId, threadId, isRetryOfAcceptedCreation, target };
+            const quotedInitial = hasPromptOrQuotes
+              ? yield* resolveOutgoingQuotes(scope, request.prompt ?? "", request.quotes)
+              : undefined;
+            return {
+              request,
+              index,
+              commandId,
+              threadId,
+              isRetryOfAcceptedCreation,
+              target,
+              quotedInitial,
+            };
           }),
         );
         const created = yield* Effect.forEach(
           planned,
-          ({ request, index, commandId, threadId, isRetryOfAcceptedCreation, target }) =>
+          ({
+            request,
+            index,
+            commandId,
+            threadId,
+            isRetryOfAcceptedCreation,
+            target,
+            quotedInitial,
+          }) =>
             Effect.gen(function* () {
               const runtimeMode = yield* resolveRuntimeMode(
                 parent.thread.runtimeMode,
@@ -4497,12 +4542,6 @@ const make = Effect.gen(function* () {
                 title: request.title,
                 index,
               });
-              const hasPromptOrQuotes =
-                request.prompt !== undefined ||
-                (request.quotes !== undefined && request.quotes.length > 0);
-              const quotedInitial = hasPromptOrQuotes
-                ? yield* resolveOutgoingQuotes(scope, request.prompt ?? "", request.quotes)
-                : undefined;
               const initialMessage =
                 quotedInitial === undefined
                   ? undefined

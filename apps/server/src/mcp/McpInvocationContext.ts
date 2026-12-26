@@ -10,6 +10,7 @@ import {
   type OrchestrationV2LinkedSender,
   type PeerAttestedQuote,
   type PeerAttestedQuoteAnswer,
+  type PeerSignedQuoteMeta,
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -64,6 +65,7 @@ export interface McpClientCaller {
   readonly peerEnvironmentId?: EnvironmentId | undefined;
   readonly peerAttestedQuotes?: ReadonlyArray<PeerAttestedQuote> | undefined;
   readonly peerQuoteAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer> | undefined;
+  readonly peerSignedQuotesMeta?: ReadonlyArray<PeerSignedQuoteMeta> | undefined;
 }
 
 /**
@@ -102,6 +104,8 @@ export const LINK_LABEL_HEADER = "t3-link-label";
 export const PEER_ATTESTED_QUOTES_META_KEY = "t3/peerAttestedQuotes";
 
 export const PEER_QUOTE_ANSWERS_META_KEY = "t3/peerQuoteAnswers";
+
+export const PEER_SIGNED_QUOTES_META_KEY = "t3/peerSignedQuotesMeta";
 
 export interface ClientModes {
   readonly runtimeMode: RuntimeMode;

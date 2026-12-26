@@ -10,6 +10,7 @@ import {
   OrchestratorMcpThreadWaitResult,
   type PeerAttestedQuote,
   type PeerAttestedQuoteAnswer,
+  type PeerSignedQuoteMeta,
   type PeerLinkError,
   QuoteRequest,
   RuntimeMode,
@@ -273,6 +274,7 @@ const make = Effect.gen(function* () {
     }
     let peerAttestedQuotes: ReadonlyArray<PeerAttestedQuote> | undefined;
     let peerQuoteAnswers: ReadonlyArray<PeerAttestedQuoteAnswer> | undefined;
+    let peerSignedQuotesMeta: ReadonlyArray<PeerSignedQuoteMeta> | undefined;
     if (
       (toolName === "t3_thread_send" || toolName === "t3_thread_launch") &&
       Array.isArray(args.quotes)
@@ -288,6 +290,7 @@ const make = Effect.gen(function* () {
           });
         }
 
+        const topLevelCount = decodedQuotes.value.length;
         const resolvedRecords = yield* quoteResolver.fromRequests(
           QuoteResolver.quoteCallerFromScope(scope),
           decodedQuotes.value,
@@ -297,15 +300,33 @@ const make = Effect.gen(function* () {
           .pipe(Effect.orElseSucceed(() => undefined));
         if (peerInfo?.capabilities.signedMessages === true) {
           const signedOut: Array<Record<string, unknown>> = [];
+          const signedMetaOut: Array<PeerSignedQuoteMeta> = [];
           const attestedOut: Array<PeerAttestedQuote> = [];
-          for (const record of resolvedRecords) {
+          const nestedFallbackBlocks: Array<string> = [];
+          for (let index = 0; index < resolvedRecords.length; index += 1) {
+            const record = resolvedRecords[index]!;
             const quote = record.quote;
-            if (quote === undefined || quote.found === "not_found")
-              return yield* new OrchestratorMcpFailure({
-                code: "invalid_request",
-                message: "Nothing sent: a quote could not be found.",
-              });
-            if (quote.signature !== undefined) {
+            if (quote === undefined || quote.found === "not_found") {
+              if (index < topLevelCount) {
+                return yield* new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: "Nothing sent: a quote could not be found.",
+                });
+              }
+              nestedFallbackBlocks.push(
+                QuoteResolver.formatQuoteAsPlainFallback(quote ?? { found: "not_found", text: "" }),
+              );
+              continue;
+            }
+            const sendAsSigned =
+              quote.signature !== undefined &&
+              (quote.found === "carried" ||
+                quote.signature.verdict.is === "valid" ||
+                (quote.signature.verdict.is === "bad" &&
+                  quote.signature.verdict.why === "key_removed") ||
+                (quote.signature.verdict.is === "unknown_key" &&
+                  quote.author.createdBy === "user"));
+            if (sendAsSigned && quote.signature !== undefined) {
               const carried = yield* Effect.try({
                 try: () =>
                   signedBlock.render(
@@ -329,6 +350,15 @@ const make = Effect.gen(function* () {
                 ...(quote.focus === undefined ? {} : { focus: quote.focus }),
                 carried,
               });
+              signedMetaOut.push({
+                messageId: quote.source.messageId,
+                isOriginal: quote.found === "original",
+                author: quote.author,
+                laterFromSigner: quote.laterFromSigner,
+                ...(quote.chips !== undefined && quote.chips.length > 0
+                  ? { chips: quote.chips }
+                  : {}),
+              });
             } else {
               attestedOut.push({
                 source: quote.source,
@@ -344,6 +374,7 @@ const make = Effect.gen(function* () {
                     }
                   : {}),
                 ...(quote.focus === undefined ? {} : { focus: quote.focus }),
+                laterFromSigner: quote.laterFromSigner,
                 ...(quote.chips !== undefined && quote.chips.length > 0
                   ? { chips: quote.chips }
                   : {}),
@@ -355,8 +386,18 @@ const make = Effect.gen(function* () {
           } else {
             delete args.quotes;
           }
+          if (signedMetaOut.length > 0) {
+            peerSignedQuotesMeta = signedMetaOut;
+          }
           if (attestedOut.length > 0) {
             peerAttestedQuotes = attestedOut;
+          }
+          if (nestedFallbackBlocks.length > 0) {
+            const existingText = typeof args.message === "string" ? args.message : "";
+            args.message =
+              existingText.trim().length > 0
+                ? `${existingText}\n\n${nestedFallbackBlocks.join("\n\n")}`
+                : nestedFallbackBlocks.join("\n\n");
           }
           const rawAnswers = yield* quoteResolver.rawAnswersFor(resolvedRecords);
           if (rawAnswers.length > 0) {
@@ -398,6 +439,7 @@ const make = Effect.gen(function* () {
       ...(sender === undefined ? {} : { sender }),
       ...(peerAttestedQuotes === undefined ? {} : { peerAttestedQuotes }),
       ...(peerQuoteAnswers === undefined ? {} : { peerQuoteAnswers }),
+      ...(peerSignedQuotesMeta === undefined ? {} : { peerSignedQuotesMeta }),
       spendsSpareTokens,
       success: success as Schema.Decoder<A>,
       ...requiredCapability(toolName, args),

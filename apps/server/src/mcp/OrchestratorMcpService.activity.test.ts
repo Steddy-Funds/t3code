@@ -37,6 +37,12 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as Identity from "../identity/index.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -1776,5 +1782,222 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
         expect(sends).toEqual([delegatedChildId]);
       }).pipe(Effect.provide(layer));
     }),
+  );
+
+  it.effect(
+    "readThread keeps full itemId quotes within the 30KB response budget and omits quotes on textOffset > 0",
+    () =>
+      Effect.gen(function* () {
+        const shell = makeShell({ threadId: parentThreadId, title: "Parent" });
+        const id = MessageId.make("msg-big-quotes");
+        const itemId = TurnItemId.make("item-big-quotes");
+        const projection = makeProjection(shell);
+        const source = { environmentId, threadId: parentThreadId, messageId: id };
+        const bodyText = "x".repeat(400);
+        const row = makeAssistantMessageTimelineRow({
+          position: 0,
+          sourceThreadId: parentThreadId,
+          sourceItemId: itemId,
+          messageId: id,
+          text: bodyText,
+        });
+        const quotes = Array.from({ length: 6 }, (_, idx) => ({
+          kind: "quote" as const,
+          version: 1 as const,
+          contextId: ComposerContextId.make(`quote_${idx}`),
+          label: `quote ${idx}`,
+          request: source,
+          quote: {
+            found: "original" as const,
+            source,
+            text: `${idx}:` + "a".repeat(8_000),
+            author: { createdBy: "user" as const },
+            sentAt: DateTime.formatIso(now),
+            laterFromSigner: { signed: 0, unsigned: 0 },
+          },
+        }));
+        const layer = layerService({
+          getThreadShell: () => Effect.succeed(shell),
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...projection,
+              messages: [
+                {
+                  threadId: parentThreadId,
+                  id,
+                  text: bodyText,
+                  createdBy: "user" as const,
+                  creationSource: "mcp" as const,
+                  role: "user" as const,
+                  attachments: [],
+                  streaming: false,
+                  runId: null,
+                  nodeId: null,
+                  createdAt: now,
+                  updatedAt: now,
+                  context: { version: 1 as const, records: quotes },
+                },
+              ],
+            }),
+          getProjectThreadRecords: () => Effect.succeed(projection),
+          getTimelinePage: () =>
+            Effect.succeed({ items: [row], totalItems: 1, hasMore: false, hasEarlier: false }),
+          getRunCount: () => Effect.succeed(0),
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const full = yield* service.readThread(makeScope(), {
+            threadId: parentThreadId,
+            itemId,
+          });
+          const encoded = yield* encodeThreadRead(full);
+          expect(Buffer.byteLength(JSON.stringify(encoded), "utf8")).toBeLessThanOrEqual(30_000);
+          expect(full.items[0]?.quoteCount).toBe(6);
+          expect(full.items[0]?.quotes?.length ?? 0).toBeGreaterThan(0);
+          expect(full.items[0]?.quotes?.length ?? 0).toBeLessThan(6);
+          expect(full.items[0]?.quotes?.every((q) => q.found === "original")).toBe(true);
+
+          const laterSlice = yield* service.readThread(makeScope(), {
+            threadId: parentThreadId,
+            itemId,
+            textOffset: 100,
+          });
+          expect(laterSlice.items[0]).not.toHaveProperty("quotes");
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect(
+    "createThreads validates quotes before creating any thread and treats quote-only entries as starting work",
+    () =>
+      Effect.gen(function* () {
+        const parentShell = makeShell({ threadId: parentThreadId, title: "Parent" });
+        const dispatched: Array<OrchestrationV2ServerCommand> = [];
+        const layer = layerService({
+          getThreadShell: (id) => Effect.succeed(id === parentThreadId ? parentShell : null),
+          getThreadRecords: () =>
+            Effect.succeed(
+              makeProjection(parentShell, {
+                runs: [
+                  makeRun({ id: activeRunId, ordinal: 1, status: "running", rootNodeId: taskId }),
+                ],
+              }),
+            ),
+          getProjectThreadRecords: () =>
+            Effect.succeed(
+              makeProjection(parentShell, {
+                runs: [
+                  makeRun({ id: activeRunId, ordinal: 1, status: "running", rootNodeId: taskId }),
+                ],
+              }),
+            ),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+              return emptyDispatchResult;
+            }),
+        });
+        const readyCodex: ServerProvider = {
+          instanceId: parentInstanceId,
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          installed: true,
+          version: "test",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: DateTime.formatIso(now),
+          models: [{ slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null }],
+          slashCommands: [],
+          skills: [],
+        };
+        const readyCodexAdapter = {
+          instanceId: parentInstanceId,
+          driver: ProviderDriverKind.make("codex"),
+          getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+          planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+          openSession: () => Effect.die("unused"),
+        } as ProviderAdapter.ProviderAdapter["Service"];
+        const mockedThreads = Layer.effect(
+          ThreadManagementService.ThreadManagementService,
+          Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
+            ThreadManagementService.ThreadManagementService.of({
+              ...real,
+              getThreadShell: (id) => Effect.succeed(id === parentThreadId ? parentShell : null),
+              getThreadRecords: () =>
+                Effect.succeed(
+                  makeProjection(parentShell, {
+                    runs: [
+                      makeRun({
+                        id: activeRunId,
+                        ordinal: 1,
+                        status: "running",
+                        rootNodeId: taskId,
+                      }),
+                    ],
+                  }),
+                ),
+              getProjectThreadRecords: () =>
+                Effect.succeed(
+                  makeProjection(parentShell, {
+                    runs: [
+                      makeRun({
+                        id: activeRunId,
+                        ordinal: 1,
+                        status: "running",
+                        rootNodeId: taskId,
+                      }),
+                    ],
+                  }),
+                ),
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  dispatched.push(command);
+                  return emptyDispatchResult;
+                }),
+            }),
+          ),
+        );
+        const layerWithProvider = OrchestratorMcpService.layer.pipe(
+          Layer.provide(Layer.fresh(Identity.QuoteResolver.layer)),
+          Layer.provide(mockedThreads),
+          Layer.provide(
+            Layer.mergeAll(
+              ProviderRegistryMock.layer([readyCodex]),
+              ProviderAdapterRegistry.layerFromAdapters([readyCodexAdapter]),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const quoteOnlyNoProvider = yield* service
+            .createThreads(makeScope(), {
+              threads: [
+                {
+                  title: "Quote only",
+                  quotes: [{ messageId: MessageId.make("any") }],
+                },
+              ],
+            })
+            .pipe(Effect.flip);
+          expect(quoteOnlyNoProvider.code).toBe("provider_unavailable");
+        }).pipe(Effect.provide(layer));
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const failed = yield* service
+            .createThreads(makeScope(), {
+              threads: [
+                { title: "First valid", prompt: "hello" },
+                {
+                  title: "Second missing quote",
+                  quotes: [{ messageId: MessageId.make("does-not-exist") }],
+                },
+              ],
+            })
+            .pipe(Effect.flip);
+          expect(failed.code).toBe("capability_denied");
+          expect(failed.message).toBe("Cannot quote that message.");
+          expect(dispatched.filter((c) => c.type === "thread.create")).toHaveLength(0);
+        }).pipe(Effect.provide(layerWithProvider));
+      }),
   );
 });

@@ -29,6 +29,7 @@ import {
   OrchestratorMcpFailure,
   PeerAttestedQuote,
   PeerAttestedQuoteAnswer,
+  PeerSignedQuoteMeta,
   PreviewAutomationError,
   ProviderInteractionMode,
   type RunId,
@@ -372,6 +373,7 @@ const withPeerIdentity = (
 
 const decodePeerAttestedQuotes = Schema.decodeUnknownOption(Schema.Array(PeerAttestedQuote));
 const decodePeerQuoteAnswers = Schema.decodeUnknownOption(Schema.Array(PeerAttestedQuoteAnswer));
+const decodePeerSignedQuotesMeta = Schema.decodeUnknownOption(Schema.Array(PeerSignedQuoteMeta));
 
 const withPeerQuotes = Effect.fnUntraced(function* (
   invocation: McpInvocationContext.McpInvocationScope,
@@ -393,6 +395,7 @@ const withPeerQuotes = Effect.fnUntraced(function* (
   const meta = params._meta;
   const rawAttested = meta[McpInvocationContext.PEER_ATTESTED_QUOTES_META_KEY];
   const rawAnswers = meta[McpInvocationContext.PEER_QUOTE_ANSWERS_META_KEY];
+  const rawSignedMeta = meta[McpInvocationContext.PEER_SIGNED_QUOTES_META_KEY];
   const peerAttestedQuotes =
     rawAttested === undefined
       ? undefined
@@ -401,13 +404,23 @@ const withPeerQuotes = Effect.fnUntraced(function* (
     rawAnswers === undefined
       ? undefined
       : Option.getOrUndefined(decodePeerQuoteAnswers(rawAnswers));
-  if (peerAttestedQuotes === undefined && peerQuoteAnswers === undefined) return invocation;
+  const peerSignedQuotesMeta =
+    rawSignedMeta === undefined
+      ? undefined
+      : Option.getOrUndefined(decodePeerSignedQuotesMeta(rawSignedMeta));
+  if (
+    peerAttestedQuotes === undefined &&
+    peerQuoteAnswers === undefined &&
+    peerSignedQuotesMeta === undefined
+  )
+    return invocation;
   return {
     ...invocation,
     client: {
       ...invocation.client,
       ...(peerAttestedQuotes === undefined ? {} : { peerAttestedQuotes }),
       ...(peerQuoteAnswers === undefined ? {} : { peerQuoteAnswers }),
+      ...(peerSignedQuotesMeta === undefined ? {} : { peerSignedQuotesMeta }),
     },
   };
 });

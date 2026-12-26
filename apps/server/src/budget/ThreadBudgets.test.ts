@@ -1303,6 +1303,13 @@ describe("what a due date does", () => {
           const under = yield* working(world, "under", { under: top });
           const dueAt = yield* inMinutes(60);
           yield* server.budgets.set(user, { threadId: top, usd: 10, dueAt, hard: true });
+          const writesNothingMore = Effect.gen(function* () {
+            const events = yield* storedEvents;
+            yield* server.refresh;
+            yield* server.refresh;
+            assert.equal(yield* storedEvents, events);
+          });
+
           yield* runOut[first](world, top);
           yield* server.refresh;
           const stoppedAt = pauseOf(yield* threadOf(top))?.causes[0]?.at;
@@ -1317,6 +1324,7 @@ describe("what a due date does", () => {
             yield* whyStopped(under),
             `${says.budget.above} and ${says["due date"].above}`,
           );
+          yield* writesNothingMore;
 
           yield* server.budgets.set(user, {
             threadId: top,
@@ -1328,10 +1336,7 @@ describe("what a due date does", () => {
           assert.equal(pauseOf(yield* threadOf(top))?.causes[0]?.at, stoppedAt);
           assert.lengthOf(yield* linesOf(under), lines);
 
-          const events = yield* storedEvents;
-          yield* server.refresh;
-          yield* server.refresh;
-          assert.equal(yield* storedEvents, events);
+          yield* writesNothingMore;
         }),
       ),
   );

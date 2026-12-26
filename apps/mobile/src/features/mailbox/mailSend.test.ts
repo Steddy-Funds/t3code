@@ -10,6 +10,7 @@ import {
   type MailMessageView,
   type MailReply,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { replyProblem } from "./mailReplyProblem";
@@ -422,5 +423,112 @@ describe("putting off mail", () => {
     respond({ _tag: "Success", value: undefined });
     await sender.delayMail(ref, null);
     expect(sender.getHeldList()).toEqual([]);
+  });
+});
+
+describe("finishMail and undo", () => {
+  it("holds a Done action and undoes it without putting a reply back into the draft", async () => {
+    const backing = memoryBacking();
+    const doneCalls: Array<number> = [];
+    const undoCalls: Array<MailMessageId | null> = [];
+    let putBackCalls = 0;
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(backing, UnclearSendSchema),
+      newId: () => uuidOf(60),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      readMail: async () => mailDetail(),
+      postDone: async (_ref, lastSeen) => {
+        doneCalls.push(lastSeen);
+        return { _tag: "Success", value: HELD };
+      },
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async (_ref, messageId) => {
+        undoCalls.push(messageId);
+        return { _tag: "Success", value: undefined };
+      },
+      clearSentDraft: () => undefined,
+      putBackUndone: () => {
+        putBackCalls += 1;
+      },
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    expect(await sender.finishMail(ref, 1)).toEqual({ state: "sent" });
+    expect(doneCalls).toEqual([1]);
+    const held = sender.getHeldList()[0];
+    expect(held?.kind).toBe("done");
+
+    expect(await sender.undoMail(held!)).toBeNull();
+    expect(undoCalls).toEqual([null]);
+    expect(sender.getHeldList()).toEqual([]);
+    expect(putBackCalls).toBe(0);
+  });
+});
+
+describe("createKeptPerMail storage safety", () => {
+  const EntrySchema = Schema.Struct({ text: Schema.String });
+
+  it("never overwrites disk after a read failure and recovers on a later read", async () => {
+    const existingRaw = JSON.stringify({
+      b: { text: "keep-b" },
+      c: { text: "keep-c" },
+    });
+    let disk: string | null = existingRaw;
+    let shouldFailRead = true;
+    let writeCalls = 0;
+
+    const kept = createKeptPerMail(
+      {
+        read: async () => {
+          if (shouldFailRead) throw new Error("EIO");
+          return disk;
+        },
+        write: async (text) => {
+          writeCalls += 1;
+          disk = text;
+        },
+      },
+      EntrySchema,
+    );
+
+    await kept.ready();
+    kept.write("a", { text: "new-a" });
+    kept.write("b", null);
+    await kept.flush();
+    expect(writeCalls).toBe(0);
+    expect(disk).toBe(existingRaw);
+
+    shouldFailRead = false;
+    await kept.ready();
+    await kept.flush();
+    expect(writeCalls).toBe(1);
+    expect(kept.read()).toEqual({
+      a: { text: "new-a" },
+      c: { text: "keep-c" },
+    });
+    expect(JSON.parse(disk ?? "{}")).toEqual({
+      a: { text: "new-a" },
+      c: { text: "keep-c" },
+    });
+  });
+
+  it("merges untouched disk entries when write runs before ready", async () => {
+    const backing = memoryBacking();
+    backing.raw = JSON.stringify({ b: { text: "from-disk" } });
+    const kept = createKeptPerMail(backing, EntrySchema);
+
+    kept.write("a", { text: "from-memory" });
+    await kept.flush();
+
+    expect(kept.read()).toEqual({
+      a: { text: "from-memory" },
+      b: { text: "from-disk" },
+    });
+    expect(JSON.parse(backing.raw ?? "{}")).toEqual({
+      a: { text: "from-memory" },
+      b: { text: "from-disk" },
+    });
   });
 });

@@ -3,6 +3,8 @@ import {
   EnvironmentId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadShell,
+  ThreadBudgetId,
   ThreadId,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
@@ -45,6 +47,32 @@ interface Shell {
   readonly opens?: { readonly openedAt: number } | null;
   readonly latestRun: { readonly completedAt: string | null } | null;
   readonly wokeAt?: string | null;
+  readonly source?: Pick<
+    OrchestrationV2ThreadShell,
+    "budget" | "lastVisitedAt" | "settledOverride"
+  >;
+}
+
+function overBudget(alertAt: string, seenAt: string | null = null) {
+  const time = DateTime.makeUnsafe;
+  return {
+    settledOverride: null,
+    lastVisitedAt: seenAt === null ? null : time(seenAt),
+    budget: {
+      id: ThreadBudgetId.make("budget"),
+      startedAt: time(at(0)),
+      changedAt: time(at(0)),
+      offsetUsd: 0,
+      usd: 10,
+      dueAt: null,
+      hard: false,
+      wentOnTo: {},
+      usedUsd: 11,
+      warnedPercent: { usd: 100, due: 0 },
+      linked: [],
+      alerts: { over: { key: "budget:over", at: time(alertAt) } },
+    },
+  } satisfies NonNullable<Shell["source"]>;
 }
 
 function at(seconds: number) {
@@ -144,6 +172,23 @@ it("sends an unseen completion without waiting for the throttle", () => {
   t.mount();
   t.update({ updatedAt: at(20), latestRun: { completedAt: at(20) } });
   expect(t.visits.slice(1)).toEqual([{ threadId: t.ref.threadId, visitedAt: at(20) }]);
+});
+
+it("sends an unseen budget alert without waiting for the throttle, and once", () => {
+  using t = setup("thread-budget-alert", {
+    updatedAt: at(10),
+    lastVisitedAt: at(10),
+    latestRun: null,
+  });
+  t.mount();
+  t.update({ updatedAt: at(12), source: overBudget(at(14)) });
+  expect(t.visits.slice(1)).toEqual([{ threadId: t.ref.threadId, visitedAt: at(14) }]);
+
+  t.update({ updatedAt: at(16) });
+  expect(t.visits).toHaveLength(2);
+  t.update({ lastVisitedAt: at(14), source: overBudget(at(14), at(14)) });
+  t.update({ updatedAt: at(18) });
+  expect(t.visits).toHaveLength(2);
 });
 
 it("keeps a mark-unread on the open thread until new activity lands", () => {

@@ -1,24 +1,18 @@
-import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
 import {
   type MailNotificationSnapshot,
   newWaitingMails,
 } from "@t3tools/client-runtime/state/mailNotifications";
-import type { EnvironmentId, MailSummary } from "@t3tools/contracts";
 import * as Notifications from "expo-notifications";
 import { useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { getAgentNotificationDeepLinkOnScreen } from "../agent-awareness/notificationNavigation";
-import { encodeMailDeepLink } from "../agent-awareness/notificationPayload";
+import { ensureAgentAlertsChannel } from "../agent-awareness/notificationPermissions";
 import { mailboxStateAtom, type MailboxState } from "./mailboxState";
+import { deliverMailArrival, type MailArrivalNotice } from "./mailNotificationsCore";
 
-export interface MailArrivalNotice {
-  readonly id: string;
-  readonly title: string;
-  readonly agent: string;
-  readonly deepLink: string;
-}
+export type { MailArrivalNotice };
 
 const ARRIVAL_TOAST_MS = 6_000;
 
@@ -62,36 +56,17 @@ function showMailArrivalNotice(notice: MailArrivalNotice): void {
   }, ARRIVAL_TOAST_MS);
 }
 
-async function notifyNewMail(environmentId: EnvironmentId, mail: MailSummary): Promise<void> {
-  const deepLink = encodeMailDeepLink({
-    environmentId: String(environmentId),
-    mailId: String(mail.id),
-  });
-  if (deepLink === null || deepLink === getAgentNotificationDeepLinkOnScreen()) return;
-  const agent = mailAgentName(mail.origin);
-  if (Platform.OS === "ios" || Platform.OS === "android") {
-    try {
-      const permission = await Notifications.getPermissionsAsync();
-      if (permission.granted) {
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: mail.title,
-            body: agent,
-            sound: true,
-            data: {
-              deepLink,
-              environmentId: String(environmentId),
-              mailId: String(mail.id),
-            },
-          },
-          trigger: Platform.OS === "android" ? { channelId: "agent-alerts" } : null,
-        });
-        return;
-      }
-    } catch {}
-  }
-  showMailArrivalNotice({ id: `${environmentId}:${mail.id}`, title: mail.title, agent, deepLink });
-}
+const deliveryDeps = {
+  get os() {
+    return Platform.OS;
+  },
+  getDeepLinkOnScreen: getAgentNotificationDeepLinkOnScreen,
+  getPermissions: () => Notifications.getPermissionsAsync(),
+  ensureAndroidChannel: ensureAgentAlertsChannel,
+  scheduleNotification: (request: Parameters<typeof Notifications.scheduleNotificationAsync>[0]) =>
+    Notifications.scheduleNotificationAsync(request),
+  showNotice: showMailArrivalNotice,
+};
 
 export function installMailNotifications(): () => void {
   let snapshot: MailNotificationSnapshot | null = null;
@@ -104,7 +79,7 @@ export function installMailNotifications(): () => void {
     snapshot = next;
     if (arrived.length === 0 || AppState.currentState === "background") return;
     for (const mail of arrived) {
-      void notifyNewMail(mailbox.environmentId, mail);
+      void deliverMailArrival(deliveryDeps, mailbox.environmentId, mail);
     }
   };
   onMailboxChange(appAtomRegistry.get(mailboxStateAtom));

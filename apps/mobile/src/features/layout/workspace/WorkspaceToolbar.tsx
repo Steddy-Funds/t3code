@@ -46,9 +46,6 @@ export function WorkspaceToolbar(props: {
   const duoSearch = NATIVE_LIQUID_GLASS_SUPPORTED && isDuoDevice(deviceType);
   const bottomSearch = duoSearch && sidebarTabs !== "picker";
   const compose = useWorkspaceCompose();
-  // The folded Duo has no tab dock, so compose sits in the list's bar.
-  const nativeToolbarCompose =
-    deviceType === "duo-folded" && compose !== null && activeNewTask === null;
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   const focused = useIsFocused();
   const { layout, togglePrimarySidebar } = useAdaptiveWorkspaceLayout();
@@ -56,8 +53,12 @@ export function WorkspaceToolbar(props: {
   const searchRef = useRef<SearchBarCommands>(null);
   const openPullRequestReference = useOpenPullRequestReference();
   const settingsMenu = useSettingsEnvironmentMenu();
-  // The Settings list takes the selected tab's place, so search follows it.
   const selectedTab = workspace.settingsOpen ? "settings" : workspace.state.selectedTab;
+  const nativeToolbarCompose =
+    deviceType === "duo-folded" &&
+    compose !== null &&
+    activeNewTask === null &&
+    selectedTab !== "mail";
   const tab = workspace.state.tabs[selectedTab];
   const hasSearch =
     selectedTab !== "mail" && selectedTab !== "usage" && selectedTab !== "workflows";

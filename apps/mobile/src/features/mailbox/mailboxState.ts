@@ -2,7 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   chosenMailbox,
   createMailboxEnvironmentAtoms,
+  type MailboxAwayKind,
   type MailboxMachine,
+  mailboxReadyAway,
   type MailboxView,
   type StuckMail,
 } from "@t3tools/client-runtime/state/mailbox";
@@ -13,6 +15,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { environmentPresentations } from "../../state/presentation";
+import { serverEnvironment } from "../../state/server";
 
 export const mailboxEnvironment = createMailboxEnvironmentAtoms(connectionAtomRuntime);
 
@@ -72,7 +75,7 @@ export type MailboxState =
       readonly state: "ready";
       readonly environmentId: EnvironmentId;
       readonly name: string;
-      readonly reconnecting: boolean;
+      readonly away: MailboxAwayKind | null;
       readonly view: MailboxView;
     };
 
@@ -106,11 +109,9 @@ export const mailboxStateAtom = Atom.make((get): MailboxState => {
   const { phase } = connection;
   const live = get(mailboxEnvironment.mailbox(environmentId));
   const view = Option.getOrNull(AsyncResult.value(live));
-  if (
-    view !== null &&
-    (phase === "connected" || phase === "connecting" || phase === "reconnecting")
-  ) {
-    return { state: "ready", environmentId, name, reconnecting: phase !== "connected", view };
+  const ready = view !== null ? mailboxReadyAway(phase) : null;
+  if (view !== null && ready !== null) {
+    return { state: "ready", environmentId, name, away: ready.away, view };
   }
   if (phase === "connected" && AsyncResult.isFailure(live) && !live.waiting) {
     return { state: "failed", environmentId, name };
@@ -125,7 +126,18 @@ export const waitingMailCountAtom = Atom.make((get) => {
   return mailbox.state === "ready" ? mailbox.view.counts.open : 0;
 }).pipe(Atom.withLabel("mobile-mailbox:waiting-count"));
 
+export const mailboxSupportsDelayAtom = Atom.make((get) => {
+  const mailbox = get(mailboxStateAtom);
+  if (mailbox.state !== "ready") return false;
+  return (
+    get(serverEnvironment.configValueAtom(mailbox.environmentId))?.environment.capabilities
+      .mailboxDelay === true
+  );
+}).pipe(Atom.withLabel("mobile-mailbox:supports-delay"));
+
 export const useMailboxState = () => useAtomValue(mailboxStateAtom);
+
+export const useMailboxSupportsDelay = () => useAtomValue(mailboxSupportsDelayAtom);
 
 export const useWaitingMailCount = () => useAtomValue(waitingMailCountAtom);
 

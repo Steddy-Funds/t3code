@@ -40,14 +40,17 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
+import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import {
   mailboxEnvironment,
   type MailboxState,
   useMailboxState,
+  useMailboxSupportsDelay,
   useStuckMail,
 } from "./mailboxState";
 import { BringBackMail, mailReturnTime } from "./MailDelay";
 import { MailIcon } from "./MailIcon";
+import { isSelectedMailKey } from "./mailRouteParams";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { StuckMailNotice } from "./StuckMailNotice";
 
@@ -57,17 +60,18 @@ export function MailboxScreen(props: {
   readonly sidebar?: boolean;
   readonly selectedMailKey?: string | null;
 }) {
-  const gt = useGT();
   const primaryColumn = use(NativePrimaryColumnContext);
   const paneRole = usePaneRole();
   const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
   const selectedKey = props.selectedMailKey ?? primaryColumn?.selectedMailKey ?? null;
   const mailbox = useMailboxState();
+  const supportsDelay = useMailboxSupportsDelay();
   const stuck = useStuckMail();
   const [list, setList] = useState<MailList>("waiting");
-  const delayedCount = mailbox.state === "ready" ? mailDelayedCount(mailbox.view.mails) : 0;
+  const delayedCount =
+    mailbox.state === "ready" && supportsDelay ? mailDelayedCount(mailbox.view.mails) : 0;
   if (list === "delayed" && mailbox.state === "ready" && delayedCount === 0) setList("waiting");
-  useHardwareBack(list !== "waiting" && mailbox.state === "ready", () => {
+  useHardwareBack(!sidebar && list !== "waiting" && mailbox.state === "ready", () => {
     setList("waiting");
     return true;
   });
@@ -150,27 +154,13 @@ export function MailboxScreen(props: {
       </ScrollComponent>
       <View
         pointerEvents="box-none"
-        className="absolute inset-x-4 z-50"
+        className="absolute inset-x-4 z-50 gap-2"
         style={{ bottom: noticeBottom }}
         onLayout={(event) => setNoticeHeight(event.nativeEvent.layout.height)}
       >
+        <MailboxAwayNotice />
         <MailUndoNotice openMailKey={selectedKey} />
       </View>
-      {mailbox.state === "ready" && mailbox.reconnecting ? (
-        <View
-          accessibilityLiveRegion="polite"
-          className="px-4 pb-2"
-          style={{
-            position: "absolute",
-            top: Platform.OS === "ios" ? contentTopInset + 4 : 4,
-            right: 0,
-          }}
-        >
-          <Text textRole="caption" className="text-foreground-muted">
-            {gt`Reconnecting…`}
-          </Text>
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -405,8 +395,7 @@ function MailRows(
       }
     >
       {props.mails.map((mail, index) => {
-        const mailKey = `${props.environmentId}:${mail.id}`;
-        const isOpen = props.selectedKey === mailKey;
+        const isOpen = isSelectedMailKey(props.selectedKey, String(props.environmentId), mail.id);
         const icon =
           mail.iconId === undefined
             ? null

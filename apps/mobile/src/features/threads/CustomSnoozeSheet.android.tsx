@@ -41,12 +41,12 @@ import {
   snoozeDateToPickerDate,
   snoozePickerLabels,
 } from "./customSnoozeDate";
-
-type Props = {
-  readonly subject?: "mail" | "thread" | undefined;
-  readonly onClose: () => void;
-  readonly onSnooze: (snoozedUntil: string) => void;
-};
+import {
+  CLEAR_DUE_DATE,
+  DATE_SHEET_WORDS,
+  type DateSheetProps,
+  dateSheetStart,
+} from "./dateSheetPurpose";
 
 const roundedCorner = Shape.RoundedCorner;
 
@@ -64,7 +64,9 @@ function systemUses24HourClock() {
   return requireNativeModule<{ is24HourFormat(): boolean }>("T3NativeControls").is24HourFormat();
 }
 
-export function CustomSnoozeSheet(props: Props) {
+export function CustomSnoozeSheet(props: DateSheetProps) {
+  const words = DATE_SHEET_WORDS[props.purpose ?? "snooze"];
+  const { onClear } = props;
   const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
@@ -81,7 +83,7 @@ export function CustomSnoozeSheet(props: Props) {
   const bodyTypography = useScaledTextRole("footnote");
   const { width: windowWidth } = useWindowDimensions();
   const [mode, setMode] = useState<CustomSnoozeInput["mode"]>("date");
-  const [date, setDate] = useState(() => new Date(Date.now() + 3_600_000));
+  const [date, setDate] = useState(() => dateSheetStart(props));
   const [picker, setPicker] = useState<"date" | "time">("date");
   const [amount, setAmount] = useState(2);
   const [unit, setUnit] = useState<"minutes" | "hours" | "days">("hours");
@@ -154,9 +156,7 @@ export function CustomSnoozeSheet(props: Props) {
                 verticalArrangement={{ spacedBy: 16 }}
                 modifiers={[fillMaxWidth(), padding(24, 24, 24, 16)]}
               >
-                <Text style={titleTypography}>
-                  {props.subject === "mail" ? gt`Put off until` : gt`Custom snooze`}
-                </Text>
+                <Text style={titleTypography}>{m(words.title)}</Text>
                 <RNHostView matchContents={{ vertical: true }} modifiers={[fillMaxWidth()]}>
                   <SegmentedControl
                     variant="card"
@@ -255,6 +255,17 @@ export function CustomSnoozeSheet(props: Props) {
                     {error}
                   </Text>
                 ) : null}
+                {onClear ? (
+                  <TextButton
+                    onClick={() => {
+                      onClear();
+                      props.onClose();
+                    }}
+                    colors={{ contentColor: colors["--color-danger-foreground"] }}
+                  >
+                    <Text style={bodyTypography}>{m(CLEAR_DUE_DATE)}</Text>
+                  </TextButton>
+                ) : null}
                 <Row horizontalArrangement="end" modifiers={[fillMaxWidth()]}>
                   <TextButton
                     onClick={props.onClose}
@@ -266,11 +277,7 @@ export function CustomSnoozeSheet(props: Props) {
                     onClick={submit}
                     colors={{ contentColor: colors["--color-foreground"] }}
                   >
-                    <Text style={bodyTypography}>
-                      {props.subject === "mail"
-                        ? gt`Put off`
-                        : gt({ context: "verb, confirm button" })`Snooze`}
-                    </Text>
+                    <Text style={bodyTypography}>{m(words.confirm)}</Text>
                   </TextButton>
                 </Row>
               </Column>

@@ -35,6 +35,7 @@ import { useImageAssetUrlState } from "../../state/assets";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { ComposerActionRow } from "../threads/ComposerActionRow";
 import { ComposerAttachmentButton } from "../threads/ComposerAttachmentButton";
+import { useReaderClock } from "../threads/useMessageTimeFormatter";
 import { MailCommentStrip } from "./MailCommentStrip";
 import type { MailRef } from "./mailDraft";
 import type { LocalMailUploadFile } from "./mailUpload";
@@ -67,11 +68,14 @@ export function MailComposer(props: {
 }) {
   const gt = useGT();
   const chrome = useComposerChrome();
+  const clock = useReaderClock();
   const { control } = props;
-  const { mailRef, agent, reply, uploads, chips, sending, canReply, seen, send } = control;
+  const { mailRef, agent, reply, uploads, chips, sending, canReply, awayReason, seen, send } =
+    control;
   const { text } = reply;
   const files = filesWithoutMarkedCopies(reply);
   const locked = sending || !canReply;
+  const sendLocked = locked || awayReason !== null;
   const { presentation } = useEnvironmentPresentation(mailRef.environmentId);
   const maxUploadBytes =
     presentation?.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes ??
@@ -79,8 +83,10 @@ export function MailComposer(props: {
   const supportsFiles =
     presentation?.serverConfig?.environment.capabilities.fileAttachments !== undefined;
 
+  let doneId = "t3-done";
+  while (chips.some(({ action }) => action.id === doneId)) doneId = `${doneId}-close`;
   const doneAction: ComposerAction = {
-    id: "t3-done",
+    id: doneId,
     label: gt({ context: "closes a mail" })`Done`,
   };
   const actions: ReadonlyArray<ComposerAction> = [
@@ -89,7 +95,7 @@ export function MailComposer(props: {
   ];
 
   const handleAction = (action: ComposerAction) => {
-    if (action.id === doneAction.id && control.takesDone) {
+    if (action === doneAction) {
       void control.finish();
       return;
     }
@@ -97,7 +103,7 @@ export function MailComposer(props: {
     if (chip) void send(text, seen, chip);
   };
 
-  const submitDisabled = locked || uploads.length > 0 || control.isEmpty;
+  const submitDisabled = sendLocked || uploads.length > 0 || control.isEmpty;
 
   const handlePickMedia = async (source: ComposerMediaSource) => {
     const picked = await pickComposerMedia({
@@ -161,8 +167,9 @@ export function MailComposer(props: {
 
         <ComposerActionRow
           actions={actions}
+          clock={clock}
           onAction={handleAction}
-          disabled={locked || uploads.length > 0}
+          disabled={sendLocked || uploads.length > 0}
         />
 
         <ComposerSurface

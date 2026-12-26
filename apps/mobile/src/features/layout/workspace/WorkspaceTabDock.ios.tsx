@@ -15,9 +15,10 @@ import { useWaitingMailCount } from "../../mailbox/mailboxState";
 const NativeSidebarTabBar = requireNativeView<
   ViewProps & {
     tabs: readonly string[];
-    tabBadges?: Readonly<Record<string, string>>;
+    tabBadges?: ReadonlyArray<{ readonly tab: string; readonly badge: string }>;
     selectedTab: string;
     selectedColor: string;
+    badgeTextColor: string;
     appearance: string;
     showsCompose: boolean;
     composeLabel: string;
@@ -73,7 +74,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
       <NativeSidebarTabBar
         key={tabBarKey}
         tabs={tabs}
-        tabBadges={mailCount > 0 ? { mail: String(mailCount) } : {}}
+        tabBadges={mailCount > 0 ? [{ tab: "mail", badge: String(mailCount) }] : []}
         selectedTab={selectedNavigationTab(
           order,
           workspace.state.selectedTab,
@@ -81,6 +82,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
           hidden,
         )}
         selectedColor={colors["--color-primary"]}
+        badgeTextColor={colors["--color-primary-foreground"]}
         appearance={colorScheme}
         showsCompose={onCompose !== undefined}
         composeLabel={compose?.label ?? ""}

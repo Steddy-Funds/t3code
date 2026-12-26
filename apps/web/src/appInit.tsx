@@ -23,6 +23,7 @@ import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
+import { startMailboxPushSync } from "./mailboxPushSync";
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
@@ -49,6 +50,7 @@ import {
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
+import { reportShownHour12 } from "./lib/backgroundActivityReporter";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
 import { syncDocumentPinchZoomAttribute } from "./lib/pinchZoom";
 import {
@@ -57,6 +59,7 @@ import {
 } from "./lib/windowControlsOverlay";
 import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
+import { resolveHour12 } from "./timestampFormat";
 import { useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { machineIndicator } from "./state/machineResources";
@@ -134,6 +137,12 @@ function startClientAppearance(): void {
   subscribeClientSettings(apply);
   subscribeLocalStorageKey(TYPOGRAPHY_ADVANCED_STORAGE_KEY, apply);
   apply();
+}
+
+function startClockReport(): void {
+  const report = () => reportShownHour12(resolveHour12(getClientSettings().timestampFormat));
+  subscribeClientSettings(report);
+  report();
 }
 
 function readOpenThreadRef(router: AppRouter): ScopedThreadRef | null {
@@ -291,10 +300,12 @@ export function startAppServices(): AppRouter {
   guardDomAgainstPageTranslation();
 
   startClientAppearance();
+  startClockReport();
   startI18n();
   void whenLocaleReady().then(() => startDocumentTitle(router));
   startKeybindingsUpdateToasts();
   startThreadNotifications(appAtomRegistry, router);
+  startMailboxPushSync(appAtomRegistry);
   startHostEnvironmentLookup();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,

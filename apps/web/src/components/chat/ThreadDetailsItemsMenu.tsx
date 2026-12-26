@@ -4,6 +4,7 @@ import {
   updateClientSettings,
   useClientSettings,
 } from "../../hooks/useSettings";
+import { useHasThreadBudgets } from "../../state/threadBudget";
 import { MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator } from "../ui/menu";
 import {
   isDefaultThreadDetailsOrder,
@@ -15,10 +16,16 @@ import {
   THREAD_DETAILS_ITEMS,
 } from "./threadDetailsItems";
 
+export function useThreadDetailsItems() {
+  const hasBudgets = useHasThreadBudgets();
+  return THREAD_DETAILS_ITEMS.filter((item) => item.id !== "budget" || hasBudgets);
+}
+
 /** Menu body that shows and hides thread details items. The card's context menu and Settings share it. */
 export function ThreadDetailsItemsMenuItems() {
   const visibility = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
+  const items = useThreadDetailsItems();
   const m = useMessages();
   return (
     <>
@@ -26,7 +33,7 @@ export function ThreadDetailsItemsMenuItems() {
         <MenuGroupLabel>
           <T>Show in thread details</T>
         </MenuGroupLabel>
-        {THREAD_DETAILS_ITEMS.map((item) => (
+        {items.map((item) => (
           <MenuCheckboxItem
             key={item.id}
             checked={visibility[item.id]}

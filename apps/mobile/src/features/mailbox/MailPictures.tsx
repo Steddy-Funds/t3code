@@ -8,8 +8,16 @@ import type { MailFileView } from "@t3tools/contracts";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { Image } from "expo-image";
 import { part, plural, T, useGT } from "gt-react-native";
-import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import {
+  createContext,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { Pressable, StyleSheet, useWindowDimensions, View, type ViewInstance } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -17,10 +25,31 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { assetImageCacheKey } from "../../lib/assetImageSource";
 import { cn } from "../../lib/cn";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { useImageAssetUrlState } from "../../state/assets";
 import { MailPinCount, useMailPins } from "./MailPins";
 
 const GRID_GAP = 8;
+const CAPTION_ROW_HEIGHT = 24;
+const GROUP_TITLE_HEIGHT = 28;
+const SUMMARY_HEADER_HEIGHT = 36;
+const GROUP_STACK_GAP = 16;
+
+export interface MailViewport {
+  readonly top: number;
+  readonly bottom: number;
+  readonly contentRef?: RefObject<ViewInstance | null>;
+  readonly layoutVersion?: number;
+}
+
+const MailViewportContext = createContext<MailViewport | null>(null);
+
+export function MailViewportProvider(props: {
+  readonly viewport: MailViewport | null;
+  readonly children: ReactNode;
+}) {
+  return <MailViewportContext value={props.viewport}>{props.children}</MailViewportContext>;
+}
 
 function FileAway(props: { readonly file: MailFileView }) {
   const gt = useGT();
@@ -67,12 +96,14 @@ function MailPictureTile(props: {
   readonly message: AgentMailMessage;
   readonly file: MailFileView;
   readonly fit: "tile" | "whole";
+  readonly nearViewport?: boolean;
 }) {
   const gt = useGT();
   const { mailRef, open } = useMailPins();
   const { message, file, fit } = props;
+  const nearViewport = props.nearViewport ?? true;
   const resource =
-    file.state === "here"
+    nearViewport && file.state === "here"
       ? ({ _tag: "mail-file", mailId: mailRef.mailId, sha256: file.sha256 } as const)
       : null;
   const asset = useImageAssetUrlState(mailRef.environmentId, resource);
@@ -106,7 +137,7 @@ function MailPictureTile(props: {
       >
         {file.state !== "here" ? (
           <FileAway file={file} />
-        ) : isBroken ? (
+        ) : !nearViewport ? null : isBroken ? (
           <PictureProblem>
             <T>Couldn't be loaded</T>
           </PictureProblem>
@@ -261,26 +292,104 @@ export function MailFiles(props: {
   );
 }
 
+function chunkRows<Item>(
+  items: ReadonlyArray<Item>,
+  columns: number,
+): ReadonlyArray<ReadonlyArray<Item>> {
+  const rows: Array<ReadonlyArray<Item>> = [];
+  for (let index = 0; index < items.length; index += columns) {
+    rows.push(items.slice(index, index + columns));
+  }
+  return rows;
+}
+
+export function planPictureGroups<File>(
+  groups: ReadonlyArray<MailFileGroup<File>>,
+  columns: number,
+  rowStep: number,
+  groupTops: Readonly<Record<number, number>>,
+) {
+  let estimatedY = groups.length > 1 ? SUMMARY_HEADER_HEIGHT : 0;
+  const planned: Array<{
+    readonly title: string | null;
+    readonly count: number;
+    readonly groupY: number;
+    readonly headerOffset: number;
+    readonly rows: ReadonlyArray<MailFileGroup<File>["files"]>;
+  }> = [];
+  for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
+    const group = groups[groupIndex]!;
+    const groupY = groupTops[groupIndex] ?? estimatedY;
+    const headerOffset = group.title === null ? 0 : GROUP_TITLE_HEIGHT;
+    const rows = chunkRows(group.files, columns);
+    estimatedY = groupY + headerOffset + rows.length * rowStep + GROUP_STACK_GAP;
+    planned.push({
+      title: group.title,
+      count: group.files.length,
+      groupY,
+      headerOffset,
+      rows,
+    });
+  }
+  return planned;
+}
+
 function PictureGroups(props: {
   readonly message: AgentMailMessage;
   readonly groups: ReadonlyArray<MailFileGroup<MailFileView>>;
   readonly count: number;
 }) {
   const gt = useGT();
+  const viewport = use(MailViewportContext);
+  const { width: windowWidth } = useWindowDimensions();
+  const groupRef = useRef<ViewInstance>(null);
   const [containerWidth, setContainerWidth] = useState(0);
-  const columns = containerWidth >= 560 ? 4 : containerWidth >= 340 ? 3 : 2;
-  const tileWidth =
-    containerWidth > 0
-      ? Math.floor((containerWidth - GRID_GAP * (columns - 1)) / columns)
-      : undefined;
+  const [offsetY, setOffsetY] = useState(0);
+  const [groupTops, setGroupTops] = useState<Readonly<Record<number, number>>>({});
+  const contentRef = viewport?.contentRef;
+  const layoutVersion = viewport?.layoutVersion ?? 0;
+
+  const measureOffset = useStableCallback(() => {
+    const host = contentRef?.current;
+    const node = groupRef.current;
+    if (!host || !node || typeof node.measureLayout !== "function") return;
+    node.measureLayout(
+      host,
+      (_x, y) => setOffsetY((current) => (Math.abs(current - y) < 1 ? current : y)),
+      () => undefined,
+    );
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remeasures the picture grid's vertical offset inside the mail scroll view when content height changes
+  useEffect(() => {
+    if (layoutVersion > 0) measureOffset();
+  }, [layoutVersion, measureOffset]);
+
+  const effectiveWidth =
+    containerWidth > 0 ? containerWidth : Math.max(240, Math.min(windowWidth - 32, 720));
+  const columns = effectiveWidth >= 560 ? 4 : effectiveWidth >= 340 ? 3 : 2;
+  const tileWidth = Math.floor((effectiveWidth - GRID_GAP * (columns - 1)) / columns);
+  const rowStep = Math.round((tileWidth * 5) / 8) + CAPTION_ROW_HEIGHT + GRID_GAP;
   const picturesOf = (amount: number) =>
     gt`${plural(
       { count: amount },
       { one: part`${{ count: amount }} picture`, other: part`${{ count: amount }} pictures` },
     )}`;
+  const planned = planPictureGroups(props.groups, columns, rowStep, groupTops);
 
   return (
-    <View className="gap-4" onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}>
+    <View
+      ref={groupRef}
+      collapsable={false}
+      className="gap-4"
+      onLayout={(event) => {
+        const nextWidth = event.nativeEvent.layout.width;
+        if (nextWidth > 0 && Math.abs(nextWidth - containerWidth) >= 1) {
+          setContainerWidth(nextWidth);
+        }
+        measureOffset();
+      }}
+    >
       {props.groups.length > 1 ? (
         <Text textRole="footnote" className="text-foreground-muted">
           {`${picturesOf(props.count)} · ${gt`${plural(
@@ -292,8 +401,19 @@ function PictureGroups(props: {
           )}`}`}
         </Text>
       ) : null}
-      {props.groups.map(({ title, files }) => (
-        <View key={title ?? ""} className="gap-2">
+      {planned.map(({ title, count, groupY, headerOffset, rows }, groupIndex) => (
+        <View
+          key={title ?? ""}
+          className="gap-2"
+          onLayout={(event) => {
+            const nextY = event.nativeEvent.layout.y;
+            setGroupTops((current) =>
+              current[groupIndex] !== undefined && Math.abs(current[groupIndex] - nextY) < 1
+                ? current
+                : { ...current, [groupIndex]: nextY },
+            );
+          }}
+        >
           {title === null ? null : (
             <View className="flex-row items-baseline justify-between gap-3">
               <Text
@@ -305,23 +425,43 @@ function PictureGroups(props: {
                 {title}
               </Text>
               <Text textRole="caption" numberOfLines={1} className="shrink-0 text-foreground-muted">
-                {picturesOf(files.length)}
+                {picturesOf(count)}
               </Text>
             </View>
           )}
-          <View className="flex-row flex-wrap" style={{ gap: GRID_GAP }}>
-            {files.map(({ file, place }) => (
-              <View
-                key={file.name}
-                style={tileWidth !== undefined ? { width: tileWidth } : { width: "48%" }}
-                className="gap-1"
-              >
-                <MailPictureTile message={props.message} file={file} fit="tile" />
-                <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
-                  {`${`${place}`.padStart(2, "0")} · ${file.caption ?? file.name}`}
-                </Text>
-              </View>
-            ))}
+          <View style={{ gap: GRID_GAP }}>
+            {rows.map((row, rowIndex) => {
+              const rowTop = offsetY + groupY + headerOffset + rowIndex * rowStep;
+              const rowBottom = rowTop + rowStep;
+              const nearViewport =
+                viewport === null || (rowBottom >= viewport.top && rowTop <= viewport.bottom);
+              const missing = columns - row.length;
+
+              return (
+                <View
+                  key={row[0]?.file.name ?? rowIndex}
+                  className="flex-row"
+                  style={{ gap: GRID_GAP }}
+                >
+                  {row.map(({ file, place }) => (
+                    <View key={file.name} className="min-w-0 flex-1 gap-1">
+                      <MailPictureTile
+                        message={props.message}
+                        file={file}
+                        fit="tile"
+                        nearViewport={nearViewport}
+                      />
+                      <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+                        {`${`${place}`.padStart(2, "0")} · ${file.caption ?? file.name}`}
+                      </Text>
+                    </View>
+                  ))}
+                  {Array.from({ length: missing }, (_, spacer) => (
+                    <View key={`pad-${spacer}`} className="flex-1" />
+                  ))}
+                </View>
+              );
+            })}
           </View>
         </View>
       ))}

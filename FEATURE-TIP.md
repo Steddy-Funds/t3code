@@ -213,6 +213,9 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A thread's artifacts open beside it: record, notes, all changes, earlier versions (`capabilities.threadArtifacts`; builds on #181)                                                               | #332                                                             | 4f39a77 |
 | Calls that an agent's scripts, evals and apps make count on its thread: `modelEnv` in `t3.json` or project settings, `t3_app_key` for one run with a cap. Needs a gateway with child keys        | #336, #340 (#358)                                                | b2d50fb |
 | Agents offer quick actions above the composer (`t3_quick_actions`): one click sends the message. Web, desktop and both phone apps, in chip rows of their own                                     | #326, #328, #343                                                 | f3bf207 |
+| Human Mailbox, first delivery: agents on any machine mail the user, who answers in a Mail tab, with comments on pictures, and the answer reaches the thread that asked. Web and desktop          | #391                                                             | 03279fc |
+| A thread keeps to a due date, an amount or both: its agent is warned, it stops with all under it, also on linked machines, and goes on with one click (`t3_thread_budget`; builds on #358)       | #386                                                             | 511abf0 |
+| A phone's chat shows its thread's budget above the composer, a turn's summary leaves out agents a budget stopped, and an agent that reads a stopped thread sees why (builds on #386)             | #392, #393, #394, #396 (#397)                                    | 7d2ddbf |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

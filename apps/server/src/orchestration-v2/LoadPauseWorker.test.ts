@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   EventId,
   LOAD_PAUSE_MAX_MS,
+  loadPauseCauseOf,
   type MachineStatusSnapshot,
   type MachineTotalsSummary,
   MessageId,
@@ -234,22 +235,21 @@ const startWorker = (world: World) =>
       Effect.provideService(Orchestrator.OrchestratorV2, {
         ...orchestrator,
         dispatch: (command) =>
-          (command.type === "thread.load-pause.set" && world.failSet.has(command.threadId)) ||
-          (command.type === "thread.load-pause.clear" && world.failClear.has(command.threadId))
+          (command.type === "thread.pause.add" && world.failSet.has(command.threadId)) ||
+          (command.type === "thread.pause.drop" && world.failClear.has(command.threadId))
             ? Effect.die("injected load pause failure")
             : orchestrator.dispatch(command).pipe(
                 Effect.tap(() =>
                   Effect.sync(() =>
                     world.log.push(
-                      command.type === "thread.load-pause.set" ||
-                        command.type === "thread.load-pause.clear"
+                      command.type === "thread.pause.add" || command.type === "thread.pause.drop"
                         ? `${command.type} ${command.threadId}`
                         : command.type,
                     ),
                   ),
                 ),
                 Effect.tap(() =>
-                  command.type === "thread.load-pause.set"
+                  command.type === "thread.pause.add"
                     ? world.afterSet(command.threadId)
                     : Effect.void,
                 ),
@@ -382,11 +382,14 @@ const liveThread = (name: string, tags: ReadonlyArray<string> = ["priority:low"]
 /** Moves past the focus window a thread's creation opens. */
 const pastFocusWindow = TestClock.adjust(LOAD_PAUSE_FOCUS_WINDOW_MS);
 
-const loadPauseOf = (threadId: ThreadId) =>
+const pauseOf = (threadId: ThreadId) =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    return (yield* projections.getThreadShell(threadId))?.loadPause ?? null;
+    return (yield* projections.getThreadShell(threadId))?.pause ?? null;
   });
+
+const containersPausedOf = (threadId: ThreadId) =>
+  pauseOf(threadId).pipe(Effect.map((pause) => loadPauseCauseOf({ pause })?.containersPaused));
 
 /** Runs only the load pause cleanups: provider effects have no provider in this harness. */
 const drainCleanups = Effect.gen(function* () {
@@ -420,30 +423,33 @@ describe("LoadPauseWorker", () => {
           [archived, FULL_B],
         ] as const) {
           yield* orchestrator.dispatch({
-            type: "thread.load-pause.set",
+            type: "thread.pause.add",
             commandId: CommandId.make(`crash:${threadId}`),
             threadId,
-            runId: (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!.id,
-            episodeId: "before-restart",
-            reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.5 },
-            containersPaused: [{ id }],
+            cause: {
+              type: "load",
+              id: "before-restart",
+              at: "1970-01-01T00:00:00.000Z",
+              reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.5 },
+              containersPaused: [{ id }],
+            },
           });
         }
         // Archive normally clears the pause; this is a row a crash left behind.
         yield* applyThread(archived, "thread.metadata-updated", {
           archivedAt: yield* DateTime.now,
-          loadPause: yield* loadPauseOf(archived),
+          pause: yield* pauseOf(archived),
         });
-        assert.isNotNull(yield* loadPauseOf(archived));
+        assert.isNotNull(yield* pauseOf(archived));
 
         const world = makeWorld();
         const { sweep } = yield* startWorker(world);
         yield* sweep;
-        assert.isNull(yield* loadPauseOf(live));
-        assert.isNull(yield* loadPauseOf(archived));
+        assert.isNull(yield* pauseOf(live));
+        assert.isNull(yield* pauseOf(archived));
         assert.sameMembers(world.log, [
-          `thread.load-pause.clear ${live}`,
-          `thread.load-pause.clear ${archived}`,
+          `thread.pause.drop ${live}`,
+          `thread.pause.drop ${archived}`,
         ]);
 
         yield* drainCleanups;
@@ -471,13 +477,13 @@ describe("LoadPauseWorker", () => {
         world.claims = [containerClaim(threadId, FULL_A)];
         const { sweep } = yield* startWorker(world);
         yield* sweepThroughHold(sweep);
-        assert.equal((yield* loadPauseOf(threadId))?.containersPaused[0]?.id, FULL_A);
+        assert.equal((yield* containersPausedOf(threadId))?.[0]?.id, FULL_A);
 
         world.log.length = 0;
         yield* setLane(false);
         yield* sweep;
-        assert.isNull(yield* loadPauseOf(threadId));
-        assert.deepEqual(world.log, [`thread.load-pause.clear ${threadId}`]);
+        assert.isNull(yield* pauseOf(threadId));
+        assert.deepEqual(world.log, [`thread.pause.drop ${threadId}`]);
         yield* drainCleanups;
         assert.deepEqual(yield* Ref.get(yield* Unpaused), [[{ id: FULL_A }]]);
 
@@ -502,7 +508,7 @@ describe("LoadPauseWorker", () => {
       yield* sweepThroughHold(sweep);
       yield* TestClock.adjust("10 minutes");
       yield* sweep;
-      assert.isNull(yield* loadPauseOf(threadId));
+      assert.isNull(yield* pauseOf(threadId));
       assert.deepEqual(world.log, []);
     }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
@@ -534,7 +540,7 @@ describe("LoadPauseWorker", () => {
 
       yield* become("running");
       yield* sweep;
-      assert.deepEqual(world.log, [`thread.load-pause.set ${threadId}`]);
+      assert.deepEqual(world.log, [`thread.pause.add ${threadId}`]);
     }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
@@ -552,7 +558,7 @@ describe("LoadPauseWorker", () => {
         yield* sweep;
         yield* TestClock.adjust("59 seconds");
         yield* sweep;
-        assert.isNull(yield* loadPauseOf(threadId));
+        assert.isNull(yield* pauseOf(threadId));
 
         // A calm sweep, then stress again: 60 s more is needed from here.
         world.status = calm;
@@ -562,18 +568,18 @@ describe("LoadPauseWorker", () => {
         yield* sweep;
         yield* TestClock.adjust("59 seconds");
         yield* sweep;
-        assert.isNull(yield* loadPauseOf(threadId));
+        assert.isNull(yield* pauseOf(threadId));
         // A stressed verdict without a reason is no stress either.
         world.status = { ...stressed(), reason: null };
         yield* sweep;
         world.status = stressed();
         yield* TestClock.adjust("1 second");
         yield* sweep;
-        assert.isNull(yield* loadPauseOf(threadId));
+        assert.isNull(yield* pauseOf(threadId));
 
         yield* TestClock.adjust("60 seconds");
         yield* sweep;
-        assert.deepEqual(world.log, [`thread.load-pause.set ${threadId}`]);
+        assert.deepEqual(world.log, [`thread.pause.add ${threadId}`]);
       }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
@@ -588,17 +594,14 @@ describe("LoadPauseWorker", () => {
       world.usage.set(large, usage(0.5)).set(medium, usage(0.4));
       const { sweep } = yield* startWorker(world);
       yield* sweepThroughHold(sweep);
-      assert.deepEqual(world.log, [`thread.load-pause.set ${large}`]);
+      assert.deepEqual(world.log, [`thread.pause.add ${large}`]);
 
       yield* TestClock.adjust("59 seconds");
       yield* sweep;
-      assert.isNull(yield* loadPauseOf(medium));
+      assert.isNull(yield* pauseOf(medium));
       yield* TestClock.adjust("1 second");
       yield* sweep;
-      assert.deepEqual(world.log, [
-        `thread.load-pause.set ${large}`,
-        `thread.load-pause.set ${medium}`,
-      ]);
+      assert.deepEqual(world.log, [`thread.pause.add ${large}`, `thread.pause.add ${medium}`]);
     }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
@@ -621,12 +624,12 @@ describe("LoadPauseWorker", () => {
         yield* sweepThroughHold(sweep);
 
         assert.deepEqual(world.log, [
-          `thread.load-pause.set ${victim}`,
+          `thread.pause.add ${victim}`,
           `docker inspect ${FULL_A}`,
           `docker pause ${FULL_A}`,
         ]);
-        assert.deepEqual((yield* loadPauseOf(victim))?.containersPaused, [{ id: FULL_A }]);
-        assert.isNull(yield* loadPauseOf(bystander));
+        assert.deepEqual(yield* containersPausedOf(victim), [{ id: FULL_A }]);
+        assert.isNull(yield* pauseOf(bystander));
       }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
@@ -662,14 +665,14 @@ describe("LoadPauseWorker", () => {
       const { sweep } = yield* startWorker(world);
       yield* sweepThroughHold(sweep);
       assert.isFalse(world.log.some((line) => line.startsWith("docker")));
-      if (race === "claim") assert.isNotNull(yield* loadPauseOf(victim));
-      else assert.isNull(yield* loadPauseOf(victim));
+      if (race === "claim") assert.isNotNull(yield* pauseOf(victim));
+      else assert.isNull(yield* pauseOf(victim));
       if (race === "fail") {
         // A set that never landed is no pause: the next batch retries it, with no cooldown.
         world.failSet.clear();
         yield* TestClock.adjust("60 seconds");
         yield* sweep;
-        assert.isNotNull(yield* loadPauseOf(victim));
+        assert.isNotNull(yield* pauseOf(victim));
       }
     }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
@@ -724,7 +727,7 @@ describe("LoadPauseWorker", () => {
       const { sweep } = yield* startWorker(world);
       yield* sweepThroughHold(sweep);
       assert.include(world.log, `docker pause ${FULL_A}`);
-      assert.equal((yield* loadPauseOf(threadId))?.containersPaused[0]?.id, FULL_A);
+      assert.equal((yield* containersPausedOf(threadId))?.[0]?.id, FULL_A);
     }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
@@ -743,29 +746,26 @@ describe("LoadPauseWorker", () => {
       yield* sweepThroughHold(sweep);
       yield* TestClock.adjust("60 seconds");
       yield* sweep;
-      assert.isNotNull(yield* loadPauseOf(second));
+      assert.isNotNull(yield* pauseOf(second));
 
       if (why === "cap") {
         // The first pause is a minute older: just short of its cap, nothing resumes.
         yield* TestClock.adjust(LOAD_PAUSE_MAX_MS - 60_001);
         yield* sweep;
-        assert.isNotNull(yield* loadPauseOf(first));
+        assert.isNotNull(yield* pauseOf(first));
         yield* TestClock.adjust(60_001 + 60_000);
       } else {
         world.status = calm;
       }
       world.log.length = 0;
       yield* sweep;
-      assert.deepEqual(world.log, [`thread.load-pause.clear ${first}`]);
+      assert.deepEqual(world.log, [`thread.pause.drop ${first}`]);
       yield* TestClock.adjust(LOAD_RESUME_GAP_MS - 1);
       yield* sweep;
-      assert.isNotNull(yield* loadPauseOf(second));
+      assert.isNotNull(yield* pauseOf(second));
       yield* TestClock.adjust(1);
       yield* sweep;
-      assert.deepEqual(world.log, [
-        `thread.load-pause.clear ${first}`,
-        `thread.load-pause.clear ${second}`,
-      ]);
+      assert.deepEqual(world.log, [`thread.pause.drop ${first}`, `thread.pause.drop ${second}`]);
     }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
@@ -778,21 +778,21 @@ describe("LoadPauseWorker", () => {
       world.usage.set(threadId, usage(0.5));
       const { sweep } = yield* startWorker(world);
       yield* sweepThroughHold(sweep);
-      assert.isNotNull(yield* loadPauseOf(threadId));
+      assert.isNotNull(yield* pauseOf(threadId));
 
       world.status = calm;
       world.failClear.add(threadId);
       world.log.length = 0;
       yield* sweep;
-      assert.isNotNull(yield* loadPauseOf(threadId));
+      assert.isNotNull(yield* pauseOf(threadId));
       world.failClear.clear();
       yield* TestClock.adjust(LOAD_RESUME_GAP_MS - 1);
       yield* sweep;
-      assert.isNotNull(yield* loadPauseOf(threadId));
+      assert.isNotNull(yield* pauseOf(threadId));
       yield* TestClock.adjust(1);
       yield* sweep;
-      assert.deepEqual(world.log, [`thread.load-pause.clear ${threadId}`]);
-      assert.isNull(yield* loadPauseOf(threadId));
+      assert.deepEqual(world.log, [`thread.pause.drop ${threadId}`]);
+      assert.isNull(yield* pauseOf(threadId));
     }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
@@ -806,7 +806,7 @@ describe("LoadPauseWorker", () => {
       world.usage.set(threadId, usage(0.5));
       const { sweep } = yield* startWorker(world);
       yield* sweepThroughHold(sweep);
-      assert.isNotNull(yield* loadPauseOf(threadId));
+      assert.isNotNull(yield* pauseOf(threadId));
 
       yield* orchestrator.dispatch({
         type: "thread.metadata.update",
@@ -821,7 +821,7 @@ describe("LoadPauseWorker", () => {
       assert.deepEqual(world.log, []);
       yield* TestClock.adjust(1);
       yield* sweep;
-      assert.deepEqual(world.log, [`thread.load-pause.set ${threadId}`]);
+      assert.deepEqual(world.log, [`thread.pause.add ${threadId}`]);
     }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
@@ -855,7 +855,7 @@ describe("LoadPauseWorker", () => {
       world.usage.set(threadId, usage(0.5));
       const { sweep } = yield* startWorker(world);
       yield* sweepThroughHold(sweep);
-      assert.equal((yield* loadPauseOf(threadId)) !== null, pausedExpected);
+      assert.equal((yield* pauseOf(threadId)) !== null, pausedExpected);
     }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 });

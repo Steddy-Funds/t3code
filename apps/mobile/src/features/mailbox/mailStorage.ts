@@ -48,12 +48,8 @@ export function documentMailBacking(fileName: string): MailStorageBacking {
   };
   return {
     async read() {
-      try {
-        const file = await open();
-        return file.exists ? await file.text() : null;
-      } catch {
-        return null;
-      }
+      const file = await open();
+      return file.exists ? await file.text() : null;
     },
     async write(text) {
       try {
@@ -80,25 +76,10 @@ export function createKeptPerMail<Kept, Encoded>(
 
   let data: Record<string, Kept> = {};
   const touched = new Set<string>();
+  let state: "idle" | "loading" | "loaded" | "failed" = "idle";
+  let dirty = false;
   let loading: Promise<void> | null = null;
   let persisting: Promise<void> = Promise.resolve();
-
-  const ready = (): Promise<void> => {
-    if (loading !== null) return loading;
-    loading = backing
-      .read()
-      .then((raw) => {
-        if (raw === null) return;
-        const stored = Option.getOrElse(decode(raw), () => ({}) as Record<string, Kept>);
-        const merged: Record<string, Kept> = {};
-        for (const [key, value] of Object.entries(stored)) {
-          if (!touched.has(key)) merged[key] = value;
-        }
-        data = { ...merged, ...data };
-      })
-      .catch(() => undefined);
-    return loading;
-  };
 
   const persist = (snapshot: Readonly<Record<string, Kept>>) => {
     const isEmpty = Object.keys(snapshot).length === 0;
@@ -111,21 +92,59 @@ export function createKeptPerMail<Kept, Encoded>(
       .catch(() => undefined);
   };
 
+  const ready = (): Promise<void> => {
+    if (state === "loaded") return Promise.resolve();
+    if (loading !== null) return loading;
+    state = "loading";
+    loading = backing
+      .read()
+      .then((raw) => {
+        if (raw !== null) {
+          const stored = Option.getOrElse(decode(raw), () => ({}) as Record<string, Kept>);
+          const merged: Record<string, Kept> = {};
+          for (const [key, value] of Object.entries(stored)) {
+            if (!touched.has(key)) merged[key] = value;
+          }
+          data = { ...merged, ...data };
+        }
+        state = "loaded";
+        if (dirty) {
+          dirty = false;
+          persist(data);
+        }
+      })
+      .catch(() => {
+        state = "failed";
+      })
+      .finally(() => {
+        loading = null;
+      });
+    return loading;
+  };
+
   return {
     ready,
     read: () => data,
     write(key, value) {
       touched.add(key);
       const before = data[key];
-      if (value === null && before === undefined) return;
+      if (state === "loaded" && value === null && before === undefined) return;
       const next: Record<string, Kept> = {};
       for (const [entryKey, entryValue] of Object.entries(data)) {
         if (entryKey !== key) next[entryKey] = entryValue;
       }
       if (value !== null) next[key] = value;
       data = next;
-      persist(data);
+      if (state === "loaded") {
+        persist(data);
+        return;
+      }
+      dirty = true;
+      if (state === "idle") void ready();
     },
-    flush: () => persisting.catch(() => undefined),
+    flush: async () => {
+      await loading;
+      await persisting.catch(() => undefined);
+    },
   };
 }

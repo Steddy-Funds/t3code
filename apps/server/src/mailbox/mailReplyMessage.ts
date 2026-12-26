@@ -31,8 +31,10 @@ const ALL_QUOTES_MAX_CHARS = 10_000;
 const OPEN_QUESTIONS_SHOWN = 10;
 
 export interface MailReplyMessageInput {
+  readonly writtenBy: "agent" | "t3";
   readonly mailId: MailId;
   readonly title: string;
+  readonly firstMessageSummarized?: boolean;
   readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
   readonly message: MailUserMessage;
   readonly originalPath: (seq: number, file: string) => string | undefined;
@@ -115,8 +117,32 @@ const documentTitle = (said: MailAgentMessage, file: string) =>
 const rowOf = (card: MailCard | undefined, id: string) =>
   card?.full.preset === "results" ? card.full.rows.find((row) => row.id === id) : undefined;
 
+const plainTextOf = (text: string) =>
+  text
+    .replace(/!?\[([^\]\n]+)\]\([^)\n]+\)/gu, "$1")
+    .replace(/(\*\*|__|~~|`)/gu, "")
+    .replace(/(?<!\w)[*_]+|[*_]+(?!\w)/gu, "")
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]*|[-*+][ \t]+|\d+\.[ \t]+)/gmu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+const isQuoteInBody = (body: string, quote: string): boolean => {
+  const trimmed = quote.trim();
+  if (trimmed.length === 0) return true;
+  if (body.includes(trimmed)) return true;
+  if (body.replace(/\s+/gu, " ").includes(trimmed.replace(/\s+/gu, " "))) return true;
+  return plainTextOf(body).includes(plainTextOf(trimmed));
+};
+
 const remarkOf = (
-  { mailId, earlier, message, originalPath, attached }: MailReplyMessageInput,
+  {
+    mailId,
+    firstMessageSummarized,
+    earlier,
+    message,
+    originalPath,
+    attached,
+  }: MailReplyMessageInput,
   comment: MailComment,
   quoteChars: number,
 ): Remark | null => {
@@ -188,16 +214,28 @@ const remarkOf = (
       );
     }
     case "text": {
-      const title = on.file === null ? "your message" : documentTitle(said, on.file);
+      const fromSummary =
+        on.file === null &&
+        seq === 1 &&
+        firstMessageSummarized === true &&
+        !isQuoteInBody(said.body, on.quote);
+      const title =
+        on.file === null
+          ? fromSummary
+            ? "T3's summary of your message"
+            : "your message"
+          : documentTitle(said, on.file);
       const heading = on.heading?.trim();
       return remark(
         [
-          `a passage of ${on.file === null ? title : briefly(title)}`,
+          fromSummary
+            ? "a passage from T3's summary of your message"
+            : `a passage of ${on.file === null ? title : briefly(title)}`,
           ...(on.file === null ? [] : sidesOfPairs(said, on.file)),
           ...(heading ? [`under ${briefly(heading)}`] : []),
         ].join(", "),
         {
-          label: `passage of ${title}`,
+          label: fromSummary ? "passage from T3's summary of your message" : `passage of ${title}`,
           file: on.file === null ? mail : pathOf(on.file),
           range: heading || "passage",
           quote: on.quote,
@@ -268,15 +306,30 @@ const attachmentRecord = ({
 const section = (title: string, lines: ReadonlyArray<string>) =>
   lines.length === 0 ? [] : [[title, ...lines].join("\n")];
 
+export const clickedAction = (
+  earlier: MailReplyMessageInput["earlier"],
+  { action }: MailUserMessage["reply"],
+) =>
+  action &&
+  mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
+
+const openingOf = ({ writtenBy, title, mailId }: MailReplyMessageInput) =>
+  writtenBy === "t3"
+    ? [
+        `The user answered a mail from T3 Code about this thread, ${named(title)} (${mailId}).`,
+        "T3 Code wrote that mail, not you, so don't answer it with `t3_mail`.",
+      ]
+    : [
+        `The user answered your mail ${named(title)} (${mailId}).`,
+        "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",
+      ];
+
 export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage => {
-  const { mailId, title, earlier, message, attached } = input;
+  const { earlier, message, attached } = input;
   const { bundle, reply } = message;
-  const before = mailOpenAsks(earlier);
   const stillOpen = mailOpenAsks([...earlier, message]).questions;
   const questions = agentMessages(earlier).flatMap((said) => said.questions ?? []);
-  const clicked =
-    reply.action &&
-    before.actions.find(({ id, label }) => id === reply.action?.id && label === reply.action.label);
+  const clicked = clickedAction(earlier, reply);
 
   const quoteChars = Math.min(
     QUOTE_MAX_CHARS,
@@ -307,10 +360,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
   );
 
   const fromT3 = [
-    [
-      `The user answered your mail ${named(title)} (${mailId}).`,
-      "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",
-    ].join("\n"),
+    openingOf(input).join("\n"),
     ...(bundle === undefined
       ? []
       : [`This reply went to ${bundle.mails} mails at once. Yours is row ${bundle.row}.`]),

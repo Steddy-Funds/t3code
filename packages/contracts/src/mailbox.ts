@@ -934,8 +934,26 @@ const MailPushEndpoint = TrimmedNonEmptyString.check(
   Schema.isPattern(/^https:\/\//),
 );
 
+const isMailPushOrigin = Schema.makeFilter(
+  (value: string) => {
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      url.username === "" &&
+      url.password === "" &&
+      url.origin !== "null" &&
+      (value === url.origin || (url.port === "" && value === `${url.origin}:443`))
+    );
+  },
+  { expected: "an https origin without a path, query, hash, or user info" },
+);
+
+const MailPushOrigin = TrimmedNonEmptyString.check(Schema.isMaxLength(512), isMailPushOrigin);
+
 export const MailPushSubscription = Schema.Struct({
   endpoint: MailPushEndpoint,
+  origin: MailPushOrigin,
   keys: Schema.Struct({
     p256dh: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
     auth: Schema.RedactedFromValue(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
@@ -1154,6 +1172,7 @@ export const MailAnswersResponse = Schema.Struct({
       mailId: MailId,
       messages: Schema.Array(MailUserMessage),
       closing: Schema.NullOr(MailClosing),
+      summarized: Schema.optionalKey(Schema.Boolean),
     }),
   ),
   notFound: Schema.Array(MailId),

@@ -121,11 +121,56 @@ export function threadDeepLinkOnScreen(pathname: string): string | null {
 }
 
 export function mailDeepLinkOnScreen(pathname: string): string | null {
-  const match = /^\/mailbox\/([^/]+)\/([^/]+)(?:\/|$)/.exec(pathname);
-  if (!match?.[1] || !match[2]) {
+  const scoped = /^\/mailbox\/([^/]+)\/([^/]+)(?:\/|$)/.exec(pathname);
+  if (scoped?.[1] && scoped[2]) {
+    return `/mailbox/${scoped[1]}/${scoped[2]}`;
+  }
+  const bare = /^\/mailbox\/([^/]+)(?:\/|$)/.exec(pathname);
+  if (bare?.[1]) {
+    return `/mailbox/${bare[1]}`;
+  }
+  return null;
+}
+
+function mailDeepLinkParts(
+  deepLink: string,
+): { readonly environmentId: string | null; readonly mailId: string } | null {
+  const parts = deepLink.split("/");
+  if (parts[0] !== "" || parts[1] !== "mailbox") return null;
+  try {
+    if (parts.length === 4 && parts[2] && parts[3]) {
+      return {
+        environmentId: decodeURIComponent(parts[2]),
+        mailId: decodeURIComponent(parts[3]),
+      };
+    }
+    if (parts.length === 3 && parts[2]) {
+      return {
+        environmentId: null,
+        mailId: decodeURIComponent(parts[2]),
+      };
+    }
+    return null;
+  } catch {
     return null;
   }
-  return `/mailbox/${match[1]}/${match[2]}`;
+}
+
+export function isSameNotificationDeepLink(
+  target: string | null,
+  onScreen: string | null,
+): boolean {
+  if (target === null || onScreen === null) return false;
+  if (target === onScreen) return true;
+  const targetMail = mailDeepLinkParts(target);
+  const screenMail = mailDeepLinkParts(onScreen);
+  if (targetMail === null || screenMail === null) return false;
+  if (targetMail.mailId !== screenMail.mailId) return false;
+  return (
+    targetMail.environmentId === null ||
+    screenMail.environmentId === null ||
+    targetMail.environmentId === screenMail.environmentId
+  );
 }
 
 export function extractAgentNotificationDeepLink(response: unknown): string | null {

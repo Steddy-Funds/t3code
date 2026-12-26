@@ -135,7 +135,7 @@ export function MailPictureViewer(props: {
     if (card === null) return;
     const { kind, id, file, x, y, text } = card;
     const saved = pins.comments.find((comment) => comment.id === id)?.text;
-    if (kind !== "sent" && text.trim() !== "" && text.trim() !== saved) {
+    if (pins.canComment && kind !== "sent" && text.trim() !== "" && text.trim() !== saved) {
       pins.save({ id, seq, file, x, y, text });
     }
     setCard(null);
@@ -205,7 +205,7 @@ export function MailPictureViewer(props: {
       presentationStyle="fullScreen"
       statusBarTranslucent
       onRequestClose={() => {
-        if (card !== null) setCard(null);
+        if (card !== null) commitDraftCard();
         else closeViewer();
       }}
     >
@@ -352,13 +352,12 @@ export function MailPictureViewer(props: {
               >
                 {cardHeading}
               </Text>
-              {card.kind === "waiting" ? (
+              {card.kind === "waiting" && pins.canComment ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={gt`Delete pin`}
                   onPress={() => {
-                    pins.remove([card.id]);
-                    setCard(null);
+                    if (pins.remove([card.id])) setCard(null);
                   }}
                   hitSlop={8}
                   className="size-9 items-center justify-center rounded-full bg-white/10 active:opacity-70"
@@ -376,7 +375,7 @@ export function MailPictureViewer(props: {
                 <SymbolView name="xmark" size={15} tintColor="#ffffff" />
               </Pressable>
             </View>
-            {card.kind === "sent" ? (
+            {card.kind === "sent" || !pins.canComment ? (
               <Text
                 selectable
                 textRole="body"
@@ -422,15 +421,18 @@ export function MailPictureViewer(props: {
                     size="compact"
                     disabled={card.text.trim() === ""}
                     onPress={() => {
-                      pins.save({
-                        id: card.id,
-                        seq,
-                        file: card.file,
-                        x: card.x,
-                        y: card.y,
-                        text: card.text,
-                      });
-                      setCard(null);
+                      if (
+                        pins.save({
+                          id: card.id,
+                          seq,
+                          file: card.file,
+                          x: card.x,
+                          y: card.y,
+                          text: card.text,
+                        })
+                      ) {
+                        setCard(null);
+                      }
                     }}
                   />
                 </View>

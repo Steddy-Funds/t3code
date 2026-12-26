@@ -1,5 +1,6 @@
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import {
+  Button,
   DatePicker,
   Host,
   HStack,
@@ -34,6 +35,12 @@ import { StandaloneStack } from "../layout/nested-stacks";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import {
+  CLEAR_DUE_DATE,
+  DATE_SHEET_WORDS,
+  type DateSheetProps,
+  dateSheetStart,
+} from "./dateSheetPurpose";
 
 const durationAmounts = Array.from({ length: 99 }, (_, index) => index + 1);
 const modes = [
@@ -46,22 +53,20 @@ const units = [
   { value: "days", label: msg("Days") },
 ] as const;
 
-export function CustomSnoozeSheet(props: {
-  readonly subject?: "mail" | "thread" | undefined;
-  readonly onClose: () => void;
-  readonly onSnooze: (snoozedUntil: string) => void;
-}) {
+export function CustomSnoozeSheet(props: DateSheetProps) {
+  const words = DATE_SHEET_WORDS[props.purpose ?? "snooze"];
+  const { onClear } = props;
   const gt = useGT();
   const m = useMessages();
   const { width, height } = useWindowDimensions();
   const [mode, setMode] = useState<CustomSnoozeInput["mode"]>("date");
-  const [date, setDate] = useState(() => new Date(Date.now() + 3_600_000));
+  const [date, setDate] = useState(() => dateSheetStart(props));
   const [amount, setAmount] = useState(2);
   const [unit, setUnit] = useState<"minutes" | "hours" | "days">("hours");
   const [error, setError] = useState<string | null>(null);
   const { themeVariables: colors, themeAppearance } = useAppearancePreferences();
   const popoverWidth = Math.min(360, width - 32);
-  const popoverHeight = Math.min(error ? 364 : 324, height - 96);
+  const popoverHeight = Math.min((error ? 364 : 324) + (onClear ? 44 : 0), height - 96);
   const updateDate = (value: Date) => {
     setDate(value);
     setError(null);
@@ -104,11 +109,11 @@ export function CustomSnoozeSheet(props: {
         </Popover.Trigger>
         <Popover.Content>
           <SnoozePopoverNavigation
-            subject={props.subject}
             width={popoverWidth}
             height={popoverHeight}
             onClose={props.onClose}
             onSubmit={submit}
+            words={words}
           >
             <Host
               matchContents={{ vertical: true }}
@@ -120,7 +125,7 @@ export function CustomSnoozeSheet(props: {
                 modifiers={[padding({ all: 16 }), foregroundStyle(colors["--color-foreground"])]}
               >
                 <Picker
-                  label={props.subject === "mail" ? gt`Put off until` : gt`Snooze mode`}
+                  label={m(words.mode)}
                   selection={mode}
                   onSelectionChange={(value: CustomSnoozeInput["mode"]) => {
                     setMode(value);
@@ -136,7 +141,7 @@ export function CustomSnoozeSheet(props: {
                 </Picker>
                 {mode === "date" ? (
                   <DatePicker
-                    title={props.subject === "mail" ? gt`Put off until` : gt`Snooze until`}
+                    title={m(words.date)}
                     selection={date}
                     displayedComponents={["date", "hourAndMinute"]}
                     onDateChange={updateDate}
@@ -209,6 +214,16 @@ export function CustomSnoozeSheet(props: {
                     {error}
                   </Text>
                 ) : null}
+                {onClear ? (
+                  <Button
+                    label={m(CLEAR_DUE_DATE)}
+                    role="destructive"
+                    onPress={() => {
+                      onClear();
+                      props.onClose();
+                    }}
+                  />
+                ) : null}
               </VStack>
             </Host>
           </SnoozePopoverNavigation>
@@ -221,26 +236,23 @@ export function CustomSnoozeSheet(props: {
 function SnoozePopoverNavigation(props: {
   readonly width: number;
   readonly height: number;
-  readonly subject?: "mail" | "thread" | undefined;
   readonly onClose: () => void;
   readonly onSubmit: () => void;
+  readonly words: (typeof DATE_SHEET_WORDS)[keyof typeof DATE_SHEET_WORDS];
   readonly children: ReactNode;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   return (
     <VStack modifiers={[frame({ width: props.width, height: props.height })]}>
       <RNHostView>
         <View style={{ width: props.width, height: props.height }}>
           <StandaloneStack>
             <SheetHeader
-              title={props.subject === "mail" ? gt`Put off until` : gt`Custom snooze`}
+              title={m(props.words.title)}
               onCancel={props.onClose}
-              accessibilityLabel={props.subject === "mail" ? gt`Cancel` : gt`Cancel custom snooze`}
+              accessibilityLabel={m(props.words.cancel)}
               confirm={{
-                label:
-                  props.subject === "mail"
-                    ? gt`Put off`
-                    : gt({ context: "verb, confirm button" })`Snooze`,
+                label: m(props.words.confirm),
                 onPress: props.onSubmit,
               }}
             />

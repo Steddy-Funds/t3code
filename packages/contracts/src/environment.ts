@@ -174,6 +174,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Serves `servedSites.*`; absent on older servers. */
   servedSites: Schema.optionalKey(ServedSitesCapability),
   mailbox: Schema.optionalKey(Schema.Boolean),
+  mailboxDelay: Schema.optionalKey(Schema.Boolean),
   /** Honors `enablePreviewTunnel`; hide the switch where absent, since the tunnel stays on there. */
   previewTunnelSetting: Schema.optionalKey(Schema.Boolean),
   threadPullRequests: Schema.optionalKey(Schema.Boolean),
@@ -303,6 +304,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   tokenBurnRates: Schema.optionalKey(Schema.Boolean),
   /** Serves `t3_thread_usage`, which linked environments call for the threads they delegated here. */
   threadUsageTree: Schema.optionalKey(Schema.Boolean),
+  threadUsageStartedBy: Schema.optionalKey(Schema.Boolean),
+  threadBudgets: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `threadMode`; older servers ignore it. */
   scheduledTaskThreadModes: Schema.optionalKey(Schema.Boolean),
   /** Server stores a scheduled task's `sendMode`; older servers drop it and always queue. */

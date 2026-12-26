@@ -50,6 +50,8 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
   const retryAtMostMs = deps.retryAtMostMs ?? 60_000;
 
   let drafts: Readonly<Record<string, LocalMailDraft>> = {};
+  let hydrated = false;
+  const awaitingHydrate = new Set<string>();
   const listeners = new Set<() => void>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const saving = new Set<string>();
@@ -128,8 +130,13 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
   };
 
   const resumeMailDraft = (ref: MailRef): void => {
+    const key = mailKey(ref);
+    if (!hydrated) {
+      awaitingHydrate.add(key);
+      return;
+    }
     if (readLocal(ref)?.restored !== true) return;
-    const savedElsewhere = deps.kept.read()[mailKey(ref)] === undefined;
+    const savedElsewhere = deps.kept.read()[key] === undefined;
     if (savedElsewhere) writeLocal(ref, null);
     else changeMailDraft(ref, (reply) => reply);
   };
@@ -154,6 +161,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
 
   const hydrate = async (): Promise<void> => {
     await deps.kept.ready();
+    hydrated = true;
     const stored = deps.kept.read();
     const loaded: Record<string, LocalMailDraft> = {};
     for (const [key, entry] of Object.entries(stored)) {
@@ -164,6 +172,13 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     if (Object.keys(loaded).length > 0) {
       drafts = { ...loaded, ...drafts };
       notify();
+    }
+    for (const key of awaitingHydrate) {
+      awaitingHydrate.delete(key);
+      const ref = mailRefFromKey(key);
+      if (ref !== null && drafts[key]?.restored === true && deps.readMail(ref) !== null) {
+        resumeMailDraft(ref);
+      }
     }
   };
 

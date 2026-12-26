@@ -20,6 +20,7 @@ import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import { mailboxEnvironment } from "./mailboxState";
 import { delayMail, useIsMailSending } from "./mailSend";
 import type { MailRef } from "./mailStorage";
+import { useMailboxAway } from "./useMailboxAway";
 import type { MailReplyControl } from "./useMailReply";
 
 export function mailReturnTime(until: string, locale: string) {
@@ -35,11 +36,13 @@ export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => voi
   const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
-  const { mailRef, mail, usersTurn, sending } = control;
+  const { mailRef, mail, usersTurn, sending, awayReason } = control;
   const { environmentId } = mailRef;
   const canDelay = useAtomValue(mailboxEnvironment.delay.permissionAtom(environmentId));
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const enabled = usersTurn && canDelay && config !== null;
+  const enabled =
+    usersTurn && canDelay && config !== null && config.environment.capabilities.mailboxDelay === true;
+  const itemDisabled = sending || awayReason !== null;
   const now = useNowMinuteMs(enabled);
   const [custom, setCustom] = useState(false);
   if (!enabled) {
@@ -64,7 +67,7 @@ export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => voi
         id,
         title: label,
         subtitle: whenLabel,
-        disabled: sending,
+        disabled: itemDisabled,
         onPress: () => {
           const selected = pickSnoozePreset({
             id,
@@ -85,7 +88,7 @@ export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => voi
       {
         id: "custom",
         title: gt({ context: "custom snooze time" })`Custom…`,
-        disabled: sending,
+        disabled: itemDisabled,
         onPress: () => setCustom(true),
       },
     ],
@@ -95,7 +98,7 @@ export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => voi
     customSheet: custom ? (
       <View style={{ position: "absolute", top: 0, left: 0, right: 0, height: 1 }}>
         <CustomSnoozeSheet
-          subject="mail"
+          purpose="mail"
           onClose={() => setCustom(false)}
           onSnooze={(until) => void apply(until)}
         />
@@ -110,8 +113,10 @@ export function BringBackMail({ mailRef, title }: BringBackProps) {
   const gt = useGT();
   const m = useMessages();
   const canDelay = useAtomValue(mailboxEnvironment.delay.permissionAtom(mailRef.environmentId));
+  const config = useAtomValue(serverEnvironment.configValueAtom(mailRef.environmentId));
+  const away = useMailboxAway();
   const sending = useIsMailSending(mailRef);
-  if (!canDelay) return null;
+  if (!canDelay || config?.environment.capabilities.mailboxDelay !== true) return null;
   const bringBack = async () => {
     const result = await delayMail(mailRef, null);
     if (result.state === "refused")
@@ -122,7 +127,7 @@ export function BringBackMail({ mailRef, title }: BringBackProps) {
       label={gt`Bring back now`}
       size="compact"
       tone="secondary"
-      disabled={sending}
+      disabled={sending || away !== null}
       onPress={() => void bringBack()}
     />
   );

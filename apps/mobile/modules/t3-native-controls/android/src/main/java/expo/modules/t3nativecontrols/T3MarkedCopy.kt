@@ -5,8 +5,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.media.ExifInterface
+import android.net.Uri
+import android.os.Build
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
@@ -46,25 +51,101 @@ private fun parseMarkedPin(raw: Map<String, Any>): MarkedPin? {
 
 private fun decodeScaledBitmap(sourceUri: String, maxEdge: Double): Bitmap? {
   val sourceFile = runCatching { File(URI(sourceUri)) }.getOrNull()?.takeIf { it.isFile }
-  val decoded = sourceFile?.let { BitmapFactory.decodeFile(it.absolutePath) }
+    ?: return null
+  val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+    decodeWithImageDecoder(sourceFile, maxEdge)
+  } else {
+    decodeLegacyBitmap(sourceFile, maxEdge)
+  }
   if (decoded == null || decoded.width <= 0 || decoded.height <= 0) {
     decoded?.recycle()
     return null
   }
-  val longest = max(decoded.width, max(decoded.height, 1)).toDouble()
-  val scale = min(1.0, maxEdge / longest)
-  val width = max(1, (decoded.width * scale).roundToInt())
-  val height = max(1, (decoded.height * scale).roundToInt())
-  val scaled = if (width != decoded.width || height != decoded.height) {
-    Bitmap.createScaledBitmap(decoded, width, height, true).also { decoded.recycle() }
+  return if (decoded.isMutable && decoded.config == Bitmap.Config.ARGB_8888) {
+    decoded
   } else {
     decoded.copy(Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
   }
-  return when {
-    scaled == null -> null
-    scaled.isMutable && scaled.config == Bitmap.Config.ARGB_8888 -> scaled
-    else -> scaled.copy(Bitmap.Config.ARGB_8888, true).also { scaled.recycle() }
+}
+
+private fun decodeWithImageDecoder(sourceFile: File, maxEdge: Double): Bitmap? {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+  return runCatching {
+    val source = ImageDecoder.createSource(sourceFile)
+    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+      decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+      decoder.isMutableRequired = true
+      val srcWidth = info.size.width
+      val srcHeight = info.size.height
+      val longest = max(srcWidth, max(srcHeight, 1)).toDouble()
+      if (longest > maxEdge) {
+        val scale = maxEdge / longest
+        decoder.setTargetSize(
+          max(1, (srcWidth * scale).roundToInt()),
+          max(1, (srcHeight * scale).roundToInt()),
+        )
+      }
+    }
+  }.getOrNull()
+}
+
+private fun decodeLegacyBitmap(sourceFile: File, maxEdge: Double): Bitmap? {
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  BitmapFactory.decodeFile(sourceFile.absolutePath, bounds)
+  if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+  var sampleSize = 1
+  val longestBounds = max(bounds.outWidth, bounds.outHeight).toDouble()
+  while (longestBounds / (sampleSize * 2) >= maxEdge) {
+    sampleSize *= 2
   }
+  val options = BitmapFactory.Options().apply {
+    inSampleSize = sampleSize
+    inPreferredConfig = Bitmap.Config.ARGB_8888
+  }
+  val sampled = BitmapFactory.decodeFile(sourceFile.absolutePath, options) ?: return null
+  if (sampled.width <= 0 || sampled.height <= 0) {
+    sampled.recycle()
+    return null
+  }
+  val orientation = runCatching {
+    ExifInterface(sourceFile.absolutePath).getAttributeInt(
+      ExifInterface.TAG_ORIENTATION,
+      ExifInterface.ORIENTATION_NORMAL,
+    )
+  }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+  val matrix = exifMatrix(orientation)
+  val longest = max(sampled.width, max(sampled.height, 1)).toDouble()
+  val scale = min(1.0, maxEdge / longest).toFloat()
+  if (scale < 1f) matrix.postScale(scale, scale)
+  if (matrix.isIdentity) return sampled
+  val transformed = runCatching {
+    Bitmap.createBitmap(sampled, 0, 0, sampled.width, sampled.height, matrix, true)
+  }.getOrNull()
+  if (transformed != sampled) sampled.recycle()
+  return transformed
+}
+
+private fun exifMatrix(orientation: Int): Matrix {
+  val matrix = Matrix()
+  when (orientation) {
+    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+    ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+    ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+      matrix.setRotate(180f)
+      matrix.postScale(-1f, 1f)
+    }
+    ExifInterface.ORIENTATION_TRANSPOSE -> {
+      matrix.setRotate(90f)
+      matrix.postScale(-1f, 1f)
+    }
+    ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+    ExifInterface.ORIENTATION_TRANSVERSE -> {
+      matrix.setRotate(-90f)
+      matrix.postScale(-1f, 1f)
+    }
+    ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(270f)
+  }
+  return matrix
 }
 
 private fun paintMarkedPins(bitmap: Bitmap, pins: List<MarkedPin>) {
@@ -102,22 +183,23 @@ private fun encodeMarkedBitmap(
   maxBytes: Int
 ): Map<String, Any>? {
   val stream = ByteArrayOutputStream()
-  bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+  val pngOk = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
   var bytes = stream.toByteArray()
   var mimeType = "image/png"
   var ext = "png"
-  if (bytes.size > maxBytes) {
+  if (!pngOk || bytes.isEmpty() || bytes.size > maxBytes) {
     stream.reset()
-    bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+    val jpegOk = bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+    if (!jpegOk) return null
     bytes = stream.toByteArray()
     mimeType = "image/jpeg"
     ext = "jpg"
   }
-  if (bytes.size > maxBytes) return null
+  if (bytes.isEmpty() || bytes.size > maxBytes) return null
   val outFile = File(context.cacheDir, "t3-marked-${UUID.randomUUID()}.$ext")
   outFile.writeBytes(bytes)
   return mapOf(
-    "uri" to outFile.toURI().toString(),
+    "uri" to Uri.fromFile(outFile).toString(),
     "mimeType" to mimeType,
     "bytes" to bytes.size
   )

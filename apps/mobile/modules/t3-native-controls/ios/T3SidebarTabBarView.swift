@@ -53,6 +53,11 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       updateBadges()
     }
   }
+  var badgeTextColor: UIColor = .white {
+    didSet {
+      updateBadges()
+    }
+  }
   var compact = false {
     didSet {
       tabBarTrailing.constant = showsCompose ? (compact ? -64 : -74) : 0
@@ -141,6 +146,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   }
 
   private func updateBadges() {
+    let textAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: badgeTextColor]
     for (tab, item) in itemsByTab {
       if let badge = tabBadges[tab], !badge.isEmpty {
         item.badgeValue = badge
@@ -148,6 +154,8 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
         item.badgeValue = nil
       }
       item.badgeColor = selectedColor
+      item.setBadgeTextAttributes(textAttributes, for: .normal)
+      item.setBadgeTextAttributes(textAttributes, for: .selected)
     }
   }
 

@@ -21,6 +21,7 @@ import {
   type EnvironmentRpcSubscriptionObservation,
   request,
 } from "./client.ts";
+import { deviceClock, type TimeFormat } from "./deviceClock.ts";
 
 const REPORT_INTERVAL_MS = 75_000;
 // Capped tightly so a stalled lookup cannot push renewals past the 120s lease.
@@ -75,6 +76,7 @@ function reportFingerprint(report: ClientActivityReportInput): string {
     report.recentlyInteracted,
     report.appState,
     report.scopes,
+    report.clock,
   ]);
 }
 
@@ -140,6 +142,7 @@ export function makeBackgroundActivity<R>(options: {
   readonly clientKind: ClientActivityReportInput["clientKind"];
   readonly clientId: Effect.Effect<string, never, R>;
   readonly appState: AppStateSource;
+  readonly timeFormat?: () => TimeFormat;
 }) {
   interface RetainedScope {
     readonly environmentId: EnvironmentId;
@@ -470,6 +473,7 @@ export function makeBackgroundActivity<R>(options: {
             }
             const observedAtMs = yield* Clock.currentTimeMillis;
             const observedAtNanos = yield* Clock.monotonicTimeNanos;
+            const clock = deviceClock(options.timeFormat);
             const payload: ClientActivityReportInput = {
               environmentId,
               clientId,
@@ -479,6 +483,7 @@ export function makeBackgroundActivity<R>(options: {
               recentlyInteracted: foreground,
               appState: normalizeAppState(currentAppState),
               scopes: [...BASELINE_SCOPES, ...retainedScopes(environmentId)],
+              ...(clock && { clock }),
               ttlMs: LEASE_TTL_MS,
               observedAt: DateTime.makeUnsafe(observedAtMs),
             };
@@ -664,5 +669,6 @@ export function makeBackgroundActivity<R>(options: {
     observeSubscription,
     retainedScopes,
     onRetainedScopesChange,
+    timeFormatChanged: notify,
   };
 }

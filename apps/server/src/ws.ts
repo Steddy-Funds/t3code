@@ -316,6 +316,7 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ReportedClock from "./userClock/ReportedClock.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -370,6 +371,7 @@ import { codeIntelHandlers } from "./wsHandlers/codeIntel.ts";
 import { computeActorOf, computeHandlers } from "./wsHandlers/compute.ts";
 import { machineHandlers } from "./wsHandlers/machine.ts";
 import { mailboxHandlers } from "./wsHandlers/mailbox.ts";
+import { threadBudgetHandlers } from "./wsHandlers/threadBudgets.ts";
 import { servedSitesHandlers } from "./wsHandlers/servedSites.ts";
 import { threadHandlers } from "./wsHandlers/threads.ts";
 
@@ -2872,7 +2874,10 @@ export const layerServerConfigWsRpc = (options: {
     }),
   );
 
-export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSessionId) =>
+export const layerServerLifecycleAndTelemetryWsRpc = (
+  currentSessionId: AuthSessionId,
+  device: ReportedClock.DeviceConnection,
+) =>
   ServerLifecycleAndTelemetryWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
@@ -2910,6 +2915,7 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
                 input,
               ),
             ),
+            Effect.andThen(device.shows(input.clientId, input.clock)),
           ),
         [WS_METHODS.subscribeServerLifecycle]: (_input) =>
           Stream.unwrap(
@@ -3203,13 +3209,20 @@ const dispatchCommandError = (
   });
 };
 
+const isTyped = (command: OrchestrationV2Command) =>
+  command.type === "message.dispatch" ||
+  command.type === "queued-run.edit" ||
+  (command.type === "runtime-request.respond" &&
+    (command.answers !== undefined || command.feedback !== undefined));
+
 export const layerOrchestrationDispatchWsRpc = (options: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
+  readonly device: ReportedClock.DeviceConnection;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
 }) =>
   OrchestrationDispatchWsRpcGroup.toLayer(
     Effect.gen(function* () {
-      const { currentSession, clientAnalyticsProps: originProps } = options;
+      const { currentSession, device, clientAnalyticsProps: originProps } = options;
       const intakeContext = yield* Effect.context<
         | ThreadManagementService.ThreadManagementService
         | ThreadLaunchService.ThreadLaunchService
@@ -3257,6 +3270,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
               : {}),
           }).pipe(
+            Effect.andThen(isTyped(command) ? device.typedOn : Effect.void),
             Effect.andThen(
               startup
                 .enqueueCommand(
@@ -3303,6 +3317,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
             "orchestration_v2.command_id": input.commandId,
             "orchestration_v2.thread_id": input.threadId,
           }).pipe(
+            Effect.andThen(input.typed.trim() === "" ? Effect.void : device.typedOn),
             Effect.andThen(
               startup.enqueueCommand(
                 sendQuickAction(input, {
@@ -3411,6 +3426,7 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
 
 const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
+  device: ReportedClock.DeviceConnection,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
@@ -3424,11 +3440,12 @@ const layerWsRpc = (
       settingsClient,
       directFileAttachments,
     }),
-    layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
+    layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId, device),
     layerAuthAccessWsRpc(currentSession.sessionId),
     layerOrchestrationReadWsRpc,
     layerOrchestrationDispatchWsRpc({
       currentSession,
+      device,
       clientAnalyticsProps,
     }),
     layerVcsStatusAndWorkspaceWsRpc,
@@ -3716,8 +3733,9 @@ const layerWsRpc = (
           ...(yield* codeIntelHandlers),
           ...(yield* computeHandlers(currentSession)),
           ...(yield* machineHandlers()),
+          ...(yield* threadBudgetHandlers()),
           ...(yield* servedSitesHandlers),
-          ...(yield* mailboxHandlers),
+          ...(yield* mailboxHandlers(currentSession)),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -3860,6 +3878,7 @@ const layerWsRpc = (
               "orchestration_v2.command_id": input.commandId,
               "orchestration_v2.project_id": input.projectId,
             }).pipe(
+              Effect.andThen(input.initialMessage ? device.typedOn : Effect.void),
               Effect.andThen(
                 startup
                   .enqueueCommand(
@@ -4067,7 +4086,8 @@ const layerWsRpc = (
           [WS_METHODS.workflowsAbout]: (input) =>
             workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsAnswer]: (input) =>
-            serverAuth.listClientSessions(currentSessionId).pipe(
+            (input.reason === undefined ? Effect.void : device.typedOn).pipe(
+              Effect.andThen(serverAuth.listClientSessions(currentSessionId)),
               Effect.map((sessions) =>
                 EnvironmentAuth.clientSessionLabel(
                   sessions.find((session) => session.current)?.client,
@@ -5355,6 +5375,7 @@ export const layer = Layer.unwrap(
     const peerMachineRelay = yield* PeerMachineRelay.PeerMachineRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const reportedClock = yield* ReportedClock.ReportedClock;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5362,16 +5383,19 @@ export const layer = Layer.unwrap(
           Layer.merge(
             connection.middleware,
             Layer.unwrap(
-              Effect.map(serverBrowser.profileReporter, (reportProfiles) =>
-                layerWsRpc(
+              Effect.gen(function* () {
+                const reportProfiles = yield* serverBrowser.profileReporter;
+                const device = yield* reportedClock.connect(connection.session);
+                return layerWsRpc(
                   connection.session,
+                  device,
                   connection.clientAnalyticsProps,
                   serverBrowser,
                   reportProfiles,
                   connection.settingsClient,
                   connection.directFileAttachments,
-                ),
-              ),
+                );
+              }),
             ).pipe(
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),

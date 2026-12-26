@@ -26,9 +26,9 @@ export interface MailPins {
   readonly canComment: boolean;
   readonly open: (seq: number, file: string, pinId?: string) => void;
   readonly countOf: (place: MailPicturePlace) => MailPinCounts;
-  readonly save: (pin: MailPicturePlace & Omit<MailPin, "pin">) => void;
-  readonly remove: (ids: ReadonlyArray<string>) => void;
-  readonly putBack: (comments: ReadonlyArray<MailComment>) => void;
+  readonly save: (pin: MailPicturePlace & Omit<MailPin, "pin">) => boolean;
+  readonly remove: (ids: ReadonlyArray<string>) => boolean;
+  readonly putBack: (comments: ReadonlyArray<MailComment>) => boolean;
 }
 
 export interface OpenedMailPicture extends MailPicturePlace {
@@ -47,7 +47,7 @@ export function useMailPins(): MailPins {
 
 export function MailPinsProvider(
   props: Pick<MailPins, "mailRef" | "machine" | "messages" | "comments" | "canComment"> & {
-    readonly onChange: (update: (reply: MailReply) => MailReply) => void;
+    readonly onChange: (update: (reply: MailReply) => MailReply) => boolean;
     readonly children: ReactNode;
   },
 ) {
@@ -65,9 +65,10 @@ export function MailPinsProvider(
     open: (seq, file, pinId) =>
       setOpened((last) => ({ mailId, seq, file, pinId, opening: (last?.opening ?? 0) + 1 })),
     countOf: mailPinCounts(messages, comments),
-    save: (pin) => onChange((reply) => withMailPin(messages, reply, pin)),
-    remove: (ids) => onChange((reply) => withoutMailComments(messages, reply, ids)),
-    putBack: (removed) => onChange((reply) => withMailCommentsBack(messages, reply, removed)),
+    save: (pin) => canComment && onChange((reply) => withMailPin(messages, reply, pin)),
+    remove: (ids) => canComment && onChange((reply) => withoutMailComments(messages, reply, ids)),
+    putBack: (removed) =>
+      canComment && onChange((reply) => withMailCommentsBack(messages, reply, removed)),
   };
 
   return (

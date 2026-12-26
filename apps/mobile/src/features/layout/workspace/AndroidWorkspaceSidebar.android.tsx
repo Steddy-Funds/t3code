@@ -52,7 +52,11 @@ export function AndroidWorkspaceSidebar() {
   const context = { ...controls, bottomClearance };
   if (enabled.length === 0) return <WorkspaceNoTabs />;
   return (
-    <AndroidHomeFabLayout sidebar disabled={coveredByPage} onStartNewTask={startNewTask}>
+    <AndroidHomeFabLayout
+      sidebar
+      disabled={coveredByPage || selectedTab === "mail"}
+      onStartNewTask={startNewTask}
+    >
       <WorkspaceAppBarScope>
         <WorkspaceTabPanes
           tabs={NAVIGATION_TAB_ORDER}

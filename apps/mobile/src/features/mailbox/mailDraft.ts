@@ -69,6 +69,14 @@ export const putBackUndoneMail = (
   undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
 ): void => store.putBackUndoneMail(ref, undone);
 
+export function useIsMailDraftRestored(ref: MailRef): boolean {
+  return useSyncExternalStore(
+    store.subscribe,
+    () => store.getLocal(ref)?.restored === true,
+    () => false,
+  );
+}
+
 export function useMailDraft(ref: MailRef, mail: MailDetail): MailReply {
   const local = useSyncExternalStore(
     store.subscribe,

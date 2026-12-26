@@ -1,9 +1,11 @@
 import {
+  EnvironmentId,
   IsoDateTime,
   NonNegativeInt,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   THREAD_USAGE_READ_MAX_THREADS,
+  THREAD_USAGE_STARTED_BY_MAX_THREADS,
   ThreadId,
   ThreadUsageRead,
 } from "@t3tools/contracts";
@@ -30,6 +32,15 @@ const ThreadUsageTool = Tool.make("t3_thread_usage", {
     since: Schema.optional(IsoDateTime),
     withinMs: Schema.optional(
       NonNegativeInt.annotate({ description: "Set by linked machines only." }),
+    ),
+    startedBy: Schema.optional(
+      Schema.Struct({
+        environmentId: EnvironmentId,
+        threadIds: Schema.Array(ThreadId).check(
+          Schema.isMaxLength(THREAD_USAGE_STARTED_BY_MAX_THREADS),
+        ),
+        launchers: Schema.optional(Schema.Array(ThreadId)),
+      }).annotate({ description: "Set by linked machines only." }),
     ),
     keyHash: Schema.optional(
       Schema.String.annotate({ description: "Set by linked machines only." }),

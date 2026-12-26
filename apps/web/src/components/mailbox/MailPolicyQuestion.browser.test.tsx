@@ -1256,6 +1256,77 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
     expect(alert.getByRole("mark").query()).toBeNull();
   });
 
+  it("offers no pick, action or panel once an open mail is returned, only a reply in words", async () => {
+    await using _viewport = await desktopViewport();
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000676");
+    const question = {
+      id: "first-till",
+      header: "First till",
+      question: "Which till goes first?",
+      options: [{ label: "Till 2" }, { label: "Till 4" }],
+    };
+    const actions = [{ id: "hold", label: "Hold all tills" }];
+    const panel = {
+      title: "Till order",
+      height: 160,
+      page: { file: "tills.html" },
+    };
+    const asks = {
+      questionCount: 1,
+      questions: [question],
+      actions,
+      panel: { ...panel, seq: 1 },
+      messages: [
+        {
+          id: MailMessageId.make("00000000-0000-4000-8000-000000000677"),
+          seq: 1,
+          at: BASE_TIME,
+          by: "agent",
+          body: "Two tills are ready.",
+          questions: [question],
+          actions,
+          panel,
+          files: [
+            {
+              name: panel.page.file,
+              sha256: MailFileHash.make("d".repeat(64)),
+              bytes: 240,
+              mimeType: "text/html",
+              state: "here",
+              page: { title: panel.title, height: panel.height },
+            },
+          ],
+        },
+      ],
+    } satisfies Partial<MailDetail>;
+    using run = controller.start([makeMail(mailId, asks)]);
+    await using view = await openMail(mailId);
+    const option = view.screen.getByRole("button", { name: "Till 4" });
+    const action = view.screen.getByRole("button", { name: "Hold all tills" });
+    const agentPanel = view.screen.getByRole("region", { name: "Till order" });
+    await expect.element(action).toBeVisible();
+    await expect.element(agentPanel).toBeVisible();
+    await option.click();
+    await expect.element(option).toHaveAttribute("aria-pressed", "true");
+
+    run.updateMail(makeReturnedMail(mailId, { ...asks, revision: 2 }));
+    await expect
+      .element(view.screen.getByRole("alert").getByText(/^Answered by your policy agent · /u))
+      .toBeVisible();
+    await expect.element(option).toBeDisabled();
+    expect(action.query()).toBeNull();
+    expect(agentPanel.query()).toBeNull();
+    expect(view.screen.getByRole("button", { name: "Done", exact: true }).query()).toBeNull();
+
+    await view.screen.getByRole("textbox").fill("No, till 2 first");
+    await view.screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() =>
+      expect(run.replyCalls().map(({ mails }) => mails[0].reply)).toEqual([
+        { ...EMPTY_MAIL_REPLY, text: "No, till 2 first" },
+      ]),
+    );
+  });
+
   it("says who answered a returned mail that came without the words", async () => {
     const mailId = MailId.make("00000000-0000-4000-8000-000000000674");
     using _run = controller.start([makeReturnedMail(mailId)]);

@@ -19,7 +19,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -200,4 +200,29 @@ const MailTool = Tool.make("t3_mail", {
   .annotate(Tool.Title, "Answer and manage mail")
   .annotate(Tool.Destructive, true);
 
-export const MailboxToolkit = Toolkit.make(MailSendTool, MailTool);
+const MailScreenParameters = Schema.Struct({
+  action: Schema.Literals(["admit", "return"]),
+  userWords: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "For `return`: what the user wrote, word for word.",
+  }),
+  saidIn: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "For `return`: the thread and time they wrote it.",
+  }),
+  note: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "For `return`: how those words answer the mail.",
+  }),
+});
+export type MailScreenParameters = typeof MailScreenParameters.Type;
+
+const MailScreenTool = Tool.make("t3_mail_screen", {
+  ...shared,
+  description:
+    "Decide on the mail this side chat was given, once. admit: the user gets it. return: only when the user's own words answer everything it asks. They never see it, and its sender goes on by those words.",
+  parameters: MailScreenParameters,
+  success: Schema.Struct({ next: Schema.String }),
+})
+  .annotate(Tool.Title, "Screen a mail")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyWhereMailIsScreened);
+
+export const MailboxToolkit = Toolkit.make(MailSendTool, MailTool, MailScreenTool);

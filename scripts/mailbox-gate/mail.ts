@@ -84,6 +84,10 @@ export const SentMail = Schema.Struct({
   }),
 });
 
+export const Screened = Schema.Struct({ next: Schema.String });
+
+export const NotOffered = Schema.Struct({ message: Schema.String });
+
 export const Refused = Schema.Tuple([Schema.Struct({ text: Schema.String })]);
 
 export const sendFromThread = Effect.fn("mailboxGate.sendFromThread")(function* (

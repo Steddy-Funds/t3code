@@ -65,6 +65,7 @@ import { fileHeaderMimeType } from "../workspace/fileHeaderMimeType.ts";
 import * as MailFiles from "./MailFiles.ts";
 import * as MailPush from "./MailPush.ts";
 import {
+  admitted,
   agentMessagesOf,
   draftWithoutClick,
   isPastUndo,
@@ -77,6 +78,7 @@ import {
   userSaidWith,
 } from "./mailRecord.ts";
 import * as MailScreener from "./MailScreener.ts";
+import { screenerChatOf } from "./mailScreenerChat.ts";
 import { incomingOf, isUsersTurn, type StoredStanding, withIncoming } from "./mailStanding.ts";
 import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
@@ -155,23 +157,16 @@ const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const isoAfter = (at: IsoDateTime, time: Duration.Duration) =>
   DateTime.formatIso(DateTime.addDuration(DateTime.makeUnsafe(at), time));
 
-const queueTimeOf = ({ arrivedAt, envelope }: MailRecord, now: IsoDateTime) => {
-  const { deliverAt } = envelope.draft;
-  return deliverAt !== undefined && deliverAt > arrivedAt ? deliverAt : now;
-};
-
-const admitted = (record: MailRecord, now: IsoDateTime) => ({
-  standing: withIncoming(record.standing, { state: "open" }),
-  queuedAt: record.queuedAt ?? queueTimeOf(record, now),
-});
-
-const screenedKindOf = ({ envelope, origin }: MailRecord) => {
+const senderKindOf = ({ envelope, origin }: MailRecord) => {
   const claimed = envelope.from.origin;
-  return MailScreener.screenedKind({
-    kind: envelope.draft.kind,
-    origin: claimed === "t3" && origin.arrivedOver.via === "link" ? "internal" : claimed,
-  });
+  return claimed === "t3" && origin.arrivedOver.via === "link" ? "internal" : claimed;
 };
+
+const screenedKindOf = (record: MailRecord) =>
+  MailScreener.screenedKind({
+    kind: record.envelope.draft.kind,
+    origin: senderKindOf(record),
+  });
 
 const sameFile = (left: MailFile, right: MailFile) =>
   left.sha256 === right.sha256 &&
@@ -624,6 +619,7 @@ const make = Effect.gen(function* () {
                   waitsFor: "screener",
                   until: isoAfter(now, SCREENER_TIME),
                 }),
+                screenerThreadId: screenerChatOf(id),
               }
             : admitted(current, now)),
         },
@@ -642,52 +638,49 @@ const make = Effect.gen(function* () {
     yield* pastWriter(record, written);
   });
 
-  const toScreen = (record: MailRecord) => {
+  const forScreener = (record: MailRecord): MailScreener.OpenMail | null => {
     const { id, envelope, origin } = record;
-    const { title, questions } = envelope.draft;
-    const kind = screenedKindOf(record);
-    return kind === null
-      ? null
-      : {
-          id,
-          kind,
-          title,
-          questions: questions.map(withoutPrediction),
-          origin,
-          sentAt: envelope.sentAt,
-        };
+    const { kind, title, questions } = envelope.draft;
+    if (kind === "money" || senderKindOf(record) === "t3") return null;
+    const asked = questions.map(withoutPrediction);
+    return { id, kind, title, questions: asked, origin, sentAt: envelope.sentAt };
   };
 
   const screen = Effect.fn("Mailbox.screen")(function* (record: MailRecord) {
-    const mail = toScreen(record);
+    const { id, envelope } = record;
+    const { body, risk } = envelope.draft;
     const askedAt = yield* nowIso;
     const open = yield* Effect.gen(function* () {
       const { mails } = yield* store.inQueue;
       const ids = mails.flatMap(({ id, status }) => (status.state === "open" ? [id] : []));
       return yield* Effect.forEach(ids, (id) => store.load(id, askedAt));
     }).pipe(store.read("mailbox.screen"));
-    const by =
-      mail === null
-        ? null
-        : yield* screener
-            .wake({
-              mail: { ...mail, body: record.envelope.draft.body },
-              open: open.flatMap((each) => toScreen(each) ?? []),
-            })
-            .pipe(Effect.timeoutOption(SCREENER_TIME), Effect.map(Option.getOrNull));
+    const mail = forScreener(record);
+    const isScreening =
+      mail !== null &&
+      (yield* screener
+        .wake({
+          mail: {
+            ...mail,
+            body,
+            files: envelope.files.map(({ name }) => name),
+            ...(risk === undefined ? {} : { risk }),
+          },
+          open: open.flatMap((each) => forScreener(each) ?? []),
+        })
+        .pipe(Effect.timeoutOption(SCREENER_TIME), Effect.map(Option.getOrElse(() => false))));
+    if (isScreening) return;
     const now = yield* nowIso;
     yield* Effect.gen(function* () {
-      const current = yield* store.load(record.id, now);
+      const current = yield* store.load(id, now);
       if (incomingOf(current.standing)?.waitsFor !== "screener") return;
-      yield* store.update(
-        current,
-        by === null ? admitted(current, now) : { screenerThreadId: by },
-        now,
-      );
-    }).pipe(store.change("mailbox.screened"));
+      yield* store.update(current, admitted(current, now), now);
+    }).pipe(store.change("mailbox.unscreened"));
   });
 
   const intakes = yield* Semaphore.make(INTAKES_AT_ONCE);
+  const beingScreened = new Set<MailId>();
+
   const takeIn = Effect.fn("Mailbox.takeIn")(function* (mailId: MailId) {
     const load = Effect.flatMap(nowIso, (now) => store.load(mailId, now)).pipe(
       store.read("mailbox.takeIn"),
@@ -699,9 +692,9 @@ const make = Effect.gen(function* () {
     yield* Effect.gen(function* () {
       if (isForWriter && !isInT3sWords) yield* write(arrived);
       const seen = yield* load;
-      if (incomingOf(seen.standing)?.waitsFor === "screener" && seen.screenerThreadId === null) {
-        yield* screen(seen);
-      }
+      if (incomingOf(seen.standing)?.waitsFor !== "screener" || beingScreened.has(mailId)) return;
+      yield* screen(seen);
+      beingScreened.add(mailId);
     }).pipe(intakes.withPermit);
   });
 
@@ -731,6 +724,9 @@ const make = Effect.gen(function* () {
   const lookAround = Effect.gen(function* () {
     const isAllSettled = yield* settleDue;
     const waiting = yield* store.awaitingIntake.pipe(store.read("mailbox.awaitingIntake"));
+    for (const mailId of beingScreened) {
+      if (!waiting.includes(mailId)) beingScreened.delete(mailId);
+    }
     for (const mailId of waiting) {
       if (beingTakenIn.has(mailId)) continue;
       beingTakenIn.add(mailId);

@@ -124,6 +124,10 @@ export interface OutboxRequest {
   readonly content: unknown;
 }
 
+export interface ReturnToTell {
+  readonly refusals: number;
+}
+
 export type OriginalPaths = ReadonlyMap<string, string>;
 
 const callerKeyOf = (caller: OutboxCaller) => {
@@ -203,6 +207,9 @@ export class OutboxStore extends Context.Service<
       now: IsoDateTime,
     ) => Rows<boolean>;
     readonly countRefusal: (messageId: MailMessageId) => Rows<void>;
+    readonly returnToTell: (mailId: MailId) => Rows<ReturnToTell | null>;
+    readonly returnTold: (mailId: MailId, now: IsoDateTime) => Rows<void>;
+    readonly countReturnRefusal: (mailId: MailId) => Rows<void>;
     readonly arrivals: (mailbox: EnvironmentId) => Rows<MailAnswersRequest["arrivals"]>;
     readonly arrivalsReported: (
       messageIds: ReadonlyArray<MailMessageId>,
@@ -304,6 +311,13 @@ const make = Effect.gen(function* () {
       mail_id TEXT PRIMARY KEY,
       message_id TEXT NOT NULL,
       claimed_at TEXT NOT NULL
+    )
+  `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS mailbox_outbox_return (
+      mail_id TEXT PRIMARY KEY,
+      told_at TEXT,
+      refusals INTEGER NOT NULL DEFAULT 0
     )
   `;
 
@@ -556,6 +570,14 @@ const make = Effect.gen(function* () {
           RETURNING mail_id
         `;
         if (asked.length === 0) continue;
+        if (closing?.outcome === "returned") {
+          yield* sql`
+            INSERT INTO mailbox_outbox_return (mail_id)
+            SELECT mail_id FROM mailbox_outbox
+            WHERE mail_id = ${mailId} AND thread_id IS NOT NULL
+            ON CONFLICT (mail_id) DO NOTHING
+          `;
+        }
         for (const message of messages) {
           yield* sql`
             INSERT INTO mailbox_outbox_message (message_id, mail_id, author, seq, message_json)
@@ -568,8 +590,12 @@ const make = Effect.gen(function* () {
       }
     }),
     mailsForThreads: sql<{ readonly mailId: string }>`
-      SELECT mail_id AS "mailId" FROM mailbox_outbox_message
-      WHERE author = 'user' AND arrival_reported_at IS NULL AND arrival_json IS NULL
+      SELECT mail_id AS "mailId" FROM (
+        SELECT mail_id, 0 AS position FROM mailbox_outbox_return WHERE told_at IS NULL
+        UNION ALL
+        SELECT mail_id, position FROM mailbox_outbox_message
+        WHERE author = 'user' AND arrival_reported_at IS NULL AND arrival_json IS NULL
+      )
       GROUP BY mail_id ORDER BY MIN(position)
     `.pipe(Effect.map((rows) => rows.map(({ mailId }) => MailId.make(mailId)))),
     recordArrival: Effect.fn("OutboxStore.recordArrival")(function* (messageId, arrival) {
@@ -592,6 +618,21 @@ const make = Effect.gen(function* () {
     countRefusal: Effect.fn("OutboxStore.countRefusal")(function* (messageId) {
       yield* sql`
         UPDATE mailbox_outbox_message SET refusals = refusals + 1 WHERE message_id = ${messageId}
+      `;
+    }),
+    returnToTell: Effect.fn("OutboxStore.returnToTell")(function* (mailId) {
+      const rows = yield* sql<ReturnToTell>`
+        SELECT refusals AS "refusals" FROM mailbox_outbox_return
+        WHERE mail_id = ${mailId} AND told_at IS NULL
+      `;
+      return rows[0] ?? null;
+    }),
+    returnTold: Effect.fn("OutboxStore.returnTold")(function* (mailId, now) {
+      yield* sql`UPDATE mailbox_outbox_return SET told_at = ${now} WHERE mail_id = ${mailId}`;
+    }),
+    countReturnRefusal: Effect.fn("OutboxStore.countReturnRefusal")(function* (mailId) {
+      yield* sql`
+        UPDATE mailbox_outbox_return SET refusals = refusals + 1 WHERE mail_id = ${mailId}
       `;
     }),
     arrivals: Effect.fn("OutboxStore.arrivals")(function* (mailbox) {

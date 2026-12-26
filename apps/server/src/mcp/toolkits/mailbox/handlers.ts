@@ -16,6 +16,8 @@ import * as SchemaIssue from "effect/SchemaIssue";
 
 import * as ServerConfig from "../../../config.ts";
 import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
+import { mailScreenedIn } from "../../../mailbox/mailScreenerChat.ts";
+import * as MailScreening from "../../../mailbox/MailScreening.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -30,6 +32,7 @@ import { mailFilePath } from "./mailFilePath.ts";
 import { makeSandboxMailFiles } from "./sandboxMailFile.ts";
 import {
   MAIL_READ_ACTIONS,
+  type MailScreenParameters,
   type MailSendParameters,
   type MailThread,
   MailboxToolkit,
@@ -61,6 +64,36 @@ const toFailure = (error: OutboxError) => {
     default:
       return invalid(error.message);
   }
+};
+
+const toScreeningFailure = (
+  error: Effect.Error<ReturnType<MailScreening.MailScreening["Service"]["decide"]>>,
+) => {
+  switch (error._tag) {
+    case "MailNotYoursToScreenError":
+      return new OrchestratorMcpFailure({ code: "capability_denied", message: error.message });
+    case "MailScreenedAlreadyError":
+    case "MailWithUserError":
+      return invalid(error.message);
+    default:
+      return new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
+  }
+};
+
+const verdictOf = ({
+  action,
+  userWords,
+  saidIn,
+  note,
+}: MailScreenParameters): Effect.Effect<MailScreening.MailVerdict, OrchestratorMcpFailure> => {
+  if (action === "admit") return Effect.succeed({ action });
+  if (userWords === undefined || saidIn === undefined) {
+    return Effect.fail(
+      invalid("Pass `userWords` and `saidIn` to return a mail. You have no such words: admit it."),
+    );
+  }
+  const words = [`The user wrote, in ${saidIn}:`, `"${userWords}"`, ...(note ? [note] : [])];
+  return Effect.succeed({ action, policyAgentWords: words.join("\n\n") });
 };
 
 const NO_SECOND_MAIL =
@@ -172,6 +205,7 @@ const messageOf = (message: MailOutbox.SentMailMessage) => {
 
 const make = Effect.gen(function* () {
   const outbox = yield* MailOutbox.MailOutbox;
+  const screening = yield* MailScreening.MailScreening;
   const projects = yield* ProjectService.ProjectService;
   const sandboxFiles = yield* makeSandboxMailFiles;
   const context = yield* Effect.context<
@@ -317,6 +351,23 @@ const make = Effect.gen(function* () {
           }),
         { linkedCallers: "allowed" },
       ),
+    ),
+    t3_mail_screen: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const { thread } = yield* McpInvocationContext.McpInvocationContext;
+        const mailId = thread === undefined ? null : mailScreenedIn(thread.threadId);
+        if (thread === undefined || mailId === null) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only the side chat that was given a mail to screen may use this tool.",
+          });
+        }
+        const verdict = yield* verdictOf(input);
+        yield* screening
+          .decide({ by: thread.threadId, mailId, verdict })
+          .pipe(Effect.mapError(toScreeningFailure));
+        return { next: "Done. End your turn." };
+      }),
     ),
   } satisfies McpToolAccess.Handlers<typeof MailboxToolkit.tools>;
 });

@@ -38,6 +38,7 @@ import * as Mailbox from "./Mailbox.ts";
 import * as MailboxServices from "./MailboxServices.ts";
 import * as MailLinkHttp from "./mailLinkHttp.ts";
 import * as MailOutbox from "./MailOutbox.ts";
+import * as MailScreening from "./MailScreening.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
 export const agent = { origin: "internal", threadId: ThreadId.make("thread-1") } as const;
@@ -192,6 +193,7 @@ export const senderMachine = ({ mailboxIs, threads, peers, receipts }: SenderMac
         fromT3: Context.get(services, MailOutbox.MailFromT3),
         store,
         mailbox: Context.get(services, Mailbox.Mailbox),
+        screening: Context.get(services, MailScreening.MailScreening),
         until,
         stop: Scope.close(scope, Exit.void),
       };

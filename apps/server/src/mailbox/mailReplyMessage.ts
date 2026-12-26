@@ -53,16 +53,16 @@ interface Remark {
 
 const T3_MARK = /t3-(?:context|citation)(?=:)|<(?=\/?(?:t3_context|assistant_citations)\b)/gi;
 
-const inert = (text: string) => breakMentions(text).replace(T3_MARK, "$&\u2060");
+export const inert = (text: string) => breakMentions(text).replace(T3_MARK, "$&\u2060");
 
-const onOneLine = (text: string) => inert(text.replace(/\s+/g, " ").trim());
+export const onOneLine = (text: string) => inert(text.replace(/\s+/g, " ").trim());
 
-const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
+export const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
   JSON.stringify(truncate(onOneLine(text), maxChars));
 
 const briefly = (text: string) => named(text, CHIP_MAX_CHARS);
 
-const quoted = (words: string) =>
+export const quoted = (words: string) =>
   words
     .split(/\r\n?|\n/)
     .map((line) => `  > ${line}`.trimEnd())

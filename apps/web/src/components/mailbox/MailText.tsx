@@ -28,7 +28,9 @@ export function MailText({
           text={linked.text}
           cwd={undefined}
           environmentId={environmentId}
-          renderContextReference={mailFileRenderer(message, (file) => selectDocument(message.seq, file))}
+          renderContextReference={mailFileRenderer(message, (file) =>
+            selectDocument(message.seq, file),
+          )}
         />
       </MailCommentableText>
       <MailFiles message={withoutDocumentFiles(message)} named={linked.named} />

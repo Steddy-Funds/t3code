@@ -553,7 +553,10 @@ describe("MailDocuments", () => {
     await screen.getByRole("button", { name: "Rollout plan", exact: true }).click();
     await expect.element(screen.getByText("Stage by stage.")).toBeVisible();
     await screen
-      .getByRole("button", { name: "Row: Range by region Keep region routing out of Q1", exact: true })
+      .getByRole("button", {
+        name: "Row: Range by region Keep region routing out of Q1",
+        exact: true,
+      })
       .click();
     await expect.element(screen.getByRole("row", { name: /Range by region/ })).toBeVisible();
     await expect.element(editor).toHaveValue("Keep region routing out of Q1");

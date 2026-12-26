@@ -212,7 +212,9 @@ export function MailTextCommentsProvider({
 }) {
   const [activeComposer, setActiveComposer] = useState<ActiveMailTextComposer | null>(null);
   const sourcesRef = useRef<Map<string, HTMLElement>>(new Map());
-  const [selectedDocuments, setSelectedDocuments] = useState<ReadonlyMap<number, string>>(new Map());
+  const [selectedDocuments, setSelectedDocuments] = useState<ReadonlyMap<number, string>>(
+    new Map(),
+  );
   const pendingJump = useRef<{ key: string; id: string } | null>(null);
 
   const selectDocument = (seq: number, file: string) => {

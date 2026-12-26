@@ -1,3 +1,4 @@
+import { captureSignedAnswers } from "@t3tools/client-runtime/operations";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -38,7 +39,7 @@ export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
 );
-export const threadEnvironment = createThreadEnvironmentAtoms(
+const commands = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
   threadFamilies.snapshotAtom,
   environmentShell.commandHistoryAtom,
@@ -48,6 +49,30 @@ export const environmentThreadStateAtom = environmentThreads.stateAtom;
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
 );
+
+export const threadEnvironment: typeof commands = {
+  ...commands,
+  startTurn: {
+    label: commands.startTurn.label,
+    run: (registry, target) => {
+      const { environmentId, input } = target;
+      if (input.projectId !== undefined || input.bootstrap || !window.desktopBridge?.identity)
+        return commands.startTurn.run(registry, target);
+      const projection = registry.get(
+        environmentThreadDetails.quietThreadAtom({ environmentId, threadId: input.threadId }),
+      )?.projection;
+      if (!projection) return commands.startTurn.run(registry, target);
+      return commands.startTurn.run(registry, {
+        environmentId,
+        input: {
+          ...input,
+          projectId: projection.thread.projectId,
+          answers: input.answers ?? captureSignedAnswers(projection.messages),
+        },
+      });
+    },
+  },
+};
 
 // The host can finish a message's run before its dispatch reply arrives. An ended run proves the
 // host took the message, so the send settles instead of holding the composer and the thread's queue.

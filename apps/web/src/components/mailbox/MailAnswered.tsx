@@ -11,6 +11,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { ArrowLeftIcon, ChevronRightIcon } from "lucide-react";
 import { type KeyboardEvent, useContext, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { create } from "zustand";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -167,10 +168,13 @@ export function useVisibleMailIds(mailbox: MailboxState): ReadonlyArray<MailId> 
   return mailQueueRows(mailQueue(ready.view.mails)).map(({ leadMailId }) => leadMailId);
 }
 
-function focusInViewport(origin: HTMLElement, selector: string) {
+function switchListAndFocus(origin: HTMLElement, update: () => void, selector: string) {
   const viewport =
-    origin.closest("main") ?? origin.closest('[data-slot="scroll-area-viewport"]') ?? document;
-  requestAnimationFrame(() => viewport.querySelector<HTMLElement>(selector)?.focus());
+    origin.closest("main") ??
+    origin.closest('[data-slot="scroll-area-viewport"]') ??
+    origin.ownerDocument;
+  flushSync(update);
+  viewport.querySelector<HTMLElement>(selector)?.focus();
 }
 
 function ListLabel({ list }: { list: Exclude<MailList, "queue"> }) {
@@ -208,8 +212,11 @@ export function MailListLinks({
             className="w-full justify-between"
             data-mail-list={list}
             onClick={(event) => {
-              useMailListMode.setState({ list });
-              focusInViewport(event.currentTarget, "[data-mail-list-back]");
+              switchListAndFocus(
+                event.currentTarget,
+                () => useMailListMode.setState({ list }),
+                "[data-mail-list-back]",
+              );
             }}
           >
             <span className="flex min-w-0 items-center gap-1.5">
@@ -238,8 +245,7 @@ export function MailSublist({
   view: MailboxView;
 }) {
   const leave = (origin: HTMLElement) => {
-    showMailQueue();
-    focusInViewport(origin, `[data-mail-list="${list}"]`);
+    switchListAndFocus(origin, showMailQueue, `[data-mail-list="${list}"]`);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {

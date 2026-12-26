@@ -1,6 +1,14 @@
+import { MailCard } from "@t3tools/contracts";
+import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
-import { linkedMailFile, linkedMailFileHash, linkMailFiles, mailFilesToShow } from "./mailFiles.ts";
+import {
+  linkedMailFile,
+  linkedMailFileHash,
+  linkMailFiles,
+  mailCardNamedFiles,
+  mailFilesToShow,
+} from "./mailFiles.ts";
 
 const picture = (name: string, more: { mobile?: string; group?: string } = {}) => ({
   name,
@@ -98,4 +106,62 @@ it("lists each picture once, by group, numbered with those in the text that it l
   ]);
   expect(pictures.map(({ name }) => name)).toEqual(["cart.png", "pay.png", "home.png"]);
   expect(downloads.map(({ name }) => name)).toEqual(["report.html", "logo.svg"]);
+});
+
+it("hides card-named pictures and card files from the mail gallery unless the picture has a group", () => {
+  const decodeCard = Schema.decodeUnknownSync(MailCard);
+  const cards = {
+    screens: decodeCard({
+      title: "Screens",
+      preview: { show: "pictures", pictures: ["ungrouped.png", "grouped.png"] },
+      full: { preset: "gallery", pictures: ["ungrouped.png", "grouped.png", "third.png"] },
+    }),
+    spec: decodeCard({
+      title: "Spec",
+      preview: { show: "drawing", html: "preview.html" },
+      full: { preset: "document", file: "spec.md" },
+    }),
+    diff: decodeCard({
+      title: "Diff",
+      preview: { show: "bullets", bullets: ["One"] },
+      full: { preset: "before_after", pairs: [{ before: "before.png", after: "after.png" }] },
+    }),
+  };
+  const files = [
+    picture("ungrouped.png"),
+    picture("grouped.png", { group: "Checkout" }),
+    picture("third.png"),
+    picture("before.png"),
+    picture("after.png", { group: "Compare" }),
+    picture("icon.png"),
+    picture("plain.png"),
+    { name: "preview.html", mimeType: "text/html" },
+    { name: "spec.md", mimeType: "text/markdown" },
+    { name: "keep.pdf", mimeType: "application/pdf" },
+  ];
+  const inCards = mailCardNamedFiles({
+    body: "Review [Screens](card:screens), [Spec](card:spec), and [Diff](card:diff).",
+    cards,
+    questions: [{ icon: { picture: "icon.png" } }],
+  });
+  const { pictures, downloads } = mailFilesToShow(files, new Set(), inCards);
+  expect(pictures.map(({ name }) => name)).toEqual(["plain.png", "grouped.png", "after.png"]);
+  expect(downloads.map(({ name }) => name)).toEqual(["keep.pdf"]);
+
+  // If rewritten text drops a card link and no question names it, its files stay visible.
+  const afterRewrite = mailCardNamedFiles({
+    body: "Short summary without card links.",
+    cards,
+    questions: [{ card: "spec", icon: { picture: "icon.png" } }],
+  });
+  const shownAfterRewrite = mailFilesToShow(files, new Set(), afterRewrite);
+  expect(shownAfterRewrite.pictures.map(({ name }) => name)).toEqual([
+    "ungrouped.png",
+    "third.png",
+    "before.png",
+    "plain.png",
+    "grouped.png",
+    "after.png",
+  ]);
+  expect(shownAfterRewrite.downloads.map(({ name }) => name)).toEqual(["keep.pdf"]);
 });

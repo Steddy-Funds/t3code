@@ -1,10 +1,13 @@
 import {
   type ChatAttachment,
   CommandId,
+  type MailboxStorageError,
   type MailUserMessage,
+  type MailWait,
   MessageId,
   OrchestrationV2DispatchCommandResult,
   type OrchestrationV2ThreadShell,
+  type OrchestratorMcpFailure,
   OrchestratorMcpThreadSendResult,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -39,6 +42,12 @@ const receptionOf = (thread: OrchestrationV2ThreadShell | null): Reception => {
   if (thread.handoff?.state === "departing" || thread.pendingRuntimeRequest !== null) return "hold";
   return { here: thread };
 };
+
+export const LINK_ACCESS_CODES: ReadonlySet<OrchestratorMcpFailure["code"]> = new Set([
+  "capability_denied",
+  "runtime_mode_escalation_denied",
+  "interaction_mode_escalation_denied",
+]);
 
 export const passedOn = (theMail: string, { text, records }: MailReplyMessage, machine: string) => {
   const [opening, _howToAnswer, ...rest] = projectComposerContextForProvider({
@@ -130,6 +139,7 @@ export const makeThreadReception = Effect.gen(function* () {
     { moved: { environmentId, threadId }, thread }: Extract<Reception, { readonly moved: unknown }>,
     clientRequestId: string,
     message: string,
+    noteWait: (wait: MailWait) => Effect.Effect<void, MailboxStorageError> = () => Effect.void,
   ) {
     const there = {
       environmentId,
@@ -168,6 +178,11 @@ export const makeThreadReception = Effect.gen(function* () {
         OrchestratorMcpFailure: (failure) =>
           failure.code === "thread_not_found" ? Effect.succeed(false) : Effect.fail(failure),
       }),
+      Effect.tapErrorTag("OrchestratorMcpFailure", ({ code }) =>
+        LINK_ACCESS_CODES.has(code)
+          ? noteWait({ reason: "link_access", thread: { environmentId, threadId } })
+          : Effect.void,
+      ),
     );
   });
 

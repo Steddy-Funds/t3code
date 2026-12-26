@@ -29,6 +29,7 @@ import {
   MailReplyRefusedError,
   mailReplyTakesTurn,
   type MailSaveDraftInput,
+  type MailSaveDraftResult,
   type MailSeenInput,
   type MailUndoInput,
   MailUndoNotNewestError,
@@ -95,6 +96,7 @@ const WAKE_TIME = Duration.seconds(30);
 const SCREENER_TIME = Duration.minutes(5);
 const RETRY_PAUSE = Duration.seconds(5);
 const LONGEST_NAP = Duration.minutes(1);
+const NOTICE_TIME = Duration.hours(1);
 const INTAKES_AT_ONCE = 4;
 const CLOSED_PAGE = 50;
 const FILE_HEADER_BYTES = 4_096;
@@ -124,7 +126,7 @@ export class Mailbox extends Context.Service<
     >;
     readonly saveDraft: (
       input: MailSaveDraftInput,
-    ) => Effect.Effect<void, MailNotFoundError | MailboxError>;
+    ) => Effect.Effect<MailSaveDraftResult, MailNotFoundError | MailboxError>;
     readonly delay: (
       input: MailDelayInput,
     ) => Effect.Effect<void, MailNotFoundError | MailNotYourTurnError | MailboxError>;
@@ -166,9 +168,11 @@ const isoAfter = (at: IsoDateTime, time: Duration.Duration) =>
 const isScreened = (record: MailRecord) =>
   MailScreener.isScreened(record.envelope.draft, senderKindOf(record));
 
+const mayShareRow = (record: MailRecord) => !isMoney(record) && senderKindOf(record) !== "t3";
+
 const openForScreener = (record: MailRecord): ReadonlyArray<MailScreener.OpenMail> => {
   const { id, envelope, origin, arrivedAt, bundle } = record;
-  if (isMoney(record) || senderKindOf(record) === "t3") return [];
+  if (!mayShareRow(record)) return [];
   const { kind, title } = envelope.draft;
   return [
     {
@@ -318,14 +322,27 @@ const make = Effect.gen(function* () {
     if (known !== undefined || (yield* store.mailOfMessage(messageId)) !== null) {
       return yield* new MailMessageIdReusedError({ mailId, messageId });
     }
-    if (sentFrom.bundle !== undefined && (bundleId === null || record.bundle?.id !== bundleId)) {
+    const goesToSeveral = sentFrom.bundle !== undefined;
+    if (goesToSeveral && (bundleId === null || record.bundle?.id !== bundleId)) {
       return yield* new MailReplyRefusedError({
         mailId,
         problem: "one reply goes to several mails only when they are in one bundle",
       });
     }
+    if (goesToSeveral && !mayShareRow(record)) {
+      return yield* new MailReplyRefusedError({
+        mailId,
+        problem: "a money mail, or one of T3's own, is answered alone",
+      });
+    }
     const newest = newestAgentSeq(record);
     if (lastSeen < newest) return yield* new MailMovedOnError({ mailId, newest });
+    if (goesToSeveral && record.standing.state !== "open") {
+      return yield* new MailReplyRefusedError({
+        mailId,
+        problem: "one reply goes to several mails only while each of them is open",
+      });
+    }
     const policyQuestionId = record.policyQuestion?.question.id ?? null;
     const forSender = replyForSender(reply, policyQuestionId);
     const takesTurn = forSender !== null && mailReplyTakesTurn(forSender);
@@ -409,11 +426,20 @@ const make = Effect.gen(function* () {
     mailId,
     newest,
     reply,
+    basedOn,
   }) {
     const now = yield* nowIso;
     const record = yield* shown(mailId, now);
-    if (messagesOf(record).some(({ by, seq }) => by === "user" && seq > newest)) return;
-    yield* store.putDraft(mailId, draftWithoutClick(reply, now));
+    const current = yield* store.draft(mailId);
+    if (messagesOf(record).some(({ by, seq }) => by === "user" && seq > newest)) {
+      return { outcome: "already_sent", draft: current } satisfies MailSaveDraftResult;
+    }
+    if (basedOn !== undefined && current !== null && current.savedAt !== basedOn) {
+      return { outcome: "newer_draft", draft: current } satisfies MailSaveDraftResult;
+    }
+    const draft = draftWithoutClick(reply, now);
+    yield* store.putDraft(mailId, draft);
+    return { outcome: "saved", draft } satisfies MailSaveDraftResult;
   }, store.keep("mailbox.saveDraft"));
 
   const delayOne = Effect.fn("Mailbox.delayOne")(function* (
@@ -731,8 +757,10 @@ const make = Effect.gen(function* () {
     }).pipe(intakes.withPermit);
   });
 
-  const notify = Effect.fn("Mailbox.notify")(function* (mailId: MailId) {
-    const now = yield* nowIso;
+  const notify = Effect.fn("Mailbox.notify")(function* (
+    { eventId, mailId, reached: reachedBefore }: MailStore.PendingNotice,
+    now: IsoDateTime,
+  ) {
     const { record, openCount } = yield* Effect.gen(function* () {
       const { mails } = yield* store.inQueue;
       return {
@@ -740,25 +768,48 @@ const make = Effect.gen(function* () {
         openCount: mails.filter(({ status }) => status.state === "open").length,
       };
     }).pipe(store.read("mailbox.notify"));
-    if (record.standing.state !== "open") return;
+    if (record.standing.state !== "open") return false;
     const { kind, title } = record.envelope.draft;
     const agentMessages = agentMessagesOf(record);
     const body =
       agentMessages.length === 1 && record.written !== null
         ? record.written.message
         : (agentMessages.at(-1)?.body ?? "");
-    const { reached } = yield* push.notify({
-      mailId,
-      kind,
-      title: record.written?.title ?? title,
-      message: stripNotificationMarkdown(body),
-      openCount,
-    });
-    if (reached > 0) yield* store.keep("mailbox.notified")(store.event(mailId, "notified", now));
+    const { reached } = yield* push.notify(
+      {
+        mailId,
+        kind,
+        title: record.written?.title ?? title,
+        message: stripNotificationMarkdown(body),
+        openCount,
+      },
+      {
+        reached: reachedBefore,
+        onReached: (endpoint) =>
+          store
+            .noticeReached(eventId, endpoint)
+            .pipe(
+              store.keep("mailbox.noticeReached"),
+              logged("A device's announcement couldn't be noted."),
+              Effect.ignore,
+            ),
+      },
+    );
+    return reached + reachedBefore.length > 0;
+  });
+
+  const announce = Effect.fn("Mailbox.announce")(function* (notice: MailStore.PendingNotice) {
+    const now = yield* nowIso;
+    const isTimely = now <= isoAfter(notice.queuedAt, NOTICE_TIME);
+    const isNotified = isTimely && (yield* notify(notice, now));
+    yield* Effect.gen(function* () {
+      if (isNotified) yield* store.event(notice.mailId, "notified", now);
+      yield* store.noticeGiven(notice.eventId);
+    }).pipe(store.keep("mailbox.noticeGiven"));
   });
 
   const beingTakenIn = new Set<MailId>();
-  let lastNotice = yield* store.lastEventId.pipe(store.read("mailbox.lastEvent"));
+  let lastNotice = 0;
   const lookAround = Effect.gen(function* () {
     const isAllSettled = yield* settleDue;
     const waiting = yield* store.awaitingIntake.pipe(store.read("mailbox.awaitingIntake"));
@@ -775,10 +826,10 @@ const make = Effect.gen(function* () {
         Effect.forkScoped,
       );
     }
-    const queued = yield* store.queuedSince(lastNotice).pipe(store.read("mailbox.queued"));
-    for (const { eventId, mailId } of queued) {
-      lastNotice = eventId;
-      yield* notify(mailId).pipe(
+    const notices = yield* store.noticesAfter(lastNotice).pipe(store.read("mailbox.notices"));
+    for (const notice of notices) {
+      lastNotice = notice.eventId;
+      yield* announce(notice).pipe(
         logged("A new mail couldn't be announced."),
         Effect.ignoreCause,
         Effect.forkScoped,

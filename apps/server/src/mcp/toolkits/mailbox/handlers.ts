@@ -1,6 +1,7 @@
 import {
   AuthSessionId,
   MailDraft,
+  type MailDraftFile,
   type MailId,
   MailSaidDraft,
   type MailThreadRef,
@@ -143,7 +144,7 @@ const toWriteFailure = (
   const at = passed?.findIndex((file) => "path" in file && file.path === error.path) ?? -1;
   const named = asked?.[at];
   return invalid(
-    named === undefined
+    named === undefined || !("path" in named)
       ? "Nothing was sent: one of the files couldn't be read."
       : `Nothing was sent: the file \`${named.path}\` couldn't be read.`,
   );
@@ -221,13 +222,13 @@ const messageOf = (message: MailOutbox.SentMailMessage) => {
       ...given({ bundle }),
     };
   }
-  const { by, seq, at, body, questions, combined, actions, documents, files } = message;
+  const { by, seq, at, body, questions, combined, actions, documents, cards, files } = message;
   return {
     by,
     seq,
     at,
     body,
-    ...given({ questions, combined, actions, documents }),
+    ...given({ questions, combined, actions, documents, cards }),
     files: files.map(({ name, caption }) => ({ name, ...given({ caption }) })),
   };
 };
@@ -258,10 +259,11 @@ const make = Effect.gen(function* () {
 
   const partsOf = Effect.fnUntraced(function* (
     caller: Caller,
-    { questions, combined, actions, documents, files }: SaidParameters,
+    { questions, combined, actions, documents, cards, files }: SaidParameters,
   ) {
     const sandbox = sandboxOf(caller.scope);
-    const checkout = files === undefined ? null : yield* checkoutOf(caller);
+    const needsCheckout = files?.some((file) => "path" in file) ?? false;
+    const checkout = needsCheckout ? yield* checkoutOf(caller) : null;
     const here = (path: string) =>
       sandbox === undefined
         ? mailFilePath({
@@ -270,13 +272,22 @@ const make = Effect.gen(function* () {
             anywhere: caller.limits.runtimeMode === "full-access",
           }).pipe(Effect.provideContext(context))
         : sandboxFiles.copyHere(sandbox, path);
-    const attached = yield* Effect.forEach(files ?? [], ({ path, name, caption, group, mobile }) =>
-      Effect.map(here(path), (file) => ({
-        path: file.path,
-        ...given({ name: name ?? file.name, caption, group, mobile }),
-      })),
-    );
-    return given({ questions, combined, actions, documents, files: files && attached });
+    const attachFile = Effect.fnUntraced(function* (
+      file: NonNullable<SaidParameters["files"]>[number],
+    ): Effect.fn.Return<MailDraftFile, OrchestratorMcpFailure> {
+      if ("html" in file) {
+        const { html, name, title, height, group } = file;
+        return { html, title, height, ...given({ name, group }) };
+      }
+      const { path, name, caption, group, mobile } = file;
+      const resolved = yield* here(path);
+      return {
+        path: resolved.path,
+        ...given({ name: name ?? resolved.name, caption, group, mobile }),
+      };
+    });
+    const attached = yield* Effect.forEach(files ?? [], attachFile);
+    return given({ questions, combined, actions, documents, cards, files: files && attached });
   });
 
   const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {
@@ -357,7 +368,7 @@ const make = Effect.gen(function* () {
             const mailId = yield* requireMailId(input.mailId);
             if (input.action === "withdraw") {
               const mail = yield* outbox
-                .withdraw({ caller, mailId })
+                .withdraw({ caller, mailId, ...given({ reason: input.reason }) })
                 .pipe(Effect.mapError(toFailure));
               return { mail: summary(mail) };
             }

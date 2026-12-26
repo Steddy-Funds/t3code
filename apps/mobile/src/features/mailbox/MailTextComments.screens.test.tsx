@@ -792,7 +792,7 @@ describe("MailTextComments on phone", () => {
     const store2 = createMailDraftStore({
       kept: createKeptPerMail(backing, StoredMailDraftSchema),
       readMail: () => currentMail,
-      saveDraft: async () => ({ _tag: "Success" }),
+      saveDraft: async () => ({ _tag: "Success", value: undefined }),
       saveAfterMs: 60_000,
     });
     await store2.hydrate();

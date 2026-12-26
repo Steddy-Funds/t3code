@@ -24,13 +24,17 @@ import { MailIcon } from "./MailIcon";
 import { StuckMailNotice } from "./StuckMailNotice";
 
 export function useOpenMailId(): string | null {
-  return (
-    useMatch({
-      from: "/_chat/mailbox/$mailId",
-      shouldThrow: false,
-      select: ({ params }) => params.mailId,
-    }) ?? null
-  );
+  const open = useMatch({
+    from: "/_chat/mailbox/$mailId",
+    shouldThrow: false,
+    select: ({ params }) => params.mailId,
+  });
+  const card = useMatch({
+    from: "/_chat/mailbox/$mailId_/$seq/$cardId",
+    shouldThrow: false,
+    select: ({ params }) => params.mailId,
+  });
+  return open ?? card ?? null;
 }
 
 export function MailQueue() {

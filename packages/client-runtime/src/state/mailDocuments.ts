@@ -158,8 +158,11 @@ export function mailDocumentTitleForComment(
   if (message?.by !== "agent") return null;
   return (
     message.documents?.find((document) => document.file === file)?.title ??
-    Object.values(message.cards ?? {}).find(
-      ({ full }) => full.preset === "document" && full.file === file,
+    Object.values(message.cards ?? {}).find(({ full }) =>
+      full.preset === "document"
+        ? full.file === file
+        : full.preset === "before_after" &&
+          full.pairs.some(({ before, after }) => before === file || after === file),
     )?.title ??
     null
   );

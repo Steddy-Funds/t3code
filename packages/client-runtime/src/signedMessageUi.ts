@@ -16,7 +16,9 @@ import {
   type OrchestrationMessageContext,
   type OrchestrationV2CreationSource,
   type OverrideRecord,
+  type ProjectId,
   type Quote,
+  type QuotedAnswer,
   type QuoteContextRecord,
   type QuoteRequest,
   type RosterKey,
@@ -27,6 +29,7 @@ import {
 } from "@t3tools/contracts";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
   formatComposerContextReference,
 } from "@t3tools/shared/composerContextReferences";
@@ -39,7 +42,10 @@ export type LocalMacCheckComparison =
   | "matches"
   | "mac_disagrees_bad"
   | "server_disagrees_bad"
-  | "mac_unknown_key";
+  | "mac_unknown_key"
+  | "server_unknown_mac_bad"
+  | "server_unknown_mac_valid"
+  | "both_unknown";
 
 export interface MessageStandingDisplay {
   readonly visible: boolean;
@@ -63,6 +69,23 @@ export function formatFingerprint(fingerprint: string): string {
   const normalized = normalizeFingerprint(fingerprint);
   if (normalized.length === 0) return "";
   return normalized.replace(/(.{4})(?=.)/g, "$1 ");
+}
+
+export function formatShortFingerprint(fingerprint: string): string {
+  const normalized = normalizeFingerprint(fingerprint);
+  if (normalized.length === 0) return "";
+  const tail = normalized.length > 16 ? normalized.slice(-16) : normalized;
+  return tail.replace(/(.{4})(?=.)/g, "$1 ");
+}
+
+export function isOwnDesktopKey(
+  desktopKeys: Pick<DesktopSigningKeysState, "keys"> | null | undefined,
+  fingerprint: string | undefined,
+): boolean {
+  if (!desktopKeys || desktopKeys.keys.length === 0 || !fingerprint) return false;
+  const normalized = normalizeFingerprint(fingerprint);
+  if (normalized.length === 0) return false;
+  return desktopKeys.keys.some((key) => normalizeFingerprint(key.fingerprint) === normalized);
 }
 
 export function findRosterKey(
@@ -136,15 +159,17 @@ function resolveLocalMacComparison(
   localCheck: DesktopLocalCheckResult | null | undefined,
 ): LocalMacCheckComparison | null {
   if (!serverSignature || !localCheck) return null;
-  const serverIsValid = serverSignature.verdict.is === "valid";
-  const serverIsBad = serverSignature.verdict.is === "bad";
-  if (serverIsValid && localCheck.verdict.is === "valid") return "matches";
-  if (serverIsValid && localCheck.verdict.is === "bad") return "mac_disagrees_bad";
-  if (serverIsBad && localCheck.verdict.is === "valid") return "server_disagrees_bad";
-  if (serverIsValid && localCheck.verdict.is === "unknown_key") return "mac_unknown_key";
-  if (serverIsBad && localCheck.verdict.is === "bad") return "matches";
-  if (localCheck.verdict.is === "bad") return "mac_disagrees_bad";
-  return "mac_unknown_key";
+  const serverIs = serverSignature.verdict.is;
+  const localIs = localCheck.verdict.is;
+  if (serverIs === "valid" && localIs === "valid") return "matches";
+  if (serverIs === "valid" && localIs === "bad") return "mac_disagrees_bad";
+  if (serverIs === "bad" && localIs === "valid") return "server_disagrees_bad";
+  if (serverIs === "valid" && localIs === "unknown_key") return "mac_unknown_key";
+  if (serverIs === "bad" && localIs === "bad") return "matches";
+  if (serverIs === "bad" && localIs === "unknown_key") return "mac_unknown_key";
+  if (serverIs === "unknown_key" && localIs === "bad") return "server_unknown_mac_bad";
+  if (serverIs === "unknown_key" && localIs === "valid") return "server_unknown_mac_valid";
+  return "both_unknown";
 }
 
 export function resolveMessageStandingDisplay(input: {
@@ -202,7 +227,9 @@ export function resolveMessageStandingDisplay(input: {
   const isUnknownKey = input.message.signature?.verdict.is === "unknown_key";
   const macComparison = resolveLocalMacComparison(input.message.signature, input.localCheck);
   const effectiveStanding: MessageStanding =
-    macComparison === "mac_disagrees_bad" ? "bad_signature" : baseStanding;
+    macComparison === "mac_disagrees_bad" || macComparison === "server_unknown_mac_bad"
+      ? "bad_signature"
+      : baseStanding;
   const keyRemovedLater =
     rosterKey?.removedAt !== undefined && input.message.signature?.verdict.is === "valid";
 
@@ -243,7 +270,7 @@ export function signatureProblemMessage(
     case "unreadable":
       return msg("The signature could not be read.");
     case "mismatch":
-      return msg("The words do not match what was signed.");
+      return msg("The words or the signature changed after signing");
     case "wrong_address":
       return msg("Signed for a different thread or server.");
     case "reused":
@@ -377,31 +404,252 @@ export function buildGpgBlock(input: {
   }
 }
 
+export function findMacSigningKeyForTarget(input: {
+  readonly roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined;
+  readonly desktopKeys:
+    | Pick<DesktopSigningKeysState, "keys" | "defaultFingerprint" | "projectKeyOverrides">
+    | Pick<DesktopSigningKeysState, "keys">
+    | null
+    | undefined;
+  readonly signature: MessageSignature | undefined;
+  readonly projectId?: ProjectId | null | undefined;
+}): DesktopSigningKeysState["keys"][number] | null {
+  if (!input.roster || input.roster.keys.length === 0) return null;
+  if (!input.desktopKeys || input.desktopKeys.keys.length === 0) return null;
+  if (!input.signature || input.signature.verdict.is !== "valid") return null;
+  const targetKey = findRosterKey(input.roster, input.signature.fingerprint);
+  if (!targetKey || targetKey.role !== "person") return null;
+
+  const eligible = input.desktopKeys.keys.filter((localKey) => {
+    const localRosterKey = findRosterKey(input.roster, localKey.fingerprint);
+    return (
+      localRosterKey !== null &&
+      localRosterKey.role === "person" &&
+      localRosterKey.removedAt === undefined &&
+      localRosterKey.person === targetKey.person
+    );
+  });
+  if (eligible.length === 0) return null;
+
+  const projectOverrides =
+    "projectKeyOverrides" in input.desktopKeys ? input.desktopKeys.projectKeyOverrides : undefined;
+  const projectFp = input.projectId ? projectOverrides?.[input.projectId] : undefined;
+  if (projectFp) {
+    const normalizedProject = normalizeFingerprint(projectFp);
+    const match = eligible.find((k) => normalizeFingerprint(k.fingerprint) === normalizedProject);
+    if (match) return match;
+  }
+  const defaultFp =
+    "defaultFingerprint" in input.desktopKeys ? input.desktopKeys.defaultFingerprint : undefined;
+  if (defaultFp) {
+    const normalizedDefault = normalizeFingerprint(defaultFp);
+    const match = eligible.find((k) => normalizeFingerprint(k.fingerprint) === normalizedDefault);
+    if (match) return match;
+  }
+  const targetFp = normalizeFingerprint(input.signature.fingerprint);
+  const exact = eligible.find((k) => normalizeFingerprint(k.fingerprint) === targetFp);
+  if (exact) return exact;
+  return eligible[0] ?? null;
+}
+
 export function canMacKeyPersonSignTarget(input: {
   readonly roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined;
-  readonly desktopKeys: Pick<DesktopSigningKeysState, "keys"> | null | undefined;
+  readonly desktopKeys:
+    | Pick<DesktopSigningKeysState, "keys" | "defaultFingerprint" | "projectKeyOverrides">
+    | Pick<DesktopSigningKeysState, "keys">
+    | null
+    | undefined;
   readonly signature: MessageSignature | undefined;
+  readonly projectId?: ProjectId | null | undefined;
 }): boolean {
-  if (!input.roster || input.roster.keys.length === 0) return false;
-  if (!input.desktopKeys || input.desktopKeys.keys.length === 0) return false;
-  if (!input.signature || input.signature.verdict.is !== "valid") return false;
-  const targetKey = findRosterKey(input.roster, input.signature.fingerprint);
-  if (!targetKey || targetKey.role !== "person") return false;
-  const targetFp = normalizeFingerprint(input.signature.fingerprint);
-  for (const localKey of input.desktopKeys.keys) {
-    if (normalizeFingerprint(localKey.fingerprint) === targetFp) {
-      return true;
-    }
-    const localRosterKey = findRosterKey(input.roster, localKey.fingerprint);
-    if (
-      localRosterKey &&
-      localRosterKey.role === "person" &&
-      localRosterKey.person === targetKey.person
-    ) {
-      return true;
+  return findMacSigningKeyForTarget(input) !== null;
+}
+
+const LEGACY_PLAN_PROMPT_PREFIX = "PLEASE IMPLEMENT THIS PLAN:";
+
+export interface BackSignCandidateMessage {
+  readonly id: string;
+  readonly role: "user" | "assistant" | "system";
+  readonly streaming?: boolean | undefined;
+  readonly createdBy?: MessageAuthorActor | undefined;
+  readonly creationSource?: OrchestrationV2CreationSource | undefined;
+  readonly signature?: MessageSignature | undefined;
+  readonly text: string;
+  readonly scheduledTaskId?: unknown;
+  readonly notification?: unknown;
+  readonly delegatedCompletion?: unknown;
+  readonly idleCompaction?: unknown;
+  readonly workflowScript?: boolean | undefined;
+  readonly senderThreadId?: unknown;
+  readonly linkedSender?: unknown;
+  readonly context?:
+    | Pick<OrchestrationMessageContext, "guest" | "quickAction" | "typedLength" | "editedByAgent">
+    | undefined;
+}
+
+export function canBackSignMessage(message: BackSignCandidateMessage): boolean {
+  const createdBy = message.createdBy ?? "user";
+  return (
+    message.role === "user" &&
+    message.streaming !== true &&
+    createdBy === "user" &&
+    (message.creationSource === "web" || message.creationSource === "mobile") &&
+    message.signature === undefined &&
+    message.scheduledTaskId === undefined &&
+    message.notification === undefined &&
+    message.delegatedCompletion === undefined &&
+    message.idleCompaction === undefined &&
+    message.workflowScript !== true &&
+    message.senderThreadId === undefined &&
+    message.linkedSender === undefined &&
+    message.context?.guest === undefined &&
+    message.context?.quickAction === undefined &&
+    (message.context?.typedLength === undefined ||
+      message.context.typedLength >= message.text.length) &&
+    message.context?.editedByAgent !== true &&
+    message.text !== ATTACHMENT_ONLY_BOOTSTRAP_PROMPT &&
+    !message.text.startsWith(LEGACY_PLAN_PROMPT_PREFIX) &&
+    !message.id.startsWith("async-answer:") &&
+    !message.id.startsWith("mail-reply:")
+  );
+}
+
+export interface QuotedWordDiffPart {
+  readonly kind: "same" | "removed" | "added";
+  readonly text: string;
+}
+
+function coalesceDiffParts(parts: ReadonlyArray<QuotedWordDiffPart>): QuotedWordDiffPart[] {
+  const out: QuotedWordDiffPart[] = [];
+  for (const part of parts) {
+    if (part.text.length === 0) continue;
+    const prev = out[out.length - 1];
+    if (prev && prev.kind === part.kind) {
+      out[out.length - 1] = { kind: prev.kind, text: prev.text + part.text };
+    } else {
+      out.push(part);
     }
   }
-  return false;
+  return out;
+}
+
+export function diffQuotedWords(
+  original: string,
+  carried: string,
+): ReadonlyArray<QuotedWordDiffPart> {
+  if (original === carried) {
+    return original.length > 0 ? [{ kind: "same", text: original }] : [];
+  }
+  if (original.length === 0) {
+    return [{ kind: "added", text: carried }];
+  }
+  if (carried.length === 0) {
+    return [{ kind: "removed", text: original }];
+  }
+  const origTokens = original.match(/\S+|\s+/g) ?? [original];
+  const carrTokens = carried.match(/\S+|\s+/g) ?? [carried];
+  let prefix = 0;
+  const minLen = Math.min(origTokens.length, carrTokens.length);
+  while (prefix < minLen && origTokens[prefix] === carrTokens[prefix]) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    origTokens[origTokens.length - 1 - suffix] === carrTokens[carrTokens.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const a = origTokens.slice(prefix, origTokens.length - suffix);
+  const b = carrTokens.slice(prefix, carrTokens.length - suffix);
+  const parts: QuotedWordDiffPart[] = [];
+  if (prefix > 0) {
+    parts.push({ kind: "same", text: origTokens.slice(0, prefix).join("") });
+  }
+  if (a.length === 0) {
+    if (b.length > 0) parts.push({ kind: "added", text: b.join("") });
+  } else if (b.length === 0) {
+    parts.push({ kind: "removed", text: a.join("") });
+  } else if (a.length * b.length > 200_000) {
+    parts.push({ kind: "removed", text: a.join("") });
+    parts.push({ kind: "added", text: b.join("") });
+  } else {
+    const m = a.length;
+    const n = b.length;
+    const width = n + 1;
+    const dp = new Int32Array((m + 1) * width);
+    for (let i = m - 1; i >= 0; i -= 1) {
+      const row = i * width;
+      const nextRow = (i + 1) * width;
+      for (let j = n - 1; j >= 0; j -= 1) {
+        if (a[i] === b[j]) {
+          dp[row + j] = (dp[nextRow + j + 1] ?? 0) + 1;
+        } else {
+          const down = dp[nextRow + j] ?? 0;
+          const right = dp[row + j + 1] ?? 0;
+          dp[row + j] = down >= right ? down : right;
+        }
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (a[i] === b[j]) {
+        parts.push({ kind: "same", text: a[i]! });
+        i += 1;
+        j += 1;
+      } else if ((dp[(i + 1) * width + j] ?? 0) >= (dp[i * width + j + 1] ?? 0)) {
+        parts.push({ kind: "removed", text: a[i]! });
+        i += 1;
+      } else {
+        parts.push({ kind: "added", text: b[j]! });
+        j += 1;
+      }
+    }
+    while (i < m) {
+      parts.push({ kind: "removed", text: a[i]! });
+      i += 1;
+    }
+    while (j < n) {
+      parts.push({ kind: "added", text: b[j]! });
+      j += 1;
+    }
+  }
+  if (suffix > 0) {
+    parts.push({ kind: "same", text: origTokens.slice(origTokens.length - suffix).join("") });
+  }
+  return coalesceDiffParts(parts);
+}
+
+export interface QuoteAnswersInspection {
+  readonly hasMismatch: boolean;
+  readonly hasUncovered: boolean;
+  readonly hasUncheckedHash: boolean;
+  readonly primaryAnswer: QuotedAnswer | null;
+}
+
+export function inspectQuoteAnswers(
+  answers: ReadonlyArray<QuotedAnswer> | null | undefined,
+): QuoteAnswersInspection {
+  if (!answers || answers.length === 0) {
+    return {
+      hasMismatch: false,
+      hasUncovered: false,
+      hasUncheckedHash: false,
+      primaryAnswer: null,
+    };
+  }
+  const mismatch = answers.find((answer) => answer.covered && answer.hashMatches === false);
+  const uncovered = answers.find((answer) => !answer.covered);
+  const uncheckedHash = answers.find(
+    (answer) => answer.covered && answer.hashMatches === undefined,
+  );
+  return {
+    hasMismatch: mismatch !== undefined,
+    hasUncovered: uncovered !== undefined,
+    hasUncheckedHash: uncheckedHash !== undefined,
+    primaryAnswer: mismatch ?? uncovered ?? uncheckedHash ?? answers[0] ?? null,
+  };
 }
 
 export type ConfirmPayloadMismatch =
@@ -648,6 +896,9 @@ export function quoteCardStanding(
   roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined,
 ): MessageStanding | "not_found" {
   if (quote.found === "not_found") return "not_found";
+  if (roster && roster.keys.length === 0) {
+    return quote.author.createdBy === "agent" ? "agent" : "unsigned";
+  }
   if (quote.signature) {
     if (roster) {
       return messageStanding(
@@ -666,15 +917,23 @@ export function quoteCardStanding(
 export function resolveQuoteProofDisplay(
   quote: Extract<Quote, { found: "original" | "carried" }>,
   roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined,
+  options?: {
+    readonly localCheck?: DesktopLocalCheckResult | null | undefined;
+    readonly liveOverride?: OverrideRecord | null | undefined;
+  },
 ): {
   readonly display: MessageStandingDisplay;
   readonly signature?: MessageSignature | undefined;
   readonly removedKey: Pick<RosterKey, "person" | "removedAt"> | null;
 } {
   const standing = quoteCardStanding(quote, roster);
-  const effectiveStanding: MessageStanding = standing === "not_found" ? "unsigned" : standing;
+  const baseStanding: MessageStanding = standing === "not_found" ? "unsigned" : standing;
+  const checkedLiveOverride =
+    options?.liveOverride && options.liveOverride.targetUnchecked !== true
+      ? options.liveOverride
+      : null;
   const synthesizedRosterKey: RosterKey | null =
-    effectiveStanding !== "bad_signature" && quote.signer
+    baseStanding !== "bad_signature" && quote.signer && (!roster || roster.keys.length > 0)
       ? {
           fingerprint: quote.signature?.fingerprint ?? "",
           person: quote.signer.person,
@@ -690,13 +949,22 @@ export function resolveQuoteProofDisplay(
     const resolved = resolveMessageStandingDisplay({
       message: { createdBy: quote.author.createdBy, signature: quote.signature },
       roster,
+      localCheck: options?.localCheck,
+      override: checkedLiveOverride,
     });
+    const effectiveStanding: MessageStanding =
+      resolved.macComparison === "mac_disagrees_bad" ||
+      resolved.macComparison === "server_unknown_mac_bad"
+        ? "bad_signature"
+        : resolved.rosterKey === null && synthesizedRosterKey !== null
+          ? baseStanding
+          : resolved.effectiveStanding;
     const display: MessageStandingDisplay =
       resolved.rosterKey === null && synthesizedRosterKey !== null
         ? {
             ...resolved,
             visible: true,
-            baseStanding: effectiveStanding,
+            baseStanding,
             effectiveStanding,
             rosterKey: synthesizedRosterKey,
             keyRemovedLater: quote.signer?.keyRemovedLater === true,
@@ -713,17 +981,22 @@ export function resolveQuoteProofDisplay(
     };
   }
 
+  const macComparison = resolveLocalMacComparison(quote.signature, options?.localCheck);
+  const effectiveStanding: MessageStanding =
+    macComparison === "mac_disagrees_bad" || macComparison === "server_unknown_mac_bad"
+      ? "bad_signature"
+      : baseStanding;
   const display: MessageStandingDisplay = {
-    visible: true,
-    baseStanding: effectiveStanding,
+    visible: !roster || roster.keys.length > 0,
+    baseStanding,
     effectiveStanding,
     rosterKey: synthesizedRosterKey,
     isUnknownKey: quote.signature?.verdict.is === "unknown_key",
     keyRemovedLater: quote.signer?.keyRemovedLater === true,
     multiplePeopleInRoster: false,
-    macComparison: null,
-    localCheck: null,
-    override: null,
+    macComparison,
+    localCheck: options?.localCheck ?? null,
+    override: checkedLiveOverride,
     replaces: null,
   };
   return {

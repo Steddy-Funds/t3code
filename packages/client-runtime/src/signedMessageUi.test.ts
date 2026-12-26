@@ -26,14 +26,20 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildGpgBlock,
   buildSignedMessageClipboard,
+  canBackSignMessage,
   canMacKeyPersonSignTarget,
   checkedOverrides,
+  diffQuotedWords,
   extractPastedSignedQuotes,
   extractSignedOnlyRejection,
+  findMacSigningKeyForTarget,
   findOverriddenByMessage,
   findOverrideForMessage,
   formatFingerprint,
   formatQuoteChipLabel,
+  formatShortFingerprint,
+  inspectQuoteAnswers,
+  isOwnDesktopKey,
   quoteCardStanding,
   resolveMessageStandingDisplay,
   resolveQuoteProofDisplay,
@@ -631,5 +637,257 @@ describe("Piece 4 integration: editedByAgent and typed signedOnly errors", () =>
     });
     expect(shouldRetryThreadOutboxDelivery(dispatchErr)).toBe(false);
     expect(shouldRetryThreadOutboxDelivery(launchErr)).toBe(false);
+  });
+});
+
+describe("Review findings regression guards (Cluster A)", () => {
+  it("C4/M1/Astra #8: rejects removed or other-person local keys and picks the qualifying active key", () => {
+    const FP_NORA = "BBBB2222BBBB2222BBBB2222BBBB2222BBBB2222";
+    const FP_MARA_NEW = "CCCC3333CCCC3333CCCC3333CCCC3333CCCC3333";
+    const roster = {
+      keys: [
+        REMOVED_KEY,
+        {
+          ...MARA_KEY,
+          fingerprint: FP_MARA_NEW,
+          github: ["mara-work"],
+        },
+        {
+          ...MARA_KEY,
+          fingerprint: FP_NORA,
+          person: "Nora Lind",
+          github: ["nora-lind"],
+        },
+      ],
+    };
+
+    const onlyRemoved = {
+      supported: true,
+      keys: [
+        {
+          fingerprint: REMOVED_KEY.fingerprint,
+          keyId: REMOVED_KEY.fingerprint.slice(-16),
+          person: "Mara Vance",
+          github: "mara-vance",
+          publicKey: "PUB",
+          createdAt: "2026-12-20T00:00:00.000Z",
+          isDefault: true,
+          projectIds: [],
+        },
+      ],
+      defaultFingerprint: REMOVED_KEY.fingerprint,
+      projectKeyOverrides: {},
+    };
+    expect(
+      findMacSigningKeyForTarget({
+        roster,
+        desktopKeys: onlyRemoved,
+        signature: makeSignature({ fingerprint: REMOVED_KEY.fingerprint }),
+      }),
+    ).toBeNull();
+    expect(
+      canMacKeyPersonSignTarget({
+        roster,
+        desktopKeys: onlyRemoved,
+        signature: makeSignature({ fingerprint: REMOVED_KEY.fingerprint }),
+      }),
+    ).toBe(false);
+
+    const noraDefaultWithMaraActive = {
+      supported: true,
+      keys: [
+        {
+          fingerprint: FP_NORA,
+          keyId: FP_NORA.slice(-16),
+          person: "Nora Lind",
+          github: "nora-lind",
+          publicKey: "PUB-N",
+          createdAt: "2026-12-20T00:00:00.000Z",
+          isDefault: true,
+          projectIds: [],
+        },
+        {
+          fingerprint: FP_MARA_NEW,
+          keyId: FP_MARA_NEW.slice(-16),
+          person: "Mara Vance",
+          github: "mara-work",
+          publicKey: "PUB-M2",
+          createdAt: "2026-12-21T00:00:00.000Z",
+          isDefault: false,
+          projectIds: [],
+        },
+      ],
+      defaultFingerprint: FP_NORA,
+      projectKeyOverrides: {},
+    };
+    const chosen = findMacSigningKeyForTarget({
+      roster,
+      desktopKeys: noraDefaultWithMaraActive,
+      signature: makeSignature({ fingerprint: REMOVED_KEY.fingerprint }),
+    });
+    expect(chosen?.fingerprint).toBe(FP_MARA_NEW);
+  });
+
+  it("Astra #7: unknown server verdict with bad or valid Mac verdict never claims server verified", () => {
+    const unknownSig = makeSignature({ verdict: { is: "unknown_key" } });
+    const badMac = resolveMessageStandingDisplay({
+      message: { createdBy: "user", signature: unknownSig },
+      roster: ROSTER,
+      localCheck: {
+        checkedAt: "2026-12-26T00:00:00.000Z",
+        fingerprint: FP_MARA,
+        verdict: { is: "bad", why: "mismatch" },
+      },
+    });
+    expect(badMac.macComparison).toBe("server_unknown_mac_bad");
+    expect(badMac.effectiveStanding).toBe("bad_signature");
+
+    const validMac = resolveMessageStandingDisplay({
+      message: { createdBy: "user", signature: unknownSig },
+      roster: ROSTER,
+      localCheck: {
+        checkedAt: "2026-12-26T00:00:00.000Z",
+        fingerprint: FP_MARA,
+        verdict: { is: "valid" },
+        signerName: "Mara Vance",
+      },
+    });
+    expect(validMac.macComparison).toBe("server_unknown_mac_valid");
+    expect(validMac.effectiveStanding).toBe("unsigned");
+  });
+
+  it("Astra #9: canBackSignMessage mirrors BackSigning eligibility and excludes T3-composed text", () => {
+    const base = {
+      id: MSG_ID,
+      role: "user" as const,
+      streaming: false,
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      text: "Hello world",
+    };
+    expect(canBackSignMessage(base)).toBe(true);
+    expect(
+      canBackSignMessage({
+        ...base,
+        context: {
+          quickAction: { id: "go", label: "Go" },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      canBackSignMessage({
+        ...base,
+        context: { typedLength: 5 },
+      }),
+    ).toBe(false);
+    expect(
+      canBackSignMessage({
+        ...base,
+        creationSource: "server",
+      }),
+    ).toBe(false);
+    expect(
+      canBackSignMessage({
+        ...base,
+        id: MessageId.make("async-answer:123"),
+      }),
+    ).toBe(false);
+  });
+
+  it("C7/M6/Astra #12: diffQuotedWords marks removals, reorderings, repeats, and empty carried text", () => {
+    const removal = diffQuotedWords("do not deploy", "do deploy");
+    expect(removal.some((part) => part.kind === "removed" && part.text.includes("not"))).toBe(true);
+
+    const reorder = diffQuotedWords("pay Ann not Bob", "pay Bob not Ann");
+    expect(reorder.some((part) => part.kind === "removed")).toBe(true);
+    expect(reorder.some((part) => part.kind === "added")).toBe(true);
+
+    const emptied = diffQuotedWords("Keep originals", "");
+    expect(emptied).toEqual([{ kind: "removed", text: "Keep originals" }]);
+  });
+
+  it("Astra #19 & C10: inspectQuoteAnswers separates uncovered answers from checked hashes and picks the warning answer", () => {
+    const res = inspectQuoteAnswers([
+      { messageId: MessageId.make("a1"), text: "First question", covered: true, hashMatches: true },
+      {
+        messageId: MessageId.make("a2"),
+        text: "Second mismatched question",
+        covered: true,
+        hashMatches: false,
+      },
+    ]);
+    expect(res.hasMismatch).toBe(true);
+    expect(res.hasUncovered).toBe(false);
+    expect(res.primaryAnswer?.messageId).toBe(MessageId.make("a2"));
+
+    const uncovered = inspectQuoteAnswers([
+      { messageId: MessageId.make("a3"), text: "Uncovered reply", covered: false },
+    ]);
+    expect(uncovered.hasUncovered).toBe(true);
+    expect(uncovered.hasUncheckedHash).toBe(false);
+
+    const unavailableHash = inspectQuoteAnswers([
+      { messageId: MessageId.make("a4"), text: "[Unavailable]", covered: true },
+    ]);
+    expect(unavailableHash.hasUncovered).toBe(false);
+    expect(unavailableHash.hasUncheckedHash).toBe(true);
+  });
+
+  it("Visual H1/M3/Low2 & H2/Astra #5/#6: empty roster hides person quote mark, short fp formats 16 chars, quote display applies local check and live override", () => {
+    const quote = {
+      found: "original" as const,
+      source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+      text: "Ship it",
+      author: { createdBy: "user" as const },
+      sentAt: "2026-12-25T10:00:00.000Z",
+      signer: { person: "Mara Vance", github: ["mara-vance"], role: "person" as const },
+      signature: makeSignature(),
+      laterFromSigner: { signed: 0, unsigned: 0 },
+    };
+    expect(quoteCardStanding(quote, { keys: [] })).toBe("unsigned");
+    expect(formatShortFingerprint(FP_MARA)).toBe("9900 AABB CCDD 1122");
+    expect(
+      isOwnDesktopKey(
+        {
+          keys: [
+            {
+              fingerprint: FP_MARA,
+              keyId: FP_MARA.slice(-16),
+              person: "Mara Vance",
+              github: "maravance",
+              publicKey: "PUB",
+              createdAt: "2026-12-20T00:00:00.000Z",
+              isDefault: true,
+              projectIds: [],
+            },
+          ],
+        },
+        FP_MARA,
+      ),
+    ).toBe(true);
+    expect(mSource(signatureProblemMessage("mismatch"))).toBe(
+      "The words or the signature changed after signing",
+    );
+
+    const liveOverride: OverrideRecord = {
+      target: quote.source,
+      by: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MessageId.make("m-retract") },
+      how: "withdrawn",
+      at: "2026-12-26T00:00:00.000Z",
+      text: "Superseded",
+      statement: { ...makeSignature().statement, kind: "retract" },
+      armored: "ARMOR",
+    };
+    const resolved = resolveQuoteProofDisplay(quote, ROSTER, {
+      localCheck: {
+        checkedAt: "2026-12-26T00:00:00.000Z",
+        fingerprint: FP_MARA,
+        verdict: { is: "bad", why: "mismatch" },
+      },
+      liveOverride,
+    });
+    expect(resolved.display.effectiveStanding).toBe("bad_signature");
+    expect(resolved.display.macComparison).toBe("mac_disagrees_bad");
+    expect(resolved.display.override?.how).toBe("withdrawn");
   });
 });

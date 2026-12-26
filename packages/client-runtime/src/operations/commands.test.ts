@@ -1942,7 +1942,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
   );
 
   it.effect(
-    "Item 6: signs replacement overrides and records override on server, refusing unsigned or unavailable signing",
+    "Item 6: signs replacement overrides with requested fingerprint, relies on server recording (no client identityRecordOverride), and uses translatable signing errors",
     () =>
       Effect.gen(function* () {
         const commands: OrchestrationV2Command[] = [];
@@ -1980,7 +1980,9 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           ),
         );
         assert(Exit.isFailure(unsignedExit));
-        assert.isTrue(isMessageSigningFailedError(Cause.squash(unsignedExit.cause)));
+        const unsignedErr = Cause.squash(unsignedExit.cause);
+        assert.isTrue(isMessageSigningFailedError(unsignedErr));
+        expect((unsignedErr as { i18nMessage?: unknown }).i18nMessage).toBeDefined();
         expect(commands).toHaveLength(0);
         expect(recordedOverrides).toHaveLength(0);
 
@@ -2004,15 +2006,40 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           ),
         );
         assert(Exit.isFailure(unavailExit));
-        assert.isTrue(isMessageSigningFailedError(Cause.squash(unavailExit.cause)));
+        const unavailErr = Cause.squash(unavailExit.cause);
+        assert.isTrue(isMessageSigningFailedError(unavailErr));
+        expect((unavailErr as { i18nMessage?: unknown }).i18nMessage).toBeDefined();
         expect(commands).toHaveLength(0);
 
         const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
           [];
+        const requestedFingerprints: Array<string | undefined> = [];
+        const customSigner = Layer.succeed(
+          MessageSigner.MessageSigner,
+          MessageSigner.MessageSigner.of({
+            resolveKey: (options) => {
+              requestedFingerprints.push(options?.fingerprint);
+              return Effect.succeed({
+                is: "available" as const,
+                signers: ["github:mara-vance" as never],
+                fingerprint: options?.fingerprint ?? "FP-DEFAULT",
+              });
+            },
+            sign: (statement, text, options) => {
+              requestedFingerprints.push(options?.fingerprint);
+              signedCalls.push({ statement, text });
+              return Effect.succeed({
+                is: "signed" as const,
+                armored: "-----BEGIN PGP SIGNATURE-----",
+              });
+            },
+          }),
+        );
         yield* startThreadTurn({
           commandId: CommandId.make("replace-signed"),
           threadId: v2ThreadId,
           overrides: targetRef,
+          signingFingerprint: "FP-MATCHING-PERSON",
           message: {
             messageId: MessageId.make("msg-replace-signed"),
             role: "user",
@@ -2024,13 +2051,13 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           interactionMode: "default",
         } as never).pipe(
           Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-          Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void }),
-          Effect.provide(makeMockSigner({ signedCalls })),
+          Effect.provide(customSigner),
         );
         expect(commands).toHaveLength(1);
         expect(signedCalls).toHaveLength(1);
         expect(signedCalls[0]?.statement.overrides).toEqual(targetRef);
-        expect(recordedOverrides).toHaveLength(1);
+        expect(requestedFingerprints).toEqual(["FP-MATCHING-PERSON", "FP-MATCHING-PERSON"]);
+        expect(recordedOverrides).toHaveLength(0);
       }).pipe(Effect.provide(layerTestRandom)),
   );
 });

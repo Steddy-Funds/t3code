@@ -1225,6 +1225,9 @@ describe("mailbox bundles", () => {
   });
 
   it("delays all open mails in a bundle in one call and undoes them together", async () => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(1280, 800);
+    await using _desktop = { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
     vi.setSystemTime(new Date(BASE_TIME));
     using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
     const { m1, m2, m3, bundle } = makeCaseIds(7);

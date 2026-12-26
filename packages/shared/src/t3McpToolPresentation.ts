@@ -119,6 +119,7 @@ export type T3McpToolSummaryAction =
   | "mail-read"
   | "mail-reply"
   | "mail-withdraw"
+  | "mail-screen"
   | "feedback"
   | "tool-search";
 
@@ -550,6 +551,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_mail_read: tool(["Read", "Reading", "Read", "a mail"], "mail-read"),
   t3_mail_reply: tool(["Reply", "Replying", "Replied", "to a mail"], "mail-reply"),
   t3_mail_withdraw: tool(["Withdraw", "Withdrawing", "Withdrew", "a mail"], "mail-withdraw"),
+  t3_mail_screen: tool(["Screen", "Screening", "Screened", "a mail"], "mail-screen"),
   t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),
   tool_search: tool(["Search", "Searching", "Searched", "T3 tools"], "tool-search"),
 } satisfies Record<string, T3McpToolDefinition>;

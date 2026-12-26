@@ -1452,6 +1452,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Granskade mejl",
+  "085f0e8f5963f035": "Försökte granska mejl",
   "f3bc0766ea1bd8df": "Listade mejl",
   "3c16b46f6baa45a2": "Försökte lista mejl",
   "1e6e81e23532c670": [
@@ -28167,5 +28169,9 @@
   ],
   "83f9e0d063c6d52d": "Hämta tillbaka nu",
   "189bc5dc87d208c7": "Uppskjutna mejl",
-  "c9ee04b0f7713b87": "Uppskjutna"
+  "c9ee04b0f7713b87": "Uppskjutna",
+  "dd02fa6f15d1ff8c": "Granskas av",
+  "c7ef6e2f465cc849": "Kontrollerar ny post mot dina regler innan den når dig.",
+  "5aab6ca9e6fb8c2e": "Det gick inte att ändra vem som granskar post",
+  "fac64c9c5fd171df": "post brevlåda policyagent granskare tråd regler"
 }

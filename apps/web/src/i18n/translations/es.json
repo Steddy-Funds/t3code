@@ -1462,6 +1462,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Revisó el correo",
+  "085f0e8f5963f035": "Intentó revisar el correo",
   "f3bc0766ea1bd8df": "Listó los correos",
   "3c16b46f6baa45a2": "Intentó listar los correos",
   "1e6e81e23532c670": [
@@ -28435,5 +28437,9 @@
   ],
   "83f9e0d063c6d52d": "Traer ahora",
   "189bc5dc87d208c7": "Correos pospuestos",
-  "c9ee04b0f7713b87": "Pospuestos"
+  "c9ee04b0f7713b87": "Pospuestos",
+  "dd02fa6f15d1ff8c": "Filtrado por",
+  "c7ef6e2f465cc849": "Revisa el correo nuevo según tus reglas antes de que te llegue.",
+  "5aab6ca9e6fb8c2e": "No se pudo cambiar quién filtra el correo",
+  "fac64c9c5fd171df": "correo buzón agente de políticas filtro hilo reglas"
 }

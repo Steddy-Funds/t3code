@@ -1474,6 +1474,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Mail geprüft",
+  "085f0e8f5963f035": "Versucht, eine Mail zu prüfen",
   "f3bc0766ea1bd8df": "Mails aufgelistet",
   "3c16b46f6baa45a2": "Versucht, Mails aufzulisten",
   "1e6e81e23532c670": [
@@ -28532,5 +28534,9 @@
   ],
   "83f9e0d063c6d52d": "Jetzt zurückholen",
   "189bc5dc87d208c7": "Zurückgestellte Nachrichten",
-  "c9ee04b0f7713b87": "Zurückgestellt"
+  "c9ee04b0f7713b87": "Zurückgestellt",
+  "dd02fa6f15d1ff8c": "Geprüft von",
+  "c7ef6e2f465cc849": "Prüft neue Mails anhand deiner Regeln, bevor sie dich erreichen.",
+  "5aab6ca9e6fb8c2e": "Prüfung für neue Mails konnte nicht geändert werden",
+  "fac64c9c5fd171df": "mail postfach richtlinien agent prüfer thread regeln"
 }

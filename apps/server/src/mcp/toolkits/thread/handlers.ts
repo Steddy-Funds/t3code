@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 
 import { ComputeService } from "../../../compute/ComputeService.ts";
+import { isScreeningChatOfOther } from "../../../mailbox/mailScreenerChat.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import { boundToItsThread } from "../../../peer/PeerForwarding.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -236,10 +237,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         .pipe(Effect.mapError(unavailable));
       return {
         currentThreadId: scope.thread?.threadId ?? null,
-        matches: matches.map((match) => ({
-          ...match,
-          link: McpInvocationContext.threadLinkFor(scope, match.threadId, match.title),
-        })),
+        matches: matches
+          .filter(({ threadId }) => !isScreeningChatOfOther(scope.thread?.threadId, threadId))
+          .map((match) => ({
+            ...match,
+            link: McpInvocationContext.threadLinkFor(scope, match.threadId, match.title),
+          })),
       };
     }),
   ),

@@ -1472,6 +1472,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Mail examiné",
+  "085f0e8f5963f035": "Tentative d’examen du mail",
   "f3bc0766ea1bd8df": "Mails listés",
   "3c16b46f6baa45a2": "Tentative de listage des mails",
   "1e6e81e23532c670": [
@@ -28581,5 +28583,9 @@
   ],
   "83f9e0d063c6d52d": "Ramener maintenant",
   "189bc5dc87d208c7": "Courriers reportés",
-  "c9ee04b0f7713b87": "Reportés"
+  "c9ee04b0f7713b87": "Reportés",
+  "dd02fa6f15d1ff8c": "Filtré par",
+  "c7ef6e2f465cc849": "Vérifie les nouveaux courriers selon vos règles avant qu’ils ne vous parviennent.",
+  "5aab6ca9e6fb8c2e": "Impossible de modifier qui filtre le courrier",
+  "fac64c9c5fd171df": "courrier boîte aux lettres agent de règles filtre fil règles"
 }

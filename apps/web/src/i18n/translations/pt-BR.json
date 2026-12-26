@@ -1462,6 +1462,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Analisou o e-mail",
+  "085f0e8f5963f035": "Tentou analisar o e-mail",
   "f3bc0766ea1bd8df": "Listou os e-mails",
   "3c16b46f6baa45a2": "Tentou listar os e-mails",
   "1e6e81e23532c670": [
@@ -28415,5 +28417,9 @@
   ],
   "83f9e0d063c6d52d": "Trazer agora",
   "189bc5dc87d208c7": "Mensagens adiadas",
-  "c9ee04b0f7713b87": "Adiadas"
+  "c9ee04b0f7713b87": "Adiadas",
+  "dd02fa6f15d1ff8c": "Triagem por",
+  "c7ef6e2f465cc849": "Verifica novas mensagens segundo suas regras antes que cheguem até você.",
+  "5aab6ca9e6fb8c2e": "Não foi possível alterar quem faz a triagem das mensagens",
+  "fac64c9c5fd171df": "mensagens caixa de mensagens agente de regras triagem thread regras"
 }

@@ -61,11 +61,7 @@ import { useThreadPopoutStore } from "./threadPopoutStore";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { machineIndicator } from "./state/machineResources";
 import { environmentProjects } from "./state/projects";
-import {
-  primaryRelayTracingAllowedAtom,
-  primaryServerConfigAtom,
-  serverEnvironment,
-} from "./state/server";
+import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
 import { environmentShell } from "./state/shell";
 import { startWorkspaceFocus } from "./lib/workspaceFocus";
 import { startI18n, whenLocaleReady } from "./i18n/runtime";
@@ -327,7 +323,6 @@ export function startAppServices(): AppRouter {
     threadRefsAtom: environmentThreadShells.threadRefsAtom,
     shellStateAtom: environmentShell.stateAtom,
     pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
-    providerInstancesAtom: serverEnvironment.configValueAtom,
   });
   startMainAppLocationTracking(router);
   startCodeJumpExpiry(router);

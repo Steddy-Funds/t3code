@@ -385,7 +385,7 @@ const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReply
         const isReturned = takesNoAnswer === "returned";
         return [
           `The user wrote to you in your mail ${mail}, which ${isReturned ? "the policy agent had returned" : "had been withdrawn"}.`,
-          `Go on by the user's words here${isReturned ? ": they come before the ones the policy agent quoted" : ""}. That mail takes no answer, and what you say in this thread doesn't reach it. Something is left open: send a new mail with \`t3_mail_send\`.`,
+          `Go on by the user's words here${isReturned ? ": they come before the ones the policy agent quoted" : ""}. That mail takes no answer, and what you say in this thread doesn't reach it. Only if their words leave something open, send a new mail with \`t3_mail_send\` that asks for that. Otherwise send none, not even to say that it's done.`,
         ];
       }
       return [
@@ -406,7 +406,7 @@ const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReply
 };
 
 export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage => {
-  const { earlier, message, attached } = input;
+  const { earlier, message, attached, takesNoAnswer = null } = input;
   const { bundle, reply } = message;
   const stillOpen = mailOpenAsks([...earlier, message]).questions;
   const questions = agentMessages(earlier).flatMap((said) => said.questions ?? []);
@@ -452,7 +452,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
       ? [`They clicked ${named(reply.action.label)}, which the mail doesn't offer any more.`]
       : []),
     ...section("Their answers:", answers),
-    ...section("Not answered yet:", [
+    ...section(takesNoAnswer === null ? "Not answered yet:" : "That mail had asked:", [
       ...open,
       ...(stillOpen.length > open.length ? [`- and ${stillOpen.length - open.length} more`] : []),
     ]),

@@ -2286,10 +2286,13 @@ function ScheduledTaskEditorForm({
       draft.editingId !== null &&
       liveTask?.signature?.verdict.is === "valid" &&
       trimmedPrompt === liveTask.prompt;
-    const createId =
-      draft.editingId === null
-        ? (pendingCreateIdRef.current ??= ScheduledTaskId.make(`scheduled-task:${randomUUID()}`))
-        : null;
+    let createId: ScheduledTaskId | null = null;
+    if (draft.editingId === null) {
+      if (pendingCreateIdRef.current === null) {
+        pendingCreateIdRef.current = ScheduledTaskId.make(`scheduled-task:${randomUUID()}`);
+      }
+      createId = pendingCreateIdRef.current;
+    }
     const input: UpsertScheduledTaskCommandInput = {
       ...(draft.editingId
         ? { id: draft.editingId as ScheduledTaskId, requireExisting: true }

@@ -552,8 +552,18 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     }
     const sanitizedCommand =
       command.createdBy === "agent" ? { ...command, signature: undefined } : command;
-    const config = yield* ServerConfig.ServerConfig;
     const incomingByQuestionId = sanitizedCommand.attachmentsByQuestionId;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const signedOnly = (yield* settings.getSettings).signedMessagesOnly;
+    const needsSignatureCheck =
+      sanitizedCommand.createdBy !== "agent" &&
+      (sanitizedCommand.signature !== undefined || signedOnly);
+    if (incomingByQuestionId === undefined && !needsSignatureCheck) {
+      return yield* threads
+        .dispatch(sanitizedCommand)
+        .pipe(Effect.provideService(Orchestrator.VerifiedMessageSignature, undefined));
+    }
+    const config = yield* ServerConfig.ServerConfig;
     if (incomingByQuestionId !== undefined) {
       yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
     }
@@ -576,22 +586,27 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
           });
         }
       }
-      const records = yield* threads
-        .getThreadRecords(sanitizedCommand.threadId, ["runtimeRequests", "turnItems"], {
+      const readRecords = threads.getThreadRecords(
+        sanitizedCommand.threadId,
+        ["runtimeRequests", "turnItems"],
+        {
           runtimeRequestIds: [sanitizedCommand.requestId],
           runtimeRequestStatuses: ["pending"],
           turnItemTypes: ["user_input_request", "approval_request"],
           turnItemRequestIds: [sanitizedCommand.requestId],
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new AttachmentClaims.AttachmentClaimError({
-                message: "Failed to read the pending request.",
-                cause,
-              }),
-          ),
-        );
+        },
+      );
+      const records = yield* incomingByQuestionId === undefined
+        ? readRecords
+        : readRecords.pipe(
+            Effect.mapError(
+              (cause) =>
+                new AttachmentClaims.AttachmentClaimError({
+                  message: "Failed to read the question.",
+                  cause,
+                }),
+            ),
+          );
       const pendingRequest = records.runtimeRequests.find(
         (request) => request.id === sanitizedCommand.requestId,
       );

@@ -1,6 +1,6 @@
 import { IdentityRoster } from "../identity/IdentityRoster.ts";
 import { at, clock, key, signed, text as signedText } from "../identity/signing.testkit.ts";
-import { canonicalAnswerSha256 } from "@t3tools/shared/signedText";
+import { userInputRequestAnswerValue } from "@t3tools/shared/questionAnswers";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -1412,7 +1412,7 @@ it.effect(
         const proof = yield* signed(signer, {
           id,
           to: { threadId: parentThreadId, environmentId: laptop.environmentId },
-          answers: [{ id: reqId, sha256: canonicalAnswerSha256(questions) }],
+          answers: [{ id: reqId, sha256: userInputRequestAnswerValue(questions).sha256 }],
         });
         const laterProof = yield* signed(signer, {
           id: laterId,

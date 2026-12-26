@@ -131,6 +131,7 @@ function BudgetLines({
       ? threadBudgets.read({ environmentId, input: { threadId: threadRef.threadId } })
       : null,
   );
+  const couldNotRead = read.data === null && read.error !== null;
   const reason = stoppedBy === "own" ? stopReason(budget) : null;
   const stopped =
     reason === null ? null : (
@@ -188,7 +189,7 @@ function BudgetLines({
           }
         />
       )}
-      {hasOthers ? (
+      {hasOthers || (showAgents && couldNotRead) ? (
         <Collapsible open={isOpen} onOpenChange={setIsOpen}>
           <CollapsibleTrigger className="group/by-agent flex min-h-6 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
             <T context="what each agent under a thread cost">By agent</T>

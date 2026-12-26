@@ -1038,6 +1038,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* PromptIdentity.bindOverrides;
       yield* AcceptedReplacement.bindRechecks;
       yield* Identity.watchRoster;
+      yield* AcceptedReplacement.watchImported;
     }),
   ),
   Layer.effectDiscard(

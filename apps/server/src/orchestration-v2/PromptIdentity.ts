@@ -46,15 +46,23 @@ export const layer = Layer.effectContext(
       const { keys } = yield* roster.current.pipe(
         Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT),
       );
-      const refs = messages.flatMap(({ signature }) =>
+      const valid = messages.flatMap(({ signature }) =>
         signature?.verdict.is === "valid"
-          ? [{ ...signature.statement.to, messageId: signature.statement.id }]
+          ? [
+              {
+                ref: { ...signature.statement.to, messageId: signature.statement.id },
+                signer: { fingerprint: signature.fingerprint },
+              },
+            ]
           : [],
       );
       const ofMany = yield* bridge.get;
       const records =
-        keys.length && refs.length && ofMany
-          ? yield* ofMany(refs).pipe(Effect.orElseSucceed(() => []))
+        keys.length && valid.length && ofMany
+          ? yield* ofMany(
+              valid.map((entry) => entry.ref),
+              valid.map((entry) => entry.signer),
+            ).pipe(Effect.orElseSucceed(() => []))
           : [];
       return { keys, overrides: records };
     });

@@ -926,7 +926,16 @@ export function withMessageSenderNote(
   text: string,
   identity?: MessageSenderIdentity,
 ): string {
-  const safeText = breakSenderImitations(text);
+  const hostedPrefix =
+    message.createdBy === "agent" &&
+    message.creationSource === "server" &&
+    message.notification?.source.kind === "hosted_page"
+      ? `[T3 Code: this came from the published page ${JSON.stringify(message.notification.source.site)}, not from the user.]\n`
+      : undefined;
+  const safeText =
+    hostedPrefix && text.startsWith(hostedPrefix)
+      ? `${hostedPrefix}${breakSenderImitations(text.slice(hostedPrefix.length))}`
+      : breakSenderImitations(text);
   if (
     !message.attachments?.length &&
     (/^\/(compact|logout)$/iu.test(text.trim()) || parseGoalCommand({ text }) !== null)

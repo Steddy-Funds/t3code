@@ -834,6 +834,16 @@ export function makeLiveBodyDeduper(): (
       case "message.updated":
         remember(messages, event.payload.id, event.payload);
         return item;
+      case "message.signature-attached": {
+        const previous = messages.get(event.payload.messageId);
+        if (previous !== undefined) {
+          remember(messages, event.payload.messageId, {
+            ...previous,
+            signature: event.payload.signature,
+          });
+        }
+        return item;
+      }
       case "checkpoint.captured":
         remember(checkpointFiles, event.payload.id, event.payload.files);
         return item;

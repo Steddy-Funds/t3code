@@ -1,4 +1,4 @@
-import type { ThreadId, TurnItemId } from "@t3tools/contracts";
+import { breakSenderImitations, type ThreadId, type TurnItemId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
@@ -59,7 +59,7 @@ export const forProvider = Effect.fn("McpAppModelContext.forProvider")(function*
     // tool names are free text that would break the tag Codex wraps
     // the context in.
     key: `mcp_app_${entry.itemId.replace(/[^\w.-]/g, "_")}`,
-    text: entry.text,
+    text: breakSenderImitations(entry.text),
     updatedAt: entry.updatedAt,
   }));
 });

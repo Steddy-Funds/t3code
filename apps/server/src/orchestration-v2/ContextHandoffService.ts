@@ -119,7 +119,7 @@ export class ContextHandoffServiceV2 extends Context.Service<
 >()("t3/orchestration-v2/ContextHandoffService/ContextHandoffServiceV2") {}
 
 function compactText(text: string, maxLength = 240): string {
-  const compacted = breakSenderImitations(text).replace(/\s+/g, " ").trim();
+  const compacted = breakSenderImitations(text.replace(/\s+/g, " ").trim());
   if (compacted.length <= maxLength) {
     return compacted;
   }
@@ -239,8 +239,14 @@ function summarizeDeltaItem(
   identity?: MessageSenderIdentity,
 ): string | null {
   switch (item.type) {
-    case "user_message":
-      return `- User: ${withMessageSenderNote(item, compactText(item.text), identity)}`;
+    case "user_message": {
+      const compacted = compactText(item.text);
+      return `- User: ${
+        identity?.keys.length || item.context?.editedByAgent
+          ? withMessageSenderNote(item, compacted, identity).replace(/\n\n/gu, " ")
+          : compacted
+      }`;
+    }
     case "assistant_message":
       return `- Assistant: ${compactText(item.text)}`;
     case "command_execution":

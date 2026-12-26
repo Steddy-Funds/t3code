@@ -233,14 +233,18 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
       catch: () => "context_changed" as const,
     }).pipe(Effect.option);
     const contextSha256 = Option.getOrUndefined(digest);
-    const problem =
+    const extraProblem =
       files.length !== input.attachments.length
-        ? "file_changed"
-        : Option.isNone(digest) || signature.statement.contextSha256 !== contextSha256
-          ? "context_changed"
+        ? ("file_changed" as const)
+        : Option.isNone(digest)
+          ? ("context_changed" as const)
           : signature.statement.kind !== (editing ? "edit" : "message")
-            ? "mismatch"
+            ? ("mismatch" as const)
             : undefined;
+    const sameTarget =
+      signature.statement.to.environmentId === environmentId &&
+      signature.statement.to.threadId === threadId &&
+      signature.statement.id === messageId;
     const checked = yield* checker.check(signature, text, {
       expectedTo: { environmentId, threadId },
       expectedMessageId: messageId,
@@ -248,11 +252,12 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
       hasContextExpectation: true,
       ...(contextSha256 === undefined ? {} : { contextSha256 }),
       ...(editing?.signature ? { previousDate: editing.signature.statement.date } : {}),
-      checkReplay: problem === undefined,
+      checkReplay: extraProblem === undefined || !sameTarget,
     });
-    const verified: MessageSignature = problem
-      ? { ...checked, verdict: { is: "bad", why: problem } }
-      : checked;
+    const verified: MessageSignature =
+      checked.verdict.is === "bad" || extraProblem === undefined
+        ? checked
+        : { ...checked, verdict: { is: "bad", why: extraProblem } };
     if (required) {
       const { verdict } = verified;
       if (verdict.is === "bad")

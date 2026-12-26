@@ -1526,6 +1526,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Se ofreció un panel de respuesta",
+  "1423a7fb06d9a3aa": "Se intentó ofrecer un panel de respuesta",
   "e4a7f1518d581cbb": "Ofreció acciones rápidas",
   "bc2470c18eff3d91": "Intentó ofrecer acciones rápidas",
   "2fdb19ea67ff5c1b": [
@@ -6208,6 +6210,7 @@
   "465f0a0a3fb6f95c": "Enviar adjuntos",
   "80aef62df7099103": "Previsualizar una página HTML",
   "adc1435d48c7bf60": "Renderizar una página HTML",
+  "252a970cda78155f": "Ofrecer un panel de respuesta",
   "badd5d18a9ce67c5": "Enviar un mensaje",
   "852432dcf5037edc": "Enviar un correo",
   "10501b2cd3dcfe70": "Revisar los correos",
@@ -25544,6 +25547,15 @@
   "3f225cccb28ff1cd": "en pausa",
   "f26673643fcdec9c": "Intentar ahora",
   "166d7e9f9693261d": "Ajustes de Labs",
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · panel del agente"
+  ],
+  "c9169a905a42948d": "rellena la respuesta",
+  "73df6722218dbeb4": "No se pudo añadir esa selección a la respuesta.",
   "19a7b6f8762a68e7": "Salir del sandbox…",
   "d931c768e122a656": "Ejecutar un comando en un sandbox",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",

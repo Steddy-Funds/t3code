@@ -1,3 +1,4 @@
+import { withoutPanelFile } from "@t3tools/client-runtime/state/composer-panel";
 import { linkMailFiles } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import { type EnvironmentId, mailCardOf } from "@t3tools/contracts";
@@ -14,13 +15,14 @@ import { MailCommentableText, useMailTextComments } from "./MailTextComments";
 
 export function MailText({
   environmentId,
-  message,
+  message: original,
   text,
 }: {
   environmentId: EnvironmentId;
   message: AgentMailMessage;
   text?: string;
 }) {
+  const message = withoutPanelFile(original);
   const { mailRef, machine } = useMailPins();
   const { selectDocument } = useMailTextComments();
   const cardsContext = useOptionalMailCards();

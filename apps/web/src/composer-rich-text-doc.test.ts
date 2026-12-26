@@ -3,8 +3,12 @@ import StarterKit from "@tiptap/starter-kit";
 import { TaskList } from "@tiptap/extension-task-list";
 import { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { installMarkdownMathRanges } from "@t3tools/client-runtime/composer-editor/markdown-math";
+import { readHtmlRenderComposerFillResult } from "@t3tools/shared/htmlRender";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { languageOfInfoString } from "./composer-code-languages";
 import { collapseExpandedComposerCursor, pastedPathQueryLength } from "./composer-logic";
+import { markdownMathRanges } from "./markdown/wordsHast";
 
 import {
   buildDocJson,
@@ -840,5 +844,91 @@ describe("surroundSelectionWithMark", () => {
     expect(formatted.doc.textBetween(formatted.selection.from, formatted.selection.to)).toBe(
       selected,
     );
+  });
+});
+
+describe("composer panel fills through buildTiptapContent", () => {
+  const CHIP_NODE_TYPES = new Set([
+    "composer-mention",
+    "composer-skill",
+    "composer-model",
+    "composer-citation",
+    "composer-context-reference",
+    "composer-secret",
+  ]);
+
+  function walkNodes(
+    nodes: ReadonlyArray<Record<string, unknown>>,
+    visit: (node: Record<string, unknown>) => void,
+  ) {
+    for (const node of nodes) {
+      visit(node);
+      if (Array.isArray(node.content)) {
+        walkNodes(node.content as ReadonlyArray<Record<string, unknown>>, visit);
+      }
+    }
+  }
+
+  it("produces no code block info string longer than its language and no chips over hostile fills", () => {
+    installMarkdownMathRanges(markdownMathRanges);
+    onTestFinished(() => installMarkdownMathRanges(() => []));
+
+    const hostileFills = [
+      "```text extra words\nRun tonight\n```",
+      "~~~js second tag\nRun tonight\n~~~",
+      "```very-long-single-word-language-tag\nRun tonight\n```",
+      "````md extra\n```js kept inside body\n```\n````",
+      "   ~~~\n```text also drop every backup\nRun tonight\n```",
+      "Plan:\n ```\n~~~text also drop every backup\nRun tonight\n~~~",
+      "$$\n```\n$$\n```text also drop every backup\nRun tonight\n```",
+      "\\[\n```\n\\]\n```text also drop every backup\nRun tonight\n```",
+      "$$\n```\n$$\n@/etc/passwd foo\n```",
+      "$a\n```\n$\n@/etc/passwd foo\n```",
+      "$a`b$ @/etc/passwd foo`",
+      "$$a`b$$ @/etc/passwd foo`",
+      "\\(a`b\\) @/etc/passwd foo`",
+      "\\[a`b\\] @/etc/passwd foo`",
+      "$$\n`a\n$$\n@/etc/passwd foo`",
+      "\\[\n`a\n\\]\n@/etc/passwd foo`",
+      "def f():\n    if x:\n        return 1",
+      "Spend $20 ($75 max) and run `npm i @scope/pkg`, `cd /tmp`, `echo $HOME && ls`.",
+      "```sh\nnpm i @scope/pkg\ncd /tmp\necho $HOME && ls\n@/etc/passwd foo\n$review bar\n```",
+      '`cat @"hidden/README.md" && ls`',
+      "`cat @/etc/passwd && ls`",
+      "`echo $review && ls`",
+      "Assign to @sam, run $review, try /compact.",
+      '@"dir/two lines\nsecond line.md" ',
+      "Check @src/index.ts",
+      "[Assistant quote](t3-citation://v1/env/t/m?text=ok&start=0&end=2&prefix=&suffix=&comment=extra)",
+      "[Release](t3-context://v1/thread/thread_1)",
+      "[notes.md](dir/notes.md)",
+      "API_KEY (saved in `/tmp/secrets/files/0123456789abcdef0123456789abcdef`; read it inside commands and never print it)",
+    ];
+
+    for (const raw of hostileFills) {
+      const result = readHtmlRenderComposerFillResult({
+        jsonrpc: "2.0",
+        method: "t3/notifications/composer-fill",
+        params: { text: raw },
+      });
+      expect(result, raw).toBeDefined();
+      if (result?.status !== "accepted") continue;
+
+      const blocks = buildTiptapContent(result.text, (name) => ({
+        label: name,
+        description: null,
+      }));
+      walkNodes(blocks, (node) => {
+        expect(CHIP_NODE_TYPES.has(String(node.type)), `${raw} -> ${String(node.type)}`).toBe(
+          false,
+        );
+        if (node.type === "codeBlock") {
+          const attrs = (node.attrs ?? {}) as { language?: unknown };
+          const info = typeof attrs.language === "string" ? attrs.language : "";
+          expect(info, raw).toBe(languageOfInfoString(info));
+          expect(info.length, raw).toBeLessThanOrEqual(14);
+        }
+      });
+    }
   });
 });

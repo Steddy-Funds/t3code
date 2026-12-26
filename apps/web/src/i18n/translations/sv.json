@@ -1516,6 +1516,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Erbjöd en svarspanel",
+  "1423a7fb06d9a3aa": "Försökte erbjuda en svarspanel",
   "e4a7f1518d581cbb": "Erbjöd snabbåtgärder",
   "bc2470c18eff3d91": "Försökte erbjuda snabbåtgärder",
   "2fdb19ea67ff5c1b": [
@@ -6159,6 +6161,7 @@
   "465f0a0a3fb6f95c": "Skicka bilagor",
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
+  "252a970cda78155f": "Erbjud en svarspanel",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
   "852432dcf5037edc": "Skicka ett mejl",
   "10501b2cd3dcfe70": "Kontrollera mejl",
@@ -25343,6 +25346,15 @@
   "3f225cccb28ff1cd": "pausad",
   "f26673643fcdec9c": "Försök nu",
   "166d7e9f9693261d": "Labs-inställningar",
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · agentpanel"
+  ],
+  "c9169a905a42948d": "fyller i svaret",
+  "73df6722218dbeb4": "Det valet kunde inte läggas till i svaret.",
   "19a7b6f8762a68e7": "Lämna sandlådan…",
   "d931c768e122a656": "Kör ett kommando i en sandlåda",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",

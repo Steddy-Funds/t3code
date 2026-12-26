@@ -189,9 +189,15 @@ export const rowSummaryOf = (
     kind,
     title: record.written?.title ?? title,
     questionCount: mailOpenAsks(messagesOf(asTheUserSeesIt(record))).questions.length,
-    fileCount: agentMessagesOf(record).reduce((count, { files }) => {
+    fileCount: agentMessagesOf(record).reduce((count, { files, panel }) => {
       const phoneVersions = new Set(files.map(({ mobile }) => mobile));
-      return count + files.filter(({ name }) => !phoneVersions.has(name)).length;
+      return (
+        count +
+        files.filter(
+          ({ name, page }) =>
+            !(name === panel?.page.file && page !== undefined) && !phoneVersions.has(name),
+        ).length
+      );
     }, 0),
     ...(risk === undefined ? {} : { risk }),
     ...(amount === undefined ? {} : { amount }),

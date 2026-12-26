@@ -1491,6 +1491,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Offered a composer panel",
+  "1423a7fb06d9a3aa": "Tried to offer a composer panel",
   "e4a7f1518d581cbb": "Offered quick actions",
   "bc2470c18eff3d91": "Tried to offer quick actions",
   "2fdb19ea67ff5c1b": [
@@ -6072,6 +6074,7 @@
   "465f0a0a3fb6f95c": "Send attachments",
   "80aef62df7099103": "Preview an HTML page",
   "adc1435d48c7bf60": "Render an HTML page",
+  "252a970cda78155f": "Offer a composer panel",
   "badd5d18a9ce67c5": "Send a message",
   "852432dcf5037edc": "Send a mail",
   "10501b2cd3dcfe70": "Check mail",
@@ -25186,6 +25189,15 @@
   "3f225cccb28ff1cd": "paused",
   "f26673643fcdec9c": "Try now",
   "166d7e9f9693261d": "Labs settings",
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · agent panel"
+  ],
+  "c9169a905a42948d": "fills reply",
+  "73df6722218dbeb4": "That pick couldn't be added to the reply.",
   "19a7b6f8762a68e7": "Leave the sandbox…",
   "d931c768e122a656": "Run a command in a sandbox",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",

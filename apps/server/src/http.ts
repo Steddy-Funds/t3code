@@ -16,6 +16,7 @@ import {
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
 import {
+  COMPOSER_PANEL_META_CSP,
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
@@ -97,6 +98,7 @@ const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inlin
 // Agent HTML can open without a click, so disallow blocking modals.
 const HTML_CONTENT_SECURITY_POLICY =
   "sandbox allow-scripts allow-forms allow-popups allow-downloads";
+const COMPOSER_PANEL_CONTENT_SECURITY_POLICY = `${COMPOSER_PANEL_META_CSP}; sandbox allow-scripts`;
 
 const XML_DOCUMENT_MIME_TYPE_PATTERN = /(?:\/xml(?:$|-)|\+xml$)/i;
 // Proxies may strip disposition; force document-capable downloads to octet-stream.
@@ -146,6 +148,7 @@ export function assetResponseHeaders(
     readonly mimeType?: string;
     readonly cacheControl?: "no-store";
     readonly inlineFileName?: boolean;
+    readonly renderIntent?: "mcp-app" | "file-preview" | "composer-panel";
   },
 ): Record<string, string> {
   const base = {
@@ -168,7 +171,10 @@ export function assetResponseHeaders(
     return {
       ...base,
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY,
+      "Content-Security-Policy":
+        options?.renderIntent === "composer-panel"
+          ? COMPOSER_PANEL_CONTENT_SECURITY_POLICY
+          : HTML_CONTENT_SECURITY_POLICY,
     };
   }
   return {
@@ -293,7 +299,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly cacheControl?: "no-store";
     readonly inlineFileName?: boolean;
     readonly file?: OpenMediaFile;
-    readonly renderIntent?: "mcp-app" | "file-preview";
+    readonly renderIntent?: "mcp-app" | "file-preview" | "composer-panel";
     readonly mcpAppDocumentProof?: string;
     readonly forwardHtmlEscape?: boolean;
   },

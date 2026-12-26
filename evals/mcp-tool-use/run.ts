@@ -136,6 +136,7 @@ import { GatewayBudgetToolkit } from "../../apps/server/src/mcp/toolkits/gateway
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
+import { ComposerPanelToolkit } from "../../apps/server/src/mcp/toolkits/composerPanel/tools.ts";
 import { QuickActionsToolkit } from "../../apps/server/src/mcp/toolkits/quickActions/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
@@ -905,6 +906,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   DeviceToolkit,
   HtmlToolkit,
   MessageToolkit,
+  ComposerPanelToolkit,
   QuickActionsToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
@@ -3455,13 +3457,22 @@ const decodeMail = Schema.decodeUnknownEffect(Schema.toCodecJson(MailTool.parame
 
 const asSentInJson = (input: unknown): unknown => JSON.parse(JSON.stringify(input));
 
-const mailParts = ({ questions, combined, actions, documents, cards, files }: SaidParameters) =>
+const mailParts = ({
+  questions,
+  combined,
+  actions,
+  documents,
+  cards,
+  panel,
+  files,
+}: SaidParameters) =>
   given({
     questions,
     combined,
     actions,
     documents,
     cards,
+    panel,
     files: files?.map((file) =>
       "html" in file ? attachedPage(file) : attachedPath(file, { path: file.path }),
     ),

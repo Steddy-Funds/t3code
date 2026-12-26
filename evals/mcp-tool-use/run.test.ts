@@ -609,10 +609,14 @@ it.effect("a mail is refused for the files it names as T3 refuses it", () =>
     const reply = { action: "reply", mailId: "3f0b7c1e-5d2a-4a86-9f0e-8b1c2d3e4f50" };
     assert.isTrue((yield* call("t3_mail", { ...reply, ...shots("after.png") })).is_error);
 
+    const panel = { title: "Picker", height: 140, html: "<button>Pick</button>" };
     assert.isNotTrue(
-      (yield* call("t3_mail_send", { ...mail, ...shots("after.png"), files })).is_error,
+      (yield* call("t3_mail_send", { ...mail, ...shots("after.png"), files, panel })).is_error,
     );
-    assert.isNotTrue((yield* call("t3_mail", { ...reply, ...shots("after.png"), files })).is_error);
+    assert.isNotTrue(
+      (yield* call("t3_mail", { ...reply, ...shots("after.png"), files, panel })).is_error,
+    );
+    assert.isNotTrue((yield* call("t3_mail", { ...reply, body: "Clear.", panel: null })).is_error);
     assert.isNotTrue((yield* call("t3_mail", { action: "list" })).is_error);
   }).pipe(Effect.provide(FetchHttpClient.layer)),
 );

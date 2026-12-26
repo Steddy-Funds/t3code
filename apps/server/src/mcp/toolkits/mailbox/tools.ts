@@ -86,6 +86,10 @@ const body = draftFields.body.annotate({
 const cards = Schema.Record(Schema.String, MailCard).check(Schema.isPropertyNames(MailCardId));
 
 const saidParameters = {
+  panel: Schema.optional(draftFields.panel.schema).annotate({
+    description:
+      "Self-contained HTML above this mail's reply. On click window.t3Fill(text) fills plain text, never sends; composer chip links return false and clear its last fill. Omit to keep, null to clear.",
+  }),
   questions: Schema.optional(Schema.Array(AskedQuestion)),
   combined: Schema.optional(Schema.Array(MailCombinedAnswer)).annotate({
     description: "One click for several questions, such as `Yes to all`: labels by question id.",

@@ -1538,6 +1538,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Antwortpanel angeboten",
+  "1423a7fb06d9a3aa": "Versucht, ein Antwortpanel anzubieten",
   "e4a7f1518d581cbb": "Schnellaktionen angeboten",
   "bc2470c18eff3d91": "Versucht, Schnellaktionen anzubieten",
   "2fdb19ea67ff5c1b": [
@@ -6270,6 +6272,7 @@
   "465f0a0a3fb6f95c": "Anhänge senden",
   "80aef62df7099103": "Vorschau einer HTML-Seite anzeigen",
   "adc1435d48c7bf60": "HTML-Seite rendern",
+  "252a970cda78155f": "Antwortpanel anbieten",
   "badd5d18a9ce67c5": "Nachricht senden",
   "852432dcf5037edc": "Mail senden",
   "10501b2cd3dcfe70": "Mails prüfen",
@@ -25616,6 +25619,15 @@
   "3f225cccb28ff1cd": "pausiert",
   "f26673643fcdec9c": "Jetzt versuchen",
   "166d7e9f9693261d": "Labs-Einstellungen",
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Agentenpanel"
+  ],
+  "c9169a905a42948d": "füllt die Antwort aus",
+  "73df6722218dbeb4": "Diese Auswahl konnte nicht in die Antwort eingefügt werden.",
   "19a7b6f8762a68e7": "Sandbox verlassen…",
   "d931c768e122a656": "Befehl in einer Sandbox ausführen",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",

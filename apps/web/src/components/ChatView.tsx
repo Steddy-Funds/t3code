@@ -259,7 +259,11 @@ import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
-import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
+import {
+  backgroundVoiceInput,
+  hasPresentedActiveVoiceInput,
+  useHasActiveVoiceInput,
+} from "../speech/voiceInputSession";
 import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn } from "~/lib/utils";
@@ -310,6 +314,8 @@ import {
   type DraftThreadEnvMode,
   composerTargetKey,
   newThreadDraftModelState,
+  readComposerDraftPrompt,
+  resolveLiveComposerDraftTarget,
   useComposerDraftModelState,
   useComposerDraftStore,
   DraftId,
@@ -341,6 +347,8 @@ import {
   FORK_UNAVAILABLE,
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
+import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
+import { offeredComposerPanel } from "@t3tools/client-runtime/state/composer-panel";
 import {
   offeredQuickActions,
   quickActionReading,
@@ -449,6 +457,7 @@ import { useSandboxBannerItem } from "./compute/SandboxStatus";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { ComposerQuickTray } from "./chat/ComposerQuickTray";
 import { ComposerActionRow } from "./chat/ComposerActionRow";
+import { ComposerPanel, useComposerPanelFill } from "./composer/ComposerPanel";
 import { ThreadBudgetComposerRow } from "./ThreadBudgetMark";
 import { DockableChatComposer, useComposerDock } from "./chat/ComposerDock";
 import { ComposerDockResizeHandle } from "./chat/ComposerDockResizeHandle";
@@ -3940,6 +3949,40 @@ export default function ChatView(props: ChatViewProps) {
     !operateDenied && (canOperateThread || activeEnvironmentUnavailable)
       ? offeredQuickActions(serverProjection)
       : null;
+  const hasActiveVoiceInput = useHasActiveVoiceInput(composerDraftTargetKey);
+  const handoffClosesComposer = threadHandoffClosesComposer(
+    activeThreadShell?.handoff ?? serverProjection?.thread.handoff,
+  );
+  const composerPanel =
+    !operateDenied &&
+    !queuedRunEdit.isEditing &&
+    !handoffClosesComposer &&
+    !hasActiveVoiceInput &&
+    pendingApprovals.length === 0 &&
+    pendingUserInputs.length === 0 &&
+    (canOperateThread || activeEnvironmentUnavailable)
+      ? offeredComposerPanel(serverProjection)
+      : null;
+  const composerPanelKey =
+    composerPanel === null
+      ? null
+      : `${activeThreadKey}:${composerPanel.runId}:${composerPanel.panel.page.attachmentId}`;
+  const composerPanelFill = useComposerPanelFill(
+    composerPanelKey,
+    () => readComposerDraftPrompt(composerDraftTarget) ?? "",
+    (nextPrompt) => {
+      const live = resolveLiveComposerDraftTarget(composerDraftTarget);
+      if (live === null) return false;
+      promptRef.current = nextPrompt;
+      setComposerDraftPrompt(live, nextPrompt);
+      composerRef.current?.resetCursorState({
+        prompt: nextPrompt,
+        cursor: nextPrompt.length,
+        revealCaret: true,
+      });
+      return true;
+    },
+  );
   const quickActionsDisabledReason = activeEnvironmentUnavailable
     ? gt`Environment disconnected`
     : pendingUserInputs.length > 0
@@ -4735,7 +4778,7 @@ export default function ChatView(props: ChatViewProps) {
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <div
                       data-chat-composer-above="true"
-                      className="mb-2 flex flex-col gap-2 empty:hidden"
+                      className="mb-2 flex flex-col gap-2 empty:hidden has-data-[composer-panel=attached]:mb-0"
                     >
                       {isMobileViewport && !embedded && isServerThread && activeThreadRef ? (
                         <ThreadBudgetComposerRow
@@ -4749,6 +4792,15 @@ export default function ChatView(props: ChatViewProps) {
                           clock={readerClock(timestampFormat)}
                           onAction={onQuickAction}
                           disabledReason={quickActionsDisabledReason}
+                        />
+                      ) : null}
+                      {composerPanel ? (
+                        <ComposerPanel
+                          environmentId={environmentId}
+                          panel={composerPanel.panel}
+                          onFill={composerPanelFill.onFill}
+                          onRefused={composerPanelFill.onRefused}
+                          refused={composerPanelFill.refused}
                         />
                       ) : null}
                     </div>

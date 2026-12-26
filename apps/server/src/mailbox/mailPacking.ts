@@ -11,6 +11,8 @@ import {
   type MailQuestion,
   type MailSaidDraft,
 } from "@t3tools/contracts";
+import { clampComposerPanelHeight } from "@t3tools/shared/composerPanel";
+import { HTML_RENDER_MAX_TITLE_LENGTH } from "@t3tools/shared/htmlRender";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Mime from "effect/http/Mime";
@@ -23,7 +25,7 @@ import * as OutboxFiles from "./OutboxFiles.ts";
 
 export class MailDraftRefusedError extends Schema.TaggedError<MailDraftRefusedError>()(
   "MailDraftRefusedError",
-  { problem: Schema.String },
+  { problem: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
 ) {
   override get message() {
     return this.problem;
@@ -269,14 +271,14 @@ const packFile = Effect.fn("mailPacking.packFile")(function* (
   messageId: MailMessageId,
   file: MailDraftFile,
   name: MailFileName,
-  prepareCardHtml: boolean,
+  options?: { readonly composerPanel?: boolean; readonly prepareCardHtml?: boolean },
 ) {
   const files = yield* OutboxFiles.OutboxFiles;
   const group = file.group === undefined ? {} : { group: file.group };
   if ("html" in file) {
     const htmlRender = yield* HtmlRender.HtmlRender;
     const html = yield* htmlRender
-      .prepare(file.html, false)
+      .prepare(file.html, false, options?.composerPanel ? { composerPanel: true } : undefined)
       .pipe(Effect.mapError(({ message }) => new MailDraftRefusedError({ problem: message })));
     const { sha256, bytes } = yield* files.write(messageId, html);
     const { title, height } = file;
@@ -297,7 +299,7 @@ const packFile = Effect.fn("mailPacking.packFile")(function* (
     ...(file.mobile === undefined ? {} : { mobile: file.mobile }),
     ...group,
   };
-  if (prepareCardHtml && isHtmlFile({ mimeType }, header)) {
+  if (options?.prepareCardHtml && isHtmlFile({ mimeType }, header)) {
     if (bytes > HTML_CARD_MAX_BYTES) {
       return yield* new MailDraftRefusedError({
         problem: `The file "${name}" is larger than 25 MiB, the most for an HTML card.`,
@@ -328,17 +330,30 @@ export const packDraft = Effect.fn("mailPacking.packDraft")(function* <
   Draft extends MailDraft | MailSaidDraft,
 >(messageId: MailMessageId, draft: Draft) {
   const { files: drafted = [], panel, ...said } = draft;
-  if (panel) {
-    return yield* new MailDraftRefusedError({ problem: "A mail can't carry a panel yet." });
-  }
+  const page = panel && {
+    title: panel.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH),
+    height: clampComposerPanelHeight(panel.height),
+    html:
+      "html" in panel
+        ? panel.html
+        : yield* HtmlRender.readAuthorizedPage(panel.path).pipe(
+            Effect.mapError(
+              (cause) =>
+                new MailDraftRefusedError({
+                  cause,
+                  problem: `The panel needs a readable HTML document of at most ${HtmlRender.MAX_PAGE_BYTES / 1024 / 1024} MiB starting with <!doctype html> or <html>.`,
+                }),
+            ),
+          ),
+  };
   const cardHtml = cardHtmlFileNames(draft.cards);
-  const names = namesOf(drafted);
+  const names = namesOf(page ? [...drafted, page] : drafted);
   const packed: Array<PackedEntry> = [];
   const paths = new Map<string, string>();
   for (const [index, file] of drafted.entries()) {
     const name = names[index];
     if (name === undefined) continue;
-    packed.push(yield* packFile(messageId, file, name, cardHtml.has(name)));
+    packed.push(yield* packFile(messageId, file, name, { prepareCardHtml: cardHtml.has(name) }));
     if ("path" in file) paths.set(name, file.path);
   }
   const problem = cardTypesProblem(packed, draft.cards, draft.questions);
@@ -354,6 +369,13 @@ export const packDraft = Effect.fn("mailPacking.packDraft")(function* <
       });
     }
   }
+  const packedPanel = page
+    ? {
+        file: names[drafted.length]!,
+        entry: yield* packFile(messageId, page, names[drafted.length]!, { composerPanel: true }),
+      }
+    : null;
+  if (packedPanel) files.push(packedPanel.entry.file);
   const keptHashes = new Set(files.map((file) => file.sha256));
   const superseded = packed.flatMap((entry) =>
     entry.superseded !== undefined && !keptHashes.has(entry.superseded) ? [entry.superseded] : [],
@@ -369,6 +391,14 @@ export const packDraft = Effect.fn("mailPacking.packDraft")(function* <
           .pipe(Effect.ignore),
       { discard: true },
     );
+  }
+  if (page && packedPanel) {
+    const { title, height } = page;
+    return {
+      said: { ...said, panel: { title, height, page: { file: packedPanel.file } } },
+      files,
+      paths,
+    };
   }
   return { said: { ...said, ...(panel === null ? { panel } : {}) }, files, paths };
 });

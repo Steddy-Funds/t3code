@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../../../config.ts";
+import { isHtmlFile } from "../../../htmlRender/HtmlRender.ts";
 import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
 import { mailScreenedIn } from "../../../mailbox/mailScreenerChat.ts";
 import * as MailScreening from "../../../mailbox/MailScreening.ts";
@@ -247,10 +248,11 @@ const make = Effect.gen(function* () {
 
   const partsOf = Effect.fnUntraced(function* (
     caller: Caller,
-    { questions, combined, actions, documents, cards, files }: SaidParameters,
+    { questions, combined, actions, documents, cards, panel, files }: SaidParameters,
   ) {
     const sandbox = sandboxOf(caller.scope);
-    const needsCheckout = files?.some((file) => "path" in file) ?? false;
+    const needsCheckout =
+      (files?.some((file) => "path" in file) ?? false) || (panel != null && "path" in panel);
     const checkout = needsCheckout ? yield* checkoutOf(caller) : null;
     const here = (path: string) =>
       sandbox === undefined
@@ -266,7 +268,20 @@ const make = Effect.gen(function* () {
       return "html" in file ? attachedPage(file) : attachedPath(file, yield* here(file.path));
     });
     const attached = yield* Effect.forEach(files ?? [], attachFile);
-    return given({ questions, combined, actions, documents, cards, files: files && attached });
+    const parts = given({
+      questions,
+      combined,
+      actions,
+      documents,
+      cards,
+      files: files && attached,
+    });
+    if (!panel || "html" in panel) return { ...parts, ...given({ panel }) };
+    const file = yield* here(panel.path);
+    if (!isHtmlFile(sandbox === undefined ? file.path : panel.path)) {
+      return yield* invalid("Pass a .html file for the panel, or pass its HTML.");
+    }
+    return { ...parts, panel: { ...panel, path: file.path } };
   });
 
   const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {

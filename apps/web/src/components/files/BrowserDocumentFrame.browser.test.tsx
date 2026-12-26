@@ -1,4 +1,5 @@
 import {
+  COMPOSER_PANEL_META_CSP,
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   injectHtmlRenderBootstrap,
@@ -48,6 +49,26 @@ const sizeChanged = (height: number) => ({
   method: "ui/notifications/size-changed",
   params: { height },
 });
+
+async function registerComposerPanel(
+  html: string,
+  options?: { readonly csp?: boolean },
+): Promise<string> {
+  const withCsp = options?.csp !== false;
+  const response = await fetch("/__test-panel/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      html: injectHtmlRenderBootstrap(html, { composerPanel: withCsp }),
+      ...(withCsp ? { csp: `${COMPOSER_PANEL_META_CSP}; sandbox allow-scripts` } : {}),
+    }),
+  });
+  const { url } = (await response.json()) as { url: string };
+  return url;
+}
+
+const composerPanelFrame = (outer: ReturnType<typeof page.getByTitle>, title: string) =>
+  page.frameLocator(page.frameLocator(outer).getByTitle(title));
 
 describe("HtmlRenderDocument", () => {
   it("focuses the fullscreen document and closes on an unhandled Escape", async () => {
@@ -444,6 +465,7 @@ describe("HtmlRenderDocument", () => {
       const send = (text) => {
         const msg = { jsonrpc: "2.0", method: "t3/notifications/composer-fill", params: { text } };
         parent.parent.postMessage(msg, "*");
+        parent.parent.parent.postMessage(msg, "*");
         top.postMessage(msg, "*");
       };
       send("nested-on-load");
@@ -452,12 +474,14 @@ describe("HtmlRenderDocument", () => {
         parent.postMessage({ type: "nested-done" }, "*");
       });
     </script></body></html>`.replaceAll('"', "&quot;");
-    const html = injectHtmlRenderBootstrap(`<!doctype html><html><body style="margin:0">
+    const src = await registerComposerPanel(
+      `<!doctype html><html><body style="margin:0">
       <iframe id="nested" title="Nested" srcdoc="${nestedSrcdoc}" style="display:block;width:120px;height:40px;border:0"></iframe>
       <button id="real" type="button">Pick 1x A100</button>
       <button id="forged" type="button">Forged actions</button>
       <button id="script-btn" type="button">Script button</button>
       <script>
+        const signal = (type) => parent.parent.postMessage({ type }, "*");
         const rawFill = (text) =>
           parent.postMessage({ jsonrpc: "2.0", method: "t3/notifications/composer-fill", params: { text } }, "*");
         window.t3Fill("load-via-helper");
@@ -478,23 +502,23 @@ describe("HtmlRenderDocument", () => {
           parent.postMessage({ jsonrpc: "2.0", method: "t3/notifications/composer-fill", params: { text: "bad\\0null" } }, "*");
           parent.postMessage({ jsonrpc: "2.0", method: "t3/notifications/composer-fill", params: { text: 123 } }, "*");
           parent.postMessage("fill in: raw-string", "*");
-          parent.postMessage({ type: "done-forged" }, "*");
+          signal("done-forged");
         });
         window.addEventListener("message", (event) => {
           if (event.data?.type === "nested-done") {
-            parent.postMessage({ type: "nested-done" }, "*");
+            signal("nested-done");
           }
           if (event.data === "post-after-blur") {
             document.getElementById("script-btn").focus();
             rawFill("after-blur");
-            parent.postMessage({ type: "done-blur" }, "*");
+            signal("done-blur");
           }
         });
-        parent.postMessage({ type: "panel-ready" }, "*");
+        signal("panel-ready");
       </script>
-    </body></html>`);
-    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    </body></html>`,
+      { csp: false },
+    );
     const signals: string[] = [];
     const onMessage = (event: MessageEvent) => {
       if (typeof event.data?.type === "string") signals.push(event.data.type);
@@ -517,6 +541,8 @@ describe("HtmlRenderDocument", () => {
     expect(onComposerFill).not.toHaveBeenCalled();
 
     const iframeEl = screen.getByTitle("Schedule panel").element() as HTMLIFrameElement;
+    expect(iframeEl.sandbox.contains("allow-forms")).toBe(false);
+    expect(iframeEl.referrerPolicy).toBe("no-referrer");
     const outer = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
     const box = iframeEl.getBoundingClientRect();
     const innerX = outer.left + box.left + 40;
@@ -534,7 +560,7 @@ describe("HtmlRenderDocument", () => {
     await vi.waitFor(() => expect(signals).toContain("nested-done"));
     expect(onComposerFill).not.toHaveBeenCalled();
 
-    const frame = page.frameLocator(screen.getByTitle("Schedule panel"));
+    const frame = composerPanelFrame(screen.getByTitle("Schedule panel"), "Schedule panel");
     await frame.getByRole("button", { name: "Forged actions" }).click();
     await vi.waitFor(() => expect(signals).toContain("done-forged"));
     expect(onComposerFill).not.toHaveBeenCalled();
@@ -549,7 +575,7 @@ describe("HtmlRenderDocument", () => {
     expect(onComposerFill).toHaveBeenCalledTimes(1);
 
     await userEvent.click(screen.getByRole("textbox", { name: "Composer" }));
-    iframeEl.contentWindow?.postMessage("post-after-blur", "*");
+    iframeEl.contentWindow?.frames[0]?.postMessage("post-after-blur", "*");
     await vi.waitFor(() => expect(signals).toContain("done-blur"));
     expect(onComposerFill).toHaveBeenCalledTimes(1);
   });
@@ -857,5 +883,166 @@ describe("BrowserDocumentFrame", () => {
       reports.filter((report) => report.source === shown).map((report) => report.y),
       "the next revision was uncovered before it took the reader's position",
     ).toContain(1200);
+  });
+
+  it("keeps composer panel keyboard fills working after clicking in and moving the pointer off", async () => {
+    const src = await registerComposerPanel(`<!doctype html><html><body>
+      <button id="first" type="button">First</button>
+      <button id="second" type="button" onclick="window.t3Fill('Chosen option')">Second</button>
+    </body></html>`);
+    const onComposerFill = vi.fn();
+    await using screen = await render(
+      <>
+        <style>{`iframe[title="Panel"] { display: block; width: 300px; height: 120px; }`}</style>
+        <button type="button">Outside</button>
+        <HtmlRenderDocument src={src} title="Panel" onComposerFill={onComposerFill} />
+      </>,
+    );
+
+    const panel = composerPanelFrame(screen.getByTitle("Panel"), "Panel");
+    await panel.getByRole("button", { name: "First" }).click();
+    await userEvent.hover(screen.getByRole("button", { name: "Outside" }));
+    await userEvent.keyboard("{Tab}{Enter}");
+
+    await vi.waitFor(() => expect(onComposerFill).toHaveBeenCalledWith("Chosen option"));
+  });
+
+  it("reports a load error and ignores fills if a composer panel navigates to a second document", async () => {
+    const firstSrc = await registerComposerPanel(`<!doctype html><html><body>
+      <button id="go" type="button">Navigate</button>
+      <script>
+        if (location.search === "?second=1") {
+          window.t3Fill("After navigation");
+        } else {
+          document.getElementById("go").addEventListener("click", () => {
+            location.replace(location.pathname + "?second=1");
+          });
+        }
+      </script>
+    </body></html>`);
+    const onComposerFill = vi.fn();
+    const onLoadError = vi.fn();
+    await using screen = await render(
+      <>
+        <style>{`iframe[title="Panel"] { display: block; width: 300px; height: 120px; }`}</style>
+        <HtmlRenderDocument
+          src={firstSrc}
+          title="Panel"
+          onComposerFill={onComposerFill}
+          onLoadError={onLoadError}
+        />
+      </>,
+    );
+
+    const panel = composerPanelFrame(screen.getByTitle("Panel"), "Panel");
+    await panel.getByRole("button", { name: "Navigate" }).click();
+    await vi.waitFor(() => expect(onLoadError).toHaveBeenCalledOnce());
+    expect(onComposerFill).not.toHaveBeenCalled();
+  });
+
+  it("keeps a composer panel from requesting a 204 route or a hanging document", async () => {
+    const readHits = async () => {
+      const response = await fetch("/__test-panel/hits");
+      return (await response.json()) as { hits204: number; hitsHanging: number };
+    };
+
+    await fetch("/__test-panel/reset", { method: "POST" });
+    const src204 = await registerComposerPanel(`<!doctype html><html><body>
+      <button id="go" type="button" onclick="location.href='/__test-panel/204'">Go 204</button>
+      <button id="fill" type="button" onclick="window.t3Fill('After 204')">Fill</button>
+    </body></html>`);
+    const onFill204 = vi.fn();
+    const onError204 = vi.fn();
+    {
+      await using screen = await render(
+        <>
+          <style>{`iframe[title="Panel 204"] { display: block; width: 300px; height: 120px; }`}</style>
+          <HtmlRenderDocument
+            src={src204}
+            title="Panel 204"
+            onComposerFill={onFill204}
+            onLoadError={onError204}
+          />
+        </>,
+      );
+      const panel = composerPanelFrame(screen.getByTitle("Panel 204"), "Panel 204");
+      await panel.getByRole("button", { name: "Go 204" }).click();
+      await vi.waitFor(() => expect(onError204).toHaveBeenCalledOnce());
+    }
+    expect((await readHits()).hits204).toBe(0);
+    expect(onFill204).not.toHaveBeenCalled();
+
+    await fetch("/__test-panel/reset", { method: "POST" });
+    const srcHanging = await registerComposerPanel(`<!doctype html><html><body>
+      <button id="go" type="button" onclick="location.href='/__test-panel/hanging'">Go hanging</button>
+    </body></html>`);
+    const onFillHanging = vi.fn();
+    const onErrorHanging = vi.fn();
+    {
+      await using screen = await render(
+        <>
+          <style>{`iframe[title="Panel hanging"] { display: block; width: 300px; height: 120px; }`}</style>
+          <HtmlRenderDocument
+            src={srcHanging}
+            title="Panel hanging"
+            onComposerFill={onFillHanging}
+            onLoadError={onErrorHanging}
+          />
+        </>,
+      );
+      const panel = composerPanelFrame(screen.getByTitle("Panel hanging"), "Panel hanging");
+      await panel.getByRole("button", { name: "Go hanging" }).click();
+      await vi.waitFor(() => expect(onErrorHanging).toHaveBeenCalledOnce());
+    }
+    expect((await readHits()).hitsHanging).toBe(0);
+    expect(onFillHanging).not.toHaveBeenCalled();
+  });
+
+  it("does not send UDP STUN packets from a composer panel", async () => {
+    const startResponse = await fetch("/__test-panel/stun/start", { method: "POST" });
+    const stun = (await startResponse.json()) as { id: string; port: number };
+    await using _stun = {
+      [Symbol.asyncDispose]: async () => {
+        await fetch(`/__test-panel/stun/${stun.id}/stop`, { method: "POST" });
+      },
+    };
+    const url = await registerComposerPanel(`<!doctype html><html><body>
+      <button id="probe" type="button">Probe RTC</button>
+      <script>
+        document.getElementById("probe").addEventListener("click", async () => {
+          let direct = "blocked";
+          try {
+            const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${stun.port}" }] });
+            pc.createDataChannel("d");
+            await pc.setLocalDescription(await pc.createOffer());
+            direct = "opened";
+          } catch {}
+          let nested = "blocked";
+          try {
+            const child = document.createElement("iframe");
+            document.body.append(child);
+            const Ctor = child.contentWindow.RTCPeerConnection;
+            const pc = new Ctor({ iceServers: [{ urls: "stun:127.0.0.1:${stun.port}" }] });
+            pc.createDataChannel("d");
+            await pc.setLocalDescription(await pc.createOffer());
+            nested = "opened";
+          } catch {}
+          window.t3Fill(direct + ":" + nested);
+        });
+      </script>
+    </body></html>`);
+    const onComposerFill = vi.fn();
+    await using screen = await render(
+      <>
+        <style>{`iframe[title="Panel RTC"] { display: block; width: 300px; height: 120px; }`}</style>
+        <HtmlRenderDocument src={url} title="Panel RTC" onComposerFill={onComposerFill} />
+      </>,
+    );
+    const panel = composerPanelFrame(screen.getByTitle("Panel RTC"), "Panel RTC");
+    await panel.getByRole("button", { name: "Probe RTC" }).click();
+    await vi.waitFor(() => expect(onComposerFill).toHaveBeenCalledWith("blocked:blocked"));
+    const packetsResponse = await fetch(`/__test-panel/stun/${stun.id}`);
+    const { packets } = (await packetsResponse.json()) as { packets: number };
+    expect(packets).toBe(0);
   });
 });

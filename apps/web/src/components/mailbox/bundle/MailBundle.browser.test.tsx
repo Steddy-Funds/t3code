@@ -15,6 +15,7 @@ import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
 import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
 import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import {
+  type AssetCreateUrlInput,
   AuthStandardClientScopes,
   type ComposerAction,
   EnvironmentId,
@@ -29,6 +30,7 @@ import {
   type MailDoneInput,
   type MailFile,
   MailFileHash,
+  type MailFileView,
   type MailHeldResult,
   MailId,
   type MailInput,
@@ -56,6 +58,7 @@ import {
   WsRpcGroup,
   type AttachmentCreateUploadUrlInput,
 } from "@t3tools/contracts";
+import { COMPOSER_PANEL_META_CSP, injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import {
   createMemoryHistory,
@@ -267,6 +270,8 @@ const makeStoredMail = ({
   draft = null,
   written = null,
   cards,
+  files = [],
+  panel = null,
   extraMessages = [],
 }: {
   readonly id: MailId;
@@ -282,6 +287,8 @@ const makeStoredMail = ({
   readonly draft?: MailReplyDraft | null;
   readonly written?: MailDetail["written"];
   readonly cards?: AgentMailMessage["cards"];
+  readonly files?: ReadonlyArray<MailFileView>;
+  readonly panel?: MailDetail["panel"];
   readonly extraMessages?: ReadonlyArray<MailMessageView>;
 }): StoredMail => {
   const origin = {
@@ -303,7 +310,10 @@ const makeStoredMail = ({
     ...(combined.length > 0 ? { combined: [...combined] } : {}),
     ...(actions.length > 0 ? { actions: [...actions] } : {}),
     ...(cards === undefined ? {} : { cards }),
-    files: [],
+    ...(panel === null
+      ? {}
+      : { panel: { title: panel.title, height: panel.height, page: panel.page } }),
+    files: [...files],
   };
   const detail: MailDetail = {
     id,
@@ -318,12 +328,12 @@ const makeStoredMail = ({
     status: { state: "open" },
     opened: false,
     questionCount: questions.length,
-    fileCount: 0,
+    fileCount: files.length,
     written,
     questions: [...questions],
     combined: [...combined],
     actions: [...actions],
-    panel: null,
+    panel,
     predictions: {},
     draft,
     messages: [first, ...extraMessages],
@@ -354,6 +364,7 @@ function createBundleController() {
   const mails = new Map<MailId, StoredMail>();
   const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
   const pendingUploads = new Map<string, { name: string; mimeType: string; bytes: number }>();
+  const assetUrls = new Map<string, string>();
   let closedRevision = 0;
   let undoWindowMs = 0;
   let uploadCounter = 0;
@@ -717,6 +728,14 @@ function createBundleController() {
           addFileCalls.push({ input, returned });
           return returned;
         }),
+      [WS_METHODS.assetsCreateUrl]: ({ resource }: AssetCreateUrlInput) =>
+        Effect.sync(() => ({
+          relativeUrl:
+            resource._tag === "mail-file"
+              ? (assetUrls.get(resource.sha256) ?? `/api/assets/test/${resource.sha256}`)
+              : "/api/assets/test/other",
+          expiresAt: 4_000_000_000_000,
+        })),
       [WS_METHODS.mailboxOpened]: () => Effect.void,
       [WS_METHODS.mailboxLeft]: () => Effect.void,
       [WS_METHODS.mailboxGuidelines]: () => Effect.succeed({ text: null }),
@@ -938,6 +957,7 @@ function createBundleController() {
       window.localStorage.removeItem("t3code:mail-drafts:v1");
       mails.clear();
       pendingUploads.clear();
+      assetUrls.clear();
       failGetIds.clear();
       undoWindowMs = options?.undoWindowMs ?? 0;
       closedRevision = 0;
@@ -1008,6 +1028,9 @@ function createBundleController() {
         reconnect,
         setVoiceTranscript: (transcript: Promise<string> | null) => {
           voiceTranscript = transcript;
+        },
+        setAssetUrl: (sha256: MailFileHash, relativeUrl: string) => {
+          assetUrls.set(sha256, relativeUrl);
         },
         failNextReplyMovedOn: (mailId: MailId, newBody: string) => {
           movedOnOnce = { mailId, newBody };
@@ -1138,6 +1161,7 @@ function createBundleController() {
           showMailQueue();
           chooseAudioDestination(null);
           voiceTranscript = null;
+          assetUrls.clear();
           window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
           window.localStorage.removeItem("t3code:mail-unclear-sends:v2");
           window.localStorage.removeItem("t3code:mail-drafts:v1");
@@ -4405,5 +4429,126 @@ describe("mailbox bundles", () => {
         expect(env.mail(m3).detail.draft?.reply.text).toBe("Adopted after retry");
       }, DRAFT_SAVE_WAIT);
     }
+  });
+
+  it("hides a mail's panel page from bundle rows, shows the panel solo, and keeps panel fills out of bundle shared text", async () => {
+    const { m1, m2, bundle } = makeCaseIds(45);
+    const deployBundle = bundle("Deploy with panel", undefined);
+    const panelHash = MailFileHash.make("1".repeat(64));
+    const notesHash = MailFileHash.make("2".repeat(64));
+    const panelFile: MailFileView = {
+      name: "panel.html",
+      mimeType: "text/html",
+      bytes: 420,
+      sha256: panelHash,
+      state: "here",
+      page: { title: "Pick target", height: 160 },
+    };
+    const notesFile: MailFileView = {
+      name: "notes.txt",
+      mimeType: "text/plain",
+      bytes: 64,
+      sha256: notesHash,
+      state: "here",
+    };
+
+    const panelResponse = await fetch("/__test-panel/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        html: injectHtmlRenderBootstrap(
+          `<button type="button" onclick="window.t3Fill('Run on staging')">Pick staging</button>`,
+          { composerPanel: true },
+        ),
+        csp: `${COMPOSER_PANEL_META_CSP}; sandbox allow-scripts`,
+      }),
+    });
+    const { url: panelUrl } = (await panelResponse.json()) as { url: string };
+
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "Choose the target environment.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+        files: [panelFile, notesFile],
+        panel: { title: "Pick target", height: 160, seq: 1, page: { file: "panel.html" } },
+      }),
+    ]);
+    env.setAssetUrl(panelHash, new URL(panelUrl, window.location.origin).pathname);
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const soloComposer = opened.screen.getByRole("textbox", { name: "Reply to Deploy bot" });
+    await expect.element(soloComposer).toBeVisible();
+    await expect.element(opened.screen.getByText("notes.txt")).toBeVisible();
+    expect(opened.screen.getByLabelText("Download panel.html").query()).toBeNull();
+
+    const panelFrame = page.frameLocator(
+      page.frameLocator(page.getByTitle("Pick target")).getByTitle("Pick target"),
+    );
+    await panelFrame.getByRole("button", { name: "Pick staging" }).click();
+    await expect.element(soloComposer).toHaveValue("Run on staging");
+    await vi.waitFor(() => {
+      expect(env.mail(m1).detail.draft?.reply.text).toBe("Run on staging");
+    }, DRAFT_SAVE_WAIT);
+
+    env.addMail(
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI is ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+        questions: [yesNoQuestion("approve", "Approve CI run?")],
+      }),
+    );
+
+    const bundleComposer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+    await expect.element(bundleComposer).toBeEnabled();
+    expect(document.querySelector("[data-composer-panel]")).toBeNull();
+    expect(document.querySelector('iframe[title="Pick target"]')).toBeNull();
+    await expect.element(bundleComposer).toHaveValue("");
+    await expect
+      .element(rowOf(opened.screen, m1).getByRole("textbox", { name: "Note for Deploy bot" }))
+      .toHaveValue("Run on staging");
+    expect(
+      rowOf(opened.screen, m2).getByRole("textbox", { name: "Note for CI watcher" }).query(),
+    ).toBeNull();
+
+    await rowOf(opened.screen, m1)
+      .getByRole("button", { name: /Deploy API/ })
+      .click();
+    await expect.element(rowOf(opened.screen, m1).getByText("notes.txt")).toBeVisible();
+    await expect
+      .element(rowOf(opened.screen, m1).getByLabelText("Download notes.txt"))
+      .toBeVisible();
+    expect(rowOf(opened.screen, m1).getByText("panel.html").query()).toBeNull();
+    expect(rowOf(opened.screen, m1).getByText("Pick target").query()).toBeNull();
+    expect(rowOf(opened.screen, m1).getByLabelText("Download panel.html").query()).toBeNull();
+
+    window.postMessage(
+      {
+        jsonrpc: "2.0",
+        method: "t3/notifications/composer-fill",
+        params: { text: "Leaked panel fill" },
+      },
+      "*",
+    );
+    await rowOf(opened.screen, m2).getByRole("button", { name: "Yes", exact: true }).click();
+    await expect.element(bundleComposer).toHaveValue("");
+
+    await opened.screen.getByRole("button", { name: "Send" }).click();
+    await vi.waitFor(() => {
+      expect(env.replyCalls()).toHaveLength(1);
+    }, DRAFT_SAVE_WAIT);
+    const sent = env.replyCalls()[0]!.mails;
+    const sent1 = sent.find(({ mailId }) => mailId === m1);
+    const sent2 = sent.find(({ mailId }) => mailId === m2);
+    expect(sent1?.reply.text).toBe("Run on staging");
+    expect(sent2?.reply.text).toBe("");
+    expect(sent2?.reply.answers).toEqual({ approve: { picked: ["yes"] } });
   });
 });

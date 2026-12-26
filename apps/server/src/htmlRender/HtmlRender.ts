@@ -3,6 +3,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { isNetworkPath } from "@t3tools/shared/path";
+import { clampComposerPanelHeight } from "@t3tools/shared/composerPanel";
 import {
   clampHtmlRenderHeight,
   HTML_RENDER_COLUMN_WIDTH,
@@ -33,7 +34,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { openMediaFile } from "../assets/MediaFile.ts";
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
-import { createAttachmentId } from "../attachmentStore.ts";
+import { createAttachmentId, createPendingAttachmentId } from "../attachmentStore.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
@@ -45,7 +46,7 @@ import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
 
 const MIB = 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * MIB;
-const MAX_PAGE_BYTES = 25 * MIB;
+export const MAX_PAGE_BYTES = 25 * MIB;
 const HTML_FILE_EXTENSION = /\.html?$/i;
 // Like the image check, judge the bytes: a renamed .env or key does not start like a page.
 const HTML_DOCUMENT_START = /^\s*<(?:!doctype\s+html|html)[\s>]/i;
@@ -228,6 +229,7 @@ export class HtmlRender extends Context.Service<
     readonly prepare: (
       html: string,
       localImages: boolean,
+      options?: { readonly composerPanel?: boolean },
     ) => Effect.Effect<string, HtmlRenderPrepareError>;
     readonly publish: (
       input: HtmlRenderSource & {
@@ -235,6 +237,7 @@ export class HtmlRender extends Context.Service<
         readonly title: string;
         readonly height: number;
         readonly localImages: boolean;
+        readonly recordInTimeline?: boolean;
       },
     ) => Effect.Effect<
       HtmlRenderReference,
@@ -520,6 +523,48 @@ const MEASURE_FRAGMENT = htmlRenderThemeFragment(
   htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark", HTML_RENDER_MEASURE_FONTS),
 );
 
+export const isHtmlFile = (path: string) => HTML_FILE_EXTENSION.test(path);
+export const isHtmlDocument = (html: string) => HTML_DOCUMENT_START.test(html);
+
+export const readAuthorizedPage = Effect.fn("HtmlRender.readAuthorizedPage")(function* (
+  realPath: string,
+  filePath = realPath,
+) {
+  const unreadable = new HtmlRenderFileError({ path: filePath });
+  // Open without following links and recheck the path, so a link or FIFO swapped in is refused.
+  const html = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const file = yield* openMediaFile(realPath).pipe(
+        Effect.mapError((cause) => new HtmlRenderFileError({ path: filePath, cause })),
+      );
+      // Unlike client reads, the caller may be sandboxed: a second hard link could give any
+      // file an .html name.
+      if (file === null || file.info.nlink !== 1n) return yield* unreadable;
+      if (file.info.size > BigInt(MAX_PAGE_BYTES)) {
+        return yield* new HtmlRenderFileTooLargeError({
+          path: filePath,
+          sizeBytes: Number(file.info.size),
+        });
+      }
+      // One read may return fewer bytes, so fill up to the checked size; growth past it is ignored.
+      return yield* Effect.tryPromise({
+        try: async () => {
+          const buffer = Buffer.alloc(Number(file.info.size));
+          let filled = 0;
+          while (filled < buffer.length) {
+            const { bytesRead } = await file.handle.read(buffer, filled, buffer.length - filled);
+            if (bytesRead === 0) break;
+            filled += bytesRead;
+          }
+          return buffer.toString("utf8", 0, filled);
+        },
+        catch: (cause) => new HtmlRenderFileError({ path: filePath, cause }),
+      });
+    }),
+  );
+  return isHtmlDocument(html) ? html : yield* unreadable;
+});
+
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -617,55 +662,32 @@ const make = Effect.gen(function* () {
           : new HtmlRenderFileError({ path: filePath, cause }),
       ),
     );
-    if (!HTML_FILE_EXTENSION.test(realPath) || (yield* isServerInternalPath(realPath))) {
+    if (!isHtmlFile(realPath) || (yield* isServerInternalPath(realPath))) {
       return yield* unreadable;
     }
-    // Open without following links and recheck the path, so a link or FIFO swapped in is refused.
-    const html = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const file = yield* openMediaFile(realPath).pipe(
-          Effect.mapError((cause) => new HtmlRenderFileError({ path: filePath, cause })),
-        );
-        // Unlike client reads, the caller may be sandboxed: a second hard link could give any
-        // file an .html name.
-        if (file === null || file.info.nlink !== 1n) return yield* unreadable;
-        if (file.info.size > BigInt(MAX_PAGE_BYTES)) {
-          return yield* new HtmlRenderFileTooLargeError({
-            path: filePath,
-            sizeBytes: Number(file.info.size),
-          });
-        }
-        // One read may return fewer bytes, so fill up to the checked size; growth past it is ignored.
-        return yield* Effect.tryPromise({
-          try: async () => {
-            const buffer = Buffer.alloc(Number(file.info.size));
-            let filled = 0;
-            while (filled < buffer.length) {
-              const { bytesRead } = await file.handle.read(buffer, filled, buffer.length - filled);
-              if (bytesRead === 0) break;
-              filled += bytesRead;
-            }
-            return buffer.toString("utf8", 0, filled);
-          },
-          catch: (cause) => new HtmlRenderFileError({ path: filePath, cause }),
-        });
-      }),
-    );
-    return HTML_DOCUMENT_START.test(html) ? html : yield* unreadable;
+    return yield* readAuthorizedPage(realPath, filePath);
   });
 
   const readSource = (input: HtmlRenderSource) =>
     "path" in input ? readPageFile(input.path) : Effect.succeed(input.html);
 
   // The bootstrap goes in first so its head scan never runs over inlined image data.
-  const inline = (html: string, localImages: boolean) =>
-    inlineLocalImages(injectHtmlRenderBootstrap(html), localImages).pipe(
+  const inline = (
+    html: string,
+    localImages: boolean,
+    options?: { readonly composerPanel?: boolean },
+  ) =>
+    inlineLocalImages(injectHtmlRenderBootstrap(html, options), localImages).pipe(
       Effect.provideContext(services),
     );
 
-  const prepare = Effect.fn("HtmlRender.prepare")(function* (html: string, localImages: boolean) {
+  const prepare = Effect.fn("HtmlRender.prepare")(function* (
+    html: string,
+    localImages: boolean,
+    options?: { readonly composerPanel?: boolean },
+  ) {
     yield* rejectViewportHeight(html);
-    const inlined = yield* inline(html, localImages);
+    const inlined = yield* inline(html, localImages, options);
     if (inlined.missing.length > 0) {
       return yield* new HtmlRenderImagesNotFoundError({ paths: inlined.missing });
     }
@@ -678,12 +700,18 @@ const make = Effect.gen(function* () {
       readonly title: string;
       readonly height: number;
       readonly localImages: boolean;
+      readonly recordInTimeline?: boolean;
     },
   ) {
+    const recordInTimeline = input.recordInTimeline !== false;
     const source = yield* readSource(input);
-    const html = yield* prepare(source, input.localImages);
+    const html = yield* prepare(source, input.localImages, {
+      composerPanel: !recordInTimeline,
+    });
     // The `-html` id suffix makes the asset route serve it as a sandboxed text/html document.
-    const attachmentId = createAttachmentId(input.threadId, "html");
+    const attachmentId = recordInTimeline
+      ? createAttachmentId(input.threadId, "html")
+      : createPendingAttachmentId("html");
     const filePath =
       attachmentId === null
         ? null
@@ -697,17 +725,20 @@ const make = Effect.gen(function* () {
     const baseReference: HtmlRenderReference = {
       attachmentId,
       title: input.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || "HTML",
-      height: clampHtmlRenderHeight(input.height),
+      height: recordInTimeline
+        ? clampHtmlRenderHeight(input.height)
+        : clampComposerPanelHeight(input.height),
     };
     return yield* fileSystem.writeFileString(filePath, html).pipe(
       Effect.mapError((cause) => new HtmlRenderStoreError({ cause })),
       Effect.uninterruptible,
-      Effect.andThen(measure(html)),
+      Effect.andThen(recordInTimeline ? measure(html) : Effect.undefined),
       Effect.andThen((heights) => {
         const reference: HtmlRenderReference = {
           ...baseReference,
           ...(heights === undefined ? {} : { heights }),
         };
+        if (!recordInTimeline) return Effect.succeed(reference);
         return mcpSessions
           .recordHtmlRender(
             input.threadId,
@@ -726,7 +757,13 @@ const make = Effect.gen(function* () {
         Effect.all(
           [
             fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore),
-            mcpSessions.takeHtmlRender(input.threadId, input, baseReference).pipe(Effect.ignore),
+            ...(recordInTimeline
+              ? [
+                  mcpSessions
+                    .takeHtmlRender(input.threadId, input, baseReference)
+                    .pipe(Effect.ignore),
+                ]
+              : []),
           ],
           { discard: true },
         ),

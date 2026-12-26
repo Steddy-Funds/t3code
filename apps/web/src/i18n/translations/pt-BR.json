@@ -23848,6 +23848,8 @@
   "8a87fc86137536a5": "Planilhas",
   "397d7cee615a9376": [["count"], "+ páginas"],
   "36e79f10e316305e": "Pré-visualização limitada a 1.000 páginas.",
+  "cb3c370029f3b349": "Não foi possível salvar a resposta ditada: longa demais para uma mensagem",
+  "7b4549a40d8164d1": "Não foi possível salvar a resposta ditada",
   "3cc486f46aa4c995": "Par anterior",
   "87f7df408602b76f": "Próximo par",
   "76849f77dcd74b79": "Antes",
@@ -28466,6 +28468,9 @@
   ],
   "6bae053f82e9c606": "Isso pode já ter sido desfeito. A lista será atualizada quando você voltar a ficar online.",
   "b49cc3f8407c84b9": "Esta máquina da caixa de mensagens precisa de uma versão mais recente do T3 Code para isso.",
+  "7fe9ec3a4f14bc23": "Estas mensagens não estão mais no mesmo pacote.",
+  "b97075b3ecb96d7c": "Esta mensagem só pode ser respondida separadamente.",
+  "0d1eb605c7deb39b": "Uma destas mensagens não está mais aberta.",
   "a32eae7d0c61c82d": "Adiar até",
   "7fa8f0b7ebc57296": "Adiar até",
   "7a1b563637e91f13": "Adiar por",
@@ -28497,5 +28502,87 @@
   ],
   "240310f26ae3b334": "Sua resposta ao agente de regras aguarda: o vínculo de outra máquina a recusou",
   "13ff0625bd8c7b27": ["Aguardando: o vínculo com ", ["machine"], " recusou esta resposta"],
-  "431f1273698d7f82": "Aguardando: o vínculo de outra máquina recusou esta resposta"
+  "431f1273698d7f82": "Aguardando: o vínculo de outra máquina recusou esta resposta",
+  "e92274de681ad470": ["Enviado para ", ["count"], " mensagens"],
+  "7e6e85e13f997080": "Não há nada para fechar.",
+  "c93d0d3e62e8c65b": "Estas mensagens talvez já estejam fechadas.",
+  "e8c9c9f038be43dd": ["Sim para todas as ", ["count"]],
+  "1e137a964ea9bd7c": ["Sim para as ", ["count"], " restantes"],
+  "48fd91bb6621c569": ["Responder para todas as ", ["count"]],
+  "b5f6af8e0db8df4b": ["Responder para todas as ", ["count"], "…"],
+  "439b117b48c9e252": "Anexar arquivo a uma linha",
+  "4f23f4d11636af64": "Anexar arquivo em…",
+  "5264b97ad2fb2d09": ["Linha ", ["row"]],
+  "31d0692c3f4fe587": ["Remover ", ["name"], " de ", ["agent"]],
+  "44919307857ab89d": ["Anexar arquivo para ", ["agent"]],
+  "3aa68d84d4fdcf91": ["Comentar para ", ["agent"]],
+  "753f9c0caac3e1cf": ["Nota para ", ["agent"]],
+  "cb2b8b04f965f101": ["Nota somente para ", ["agent"], "…"],
+  "f30e8c0126e0f701": ["Remover nota para ", ["agent"]],
+  "bc975d9ae412d9e4": "Nova mensagem",
+  "1f8f9f8881e49dfb": "Não foi possível carregar",
+  "5da611e4cc8a97a8": "Mensagem original",
+  "b73ae6607294e30c": ["Ver linha ", ["row"]],
+  "e3f0ce00e70cd833": ["\"", ["action"], "\" não foi mantida"],
+  "5e1682bc422e336e": "Resta apenas uma mensagem neste pacote. Clique no botão desta mensagem para enviá-la.",
+  "63c0feebe79f2c3f": "Não foi possível manter a resposta compartilhada",
+  "dc0b5eb975b1bfa8": [
+    "Longo demais para uma mensagem. Encurte a resposta compartilhada ou a nota da linha ",
+    ["row"],
+    "."
+  ],
+  "ce13e1b07d63acaf": "Longo demais para uma mensagem. Encurte esta nota ou a resposta compartilhada.",
+  "03e8b946c7e923b6": "Nada foi enviado: uma mensagem neste pacote recebeu uma nova resposta",
+  "1d30b6c28e685cd4": [["agent"], " escreveu em \"", ["mail"], "\""],
+  "7d3aa0897f5e9268": [
+    "Nada foi enviado. Leia a nova mensagem na linha ",
+    ["row"],
+    " e envie de novo."
+  ],
+  "458f8639851350ea": ["\"", ["mail"], "\" não tem nada para enviar"],
+  "9048022a56d6109e": "Nada foi enviado",
+  "6fb41fba6be79b8f": ["Nada foi enviado: \"", ["mail"], "\""],
+  "d28bd29bddc7af15": "Verifique sua resposta e tente de novo.",
+  "e8e21136517f34fe": ["Nada foi enviado: \"", ["mail"], "\" entrou neste pacote"],
+  "0e829824968cbade": "Revise a nova linha antes de enviar.",
+  "f224eda84598f4eb": "Nada foi enviado: este pacote mudou",
+  "98a064e1084afe47": "Uma mensagem saiu deste pacote antes do envio. Revise as linhas restantes e envie novamente.",
+  "ab405c12a2e8d091": ["Nada foi enviado: \"", ["mail"], "\" mudou"],
+  "5df476d5d291cc2a": "Revise a linha atualizada e envie novamente.",
+  "a7f35d2f24cb7601": [
+    "Você saiu de \"",
+    ["bundle"],
+    "\" antes que o ditado terminasse. Suas palavras foram mantidas no rascunho."
+  ],
+  "aea3f3237504fc05": ["Você saiu de \"", ["bundle"], "\" antes que o ditado terminasse."],
+  "f4d0727fc3f4e9ae": ["A linha ", ["row"], " (\"", ["mail"], "\") não tem nada para enviar"],
+  "a380f41a89c32b6a": "Responda a esta linha ou adicione uma nota no campo de resposta e envie de novo.",
+  "1d09e159cbfe5117": ["Verifique sua resposta na linha ", ["row"], " e tente de novo."],
+  "38da6794d46999e8": "Esta linha não tem a resposta compartilhada. Confira o rascunho dela antes de enviar novamente.",
+  "37c384cb95ff4c71": [
+    "A linha ",
+    ["row"],
+    " não tem a resposta compartilhada. Confira o rascunho dela antes de enviar novamente."
+  ],
+  "b58e8320e37edeb6": ["Não foi possível restaurar \"", ["action"], "\" em \"", ["mail"], "\""],
+  "697380d76660a1e0": "Esta linha mudou depois que você a enviou. Confira a mensagem mais recente antes de enviar novamente.",
+  "b0eb4248b02f25c8": [
+    "A linha ",
+    ["row"],
+    " mudou depois que você a enviou. Confira a mensagem mais recente antes de enviar novamente."
+  ],
+  "440c5a411de1221f": ["\"", ["action"], "\" em \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "Não foi possível restaurar ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ação escolhida"],
+        "other": [["count"], " ações escolhidas"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Escolha outras opções ou edite sua resposta antes de enviar."],
+  "e64d0e82ac82a7db": ["Concluído (", ["count"], ")"]
 }

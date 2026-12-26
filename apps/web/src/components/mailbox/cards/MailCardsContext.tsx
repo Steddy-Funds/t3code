@@ -65,15 +65,14 @@ export function useOptionalMailCards(): MailCardsContextValue | null {
   return use(MailCardsContext);
 }
 
-export function useOpenMailComment({ id, seq, on }: MailComment) {
-  const { open } = useMailPins();
-  const cards = useOptionalMailCards();
-  if (on.what === "picture") return () => open(seq, on.file, id);
-  if (cards === null) return null;
-  if (on.what === "result") return () => cards.openCard(seq, on.card, { rowId: on.row });
-  if (on.what === "html") return () => cards.openCard(seq, on.card);
+export function findMailCardForComment(
+  messages: ReadonlyArray<MailMessageView>,
+  { seq, on }: Pick<MailComment, "seq" | "on">,
+): { readonly cardId: string; readonly focus?: CardFocusTarget | undefined } | null {
+  if (on.what === "result") return { cardId: on.card, focus: { rowId: on.row } };
+  if (on.what === "html") return { cardId: on.card };
   if (on.what !== "text" || on.file === null) return null;
-  const message = cards.messages.find((each) => each.seq === seq);
+  const message = messages.find((each) => each.seq === seq);
   if (message?.by !== "agent" || message.cards === undefined) return null;
   if (message.documents?.some(({ file }) => file === on.file)) return null;
   const match = Object.entries(message.cards).find(([, { full }]) =>
@@ -88,7 +87,19 @@ export function useOpenMailComment({ id, seq, on }: MailComment) {
     card.full.preset === "before_after"
       ? card.full.pairs.findIndex(({ before, after }) => before === on.file || after === on.file)
       : -1;
-  return () => cards.openCard(seq, cardId, pairIndex >= 0 ? { pairIndex } : undefined);
+  return { cardId, ...(pairIndex >= 0 ? { focus: { pairIndex } } : {}) };
+}
+
+export function useOpenMailComment(comment: MailComment) {
+  const { open } = useMailPins();
+  const cards = useOptionalMailCards();
+  if (comment.on.what === "picture") {
+    const file = comment.on.file;
+    return () => open(comment.seq, file, comment.id);
+  }
+  if (cards === null) return null;
+  const target = findMailCardForComment(cards.messages, comment);
+  return target === null ? null : () => cards.openCard(comment.seq, target.cardId, target.focus);
 }
 
 export function useMailCards(): MailCardsContextValue {

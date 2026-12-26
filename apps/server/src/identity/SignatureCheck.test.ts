@@ -66,6 +66,7 @@ const bad: ReadonlyArray<
   ["outdated_edit", { kind: "edit" }, { previousDate: at(13) }],
   ["file_changed", {}, { files: [{ sha256: "a".repeat(64), name: "notes" }] }],
   ["context_changed", {}, { contextSha256: "a".repeat(64) }],
+  ["context_changed", { contextSha256: "a".repeat(64) }, { hasContextExpectation: true }],
   ["wrong_signer", { signers: ["github:ash", "github:brook"] }, {}],
 ];
 it.effect.each(bad.map(([why, fields, ctx]) => ({ why, fields, ctx })))(
@@ -349,5 +350,27 @@ it.effect("an unreadable row is reported without preventing the next attachment"
     expect(yield* sql`SELECT verdict_is FROM signed_messages WHERE message_id=${other}`).toEqual([
       { verdict_is: "valid" },
     ]);
+  }).pipe(Effect.provide(services)),
+);
+
+it.effect("rechecks a missing context against the exact original message revision", () =>
+  Effect.gen(function* () {
+    const a = yield* key("ash");
+    const sig = yield* signed(a, { contextSha256: "a".repeat(64) });
+    const check = yield* Check.SignatureCheck;
+    const roster = yield* Roster.IdentityRoster;
+    const bridge = yield* Check.SignatureAttachBridge;
+    const seen: Check.MessageSignatureAttachCommand[] = [];
+    yield* bridge.bind((command) =>
+      Effect.sync(() => {
+        seen.push(command);
+      }),
+    );
+    const initial = yield* check.check(sig, text, { contextSha256: undefined });
+    expect(initial.verdict.is).toBe("unknown_key");
+    yield* roster.pinFirst(a);
+    yield* check.recheckUnknown(a.fingerprint);
+    expect(seen[0]?.expectedSignature).toEqual({ ...sig, text, verdict: initial.verdict });
+    expect(seen[0]?.signature.verdict).toEqual({ is: "bad", why: "context_changed" });
   }).pipe(Effect.provide(services)),
 );

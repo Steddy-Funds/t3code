@@ -7,7 +7,6 @@ import {
   type RosterEntry,
   type SignedRosterEntry,
 } from "@t3tools/contracts";
-import { compareIsoInstants } from "@t3tools/shared/signatureVerify";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -89,8 +88,21 @@ function chunkItems<T>(items: ReadonlyArray<T>, size: number): ReadonlyArray<Rea
   return chunks;
 }
 
+function compareIsoTimestamps(left: string, right: string): number {
+  const leftMs = Date.parse(left);
+  const rightMs = Date.parse(right);
+  if (Number.isFinite(leftMs) && Number.isFinite(rightMs)) {
+    if (leftMs !== rightMs) return leftMs < rightMs ? -1 : 1;
+    const leftSubMs = (/(?:\.\d{3})(\d+)/.exec(left)?.[1] ?? "").padEnd(6, "0");
+    const rightSubMs = (/(?:\.\d{3})(\d+)/.exec(right)?.[1] ?? "").padEnd(6, "0");
+    if (leftSubMs !== rightSubMs) return leftSubMs < rightSubMs ? -1 : 1;
+    return 0;
+  }
+  return left.localeCompare(right);
+}
+
 function compareSignedRosterEntries(left: SignedRosterEntry, right: SignedRosterEntry): number {
-  const byTime = compareIsoInstants(left.createdAt, right.createdAt);
+  const byTime = compareIsoTimestamps(left.createdAt, right.createdAt);
   if (byTime !== 0) return byTime;
   if (left.kind === right.kind) return 0;
   return left.kind === "key-add" ? -1 : 1;

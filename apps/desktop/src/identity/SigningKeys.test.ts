@@ -22,6 +22,7 @@ import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
+import { vi } from "vite-plus/test";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
@@ -951,6 +952,33 @@ describe("SigningKeys (A1, A2, A3, A7, A9)", () => {
           });
           expect(checked.verdict).toEqual({ is: "valid" });
           expect(checked.fingerprint).toBe(newKey.fingerprint);
+
+          const firstNewPinnedMs = Date.parse(newRoster!.pinnedAt);
+          const dateNowSpy = vi.spyOn(Date, "now").mockReturnValue(firstNewPinnedMs - 5_000);
+          try {
+            expect(DateTime.toEpochMillis(DateTime.nowUnsafe())).toBeLessThan(firstNewPinnedMs);
+            const secondReplaced = yield* signingKeys.replaceKey(newKey.fingerprint);
+            const thirdKey = secondReplaced.keys[0]!;
+            expect(thirdKey.fingerprint).not.toBe(newKey.fingerprint);
+            expect(secondReplaced.defaultFingerprint).toBe(thirdKey.fingerprint);
+            expect(secondReplaced.projectKeyOverrides[PROJECT_1]).toBe(thirdKey.fingerprint);
+
+            const secondRoster = yield* signingKeys.getLocalRoster;
+            const secondNewRoster = secondRoster.keys.find(
+              (entry) => entry.fingerprint === thirdKey.fingerprint,
+            );
+            const firstNewAfterSecond = secondRoster.keys.find(
+              (entry) => entry.fingerprint === newKey.fingerprint,
+            );
+            expect(firstNewAfterSecond?.removedAt).toBeDefined();
+            expect(secondNewRoster?.removedAt).toBeUndefined();
+            expect(Date.parse(secondNewRoster!.pinnedAt)).toBeGreaterThan(firstNewPinnedMs);
+            expect(Date.parse(firstNewAfterSecond!.removedAt!)).toBeGreaterThan(
+              Date.parse(secondNewRoster!.pinnedAt),
+            );
+          } finally {
+            dateNowSpy.mockRestore();
+          }
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

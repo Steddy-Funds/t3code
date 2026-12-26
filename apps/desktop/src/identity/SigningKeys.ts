@@ -821,7 +821,7 @@ const make = Effect.gen(function* () {
           addMs = pinMs + 1;
         } else {
           const oldPinnedMs = Date.parse(activeOld.pinnedAt);
-          addMs = Number.isFinite(oldPinnedMs) ? Math.max(nowMs, oldPinnedMs) : nowMs;
+          addMs = Number.isFinite(oldPinnedMs) ? Math.max(nowMs, oldPinnedMs + 1) : nowMs;
         }
         const removeMs = addMs + 1;
 

@@ -142,7 +142,9 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
                 : IdentityRoster.layer,
             ),
             Layer.provide(
-              identity ? Layer.succeed(Overrides.Overrides, identity.overrides) : Overrides.layer,
+              identity
+                ? Layer.succeed(Overrides.Overrides, identity.overrides)
+                : Overrides.layerStub,
             ),
           ),
         ),

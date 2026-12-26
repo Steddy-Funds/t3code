@@ -9985,6 +9985,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.creationSource === "server" &&
       command.notification?.source.kind === "talkto" &&
       command.notification.source.urgent === true;
+    const urgentSystem =
+      command.creationSource === "server" &&
+      command.notification?.source.kind === "system" &&
+      command.notification.source.urgent === true;
+    const urgentNotice = urgentTalkTo || urgentSystem;
     if (
       !freshContext &&
       // A steer follow-up was declined by the active turn; steering it again loses it.
@@ -9996,12 +10001,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (id) =>
               projection.subagents.find((task) => task.id === id)?.completionWake === "always",
           )
-        : noticeKind === "delegated_task" || urgentTalkTo || goalNotice)
+        : noticeKind === "delegated_task" || urgentNotice || goalNotice)
     ) {
       const active = projection.runs.find(
         (run) =>
           run.status === "running" ||
-          (urgentTalkTo && (run.status === "preparing" || run.status === "starting")),
+          (urgentNotice && (run.status === "preparing" || run.status === "starting")),
       );
       const providerThread = projection.providerThreads.find(
         (row) => row.id === active?.providerThreadId,
@@ -10026,7 +10031,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const turns = Option.isSome(session)
           ? session.value.providerSession.capabilities.turns
           : // An urgent message parks below until a turn that is still starting takes steers.
-            urgentTalkTo && activeTurn === undefined
+            urgentNotice && activeTurn === undefined
             ? (yield* providerAdapters.get(active.providerInstanceId).pipe(
                 Effect.flatMap((adapter) => adapter.getCapabilities()),
                 mapDispatchError(command),

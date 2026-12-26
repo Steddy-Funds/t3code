@@ -31,6 +31,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -80,8 +81,15 @@ const adapter = {
 
 const decodePublicCommand = Schema.decodeUnknownResult(OrchestrationV2Command);
 
+const testEnvironmentDescriptor = {
+  environmentId: EnvironmentId.make("environment:test"),
+  label: "Test",
+  platform: { os: "linux" as const, arch: "x64" as const },
+  serverVersion: "0.0.0",
+  capabilities: { repositoryIdentity: false },
+};
 const layerDatabase = SqlitePersistence.layerMemory;
-const layerTest = Layer.mergeAll(
+const layerTestBase = Layer.mergeAll(
   NodeCrypto.layerDigest,
   layerDatabase,
   ServerConfig.layerTest(process.cwd(), { prefix: "signed-intake-" }).pipe(
@@ -94,10 +102,16 @@ const layerTest = Layer.mergeAll(
     Layer.provide(layerDatabase),
   ),
   QuoteResolver.layer,
-  Overrides.layer,
   Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-    getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:test")),
+    getEnvironmentId: Effect.succeed(testEnvironmentDescriptor.environmentId),
   }),
+  Layer.succeed(
+    ServerEnvironment.ServerEnvironment,
+    ServerEnvironment.ServerEnvironment.of({
+      getEnvironmentId: Effect.succeed(testEnvironmentDescriptor.environmentId),
+      getDescriptor: Effect.succeed(testEnvironmentDescriptor),
+    }),
+  ),
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "signed-message-checking" },
@@ -108,6 +122,7 @@ const layerTest = Layer.mergeAll(
     },
   ),
 );
+const layerTest = Overrides.layer.pipe(Layer.provideMerge(layerTestBase));
 
 const sampleSignature = (threadId: ThreadId, messageId: MessageId): MessageSignature => ({
   statement: {
@@ -1122,4 +1137,91 @@ it.effect(
         "valid",
       );
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "records a signed message naming an older one in real Overrides once and returns it from of",
+  () =>
+    Effect.gen(function* () {
+      const roster = yield* IdentityRoster.IdentityRoster;
+      const overrides = yield* Overrides.Overrides;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sql = yield* SqlClient.SqlClient;
+      yield* PromptIdentity.bindOverrides;
+      const { threadId } = yield* seedRunningParentThread("real-overrides");
+      const signer = yield* key("alice");
+      yield* roster.pinFirst(signer);
+      const to = { environmentId: testEnvironmentDescriptor.environmentId, threadId };
+
+      const olderId = MessageId.make("older-signed");
+      const olderText = "First signed instruction";
+      const olderBase = yield* signed(signer, { to, id: olderId });
+      const olderSig = yield* submission(signer, olderBase.statement, olderText);
+      yield* send({
+        type: "message.dispatch",
+        commandId: CommandId.make("send:older-signed"),
+        messageId: olderId,
+        threadId,
+        createdBy: "user",
+        creationSource: "web",
+        text: olderText,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        signature: olderSig,
+      });
+
+      const olderRef = { ...to, messageId: olderId };
+      assert.isNull(yield* overrides.of(olderRef));
+
+      const replacementId = MessageId.make("replacement-signed");
+      const replacementText = "Replacement signed instruction";
+      const replacementBase = yield* signed(signer, {
+        to,
+        id: replacementId,
+        overrides: olderRef,
+      });
+      const replacementSig = yield* submission(signer, replacementBase.statement, replacementText);
+      const replacementCommand = {
+        type: "message.dispatch" as const,
+        commandId: CommandId.make("send:replacement-signed"),
+        messageId: replacementId,
+        threadId,
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        text: replacementText,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" as const },
+        signature: replacementSig,
+      };
+      yield* send(replacementCommand);
+      yield* send(replacementCommand);
+
+      const recorded = yield* overrides.of(olderRef);
+      assert.isNotNull(recorded);
+      assert.equal(recorded?.how, "replaced");
+      assert.deepEqual(recorded?.target, olderRef);
+      assert.deepEqual(recorded?.by, { ...to, messageId: replacementId });
+      assert.equal(recorded?.armored, replacementSig.armored);
+      assert.equal(recorded?.text, replacementText);
+
+      const counts = yield* sql<{ readonly n: number }>`
+        SELECT COUNT(*) AS n
+        FROM overrides
+        WHERE target_environment_id = ${olderRef.environmentId}
+          AND target_thread_id = ${olderRef.threadId}
+          AND target_message_id = ${olderRef.messageId}
+      `;
+      assert.equal(counts[0]?.n, 1);
+
+      const storedOlder = (yield* orchestrator.getThreadProjection(threadId)).messages.find(
+        (m) => m.id === olderId,
+      )!;
+      const readIdentity = yield* PromptIdentity.ReadPromptIdentity;
+      const identity = yield* readIdentity([storedOlder]);
+      const prompt = messageTextForProvider(storedOlder, { reviewReplies: false, identity });
+      assert.include(
+        prompt,
+        `replaced on ${recorded!.at} by message ${JSON.stringify(replacementId)}.`,
+      );
+    }).pipe(Effect.provide(PromptIdentity.layer.pipe(Layer.provideMerge(layerTest)))),
 );

@@ -230,7 +230,7 @@ const layerSecrets = Layer.mergeAll(
 
 const layerIdentityAndStores = Layer.mergeAll(
   ServerEnvironment.layer,
-  Identity.layer,
+  Identity.layerBase,
   AssetSigner.layer,
   AnalyticsService.layer,
   DocumentText.layer,
@@ -323,9 +323,11 @@ const layerVcsStatusAndTasks = Layer.mergeAll(
 
 const layerRuntime = RuntimeLayer.layerProduction.pipe(Layer.provideMerge(layerVcsStatusAndTasks));
 
-const layerPeerCore = Layer.mergeAll(PeerLinks.layer, HandoffGit.layer).pipe(
-  Layer.provideMerge(layerRuntime),
-);
+const layerPeerCore = Layer.mergeAll(
+  Identity.layerOrchestration,
+  PeerLinks.layer,
+  HandoffGit.layer,
+).pipe(Layer.provideMerge(layerRuntime));
 
 const layerPeerClients = PeerMcpClient.layer.pipe(Layer.provideMerge(layerPeerCore));
 

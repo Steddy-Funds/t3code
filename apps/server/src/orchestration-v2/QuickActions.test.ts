@@ -90,7 +90,8 @@ const layerTest = Layer.mergeAll(
 
 const layerIntake = Layer.mergeAll(
   ServerEnvironment.layerIdentity,
-  Identity.layer.pipe(Layer.provide(layerDatabase)),
+  Identity.layerBase.pipe(Layer.provide(layerDatabase)),
+  Identity.Overrides.layerStub,
 ).pipe(
   Layer.provideMerge(
     ServerConfig.layerTest(process.cwd(), { prefix: "t3-quick-actions-" }).pipe(

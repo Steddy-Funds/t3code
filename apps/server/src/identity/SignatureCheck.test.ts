@@ -28,7 +28,7 @@ import * as Registry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Roster from "./IdentityRoster.ts";
 import * as Check from "./SignatureCheck.ts";
-import { layer, watchRoster } from "./index.ts";
+import { layerBase, watchRoster } from "./index.ts";
 import { at, clock, entry, key, signed, text } from "./signing.testkit.ts";
 
 const services = Check.layer.pipe(
@@ -161,7 +161,7 @@ const adapter = {
   openSession: () => Effect.die("no provider session"),
 } as ProviderAdapter.ProviderAdapter["Service"];
 const real = Layer.merge(
-  layer.pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(Sqlite.layerMemory)),
+  layerBase.pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(Sqlite.layerMemory)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "recheck" },
     Registry.layerFromAdapters([adapter]),

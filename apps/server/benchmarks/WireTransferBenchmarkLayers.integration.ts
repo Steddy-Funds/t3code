@@ -221,7 +221,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
   const stageHarness = Layer.mergeAll(
-    Identity.layer,
+    Identity.layerBase,
     ServerSecretStore.layer,
     ProviderReplayHarness.layerWithRegistry(
       { name: `wire-benchmark-${input.mode}` },
@@ -431,6 +431,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
   ).pipe(Layer.provideMerge(stagePlatform));
 
   const stageVcsAndSettings = Layer.mergeAll(
+    Identity.layerOrchestration,
     ServerSettings.layer,
     CommandReceiptStore.layerFromApplicationReceipts,
     VcsDriverRegistry.layer,

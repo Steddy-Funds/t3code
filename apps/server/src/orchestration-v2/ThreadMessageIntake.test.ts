@@ -96,7 +96,12 @@ const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
     }),
   ),
   Layer.provideMerge(
-    Identity.layer.pipe(Layer.provide([SqlitePersistence.layerMemory, FetchHttpClient.layer])),
+    Layer.mergeAll(
+      Identity.layerBase.pipe(
+        Layer.provide([SqlitePersistence.layerMemory, FetchHttpClient.layer]),
+      ),
+      Identity.Overrides.layerStub,
+    ),
   ),
 );
 

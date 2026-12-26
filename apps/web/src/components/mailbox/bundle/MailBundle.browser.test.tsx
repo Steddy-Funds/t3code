@@ -33,6 +33,7 @@ import {
   type MailReply,
   type MailReplyInput,
   type MailSaveDraftInput,
+  type MailSaveDraftResult,
   type MailSummary,
   type MailUndoInput,
   type MailboxSnapshot,
@@ -473,10 +474,29 @@ function createBundleController() {
           publish();
         }),
       [WS_METHODS.mailboxSaveDraft]: (input: MailSaveDraftInput) =>
-        Effect.sync(() => {
+        Effect.suspend(() => {
           saveDraftCalls.push(input);
           const stored = mails.get(input.mailId);
-          if (stored === undefined) return;
+          if (stored === undefined) {
+            return Effect.fail(new MailNotFoundError({ mailId: input.mailId }));
+          }
+          const lastUserSeq = stored.detail.messages
+            .filter((msg) => msg.by === "user")
+            .reduce((max, { seq }) => Math.max(max, seq), 0);
+          const { draft: current } = stored.detail;
+          const answered = (outcome: MailSaveDraftResult["outcome"]) =>
+            Effect.succeed({
+              outcome,
+              draft: stored.detail.draft,
+            } satisfies MailSaveDraftResult);
+          if (input.newest < lastUserSeq) return answered("already_sent");
+          if (
+            input.basedOn !== undefined &&
+            current !== null &&
+            current.savedAt !== input.basedOn
+          ) {
+            return answered("newer_draft");
+          }
           saveCounter += 1;
           stored.detail = {
             ...stored.detail,
@@ -485,6 +505,7 @@ function createBundleController() {
               savedAt: `2026-12-26T10:00:${String(saveCounter).padStart(2, "0")}.000Z`,
             },
           };
+          return answered("saved");
         }),
       [WS_METHODS.attachmentsCreateUploadUrl]: (input: AttachmentCreateUploadUrlInput) =>
         Effect.sync(() => {

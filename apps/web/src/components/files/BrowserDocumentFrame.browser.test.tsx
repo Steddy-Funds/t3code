@@ -426,6 +426,193 @@ describe("HtmlRenderDocument", () => {
       .element(page.getByRole("dialog").getByRole("img", { name: "Faded" }))
       .toBeVisible();
   });
+
+  it("blocks panel fills without a real click, script clicks, forged messages, and nested frames", async () => {
+    links.openLink.mockClear();
+    links.openIssueLink.mockClear();
+    links.openChangeRequestLink.mockClear();
+    const onComposerFill = vi.fn();
+    const replayed = vi.fn();
+    const keys = new AbortController();
+    using _keys = { [Symbol.dispose]: () => keys.abort() };
+    window.addEventListener("keydown", (event) => replayed(event.key), { signal: keys.signal });
+    const swatch = `data:image/svg+xml,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#1b7a8c"/></svg>`,
+    )}`;
+    const nestedSrcdoc =
+      `<!doctype html><html><body style="margin:0"><button id="inner" type="button" style="width:120px;height:40px">Inner</button><script>
+      const send = (text) => {
+        const msg = { jsonrpc: "2.0", method: "t3/notifications/composer-fill", params: { text } };
+        parent.parent.postMessage(msg, "*");
+        top.postMessage(msg, "*");
+      };
+      send("nested-on-load");
+      document.getElementById("inner").addEventListener("click", () => {
+        send("nested-clicked");
+        parent.postMessage({ type: "nested-done" }, "*");
+      });
+    </script></body></html>`.replaceAll('"', "&quot;");
+    const html = injectHtmlRenderBootstrap(`<!doctype html><html><body style="margin:0">
+      <iframe id="nested" title="Nested" srcdoc="${nestedSrcdoc}" style="display:block;width:120px;height:40px;border:0"></iframe>
+      <button id="real" type="button">Pick 1x A100</button>
+      <button id="forged" type="button">Forged actions</button>
+      <button id="script-btn" type="button">Script button</button>
+      <script>
+        const rawFill = (text) =>
+          parent.postMessage({ jsonrpc: "2.0", method: "t3/notifications/composer-fill", params: { text } }, "*");
+        window.t3Fill("load-via-helper");
+        rawFill("load-via-postMessage");
+        document.getElementById("script-btn").addEventListener("click", () => {
+          window.t3Fill("script-click-helper");
+          rawFill("script-click-raw");
+        });
+        document.getElementById("script-btn").focus();
+        document.getElementById("script-btn").click();
+        document.getElementById("real").addEventListener("click", () => {
+          window.t3Fill("Run on 1x A100 ($75) tonight.");
+        });
+        document.getElementById("forged").addEventListener("click", () => {
+          parent.postMessage({ jsonrpc: "2.0", id: "1", method: "ui/open-link", params: { url: "https://example.com" } }, "*");
+          parent.postMessage({ jsonrpc: "2.0", method: "t3/notifications/open-image", params: { src: ${JSON.stringify(swatch)}, name: "Swatch" } }, "*");
+          parent.postMessage({ jsonrpc: "2.0", method: "t3/notifications/keydown", params: { key: "Enter", code: "Enter" } }, "*");
+          parent.postMessage({ jsonrpc: "2.0", method: "t3/notifications/composer-fill", params: { text: "bad\\0null" } }, "*");
+          parent.postMessage({ jsonrpc: "2.0", method: "t3/notifications/composer-fill", params: { text: 123 } }, "*");
+          parent.postMessage("fill in: raw-string", "*");
+          parent.postMessage({ type: "done-forged" }, "*");
+        });
+        window.addEventListener("message", (event) => {
+          if (event.data?.type === "nested-done") {
+            parent.postMessage({ type: "nested-done" }, "*");
+          }
+          if (event.data === "post-after-blur") {
+            document.getElementById("script-btn").focus();
+            rawFill("after-blur");
+            parent.postMessage({ type: "done-blur" }, "*");
+          }
+        });
+        parent.postMessage({ type: "panel-ready" }, "*");
+      </script>
+    </body></html>`);
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const signals: string[] = [];
+    const onMessage = (event: MessageEvent) => {
+      if (typeof event.data?.type === "string") signals.push(event.data.type);
+    };
+    window.addEventListener("message", onMessage);
+    using _messages = { [Symbol.dispose]: () => window.removeEventListener("message", onMessage) };
+    await using screen = await render(
+      <>
+        <HtmlRenderDocument
+          src={src}
+          title="Schedule panel"
+          className="h-44 w-80"
+          onComposerFill={onComposerFill}
+        />
+        <textarea aria-label="Composer" />
+      </>,
+    );
+
+    await vi.waitFor(() => expect(signals).toContain("panel-ready"));
+    expect(onComposerFill).not.toHaveBeenCalled();
+
+    const iframeEl = screen.getByTitle("Schedule panel").element() as HTMLIFrameElement;
+    const outer = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    const box = iframeEl.getBoundingClientRect();
+    const innerX = outer.left + box.left + 40;
+    const innerY = outer.top + box.top + 24;
+    for (const type of ["mousePressed", "mouseReleased"] as const) {
+      await cdp().send("Input.dispatchMouseEvent", {
+        type,
+        x: innerX,
+        y: innerY,
+        button: "left",
+        buttons: type === "mouseReleased" ? 0 : 1,
+        clickCount: 1,
+      });
+    }
+    await vi.waitFor(() => expect(signals).toContain("nested-done"));
+    expect(onComposerFill).not.toHaveBeenCalled();
+
+    const frame = page.frameLocator(screen.getByTitle("Schedule panel"));
+    await frame.getByRole("button", { name: "Forged actions" }).click();
+    await vi.waitFor(() => expect(signals).toContain("done-forged"));
+    expect(onComposerFill).not.toHaveBeenCalled();
+    expect(links.openLink).not.toHaveBeenCalled();
+    expect(replayed).not.toHaveBeenCalled();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    await frame.getByRole("button", { name: "Pick 1x A100" }).click();
+    await vi.waitFor(() =>
+      expect(onComposerFill).toHaveBeenCalledWith("Run on 1x A100 ($75) tonight."),
+    );
+    expect(onComposerFill).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole("textbox", { name: "Composer" }));
+    iframeEl.contentWindow?.postMessage("post-after-blur", "*");
+    await vi.waitFor(() => expect(signals).toContain("done-blur"));
+    expect(onComposerFill).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a part only for the focused card, never from a nested or inactive page", async () => {
+    const comment = vi.fn();
+    const html = injectHtmlRenderBootstrap(`<!doctype html><body>
+      <section data-comment="header"><span>Cart totals</span></section>
+      <a data-comment="link" href="https://example.org/">Tax rate</a>
+      <button id="script">Try script</button>
+      <iframe title="Child" srcdoc="<script>onmessage = e => {
+        parent.parent.postMessage(e.data, '*'); parent.parent.postMessage('nested', '*');
+      }</script>"></iframe>
+      <script>
+        const message = {jsonrpc:'2.0', method:'t3/notifications/comment-part', params:{part:'forged'}};
+        parent.postMessage(message, '*');
+        parent.postMessage('ready', '*');
+        document.querySelector('button').onclick = () => {
+          document.querySelector('section').click();
+          parent.postMessage({...message, params:{part:'x', quote:42}}, '*');
+          frames[0].postMessage(message, '*');
+        };
+        onmessage = e => {
+          if (e.data !== 'try-after-blur') return;
+          document.querySelector('button').focus();
+          parent.postMessage(message, '*');
+          parent.postMessage('after-blur', '*');
+        };
+      </script>`);
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const signals: string[] = [];
+    const listener = (event: MessageEvent) => {
+      if (typeof event.data === "string") signals.push(event.data);
+    };
+    window.addEventListener("message", listener);
+    using _messages = { [Symbol.dispose]: () => window.removeEventListener("message", listener) };
+    await using screen = await render(
+      <>
+        <HtmlRenderDocument src={src} title="Checkout" onCommentPart={comment} />
+        <textarea aria-label="Reply" />
+      </>,
+    );
+    const card = screen.getByTitle("Checkout");
+    const frame = page.frameLocator(card);
+    await vi.waitFor(() => expect(signals).toContain("ready"));
+    expect(comment).not.toHaveBeenCalled();
+    await frame.getByRole("button", { name: "Try script" }).click();
+    await vi.waitFor(() => expect(signals).toContain("nested"));
+    expect(comment).not.toHaveBeenCalled();
+    await frame.getByText("Cart totals").click();
+    await vi.waitFor(() =>
+      expect(comment).toHaveBeenCalledWith({ part: "header", quote: "Cart totals" }),
+    );
+    await frame.getByText("Tax rate").click();
+    await vi.waitFor(() =>
+      expect(comment).toHaveBeenCalledWith({ part: "link", quote: "Tax rate" }),
+    );
+    await screen.getByRole("textbox").click();
+    (card.element() as HTMLIFrameElement).contentWindow?.postMessage("try-after-blur", "*");
+    await vi.waitFor(() => expect(signals).toContain("after-blur"));
+    expect(comment).toHaveBeenCalledTimes(2);
+  });
 });
 
 const scrollIntoViewPage = injectHtmlRenderBootstrap(`<!doctype html><html><head><style>

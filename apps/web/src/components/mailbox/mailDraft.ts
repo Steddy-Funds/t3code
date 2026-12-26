@@ -3,10 +3,11 @@ import {
   isMailReplyEmpty,
   localMailDraftStands,
   type LocalMailDraft,
+  mailDraftAfterSave,
   mailDraftReply,
   newestMailSeq,
   restoredMailDraft,
-  savedMailDraft,
+  savingMailDraft,
   sentMailDraft,
   undoneMailDraft,
 } from "@t3tools/client-runtime/state/mailReply";
@@ -36,6 +37,7 @@ const keptDrafts = keptPerMail(
     reply: MailReply,
     newest: Schema.Number,
     basedOn: Schema.NullOr(Schema.String),
+    base: Schema.optionalKey(MailReply),
   }),
 );
 
@@ -55,14 +57,15 @@ const readMail = ({ environmentId, mailId }: MailRef): MailDetail | null =>
     ),
   );
 
+function keptOf({ unsaved, reply, newest, basedOn, base }: LocalMailDraft) {
+  return unsaved ? { reply, newest, basedOn, base } : null;
+}
+
 function writeLocal(ref: MailRef, local: LocalMailDraft | null) {
   const key = mailKey(ref);
   const { [key]: _, ...others } = useLocalDrafts.getState().drafts;
   useLocalDrafts.setState({ drafts: local === null ? others : { ...others, [key]: local } });
-  keptDrafts.write(
-    key,
-    local?.unsaved ? { reply: local.reply, newest: local.newest, basedOn: local.basedOn } : null,
-  );
+  keptDrafts.write(key, local === null ? null : keptOf(local));
 }
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -82,17 +85,20 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   const key = mailKey(ref);
   clearTimeout(timers.get(key));
   timers.delete(key);
-  const local = readLocal(ref);
-  if (!local?.unsaved || saving.has(key)) return;
+  const unsaved = readLocal(ref);
+  if (!unsaved?.unsaved || saving.has(key)) return;
   const mail = readMail(ref);
-  if (mail !== null && !localMailDraftStands(local, mail)) {
+  if (mail !== null && !localMailDraftStands(unsaved, mail)) {
     writeLocal(ref, null);
     return;
   }
+  const local = savingMailDraft(unsaved);
+  writeLocal(ref, local);
   saving.add(key);
   const save = {
     newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
     reply: local.reply,
+    basedOn: local.basedOn,
   };
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -104,8 +110,10 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
     { reportFailure: false, reportDefect: false },
   );
   saving.delete(key);
-  if (result._tag === "Failure") {
-    if (isMailGone(squashAtomCommandFailure(result))) return writeLocal(ref, null);
+  if (result._tag === "Failure" && isMailGone(squashAtomCommandFailure(result))) {
+    return writeLocal(ref, null);
+  }
+  if (result._tag === "Failure" || result.value?.outcome === "already_sent") {
     const failed = (failures.get(key) ?? 0) + 1;
     failures.set(key, failed);
     saveIn(ref, Math.min(RETRY_AFTER_MS * 2 ** (failed - 1), RETRY_AT_MOST_MS));
@@ -114,7 +122,7 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   failures.delete(key);
   const current = readLocal(ref);
   if (!current?.unsaved) return;
-  const next = savedMailDraft(current, save);
+  const next = mailDraftAfterSave(current, save, result.value);
   writeLocal(ref, next);
   if (next.unsaved) saveIn(ref, SAVE_AFTER_MS);
 }

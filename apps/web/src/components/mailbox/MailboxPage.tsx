@@ -24,11 +24,17 @@ import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailQueue } from "./MailQueue";
 import { useHeldMailIds } from "./mailSend";
 import { MailUndoNotice } from "./MailUndoNotice";
-import { OpenMail } from "./OpenMail";
+import { OpenMail, type WorkspaceMailCardTarget } from "./OpenMail";
 import { leadMailIdForOpenMail, openBundleForMail } from "./bundle/mailBundle.logic";
 import { OpenMailBundle } from "./bundle/OpenMailBundle";
 
-export function MailboxPage({ mailId }: { mailId?: MailId }) {
+export function MailboxPage({
+  mailId,
+  workspaceCard,
+}: {
+  mailId?: MailId;
+  workspaceCard?: WorkspaceMailCardTarget;
+}) {
   const mailbox = useMailboxState();
   const { isMobile } = useSidebarMobile();
   const isSidebarVisible = useSidebarVisibility();
@@ -43,7 +49,7 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   }
   const queue = mailQueue(mailbox.view.mails);
   if (mailId !== undefined) {
-    const bundle = openBundleForMail(queue, mailId);
+    const bundle = workspaceCard === undefined ? openBundleForMail(queue, mailId) : null;
     if (bundle !== null) {
       return (
         <OpenMailBundle
@@ -56,7 +62,13 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
       );
     }
     return (
-      <OpenMail key={mailId} environmentId={mailbox.environmentId} mailId={mailId} queue={queue} />
+      <OpenMail
+        key={mailId}
+        environmentId={mailbox.environmentId}
+        mailId={mailId}
+        queue={queue}
+        workspaceCard={workspaceCard}
+      />
     );
   }
   const newest = queue.find(({ id }) => !held.has(id));

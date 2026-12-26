@@ -1,4 +1,5 @@
 import {
+  mailCardNamedFiles,
   mailFileShows,
   mailFilesToShow,
   type MailFileGroup,
@@ -210,11 +211,21 @@ function FileDownload({
 export function MailFiles({
   message,
   named,
+  body,
 }: {
   message: AgentMailMessage;
   named: ReadonlySet<string>;
+  body?: string | undefined;
 }) {
-  const { groups, pictures, downloads } = mailFilesToShow(message.files, named);
+  const { groups, pictures, downloads } = mailFilesToShow(
+    message.files,
+    named,
+    mailCardNamedFiles({
+      body: body ?? message.body,
+      cards: message.cards,
+      questions: message.questions,
+    }),
+  );
   const [only] = pictures;
   if (pictures.length + downloads.length === 0) return null;
   return (

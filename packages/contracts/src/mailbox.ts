@@ -21,7 +21,14 @@ import { ChatAttachmentId } from "./chatAttachment.ts";
 import { ComposerAction } from "./composerAction.ts";
 import { ComposerPanel, ComposerPanelInput } from "./composerPanel.ts";
 import { ScopedThreadRef } from "./environment.ts";
-import { MailCardId, mailCardFiles, mailCardOf, MailCards, MailDocument } from "./mailCard.ts";
+import {
+  linkedMailCardIds,
+  MailCardId,
+  mailCardFiles,
+  mailCardOf,
+  MailCards,
+  MailDocument,
+} from "./mailCard.ts";
 import {
   isMarkdownDocumentName,
   MailDraftFile,
@@ -74,15 +81,16 @@ const MailChoice = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
 const { description: optionDescription, ...optionFields } =
   OrchestrationV2UserInputQuestion.fields.options.value.fields;
 
-const MailQuestionIcon = Schema.Union([
-  Schema.Struct({
-    logo: Schema.String.check(
-      Schema.isMaxLength(253),
-      Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i, {
-        expected: "a domain, such as example.com",
-      }),
-    ),
+export const MailQuestionLogoDomain = Schema.String.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i, {
+    expected: "a domain, such as example.com",
   }),
+);
+export type MailQuestionLogoDomain = typeof MailQuestionLogoDomain.Type;
+
+const MailQuestionIcon = Schema.Union([
+  Schema.Struct({ logo: MailQuestionLogoDomain }),
   Schema.Struct({ picture: MailFileName }),
 ]);
 
@@ -313,13 +321,14 @@ const namedFiles = ({
 ];
 
 const draftPartsProblem = (draft: {
+  readonly body: string;
   readonly files?: ReadonlyArray<MailDraftFile>;
   readonly documents?: ReadonlyArray<MailDocument>;
   readonly cards?: MailCards;
   readonly questions?: ReadonlyArray<MailQuestion>;
   readonly actions?: ReadonlyArray<ComposerAction>;
 }): string | null => {
-  const { files = [], documents = [], cards = {}, questions = [], actions = [] } = draft;
+  const { body, files = [], documents = [], cards = {}, questions = [], actions = [] } = draft;
   const names = files.map(mailDraftFileName);
   const sameName = repeated(names.filter((name) => name !== undefined));
   if (sameName !== undefined) {
@@ -355,10 +364,35 @@ const draftPartsProblem = (draft: {
   }
   const sameAction = repeated(actions.map(({ id }) => id));
   if (sameAction !== undefined) return `Two actions share the id "${sameAction}".`;
-  for (const [id, { full }] of Object.entries(cards)) {
+  for (const [id, { preview, full }] of Object.entries(cards)) {
+    const samePreviewPicture = preview.show === "pictures" ? repeated(preview.pictures) : undefined;
+    if (samePreviewPicture !== undefined) {
+      return `The card "${id}" lists the picture "${samePreviewPicture}" twice in its preview.`;
+    }
+    const sameGalleryPicture =
+      full.preset === "gallery" && full.pictures !== undefined
+        ? repeated(full.pictures)
+        : undefined;
+    if (sameGalleryPicture !== undefined) {
+      return `The card "${id}" lists the picture "${sameGalleryPicture}" twice.`;
+    }
     const sameRow =
       full.preset === "results" ? repeated(full.rows.map((row) => row.id)) : undefined;
     if (sameRow !== undefined) return `Two rows of the card "${id}" share the id "${sameRow}".`;
+    if (full.preset === "before_after") {
+      const samePair = full.pairs.find(({ before, after }) => before === after);
+      if (samePair !== undefined) {
+        return `The card "${id}" compares "${samePair.before}" with itself.`;
+      }
+    }
+  }
+  const linkedCards = linkedMailCardIds(body);
+  const questionCards = new Set(
+    questions.flatMap(({ card }) => (card === undefined ? [] : [card])),
+  );
+  const unlinked = Object.keys(cards).find((id) => !linkedCards.has(id) && !questionCards.has(id));
+  if (unlinked !== undefined) {
+    return `The card "${unlinked}" isn't linked in the body or named by a question: link it as [label](card:${unlinked}), name it on a question, or leave it out.`;
   }
   return null;
 };
@@ -513,13 +547,19 @@ export type MailEnvelope = typeof MailEnvelope.Type;
 export const MailOutcome = Schema.Literals(["answered", "done", "withdrawn", "returned"]);
 export type MailOutcome = typeof MailOutcome.Type;
 
+export const MailWithdrawReason = ShortText;
+
 export const MailClosing = Schema.Union([
   Schema.Struct({
     outcome: Schema.Literal("done"),
     closedAt: IsoDateTime,
     surface: MailSurface,
   }),
-  Schema.Struct({ outcome: Schema.Literal("withdrawn"), closedAt: IsoDateTime }),
+  Schema.Struct({
+    outcome: Schema.Literal("withdrawn"),
+    closedAt: IsoDateTime,
+    reason: Schema.optionalKey(MailWithdrawReason),
+  }),
   Schema.Struct({
     outcome: Schema.Literal("returned"),
     closedAt: IsoDateTime,
@@ -542,8 +582,17 @@ const mailArrivals = <Time extends Schema.Top>(at: Time) =>
 export const MailArrival = Schema.Union(mailArrivals(IsoDateTime));
 export type MailArrival = typeof MailArrival.Type;
 
+export const MailWait = Schema.Struct({
+  reason: Schema.Literals(["link_access"]),
+  thread: ScopedThreadRef,
+});
+export type MailWait = typeof MailWait.Type;
+
 export const MailDelivery = Schema.Union([
-  Schema.Struct({ reached: Schema.Literal("not_yet") }),
+  Schema.Struct({
+    reached: Schema.Literal("not_yet"),
+    waits: Schema.optionalKey(MailWait),
+  }),
   ...mailArrivals(IsoDateTime),
 ]);
 export type MailDelivery = typeof MailDelivery.Type;
@@ -920,8 +969,15 @@ export const MailSaveDraftInput = Schema.Struct({
   mailId: MailId,
   newest: MailSeq,
   reply: MailReply,
+  basedOn: Schema.optionalKey(Schema.NullOr(MailReplyDraft.fields.savedAt)),
 });
 export type MailSaveDraftInput = typeof MailSaveDraftInput.Type;
+
+export const MailSaveDraftResult = Schema.Struct({
+  outcome: Schema.Literals(["saved", "newer_draft", "already_sent"]),
+  draft: Schema.NullOr(MailReplyDraft),
+});
+export type MailSaveDraftResult = typeof MailSaveDraftResult.Type;
 
 export const MailDelayInput = Schema.Struct({
   mailIds: oneBatch(MailId),
@@ -1189,6 +1245,11 @@ export const MailAnswersRequest = Schema.Struct({
       arrival: Schema.Union(mailArrivals(MailInstant)),
     }),
   ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
+  waits: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ ...MailAndKey.fields, messageId: MailMessageId, wait: MailWait }),
+    ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
+  ),
   waitSeconds: Schema.Int.check(
     Schema.isBetween({ minimum: 0, maximum: MAIL_ANSWERS_WAIT_MAX_SECONDS }),
   ),
@@ -1205,10 +1266,14 @@ export const MailAnswersResponse = Schema.Struct({
     }),
   ),
   notFound: Schema.Array(MailId),
+  tookWaits: Schema.optionalKey(Schema.Boolean),
 });
 export type MailAnswersResponse = typeof MailAnswersResponse.Type;
 
-export const MailWithdrawRequest = MailAndKey;
+export const MailWithdrawRequest = Schema.Struct({
+  ...MailAndKey.fields,
+  reason: Schema.optionalKey(MailWithdrawReason),
+});
 export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 
 export const MailWithdrawResponse = Schema.Struct({ outcome: MailOutcome });
@@ -1254,3 +1319,14 @@ export const MailRouteRefusal = Schema.Struct({
   file: Schema.optionalKey(MailFileProgress),
 });
 export type MailRouteRefusal = typeof MailRouteRefusal.Type;
+
+export const MailboxLogoInput = Schema.Struct({
+  mailId: MailId,
+  domain: MailQuestionLogoDomain,
+});
+export type MailboxLogoInput = typeof MailboxLogoInput.Type;
+
+export const MailboxLogoResult = Schema.Struct({
+  icon: Schema.NullOr(Schema.String),
+});
+export type MailboxLogoResult = typeof MailboxLogoResult.Type;

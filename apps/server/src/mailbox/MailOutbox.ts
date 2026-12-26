@@ -18,6 +18,8 @@ import {
   MailSaidDraft,
   type MailStuck,
   type MailUserMessage,
+  MailWithdrawReason,
+  type MailWithdrawRequest,
   mailWriteBackProblem,
   OrchestratorMcpClientRequestId,
   type ThreadId,
@@ -37,6 +39,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import * as MailCarriers from "./MailCarriers.ts";
 import type { Rows } from "./mailDatabase.ts";
 import { MailDraftRefusedError, type MailFileUnreadableError, packDraft } from "./mailPacking.ts";
+import { deliveryOf } from "./mailRecord.ts";
 import { mailSenderOf, withTheirTitles } from "./mailSender.ts";
 import * as OutboxFiles from "./OutboxFiles.ts";
 import * as OutboxStore from "./OutboxStore.ts";
@@ -121,9 +124,14 @@ export class MailOutbox extends Context.Service<
     readonly withdraw: (input: {
       readonly caller: MailCaller;
       readonly mailId: MailId;
+      readonly reason?: string;
     }) => Effect.Effect<
       SentMail,
-      MailNotFoundError | MailAlreadyClosedError | MailboxUnreachableError | OutboxError
+      | MailDraftRefusedError
+      | MailNotFoundError
+      | MailAlreadyClosedError
+      | MailboxUnreachableError
+      | OutboxError
     >;
   }
 >()("t3/mailbox/MailOutbox") {}
@@ -157,6 +165,7 @@ const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const SENT_ONCE = { from: "t3" };
 
 const encodeDraft = Schema.encodeEffect(MailDraft);
+const decodeReason = Schema.decodeEffect(MailWithdrawReason);
 const encodeSaid = Schema.encodeEffect(MailSaidDraft);
 const decodeKey = Schema.decodeUnknownEffect(MailKey);
 
@@ -186,7 +195,7 @@ const statusOf = (
 const messageOf = (said: OutboxStore.OutboxSaid): SentMailMessage =>
   said.by === "agent"
     ? { ...said.message, seq: said.seq }
-    : { ...said.message, delivery: said.arrival ?? { reached: "not_yet" } };
+    : { ...said.message, delivery: deliveryOf(said) };
 
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;
@@ -410,18 +419,19 @@ const make = Effect.gen(function* () {
   const withdrawAs = Effect.fn("MailOutbox.withdrawAs")(function* (
     caller: OutboxCaller,
     mailId: MailId,
+    why: Pick<MailWithdrawRequest, "reason">,
   ) {
     const closeAsWithdrawn = Effect.fnUntraced(function* () {
       const closedAt = yield* nowIso;
       yield* store
-        .close(mailId, { outcome: "withdrawn", closedAt })
+        .close(mailId, { outcome: "withdrawn", closedAt, ...why })
         .pipe(store.change("outbox.withdraw"));
     });
     const atMailbox = Effect.fnUntraced(function* (mail: OutboxStore.OutgoingMail) {
       const { mailbox, key, deliveredAt } = mail;
       return yield* carriers
         .to(mailbox)
-        .withdraw({ mailId, key })
+        .withdraw({ mailId, key, ...why })
         .pipe(
           Effect.map(({ outcome }) => outcome),
           Effect.catchTags({
@@ -450,8 +460,13 @@ const make = Effect.gen(function* () {
   const withdraw: MailOutbox["Service"]["withdraw"] = Effect.fn("MailOutbox.withdraw")(function* ({
     caller,
     mailId,
+    reason,
   }) {
-    yield* withdrawAs(caller, mailId);
+    const why =
+      reason === undefined
+        ? {}
+        : { reason: yield* decodeReason(reason.replace(/\s+/gu, " ")).pipe(refusedDraft) };
+    yield* withdrawAs(caller, mailId, why);
     return yield* sentMail(caller, mailId).pipe(store.read("outbox.sent"));
   });
 
@@ -471,7 +486,7 @@ const make = Effect.gen(function* () {
       const caller = callerOf(ref);
       const sent = yield* store.requestOf(caller, ref.key).pipe(store.read("outbox.fromT3"));
       if (sent === null) return;
-      yield* withdrawAs(caller, sent.mailId).pipe(
+      yield* withdrawAs(caller, sent.mailId, {}).pipe(
         Effect.catchTags({
           MailAlreadyClosedError: () => Effect.void,
           MailNotFoundError: () => Effect.void,

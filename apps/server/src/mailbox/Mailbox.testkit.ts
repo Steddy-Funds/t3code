@@ -45,12 +45,14 @@ interface Helpers {
   readonly wake?: MailScreener.MailScreener["Service"]["wake"];
   readonly write?: MailWriter.MailWriter["Service"]["write"];
   readonly userWords?: MailCarrier["userWords"];
+  readonly notify?: MailPush.MailPush["Service"]["notify"];
 }
 
 const layerMailbox = ({
   wake = () => Effect.succeed(false),
   write = () => Effect.succeed(null),
   userWords = () => Effect.succeed({ found: "no_message" }),
+  notify = () => Effect.succeed({ reached: 0 }),
 }: Helpers) =>
   Layer.mergeAll(Mailbox.layer, MailArrivals.layer, MailScreening.layer).pipe(
     Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
@@ -63,7 +65,12 @@ const layerMailbox = ({
           to: () => ({ userWords }) as MailCarrier,
           nameOf: Effect.succeed,
         }),
-        MailPush.layer,
+        Layer.succeed(MailPush.MailPush, {
+          notify,
+          key: Effect.succeed({ publicKey: "test-key" }),
+          subscribe: () => Effect.void,
+          unsubscribe: () => Effect.void,
+        }),
       ),
     ),
   );

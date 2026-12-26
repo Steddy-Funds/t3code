@@ -119,9 +119,10 @@ export const Refused = Schema.Tuple([Schema.Struct({ text: Schema.String })]);
 export const sendFromThread = Effect.fn("mailboxGate.sendFromThread")(function* (
   machine: Machine,
   mail: { readonly title: string } & Record<string, unknown>,
+  threadTitle: string = mail.title,
 ) {
   const as = `send ${yield* newId}`;
-  const threadId = yield* machine.startThread(mail.title, [
+  const threadId = yield* machine.startThread(threadTitle, [
     { tool: "t3_mail_send", arguments: { ...mail, clientRequestId: as }, as },
   ]);
   const { mail: sent } = yield* toolAnswer(machine, as, SentMail);

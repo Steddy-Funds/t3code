@@ -20,7 +20,7 @@ import {
   SentMail,
   untilUndoIsOver,
 } from "./mail.ts";
-import { drawPictures, yesOrNo } from "./waitingMails.ts";
+import { drawPictures } from "./waitingMails.ts";
 
 interface Machines extends Pair {
   readonly tablet: Machine;
@@ -31,6 +31,16 @@ const plainYesOrNo = (id: string, question: string) => ({
   header: id,
   question,
   options: [{ label: "Yes" }, { label: "No" }],
+});
+
+const yesOrNo = (id: string, question: string, yes: string, no: string) => ({
+  id,
+  header: id,
+  question,
+  options: [
+    { label: "Yes", description: yes },
+    { label: "No", description: no },
+  ],
 });
 
 const longMail = {
@@ -67,7 +77,14 @@ const longMail = {
     "The first two are on a branch with tests that repeat the rebalance. The third is an hour of work. The index takes about four minutes to build, and imports wait for that long.",
   ].join("\n"),
   risk: "Imports wait for about four minutes.",
-  questions: [yesOrNo("Fix", "Does the lasting fix go out tonight?")],
+  questions: [
+    yesOrNo(
+      "Fix",
+      "Does the lasting fix go out tonight?",
+      "Imports wait for four minutes.",
+      "The import stays paused.",
+    ),
+  ],
 };
 
 const longMailInShort = {
@@ -174,7 +191,14 @@ const documentsMail = Effect.fn("mailboxGate.documentsMail")(function* (machine:
       { title: "Moving plan", file: "moving-plan.md" },
       { title: "Packing list", file: "packing-list.md" },
     ],
-    questions: [yesOrNo("Order", "Is the order of the four weeks right?")],
+    questions: [
+      yesOrNo(
+        "Order",
+        "Is the order of the four weeks right?",
+        "The cellar starts on Monday.",
+        "Tell me what comes first.",
+      ),
+    ],
   };
 });
 
@@ -256,7 +280,15 @@ const cardsMail = Effect.fn("mailboxGate.cardsMail")(function* (
       },
     },
     questions: [
-      { ...yesOrNo("Checkout", "Does it start on Monday, with a tenth?"), card: "rollout" },
+      {
+        ...yesOrNo(
+          "Checkout",
+          "Does it start on Monday, with a tenth?",
+          "One customer in ten sees it.",
+          "Everyone keeps the old one.",
+        ),
+        card: "rollout",
+      },
     ],
   };
 });
@@ -266,15 +298,15 @@ const TIMES = ["09:00", "11:30", "14:00", "16:30"];
 
 const datePicker = (says: string) => ({
   title: "Pick a day and a time",
-  height: 132,
+  height: 104,
   html: `<!doctype html>
 <html>
   <head>
     <style>
       body { display: grid; gap: 8px; }
-      div { display: flex; gap: 6px; flex-wrap: wrap; }
+      div { display: flex; gap: 6px; }
       button {
-        flex: 1; min-width: 64px; padding: 8px; font: inherit; cursor: pointer;
+        flex: 1; min-width: 0; padding: 8px 2px; white-space: nowrap; font: inherit; cursor: pointer;
         color: var(--foreground); background: var(--card);
         border: 1px solid var(--border); border-radius: 8px;
       }
@@ -319,7 +351,14 @@ const delayedMail = {
   title: "Renew the shop's domain?",
   kind: "today",
   body: "It runs out on 30 January. Renewing takes a minute, for one year or for three.",
-  questions: [yesOrNo("Domain", "Is it renewed for three years?")],
+  questions: [
+    yesOrNo(
+      "Domain",
+      "Is it renewed for three years?",
+      "The price stays the same until then.",
+      "One year, and I ask again.",
+    ),
+  ],
 };
 
 const answeredMail = {
@@ -343,25 +382,33 @@ const withdrawnMail = {
   title: "Order more gift boxes?",
   kind: "today",
   body: "There are 40 left, and December took 25 a week.",
-  questions: [yesOrNo("Boxes", "Do I order 200 more?")],
+  questions: [
+    yesOrNo("Boxes", "Do I order 200 more?", "They are here in a week.", "The 40 have to do."),
+  ],
 };
 
 const signedOnlyMail = {
   title: "Print the price tags again?",
   kind: "today",
   body: "Eleven tags still show the old price. A new sheet is ready on the tablet.",
-  questions: [yesOrNo("Tags", "Do I print the sheet?")],
+  questions: [
+    yesOrNo("Tags", "Do I print the sheet?", "All eleven are on it.", "The old ones stay for now."),
+  ],
 };
 
-const arrives = (desk: Machine, from: Machine, mail: Parameters<typeof sendFromThread>[1]) =>
-  sendFromThread(from, mail).pipe(Effect.tap(() => inQueue(desk, mail.title)));
+const arrives = (
+  desk: Machine,
+  from: Machine,
+  threadTitle: string,
+  mail: Parameters<typeof sendFromThread>[1],
+) => sendFromThread(from, mail, threadTitle).pipe(Effect.tap(() => inQueue(desk, mail.title)));
 
 const sendWithSummary = Effect.fn("mailboxGate.sendWithSummary")(function* ({
   desk,
   laptop,
 }: Pair) {
   yield* desk.summarizes(longMail.title, longMailInShort);
-  yield* sendFromThread(laptop, longMail);
+  yield* sendFromThread(laptop, longMail, "Watch the receipts import");
   const { id } = yield* inQueue(desk, longMailInShort.title, Duration.seconds(90));
   const { written, originalTitle } = yield* read(desk, id);
   yield* check(
@@ -402,7 +449,7 @@ const putOffToTomorrow = Effect.fn("mailboxGate.putOffToTomorrow")(function* ({
   desk,
   laptop,
 }: Pair) {
-  const { sent } = yield* arrives(desk, laptop, delayedMail);
+  const { sent } = yield* arrives(desk, laptop, "Look after the website", delayedMail);
   const backAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { days: 1 }));
   yield* Effect.scoped(
     Effect.flatMap(desk.client, (rpc) =>
@@ -416,7 +463,7 @@ const answerWhileAgentWorks = Effect.fn("mailboxGate.answerWhileAgentWorks")(fun
   laptop,
 }: Pair) {
   const path = yield* Path.Path;
-  yield* laptop.startThread(answeredMail.title, [
+  yield* laptop.startThread("Plan the stocktaking", [
     { tool: "t3_mail_send", arguments: answeredMail },
     { waitFor: path.join(laptop.home, "never") },
   ]);
@@ -429,7 +476,12 @@ const answerWhileAgentWorks = Effect.fn("mailboxGate.answerWhileAgentWorks")(fun
 });
 
 const withdraw = Effect.fn("mailboxGate.withdraw")(function* ({ desk, laptop }: Pair) {
-  const { threadId, sent } = yield* arrives(desk, laptop, withdrawnMail);
+  const { threadId, sent } = yield* arrives(
+    desk,
+    laptop,
+    "Keep the packing table stocked",
+    withdrawnMail,
+  );
   yield* callFrom(
     laptop,
     threadId,
@@ -453,7 +505,7 @@ const answerWaitsForSignedOnly = Effect.fn("mailboxGate.answerWaitsForSignedOnly
   desk,
   tablet,
 }: Machines) {
-  const { sent } = yield* arrives(desk, tablet, signedOnlyMail);
+  const { sent } = yield* arrives(desk, tablet, "Check the price tags", signedOnlyMail);
   yield* tablet.stop;
   yield* tablet.changeSettingsFile({ signedMessagesOnly: true });
   yield* tablet.start;
@@ -480,9 +532,10 @@ const answerWaitsForSignedOnly = Effect.fn("mailboxGate.answerWaitsForSignedOnly
 const toScreener = Effect.fn("mailboxGate.toScreener")(function* (
   desk: Machine,
   from: Machine,
+  threadTitle: string,
   mail: Parameters<typeof sendFromThread>[1],
 ) {
-  const { sent } = yield* sendFromThread(from, mail);
+  const { sent } = yield* sendFromThread(from, mail, threadTitle);
   yield* until(
     "a side chat of the policy thread reads it",
     desk.prompts.pipe(
@@ -503,7 +556,7 @@ const bundleOfThree = Effect.fn("mailboxGate.bundleOfThree")(function* (
   open: ReadonlyArray<MailId>,
 ) {
   const title = "The thank-you card for regulars";
-  const { decides } = yield* toScreener(desk, laptop, {
+  const { decides } = yield* toScreener(desk, laptop, "Thank our regulars", {
     title,
     body: "Sixty cards are written and stamped. They can go into the box today.",
     kind: "decision",
@@ -547,8 +600,8 @@ const smallAsks = [
 const screenedMails = Effect.fn("mailboxGate.screenedMails")(function* (pair: Pair) {
   const { desk, laptop } = pair;
   const asks = [
-    yield* arrives(desk, desk, smallAsks[0]),
-    yield* arrives(desk, laptop, smallAsks[1]),
+    yield* arrives(desk, desk, "Keep the kitchen stocked", smallAsks[0]),
+    yield* arrives(desk, laptop, "Dress the shop window", smallAsks[1]),
   ];
   const policy = yield* desk.startThread("User policy", []);
   yield* desk.updateSettings({ mailbox: { screenerThreadId: ThreadId.make(policy) } });
@@ -559,11 +612,18 @@ const screenedMails = Effect.fn("mailboxGate.screenedMails")(function* (pair: Pa
   );
 
   const letIn = "Send the January newsletter?";
-  const newsletter = yield* toScreener(desk, laptop, {
+  const newsletter = yield* toScreener(desk, laptop, "Write the newsletter", {
     title: letIn,
     body: "It goes to 820 readers. The text is the one you read on Friday, with the new opening hours.",
     kind: "decision",
-    questions: [yesOrNo("Newsletter", "Does it go out today?")],
+    questions: [
+      yesOrNo(
+        "Newsletter",
+        "Does it go out today?",
+        "All 820 have it by noon.",
+        "It waits for your word.",
+      ),
+    ],
   });
   yield* newsletter.decides({
     action: "admit",
@@ -582,7 +642,7 @@ const screenedMails = Effect.fn("mailboxGate.screenedMails")(function* (pair: Pa
   const rules = yield* desk.startThread("How we test", []);
   const messageId = yield* saysInThread(desk, rules, `${userWords} Then it goes to the new one.`);
   const returned = "Which till gets the new receipt first?";
-  const receipt = yield* toScreener(desk, desk, {
+  const receipt = yield* toScreener(desk, desk, "Redesign the receipt", {
     title: returned,
     body: "The new receipt prints on both tills. One of them has to go first.",
     kind: "decision",
@@ -634,9 +694,13 @@ export const sendRichMails = Effect.fn("mailboxGate.sendRichMails")(function* (m
           answerWhileAgentWorks(machines),
           putOffToTomorrow(machines),
           showPanelInThread(desk),
-          arrives(desk, laptop, panelMail),
-          Effect.flatMap(cardsMail(laptop, pictures), (mail) => arrives(desk, laptop, mail)),
-          Effect.flatMap(documentsMail(laptop), (mail) => arrives(desk, laptop, mail)),
+          arrives(desk, laptop, "Get the shelves repaired", panelMail),
+          Effect.flatMap(cardsMail(laptop, pictures), (mail) =>
+            arrives(desk, laptop, "Build the new checkout", mail),
+          ),
+          Effect.flatMap(documentsMail(laptop), (mail) =>
+            arrives(desk, laptop, "Plan the move", mail),
+          ),
           sendWithSummary(machines),
         ],
         { discard: true },

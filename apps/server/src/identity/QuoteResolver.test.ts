@@ -1,6 +1,6 @@
 import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import { expect, it } from "@effect/vitest";
-import { clock, key, signed, text } from "./signing.testkit.ts";
+import { at, clock, entry, key, signed, text } from "./signing.testkit.ts";
 import {
   EnvironmentId,
   MessageId,
@@ -164,6 +164,61 @@ it.effect(
       expect(yield* resolve(copy)).toMatchObject(expected);
     }).pipe(Effect.provide(services), (test) => Effect.andThen(clock(14), test));
   },
+);
+
+it.effect(
+  "a carried quote of a remote message shows a take-back only when signed by the same person",
+  () =>
+    Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const roster = yield* Identity.IdentityRoster.IdentityRoster;
+      const overrides = yield* Identity.Overrides.Overrides;
+      const ash = yield* key("ash");
+      const bryn = yield* key("bryn");
+      yield* roster.pinFirst(ash);
+      yield* roster.append(yield* entry(ash, bryn, 12));
+      const sameTarget = { environmentId, threadId, messageId: MessageId.make("remote-same") };
+      const otherTarget = { environmentId, threadId, messageId: MessageId.make("remote-other") };
+      const sameProof = yield* signed(ash, {
+        id: sameTarget.messageId,
+        to: { environmentId, threadId },
+      });
+      const otherProof = yield* signed(ash, {
+        id: otherTarget.messageId,
+        to: { environmentId, threadId },
+      });
+      const sameRetract = yield* signed(ash, {
+        id: MessageId.make("retract-same"),
+        to: { environmentId, threadId },
+        date: at(14),
+        kind: "retract",
+        overrides: sameTarget,
+      });
+      const otherRetract = yield* signed(bryn, {
+        id: MessageId.make("retract-other"),
+        to: { environmentId, threadId },
+        date: at(14),
+        kind: "retract",
+        overrides: otherTarget,
+      });
+      yield* overrides.record({ ...sameRetract, text });
+      yield* overrides.record({ ...otherRetract, text });
+      const withdrawn = yield* quotes.resolveOne({
+        carried: signedBlock.render({ ...sameProof, text }, "sig"),
+      });
+      expect(withdrawn).toMatchObject({
+        found: "carried",
+        overridden: {
+          how: "withdrawn",
+          by: { environmentId, threadId, messageId: sameRetract.statement.id },
+        },
+      });
+      const untouched = yield* quotes.resolveOne({
+        carried: signedBlock.render({ ...otherProof, text }, "sig"),
+      });
+      expect(untouched).toMatchObject({ found: "carried" });
+      expect(untouched).not.toHaveProperty("overridden");
+    }).pipe(Effect.provide(base), (test) => Effect.andThen(clock(12), test)),
 );
 
 it.effect("the server checks local and linked signed blocks against its own pinned key", () =>

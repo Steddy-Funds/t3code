@@ -673,20 +673,30 @@ const make = Effect.gen(function* () {
   const currentRoster = rosterService.current.pipe(
     Effect.orElseSucceed(() => EMPTY_IDENTITY_ROSTER_SNAPSHOT),
   );
-  const overrideOf = (ref: MessageRef): Effect.Effect<QuoteOverride | undefined> =>
-    overrides.of(ref).pipe(
-      Effect.map((record): QuoteOverride | undefined =>
-        record === null
-          ? undefined
-          : {
-              by: record.by,
-              how: record.how,
-              at: record.at,
-              ...(record.text.length > 0 ? { reason: record.text } : {}),
-            },
-      ),
-      Effect.orElseSucceed(() => undefined),
-    );
+  const overrideOf = (
+    ref: MessageRef,
+    signature?: MessageSignature,
+  ): Effect.Effect<QuoteOverride | undefined> =>
+    overrides
+      .of(
+        ref,
+        signature?.verdict.is === "valid" && signature.fingerprint.length > 0
+          ? { fingerprint: signature.fingerprint }
+          : undefined,
+      )
+      .pipe(
+        Effect.map((record): QuoteOverride | undefined =>
+          record === null
+            ? undefined
+            : {
+                by: record.by,
+                how: record.how,
+                at: record.at,
+                ...(record.text.length > 0 ? { reason: record.text } : {}),
+              },
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
 
   const checkBlockLocally = Effect.fn("QuoteResolver.checkBlockLocally")(function* (
     block: FoundSignedBlock,
@@ -792,7 +802,7 @@ const make = Effect.gen(function* () {
       };
       const signer = signerFromRoster(input.message.signature, roster);
       const laterFromSigner = countLaterFromSigner(input.message, input.messages, roster, signer);
-      const overridden = yield* overrideOf(source);
+      const overridden = yield* overrideOf(source, input.message.signature);
       const answers = resolveAnswersForMessage({
         message: input.message,
         source,
@@ -948,7 +958,6 @@ const make = Effect.gen(function* () {
       messageId: input.messageId,
     };
     const localEnvId = yield* localEnvironmentId;
-    const overridden = yield* overrideOf(source);
     if (remoteBlockText !== undefined) {
       const parsed = signedBlock.parse(remoteBlockText);
       if (parsed !== null) {
@@ -957,6 +966,7 @@ const make = Effect.gen(function* () {
         if (checked?.verdict.is === "valid") {
           const roster = yield* currentRoster;
           const signer = signerFromRoster(checked, roster);
+          const overridden = yield* overrideOf(source, checked);
           const answers = resolveAnswersFromBlock(parsed, localEnvId, input.peerAnswers);
           const chips = chipsFromCarriedBlock(parsed);
           return {
@@ -985,6 +995,7 @@ const make = Effect.gen(function* () {
         }
       }
     }
+    const overridden = yield* overrideOf(source);
     return {
       found: "original",
       source,
@@ -1058,10 +1069,10 @@ const make = Effect.gen(function* () {
 
     if (options.attestedBy !== undefined) {
       const checked = yield* checkBlockLocally(block);
-      const overridden = yield* overrideOf(source);
       const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
       const chips = chipsFromCarriedBlock(block);
       if (checked?.verdict.is === "unknown_key") {
+        const overridden = yield* overrideOf(source);
         return {
           found: "original",
           source,
@@ -1087,6 +1098,7 @@ const make = Effect.gen(function* () {
       if (checked?.verdict.is === "valid") {
         const roster = yield* currentRoster;
         const signer = signerFromRoster(checked, roster);
+        const overridden = yield* overrideOf(source, checked);
         return {
           found: "original",
           source,
@@ -1130,7 +1142,7 @@ const make = Effect.gen(function* () {
     if (checked !== undefined && checked.verdict.is === "valid") {
       const roster = yield* currentRoster;
       const signer = signerFromRoster(checked, roster);
-      const overridden = yield* overrideOf(source);
+      const overridden = yield* overrideOf(source, checked);
       const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
       const chips = chipsFromCarriedBlock(block);
       return {
@@ -1176,7 +1188,6 @@ const make = Effect.gen(function* () {
         );
         if (local !== null) return local;
       }
-      const overridden = yield* overrideOf(carriedQuote.source);
       if (carriedQuote.signature !== undefined) {
         const checked = yield* signatureCheck
           .check(
@@ -1196,6 +1207,7 @@ const make = Effect.gen(function* () {
           return { found: "not_found", text: carriedQuote.text, claimed: carriedQuote.source };
         const roster = yield* currentRoster;
         const signer = signerFromRoster(checked, roster);
+        const overridden = yield* overrideOf(carriedQuote.source, checked);
         return {
           ...carriedQuote,
           signature: checked,
@@ -1204,6 +1216,7 @@ const make = Effect.gen(function* () {
           ...(overridden === undefined ? {} : { overridden }),
         };
       }
+      const overridden = yield* overrideOf(carriedQuote.source);
       return {
         ...carriedQuote,
         ...(options.focus === undefined ? {} : { focus: options.focus }),

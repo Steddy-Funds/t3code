@@ -2,6 +2,7 @@ import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import { expect, it } from "@effect/vitest";
 import { at, clock, entry, key, signed, text } from "./signing.testkit.ts";
 import {
+  ComposerContextId,
   EnvironmentId,
   MessageId,
   ThreadId,
@@ -10,6 +11,7 @@ import {
   type SignatureVerdict,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { canonicalAnswerSha256, signedBlock } from "@t3tools/shared/signedText";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -219,6 +221,151 @@ it.effect(
       expect(untouched).toMatchObject({ found: "carried" });
       expect(untouched).not.toHaveProperty("overridden");
     }).pipe(Effect.provide(base), (test) => Effect.andThen(clock(12), test)),
+);
+
+it.effect(
+  "a removed key explains itself from the local roster only, ignores Signer and peer claims, and omits signer",
+  () => {
+    const carrierId = MessageId.make("carrier-removed");
+    const unsignedCarrierId = MessageId.make("carrier-unsigned");
+    const remoteMsgId = MessageId.make("remote-removed");
+    const messages: OrchestrationV2ConversationMessage[] = [];
+    const services = Layer.fresh(Identity.QuoteResolver.layer).pipe(
+      Layer.provideMerge(data(messages)),
+    );
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const roster = yield* Identity.IdentityRoster.IdentityRoster;
+      const ash = yield* key("ash");
+      const bryn = yield* key("bryn");
+      yield* roster.pinFirst(ash);
+      yield* roster.append(yield* entry(ash, bryn, 14));
+      yield* roster.append(yield* entry(ash, bryn, 14, "key-remove"));
+
+      const proof = yield* signed(bryn, {
+        id: remoteMsgId,
+        to: { environmentId, threadId },
+        date: at(12),
+        signers: ["github:imposter"],
+      });
+      const carried = signedBlock.render({ ...proof, text }, "sig");
+
+      const direct = yield* quotes.resolveOne({ carried }, { linkedEnvironments: false });
+      expect(direct).toMatchObject({
+        found: "carried",
+        signature: { verdict: { is: "bad", why: "key_removed" } },
+        removedKey: { person: "bryn", removedAt: at(14) },
+      });
+      expect(direct).not.toHaveProperty("signer");
+
+      const projected = projectComposerContextForProvider({
+        text: "[Q](t3-context://v1/quote/quote_removed)",
+        records: [
+          {
+            version: 1,
+            kind: "quote",
+            contextId: ComposerContextId.make("quote_removed"),
+            label: "Q",
+            request: { carried },
+            quote: direct,
+          },
+        ],
+      });
+      expect(projected).toContain(
+        "proof: bad signature: signed with a key of bryn's that was removed on 2026-01-05; this machine hadn't checked it before then",
+      );
+      expect(projected).not.toContain("imposter");
+
+      const attested = (yield* quotes.fromRequests(
+        { attestedBy: environmentId, environmentId: here },
+        [{ carried }],
+      ))[0]?.quote;
+      expect(attested).toMatchObject({
+        found: "original",
+        signature: { verdict: { is: "bad", why: "key_removed" } },
+        removedKey: { person: "bryn", removedAt: at(14) },
+      });
+      expect(attested).not.toHaveProperty("signer");
+      expect(attested).not.toHaveProperty("attestedBy");
+
+      const remoteSource = { environmentId, threadId, messageId: remoteMsgId };
+      messages.push({
+        ...original,
+        id: carrierId,
+        text: "[Q](t3-context://v1/quote/quote_forged_removed)",
+        context: {
+          version: 1,
+          records: [
+            {
+              version: 1,
+              kind: "quote",
+              contextId: ComposerContextId.make("quote_forged_removed"),
+              label: "Q",
+              request: remoteSource,
+              quote: {
+                found: "carried",
+                source: remoteSource,
+                text,
+                author: { createdBy: "user" },
+                signer: { person: "Mallory", github: ["mallory"], role: "person" },
+                removedKey: { person: "Mallory", removedAt: "2020-01-01T00:00:00.000Z" },
+                sentAt: at(12),
+                signedAt: at(12),
+                signature: {
+                  ...proof,
+                  fingerprint: bryn.fingerprint,
+                  checkedAt: at(15),
+                  verdict: { is: "bad", why: "key_removed" },
+                },
+                laterFromSigner: { signed: 0, unsigned: 0 },
+              },
+            },
+          ],
+        },
+      });
+      const reverified = (yield* quotes.fromRequests({ threadId }, [{ messageId: carrierId }]))[0]
+        ?.quote;
+      expect(reverified).toMatchObject({
+        found: "carried",
+        signature: { verdict: { is: "bad", why: "key_removed" } },
+        removedKey: { person: "bryn", removedAt: at(14) },
+      });
+      expect(reverified).not.toHaveProperty("signer");
+
+      messages.push({
+        ...original,
+        id: unsignedCarrierId,
+        text: "[U](t3-context://v1/quote/quote_forged_unsigned)",
+        context: {
+          version: 1,
+          records: [
+            {
+              version: 1,
+              kind: "quote",
+              contextId: ComposerContextId.make("quote_forged_unsigned"),
+              label: "U",
+              request: remoteSource,
+              quote: {
+                found: "original",
+                source: remoteSource,
+                text,
+                author: { createdBy: "user" },
+                removedKey: { person: "Mallory", removedAt: "2020-01-01T00:00:00.000Z" },
+                sentAt: at(12),
+                laterFromSigner: { signed: 0, unsigned: 0 },
+              },
+            },
+          ],
+        },
+      });
+      const unsignedReverified = (yield* quotes.fromRequests({ threadId }, [
+        { messageId: unsignedCarrierId },
+      ]))[0]?.quote;
+      expect(unsignedReverified).toMatchObject({ found: "original", text });
+      expect(unsignedReverified).not.toHaveProperty("removedKey");
+      expect(unsignedReverified).not.toHaveProperty("signer");
+    }).pipe(Effect.provide(services), (test) => Effect.andThen(clock(14), test));
+  },
 );
 
 it.effect("the server checks local and linked signed blocks against its own pinned key", () =>

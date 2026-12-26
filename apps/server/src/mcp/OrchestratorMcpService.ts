@@ -1537,6 +1537,7 @@ function previewQuotes(
             source: quote.source,
             author: quote.author,
             ...(quote.signer === undefined ? {} : { signer: quote.signer }),
+            ...(quote.removedKey === undefined ? {} : { removedKey: quote.removedKey }),
             sentAt: quote.sentAt,
             ...(quote.signedAt === undefined ? {} : { signedAt: quote.signedAt }),
             ...(quote.signature === undefined ? {} : { verdict: quote.signature.verdict }),

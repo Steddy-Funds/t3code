@@ -22,6 +22,7 @@ import {
   type QuoteRequest,
   type QuotedAnswer,
   type QuotedChipSummary,
+  type QuotedRemovedKey,
   type QuotedSigner,
   type Signer,
   ThreadId,
@@ -272,6 +273,25 @@ const signerFromRoster = (
     ...(uncheckedSigners.length > 0 ? { uncheckedSigners } : {}),
     ...(key.removedAt !== undefined ? { keyRemovedLater: true } : {}),
   };
+};
+
+const removedKeyFromRoster = (
+  signature: MessageSignature | undefined,
+  roster: IdentityRosterSnapshot,
+): QuotedRemovedKey | undefined => {
+  if (
+    signature === undefined ||
+    signature.verdict.is !== "bad" ||
+    signature.verdict.why !== "key_removed"
+  )
+    return undefined;
+  const fp = signature.fingerprint.trim().toUpperCase();
+  const key = roster.keys.find(
+    (candidate) =>
+      candidate.fingerprint.trim().toUpperCase() === fp && candidate.removedAt !== undefined,
+  );
+  if (key === undefined || key.removedAt === undefined) return undefined;
+  return { person: key.person, removedAt: key.removedAt };
 };
 
 const countLaterFromSigner = (
@@ -801,6 +821,7 @@ const make = Effect.gen(function* () {
         messageId: input.message.id,
       };
       const signer = signerFromRoster(input.message.signature, roster);
+      const removedKey = removedKeyFromRoster(input.message.signature, roster);
       const laterFromSigner = countLaterFromSigner(input.message, input.messages, roster, signer);
       const overridden = yield* overrideOf(source, input.message.signature);
       const answers = resolveAnswersForMessage({
@@ -828,6 +849,7 @@ const make = Effect.gen(function* () {
             : { senderThreadId: input.message.senderThreadId }),
         },
         ...(signer === undefined ? {} : { signer }),
+        ...(removedKey === undefined ? {} : { removedKey }),
         sentAt,
         ...(input.message.signature === undefined
           ? {}
@@ -962,8 +984,39 @@ const make = Effect.gen(function* () {
       const parsed = signedBlock.parse(remoteBlockText);
       if (parsed !== null) {
         const checked = yield* checkBlockLocally(parsed, source);
-        if (!checked || checked.verdict.is === "bad") return null;
-        if (checked?.verdict.is === "valid") {
+        if (!checked) return null;
+        if (checked.verdict.is === "bad" && checked.verdict.why === "key_removed") {
+          const roster = yield* currentRoster;
+          const removedKey = removedKeyFromRoster(checked, roster);
+          const overridden = yield* overrideOf(source);
+          const answers = resolveAnswersFromBlock(parsed, localEnvId, input.peerAnswers);
+          const chips = chipsFromCarriedBlock(parsed);
+          return {
+            found: "original",
+            source,
+            text: parsed.words,
+            author: {
+              createdBy: foundItem.createdBy ?? "agent",
+              ...(foundItem.senderThreadId === undefined
+                ? {}
+                : { senderThreadId: foundItem.senderThreadId }),
+            },
+            ...(removedKey === undefined ? {} : { removedKey }),
+            sentAt: foundItem.sentAt ?? parsed.statement.sent ?? parsed.statement.date,
+            signedAt: parsed.statement.date,
+            signature: checked,
+            ...(answers.length > 0 ? { answers } : {}),
+            ...(input.focus === undefined ? {} : { focus: input.focus }),
+            ...(overridden === undefined ? {} : { overridden }),
+            laterFromSigner: { signed: 0, unsigned: 0 },
+            ...(chips.length > 0 ? { chips } : {}),
+            ...(input.carriedText !== undefined && input.carriedText !== parsed.words
+              ? { carriedText: input.carriedText }
+              : {}),
+          };
+        }
+        if (checked.verdict.is === "bad") return null;
+        if (checked.verdict.is === "valid") {
           const roster = yield* currentRoster;
           const signer = signerFromRoster(checked, roster);
           const overridden = yield* overrideOf(source, checked);
@@ -1095,6 +1148,26 @@ const make = Effect.gen(function* () {
           ...(options.focus === undefined ? {} : { focus: options.focus }),
         };
       }
+      if (checked?.verdict.is === "bad" && checked.verdict.why === "key_removed") {
+        const roster = yield* currentRoster;
+        const removedKey = removedKeyFromRoster(checked, roster);
+        const overridden = yield* overrideOf(source);
+        return {
+          found: "original",
+          source,
+          text: block.words,
+          author: { createdBy: "user" },
+          ...(removedKey === undefined ? {} : { removedKey }),
+          sentAt: block.statement.sent ?? block.statement.date,
+          signedAt: block.statement.date,
+          signature: checked,
+          ...(answers.length > 0 ? { answers } : {}),
+          ...(options.focus === undefined ? {} : { focus: options.focus }),
+          ...(overridden === undefined ? {} : { overridden }),
+          laterFromSigner: { signed: 0, unsigned: 0 },
+          ...(chips.length > 0 ? { chips } : {}),
+        };
+      }
       if (checked?.verdict.is === "valid") {
         const roster = yield* currentRoster;
         const signer = signerFromRoster(checked, roster);
@@ -1139,6 +1212,32 @@ const make = Effect.gen(function* () {
     }
 
     const checked = yield* checkBlockLocally(block);
+    if (
+      checked !== undefined &&
+      checked.verdict.is === "bad" &&
+      checked.verdict.why === "key_removed"
+    ) {
+      const roster = yield* currentRoster;
+      const removedKey = removedKeyFromRoster(checked, roster);
+      const overridden = yield* overrideOf(source);
+      const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
+      const chips = chipsFromCarriedBlock(block);
+      return {
+        found: "carried",
+        source,
+        text: block.words,
+        author: { createdBy: "user" },
+        ...(removedKey === undefined ? {} : { removedKey }),
+        sentAt: block.statement.sent ?? block.statement.date,
+        signedAt: block.statement.date,
+        signature: checked,
+        ...(answers.length > 0 ? { answers } : {}),
+        ...(options.focus === undefined ? {} : { focus: options.focus }),
+        ...(overridden === undefined ? {} : { overridden }),
+        laterFromSigner: { signed: 0, unsigned: 0 },
+        ...(chips.length > 0 ? { chips } : {}),
+      };
+    }
     if (checked !== undefined && checked.verdict.is === "valid") {
       const roster = yield* currentRoster;
       const signer = signerFromRoster(checked, roster);
@@ -1188,6 +1287,7 @@ const make = Effect.gen(function* () {
         );
         if (local !== null) return local;
       }
+      const { removedKey: _ignoredRemovedKey, signer: _ignoredSigner, ...sanitized } = carriedQuote;
       if (carriedQuote.signature !== undefined) {
         const checked = yield* signatureCheck
           .check(
@@ -1203,22 +1303,34 @@ const make = Effect.gen(function* () {
             },
           )
           .pipe(Effect.orElseSucceed(() => undefined));
+        if (checked?.verdict.is === "bad" && checked.verdict.why === "key_removed") {
+          const roster = yield* currentRoster;
+          const removedKey = removedKeyFromRoster(checked, roster);
+          const overridden = yield* overrideOf(carriedQuote.source);
+          return {
+            ...sanitized,
+            signature: checked,
+            ...(removedKey === undefined ? {} : { removedKey }),
+            ...(options.focus === undefined ? {} : { focus: options.focus }),
+            ...(overridden === undefined ? {} : { overridden }),
+          };
+        }
         if (checked?.verdict.is !== "valid")
           return { found: "not_found", text: carriedQuote.text, claimed: carriedQuote.source };
         const roster = yield* currentRoster;
         const signer = signerFromRoster(checked, roster);
         const overridden = yield* overrideOf(carriedQuote.source, checked);
         return {
-          ...carriedQuote,
+          ...sanitized,
           signature: checked,
-          ...(signer === undefined ? { signer: undefined } : { signer }),
+          ...(signer === undefined ? {} : { signer }),
           ...(options.focus === undefined ? {} : { focus: options.focus }),
           ...(overridden === undefined ? {} : { overridden }),
         };
       }
       const overridden = yield* overrideOf(carriedQuote.source);
       return {
-        ...carriedQuote,
+        ...sanitized,
         ...(options.focus === undefined ? {} : { focus: options.focus }),
         ...(overridden === undefined ? {} : { overridden }),
       };

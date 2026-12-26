@@ -1086,8 +1086,12 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
                                   checkedAt: DateTime.formatIso(now),
                                   verdict: {
                                     is: "bad" as const,
-                                    why: "mismatch" as const,
+                                    why: "key_removed" as const,
                                   },
+                                },
+                                removedKey: {
+                                  person: "Meredith",
+                                  removedAt: "2026-01-05T14:00:00.000Z",
                                 },
                                 overridden: {
                                   by: source,
@@ -1158,6 +1162,8 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
             found: "preview",
             state: "original",
             attestedBy: environmentId,
+            verdict: { is: "bad", why: "key_removed" },
+            removedKey: { person: "Meredith", removedAt: "2026-01-05T14:00:00.000Z" },
             overridden: "withdrawn",
             carriedTextDiffers: true,
             answerHashMismatch: true,
@@ -1166,6 +1172,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
             textTruncated: true,
             fullQuoteWithItemId: itemId,
           });
+          expect(preview).not.toHaveProperty("signer");
           expect(page.items[0]?.quotes).toHaveLength(3);
           expect(page.items[0]?.quotes?.[2]).toMatchObject({
             found: "preview",
@@ -1182,7 +1189,8 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
             found: "preview",
             state: "original",
             attestedBy: environmentId,
-            verdict: { is: "bad", why: "mismatch" },
+            verdict: { is: "bad", why: "key_removed" },
+            removedKey: { person: "Meredith", removedAt: "2026-01-05T14:00:00.000Z" },
             overridden: "withdrawn",
             carriedTextDiffers: true,
             answerHashMismatch: true,
@@ -1192,6 +1200,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
             fullLength: text.length,
             fullQuoteWithItemId: itemId,
           });
+          expect(tiny.items[0]?.quotes?.[0]).not.toHaveProperty("signer");
           expect(tiny.items[0]?.quotes?.[2]).toMatchObject({
             found: "preview",
             state: "not_found",

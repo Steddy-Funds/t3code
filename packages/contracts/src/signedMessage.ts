@@ -181,6 +181,12 @@ export const QuotedSigner = Schema.Struct({
 });
 export type QuotedSigner = typeof QuotedSigner.Type;
 
+export const QuotedRemovedKey = Schema.Struct({
+  person: TrimmedNonEmptyString,
+  removedAt: IsoDateTime,
+});
+export type QuotedRemovedKey = typeof QuotedRemovedKey.Type;
+
 export const PeerAttestedQuoteAnswer = Schema.Struct({
   messageId: MessageId,
   text: Schema.String,
@@ -213,6 +219,7 @@ const QuotedFields = {
     senderThreadId: Schema.optional(ThreadId),
   }),
   signer: Schema.optional(QuotedSigner),
+  removedKey: Schema.optional(QuotedRemovedKey),
   sentAt: IsoDateTime,
   signedAt: Schema.optional(IsoDateTime),
   answers: Schema.optional(Schema.Array(QuotedAnswer)),

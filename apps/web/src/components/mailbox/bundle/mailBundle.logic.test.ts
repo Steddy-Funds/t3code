@@ -18,6 +18,7 @@ import {
   bundleYesAllPlan,
   captureBundleSendSnapshot,
   composeBundleRowText,
+  draftCarriesSharedText,
   findYesOptionValue,
   initialBundleComposerText,
   isSingleInlineRowQuestion,
@@ -375,6 +376,12 @@ describe("mailBundle.logic", () => {
     expect(stripSharedSuffix("Only the API", "")).toBe("Only the API");
     expect(stripSharedSuffix("Note 1\n\n\n\nShared", "\n\nShared")).toBe("Note 1");
     expect(stripSharedSuffix("Edited on phone", "Go")).toBe("Edited on phone");
+    expect(draftCarriesSharedText("Go", "")).toBe(true);
+    expect(draftCarriesSharedText("Go", "Go")).toBe(true);
+    expect(draftCarriesSharedText("Only the API\n\nGo", "Go")).toBe(true);
+    expect(draftCarriesSharedText("Stop", "Go")).toBe(false);
+    expect(draftCarriesSharedText("", "Go")).toBe(false);
+    expect(draftCarriesSharedText("Only the API\nGo", "Go")).toBe(false);
     expect(splitBundleDraftTexts(["Note 1\n\n\nShared", "\nShared"])).toEqual({
       shared: "\nShared",
       notes: ["Note 1", ""],

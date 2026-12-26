@@ -312,4 +312,153 @@ describe("useAutosavedCommentEditor", () => {
     expect(stored.get("c-old")).toBe("Before");
     expect(flushes).toHaveBeenCalledTimes(3);
   });
+
+  it("flushes and cancels to the local draft when canComment is false, and refuses Cancel close if local write is blocked (sending)", async () => {
+    let latest: AutosavedCommentEditor | null = null;
+    const stored = new Map<string, string>();
+    const refusals: Array<CommentEditorRefusal> = [];
+    const flushes = vi.fn();
+    let allowLocalWrite = true;
+    let draft: TestDraft | null = {
+      kind: "new",
+      id: "c-locked",
+      text: "Flush while locked",
+      openedWith: "",
+      isNew: true,
+    };
+    const onClose = vi.fn(() => {
+      draft = null;
+    });
+
+    function Harness(props: { readonly canComment: boolean; readonly current: TestDraft | null }) {
+      const editor = useAutosavedCommentEditor({
+        draft: props.current,
+        canComment: props.canComment,
+        storedText: (id) => stored.get(id),
+        save: (d, text) => {
+          if (!allowLocalWrite) return false;
+          stored.set(d.id, text);
+          return true;
+        },
+        remove: (d) => {
+          if (!allowLocalWrite) return false;
+          stored.delete(d.id);
+          return true;
+        },
+        onClose,
+        onRefused: (_d, reason) => refusals.push(reason),
+        flushDraft: flushes,
+      });
+      useEffect(() => {
+        latest = editor;
+      });
+      return null;
+    }
+
+    // Flush (autosave) writes to local draft even when canComment is false
+    await renderHarness(<Harness canComment={false} current={draft} />);
+    await act(async () => {
+      expect(latest!.autosave()).toBe(true);
+    });
+    expect(stored.get("c-locked")).toBe("Flush while locked");
+
+    // Cancel while a send is running (local write returns false): stays open, comment untouched
+    allowLocalWrite = false;
+    await act(async () => {
+      latest!.cancel();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(stored.get("c-locked")).toBe("Flush while locked");
+    expect(refusals).toEqual(["refused"]);
+
+    // Cancel when not sending, still canComment=false: removes autosaved comment and closes
+    allowLocalWrite = true;
+    await act(async () => {
+      latest!.cancel();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(stored.has("c-locked")).toBe(false);
+    expect(flushes).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not overwrite a newer desktop edit on Cancel, treats a removed autosaved new comment as removedElsewhere, and closes once sent elsewhere", async () => {
+    let latest: AutosavedCommentEditor | null = null;
+    const stored = new Map<string, string>([["c-desk", "Opened text"]]);
+    const sentIds = new Set<string>();
+    const refusals: Array<CommentEditorRefusal> = [];
+    const onClose = vi.fn();
+
+    function Harness(props: { readonly current: TestDraft | null }) {
+      const editor = useAutosavedCommentEditor({
+        draft: props.current,
+        canComment: true,
+        requireExistingOnEdit: true,
+        storedText: (id) => stored.get(id),
+        isSent: (id) => sentIds.has(id),
+        save: (d, text) => {
+          stored.set(d.id, text);
+          return true;
+        },
+        remove: (d) => {
+          stored.delete(d.id);
+          return true;
+        },
+        onClose,
+        onRefused: (_d, reason) => refusals.push(reason),
+      });
+      useEffect(() => {
+        latest = editor;
+      });
+      return null;
+    }
+
+    // 1. Cancel without autosave never overwrites a newer desktop edit
+    const editDraft: TestDraft = {
+      kind: "edit",
+      id: "c-desk",
+      text: "Opened text",
+      openedWith: "Opened text",
+      isNew: false,
+    };
+    await renderHarness(<Harness current={editDraft} />);
+    stored.set("c-desk", "Desktop newer edit");
+    await renderHarness(<Harness current={editDraft} />);
+    await act(async () => {
+      latest!.cancel();
+    });
+    expect(stored.get("c-desk")).toBe("Desktop newer edit");
+
+    // 2. Autosaved new comment deleted on desktop -> removedElsewhere, refuses Save/autosave
+    onClose.mockClear();
+    const newDraft: TestDraft = {
+      kind: "new",
+      id: "c-auto-gone",
+      text: "Typed on phone",
+      openedWith: "",
+      isNew: true,
+    };
+    await renderHarness(<Harness current={newDraft} />);
+    await act(async () => {
+      expect(latest!.autosave()).toBe(true);
+    });
+    expect(stored.get("c-auto-gone")).toBe("Typed on phone");
+
+    stored.delete("c-auto-gone");
+    await renderHarness(<Harness current={{ ...newDraft, text: "Typed on phone v2" }} />);
+    expect(latest!.removedElsewhere).toBe(true);
+    expect(latest!.canSave).toBe(false);
+    await act(async () => {
+      expect(latest!.autosave()).toBe(false);
+      expect(latest!.saveAndClose()).toBe(false);
+    });
+    expect(stored.has("c-auto-gone")).toBe(false);
+    expect(refusals.at(-1)).toBe("removed");
+    expect(onClose).not.toHaveBeenCalled();
+
+    // 3. Same id arrives in a sent message -> editor closes automatically and never re-adds
+    sentIds.add("c-auto-gone");
+    await renderHarness(<Harness current={{ ...newDraft, text: "Typed on phone v2" }} />);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(stored.has("c-auto-gone")).toBe(false);
+  });
 });

@@ -23,7 +23,7 @@ import {
 } from "./mailCardsLogic";
 
 export interface MailCardOverlayActions {
-  readonly flush: () => void;
+  readonly flush: () => boolean;
   readonly dismissActive?: () => boolean;
 }
 
@@ -49,6 +49,13 @@ export interface MailCardsContextValue {
     readonly row: string;
     readonly text: string;
   }) => boolean;
+  readonly saveResultDraft: (input: {
+    readonly id: string;
+    readonly seq: number;
+    readonly card: string;
+    readonly row: string;
+    readonly text: string;
+  }) => boolean;
   readonly saveHtmlComment: (input: {
     readonly id: string;
     readonly seq: number;
@@ -58,6 +65,7 @@ export interface MailCardsContextValue {
     readonly text: string;
   }) => boolean;
   readonly removeComments: (ids: ReadonlyArray<string>) => boolean;
+  readonly removeDraftComments: (ids: ReadonlyArray<string>) => boolean;
   readonly flushDraft: () => void;
   readonly registerEditor: (flush: () => void) => () => void;
 }
@@ -238,12 +246,16 @@ export function MailCardsProvider(props: {
       canComment &&
       hasMailResultRow(messages, input) &&
       onChange((reply) => withMailResultComment(messages, reply, input)),
+    saveResultDraft: (input) =>
+      hasMailResultRow(messages, input) &&
+      onChange((reply) => withMailResultComment(messages, reply, input)),
     saveHtmlComment: (input) =>
       canComment &&
       hasMailHtmlCard(messages, input) &&
       onChange((reply) => withMailHtmlComment(messages, reply, input)),
     removeComments: (ids) =>
       canComment && onChange((reply) => withoutMailComments(messages, reply, ids)),
+    removeDraftComments: (ids) => onChange((reply) => withoutMailComments(messages, reply, ids)),
     flushDraft: () => onFlushDraft?.(),
     registerEditor: (flush) => onRegisterEditor?.(flush) ?? (() => {}),
   };

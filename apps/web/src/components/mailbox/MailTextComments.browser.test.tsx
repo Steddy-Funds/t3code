@@ -98,6 +98,7 @@ const initialReply: MailReply = {
 function MailSurface({
   messageText = MESSAGE_MARKDOWN,
   docText = DOC_MARKDOWN,
+  surfaceMessages = messages,
   startReply = initialReply,
   showStrip = false,
   viewportClassName = "h-[720px] w-[760px] overflow-y-auto p-6",
@@ -107,6 +108,7 @@ function MailSurface({
 }: {
   readonly messageText?: string;
   readonly docText?: string;
+  readonly surfaceMessages?: ReadonlyArray<MailMessageView>;
   readonly startReply?: MailReply;
   readonly showStrip?: boolean;
   readonly viewportClassName?: string;
@@ -122,40 +124,38 @@ function MailSurface({
     return true;
   };
   return (
-    <MailTextCommentsProvider
-      environmentId={environmentId}
-      mailId={mailId}
-      messages={messages}
+    <MailPinsProvider
+      mailRef={{ environmentId, mailId }}
+      machine="Laptop"
+      messages={surfaceMessages}
       comments={reply.comments}
+      canComment
       onChange={handleChange}
     >
-      <MailTextCommentViewport className={viewportClassName}>
-        <MailCommentableText seq={1} file={null}>
-          <ChatMarkdown
-            text={messageText}
-            cwd={undefined}
-            renderContextReference={renderContextReference}
-          />
-        </MailCommentableText>
-        <div className="mt-6 border-t border-border pt-4">
-          <MailCommentableText seq={1} file="partitioning.md">
-            <ChatMarkdown text={docText} cwd={undefined} />
+      <MailTextCommentsProvider
+        environmentId={environmentId}
+        mailId={mailId}
+        messages={surfaceMessages}
+        comments={reply.comments}
+        onChange={handleChange}
+      >
+        <MailTextCommentViewport className={viewportClassName}>
+          <MailCommentableText seq={1} file={null}>
+            <ChatMarkdown
+              text={messageText}
+              cwd={undefined}
+              renderContextReference={renderContextReference}
+            />
           </MailCommentableText>
-        </div>
-      </MailTextCommentViewport>
-      {showStrip ? (
-        <MailPinsProvider
-          mailRef={{ environmentId, mailId }}
-          machine="Laptop"
-          messages={messages}
-          comments={reply.comments}
-          canComment
-          onChange={handleChange}
-        >
-          <MailCommentStrip />
-        </MailPinsProvider>
-      ) : null}
-    </MailTextCommentsProvider>
+          <div className="mt-6 border-t border-border pt-4">
+            <MailCommentableText seq={1} file="partitioning.md">
+              <ChatMarkdown text={docText} cwd={undefined} />
+            </MailCommentableText>
+          </div>
+        </MailTextCommentViewport>
+        {showStrip ? <MailCommentStrip /> : null}
+      </MailTextCommentsProvider>
+    </MailPinsProvider>
   );
 }
 
@@ -1004,6 +1004,7 @@ describe("MailTextComments", () => {
     await using screen = await render(
       <MailSurface
         messageText={linked.text}
+        surfaceMessages={[linkMessage]}
         renderContextReference={renderRef}
         startReply={{ text: "", answers: {}, comments: phoneComments, files: [] }}
         onReply={onReply}
@@ -1048,6 +1049,124 @@ describe("MailTextComments", () => {
         markdownTableQuotesMatch(
           webRowComment.on.quote,
           "| Option | Details |\n| --- | --- |\n| A | See for the steps. |",
+        ),
+    ).toBe(true);
+  });
+
+  it("matches phone table-row quotes for mail-file pictures without and with captions", async () => {
+    await page.viewport(1280, 900);
+    const aHash = MailFile.fields.sha256.make("e".repeat(64));
+    const bHash = MailFile.fields.sha256.make("f".repeat(64));
+    const picMarkdown = [
+      "| Option | Look |",
+      "| --- | --- |",
+      "| A | ![a](a.png) |",
+      "| B | ![b](b.png) |",
+    ].join("\n");
+    const picMessage = {
+      id: "agent-pic-row",
+      seq: 1,
+      at: "2026-12-25T20:00:00.000Z",
+      by: "agent",
+      body: picMarkdown,
+      files: [
+        {
+          sha256: aHash,
+          name: "a.png",
+          mimeType: "image/png",
+          bytes: 80,
+          state: "here",
+        },
+        {
+          sha256: bHash,
+          name: "b.png",
+          mimeType: "image/png",
+          bytes: 80,
+          caption: "Before deploy",
+          state: "here",
+        },
+      ],
+    } as unknown as AgentMailMessage;
+    const linked = linkMailFiles(picMarkdown, picMessage.files);
+    const renderRef = mailFileRenderer(picMessage, () => undefined, linked.hashes);
+
+    const phoneComments: ReadonlyArray<MailComment> = [
+      {
+        id: "phone-pic-uncaptioned",
+        seq: 1,
+        on: {
+          what: "text",
+          file: null,
+          quote: "| Option | Look |\n| --- | --- |\n| A |  |",
+          start: 12,
+          end: 13,
+          prefix: "Option\nLook\n",
+          suffix: "\nB\nBefore deploy",
+        },
+        text: "Phone note on uncaptioned picture row",
+      },
+      {
+        id: "phone-pic-captioned",
+        seq: 1,
+        on: {
+          what: "text",
+          file: null,
+          quote: "| Option | Look |\n| --- | --- |\n| B | Before deploy |",
+          start: 14,
+          end: 29,
+          prefix: "Option\nLook\nA\n",
+          suffix: "",
+        },
+        text: "Phone note on captioned picture row",
+      },
+    ];
+
+    const onReply = vi.fn<(reply: MailReply) => void>();
+    await using screen = await render(
+      <MailSurface
+        messageText={linked.text}
+        surfaceMessages={[picMessage]}
+        renderContextReference={renderRef}
+        startReply={{ text: "", answers: {}, comments: phoneComments, files: [] }}
+        onReply={onReply}
+      />,
+    );
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    await vi.waitFor(() => {
+      expect(screen.container.querySelectorAll("[data-mail-inline-comment]")).toHaveLength(2);
+    });
+    expect(screen.container.querySelector("[data-mail-unresolved-comments]")).toBeNull();
+    const rows = messageSource.querySelectorAll<HTMLElement>("tbody > tr");
+    expect(rows[0]!.hasAttribute("data-mail-commented-row")).toBe(true);
+    expect(rows[1]!.hasAttribute("data-mail-commented-row")).toBe(true);
+
+    // Swipe both rows on web and verify web emits matching quotes
+    const editor = page.getByRole("textbox");
+    await swipeRight(rows[0]!);
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Web uncaptioned row note{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    await swipeRight(rows[1]!);
+    await expect.element(editor).toBeVisible();
+    await userEvent.type(editor, "Web captioned row note{Enter}");
+    await expect.element(editor).not.toBeInTheDocument();
+
+    const latest = onReply.mock.lastCall![0];
+    const webA = latest.comments.find((c) => c.text === "Web uncaptioned row note");
+    const webB = latest.comments.find((c) => c.text === "Web captioned row note");
+    expect(
+      webA?.on.what === "text" &&
+        markdownTableQuotesMatch(webA.on.quote, "| Option | Look |\n| --- | --- |\n| A |  |"),
+    ).toBe(true);
+    expect(
+      webB?.on.what === "text" &&
+        markdownTableQuotesMatch(
+          webB.on.quote,
+          "| Option | Look |\n| --- | --- |\n| B | Before deploy |",
         ),
     ).toBe(true);
   });

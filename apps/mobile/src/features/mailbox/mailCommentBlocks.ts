@@ -39,6 +39,18 @@ const normalizeWhitespace = (text: string) => text.replace(/\s+/g, " ");
 export interface ParseMailCommentOptions {
   /** Links whose labels web draws as `<button>` and omits from plain text and row quotes. */
   readonly omitLinkLabel?: ((href: string) => boolean) | undefined;
+  /**
+   * Text that web serializes for a Markdown image (`![alt](href)`).
+   * Returns `""` for uncaptioned mail pictures, `file.caption` when captioned, or `undefined` to keep alt text.
+   */
+  readonly imageQuoteText?: ((href: string) => string | undefined) | undefined;
+  /** Fallback label for an image with empty alt text (e.g. `file.caption ?? file.name`). */
+  readonly imageDisplayText?: ((href: string) => string | undefined) | undefined;
+}
+
+export interface MailCommentInlineLink {
+  readonly label: string;
+  readonly href: string;
 }
 
 export interface MailCommentProseSegment {
@@ -55,6 +67,7 @@ export interface MailCommentHeadingBlock {
   readonly markdown: string;
   readonly hasRichContent: boolean;
   readonly hasImage: boolean;
+  readonly links: ReadonlyArray<MailCommentInlineLink>;
   readonly slug: string;
   readonly heading: string;
   readonly plainStart: number;
@@ -70,6 +83,7 @@ export interface MailCommentTableCell {
   readonly sourceMarkdown: string;
   readonly hasRichContent: boolean;
   readonly hasImage: boolean;
+  readonly links: ReadonlyArray<MailCommentInlineLink>;
 }
 
 export interface MailCommentTableRow {
@@ -177,6 +191,34 @@ export function isWebButtonMailFileHref(
   return mailFileShows(file) !== "download";
 }
 
+/** Text that web serializes for a Markdown image (`![alt](href)`), or `undefined` to keep alt text. */
+export function mailImageQuoteText(
+  message: AgentMailMessage,
+  href: string,
+  hasDocumentOpener = true,
+): string | undefined {
+  const parsed = parseComposerContextHref(href);
+  if (parsed === null) return undefined;
+  const file = linkedMailFile(message.files, parsed);
+  if (file === undefined) return undefined;
+  if (mailDocumentsOf(message).some((entry) => entry.file === file.name)) {
+    return hasDocumentOpener ? "" : undefined;
+  }
+  if (mailFileShows(file) !== "download") {
+    return file.caption?.trim() ?? "";
+  }
+  return undefined;
+}
+
+/** Human-readable fallback label for a mail-file image whose alt text is empty. */
+export function mailImageDisplayText(message: AgentMailMessage, href: string): string | undefined {
+  const parsed = parseComposerContextHref(href);
+  if (parsed === null) return undefined;
+  const file = linkedMailFile(message.files, parsed);
+  if (file === undefined) return undefined;
+  return file.caption?.trim() || file.name;
+}
+
 function collectDefinitionUrls(node: MarkdownNode, out: Map<string, string>): void {
   if (node.type === "definition") {
     const key = node.identifier.toUpperCase();
@@ -225,6 +267,10 @@ function hasImageNode(node: MarkdownNode): boolean {
   return false;
 }
 
+function escapeLeadingBlockSyntax(slice: string): string {
+  return slice.replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2").replace(/^([-+*>#])(?=\s|$)/, "\\$1");
+}
+
 function innerSourceSlice(
   children: ReadonlyArray<MarkdownNode>,
   source: string,
@@ -233,7 +279,7 @@ function innerSourceSlice(
   const start = children[0]?.position?.start.offset;
   const end = children.at(-1)?.position?.end.offset;
   if (start === undefined || end === undefined || end <= start) return "";
-  const slice = source.slice(start, end).trim();
+  const slice = escapeLeadingBlockSyntax(source.slice(start, end).trim());
   return slice.length > 0 ? withReferenceDefinitions(slice, definitions) : "";
 }
 
@@ -255,6 +301,7 @@ function wrapInlineCodeForCell(code: string): string {
 function serializeCellPhrasing(
   nodes: ReadonlyArray<PhrasingContent>,
   omitLinkLabel: ((href: string) => boolean) | undefined,
+  imageQuoteText: ((href: string) => string | undefined) | undefined,
   definitionUrls: ReadonlyMap<string, string>,
 ): string {
   let out = "";
@@ -276,17 +323,22 @@ function serializeCellPhrasing(
         break;
       }
       case "strong":
-        out += `**${serializeCellPhrasing(node.children, omitLinkLabel, definitionUrls)}**`;
+        out += `**${serializeCellPhrasing(node.children, omitLinkLabel, imageQuoteText, definitionUrls)}**`;
         break;
       case "emphasis":
-        out += `*${serializeCellPhrasing(node.children, omitLinkLabel, definitionUrls)}*`;
+        out += `*${serializeCellPhrasing(node.children, omitLinkLabel, imageQuoteText, definitionUrls)}*`;
         break;
       case "delete":
-        out += `~~${serializeCellPhrasing(node.children, omitLinkLabel, definitionUrls)}~~`;
+        out += `~~${serializeCellPhrasing(node.children, omitLinkLabel, imageQuoteText, definitionUrls)}~~`;
         break;
       case "link": {
         if (isOmittedLinkNode(node, omitLinkLabel, definitionUrls)) break;
-        const label = serializeCellPhrasing(node.children, omitLinkLabel, definitionUrls);
+        const label = serializeCellPhrasing(
+          node.children,
+          omitLinkLabel,
+          imageQuoteText,
+          definitionUrls,
+        );
         const href = node.url;
         if (href.startsWith("#") || /^(?:https?:\/\/|mailto:)/i.test(href)) {
           const escapedHref = href.replaceAll("|", "\\|");
@@ -298,15 +350,26 @@ function serializeCellPhrasing(
       }
       case "linkReference":
         if (isOmittedLinkNode(node, omitLinkLabel, definitionUrls)) break;
-        out += serializeCellPhrasing(node.children, omitLinkLabel, definitionUrls);
+        out += serializeCellPhrasing(node.children, omitLinkLabel, imageQuoteText, definitionUrls);
         break;
       case "break":
         out += " ";
         break;
       case "image":
-      case "imageReference":
-        out += (node.alt ?? "").replaceAll("|", "\\|");
+      case "imageReference": {
+        const url =
+          node.type === "image" ? node.url : definitionUrls.get(node.identifier.toUpperCase());
+        const override =
+          url !== undefined
+            ? imageQuoteText !== undefined
+              ? imageQuoteText(url)
+              : omitLinkLabel?.(url)
+                ? ""
+                : undefined
+            : undefined;
+        out += (override ?? node.alt ?? "").replaceAll("|", "\\|");
         break;
+      }
       default:
         break;
     }
@@ -317,15 +380,17 @@ function serializeCellPhrasing(
 function inlinePlainText(
   node: MarkdownNode,
   omitLinkLabel?: (href: string) => boolean,
+  imageQuoteText?: (href: string) => string | undefined,
   definitionUrls?: ReadonlyMap<string, string>,
 ): string {
-  if (
-    node.type === "definition" ||
-    node.type === "image" ||
-    node.type === "imageReference" ||
-    node.type === "html"
-  ) {
+  if (node.type === "definition" || node.type === "html") {
     return "";
+  }
+  if (node.type === "image" || node.type === "imageReference") {
+    if (!definitionUrls || !imageQuoteText) return "";
+    const url =
+      node.type === "image" ? node.url : definitionUrls.get(node.identifier.toUpperCase());
+    return url !== undefined ? (imageQuoteText(url) ?? "") : "";
   }
   if (definitionUrls && isOmittedLinkNode(node, omitLinkLabel, definitionUrls)) {
     return "";
@@ -334,21 +399,80 @@ function inlinePlainText(
   if ("value" in node) return node.value;
   if ("children" in node) {
     return node.children
-      .map((child) => inlinePlainText(child as MarkdownNode, omitLinkLabel, definitionUrls))
+      .map((child) =>
+        inlinePlainText(child as MarkdownNode, omitLinkLabel, imageQuoteText, definitionUrls),
+      )
       .join("");
   }
   return "";
 }
 
-function inlineDisplayText(node: MarkdownNode): string {
+function inlineDisplayText(
+  node: MarkdownNode,
+  imageDisplayText?: (href: string) => string | undefined,
+  definitionUrls?: ReadonlyMap<string, string>,
+): string {
   if (node.type === "definition" || node.type === "html") return "";
-  if (node.type === "image" || node.type === "imageReference") return node.alt ?? "";
+  if (node.type === "image" || node.type === "imageReference") {
+    const alt = (node.alt ?? "").trim();
+    if (alt.length > 0) return alt;
+    const url =
+      node.type === "image" ? node.url : definitionUrls?.get(node.identifier.toUpperCase());
+    return (url !== undefined ? imageDisplayText?.(url) : undefined) ?? "";
+  }
   if (node.type === "break") return "\n";
   if ("value" in node) return node.value;
   if ("children" in node) {
-    return node.children.map((child) => inlineDisplayText(child as MarkdownNode)).join("");
+    return node.children
+      .map((child) => inlineDisplayText(child as MarkdownNode, imageDisplayText, definitionUrls))
+      .join("");
   }
   return "";
+}
+
+function collectInlineLinks(
+  node: MarkdownNode,
+  out: MailCommentInlineLink[],
+  seenHrefs: Set<string>,
+  definitionUrls: ReadonlyMap<string, string>,
+  imageDisplayText: ((href: string) => string | undefined) | undefined,
+): void {
+  if (node.type === "link" || node.type === "linkReference") {
+    const href =
+      node.type === "link" ? node.url : definitionUrls.get(node.identifier.toUpperCase());
+    if (href && !seenHrefs.has(href)) {
+      seenHrefs.add(href);
+      const label =
+        normalizeSpace(inlineDisplayText(node, imageDisplayText, definitionUrls)) || href;
+      out.push({ label, href });
+    }
+    return;
+  }
+  if (node.type === "image" || node.type === "imageReference") {
+    const href =
+      node.type === "image" ? node.url : definitionUrls.get(node.identifier.toUpperCase());
+    if (href && parseComposerContextHref(href) !== null && !seenHrefs.has(href)) {
+      seenHrefs.add(href);
+      const label = normalizeSpace(node.alt ?? "") || imageDisplayText?.(href) || href;
+      out.push({ label, href });
+    }
+    return;
+  }
+  if ("children" in node) {
+    for (const child of node.children) {
+      collectInlineLinks(child as MarkdownNode, out, seenHrefs, definitionUrls, imageDisplayText);
+    }
+  }
+}
+
+function extractInlineLinks(
+  node: MarkdownNode,
+  definitionUrls: ReadonlyMap<string, string>,
+  imageDisplayText: ((href: string) => string | undefined) | undefined,
+): ReadonlyArray<MailCommentInlineLink> {
+  const out: MailCommentInlineLink[] = [];
+  collectInlineLinks(node, out, new Set(), definitionUrls, imageDisplayText);
+  return out;
 }
 
 function pushSegment(out: MailCommentProseSegment[], text: string, omitted: boolean): void {
@@ -365,14 +489,19 @@ function collectInlineSegments(
   node: MarkdownNode,
   out: MailCommentProseSegment[],
   omitLinkLabel: ((href: string) => boolean) | undefined,
+  imageQuoteText: ((href: string) => string | undefined) | undefined,
   definitionUrls: ReadonlyMap<string, string>,
 ): void {
-  if (
-    node.type === "definition" ||
-    node.type === "image" ||
-    node.type === "imageReference" ||
-    node.type === "html"
-  ) {
+  if (node.type === "definition" || node.type === "html") {
+    return;
+  }
+  if (node.type === "image" || node.type === "imageReference") {
+    if (imageQuoteText) {
+      const url =
+        node.type === "image" ? node.url : definitionUrls.get(node.identifier.toUpperCase());
+      const caption = url !== undefined ? imageQuoteText(url) : undefined;
+      if (caption) pushSegment(out, caption, false);
+    }
     return;
   }
   if (isOmittedLinkNode(node, omitLinkLabel, definitionUrls)) {
@@ -389,7 +518,13 @@ function collectInlineSegments(
   }
   if ("children" in node) {
     for (const child of node.children) {
-      collectInlineSegments(child as MarkdownNode, out, omitLinkLabel, definitionUrls);
+      collectInlineSegments(
+        child as MarkdownNode,
+        out,
+        omitLinkLabel,
+        imageQuoteText,
+        definitionUrls,
+      );
     }
   }
 }
@@ -399,6 +534,7 @@ function collectBlockPlainChunkSegments(
   node: MarkdownNode,
   out: Array<Array<MailCommentProseSegment>>,
   omitLinkLabel: ((href: string) => boolean) | undefined,
+  imageQuoteText: ((href: string) => string | undefined) | undefined,
   definitionUrls: ReadonlyMap<string, string>,
 ): void {
   if (
@@ -415,7 +551,13 @@ function collectBlockPlainChunkSegments(
     if (isDocFenceLanguage(node.lang ?? undefined)) {
       const split = splitDocFenceBody(node.value);
       const body = split.beforeComplete ? split.after : node.value;
-      collectBlockPlainChunkSegments(parser.parse(body), out, omitLinkLabel, definitionUrls);
+      collectBlockPlainChunkSegments(
+        parser.parse(body),
+        out,
+        omitLinkLabel,
+        imageQuoteText,
+        definitionUrls,
+      );
       return;
     }
     if (node.value.length > 0) out.push([{ text: node.value, omitted: false }]);
@@ -423,13 +565,19 @@ function collectBlockPlainChunkSegments(
   }
   if (node.type === "heading" || node.type === "paragraph" || node.type === "tableCell") {
     const segments: MailCommentProseSegment[] = [];
-    collectInlineSegments(node, segments, omitLinkLabel, definitionUrls);
+    collectInlineSegments(node, segments, omitLinkLabel, imageQuoteText, definitionUrls);
     if (segments.length > 0) out.push(segments);
     return;
   }
   if ("children" in node) {
     for (const child of node.children) {
-      collectBlockPlainChunkSegments(child as MarkdownNode, out, omitLinkLabel, definitionUrls);
+      collectBlockPlainChunkSegments(
+        child as MarkdownNode,
+        out,
+        omitLinkLabel,
+        imageQuoteText,
+        definitionUrls,
+      );
     }
   }
 }
@@ -443,6 +591,7 @@ interface PendingHeading {
   readonly markdown: string;
   readonly hasRichContent: boolean;
   readonly hasImage: boolean;
+  readonly links: ReadonlyArray<MailCommentInlineLink>;
   readonly slug: string;
   readonly plainStart: number;
   readonly plainEnd: number;
@@ -487,6 +636,8 @@ function makeTableCell(
   source: string,
   definitions: ReadonlyArray<string>,
   omitLinkLabel: ((href: string) => boolean) | undefined,
+  imageQuoteText: ((href: string) => string | undefined) | undefined,
+  imageDisplayText: ((href: string) => string | undefined) | undefined,
   definitionUrls: ReadonlyMap<string, string>,
 ): MailCommentTableCell {
   if (cell === undefined) {
@@ -498,17 +649,19 @@ function makeTableCell(
       sourceMarkdown: "",
       hasRichContent: false,
       hasImage: false,
+      links: [],
     };
   }
   const rich = hasLinkOrImage(cell);
   return {
     key,
-    plain: normalizeSpace(inlinePlainText(cell, omitLinkLabel, definitionUrls)),
-    displayPlain: normalizeSpace(inlineDisplayText(cell)),
-    markdown: serializeCellPhrasing(cell.children, omitLinkLabel, definitionUrls),
+    plain: normalizeSpace(inlinePlainText(cell, omitLinkLabel, imageQuoteText, definitionUrls)),
+    displayPlain: normalizeSpace(inlineDisplayText(cell, imageDisplayText, definitionUrls)),
+    markdown: serializeCellPhrasing(cell.children, omitLinkLabel, imageQuoteText, definitionUrls),
     sourceMarkdown: rich ? innerSourceSlice(cell.children, source, definitions) : "",
     hasRichContent: rich,
     hasImage: hasImageNode(cell),
+    links: rich ? extractInlineLinks(cell, definitionUrls, imageDisplayText) : [],
   };
 }
 
@@ -521,13 +674,14 @@ function makeAnchor(
 ): MailTextAnchor {
   const selector =
     plainEnd > plainStart ? createAssistantTextSelector(fullPlainText, plainStart, plainEnd) : null;
+  const fallbackStart = Math.max(0, Math.min(plainStart, fullPlainText.length));
   return {
     ...(heading ? { heading } : {}),
     quote: quoteOverride ?? selector?.text ?? "",
-    start: selector?.start ?? 0,
-    end: selector?.end ?? 0,
-    prefix: selector?.prefix ?? "",
-    suffix: selector?.suffix ?? "",
+    start: selector?.start ?? fallbackStart,
+    end: selector?.end ?? fallbackStart,
+    prefix: selector?.prefix ?? fullPlainText.slice(Math.max(0, fallbackStart - 32), fallbackStart),
+    suffix: selector?.suffix ?? fullPlainText.slice(fallbackStart, fallbackStart + 32),
   };
 }
 
@@ -536,6 +690,8 @@ export function parseMailCommentDocument(
   options?: ParseMailCommentOptions,
 ): MailCommentDocument {
   const omitLinkLabel = options?.omitLinkLabel;
+  const imageQuoteText = options?.imageQuoteText;
+  const imageDisplayText = options?.imageDisplayText;
   const clean = markdownWithHtml(markdown);
   const [, source] = splitLeadingBom(clean);
   const definitions = markdownReferenceDefinitions(clean);
@@ -576,7 +732,13 @@ export function parseMailCommentDocument(
         : "";
     const chunkSegments: Array<Array<MailCommentProseSegment>> = [];
     for (const node of proseNodes) {
-      collectBlockPlainChunkSegments(node, chunkSegments, omitLinkLabel, definitionUrls);
+      collectBlockPlainChunkSegments(
+        node,
+        chunkSegments,
+        omitLinkLabel,
+        imageQuoteText,
+        definitionUrls,
+      );
     }
     const mergedSegments: MailCommentProseSegment[] = [];
     let plainStart = plainLength;
@@ -633,6 +795,8 @@ export function parseMailCommentDocument(
         source,
         definitions,
         omitLinkLabel,
+        imageQuoteText,
+        imageDisplayText,
         definitionUrls,
       ),
     );
@@ -658,6 +822,8 @@ export function parseMailCommentDocument(
           source,
           definitions,
           omitLinkLabel,
+          imageQuoteText,
+          imageDisplayText,
           definitionUrls,
         ),
       );
@@ -711,8 +877,12 @@ export function parseMailCommentDocument(
     if (child.type === "definition") continue;
     if (child.type === "heading") {
       flushProse();
-      const text = normalizeSpace(inlinePlainText(child, omitLinkLabel, definitionUrls));
-      const displayText = normalizeSpace(inlineDisplayText(child));
+      const text = normalizeSpace(
+        inlinePlainText(child, omitLinkLabel, imageQuoteText, definitionUrls),
+      );
+      const displayText = normalizeSpace(
+        inlineDisplayText(child, imageDisplayText, definitionUrls),
+      );
       const rich = hasLinkOrImage(child);
       if (text.length > 0 || rich) {
         const span = text.length > 0 ? appendChunk(text) : { start: plainLength, end: plainLength };
@@ -726,6 +896,7 @@ export function parseMailCommentDocument(
           markdown: rich ? innerSourceSlice(child.children, source, definitions) : "",
           hasRichContent: rich,
           hasImage: hasImageNode(child),
+          links: rich ? extractInlineLinks(child, definitionUrls, imageDisplayText) : [],
           slug: headingSlug(text || displayText),
           plainStart: span.start,
           plainEnd: span.end,
@@ -750,12 +921,12 @@ export function parseMailCommentDocument(
         const fallbackLabel = block.text || block.displayText || block.markdown;
         return {
           ...block,
-          heading: block.text || block.displayText,
+          heading: fallbackLabel,
           anchor: makeAnchor(
             fullPlainText,
             block.plainStart,
             block.plainEnd,
-            block.text || block.displayText || undefined,
+            fallbackLabel || undefined,
             block.text || fallbackLabel,
           ),
         };
@@ -932,7 +1103,24 @@ export function resolveMobileTextComments(
       suffix: on.suffix,
     });
     if (found === null) {
-      unresolved.push(entry);
+      const wantQuote = normalizeSpace(on.quote);
+      const wantHeading = normalizeSpace(on.heading ?? "");
+      const emptyHeadingMatches = doc.blocks.filter((block): block is MailCommentHeadingBlock => {
+        if (block.kind !== "heading" || block.plainEnd > block.plainStart) return false;
+        const candidates = [block.anchor.quote, block.displayText, block.markdown]
+          .map(normalizeSpace)
+          .filter((value) => value.length > 0);
+        return (
+          (wantQuote.length > 0 && candidates.includes(wantQuote)) ||
+          (wantHeading.length > 0 && candidates.includes(wantHeading))
+        );
+      });
+      const matchedHeading = disambiguateAnchorCandidates(emptyHeadingMatches, on);
+      if (matchedHeading !== null) {
+        pushTo(headingComments, matchedHeading.id, entry);
+      } else {
+        unresolved.push(entry);
+      }
       continue;
     }
 

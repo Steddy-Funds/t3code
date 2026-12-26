@@ -81,14 +81,14 @@ export function MailCardOverlay(props: {
       : null;
 
   const closeFull = () => {
-    actionsRef.current?.flush();
+    if (actionsRef.current && !actionsRef.current.flush()) return;
     onClose();
   };
 
   const handleRequestClose = () => {
     if (activeEmbeddedPicture !== null) {
       if (embeddedActionsRef.current?.dismissActive?.()) return;
-      embeddedActionsRef.current?.flush();
+      if (embeddedActionsRef.current && !embeddedActionsRef.current.flush()) return;
       setEmbeddedPicture(null);
       return;
     }

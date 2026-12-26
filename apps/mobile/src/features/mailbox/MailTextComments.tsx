@@ -76,6 +76,8 @@ import {
   findMobileHeadingByHash,
   highlightsForRenderedText,
   isWebButtonMailFileHref,
+  mailImageDisplayText,
+  mailImageQuoteText,
   parseMailCommentDocument,
   resolveMobileTextComments,
   resolveSelectionInProseBlock,
@@ -83,13 +85,15 @@ import {
   type MailCommentDocument,
   type MailCommentEntry,
   type MailCommentHeadingBlock,
+  type MailCommentInlineLink,
   type MailCommentProseBlock,
   type MailCommentTableBlock,
   type MailCommentTableCell,
   type MailCommentTableRow,
+  type ParseMailCommentOptions,
   type PassageMatchCandidate,
 } from "./mailCommentBlocks";
-import { useAutosavedCommentEditor } from "./mailCommentEditor";
+import { isCommentSentInMessages, useAutosavedCommentEditor } from "./mailCommentEditor";
 
 const MAIL_COMMENT_TINT = {
   light: {
@@ -381,32 +385,34 @@ export function MailTextCommentsProvider(props: {
     }
   };
 
-  const saveNew = (
+  const writeNew = (
     target: MailTextTarget,
     anchor: MailTextAnchor,
     text: string,
     id = uuidv4(),
   ): boolean => {
-    if (!canComment || !canCommentOnMailTextTarget(messages, target)) return false;
-    const trimmed = text.trim();
-    const alreadyPresent = comments.some((comment) => comment.id === id);
-    if (
-      trimmed.length === 0 ||
-      text.length > MAIL_COMMENT_MAX_CHARS ||
-      (!alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS)
-    ) {
-      return false;
-    }
-    return onChange((reply) =>
-      withMailTextComment(messages, reply, { id, ...target, ...anchor, text: trimmed }),
-    );
-  };
-
-  const update = (id: string, text: string): boolean => {
-    if (!canComment) return false;
+    if (!canCommentOnMailTextTarget(messages, target)) return false;
     const trimmed = text.trim();
     if (trimmed.length === 0 || text.length > MAIL_COMMENT_MAX_CHARS) return false;
-    if (!comments.some((comment) => comment.id === id)) return false;
+    let ran = false;
+    let wrote = false;
+    const applied = onChange((reply) => {
+      ran = true;
+      const next = withMailTextComment(messages, reply, {
+        id,
+        ...target,
+        ...anchor,
+        text: trimmed,
+      });
+      wrote = next !== reply;
+      return next;
+    });
+    return applied && (!ran || wrote);
+  };
+
+  const writeUpdate = (id: string, text: string): boolean => {
+    const trimmed = text.trim();
+    if (trimmed.length === 0 || text.length > MAIL_COMMENT_MAX_CHARS) return false;
     let ran = false;
     let found = false;
     const applied = onChange((reply) => {
@@ -418,10 +424,20 @@ export function MailTextCommentsProvider(props: {
     return applied && (!ran || found);
   };
 
-  const remove = (ids: ReadonlyArray<string>): boolean => {
-    if (!canComment) return false;
-    return onChange((reply) => withoutMailTextComments(reply, ids));
-  };
+  const writeRemove = (ids: ReadonlyArray<string>): boolean =>
+    onChange((reply) => withoutMailTextComments(reply, ids));
+
+  const saveNew = (
+    target: MailTextTarget,
+    anchor: MailTextAnchor,
+    text: string,
+    id = uuidv4(),
+  ): boolean => (canComment ? writeNew(target, anchor, text, id) : false);
+
+  const update = (id: string, text: string): boolean =>
+    canComment ? writeUpdate(id, text) : false;
+
+  const remove = (ids: ReadonlyArray<string>): boolean => (canComment ? writeRemove(ids) : false);
 
   const putBack = (removed: ReadonlyArray<MailComment>): boolean => {
     if (!canComment) return false;
@@ -433,6 +449,7 @@ export function MailTextCommentsProvider(props: {
     canComment,
     requireExistingOnEdit: true,
     storedText: (id) => comments.find((comment) => comment.id === id)?.text,
+    isSent: (id) => isCommentSentInMessages(messages, id),
     canSaveDraft: (draft, trimmed) => {
       if (trimmed.length === 0 || draft.text.length > MAIL_COMMENT_MAX_CHARS) return false;
       if (draft.isNew) {
@@ -444,17 +461,15 @@ export function MailTextCommentsProvider(props: {
     },
     save: (draft, trimmed) =>
       draft.kind === "edit"
-        ? update(draft.id, trimmed)
-        : saveNew(draft.target, draft.anchor, trimmed, draft.id),
-    remove: (draft) => remove([draft.id]),
+        ? writeUpdate(draft.id, trimmed)
+        : writeNew(draft.target, draft.anchor, trimmed, draft.id),
+    remove: (draft) => writeRemove([draft.id]),
     onClose: () => {
       setEditor(null);
       setRemovedOnSave(false);
     },
-    onRefused: (draft, reason) => {
-      if (draft.kind === "edit" && (reason === "removed" || reason === "refused")) {
-        setRemovedOnSave(true);
-      }
+    onRefused: (_draft, reason) => {
+      if (reason === "removed") setRemovedOnSave(true);
     },
     flushDraft: onFlushDraft,
     registerEditor: onRegisterEditor,
@@ -465,6 +480,7 @@ export function MailTextCommentsProvider(props: {
     editor.kind === "new" &&
     editor.text.trim().length > 0 &&
     editor.text.length <= MAIL_COMMENT_MAX_CHARS &&
+    !commentEditor.removedElsewhere &&
     (comments.some((comment) => comment.id === editor.id) ||
       comments.length < MAIL_REPLY_MAX_COMMENTS);
 
@@ -675,6 +691,7 @@ export function MailTextCommentsProvider(props: {
           comments={comments}
           canComment={canComment}
           canSave={commentEditor.canSave}
+          wasAutosaved={commentEditor.wasAutosaved}
           removedElsewhere={commentEditor.removedElsewhere || removedOnSave}
           hasUnsavedChanges={commentEditor.hasUnsavedChanges}
           onChangeText={(nextText) => {
@@ -754,6 +771,7 @@ function CommentEditorSheet(props: {
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
   readonly canSave: boolean;
+  readonly wasAutosaved: boolean;
   readonly removedElsewhere: boolean;
   readonly hasUnsavedChanges: boolean;
   readonly onChangeText: (text: string) => void;
@@ -770,6 +788,7 @@ function CommentEditorSheet(props: {
     comments,
     canComment,
     canSave,
+    wasAutosaved,
     removedElsewhere,
     hasUnsavedChanges,
     onChangeText,
@@ -788,10 +807,10 @@ function CommentEditorSheet(props: {
   const alreadyPresent = !isEdit && comments.some((comment) => comment.id === editor.id);
   const tooLong = text.length > MAIL_COMMENT_MAX_CHARS;
   const atLimit = !isEdit && !alreadyPresent && comments.length >= MAIL_REPLY_MAX_COMMENTS;
-  const showRemovedAlert = isEdit && removedElsewhere;
+  const showRemovedAlert = removedElsewhere;
   const saveDisabled = !canSave;
   const dismissDisabled =
-    tooLong || atLimit || showRemovedAlert || (!canComment && hasUnsavedChanges);
+    tooLong || atLimit || showRemovedAlert || (!canComment && (hasUnsavedChanges || wasAutosaved));
   const nearLimit = text.length > MAIL_COMMENT_MAX_CHARS - 200;
   const inputDirection = textDirection(text);
   const labelDirection = textDirection(contextLabel);
@@ -942,15 +961,19 @@ export function MailCommentableMarkdown(props: {
   const sourceKey = mailTextSourceKey({ seq, file });
   const target: MailTextTarget = { seq, file };
 
-  const omitLinkLabel = useMemo(() => {
+  const parseOptions = useMemo<ParseMailCommentOptions | undefined>(() => {
     if (message === undefined) return undefined;
     const opener = hasDocumentOpener ?? true;
-    return (href: string) => isWebButtonMailFileHref(message, href, opener);
+    return {
+      omitLinkLabel: (href) => isWebButtonMailFileHref(message, href, opener),
+      imageQuoteText: (href) => mailImageQuoteText(message, href, opener),
+      imageDisplayText: (href) => mailImageDisplayText(message, href),
+    };
   }, [hasDocumentOpener, message]);
 
   const doc = useMemo(
-    () => parseMailCommentDocument(markdown, omitLinkLabel ? { omitLinkLabel } : undefined),
-    [markdown, omitLinkLabel],
+    () => parseMailCommentDocument(markdown, parseOptions),
+    [markdown, parseOptions],
   );
   const entries = useMemo<ReadonlyArray<MailCommentEntry>>(() => {
     if (!ctx) return [];
@@ -1173,8 +1196,25 @@ function HeadingBlockView(
     onStartComment(block.anchor);
   };
 
+  const accessibleLinks = onLinkPress ? block.links : [];
+  const accessibilityActions = [
+    ...(canComment ? [{ name: "comment", label: gt`Comment on section` }] : []),
+    ...accessibleLinks.map((link, index) => ({
+      name: `open-link-${index}`,
+      label: gt`Open ${{ name: link.label }}`,
+    })),
+  ];
+
   const handleAccessibilityAction = (event: AccessibilityActionEvent) => {
-    if (event.nativeEvent.actionName === "comment") startComment();
+    const { actionName } = event.nativeEvent;
+    if (actionName === "comment") {
+      startComment();
+      return;
+    }
+    if (actionName.startsWith("open-link-")) {
+      const link = accessibleLinks[Number(actionName.slice("open-link-".length))];
+      if (link !== undefined) onLinkPress?.(link.href);
+    }
   };
 
   return (
@@ -1193,10 +1233,10 @@ function HeadingBlockView(
             : labelText
         }
         accessibilityHint={canComment ? gt`Long press to comment on this section` : undefined}
-        accessibilityActions={
-          canComment ? [{ name: "comment", label: gt`Comment on section` }] : undefined
+        accessibilityActions={accessibilityActions.length > 0 ? accessibilityActions : undefined}
+        onAccessibilityAction={
+          accessibilityActions.length > 0 ? handleAccessibilityAction : undefined
         }
-        onAccessibilityAction={canComment ? handleAccessibilityAction : undefined}
         onLongPress={
           canComment
             ? () => {
@@ -1215,6 +1255,7 @@ function HeadingBlockView(
           <View className="min-w-0 flex-1">
             <SelectableMarkdownText
               markdown={block.markdown}
+              selectable={false}
               textStyle={headingTextStyle}
               writingDirection={direction ?? markdownProseDirection(block.markdown)}
               onLinkPress={onLinkPress}
@@ -1226,7 +1267,6 @@ function HeadingBlockView(
           </View>
         ) : (
           <Text
-            selectable
             className="min-w-0 shrink font-t3-bold"
             style={{
               color: styles.nativeTextStyle.strongColor,
@@ -1418,6 +1458,7 @@ function TableCellContent(
       <View className={cn("min-w-0", className)}>
         <SelectableMarkdownText
           markdown={cell.sourceMarkdown}
+          selectable={false}
           textStyle={cellTextStyle}
           writingDirection={direction ?? markdownProseDirection(cell.sourceMarkdown)}
           onLinkPress={onLinkPress}
@@ -1433,7 +1474,6 @@ function TableCellContent(
   const text = suffix && cell.plain ? `${cell.plain}${suffix}` : cell.plain;
   return (
     <Text
-      selectable
       textRole={textRole}
       numberOfLines={numberOfLines}
       className={className}
@@ -1445,6 +1485,21 @@ function TableCellContent(
       {text}
     </Text>
   );
+}
+
+function uniqueRowLinks(
+  cells: ReadonlyArray<MailCommentTableCell>,
+): ReadonlyArray<MailCommentInlineLink> {
+  const seen = new Set<string>();
+  const out: MailCommentInlineLink[] = [];
+  for (const cell of cells) {
+    for (const link of cell.links) {
+      if (seen.has(link.href)) continue;
+      seen.add(link.href);
+      out.push(link);
+    }
+  }
+  return out;
 }
 
 function TableBlockView(
@@ -1639,6 +1694,15 @@ function CompactTableGrid(
           onStartComment(row.anchor);
         };
 
+        const rowLinks = onLinkPress ? uniqueRowLinks(row.cells) : [];
+        const accessibilityActions = [
+          ...(canComment ? [{ name: "comment", label: gt`Comment on row` }] : []),
+          ...rowLinks.map((link, index) => ({
+            name: `open-link-${index}`,
+            label: gt`Open ${{ name: link.label }}`,
+          })),
+        ];
+
         return (
           <View
             key={row.id}
@@ -1652,12 +1716,20 @@ function CompactTableGrid(
               accessibilityLabel={rowSummary}
               accessibilityHint={canComment ? gt`Long press to comment on this row` : undefined}
               accessibilityActions={
-                canComment ? [{ name: "comment", label: gt`Comment on row` }] : undefined
+                accessibilityActions.length > 0 ? accessibilityActions : undefined
               }
               onAccessibilityAction={
-                canComment
+                accessibilityActions.length > 0
                   ? (event) => {
-                      if (event.nativeEvent.actionName === "comment") startComment();
+                      const { actionName } = event.nativeEvent;
+                      if (actionName === "comment") {
+                        startComment();
+                        return;
+                      }
+                      if (actionName.startsWith("open-link-")) {
+                        const link = rowLinks[Number(actionName.slice("open-link-".length))];
+                        if (link !== undefined) onLinkPress?.(link.href);
+                      }
                     }
                   : undefined
               }
@@ -1793,6 +1865,15 @@ function StackedTableRowCard(
     onStartComment(row.anchor);
   };
 
+  const rowLinks = onLinkPress ? uniqueRowLinks([...headers, ...row.cells]) : [];
+  const accessibilityActions = [
+    ...(canComment ? [{ name: "comment", label: gt`Comment on row` }] : []),
+    ...rowLinks.map((link, index) => ({
+      name: `open-link-${index}`,
+      label: gt`Open ${{ name: link.label }}`,
+    })),
+  ];
+
   return (
     <View
       ref={nodeRef}
@@ -1806,13 +1887,19 @@ function StackedTableRowCard(
         accessibilityRole={canComment ? "button" : "text"}
         accessibilityLabel={rowLabel}
         accessibilityHint={canComment ? gt`Long press to comment on this row` : undefined}
-        accessibilityActions={
-          canComment ? [{ name: "comment", label: gt`Comment on row` }] : undefined
-        }
+        accessibilityActions={accessibilityActions.length > 0 ? accessibilityActions : undefined}
         onAccessibilityAction={
-          canComment
+          accessibilityActions.length > 0
             ? (event) => {
-                if (event.nativeEvent.actionName === "comment") startComment();
+                const { actionName } = event.nativeEvent;
+                if (actionName === "comment") {
+                  startComment();
+                  return;
+                }
+                if (actionName.startsWith("open-link-")) {
+                  const link = rowLinks[Number(actionName.slice("open-link-".length))];
+                  if (link !== undefined) onLinkPress?.(link.href);
+                }
               }
             : undefined
         }

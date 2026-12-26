@@ -18,6 +18,8 @@ import {
   findMobileHeadingByHash,
   highlightsForRenderedText,
   isWebButtonMailFileHref,
+  mailImageDisplayText,
+  mailImageQuoteText,
   parseMailCommentDocument,
   resolveMobileTextComments,
   resolveSelectionInProseBlock,
@@ -457,6 +459,8 @@ describe("cross-platform anchor parity (Phone <-> Web through shared code)", () 
 
     const doc = parseMailCommentDocument(md, {
       omitLinkLabel: (href) => isWebButtonMailFileHref(message, href, true),
+      imageQuoteText: (href) => mailImageQuoteText(message, href, true),
+      imageDisplayText: (href) => mailImageDisplayText(message, href),
     });
     const prose = doc.blocks[0] as MailCommentProseBlock;
     const table = doc.blocks[1] as MailCommentTableBlock;
@@ -491,5 +495,84 @@ describe("cross-platform anchor parity (Phone <-> Web through shared code)", () 
     expect(prose.displayPlainText.slice(highlights[0]!.start, highlights[0]!.end)).toBe(
       "See Architecture, shot, report",
     );
+  });
+
+  it("leaves out mail-file picture alt text in row quotes, includes file captions, escapes numbered headings, and places image-only heading comments", () => {
+    const message: AgentMailMessage = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000205"),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "",
+      files: [
+        {
+          sha256: "a".repeat(64),
+          name: "a.png",
+          mimeType: "image/png",
+          bytes: 80,
+          state: "here",
+        },
+        {
+          sha256: "b".repeat(64),
+          name: "b.png",
+          mimeType: "image/png",
+          bytes: 80,
+          caption: "Before deploy",
+          state: "here",
+        },
+        {
+          sha256: "c".repeat(64),
+          name: "plan.md",
+          mimeType: "text/markdown",
+          bytes: 80,
+          state: "here",
+        },
+      ],
+      documents: [{ file: "plan.md", title: "Rollout Plan" }],
+    } as unknown as AgentMailMessage;
+
+    const raw = [
+      "# ![](a.png)",
+      "",
+      "## 1. See [plan.md](plan.md)",
+      "",
+      "| Option | Look |",
+      "| --- | --- |",
+      "| A | ![a](a.png) |",
+      "| B | ![b](b.png) |",
+    ].join("\n");
+    const linked = linkMailFiles(raw, message.files);
+    const md = rewriteDocumentLinkLabels(linked.text, message);
+
+    const doc = parseMailCommentDocument(md, {
+      omitLinkLabel: (href) => isWebButtonMailFileHref(message, href, true),
+      imageQuoteText: (href) => mailImageQuoteText(message, href, true),
+      imageDisplayText: (href) => mailImageDisplayText(message, href),
+    });
+    const imageHeading = doc.blocks[0] as MailCommentHeadingBlock;
+    const numberedHeading = doc.blocks[1] as MailCommentHeadingBlock;
+    const table = doc.blocks[2] as MailCommentTableBlock;
+
+    // Image-only heading has non-empty quote and resolves back onto the heading block
+    expect(imageHeading.anchor.quote.length).toBeGreaterThan(0);
+    const imageHeadingComment = makeComment("c-img-heading", {
+      what: "text",
+      file: null,
+      ...imageHeading.anchor,
+    });
+    const resolvedImageHeading = resolveMobileTextComments(doc, [
+      { comment: imageHeadingComment, sent: false },
+    ]);
+    expect(
+      resolvedImageHeading.headingComments.get(imageHeading.id)?.map((e) => e.comment.id),
+    ).toEqual(["c-img-heading"]);
+    expect(resolvedImageHeading.unresolved).toEqual([]);
+
+    // Numbered heading with link escapes leading `1.` so it isn't rendered as an ordered list
+    expect(numberedHeading.markdown).toMatch(/^1\\\.\s+See\s+\[Rollout Plan\]/);
+
+    // Row quotes omit alt text for mail-file images and include caption when present
+    expect(table.rows[0]!.quote).toBe("| Option | Look |\n| --- | --- |\n| A |  |");
+    expect(table.rows[1]!.quote).toBe("| Option | Look |\n| --- | --- |\n| B | Before deploy |");
   });
 });

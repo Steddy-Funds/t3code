@@ -325,6 +325,7 @@ function parseStandInMarkdown(markdown: string): {
 
 export function EnrichedMarkdownText(props: {
   readonly markdown: string;
+  readonly selectable?: boolean | undefined;
   readonly onLinkPress?: (event: { readonly url: string }) => void;
   readonly renderers?: {
     readonly image?: (block: {
@@ -372,6 +373,7 @@ export function EnrichedMarkdownText(props: {
     <div
       ref={containerRef}
       data-enriched-markdown=""
+      data-selectable={props.selectable ? "true" : undefined}
       data-highlights={props.highlights ? JSON.stringify(props.highlights) : undefined}
     >
       <span>

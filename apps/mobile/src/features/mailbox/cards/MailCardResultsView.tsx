@@ -18,7 +18,7 @@ import { tryOpenWebLink } from "../../../lib/openExternalUrl";
 import { uuidv4 } from "../../../lib/uuid";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
-import { useAutosavedCommentEditor } from "../mailCommentEditor";
+import { isCommentSentInMessages, useAutosavedCommentEditor } from "../mailCommentEditor";
 import { useMailCards, type MailCardOverlayActions } from "./MailCardsContext";
 import {
   filterMailResultRows,
@@ -81,8 +81,9 @@ export function MailCardResultsView(props: {
     comments,
     canComment,
     openPreview,
-    saveResultComment,
+    saveResultDraft,
     removeComments,
+    removeDraftComments,
     flushDraft,
     registerEditor,
   } = useMailCards();
@@ -131,15 +132,16 @@ export function MailCardResultsView(props: {
     draft: editing,
     canComment,
     storedText: (id) => comments.find((comment) => comment.id === id)?.text,
+    isSent: (id) => isCommentSentInMessages(messages, id),
     save: (draft, text) =>
-      saveResultComment({
+      saveResultDraft({
         id: draft.id,
         seq,
         card: cardId,
         row: draft.rowId,
         text,
       }),
-    remove: (draft) => removeComments([draft.id]),
+    remove: (draft) => removeDraftComments([draft.id]),
     onClose: () => setEditing(null),
     onRefused: (draft) => {
       if (draft.isNew && comments.length >= MAIL_REPLY_MAX_COMMENTS) {
@@ -151,9 +153,7 @@ export function MailCardResultsView(props: {
   });
 
   useImperativeHandle(actionsRef, () => ({
-    flush: () => {
-      editor.saveAndClose();
-    },
+    flush: () => editor.saveAndClose(),
     dismissActive: () => {
       if (!editor.hasActive()) return false;
       editor.saveAndClose();

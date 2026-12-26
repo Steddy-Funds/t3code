@@ -43,7 +43,7 @@ import { uuidv4 } from "../../lib/uuid";
 import { useImageAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import type { MailCardOverlayActions } from "./cards/MailCardsContext";
-import { useAutosavedCommentEditor } from "./mailCommentEditor";
+import { isCommentSentInMessages, useAutosavedCommentEditor } from "./mailCommentEditor";
 import type { MailPins, OpenedMailPicture } from "./MailPins";
 
 type VariantSide = "desktop" | "mobile";
@@ -141,8 +141,9 @@ export function MailPictureViewer(props: {
     canComment: pins.canComment,
     readOnly: card?.kind === "sent",
     storedText: (id) => pins.comments.find((comment) => comment.id === id)?.text,
+    isSent: (id) => isCommentSentInMessages(pins.messages, id),
     save: (draft, text) =>
-      pins.save({
+      pins.saveDraft({
         id: draft.id,
         seq,
         file: draft.file,
@@ -150,7 +151,7 @@ export function MailPictureViewer(props: {
         y: draft.y,
         text,
       }),
-    remove: (draft) => pins.remove([draft.id]),
+    remove: (draft) => pins.removeDraft([draft.id]),
     onClose: () => setCard(null),
     onRefused: (draft) => {
       if (draft.isNew && pins.comments.length >= MAIL_REPLY_MAX_COMMENTS) {
@@ -162,9 +163,7 @@ export function MailPictureViewer(props: {
   });
 
   useImperativeHandle(props.actionsRef, () => ({
-    flush: () => {
-      editor.saveAndClose();
-    },
+    flush: () => editor.saveAndClose(),
     dismissActive: () => {
       if (!editor.hasActive()) return false;
       editor.saveAndClose();
@@ -191,7 +190,7 @@ export function MailPictureViewer(props: {
     .join(" · ");
 
   const closeViewer = () => {
-    editor.saveAndClose();
+    if (!editor.saveAndClose()) return;
     onClosed();
   };
 

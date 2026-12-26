@@ -30,6 +30,8 @@ export interface MailPins {
   readonly countOf: (place: MailPicturePlace) => MailPinCounts;
   readonly save: (pin: MailPicturePlace & Omit<MailPin, "pin">) => boolean;
   readonly remove: (ids: ReadonlyArray<string>) => boolean;
+  readonly saveDraft: (pin: MailPicturePlace & Omit<MailPin, "pin">) => boolean;
+  readonly removeDraft: (ids: ReadonlyArray<string>) => boolean;
   readonly putBack: (comments: ReadonlyArray<MailComment>) => boolean;
   readonly flushDraft?: (() => void) | undefined;
   readonly registerEditor?: ((flush: () => void) => () => void) | undefined;
@@ -87,6 +89,8 @@ export function MailPinsProvider(
     countOf: mailPinCounts(messages, comments),
     save: (pin) => canComment && onChange((reply) => withMailPin(messages, reply, pin)),
     remove: (ids) => canComment && onChange((reply) => withoutMailComments(messages, reply, ids)),
+    saveDraft: (pin) => onChange((reply) => withMailPin(messages, reply, pin)),
+    removeDraft: (ids) => onChange((reply) => withoutMailComments(messages, reply, ids)),
     putBack: (removed) =>
       canComment && onChange((reply) => withMailCommentsBack(messages, reply, removed)),
     flushDraft: onFlushDraft,

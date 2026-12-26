@@ -121,12 +121,15 @@ function FingerprintRow({ fingerprint }: { readonly fingerprint: string }) {
   const formatted = formatFingerprint(fingerprint);
   const { copyToClipboard, isCopied } = useCopyToClipboard<void>({ timeout: 1500 });
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5">
-      <code className="truncate font-mono text-xs text-foreground">{formatted}</code>
+    <span className="flex w-full min-w-0 items-start gap-1.5">
+      <code className="min-w-0 flex-1 break-words font-mono text-2xs leading-snug text-foreground">
+        {formatted}
+      </code>
       <Button
         type="button"
         size="icon-xs"
         variant="ghost-muted"
+        className="shrink-0"
         aria-label={isCopied ? gt`Copied fingerprint` : gt`Copy fingerprint`}
         onClick={() => copyToClipboard(formatted)}
       >
@@ -283,8 +286,8 @@ export function ProofDetailsContent({
     display.macComparison === "server_disagrees_bad";
 
   return (
-    <div className="space-y-3 text-xs">
-      <div className="flex items-center gap-2">
+    <div className="w-full min-w-0 space-y-3 text-xs">
+      <div className="flex min-w-0 items-center gap-2">
         <StandingMarkIcon standing={display.effectiveStanding} size="sm" />
         <span className="truncate font-semibold text-sm text-foreground">{heading}</span>
         {showTwoDeviceIcons ? (
@@ -346,20 +349,20 @@ export function ProofDetailsContent({
           </>
         ) : display.effectiveStanding === "bad_signature" && signature ? (
           <>
-            {personName || githubHandles.length > 0 ? (
+            {signature.verdict.is === "bad" &&
+            signature.verdict.why !== "key_removed" &&
+            claimedHandles.length > 0 ? (
               <>
                 <dt className="text-muted-foreground">
                   <T>Claims</T>
                 </dt>
-                <dd className="min-w-0 text-foreground">
-                  {[personName, ...githubHandles].filter(Boolean).join(", ")}
-                </dd>
+                <dd className="min-w-0 break-words text-foreground">{claimedHandles.join(", ")}</dd>
               </>
             ) : null}
             <dt className="text-muted-foreground">
               <T>Problem</T>
             </dt>
-            <dd className="min-w-0 text-foreground">
+            <dd className="min-w-0 break-words text-foreground">
               {serverProblem ?? gt`Signature verification failed.`}
             </dd>
             {signature.fingerprint ? (

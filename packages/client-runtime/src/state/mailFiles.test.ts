@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { linkedMailFile, linkMailFiles, mailFilesToShow } from "./mailFiles.ts";
+import { linkedMailFile, linkedMailFileHash, linkMailFiles, mailFilesToShow } from "./mailFiles.ts";
 
 const picture = (name: string, more: { mobile?: string; group?: string } = {}) => ({
   name,
@@ -33,6 +33,46 @@ describe("pictures named in the text", () => {
     "[Site](https://x.dev/chart.png)",
   ])("leaves %s as it is", (body) => {
     expect(shownIn(body)).toEqual({ text: body, shown: [], named: [] });
+  });
+});
+
+describe("relative paths and heading fragments in document links", () => {
+  const files = [
+    picture("arch.png"),
+    { name: "rollout.md", mimeType: "text/markdown" },
+    { name: "partitioning.md", mimeType: "text/markdown" },
+  ];
+  const resolve = (body: string, currentFile?: string) => {
+    const { text, named, hashes } = linkMailFiles(body, files, currentFile);
+    const refs = [...text.matchAll(/t3-context:\/\/v1\/([\w-]+)\/([\w-]+)/g)].map(
+      ([, kind = "", contextId = ""]) => ({
+        file: linkedMailFile(files, { kind, contextId })?.name,
+        hash: linkedMailFileHash(hashes, { kind, contextId }),
+      }),
+    );
+    return { text, refs, named: [...named] };
+  };
+
+  it.each([
+    ["![Architecture](images/arch.png)", undefined, "arch.png", null],
+    ["[Rollout](../rollout.md)", undefined, "rollout.md", null],
+    ["[Phase 2](./docs/rollout.md#phase-2)", undefined, "rollout.md", "phase-2"],
+    ["[Step 1](nested/dir/rollout.md#step%201)", undefined, "rollout.md", "step 1"],
+    ["[Risks](#risks)", "rollout.md", "rollout.md", "risks"],
+  ])("resolves %s", (body, currentFile, file, hash) => {
+    expect(resolve(body, currentFile)).toMatchObject({
+      refs: [{ file, hash }],
+      named: [file],
+    });
+  });
+
+  it.each([
+    ["[Risks](#risks)", undefined],
+    ["[External](https://x.dev/rollout.md#phase-2)", "rollout.md"],
+    ["[Mail](mailto:dev@x.dev)", "rollout.md"],
+    ["[Protocol](//x.dev/arch.png)", "rollout.md"],
+  ])("leaves %s untouched", (body, currentFile) => {
+    expect(resolve(body, currentFile)).toEqual({ text: body, refs: [], named: [] });
   });
 });
 

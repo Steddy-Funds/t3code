@@ -9,6 +9,7 @@ import { ComposerBanner } from "../chat/ComposerBanner";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { MailCommentPlaceName, useMailCommentPlaceName, useMailPins } from "./MailPins";
+import { useWaitingTextComment } from "./MailTextComments";
 
 const SHOWN_AT_FIRST = 2;
 
@@ -105,12 +106,21 @@ function HiddenComments({ hidden }: { readonly hidden: ReadonlyArray<MailComment
 function WaitingComment({ comment }: { readonly comment: MailComment }) {
   const gt = useGT();
   const { canComment, open, remove } = useMailPins();
-  const about = useMailCommentPlaceName(comment);
+  const place = useMailCommentPlaceName(comment);
+  const target = useWaitingTextComment(comment);
+  const about = target?.label ?? place;
   const { id, seq, text, on } = comment;
+  const onOpen = on.what === "picture" ? () => open(seq, on.file, id) : target?.open;
   const words = (
     <>
       <span className="flex max-w-3/5 shrink-0 font-medium">
-        <MailCommentPlaceName comment={comment} />
+        {target ? (
+          <span className="truncate" dir={textDirection(target.label)}>
+            {target.label}
+          </span>
+        ) : (
+          <MailCommentPlaceName comment={comment} />
+        )}
       </span>
       <span className="truncate text-muted-foreground" dir={textDirection(text)}>
         {text}
@@ -121,11 +131,11 @@ function WaitingComment({ comment }: { readonly comment: MailComment }) {
     <ComposerBanner.Row>
       <ComposerBanner.Icon />
       <ComposerBanner.Content>
-        {on.what === "picture" ? (
+        {onOpen ? (
           <button
             type="button"
             className="flex min-w-0 flex-1 cursor-pointer gap-2 rounded-sm text-start outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            onClick={() => open(seq, on.file, id)}
+            onClick={onOpen}
           >
             {words}
           </button>

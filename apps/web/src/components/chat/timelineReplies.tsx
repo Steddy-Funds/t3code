@@ -76,10 +76,10 @@ export function useTimelineReplies({
       const source = viewport?.querySelector<HTMLElement>(
         `[data-assistant-citation-source="${CSS.escape(messageId)}"]`,
       );
-      // A citation anchors on text, which an image has none of; its Markdown keeps the path.
-      const image = section?.matches(MARKDOWN_IMAGE_SELECTOR) ?? false;
+      const quoteOnly =
+        section !== null && (section.matches(MARKDOWN_IMAGE_SELECTOR) || section.tagName === "TR");
       const selector =
-        source && !image
+        source && !quoteOnly
           ? captureAssistantMessageSelector(
               source,
               section && source.contains(section) ? section : source,

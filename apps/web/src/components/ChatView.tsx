@@ -3926,6 +3926,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const signingBannerItems = useSigningComposerBannerItems({
     environmentId,
+    projectId: activeProject?.id ?? null,
     routeThreadKey,
     onRetrySend: () => void onComposerSendStable(),
     onSendUnsigned: onComposerSendUnsignedStable,

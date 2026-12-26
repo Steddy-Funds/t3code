@@ -231,6 +231,7 @@ export interface ComposerPromptEditorProps {
   cursor: number;
   richTextEnabled?: boolean;
   literalText?: boolean;
+  allowSignedQuotes?: boolean;
   contextRecords: ComposerDraftContextRecords;
   buildContextClipboardFragment?:
     | ((contextIds: ReadonlyArray<string>) => string | null)
@@ -1382,6 +1383,7 @@ function ComposerPromptEditorTiptapInner(
     cursor,
     richTextEnabled,
     literalText = false,
+    allowSignedQuotes = true,
     contextRecords,
     buildContextClipboardFragment,
     importContextFragment,
@@ -1410,6 +1412,8 @@ function ComposerPromptEditorTiptapInner(
     editorRef,
     restoreFocusRef,
   } = props;
+  const allowSignedQuotesRef = useRef(allowSignedQuotes);
+  allowSignedQuotesRef.current = allowSignedQuotes;
   const richText = !literalText && (richTextEnabled ?? false);
   const editorMode: ComposerEditorMode = literalText ? "literal" : richText ? "rich" : "plain";
   const expandEditorCursor = (text: string, position: number) =>
@@ -2099,6 +2103,7 @@ function ComposerPromptEditorTiptapInner(
             captured ??
             readPastedComposerClipboard(clipboardData, literalText || inCode, {
               keepRawSignedBlocks: inCode,
+              allowQuotes: allowSignedQuotesRef.current,
             });
           if (!captured && clipboardData.files.length > 0 && !paste.context?.records.length)
             return false;
@@ -2127,7 +2132,13 @@ function ComposerPromptEditorTiptapInner(
               // Between list items a paragraph does not fit; ProseMirror's drop adds an item there.
               if (!$target.parent.canReplaceWith(index, index, paragraph)) return false;
               view.focus();
-              return insertClipboardText(view, readPastedComposerClipboard(data, literalText), pos);
+              return insertClipboardText(
+                view,
+                readPastedComposerClipboard(data, literalText, {
+                  allowQuotes: allowSignedQuotesRef.current,
+                }),
+                pos,
+              );
             }
           }
           view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
@@ -2138,6 +2149,7 @@ function ComposerPromptEditorTiptapInner(
             view,
             readPastedComposerClipboard(data, literalText || inCode, {
               keepRawSignedBlocks: inCode,
+              allowQuotes: allowSignedQuotesRef.current,
             }),
           );
         },
@@ -2170,7 +2182,10 @@ function ComposerPromptEditorTiptapInner(
       const paste = readPastedComposerClipboard(
         event.clipboardData,
         plainTextOnly || literalText || inCode,
-        { keepRawSignedBlocks: inCode && !plainTextOnly },
+        {
+          keepRawSignedBlocks: inCode && !plainTextOnly,
+          allowQuotes: allowSignedQuotesRef.current,
+        },
       );
       capturedPastes.current.set(event.nativeEvent, paste);
       return paste;

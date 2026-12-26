@@ -1,7 +1,7 @@
 import {
   buildGpgBlock,
   buildSignedMessageClipboard,
-  canMacKeyPersonSignTarget,
+  findMacSigningKeyForTarget,
   findOverrideForMessage,
 } from "@t3tools/client-runtime/signed-message-ui";
 import type {
@@ -9,6 +9,7 @@ import type {
   EnvironmentId,
   MessageId,
   MessageSignature,
+  ProjectId,
   ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
@@ -41,32 +42,43 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { WithdrawMessageDialog } from "./MessageOverrideDialogs";
+import { cancelActiveQueuedRunEdit } from "./useQueuedRunEdit";
 
 export function MessageIdentityMenu({
   environmentId,
+  projectId,
   threadRef,
   threadId,
   messageId,
   rawText,
   plainText,
+  copyText,
+  contextClipboardFragment,
+  attachmentCount,
   sentAt,
   records,
   signature,
   isUserMessage,
   editedByAgent,
+  canBackSign,
   hasRoster,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly projectId?: ProjectId | null | undefined;
   readonly threadRef: ScopedThreadRef | null;
   readonly threadId: ThreadId | undefined;
   readonly messageId: MessageId;
   readonly rawText: string;
   readonly plainText: string;
+  readonly copyText?: string | undefined;
+  readonly contextClipboardFragment?: string | null | undefined;
+  readonly attachmentCount?: number | undefined;
   readonly sentAt?: string | undefined;
   readonly records: ReadonlyArray<ComposerContextRecord>;
   readonly signature?: MessageSignature | undefined;
   readonly isUserMessage: boolean;
   readonly editedByAgent?: boolean | undefined;
+  readonly canBackSign?: boolean | undefined;
   readonly hasRoster: boolean;
 }) {
   const gt = useGT();
@@ -94,18 +106,19 @@ export function MessageIdentityMenu({
       ? findOverrideForMessage(overridesSnapshot.overrides, target) !== null
       : false;
   const canMacAct = isUserMessage && isMacDesktopSigningAvailable() && threadId !== undefined;
-  const hasLocalKey = activeDesktopSigningKey(desktopKeys) !== null;
+  const hasLocalKey = activeDesktopSigningKey(desktopKeys, projectId) !== null;
   const canSignThis =
     canMacAct &&
     hasLocalKey &&
     signature === undefined &&
     sentAt !== undefined &&
-    editedByAgent !== true;
-  const canOverride =
-    canMacAct &&
-    signature !== undefined &&
-    !isOverridden &&
-    canMacKeyPersonSignTarget({ roster, desktopKeys, signature });
+    editedByAgent !== true &&
+    canBackSign !== false;
+  const overrideSigningKey =
+    canMacAct && signature !== undefined && !isOverridden
+      ? findMacSigningKeyForTarget({ roster, desktopKeys, signature, projectId })
+      : null;
+  const canOverride = overrideSigningKey !== null;
   const canShowMenu = signature !== undefined || canSignThis || canOverride;
 
   if (!canShowMenu) return null;
@@ -140,11 +153,18 @@ export function MessageIdentityMenu({
       );
       return;
     }
-    void writeTextToClipboard(plainText, {
-      target: "message",
-      unavailableMessage: msg("Clipboard API is unavailable."),
-      failureMessage: msg("Failed to copy message."),
-    }).then(
+    const textToCopy = contextClipboardFragment ? (copyText ?? plainText) : plainText;
+    void writeTextToClipboard(
+      textToCopy,
+      {
+        target: "message",
+        unavailableMessage: msg("Clipboard API is unavailable."),
+        failureMessage: msg("Failed to copy message."),
+      },
+      contextClipboardFragment
+        ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: contextClipboardFragment }
+        : undefined,
+    ).then(
       () => toastManager.add({ type: "success", title: m(msg("Copied")) }),
       (error: unknown) =>
         toastManager.add({
@@ -199,10 +219,15 @@ export function MessageIdentityMenu({
 
   const handleReplace = () => {
     if (!target || !threadRef) return;
+    cancelActiveQueuedRunEdit(threadRef);
     const firstLine = plainText.trim().split(/\r?\n/, 1)[0]?.trim() ?? "";
     const preview =
       firstLine.length > 80 ? `${firstLine.slice(0, 79).trimEnd()}…` : firstLine || gt`Message`;
-    setComposerReplacingMessage(threadRef, { target, preview });
+    setComposerReplacingMessage(threadRef, {
+      target,
+      preview,
+      ...(overrideSigningKey ? { fingerprint: overrideSigningKey.fingerprint } : {}),
+    });
   };
 
   const handleSignThis = async () => {
@@ -213,6 +238,8 @@ export function MessageIdentityMenu({
       messageId,
       text: rawText,
       sentAt,
+      projectId,
+      attachmentCount,
       getConfirmPayload,
       confirmMessage,
     });
@@ -245,15 +272,17 @@ export function MessageIdentityMenu({
             <CopyIcon />
             <T>Copy</T>
           </MenuItem>
-          <MenuItem onClick={handleCopyTextOnly}>
-            <TextIcon />
-            <T>Copy text only</T>
-          </MenuItem>
           {signature ? (
-            <MenuItem onClick={() => void handleCopyForGpg()}>
-              <FileKeyIcon />
-              <T>Copy for gpg</T>
-            </MenuItem>
+            <>
+              <MenuItem onClick={handleCopyTextOnly}>
+                <TextIcon />
+                <T>Copy text only</T>
+              </MenuItem>
+              <MenuItem onClick={() => void handleCopyForGpg()}>
+                <FileKeyIcon />
+                <T>Copy for gpg</T>
+              </MenuItem>
+            </>
           ) : null}
           {canSignThis || canOverride ? (
             <>
@@ -287,6 +316,7 @@ export function MessageIdentityMenu({
           environmentId={environmentId}
           target={target}
           messagePreview={plainText}
+          fingerprint={overrideSigningKey?.fingerprint}
         />
       ) : null}
     </>

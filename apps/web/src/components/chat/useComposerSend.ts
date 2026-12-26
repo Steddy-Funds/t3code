@@ -1037,7 +1037,8 @@ export function useComposerSend(input: ComposerSendInput) {
     const replyTo = reviewSend
       ? null
       : (useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null);
-    const replacingMessage = reviewSend ? null : readComposerReplacingMessage(composerDraftTarget);
+    const replacingMessage =
+      reviewSend || quickAction ? null : readComposerReplacingMessage(composerDraftTarget);
     if (replacingMessage) {
       if (signingOptions?.sendUnsigned) {
         setComposerSigningNotice(routeThreadKey, {
@@ -1054,7 +1055,11 @@ export function useComposerSend(input: ComposerSendInput) {
         bridge !== null &&
         offersSigned &&
         (seededKeys !== null
-          ? activeDesktopSigningKey(seededKeys, activeProject?.id) !== null
+          ? replacingMessage.fingerprint
+            ? seededKeys.keys.some(
+                (k) => k.fingerprint.toUpperCase() === replacingMessage.fingerprint?.toUpperCase(),
+              )
+            : activeDesktopSigningKey(seededKeys, activeProject?.id) !== null
           : true);
       if (!hasReplacementKey) {
         const reason = m(msg("Replacing a message requires signing from the Mac app."));
@@ -1067,6 +1072,10 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
     const promptForSend = withReplyReference(draftPrompt, replyTo);
+    const referencedQuoteIds = new Set(collectInlineContextIds(draftPrompt));
+    const activeComposerQuoteContexts = composerQuoteContexts.filter((record) =>
+      referencedQuoteIds.has(record.contextId),
+    );
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing && !detachedReview) {
       if (reviewSend || quickAction)
@@ -1097,7 +1106,7 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotations: composerPreviewAnnotations,
           threadContexts: composerThreadContexts,
           environmentContexts: composerEnvironmentContexts,
-          quoteContexts: composerQuoteContexts,
+          quoteContexts: activeComposerQuoteContexts,
           replyTo,
         },
         setThreadError,
@@ -1256,7 +1265,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
-      quoteContexts: composerQuoteContexts,
+      quoteContexts: activeComposerQuoteContexts,
       replyTo,
     });
     const {
@@ -1989,7 +1998,14 @@ export function useComposerSend(input: ComposerSendInput) {
           },
           {
             ...(signingOptions?.sendUnsigned ? { sendUnsigned: true } : {}),
-            ...(replacingMessage ? { overrides: replacingMessage.target } : {}),
+            ...(replacingMessage
+              ? {
+                  overrides: replacingMessage.target,
+                  ...(replacingMessage.fingerprint
+                    ? { signingFingerprint: replacingMessage.fingerprint }
+                    : {}),
+                }
+              : {}),
           },
         ),
       });
@@ -2261,10 +2277,39 @@ export function useComposerSend(input: ComposerSendInput) {
         const signedOnlyRejection = extractSignedOnlyRejection(error);
         if (isMessageSigningFailedError(error)) {
           const signedOnly = appAtomRegistry.get(signedMessagesOnlyAtom(environmentId));
+          const canSendUnsigned = !signedOnly && !replacingMessage;
+          const retryFailedSend = (sendUnsigned: boolean) => {
+            if (cameFromComposer) {
+              const currentDraft = useComposerDraftStore
+                .getState()
+                .getComposerDraft(composerDraftTarget);
+              if ((currentDraft?.prompt ?? "") !== sendSnapshot.draftText) {
+                setComposerSigningNotice(routeThreadKey, null);
+                toastManager.add(
+                  stackedThreadToast({
+                    type: "info",
+                    title: m(msg("Draft changed since signing failed. Review and send again.")),
+                  }),
+                );
+                return;
+              }
+            }
+            void onSend(
+              undefined,
+              dispatchMode,
+              submissionIntent,
+              direct,
+              detachedOverride,
+              answers,
+              { sendUnsigned },
+            );
+          };
           setComposerSigningNotice(routeThreadKey, {
             kind: "signing_failed",
             message: thrownErrorMessage(error, m) ?? m(msg("Could not sign this message.")),
-            canSendUnsigned: !signedOnly && !replacingMessage,
+            canSendUnsigned,
+            onRetry: () => retryFailedSend(false),
+            ...(canSendUnsigned ? { onSendUnsigned: () => retryFailedSend(true) } : {}),
           });
         } else if (signedOnlyRejection) {
           setComposerSigningNotice(routeThreadKey, {

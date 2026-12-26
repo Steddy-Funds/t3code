@@ -1,5 +1,7 @@
 import {
   formatFingerprint,
+  formatShortFingerprint,
+  isOwnDesktopKey,
   resolveMessageStandingDisplay,
   signatureProblemMessage,
   unsignedSourceMessage,
@@ -44,6 +46,7 @@ import {
   isMacDesktopSigningAvailable,
   navigateToIdentitySettings,
   runLocalMessageCheck,
+  useDesktopSigningKeys,
 } from "~/state/signedMessages";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "~/timestampFormat";
 import { cn } from "~/lib/utils";
@@ -118,12 +121,16 @@ function DeviceVerdictGlyph({
 
 function FingerprintRow({ fingerprint }: { readonly fingerprint: string }) {
   const gt = useGT();
-  const formatted = formatFingerprint(fingerprint);
+  const fullFormatted = formatFingerprint(fingerprint);
+  const shortFormatted = formatShortFingerprint(fingerprint);
   const { copyToClipboard, isCopied } = useCopyToClipboard<void>({ timeout: 1500 });
   return (
-    <span className="flex w-full min-w-0 items-start gap-1.5">
-      <code className="min-w-0 flex-1 break-words font-mono text-2xs leading-snug text-foreground">
-        {formatted}
+    <span className="flex w-full min-w-0 items-center gap-1.5">
+      <code
+        title={fullFormatted}
+        className="min-w-0 flex-1 truncate whitespace-nowrap font-mono text-2xs leading-snug text-foreground"
+      >
+        {shortFormatted}
       </code>
       <Button
         type="button"
@@ -131,7 +138,7 @@ function FingerprintRow({ fingerprint }: { readonly fingerprint: string }) {
         variant="ghost-muted"
         className="shrink-0"
         aria-label={isCopied ? gt`Copied fingerprint` : gt`Copy fingerprint`}
-        onClick={() => copyToClipboard(formatted)}
+        onClick={() => copyToClipboard(fullFormatted)}
       >
         {isCopied ? <CheckIcon className="size-3 text-primary" /> : <CopyIcon className="size-3" />}
       </Button>
@@ -270,7 +277,28 @@ export function ProofDetailsContent({
   const showTwoDeviceIcons = display.localCheck !== null && signature !== undefined;
   const showMismatchRows =
     display.macComparison === "mac_disagrees_bad" ||
-    display.macComparison === "server_disagrees_bad";
+    display.macComparison === "server_disagrees_bad" ||
+    display.macComparison === "server_unknown_mac_bad" ||
+    display.macComparison === "server_unknown_mac_valid" ||
+    display.macComparison === "both_unknown";
+
+  const serverComparisonText =
+    signature?.verdict.is === "valid"
+      ? display.rosterKey?.person
+        ? gt`Signed by ${{ name: display.rosterKey.person }}`
+        : gt`Valid signature`
+      : signature?.verdict.is === "bad"
+        ? (serverProblem ?? gt`Bad signature`)
+        : gt`Doesn’t know this key`;
+
+  const macComparisonText =
+    display.localCheck?.verdict.is === "valid"
+      ? localPerson
+        ? gt`Signed by ${{ name: localPerson }}`
+        : gt`Valid signature`
+      : display.localCheck?.verdict.is === "bad"
+        ? (macProblem ?? gt`Bad signature`)
+        : gt`Doesn’t know this key`;
 
   return (
     <div className="w-full min-w-0 space-y-3 text-xs">
@@ -284,7 +312,7 @@ export function ProofDetailsContent({
           </span>
         ) : display.keyRemovedLater && display.rosterKey?.removedAt ? (
           <span className="ms-auto shrink-0">
-            <Badge variant="secondary" size="sm">
+            <Badge variant="outline" size="sm">
               <T>
                 Key removed{" "}
                 <Var>
@@ -306,23 +334,11 @@ export function ProofDetailsContent({
         {showMismatchRows ? (
           <>
             <dt className="text-muted-foreground">{hostLabel}</dt>
-            <dd className="min-w-0 text-foreground">
-              {display.macComparison === "mac_disagrees_bad"
-                ? personName
-                  ? gt`Signed by ${{ name: personName }}`
-                  : gt`Valid signature`
-                : (serverProblem ?? gt`Bad signature`)}
-            </dd>
+            <dd className="min-w-0 text-foreground">{serverComparisonText}</dd>
             <dt className="text-muted-foreground">
               <T>This Mac</T>
             </dt>
-            <dd className="min-w-0 text-foreground">
-              {display.macComparison === "mac_disagrees_bad"
-                ? (macProblem ?? gt`Bad signature`)
-                : localPerson
-                  ? gt`Signed by ${{ name: localPerson }}`
-                  : gt`Valid signature`}
-            </dd>
+            <dd className="min-w-0 text-foreground">{macComparisonText}</dd>
             {signature?.fingerprint ? (
               <>
                 <dt className="text-muted-foreground">
@@ -408,7 +424,7 @@ export function ProofDetailsContent({
                 </dd>
               </>
             ) : null}
-            {signedLater && sentAt ? (
+            {(signedLater || signature.statement.kind === "confirm") && sentAt ? (
               <>
                 <dt className="text-muted-foreground">
                   <T>Sent</T>
@@ -462,6 +478,30 @@ export function ProofDetailsContent({
                     </button>
                   ) : (
                     formatChatTimestampTooltip(display.override.at, timestampFormat, m)
+                  )}
+                </dd>
+              </>
+            ) : null}
+            {display.replaces ? (
+              <>
+                <dt className="text-muted-foreground">
+                  <T>Replaces</T>
+                </dt>
+                <dd className="min-w-0 text-foreground">
+                  {onOpenMessageRef ? (
+                    <button
+                      type="button"
+                      className="inline-flex cursor-pointer items-center gap-1 text-foreground hover:underline"
+                      onClick={() => onOpenMessageRef(display.replaces!.target)}
+                    >
+                      <T>Replaces an earlier message</T>
+                      <ExternalLinkIcon
+                        aria-hidden="true"
+                        className="size-3 text-muted-foreground"
+                      />
+                    </button>
+                  ) : (
+                    <T>Replaces an earlier message</T>
                   )}
                 </dd>
               </>
@@ -609,6 +649,7 @@ export function MessageStandingMark({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const desktopKeys = useDesktopSigningKeys();
   const display = resolveMessageStandingDisplay({
     message: { createdBy, signature, editedByAgent },
     roster,
@@ -620,6 +661,7 @@ export function MessageStandingMark({
   if (!display.visible) return null;
 
   const personName = display.rosterKey?.person ?? display.localCheck?.signerName;
+  const ownMessage = isOwnDesktopKey(desktopKeys, signature?.fingerprint);
 
   const srLabel =
     display.effectiveStanding === "bad_signature"
@@ -641,7 +683,10 @@ export function MessageStandingMark({
         ? gt`Withdrawn ${{ time: formatDayAwareTimestamp(display.override.at, timestampFormat, undefined, undefined, m) }}`
         : display.override?.how === "replaced"
           ? gt`Replaced`
-          : display.effectiveStanding === "person" && display.multiplePeopleInRoster && personName
+          : display.effectiveStanding === "person" &&
+              !ownMessage &&
+              display.multiplePeopleInRoster &&
+              personName
             ? personName
             : null;
 
@@ -660,7 +705,11 @@ export function MessageStandingMark({
               "inline-flex cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring",
               display.effectiveStanding === "bad_signature"
                 ? "font-medium text-warning-foreground"
-                : "text-muted-foreground",
+                : display.effectiveStanding === "person"
+                  ? "text-foreground"
+                  : display.effectiveStanding === "unsigned"
+                    ? "text-muted-foreground/65"
+                    : "text-muted-foreground",
             )}
           />
         }

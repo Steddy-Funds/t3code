@@ -9,6 +9,7 @@ import { part, plural, T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { newMessageId } from "~/lib/utils";
+import { useEnvironment } from "~/state/environments";
 import { identityEnvironment } from "~/state/identity";
 import {
   openOverrideNotifyModal,
@@ -40,12 +41,14 @@ export function WithdrawMessageDialog({
   environmentId,
   target,
   messagePreview,
+  fingerprint,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId: EnvironmentId;
   readonly target: MessageRef;
   readonly messagePreview: string;
+  readonly fingerprint?: string | undefined;
 }) {
   const gt = useGT();
   const [reason, setReason] = useState("");
@@ -67,6 +70,7 @@ export function WithdrawMessageDialog({
       kind: "retract",
       text: trimmedReason,
       overrides: target,
+      ...(fingerprint ? { fingerprint } : {}),
     }).catch((error: unknown) => ({
       ok: false as const,
       message: error instanceof Error ? error.message : gt`Could not sign withdrawal.`,
@@ -97,7 +101,7 @@ export function WithdrawMessageDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
-        <form onSubmit={(event) => void handleSubmit(event)}>
+        <form className="contents" onSubmit={(event) => void handleSubmit(event)}>
           <DialogHeader>
             <DialogTitle>
               <T>Withdraw message</T>
@@ -117,7 +121,6 @@ export function WithdrawMessageDialog({
                 id="withdraw-reason-input"
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
-                placeholder={gt`Why this no longer holds`}
                 disabled={submitting}
               />
             </div>
@@ -152,6 +155,56 @@ function defaultSelectedHolderIds(holders: ReadonlyArray<OverrideHolder>): Reado
     }
   }
   return selected;
+}
+
+function OverrideHolderRow({
+  holder,
+  checked,
+  disabled,
+  onToggle,
+}: {
+  readonly holder: OverrideHolder;
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly onToggle: (checked: boolean) => void;
+}) {
+  const holderEnvironment = useEnvironment(holder.environmentId);
+  const machineLabel = holderEnvironment?.label;
+  return (
+    <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border/70 px-3 py-2.5 text-sm hover:bg-accent/40">
+      <Checkbox
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(value) => onToggle(Boolean(value))}
+      />
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className="truncate font-medium text-foreground">{holder.title}</span>
+        {machineLabel ? (
+          <span className="shrink-0 truncate text-muted-foreground text-xs">{machineLabel}</span>
+        ) : null}
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5">
+        {holder.alreadyNotified ? (
+          <Badge size="sm" variant="outline">
+            <T>Notified</T>
+          </Badge>
+        ) : null}
+        {holder.active ? (
+          <Badge size="sm" variant="info">
+            <T>Running</T>
+          </Badge>
+        ) : holder.settled ? (
+          <span className="text-muted-foreground text-xs">
+            <T>Sees it if it runs again</T>
+          </span>
+        ) : (
+          <Badge size="sm" variant="outline">
+            <T>Idle</T>
+          </Badge>
+        )}
+      </span>
+    </label>
+  );
 }
 
 export function OverrideNotifyDialog() {
@@ -302,47 +355,15 @@ function OverrideNotifyDialogInner({ pending }: { readonly pending: PendingOverr
             <div className="space-y-2">
               {holders.map((holder) => {
                 const checked = selectedIds.has(holder.threadId);
-                const disabled = !checked && selectedCount >= MAX_NOTIFY_THREADS;
+                const disabled = (!checked && selectedCount >= MAX_NOTIFY_THREADS) || submitting;
                 return (
-                  <label
+                  <OverrideHolderRow
                     key={holder.threadId}
-                    className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/70 px-3 py-2.5 text-sm hover:bg-accent/40"
-                  >
-                    <Checkbox
-                      checked={checked}
-                      disabled={disabled || submitting}
-                      onCheckedChange={(value) => toggleHolder(holder.threadId, Boolean(value))}
-                    />
-                    <span className="min-w-0 flex-1 space-y-0.5">
-                      <span className="block truncate font-medium text-foreground">
-                        {holder.title}
-                      </span>
-                      {holder.settled ? (
-                        <span className="block text-muted-foreground text-xs">
-                          <T>Sees it if it runs again</T>
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      {holder.alreadyNotified ? (
-                        <Badge size="sm" variant="secondary">
-                          <T>Notified</T>
-                        </Badge>
-                      ) : null}
-                      <Badge
-                        size="sm"
-                        variant={holder.active ? "info" : holder.settled ? "secondary" : "outline"}
-                      >
-                        {holder.active ? (
-                          <T>Running</T>
-                        ) : holder.settled ? (
-                          <T>Settled</T>
-                        ) : (
-                          <T>Idle</T>
-                        )}
-                      </Badge>
-                    </span>
-                  </label>
+                    holder={holder}
+                    checked={checked}
+                    disabled={disabled}
+                    onToggle={(value) => toggleHolder(holder.threadId, value)}
+                  />
                 );
               })}
             </div>

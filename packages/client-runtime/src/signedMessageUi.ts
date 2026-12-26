@@ -897,6 +897,7 @@ export function quoteCardStanding(
 ): MessageStanding | "not_found" {
   if (quote.found === "not_found") return "not_found";
   if (roster && roster.keys.length === 0) {
+    if (quote.signature?.verdict.is === "bad") return "bad_signature";
     return quote.author.createdBy === "agent" ? "agent" : "unsigned";
   }
   if (quote.signature) {

@@ -600,7 +600,9 @@ function ComposerQuoteContextChip(props: {
     ? gt`${{ label: props.record.label }} · Other machine timed out`
     : isNotFound
       ? gt`${{ label: props.record.label }} · Not found`
-      : props.record.label;
+      : signer
+        ? `${signer}: ${props.record.label}`
+        : props.record.label;
   return (
     <ContextChip
       icon={<QuoteIcon />}

@@ -78,6 +78,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { readPreparedConnection } from "../../state/session";
 import {
+  setComposerReplacingMessage,
   setComposerSigningNotice,
   signedMessagesOnlyAtom,
   type ComposerSigningNotice,
@@ -126,6 +127,15 @@ const queuedRunEdits = makeQueuedRunEditStore<EditingQueuedRun>({
   label: "web-queued-run-edits",
 });
 
+export function cancelActiveQueuedRunEdit(threadRef: ScopedThreadRef): void {
+  const editKey = scopedThreadKey(threadRef);
+  const current = queuedRunEdits.get(editKey);
+  if (!current) return;
+  setComposerSigningNotice(editKey, null);
+  discardQueuedEditDraft(queuedRunEditDraftId(threadRef, current.runId));
+  queuedRunEdits.end(editKey);
+}
+
 interface QueuedRunEditContent {
   readonly modelSelection: ModelSelection;
   readonly prompt: string;
@@ -141,7 +151,7 @@ interface QueuedRunEditContent {
 }
 
 const isDraftOwnedRecord = (record: ComposerContextRecord) =>
-  record.kind === "thread" || record.kind === "environment";
+  record.kind === "thread" || record.kind === "environment" || record.kind === "quote";
 
 interface SubmitQueuedRunEditResult {
   readonly ok: boolean;
@@ -226,7 +236,9 @@ async function submitQueuedRunEdit(input: {
         previewAnnotations: content.previewAnnotations,
         threadContexts: content.threadContexts,
         environmentContexts: content.environmentContexts,
-        quoteContexts: content.quoteContexts ?? [],
+        quoteContexts: (content.quoteContexts ?? []).filter((record) =>
+          editReferencedContextIds.has(record.contextId),
+        ),
         replyTo: content.replyTo ?? null,
         attachments: newAttachments.map((attachment, index) => ({
           attachment,
@@ -422,6 +434,7 @@ export function useQueuedRunEdit(input: {
     )
       return;
     if (editing !== null && editing.runId !== request.runId) clearEditDraft(editing.runId);
+    setComposerReplacingMessage(threadDraftTarget, null);
     const sentText = stripAttachmentOnlyBootstrapPrompt(request.text);
     const message = serverProjection?.messages.find((message) => message.id === request.messageId);
     const context = message?.context;
@@ -458,6 +471,10 @@ export function useQueuedRunEdit(input: {
         records.filter(
           (record): record is EnvironmentContextRecord => record.kind === "environment",
         ),
+      );
+      store.setQuoteContexts(
+        target,
+        records.filter((record): record is QuoteContextRecord => record.kind === "quote"),
       );
       if (reply) store.setReplyTo(target, reply);
     }
@@ -769,8 +786,37 @@ export function useQueuedRunEdit(input: {
     });
     const changedAfterSave = outcome.ok && draftChanged();
     const current = finishSave(outcome.ok && !changedAfterSave);
+    // Once the edit has closed, there are no newer changes left to save again.
     if (outcome.signingNotice !== null) {
-      setComposerSigningNotice(editKey, outcome.signingNotice);
+      if (outcome.signingNotice.kind === "signing_failed") {
+        const retrySave = (sendUnsigned: boolean) => {
+          if (draftChanged()) {
+            setComposerSigningNotice(editKey, null);
+            toastManager.add(
+              stackedThreadToast({
+                type: "info",
+                title: m(msg("Draft changed since signing failed. Review and save again.")),
+              }),
+            );
+            return;
+          }
+          void saveEdit(content, setThreadError, {
+            dispatchMode: submission?.dispatchMode ?? "auto",
+            submissionIntent: submission?.submissionIntent ?? "foreground",
+            ...(submission?.answers ? { answers: submission.answers } : {}),
+            sendUnsigned,
+          });
+        };
+        setComposerSigningNotice(editKey, {
+          ...outcome.signingNotice,
+          onRetry: () => retrySave(false),
+          ...(outcome.signingNotice.canSendUnsigned
+            ? { onSendUnsigned: () => retrySave(true) }
+            : {}),
+        });
+      } else {
+        setComposerSigningNotice(editKey, outcome.signingNotice);
+      }
     }
     if (current || !changedAfterSave) {
       setThreadError(
@@ -781,6 +827,7 @@ export function useQueuedRunEdit(input: {
       );
     }
     if (!current) {
+      // A failed save can recover into the thread draft; a newer edit can also retain resources.
       const drafts = Object.values(useComposerDraftStore.getState().draftsByThreadKey);
       const retainedIds = new Set(
         drafts.flatMap((draft) =>

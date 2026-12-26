@@ -2,9 +2,9 @@ import {
   findRosterKey,
   signedOnlyRejectionMessage,
 } from "@t3tools/client-runtime/signed-message-ui";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import { ShieldAlertIcon, TriangleAlertIcon } from "lucide-react";
 
 import {
@@ -23,37 +23,47 @@ import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
 export function useSigningComposerBannerItems(input: {
   readonly environmentId: EnvironmentId;
+  readonly projectId?: ProjectId | null | undefined;
   readonly routeThreadKey: string;
   readonly onRetrySend: () => void;
   readonly onSendUnsigned: () => void;
 }): readonly ComposerBannerStackItem[] {
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const navigate = useNavigate();
   const notice = useComposerSigningNotice(input.routeThreadKey);
   const offersSignedMessages = useOffersSignedMessages(input.environmentId);
   const signedMessagesOnly = useSignedMessagesOnly(input.environmentId);
   const roster = useEnvironmentRoster(input.environmentId);
   const desktopKeys = useDesktopSigningKeys();
+  const activeKey = activeDesktopSigningKey(desktopKeys, input.projectId);
+  const activeRosterKey = activeKey ? findRosterKey(roster, activeKey.fingerprint) : null;
 
   const items: ComposerBannerStackItem[] = [];
 
   if (notice?.kind === "signing_failed") {
+    const trimmed = notice.message.trim();
+    const title = /^(Couldn['’]t sign|Could not sign)/i.test(trimmed)
+      ? trimmed
+      : gt`Couldn't sign: ${{ detail: trimmed }}`;
+    const handleRetry = notice.onRetry ?? input.onRetrySend;
+    const handleSendUnsigned = notice.onSendUnsigned ?? input.onSendUnsigned;
     items.push({
       id: "signing-failed",
       variant: "warning",
       icon: <TriangleAlertIcon />,
-      title: notice.message,
+      title,
       actions: (
         <>
-          <Button size="xs" variant="ghost" onClick={input.onRetrySend}>
-            <T>Try again</T>
-          </Button>
           {notice.canSendUnsigned ? (
-            <Button size="xs" variant="ghost" onClick={input.onSendUnsigned}>
+            <Button size="xs" variant="ghost" onClick={handleSendUnsigned}>
               <T>Send unsigned</T>
             </Button>
           ) : null}
+          <Button size="xs" variant="default" onClick={handleRetry}>
+            <T>Try again</T>
+          </Button>
         </>
       ),
       dismissLabel: gt`Dismiss`,
@@ -64,7 +74,12 @@ export function useSigningComposerBannerItems(input: {
       id: "signed-only-refusal",
       variant: "warning",
       icon: <ShieldAlertIcon />,
-      title: m(signedOnlyRejectionMessage(notice.rejection)),
+      title: m(
+        signedOnlyRejectionMessage(notice.rejection, {
+          rosterKey: activeRosterKey,
+          locale,
+        }),
+      ),
       actions: (
         <Button size="xs" variant="ghost" onClick={() => navigateToIdentitySettings(navigate)}>
           <T>Identity settings</T>
@@ -75,7 +90,6 @@ export function useSigningComposerBannerItems(input: {
     });
   } else if (offersSignedMessages && signedMessagesOnly) {
     const hasMacBridge = isMacDesktopSigningAvailable();
-    const activeKey = activeDesktopSigningKey(desktopKeys);
     let blockerTitle: string | null = null;
     if (!hasMacBridge) {
       blockerTitle = gt`This server only accepts signed messages. Open T3 Code on your Mac to sign.`;
@@ -85,7 +99,7 @@ export function useSigningComposerBannerItems(input: {
       activeKey !== null &&
       roster !== null &&
       roster.keys.length > 0 &&
-      !findRosterKey(roster, activeKey.fingerprint)
+      (activeRosterKey === null || activeRosterKey.removedAt !== undefined)
     ) {
       blockerTitle = gt`Your signing key is not pinned on this server.`;
     }

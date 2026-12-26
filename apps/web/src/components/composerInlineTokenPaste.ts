@@ -19,6 +19,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 
 import { restorePastedMarkdownLinks } from "@t3tools/shared/markdownClipboard";
+import { signedBlock } from "@t3tools/shared/signedText";
 import { randomUUID } from "~/lib/utils";
 import { readThreadShell } from "~/state/entities";
 
@@ -36,7 +37,10 @@ export function readPastedPlainText(clipboardData: Pick<DataTransfer, "getData">
 export function readPastedComposerClipboard(
   clipboardData: Pick<DataTransfer, "getData">,
   plainTextOnly = false,
-  options?: { readonly keepRawSignedBlocks?: boolean },
+  options?: {
+    readonly keepRawSignedBlocks?: boolean;
+    readonly allowQuotes?: boolean;
+  },
 ) {
   const plain = readPastedPlainText(clipboardData);
   if (!plain) return { text: plain, context: null };
@@ -44,8 +48,9 @@ export function readPastedComposerClipboard(
   const copied =
     decodeComposerContextFragment(clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME)) ??
     decodeComposerContextClipboardHtml(html);
+  const allowQuotes = options?.allowQuotes !== false;
   if (plainTextOnly) {
-    if (options?.keepRawSignedBlocks) return { text: plain, context: null };
+    if (options?.keepRawSignedBlocks || !allowQuotes) return { text: plain, context: null };
     const stripped = extractPastedSignedQuotes({
       text: plain,
       fragment: copied,
@@ -54,21 +59,31 @@ export function readPastedComposerClipboard(
     });
     return { text: stripped.text, context: null };
   }
-  const text = restorePastedMarkdownLinks(plain, html);
-  const signed = extractPastedSignedQuotes({
-    text,
-    fragment: copied,
-    plainTextOnly: false,
-    makeContextId: () => toKindScopedComposerContextId("quote", randomUUID()),
-  });
+  const signedBlockRanges = allowQuotes ? signedBlock.find(plain) : [];
+  const text = restorePastedMarkdownLinks(
+    plain,
+    html,
+    signedBlockRanges.length > 0 ? signedBlockRanges : undefined,
+  );
+  const signed = allowQuotes
+    ? extractPastedSignedQuotes({
+        text,
+        fragment: copied,
+        plainTextOnly: false,
+        makeContextId: () => toKindScopedComposerContextId("quote", randomUUID()),
+      })
+    : { matched: false, text, records: [] as const };
+  const copiedRecords = allowQuotes
+    ? (copied?.records ?? [])
+    : (copied?.records ?? []).filter((record) => record.kind !== "quote");
   const baseText = signed.matched ? signed.text : text;
-  const threads = threadLinkContextReferences(baseText, copied?.records ?? [], threadTitle);
+  const threads = threadLinkContextReferences(baseText, copiedRecords, threadTitle);
   const quoteSourceEnv =
     signed.records[0] && "environmentId" in signed.records[0].request
       ? signed.records[0].request.environmentId
       : undefined;
   const source =
-    copied?.source ??
+    (copiedRecords.length > 0 || (allowQuotes && copied?.quote) ? copied?.source : undefined) ??
     (threads.records[0]
       ? { environmentId: threads.records[0].environmentId }
       : signed.records.length > 0
@@ -79,7 +94,7 @@ export function readPastedComposerClipboard(
     collectComposerContextReferences(threads.text).map((occurrence) => occurrence.contextId),
   );
   const records = new Map<string, ComposerContextRecord>();
-  for (const record of [...(copied?.records ?? []), ...threads.records, ...signed.records]) {
+  for (const record of [...copiedRecords, ...threads.records, ...signed.records]) {
     if (
       record.kind === "preview-annotation" &&
       !("payload" in record) &&
@@ -90,10 +105,12 @@ export function readPastedComposerClipboard(
     }
     records.set(record.contextId, record);
   }
+  const filteredRecords = [...records.values()].filter((record) => pastedIds.has(record.contextId));
+  if (filteredRecords.length === 0) return { text: baseText, context: null };
   const context: ComposerContextClipboardFragment = {
     version: 1,
     source,
-    records: [...records.values()].filter((record) => pastedIds.has(record.contextId)),
+    records: filteredRecords,
   };
   return { text: baseText, context };
 }

@@ -107,7 +107,7 @@ import {
   type MachinePinState,
   type SignedOnlyLockReason,
 } from "./IdentitySettings.logic";
-import { confirmAndSignMessage } from "~/state/signedMessages";
+import { confirmAndSignMessage, setDesktopSigningKeysState } from "~/state/signedMessages";
 import { IdentityUnsignedMessagesView } from "./IdentityUnsignedMessagesSection";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
 import {
@@ -465,8 +465,10 @@ export function IdentitySettingsView({
       if (!active) return;
       if (result.ok) {
         setKeysState(result.value);
+        setDesktopSigningKeysState(result.value);
       } else {
         setKeysState(UNSUPPORTED_KEYS_STATE);
+        setDesktopSigningKeysState(UNSUPPORTED_KEYS_STATE);
       }
       setKeysLoaded(true);
     });
@@ -721,6 +723,7 @@ export function IdentitySettingsView({
     const result = await safeBridgeCall(() => bridge.getKeysState());
     if (result.ok) {
       setKeysState(result.value);
+      setDesktopSigningKeysState(result.value);
     }
   };
 
@@ -921,6 +924,7 @@ export function IdentitySettingsView({
         : current,
     );
     setKeysState(deleted.value);
+    setDesktopSigningKeysState(deleted.value);
   };
 
   const handleReplaceKey = async (key: DesktopSigningKeyInfo) => {
@@ -948,6 +952,7 @@ export function IdentitySettingsView({
         : current,
     );
     setKeysState(replaced.value);
+    setDesktopSigningKeysState(replaced.value);
     await refreshLocalRoster(bridge);
   };
 
@@ -957,6 +962,7 @@ export function IdentitySettingsView({
     const updated = await safeBridgeCall(() => bridge.setDefaultKey(fingerprint));
     if (updated.ok) {
       setKeysState(updated.value);
+      setDesktopSigningKeysState(updated.value);
     }
   };
 
@@ -966,6 +972,7 @@ export function IdentitySettingsView({
     const updated = await safeBridgeCall(() => bridge.setProjectKey({ projectId, fingerprint }));
     if (updated.ok) {
       setKeysState(updated.value);
+      setDesktopSigningKeysState(updated.value);
     }
   };
 

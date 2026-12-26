@@ -1,4 +1,8 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  diffQuotedWords,
+  findOverrideForMessage,
+  inspectQuoteAnswers,
   quoteCardStanding,
   resolveQuoteProofDisplay,
   signatureProblemMessage,
@@ -8,16 +12,24 @@ import type { MessageStanding, QuoteContextRecord } from "@t3tools/contracts";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import {
   ChevronDownIcon,
+  ClockIcon,
   CornerDownRightIcon,
   ExternalLinkIcon,
+  HelpCircleIcon,
   QuoteIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import { use, useState, type ReactNode } from "react";
 
+import { useQuietThreadShellSelector } from "~/state/entities";
 import { useEnvironment } from "~/state/environments";
 import { identityEnvironment } from "~/state/identity";
-import { useEnvironmentRoster, useOffersSignedMessages } from "~/state/signedMessages";
+import {
+  useEnvironmentOverrides,
+  useEnvironmentRoster,
+  useLocalMessageCheck,
+  useOffersSignedMessages,
+} from "~/state/signedMessages";
 import { useEnvironmentQuery } from "~/state/query";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { cn } from "~/lib/utils";
@@ -31,6 +43,9 @@ const LONG_WORDS_CHARS = 320;
 const LONG_WORDS_LINES = 5;
 const LONG_ANSWERS_CHARS = 180;
 const LONG_ANSWERS_LINES = 3;
+
+const selectShellTitle = (shell: { readonly title: string } | null) =>
+  shell === null ? null : shell.title.trim();
 
 function isLongText(text: string, maxChars: number, maxLines: number): boolean {
   if (text.length > maxChars) return true;
@@ -50,24 +65,30 @@ function renderWithFocus(words: string, focus: string | undefined): ReactNode {
   );
 }
 
-function renderSimpleDiff(original: string, carried: string): ReactNode {
-  const originalTokens = original.split(/(\s+)/);
-  const carriedTokens = carried.split(/(\s+)/);
-  const originalSet = new Set(originalTokens.filter((token) => token.trim().length > 0));
-  let offset = 0;
-  return carriedTokens.map((token) => {
-    const start = offset;
-    offset += token.length;
-    return token.trim().length > 0 && !originalSet.has(token) ? (
-      <u
-        key={`${start}:${token}`}
-        className="decoration-warning-foreground decoration-2 underline-offset-2"
-      >
-        {token}
-      </u>
-    ) : (
-      token
-    );
+function renderQuotedWordDiff(original: string, carried: string): ReactNode {
+  const parts = diffQuotedWords(original, carried);
+  return parts.map((segment, index) => {
+    if (segment.kind === "removed") {
+      return (
+        <del
+          key={`${index}:r`}
+          className="text-muted-foreground line-through decoration-warning-foreground/80"
+        >
+          {segment.text}
+        </del>
+      );
+    }
+    if (segment.kind === "added") {
+      return (
+        <u
+          key={`${index}:a`}
+          className="decoration-warning-foreground decoration-2 underline-offset-2"
+        >
+          {segment.text}
+        </u>
+      );
+    }
+    return segment.text;
   });
 }
 
@@ -75,11 +96,13 @@ export function QuoteCard({
   record,
   copyMarkdown,
   senderLabel,
+  senderStanding,
   onExpand,
 }: {
   readonly record: QuoteContextRecord;
   readonly copyMarkdown?: string | undefined;
   readonly senderLabel?: string | undefined;
+  readonly senderStanding?: MessageStanding | undefined;
   readonly onExpand?: (() => void) | undefined;
 }) {
   const ctx = use(TimelineRowCtx);
@@ -102,12 +125,29 @@ export function QuoteCard({
   );
 
   const quote = record.quote ?? query.data ?? null;
+  const resolvedQuote = quote && quote.found !== "not_found" ? quote : null;
+  const quoteMessageRef =
+    resolvedQuote && resolvedQuote.source.threadId.length > 0 ? resolvedQuote.source : null;
+  const localCheck = useLocalMessageCheck(
+    quoteMessageRef,
+    resolvedQuote?.signature?.armored,
+    resolvedQuote?.signature?.statement,
+    resolvedQuote?.text,
+  );
+  const sourceOverrides = useEnvironmentOverrides(
+    resolvedQuote ? resolvedQuote.source.environmentId : null,
+  );
   const attestedEnvironment = useEnvironment(
     quote && quote.found === "original" && quote.attestedBy ? quote.attestedBy : null,
   );
   const sourceEnvironment = useEnvironment(
     quote && quote.found === "original" ? quote.source.environmentId : null,
   );
+  const originalThreadRef =
+    quote && quote.found === "original" && quote.source.threadId.length > 0
+      ? scopeThreadRef(quote.source.environmentId, quote.source.threadId)
+      : null;
+  const originalThreadTitle = useQuietThreadShellSelector(originalThreadRef, selectShellTitle);
 
   if (!quote) {
     const words = uncheckedQuoteWords(record);
@@ -115,7 +155,7 @@ export function QuoteCard({
       <div
         data-markdown-copy={copyMarkdown}
         data-quote-card="unchecked"
-        className="space-y-1.5 rounded-xl border border-border/70 bg-background/60 px-3 py-2 text-xs"
+        className="space-y-1.5 border-s-2 border-s-border/70 ps-3 py-0.5 text-left text-xs"
       >
         <div className="flex items-center gap-1.5 text-muted-foreground">
           <QuoteIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -137,10 +177,14 @@ export function QuoteCard({
       <div
         data-markdown-copy={copyMarkdown}
         data-quote-card={isTimeout ? "timeout" : "not_found"}
-        className="space-y-1.5 rounded-xl border border-warning/40 bg-warning/8 px-3 py-2.5 text-xs"
+        className="space-y-1.5 border-s-2 border-s-warning-foreground/70 ps-3 py-0.5 text-left text-xs"
       >
         <div className="flex items-center gap-1.5 font-medium text-warning-foreground">
-          <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          {isTimeout ? (
+            <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          ) : (
+            <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          )}
           <span>
             {isTimeout ? (
               <T>
@@ -155,8 +199,9 @@ export function QuoteCard({
         </div>
         {quote.text ? (
           <div className="space-y-0.5 text-foreground">
-            <div className="text-muted-foreground text-2xs">
-              {senderLabel ? gt`${{ sender: senderLabel }}’s words` : gt`Quoted words`}
+            <div className="flex items-center gap-1 text-muted-foreground text-2xs">
+              {senderStanding ? <StandingMarkIcon standing={senderStanding} size="xs" /> : null}
+              <span>{senderLabel ? gt`${{ sender: senderLabel }}’s words` : gt`Quoted words`}</span>
             </div>
             <div className="whitespace-pre-wrap wrap-break-word">{quote.text}</div>
           </div>
@@ -165,8 +210,18 @@ export function QuoteCard({
     );
   }
 
-  const rawStanding = quoteCardStanding(quote, roster);
-  const standing: MessageStanding = rawStanding === "not_found" ? "unsigned" : rawStanding;
+  const liveOverride =
+    quoteMessageRef && sourceOverrides
+      ? findOverrideForMessage(sourceOverrides.overrides, quoteMessageRef)
+      : null;
+
+  const {
+    display: proofDisplay,
+    signature: proofSignature,
+    removedKey: quoteRemovedKey,
+  } = resolveQuoteProofDisplay(quote, roster, { localCheck, liveOverride });
+
+  const standing: MessageStanding = proofDisplay.effectiveStanding;
   const authorName =
     standing === "bad_signature"
       ? gt`Bad signature`
@@ -182,17 +237,25 @@ export function QuoteCard({
     ctx.onOpenThread(quote.source.threadId, quote.source.environmentId);
   };
 
-  const primaryAnswer = quote.answers?.[0];
-  const answerMismatch = quote.answers?.some((answer) => answer.hashMatches === false) === true;
-  const answerUnsigned =
-    quote.answers?.some((answer) => answer.covered && answer.hashMatches === undefined) === true;
+  const answersInspection = inspectQuoteAnswers(quote.answers);
+  const primaryAnswer = answersInspection.primaryAnswer;
+  const answerMismatch = answersInspection.hasMismatch;
+  const answerUncovered = answersInspection.hasUncovered;
+  const answerUncheckedHash = answersInspection.hasUncheckedHash;
 
   const wordsLong = isLongText(quote.text, LONG_WORDS_CHARS, LONG_WORDS_LINES);
   const answersLong =
-    primaryAnswer !== undefined &&
+    primaryAnswer !== null &&
     isLongText(primaryAnswer.text, LONG_ANSWERS_CHARS, LONG_ANSWERS_LINES);
 
-  const override = quote.overridden;
+  const override = liveOverride
+    ? {
+        by: liveOverride.by,
+        how: liveOverride.how,
+        at: liveOverride.at,
+        ...(liveOverride.text.trim().length > 0 ? { reason: liveOverride.text } : {}),
+      }
+    : quote.overridden;
   const isOverridden = override !== undefined;
   const carriedText = quote.found === "original" ? quote.carriedText : undefined;
   const carriedDiffers = carriedText !== undefined && carriedText !== quote.text;
@@ -202,15 +265,12 @@ export function QuoteCard({
       ? (attestedEnvironment?.label ?? quote.attestedBy)
       : null;
 
-  const {
-    display: proofDisplay,
-    signature: proofSignature,
-    removedKey: quoteRemovedKey,
-  } = resolveQuoteProofDisplay(quote, roster);
   const quoteProblem =
     proofSignature?.verdict.is === "bad"
       ? m(signatureProblemMessage(proofSignature.verdict.why, quoteRemovedKey, locale))
-      : null;
+      : localCheck?.verdict.is === "bad"
+        ? m(signatureProblemMessage(localCheck.verdict.why, null, locale))
+        : null;
 
   const statusBadge = (() => {
     if (override?.how === "withdrawn") {
@@ -246,33 +306,42 @@ export function QuoteCard({
         />
       );
     }
-    if (answerUnsigned) {
+    if (answerUncovered || answerUncheckedHash) {
       return (
         <SharedTooltipTrigger
           render={
-            <Badge variant="secondary" size="sm">
+            <Badge variant="outline" size="sm">
               <T>Answered text not signed</T>
             </Badge>
           }
-          label={gt`The signature covers only the answered message id`}
+          label={
+            answerUncovered
+              ? gt`The signature does not cover the answered message`
+              : gt`The signature covers only the answered message id`
+          }
         />
       );
     }
     if (quote.found === "carried") {
+      const carriedValid = quote.signature?.verdict.is === "valid";
       return (
         <SharedTooltipTrigger
           render={
-            <Badge variant="secondary" size="sm">
+            <Badge variant="outline" size="sm">
               <T>Original not reachable</T>
             </Badge>
           }
-          label={gt`The signature is valid, but the original server did not answer.`}
+          label={
+            carriedValid
+              ? gt`The signature is valid, but the original server did not answer.`
+              : gt`The original server did not answer.`
+          }
         />
       );
     }
     if (attestedByLabel) {
       return (
-        <Badge variant="secondary" size="sm">
+        <Badge variant="outline" size="sm">
           <T>
             According to <Var>{attestedByLabel}</Var>
           </T>
@@ -282,18 +351,45 @@ export function QuoteCard({
     return null;
   })();
 
+  const laterMessagesLabel =
+    laterFromSigner.signed === 0 && laterFromSigner.unsigned > 0
+      ? gt`${plural(
+          { count: laterFromSigner.unsigned },
+          {
+            one: part`${{ count: laterFromSigner.unsigned }} later unsigned message there`,
+            other: part`${{ count: laterFromSigner.unsigned }} later unsigned messages there`,
+          },
+        )}`
+      : laterFromSigner.unsigned > 0
+        ? gt`${plural(
+            { count: laterFromSigner.signed },
+            {
+              one: part`${{ count: laterFromSigner.signed }} later message there`,
+              other: part`${{ count: laterFromSigner.signed }} later messages there`,
+            },
+          )} and ${{ unsigned: laterFromSigner.unsigned }} unsigned`
+        : gt`${plural(
+            { count: laterFromSigner.signed },
+            {
+              one: part`${{ count: laterFromSigner.signed }} later message there`,
+              other: part`${{ count: laterFromSigner.signed }} later messages there`,
+            },
+          )}`;
+
   return (
     <div
       data-markdown-copy={copyMarkdown}
       data-quote-card={quote.found}
       data-quote-standing={standing}
       className={cn(
-        "space-y-2 rounded-xl border bg-background/70 px-3 py-2.5 text-left text-xs text-foreground",
+        "space-y-1.5 border-s-2 ps-3 py-0.5 text-left text-xs text-foreground",
         standing === "person"
-          ? "border-border border-s-2 border-s-primary/70"
-          : standing === "unsigned"
-            ? "border-border/70 border-dashed"
-            : "border-border/70",
+          ? "border-s-primary/70"
+          : standing === "bad_signature"
+            ? "border-s-warning-foreground/70"
+            : standing === "unsigned"
+              ? "border-s-border/80 border-dashed"
+              : "border-s-border",
       )}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -317,7 +413,7 @@ export function QuoteCard({
             <ProofDetailsContent
               display={proofDisplay}
               environmentId={quote.source.environmentId}
-              messageRef={quote.source.threadId.length > 0 ? quote.source : null}
+              messageRef={quoteMessageRef}
               text={quote.text}
               createdAt={quote.sentAt}
               signature={proofSignature}
@@ -333,11 +429,9 @@ export function QuoteCard({
           <button
             type="button"
             onClick={openOriginal}
-            className="inline-flex min-w-0 max-w-44 cursor-pointer items-center gap-1 truncate text-muted-foreground hover:text-foreground hover:underline"
+            className="inline-flex min-w-0 max-w-48 cursor-pointer items-center gap-1 truncate text-muted-foreground hover:text-foreground hover:underline"
           >
-            <span className="truncate">
-              <T>Original</T>
-            </span>
+            <span className="truncate">{originalThreadTitle || <T>Original</T>}</span>
             <ExternalLinkIcon aria-hidden="true" className="size-3 shrink-0" />
           </button>
         ) : null}
@@ -351,7 +445,7 @@ export function QuoteCard({
         {statusBadge ? <span className="ms-auto shrink-0">{statusBadge}</span> : null}
       </div>
 
-      {quoteProblem ? <div className="text-destructive font-medium">{quoteProblem}</div> : null}
+      {quoteProblem ? <div className="font-medium text-destructive">{quoteProblem}</div> : null}
 
       {primaryAnswer ? (
         <div className="space-y-1 border-s border-border/80 ps-2 text-muted-foreground">
@@ -413,7 +507,7 @@ export function QuoteCard({
       ) : null}
 
       {override?.how === "withdrawn" && override.reason ? (
-        <div className="flex items-baseline gap-2 border-t border-border/60 pt-1.5">
+        <div className="flex items-baseline gap-2 pt-1">
           <span className="shrink-0 text-muted-foreground">
             <T>Reason</T>
           </span>
@@ -422,7 +516,7 @@ export function QuoteCard({
       ) : null}
 
       {override?.how === "replaced" ? (
-        <div className="flex items-baseline gap-2 border-t border-border/60 pt-1.5">
+        <div className="flex items-baseline gap-2 pt-1">
           <span className="shrink-0 text-muted-foreground">
             <T>Replaced by</T>
           </span>
@@ -442,15 +536,15 @@ export function QuoteCard({
         </div>
       ) : null}
 
-      {carriedDiffers && carriedText ? (
-        <div className="space-y-1.5 border-t border-border/60 pt-1.5">
+      {carriedDiffers ? (
+        <div className="space-y-1 pt-1">
           {compareOpen ? (
-            <div className="space-y-1 rounded-md bg-muted/50 px-2.5 py-2">
+            <div className="space-y-0.5 pt-0.5">
               <div className="text-muted-foreground text-2xs">
                 {senderLabel ? gt`${{ sender: senderLabel }} sent` : gt`Passed on as`}
               </div>
               <div className="whitespace-pre-wrap wrap-break-word text-foreground">
-                {renderSimpleDiff(quote.text, carriedText)}
+                {renderQuotedWordDiff(quote.text, carriedText ?? "")}
               </div>
             </div>
           ) : null}
@@ -472,31 +566,19 @@ export function QuoteCard({
       ) : null}
 
       {laterFromSigner.signed > 0 || laterFromSigner.unsigned > 0 ? (
-        <div className="border-t border-border/60 pt-1.5">
-          <button
-            type="button"
-            onClick={openOriginal}
-            className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
-          >
-            <span>
-              {laterFromSigner.unsigned > 0
-                ? gt`${plural(
-                    { count: laterFromSigner.signed },
-                    {
-                      one: part`${{ count: laterFromSigner.signed }} later message there`,
-                      other: part`${{ count: laterFromSigner.signed }} later messages there`,
-                    },
-                  )} and ${{ unsigned: laterFromSigner.unsigned }} unsigned`
-                : gt`${plural(
-                    { count: laterFromSigner.signed },
-                    {
-                      one: part`${{ count: laterFromSigner.signed }} later message there`,
-                      other: part`${{ count: laterFromSigner.signed }} later messages there`,
-                    },
-                  )}`}
-            </span>
-            <ExternalLinkIcon aria-hidden="true" className="size-3 shrink-0" />
-          </button>
+        <div className="pt-1">
+          {canOpenOriginal ? (
+            <button
+              type="button"
+              onClick={openOriginal}
+              className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
+            >
+              <span>{laterMessagesLabel}</span>
+              <ExternalLinkIcon aria-hidden="true" className="size-3 shrink-0" />
+            </button>
+          ) : (
+            <span className="text-muted-foreground">{laterMessagesLabel}</span>
+          )}
         </div>
       ) : null}
     </div>
@@ -511,7 +593,7 @@ export function FoldedQuoteChips({
   const ctx = use(TimelineRowCtx);
   const roster = useEnvironmentRoster(ctx.activeThreadEnvironmentId);
   const gt = useGT();
-  if (records.length === 0) return null;
+  if (records.length === 0 || !roster || roster.keys.length === 0) return null;
   return (
     <span className="flex shrink-0 items-center gap-1">
       {records.slice(0, 3).map((record) => {
@@ -529,18 +611,32 @@ export function FoldedQuoteChips({
             </span>
           );
         }
+        if (quote.found === "not_found") {
+          const isTimeout = quote.reason === "timeout";
+          return (
+            <span
+              key={record.contextId}
+              className="inline-flex max-w-32 items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 text-2xs text-warning-foreground"
+            >
+              <QuoteIcon aria-hidden="true" className="size-2.5 shrink-0 text-muted-foreground" />
+              <span className="hidden truncate sm:inline">
+                {isTimeout ? gt`Timed out` : gt`Not found`}
+              </span>
+              {isTimeout ? (
+                <ClockIcon aria-hidden="true" className="size-3 shrink-0" />
+              ) : (
+                <HelpCircleIcon aria-hidden="true" className="size-3 shrink-0" />
+              )}
+            </span>
+          );
+        }
         const rawStanding = quoteCardStanding(quote, roster);
-        const standing: MessageStanding =
-          rawStanding === "not_found" ? "bad_signature" : rawStanding;
+        const standing: MessageStanding = rawStanding === "not_found" ? "unsigned" : rawStanding;
         const chipName =
-          quote.found === "not_found"
-            ? quote.reason === "timeout"
-              ? gt`Timed out`
-              : gt`Not found`
-            : standing === "bad_signature"
-              ? gt`Bad signature`
-              : (quote.signer?.person ??
-                (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`));
+          standing === "bad_signature"
+            ? gt`Bad signature`
+            : (quote.signer?.person ??
+              (quote.author.createdBy === "agent" ? gt`Agent` : gt`Unsigned`));
         return (
           <span
             key={record.contextId}

@@ -26,8 +26,10 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import {
+  isMacDesktopSigningAvailable,
   localMessageChecksAtom,
   openOverrideNotifyModal,
+  runLocalMessageCheck,
   seededDesktopKeysStateAtom,
   seededIdentityOverridesAtom,
   seededIdentityRosterAtom,
@@ -40,9 +42,10 @@ import {
   ComposerContextRecordsContext,
   ComposerContextReferenceChip,
 } from "../composerContextPresentation";
+import { readPastedComposerClipboard } from "../composerInlineTokenPaste";
 import { ComposerBannerStack } from "./ComposerBannerStack";
 import { MessageIdentityMenu } from "./MessageIdentityMenu";
-import { OverrideNotifyDialog } from "./MessageOverrideDialogs";
+import { OverrideNotifyDialog, WithdrawMessageDialog } from "./MessageOverrideDialogs";
 import { MessageStandingMark } from "./MessageStandingMark";
 import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
 import { useSigningComposerBannerItems } from "./SigningComposerBanner";
@@ -1160,6 +1163,7 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
 
   it("shows timeout wording instead of not found on quote cards, folded chips, and composer chips", async () => {
     setup();
+    appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, ROSTER]]));
     const timeoutRecord: QuoteContextRecord = {
       version: 1,
       contextId: ComposerContextId.make("quote-timeout-1"),
@@ -1209,5 +1213,287 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
       .toBeVisible();
     expect(screen.getByText(/Quote cannot be found/).query()).toBeNull();
     expect(screen.getByText("Not found", { exact: true }).query()).toBeNull();
+  });
+
+  it("Astra #13 & C5/Astra #15: gates Mac signing to darwin and keys local checks by full text/statement/armored", async () => {
+    setup();
+    const prevBridge = window.desktopBridge;
+    try {
+      (window as unknown as { desktopBridge?: unknown }).desktopBridge = {
+        getClientPlatform: () => "linux",
+        identity: { getKeysState: async () => MARA_DESKTOP_KEYS },
+      };
+      expect(isMacDesktopSigningAvailable()).toBe(false);
+
+      (window as unknown as { desktopBridge?: unknown }).desktopBridge = {
+        getClientPlatform: () => "win32",
+        identity: { getKeysState: async () => MARA_DESKTOP_KEYS },
+      };
+      expect(isMacDesktopSigningAvailable()).toBe(false);
+
+      (window as unknown as { desktopBridge?: unknown }).desktopBridge = {
+        getClientPlatform: () => "darwin",
+        identity: {
+          getKeysState: async () => MARA_DESKTOP_KEYS,
+          checkMessage: async (input: { text: string }) => ({
+            checkedAt: "2026-12-26T00:00:00.000Z",
+            fingerprint: FP_MARA,
+            verdict:
+              input.text === "Original text"
+                ? ({ is: "valid" } as const)
+                : ({ is: "bad", why: "mismatch" } as const),
+          }),
+        },
+      };
+      expect(isMacDesktopSigningAvailable()).toBe(true);
+
+      const sig = makeSignature();
+      await runLocalMessageCheck({
+        ref: TARGET_REF,
+        statement: sig.statement,
+        text: "Original text",
+        armored: sig.armored,
+      });
+      await runLocalMessageCheck({
+        ref: TARGET_REF,
+        statement: sig.statement,
+        text: "Edited text",
+        armored: sig.armored,
+      });
+      expect(appAtomRegistry.get(localMessageChecksAtom).size).toBe(2);
+    } finally {
+      (window as unknown as { desktopBridge?: unknown }).desktopBridge = prevBridge;
+    }
+  });
+
+  it("Visual H1/C6 & H2/H3/C7/M6/C9/C10/Astra #5,#6,#11,#12,#19: QuoteCard and FoldedQuoteChips regressions", async () => {
+    setup();
+    appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, EMPTY_ROSTER]]));
+    const quoteRecord: QuoteContextRecord = {
+      version: 1,
+      contextId: ComposerContextId.make("quote-empty-roster"),
+      kind: "quote",
+      label: "Ship v2",
+      request: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+      quote: {
+        found: "original",
+        source: TARGET_REF,
+        text: "do not deploy",
+        carriedText: "",
+        author: { createdBy: "user" },
+        signer: { person: "Mara Vance", github: ["maravance"], role: "person" },
+        sentAt: "2026-12-25T19:32:15.747Z",
+        signature: makeSignature(),
+        laterFromSigner: { signed: 0, unsigned: 2 },
+        answers: [
+          {
+            messageId: MessageId.make("ans-1"),
+            text: "First question",
+            covered: true,
+            hashMatches: true,
+          },
+          {
+            messageId: MessageId.make("ans-2"),
+            text: "Altered question",
+            covered: true,
+            hashMatches: false,
+          },
+        ],
+      },
+    };
+    await using emptyScreen = await render(
+      <AppAtomRegistryProvider>
+        <TimelineRowCtx value={makeTimelineCtx()}>
+          <FoldedQuoteChips records={[quoteRecord]} />
+        </TimelineRowCtx>
+      </AppAtomRegistryProvider>,
+    );
+    expect(emptyScreen.container.textContent?.trim()).toBe("");
+
+    appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, ROSTER]]));
+    const liveOverride: OverrideRecord = {
+      target: TARGET_REF,
+      by: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: REPLACEMENT_MSG_ID },
+      how: "withdrawn",
+      at: "2026-12-26T00:10:00.000Z",
+      text: "Hold off",
+      statement: { ...makeSignature().statement, kind: "retract" },
+      armored: SAMPLE_ARMORED,
+    };
+    appAtomRegistry.set(
+      seededIdentityOverridesAtom,
+      new Map([[ENV_ID, { overrides: [liveOverride] }]]),
+    );
+
+    const carriedBadRecord: QuoteContextRecord = {
+      version: 1,
+      contextId: ComposerContextId.make("quote-carried-bad"),
+      kind: "quote",
+      label: "Carried bad",
+      request: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: REPLACEMENT_MSG_ID },
+      quote: {
+        found: "carried",
+        source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: REPLACEMENT_MSG_ID },
+        text: "Carried text",
+        author: { createdBy: "user" },
+        sentAt: "2026-12-25T19:32:15.747Z",
+        signature: makeSignature({ verdict: { is: "bad", why: "mismatch" } }),
+        laterFromSigner: { signed: 0, unsigned: 2 },
+      },
+    };
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <TimelineRowCtx value={makeTimelineCtx()}>
+          <QuoteCard record={quoteRecord} />
+          <QuoteCard record={carriedBadRecord} />
+        </TimelineRowCtx>
+      </AppAtomRegistryProvider>,
+    );
+
+    await expect.element(screen.getByText("Withdrawn", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("2 later unsigned messages there").first()).toBeVisible();
+    await expect.element(screen.getByText("Altered question")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Compare" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Compare" }));
+    await expect.element(screen.getByText("do not deploy").nth(1)).toBeVisible();
+    expect(screen.getByText(/0 later messages there/).query()).toBeNull();
+  });
+
+  it("Visual H2/M7/M1/M3/M11/M15: Withdraw form layout, own key mark, short fp, Replaces link, signing banner", async () => {
+    setup();
+    using _bridge = stubFullDesktopIdentity({});
+    const FP_NORA = "223344556677889900112233445566778899AABB";
+    const multiRoster: IdentityRosterSnapshot = {
+      ...ROSTER,
+      keys: [
+        ...ROSTER.keys,
+        {
+          person: "Nora Lind",
+          github: ["noralind"],
+          role: "person",
+          fingerprint: FP_NORA,
+          publicKey: MARA_KEY.publicKey,
+          pinnedAt: "2026-12-20T00:00:00.000Z",
+          manuallyPinned: true,
+        },
+      ],
+    };
+    appAtomRegistry.set(seededIdentityRosterAtom, new Map([[ENV_ID, multiRoster]]));
+    appAtomRegistry.set(seededDesktopKeysStateAtom, MARA_DESKTOP_KEYS);
+
+    const replacesRecord: OverrideRecord = {
+      target: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MessageId.make("msg-prev") },
+      by: TARGET_REF,
+      how: "replaced",
+      at: "2026-12-26T00:00:00.000Z",
+      text: "Updated words",
+      statement: makeSignature().statement,
+      armored: SAMPLE_ARMORED,
+    };
+
+    const routeKey = `${ENV_ID}:${THREAD_ID}`;
+    setComposerSigningNotice(routeKey, {
+      kind: "signing_failed",
+      message: "Touch ID cancelled",
+      canSendUnsigned: true,
+    });
+
+    function Harness() {
+      const items = useSigningComposerBannerItems({
+        environmentId: ENV_ID,
+        routeThreadKey: routeKey,
+        onRetrySend: () => {},
+        onSendUnsigned: () => {},
+      });
+      return (
+        <>
+          <ComposerBannerStack items={items} />
+          <MessageStandingMark
+            environmentId={ENV_ID}
+            messageRef={TARGET_REF}
+            createdBy="user"
+            text="Own message"
+            createdAt="2026-12-25T19:32:15.747Z"
+            signature={makeSignature({
+              statement: {
+                ...makeSignature().statement,
+                kind: "confirm",
+                sent: "2026-12-25T19:32:15.747Z",
+                date: "2026-12-25T19:32:20.000Z",
+              },
+            })}
+            roster={multiRoster}
+            replaces={replacesRecord}
+            timestampFormat="24-hour"
+            onOpenMessageRef={() => {}}
+          />
+          <WithdrawMessageDialog
+            open={true}
+            onOpenChange={() => {}}
+            environmentId={ENV_ID}
+            target={TARGET_REF}
+            messagePreview="Original message"
+          />
+        </>
+      );
+    }
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <Harness />
+      </AppAtomRegistryProvider>,
+    );
+
+    const ownMark = screen.getByRole("button", { name: "Signed by Mara Vance" });
+    expect(ownMark.element().textContent?.trim()).toBe("");
+
+    await expect.element(screen.getByText(/Couldn't sign: Touch ID cancelled/)).toBeVisible();
+
+    const withdrawForm = page.getByRole("dialog").element().querySelector("form");
+    expect(withdrawForm?.className).toContain("contents");
+    const reasonInput = page.getByLabelText("Reason (optional)").element() as HTMLInputElement;
+    expect(reasonInput.placeholder).toBe("");
+
+    await userEvent.click(ownMark);
+    await expect.element(page.getByText("6677 8899 AABB CCDD")).toBeVisible();
+    await expect.element(page.getByText("Replaces an earlier message")).toBeVisible();
+    await expect.element(page.getByText("Sent", { exact: true })).toBeVisible();
+  });
+
+  it("M3: extracts signed blocks before restoring HTML links outside them in browser DOM", () => {
+    setup();
+    const block = signedBlock.render(
+      {
+        statement: {
+          version: 1,
+          signers: ["github:maravance" as Signer],
+          to: { environmentId: ENV_ID, threadId: THREAD_ID },
+          id: MessageId.make("msg-m3-dom"),
+          date: "2026-12-26T00:00:00.000Z",
+          kind: "message",
+          files: [],
+        },
+        text: "See docs before shipping",
+        armored: SAMPLE_ARMORED,
+      },
+      "sig",
+    );
+    const pasted = readPastedComposerClipboard({
+      getData: (type) => {
+        if (type === "text/plain") return `Check docs and\n${block}`;
+        if (type === "text/html") {
+          return `<p>Check <a href="https://example.com/outside">docs</a> and</p><pre>See <a href="https://example.com/inside">docs</a> before shipping</pre>`;
+        }
+        return "";
+      },
+    });
+    expect(pasted.context?.records).toHaveLength(1);
+    const quoteRecord = pasted.context?.records[0];
+    expect(quoteRecord?.kind).toBe("quote");
+    if (quoteRecord?.kind === "quote" && "carried" in quoteRecord.request) {
+      expect(quoteRecord.request.carried).toBe(block);
+    }
+    expect(pasted.text).toContain("[docs](https://example.com/outside)");
   });
 });

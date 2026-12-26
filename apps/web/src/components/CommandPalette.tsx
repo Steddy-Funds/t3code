@@ -1,3 +1,4 @@
+import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { buildGpgBlock } from "@t3tools/client-runtime/signed-message-ui";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -77,6 +78,7 @@ import {
   ImagesIcon,
   ScrollTextIcon,
   FileKeyIcon,
+  TextIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -1877,6 +1879,34 @@ function OpenCommandPaletteDialog(props: {
     const signature = latestSignedSignature;
     const threadEnvironmentId = activeThread.environmentId;
     const threadId = activeThread.id;
+    actionItems.push({
+      kind: "action",
+      value: "action:copy-signed-message-text-only",
+      searchTerms: ["copy", "text", "plain", "signed", "message", "without", "signature"],
+      title: gt`Copy text only`,
+      icon: <TextIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const plainText = replaceComposerContextReferences(
+          signedMessage.text,
+          (reference) => reference.label,
+        );
+        await writeTextToClipboard(plainText, {
+          target: "message text",
+          unavailableMessage: msg("Clipboard API is unavailable."),
+          failureMessage: msg("Failed to copy message text."),
+        }).then(
+          () => toastManager.add({ type: "success", title: messages(msg("Copied text")) }),
+          (error: unknown) =>
+            toastManager.add({
+              type: "error",
+              title:
+                error instanceof Error
+                  ? error.message
+                  : messages(msg("Failed to copy message text.")),
+            }),
+        );
+      },
+    });
     actionItems.push({
       kind: "action",
       value: "action:copy-signed-message-gpg",

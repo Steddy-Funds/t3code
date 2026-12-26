@@ -7,9 +7,11 @@ import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { part, plural, T, useGT, useMessages, Var, msg } from "gt-react";
 import {
   buildSignedMessageClipboard,
+  canBackSignMessage,
   extractQuoteRecordsFromContext,
   findOverriddenByMessage,
   findOverrideForMessage,
+  resolveMessageStandingDisplay,
   splitUserMessageQuotes,
 } from "@t3tools/client-runtime/signed-message-ui";
 import { findRevealRef } from "./markdownFindContext";
@@ -17,6 +19,8 @@ import {
   type EnvironmentId,
   isThreadMoveMessage,
   type MessageId,
+  type MessageStanding,
+  type ProjectId,
   type QuoteContextRecord,
   type ScheduledTaskId,
   ThreadId,
@@ -27,7 +31,7 @@ import {
   splitUserMessageFileQuotes,
 } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
-import { useQuietThreadShellSelector } from "../../state/entities";
+import { useQuietThreadProjection, useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironment, useEnvironmentMachines } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useEnvironmentQuery } from "../../state/query";
@@ -201,6 +205,9 @@ const FOLDED_BODY_CLIP_CLASS_NAME = "overflow-hidden rounded-b-2xl";
 
 const selectShellTitle = (shell: { readonly title: string } | null) =>
   shell === null ? null : shell.title.trim();
+
+const selectShellProjectId = (shell: { readonly projectId: ProjectId } | null) =>
+  shell === null ? null : shell.projectId;
 
 const BUBBLE_CHIP_CLASS_NAME =
   "[&_[data-slot=context-chip]]:[--context-chip-message-ink:var(--context-chip-message)]";
@@ -759,16 +766,25 @@ function UserTimelineRow({
   const roster = useEnvironmentRoster(ctx.activeThreadEnvironmentId);
   const overridesSnapshot = useEnvironmentOverrides(ctx.activeThreadEnvironmentId);
   const desktopKeys = useDesktopSigningKeys();
+  const threadProjectId = useQuietThreadShellSelector(ctx.threadRef, selectShellProjectId);
   const hasLocalSigningKey =
-    isMacDesktopSigningAvailable() && activeDesktopSigningKey(desktopKeys) !== null;
-  const messageRef = ctx.threadRef
-    ? {
-        environmentId: ctx.activeThreadEnvironmentId,
-        threadId: ctx.threadRef.threadId,
-        messageId: row.message.id,
-      }
-    : null;
-  const localCheck = useLocalMessageCheck(messageRef, row.message.signature?.armored);
+    isMacDesktopSigningAvailable() &&
+    activeDesktopSigningKey(desktopKeys, threadProjectId) !== null;
+  const sourceThreadId = row.projectedItem?.sourceThreadId ?? ctx.threadRef?.threadId;
+  const messageRef =
+    sourceThreadId !== undefined
+      ? {
+          environmentId: ctx.activeThreadEnvironmentId,
+          threadId: sourceThreadId,
+          messageId: row.message.id,
+        }
+      : null;
+  const localCheck = useLocalMessageCheck(
+    messageRef,
+    row.message.signature?.armored,
+    row.message.signature?.statement,
+    row.message.text,
+  );
   const messageOverride =
     messageRef && overridesSnapshot
       ? findOverrideForMessage(overridesSnapshot.overrides, messageRef)
@@ -778,6 +794,28 @@ function UserTimelineRow({
       ? findOverriddenByMessage(overridesSnapshot.overrides, messageRef)
       : null;
   const isOverridden = messageOverride !== null;
+  const firstAnswerId = row.message.signature?.statement.answers?.[0]?.id;
+  const threadProjection = useQuietThreadProjection(firstAnswerId ? ctx.threadRef : null);
+  const answersPreview = firstAnswerId
+    ? threadProjection?.projection.messages
+        .find((candidate) => candidate.id === firstAnswerId)
+        ?.text.trim()
+        .split(/\r?\n/, 1)[0]
+        ?.trim()
+    : undefined;
+  const messageCreatedBy = folded ? "agent" : (row.message.createdBy ?? "user");
+  const canBackSign = canBackSignMessage(row.message);
+  const senderStanding = resolveMessageStandingDisplay({
+    message: {
+      createdBy: messageCreatedBy,
+      signature: row.message.signature,
+      editedByAgent: row.message.context?.editedByAgent === true,
+    },
+    roster,
+    localCheck,
+    override: messageOverride,
+    replaces: messageReplaces,
+  }).effectiveStanding;
   const getConfirmPayload = useAtomCommand(identityEnvironment.getConfirmPayload, {
     reportFailure: false,
   });
@@ -785,13 +823,15 @@ function UserTimelineRow({
     reportFailure: false,
   });
   const handleSignMessage = () => {
-    if (!ctx.threadRef) return;
+    if (sourceThreadId === undefined) return;
     void confirmAndSignMessage({
       environmentId: ctx.activeThreadEnvironmentId,
-      threadId: ctx.threadRef.threadId,
+      threadId: sourceThreadId,
       messageId: row.message.id,
       text: row.message.text,
       sentAt: row.message.createdAt,
+      projectId: threadProjectId,
+      attachmentCount: (row.message.attachments ?? []).length,
       getConfirmPayload,
       confirmMessage,
     }).then((result) => {
@@ -955,7 +995,7 @@ function UserTimelineRow({
           text: row.message.text,
           signature: row.message.signature,
           environmentId: ctx.activeThreadEnvironmentId,
-          threadId: ctx.threadRef?.threadId,
+          threadId: sourceThreadId,
           messageId: row.message.id,
           records: copyRecords,
         })
@@ -1265,16 +1305,21 @@ function UserTimelineRow({
         {canReply && <MessageReplyButton messageId={row.message.id} />}
         <MessageIdentityMenu
           environmentId={ctx.activeThreadEnvironmentId}
+          projectId={threadProjectId}
           threadRef={ctx.threadRef}
-          threadId={ctx.threadRef?.threadId}
+          threadId={sourceThreadId}
           messageId={row.message.id}
           rawText={row.message.text}
           plainText={plainText}
+          copyText={copyText}
+          contextClipboardFragment={contextClipboardFragment}
+          attachmentCount={(row.message.attachments ?? []).length}
           sentAt={row.message.createdAt}
           records={copyRecords}
           signature={folded ? undefined : row.message.signature}
           isUserMessage={!folded && userMessage.attribution === null}
           editedByAgent={row.message.context?.editedByAgent === true}
+          canBackSign={canBackSign}
           hasRoster={roster !== null && roster.keys.length > 0}
         />
       </div>
@@ -1285,7 +1330,7 @@ function UserTimelineRow({
       <MessageStandingMark
         environmentId={ctx.activeThreadEnvironmentId}
         messageRef={messageRef}
-        createdBy={folded ? "agent" : "user"}
+        createdBy={messageCreatedBy}
         editedByAgent={row.message.context?.editedByAgent === true}
         text={row.message.text}
         createdAt={row.message.createdAt}
@@ -1297,13 +1342,13 @@ function UserTimelineRow({
         override={messageOverride}
         replaces={messageReplaces}
         timestampFormat={ctx.timestampFormat}
+        answersPreview={answersPreview}
         onSignMessage={
           !folded &&
           userMessage.attribution === null &&
-          row.message.context?.editedByAgent !== true &&
-          !row.message.signature &&
+          canBackSign &&
           hasLocalSigningKey &&
-          ctx.threadRef
+          sourceThreadId !== undefined
             ? handleSignMessage
             : undefined
         }
@@ -1554,6 +1599,9 @@ function UserTimelineRow({
                       signedQuotes={signedQuoteSplit.quotes}
                       overridden={isOverridden}
                       senderLabel={folded ? senderLabel : undefined}
+                      senderStanding={
+                        roster !== null && roster.keys.length > 0 ? senderStanding : undefined
+                      }
                       renderContextReference={renderContextReference}
                       skills={ctx.skills}
                       markdownCwd={ctx.markdownCwd}
@@ -1672,6 +1720,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   }>;
   overridden?: boolean;
   senderLabel?: string | undefined;
+  senderStanding?: MessageStanding | undefined;
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ProviderMentionSkill>;
   markdownCwd: string | undefined;
@@ -1681,86 +1730,87 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   const revealForFind = () => setExpanded(true);
   const revealRef = findRevealRef(revealForFind);
   const signedQuotes = props.signedQuotes ?? [];
-  const hasVisibleBody =
-    props.text.trim().length > 0 || props.quotes.length > 0 || signedQuotes.length > 0;
+  const hasProseBody = props.text.trim().length > 0 || props.quotes.length > 0;
   const { ref: contentRef, tallEnough: canCollapse } = useTallEnoughToFold(
-    props.collapsible !== false && hasVisibleBody,
+    props.collapsible !== false && hasProseBody,
   );
   const isCollapsed = canCollapse && !expanded;
   const showCollapseControl = canCollapse;
 
   return (
-    <div>
-      {hasVisibleBody ? (
-        <div
-          ref={revealRef}
-          className={cn("relative", isCollapsed && "max-h-44 overflow-hidden")}
-          data-user-message-body="true"
-          data-thread-find-text="true"
-          data-thread-find-fold={isCollapsed ? "" : undefined}
-          data-user-message-collapsed={isCollapsed ? "true" : "false"}
-          data-user-message-collapsible={canCollapse ? "true" : "false"}
-          data-user-message-fade={isCollapsed ? "true" : "false"}
-          style={
-            isCollapsed
-              ? {
-                  WebkitMaskImage: COLLAPSED_USER_MESSAGE_FADE_MASK,
-                  maskImage: COLLAPSED_USER_MESSAGE_FADE_MASK,
-                }
-              : undefined
-          }
-        >
+    <div className={signedQuotes.length > 0 ? "flex min-w-0 flex-col gap-2.5" : undefined}>
+      {hasProseBody ? (
+        <div>
           <div
-            ref={contentRef}
-            className={
-              props.quotes.length > 0 || signedQuotes.length > 0
-                ? "flex min-w-0 flex-col gap-2.5"
+            ref={revealRef}
+            className={cn("relative", isCollapsed && "max-h-44 overflow-hidden")}
+            data-user-message-body="true"
+            data-thread-find-text="true"
+            data-thread-find-fold={isCollapsed ? "" : undefined}
+            data-user-message-collapsed={isCollapsed ? "true" : "false"}
+            data-user-message-collapsible={canCollapse ? "true" : "false"}
+            data-user-message-fade={isCollapsed ? "true" : "false"}
+            style={
+              isCollapsed
+                ? {
+                    WebkitMaskImage: COLLAPSED_USER_MESSAGE_FADE_MASK,
+                    maskImage: COLLAPSED_USER_MESSAGE_FADE_MASK,
+                  }
                 : undefined
             }
           >
-            <div className={props.overridden ? "line-through opacity-70" : undefined}>
-              <UserMessageBody
-                text={props.text}
-                renderContextReference={props.renderContextReference}
-                skills={props.skills}
-                markdownCwd={props.markdownCwd}
-              />
-            </div>
-            {props.quotes.map(({ record, start }) => (
-              <div key={start} className="min-w-0">
-                {props.renderContextReference(record)}
-              </div>
-            ))}
-            {signedQuotes.map(({ record, start, source }) => (
-              <div key={`quote-${start}`} className="min-w-0">
-                <QuoteCard
-                  record={record}
-                  copyMarkdown={source}
-                  senderLabel={props.senderLabel}
-                  onExpand={() => setExpanded(true)}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
-      {showCollapseControl ? (
-        <div className="mt-1.5 flex items-center justify-end gap-2" data-user-message-footer="true">
-          {showCollapseControl ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost-muted"
-              aria-expanded={expanded}
-              data-scroll-anchor-ignore
-              onClick={() => setExpanded((value) => !value)}
-              className="-ml-1"
+            <div
+              ref={contentRef}
+              className={props.quotes.length > 0 ? "flex min-w-0 flex-col gap-2.5" : undefined}
             >
-              {expanded ? <T>Show less</T> : <T>Show full message</T>}
-            </Button>
+              {props.text.trim().length > 0 ? (
+                <div className={props.overridden ? "line-through opacity-70" : undefined}>
+                  <UserMessageBody
+                    text={props.text}
+                    renderContextReference={props.renderContextReference}
+                    skills={props.skills}
+                    markdownCwd={props.markdownCwd}
+                  />
+                </div>
+              ) : null}
+              {props.quotes.map(({ record, start }) => (
+                <div key={start} className="min-w-0">
+                  {props.renderContextReference(record)}
+                </div>
+              ))}
+            </div>
+          </div>
+          {showCollapseControl ? (
+            <div
+              className="mt-1.5 flex items-center justify-end gap-2"
+              data-user-message-footer="true"
+            >
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost-muted"
+                aria-expanded={expanded}
+                data-scroll-anchor-ignore
+                onClick={() => setExpanded((value) => !value)}
+                className="-ml-1"
+              >
+                {expanded ? <T>Show less</T> : <T>Show full message</T>}
+              </Button>
+            </div>
           ) : null}
         </div>
       ) : null}
+      {signedQuotes.map(({ record, start, source }) => (
+        <div key={`quote-${start}`} className="min-w-0">
+          <QuoteCard
+            record={record}
+            copyMarkdown={source}
+            senderLabel={props.senderLabel}
+            senderStanding={props.senderStanding}
+            onExpand={() => setExpanded(true)}
+          />
+        </div>
+      ))}
     </div>
   );
 });

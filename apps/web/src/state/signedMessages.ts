@@ -128,13 +128,18 @@ export function useSignedMessagesOnly(environmentId: EnvironmentId | null): bool
   return useAtomValue(environmentId === null ? falseAtom : signedMessagesOnlyAtom(environmentId));
 }
 
-export function getDesktopIdentityBridge(): DesktopIdentityBridge | null {
-  if (typeof window === "undefined") return null;
-  return window.desktopBridge?.identity ?? null;
+export function isMacDesktopSigningAvailable(): boolean {
+  if (typeof window === "undefined") return false;
+  const bridge = window.desktopBridge;
+  if (!bridge?.identity) return false;
+  const platform = bridge.getClientPlatform?.();
+  if (platform !== undefined && platform !== "darwin") return false;
+  return true;
 }
 
-export function isMacDesktopSigningAvailable(): boolean {
-  return getDesktopIdentityBridge() !== null;
+export function getDesktopIdentityBridge(): DesktopIdentityBridge | null {
+  if (!isMacDesktopSigningAvailable()) return null;
+  return window.desktopBridge?.identity ?? null;
 }
 
 const desktopSigningKeysAtom = Atom.make<DesktopSigningKeysState | null>(null).pipe(
@@ -142,27 +147,47 @@ const desktopSigningKeysAtom = Atom.make<DesktopSigningKeysState | null>(null).p
   Atom.withLabel("signed-messages:desktop-keys"),
 );
 
-let desktopSigningKeysLoadStarted = false;
+let desktopSigningKeysLoaded = false;
+let desktopSigningKeysInFlight: Promise<DesktopSigningKeysState | null> | null = null;
 
-async function refreshDesktopSigningKeys(): Promise<DesktopSigningKeysState | null> {
+export function setDesktopSigningKeysState(state: DesktopSigningKeysState | null): void {
+  appAtomRegistry.set(desktopSigningKeysAtom, state);
+  desktopSigningKeysLoaded = state !== null;
+}
+
+export async function refreshDesktopSigningKeys(): Promise<DesktopSigningKeysState | null> {
   const bridge = getDesktopIdentityBridge();
   if (!bridge) {
-    appAtomRegistry.set(desktopSigningKeysAtom, null);
+    setDesktopSigningKeysState(null);
     return null;
   }
-  const state = await bridge.getKeysState().catch(() => null);
-  appAtomRegistry.set(desktopSigningKeysAtom, state);
-  return state;
+  const promise = bridge.getKeysState().then(
+    (state) => {
+      if (desktopSigningKeysInFlight === promise) {
+        desktopSigningKeysInFlight = null;
+      }
+      setDesktopSigningKeysState(state);
+      return state;
+    },
+    () => {
+      if (desktopSigningKeysInFlight === promise) {
+        desktopSigningKeysInFlight = null;
+      }
+      desktopSigningKeysLoaded = false;
+      return null;
+    },
+  );
+  desktopSigningKeysInFlight = promise;
+  return promise;
 }
 
 export function useDesktopSigningKeys(): DesktopSigningKeysState | null {
   const seeded = useAtomValue(seededDesktopKeysStateAtom);
   const loaded = useAtomValue(desktopSigningKeysAtom);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads desktop signing key availability once from the Electron bridge
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads desktop signing key availability from the Electron bridge and retries if an earlier read failed
   useEffect(() => {
-    if (seeded !== null || desktopSigningKeysLoadStarted) return;
+    if (seeded !== null || desktopSigningKeysLoaded || desktopSigningKeysInFlight !== null) return;
     if (!getDesktopIdentityBridge()) return;
-    desktopSigningKeysLoadStarted = true;
     void refreshDesktopSigningKeys();
   }, [seeded]);
   return seeded ?? loaded;
@@ -172,25 +197,51 @@ export const localMessageChecksAtom = Atom.make<ReadonlyMap<string, DesktopLocal
   new Map(),
 ).pipe(Atom.keepAlive, Atom.withLabel("signed-messages:local-checks"));
 
-function localMessageCheckKey(ref: MessageRef, armored: string): string {
-  return `${ref.environmentId}:${ref.threadId}:${ref.messageId}:${armored.slice(0, 64)}`;
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`;
 }
+
+export function localMessageCheckKey(input: {
+  readonly ref: MessageRef;
+  readonly statement?: SignedStatement | undefined;
+  readonly text?: string | undefined;
+  readonly armored: string;
+}): string {
+  const statementPart = input.statement ? stableStringify(input.statement) : "";
+  const textPart = input.text ?? "";
+  return `${input.ref.environmentId}\0${input.ref.threadId}\0${input.ref.messageId}\0${statementPart}\0${textPart}\0${input.armored}`;
+}
+
+const nullLocalCheckAtom = Atom.make<DesktopLocalCheckResult | null>(null).pipe(
+  Atom.withLabel("signed-messages:local-check:null"),
+);
+
+const localMessageCheckByKeyAtom = Atom.family((key: string) =>
+  Atom.make((get) => get(localMessageChecksAtom).get(key) ?? null).pipe(
+    Atom.withLabel(`signed-messages:local-check:${key.slice(0, 48)}`),
+  ),
+);
+
+const localCheckGenerations = new Map<string, number>();
 
 export function useLocalMessageCheck(
   ref: MessageRef | null,
   armored: string | undefined,
+  statement?: SignedStatement | undefined,
+  text?: string | undefined,
 ): DesktopLocalCheckResult | null {
-  const checks = useAtomValue(localMessageChecksAtom);
-  if (!ref || !armored) return null;
-  return checks.get(localMessageCheckKey(ref, armored)) ?? null;
+  const key = ref && armored ? localMessageCheckKey({ ref, statement, text, armored }) : null;
+  return useAtomValue(key === null ? nullLocalCheckAtom : localMessageCheckByKeyAtom(key));
 }
 
-function setLocalMessageCheck(
-  ref: MessageRef,
-  armored: string,
-  result: DesktopLocalCheckResult,
-): void {
-  const key = localMessageCheckKey(ref, armored);
+function setLocalMessageCheck(key: string, result: DesktopLocalCheckResult): void {
   const next = new Map(appAtomRegistry.get(localMessageChecksAtom));
   next.set(key, result);
   appAtomRegistry.set(localMessageChecksAtom, next);
@@ -204,12 +255,16 @@ export async function runLocalMessageCheck(input: {
 }): Promise<DesktopLocalCheckResult | null> {
   const bridge = getDesktopIdentityBridge();
   if (!bridge) return null;
+  const key = localMessageCheckKey(input);
+  const generation = (localCheckGenerations.get(key) ?? 0) + 1;
+  localCheckGenerations.set(key, generation);
   const result = await bridge.checkMessage({
     statement: input.statement,
     text: input.text,
     armored: input.armored,
   });
-  setLocalMessageCheck(input.ref, input.armored, result);
+  if (localCheckGenerations.get(key) !== generation) return null;
+  setLocalMessageCheck(key, result);
   return result;
 }
 
@@ -395,6 +450,7 @@ export async function confirmAndSignMessage(input: {
 export interface ComposerReplacingMessage {
   readonly target: MessageRef;
   readonly preview: string;
+  readonly fingerprint?: string | undefined;
 }
 
 const composerReplacingMessageAtom = Atom.make<ReadonlyMap<string, ComposerReplacingMessage>>(
@@ -437,6 +493,8 @@ export type ComposerSigningNotice =
       readonly kind: "signing_failed";
       readonly message: string;
       readonly canSendUnsigned: boolean;
+      readonly onRetry?: (() => void) | undefined;
+      readonly onSendUnsigned?: (() => void) | undefined;
     }
   | {
       readonly kind: "signed_only";
@@ -487,6 +545,7 @@ export function openOverrideNotifyModal(value: PendingOverrideNotify | null): vo
 export interface StartTurnSigningOptions {
   readonly sendUnsigned?: boolean;
   readonly overrides?: MessageRef;
+  readonly signingFingerprint?: string;
 }
 
 export function withStartTurnSigningOptions<T extends Record<string, unknown>>(
@@ -500,6 +559,7 @@ export function withStartTurnSigningOptions<T extends Record<string, unknown>>(
   return {
     ...input,
     overrides: options.overrides,
+    ...(options.signingFingerprint ? { signingFingerprint: options.signingFingerprint } : {}),
   };
 }
 
@@ -538,6 +598,7 @@ export async function waitForRecordedOverride(input: {
       resolve(value);
     };
     const check = (result: AsyncResult.AsyncResult<IdentityOverridesSnapshot, unknown>) => {
+      if (result.waiting) return;
       if (AsyncResult.isSuccess(result)) {
         const override = findOverrideForMessage(result.value.overrides, input.target);
         finish(override !== null && sameMessageRef(override.by, input.by));

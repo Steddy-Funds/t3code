@@ -1,25 +1,25 @@
+import { mailDocumentsOf, withoutDocumentFiles } from "@t3tools/client-runtime/state/mailDocuments";
 import {
   linkedMailFile,
+  linkedMailFileHash,
   linkMailFiles,
   mailFileShows,
 } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
-import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
-import {
-  SelectableMarkdownText,
-  type MarkdownImageRenderer,
-} from "../../native/SelectableMarkdownText";
-import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
+import type { MarkdownImageRenderer } from "../../native/SelectableMarkdownText";
 import { ThreadMarkdownImageView } from "../threads/ThreadMarkdownImage";
+import { MailDocuments } from "./documents/MailDocuments";
+import { rewriteDocumentLinkLabels } from "./mailCommentBlocks";
 import { MailDownloadRow, MailFiles, MailInlinePicture } from "./MailPictures";
 import { useMailPins } from "./MailPins";
+import { MailCommentableMarkdown, useMailTextComments } from "./MailTextComments";
 
 const HELD_CARD_LINK =
   /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)|!?\[([^[\]\n]+)\]\(\s*card:[^\s)]+\s*\)/g;
@@ -33,21 +33,31 @@ function stripHeldCardLinks(text: string): string {
 export function MailText(props: { readonly message: AgentMailMessage; readonly text?: string }) {
   const gt = useGT();
   const { mailRef, open } = useMailPins();
-  const styles = useMarkdownPreviewStyles();
+  const { selectDocument } = useMailTextComments();
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const { message } = props;
   const { files } = message;
+  const documents = mailDocumentsOf(message);
   const linked = linkMailFiles(stripHeldCardLinks(props.text ?? message.body), files);
+  const markdown = rewriteDocumentLinkLabels(linked.text, message);
 
   const fileForHref = (href: string) => {
     const parsed = parseComposerContextHref(href);
-    return parsed === null ? undefined : linkedMailFile(files, parsed);
+    return parsed === null
+      ? { parsed: null, file: undefined }
+      : { parsed, file: linkedMailFile(files, parsed) };
   };
 
   const openFileLink = (href: string) => {
-    const file = fileForHref(href);
+    const { parsed, file } = fileForHref(href);
     if (file === undefined) {
       void tryOpenWebLink(href, "markdown-link");
+      return;
+    }
+    const targetDocument = documents.find((entry) => entry.file === file.name);
+    if (targetDocument !== undefined) {
+      const hash = parsed ? linkedMailFileHash(linked.hashes, parsed) : null;
+      selectDocument(message.seq, targetDocument.file, { scroll: true, hash });
       return;
     }
     if (file.state !== "here") return;
@@ -70,7 +80,7 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
   };
 
   const renderImage: MarkdownImageRenderer = (image) => {
-    const file = fileForHref(image.href);
+    const { file } = fileForHref(image.href);
     if (file !== undefined) {
       return mailFileShows(file) !== "download" ? (
         <MailInlinePicture message={message} file={file} />
@@ -91,25 +101,33 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
 
   return (
     <View>
-      <SelectableMarkdownText
-        markdown={linked.text}
-        textStyle={styles.nativeTextStyle}
-        writingDirection={markdownProseDirection(linked.text)}
+      <MailCommentableMarkdown
+        seq={message.seq}
+        file={null}
+        markdown={markdown}
         onLinkPress={openFileLink}
         renderImage={renderImage}
         fileContextMenu={(href) => {
-          const file = fileForHref(href);
+          const { file } = fileForHref(href);
           if (file === undefined) return undefined;
+          const targetDocument = documents.find((entry) => entry.file === file.name);
           return {
-            title: file.caption ?? file.name,
-            actions: [{ id: "open-mail-file", title: gt`Open`, disabled: file.state !== "here" }],
+            title: targetDocument?.title ?? file.caption ?? file.name,
+            actions: [
+              {
+                id: "open-mail-file",
+                title: gt`Open`,
+                disabled: targetDocument === undefined && file.state !== "here",
+              },
+            ],
           };
         }}
         onFileContextMenuAction={(href, actionId) => {
           if (actionId === "open-mail-file") openFileLink(href);
         }}
       />
-      <MailFiles message={message} named={linked.named} />
+      <MailFiles message={withoutDocumentFiles(message)} named={linked.named} />
+      <MailDocuments message={message} />
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
     </View>
   );

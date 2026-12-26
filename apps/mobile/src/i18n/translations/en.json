@@ -11194,6 +11194,7 @@
   "9b718218125680d9": "Share model reference",
   "9fe5d463353fda2c": "Copy thought",
   "a4551afb9f8ca5db": "Cite",
+  "5529da0fa280fd5f": "Comment",
   "121f65863c7ba81c": "Copy",
   "7e1af7e45a4afe12": "Copy code",
   "d10c9348f818220f": "The diagram renderer failed to load.",
@@ -12109,13 +12110,23 @@
   "b38afbf590682e5b": "Done",
   "2e32bfb2980fd31a": [
     "Removed ",
-    ["count", "plural", { "one": [["count"], " comment"], "other": [["count"], " comments"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comment"],
+        "other": [["count"], " comments"]
+      }
+    ]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " comment ready"], "other": [["count"], " comments ready"] }
+      {
+        "one": [["count"], " comment ready"],
+        "other": [["count"], " comments ready"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Clear",
@@ -13606,10 +13617,24 @@
   "bd1803359fc85c16": "The attachment could not be opened.",
   "61a3d1ef248832b0": ["Download ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " picture"], "other": [["count"], " pictures"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " picture"],
+        "other": [["count"], " pictures"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " group"], "other": [["count"], " groups"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " group"],
+        "other": [["count"], " groups"]
+      }
+    ]
   ],
   "edc466b402d35029": "Didn't arrive",
   "8ff27aa69c646f8b": "Couldn't be loaded",
@@ -13628,6 +13653,48 @@
   "3436a02646a56762": "This mail isn't in the mailbox any more",
   "260967cda133a309": "Being summarized. Until then, this is the agent's own message.",
   "31e588b657f61760": "Showing original message",
+  "38e8a35b2c51e763": "Couldn't match that selection",
+  "f7c1ba04636b4698": "Select text inside one paragraph, or long-press a heading or row.",
+  "e532fa4d373a7f47": "Choose passage",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Comment on ", ["label"]],
+  "af7899e312a4e8a6": "Add a comment…",
+  "f3722f25e8b86480": "Delete comment",
+  "55ea4384a5bea291": "Save",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " section comment"],
+        "other": [["count"], " section comments"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Long press to comment on this section",
+  "8f836df9bf16df0b": "Comment on section",
+  "759c072cd90aa78a": "Long press to comment on this row",
+  "306eafdc4f7c7318": "Comment on row",
+  "d707f985db37b8ea": ["Edit comment: ", ["text"]],
+  "5b24a3932518c9e9": ["Remove comment on ", ["label"]],
+  "359ff224b44b0637": ["Row: ", ["row"]],
+  "f4238bce6dd83f34": [
+    "Comments can contain up to",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " characters."
+  ],
+  "b7beed1b816a67ee": [
+    "You can attach up to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comments per reply."
+  ],
   "033710539906c37b": "Couldn't undo",
   "2d975d1454c5c380": "Sent",
   "a698bedbffaa97c1": ["Sent \"", ["label"], "\""],
@@ -13817,7 +13884,16 @@
   "dc39128e395b598d": "Mail waiting for you",
   "e258bd4d3514b68d": "Writing…",
   "f4ce0502b73e35f7": "Fix",
-  "877ca58843c48db2": [["count", "plural", { "=1": "1 shot", "other": [["count"], " shots"] }]],
+  "877ca58843c48db2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "1 shot",
+        "other": [["count"], " shots"]
+      }
+    ]
+  ],
   "94df02aeba320b1d": [["count"], " asks"],
   "3e6762f90d586d60": "Loading mail",
   "93e59a2de869c814": "None of your machines runs a T3 Code with a mailbox. Update one to get mail.",
@@ -14336,7 +14412,10 @@
     [
       "count",
       "plural",
-      { "one": ["Mail, ", ["count"], " waiting"], "other": ["Mail, ", ["count"], " waiting"] }
+      {
+        "one": ["Mail, ", ["count"], " waiting"],
+        "other": ["Mail, ", ["count"], " waiting"]
+      }
     ]
   ],
   "ae2a38475f21d31b": "All sections are hidden",
@@ -14346,6 +14425,13 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Threads",
   "266afba0a5935799": "Pulls",
+  "c6861240108ac6e2": "Loading document",
+  "725501dc0eb6e8bb": "Show the rest",
+  "4e6c567c255f6701": "This document didn't arrive.",
+  "3eaf38d94535fd6d": "This document is still arriving.",
+  "0b22ae1a228f0ad3": "This document couldn't be loaded.",
+  "956528642a762444": "Showing the first part of a long document.",
+  "7cc4f7bad77f0a3f": "Contents",
   "d25bb6870d32fe56": [
     "Started",
     " ",

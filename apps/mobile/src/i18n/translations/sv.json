@@ -11326,6 +11326,7 @@
   "9b718218125680d9": "Dela modellreferens",
   "9fe5d463353fda2c": "Kopiera tanke",
   "a4551afb9f8ca5db": "Citera",
+  "5529da0fa280fd5f": "Kommentera",
   "121f65863c7ba81c": "Kopiera",
   "7e1af7e45a4afe12": "Kopiera kod",
   "d10c9348f818220f": "Diagramrenderaren kunde inte läsas in.",
@@ -12242,13 +12243,23 @@
   "b38afbf590682e5b": "Klar",
   "2e32bfb2980fd31a": [
     "Tog bort ",
-    ["count", "plural", { "one": [["count"], " kommentar"], "other": [["count"], " kommentarer"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kommentar"],
+        "other": [["count"], " kommentarer"]
+      }
+    ]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " kommentar klar"], "other": [["count"], " kommentarer klara"] }
+      {
+        "one": [["count"], " kommentar klar"],
+        "other": [["count"], " kommentarer klara"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Rensa",
@@ -13731,10 +13742,24 @@
   "bd1803359fc85c16": "Bilagan kunde inte öppnas.",
   "61a3d1ef248832b0": ["Ladda ned ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " bild"], "other": [["count"], " bilder"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bild"],
+        "other": [["count"], " bilder"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " grupp"], "other": [["count"], " grupper"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " grupp"],
+        "other": [["count"], " grupper"]
+      }
+    ]
   ],
   "edc466b402d35029": "Kom inte fram",
   "8ff27aa69c646f8b": "Kunde inte läsas in",
@@ -13753,6 +13778,48 @@
   "3436a02646a56762": "Det här brevet finns inte längre i brevlådan",
   "260967cda133a309": "Sammanfattas. Tills dess är detta agentens eget meddelande.",
   "31e588b657f61760": "Visar ursprungligt meddelande",
+  "38e8a35b2c51e763": "Det gick inte att hitta markeringen",
+  "f7c1ba04636b4698": "Markera text inom ett stycke, eller tryck och håll på en rubrik eller rad.",
+  "e532fa4d373a7f47": "Välj stycke",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Kommentera ", ["label"]],
+  "af7899e312a4e8a6": "Lägg till en kommentar…",
+  "f3722f25e8b86480": "Ta bort kommentar",
+  "55ea4384a5bea291": "Spara",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " avsnittskommentar"],
+        "other": [["count"], " avsnittskommentarer"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Tryck och håll för att kommentera det här avsnittet",
+  "8f836df9bf16df0b": "Kommentera avsnitt",
+  "759c072cd90aa78a": "Tryck och håll för att kommentera den här raden",
+  "306eafdc4f7c7318": "Kommentera rad",
+  "d707f985db37b8ea": ["Redigera kommentar: ", ["text"]],
+  "5b24a3932518c9e9": ["Ta bort kommentar på ", ["label"]],
+  "359ff224b44b0637": ["Rad: ", ["row"]],
+  "f4238bce6dd83f34": [
+    "Kommentarer får innehålla högst",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tecken."
+  ],
+  "b7beed1b816a67ee": [
+    "Du kan bifoga upp till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kommentarer per svar."
+  ],
   "033710539906c37b": "Kunde inte ångra",
   "2d975d1454c5c380": "Skickat",
   "a698bedbffaa97c1": ["”", ["label"], "” skickat"],
@@ -13945,7 +14012,14 @@
   "e258bd4d3514b68d": "Skrivs…",
   "f4ce0502b73e35f7": "Åtgärd",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " skärmbild"], "other": [["count"], " skärmbilder"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skärmbild"],
+        "other": [["count"], " skärmbilder"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " frågor"],
   "3e6762f90d586d60": "Läser in post",
@@ -14465,7 +14539,10 @@
     [
       "count",
       "plural",
-      { "one": ["Post, ", ["count"], " väntar"], "other": ["Post, ", ["count"], " väntar"] }
+      {
+        "one": ["Post, ", ["count"], " väntar"],
+        "other": ["Post, ", ["count"], " väntar"]
+      }
     ]
   ],
   "ae2a38475f21d31b": "Alla avsnitt är dolda",
@@ -14475,6 +14552,13 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Trådar",
   "266afba0a5935799": "PR",
+  "c6861240108ac6e2": "Läser in dokument",
+  "725501dc0eb6e8bb": "Visa resten",
+  "4e6c567c255f6701": "Det här dokumentet kom inte fram.",
+  "3eaf38d94535fd6d": "Det här dokumentet är fortfarande på väg.",
+  "0b22ae1a228f0ad3": "Det här dokumentet kunde inte läsas in.",
+  "956528642a762444": "Visar den första delen av ett långt dokument.",
+  "7cc4f7bad77f0a3f": "Innehåll",
   "d25bb6870d32fe56": [
     "Startad",
     " ",

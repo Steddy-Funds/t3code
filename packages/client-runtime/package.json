@@ -1065,6 +1065,10 @@
       "types": "./src/state/mailbox.ts",
       "default": "./src/state/mailbox.ts"
     },
+    "./state/mailDocuments": {
+      "types": "./src/state/mailDocuments.ts",
+      "default": "./src/state/mailDocuments.ts"
+    },
     "./state/mailFiles": {
       "types": "./src/state/mailFiles.ts",
       "default": "./src/state/mailFiles.ts"
@@ -1080,6 +1084,10 @@
     "./state/mailReply": {
       "types": "./src/state/mailReply.ts",
       "default": "./src/state/mailReply.ts"
+    },
+    "./state/mailTextComments": {
+      "types": "./src/state/mailTextComments.ts",
+      "default": "./src/state/mailTextComments.ts"
     },
     "./state/servedSites": {
       "types": "./src/state/servedSites.ts",

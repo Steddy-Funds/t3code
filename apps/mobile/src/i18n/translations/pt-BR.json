@@ -11426,6 +11426,7 @@
   "9b718218125680d9": "Compartilhar referência do modelo",
   "9fe5d463353fda2c": "Copiar raciocínio",
   "a4551afb9f8ca5db": "Citar",
+  "5529da0fa280fd5f": "Comentar",
   "121f65863c7ba81c": "Copiar",
   "7e1af7e45a4afe12": "Copiar código",
   "d10c9348f818220f": "Falha ao carregar o renderizador de diagramas.",
@@ -12343,14 +12344,20 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " comentário removido"], "other": [["count"], " comentários removidos"] }
+      {
+        "one": [["count"], " comentário removido"],
+        "other": [["count"], " comentários removidos"]
+      }
     ]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " comentário pronto"], "other": [["count"], " comentários prontos"] }
+      {
+        "one": [["count"], " comentário pronto"],
+        "other": [["count"], " comentários prontos"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Limpar",
@@ -13863,10 +13870,24 @@
   "bd1803359fc85c16": "Não foi possível abrir o anexo.",
   "61a3d1ef248832b0": ["Baixar ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " imagem"], "other": [["count"], " imagens"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagem"],
+        "other": [["count"], " imagens"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " grupo"], "other": [["count"], " grupos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " grupo"],
+        "other": [["count"], " grupos"]
+      }
+    ]
   ],
   "edc466b402d35029": "Não chegou",
   "8ff27aa69c646f8b": "Não foi possível carregar",
@@ -13885,6 +13906,48 @@
   "3436a02646a56762": "Esta mensagem não está mais na caixa",
   "260967cda133a309": "Sendo resumida. Até lá, esta é a mensagem do próprio agente.",
   "31e588b657f61760": "Exibindo mensagem original",
+  "38e8a35b2c51e763": "Não foi possível encontrar essa seleção",
+  "f7c1ba04636b4698": "Selecione texto dentro de um parágrafo ou mantenha pressionado um título ou uma linha.",
+  "e532fa4d373a7f47": "Escolher trecho",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Comentar em ", ["label"]],
+  "af7899e312a4e8a6": "Adicione um comentário…",
+  "f3722f25e8b86480": "Excluir comentário",
+  "55ea4384a5bea291": "Salvar",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentário de seção"],
+        "other": [["count"], " comentários de seção"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Mantenha pressionado para comentar nesta seção",
+  "8f836df9bf16df0b": "Comentar na seção",
+  "759c072cd90aa78a": "Mantenha pressionado para comentar nesta linha",
+  "306eafdc4f7c7318": "Comentar na linha",
+  "d707f985db37b8ea": ["Editar comentário: ", ["text"]],
+  "5b24a3932518c9e9": ["Remover comentário em ", ["label"]],
+  "359ff224b44b0637": ["Linha: ", ["row"]],
+  "f4238bce6dd83f34": [
+    "Comentários podem ter até",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " caracteres."
+  ],
+  "b7beed1b816a67ee": [
+    "Você pode anexar até ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comentários por resposta."
+  ],
   "033710539906c37b": "Não foi possível desfazer",
   "2d975d1454c5c380": "Enviada",
   "a698bedbffaa97c1": ["\"", ["label"], "\" enviado"],
@@ -14077,7 +14140,14 @@
   "e258bd4d3514b68d": "Escrevendo…",
   "f4ce0502b73e35f7": "Correção",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " captura"], "other": [["count"], " capturas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " captura"],
+        "other": [["count"], " capturas"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " perguntas"],
   "3e6762f90d586d60": "Carregando mensagens",
@@ -14630,6 +14700,13 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Threads",
   "266afba0a5935799": "PRs",
+  "c6861240108ac6e2": "Carregando documento",
+  "725501dc0eb6e8bb": "Mostrar o restante",
+  "4e6c567c255f6701": "Este documento não chegou.",
+  "3eaf38d94535fd6d": "Este documento ainda está chegando.",
+  "0b22ae1a228f0ad3": "Não foi possível carregar este documento.",
+  "956528642a762444": "Mostrando a primeira parte de um documento longo.",
+  "7cc4f7bad77f0a3f": "Sumário",
   "d25bb6870d32fe56": [
     "Iniciado",
     " ",

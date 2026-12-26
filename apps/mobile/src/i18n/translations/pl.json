@@ -12282,6 +12282,7 @@
   "9b718218125680d9": "Udostępnij odwołanie do modelu",
   "9fe5d463353fda2c": "Kopiuj myśl",
   "a4551afb9f8ca5db": "Cytuj",
+  "5529da0fa280fd5f": "Skomentuj",
   "121f65863c7ba81c": "Skopiuj",
   "7e1af7e45a4afe12": "Skopiuj kod",
   "d10c9348f818220f": "Nie udało się wczytać renderera diagramów.",
@@ -15054,6 +15055,50 @@
   "3436a02646a56762": "Tej wiadomości nie ma już w skrzynce",
   "260967cda133a309": "Trwa podsumowywanie. Do tego czasu widzisz wiadomość samego agenta.",
   "31e588b657f61760": "Wyświetlanie oryginalnej wiadomości",
+  "38e8a35b2c51e763": "Nie udało się dopasować tego zaznaczenia",
+  "f7c1ba04636b4698": "Zaznacz tekst w obrębie jednego akapitu albo przytrzymaj nagłówek lub wiersz.",
+  "e532fa4d373a7f47": "Wybierz fragment",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Skomentuj ", ["label"]],
+  "af7899e312a4e8a6": "Dodaj komentarz…",
+  "f3722f25e8b86480": "Usuń komentarz",
+  "55ea4384a5bea291": "Zapisz",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " komentarze do sekcji"],
+        "many": [["count"], " komentarzy do sekcji"],
+        "one": [["count"], " komentarz do sekcji"],
+        "other": [["count"], " komentarzy do sekcji"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Przytrzymaj, aby skomentować tę sekcję",
+  "8f836df9bf16df0b": "Skomentuj sekcję",
+  "759c072cd90aa78a": "Przytrzymaj, aby skomentować ten wiersz",
+  "306eafdc4f7c7318": "Skomentuj wiersz",
+  "d707f985db37b8ea": ["Edytuj komentarz: ", ["text"]],
+  "5b24a3932518c9e9": ["Usuń komentarz do ", ["label"]],
+  "359ff224b44b0637": ["Wiersz: ", ["row"]],
+  "f4238bce6dd83f34": [
+    "Komentarze mogą zawierać do",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " znaków."
+  ],
+  "b7beed1b816a67ee": [
+    "Możesz dołączyć maksymalnie ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " komentarzy na odpowiedź."
+  ],
   "033710539906c37b": "Nie udało się cofnąć",
   "2d975d1454c5c380": "Wysłano",
   "a698bedbffaa97c1": ["Wysłano „", ["label"], "”"],
@@ -15831,6 +15876,13 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Wątki",
   "266afba0a5935799": "Pulle",
+  "c6861240108ac6e2": "Wczytywanie dokumentu",
+  "725501dc0eb6e8bb": "Pokaż resztę",
+  "4e6c567c255f6701": "Ten dokument nie dotarł.",
+  "3eaf38d94535fd6d": "Ten dokument jest jeszcze w drodze.",
+  "0b22ae1a228f0ad3": "Nie udało się wczytać tego dokumentu.",
+  "956528642a762444": "Wyświetlono początek długiego dokumentu.",
+  "7cc4f7bad77f0a3f": "Spis treści",
   "d25bb6870d32fe56": [
     "Rozpoczęto",
     " ",

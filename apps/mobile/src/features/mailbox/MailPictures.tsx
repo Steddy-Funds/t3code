@@ -97,10 +97,12 @@ function MailPictureTile(props: {
   readonly file: MailFileView;
   readonly fit: "tile" | "whole";
   readonly nearViewport?: boolean;
+  readonly onOpenPicture?: ((seq: number, file: string) => void) | undefined;
 }) {
   const gt = useGT();
   const { mailRef, open } = useMailPins();
-  const { message, file, fit } = props;
+  const { message, file, fit, onOpenPicture } = props;
+  const openPicture = onOpenPicture ?? open;
   const nearViewport = props.nearViewport ?? true;
   const resource =
     nearViewport && file.state === "here"
@@ -121,7 +123,7 @@ function MailPictureTile(props: {
         accessibilityLabel={isVideo ? gt`Play ${{ name }}` : gt`Open ${{ name }}`}
         accessibilityState={{ disabled: file.state !== "here" }}
         disabled={file.state !== "here"}
-        onPress={() => open(message.seq, file.name)}
+        onPress={() => openPicture(message.seq, file.name)}
         style={
           fit === "tile"
             ? { aspectRatio: 8 / 5, width: "100%" }
@@ -179,10 +181,16 @@ function MailPictureTile(props: {
 export function MailInlinePicture(props: {
   readonly message: AgentMailMessage;
   readonly file: MailFileView;
+  readonly onOpenPicture?: ((seq: number, file: string) => void) | undefined;
 }) {
   return (
     <View className="my-2 gap-1.5">
-      <MailPictureTile message={props.message} file={props.file} fit="whole" />
+      <MailPictureTile
+        message={props.message}
+        file={props.file}
+        fit="whole"
+        onOpenPicture={props.onOpenPicture}
+      />
       {props.file.caption ? (
         <Text textRole="caption" className="text-foreground-muted">
           {props.file.caption}

@@ -1,4 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
+import { mailDocumentTitleForComment } from "@t3tools/client-runtime/state/mailDocuments";
+import {
+  canCommentOnMailTextTarget,
+  isMailTextComment,
+  type MailTextAnchor,
+  type MailTextComment,
+  mailTextCommentLabel,
+  mailTextCommentsOn,
+  mailTextSourceKey,
+  type MailTextTarget,
+  parseMailTextSourceKey,
+  withMailTextComment,
+  withMailTextCommentsBack,
+  withoutMailTextComments,
+  withUpdatedMailTextComment,
+} from "@t3tools/client-runtime/state/mailTextComments";
 import {
   COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
   type EnvironmentId,
@@ -46,23 +62,10 @@ import { Button } from "../ui/button";
 import { Popover, PopoverPopup } from "../ui/popover";
 import { usePortalContainer } from "../ui/portal-container";
 import {
-  canCommentOnMailTextTarget,
   captureMailSectionAnchor,
   captureMailSelectionAnchor,
-  isMailTextComment,
-  type MailTextAnchor,
-  type MailTextComment,
-  mailTextCommentLabel,
-  mailTextCommentsOn,
-  mailTextSourceKey,
-  type MailTextTarget,
-  parseMailTextSourceKey,
   type ResolvedMailTextComment,
   resolveMailTextComment,
-  withMailTextComment,
-  withMailTextCommentsBack,
-  withoutMailTextComments,
-  withUpdatedMailTextComment,
 } from "./mailTextComments.logic";
 
 const PASSIVE_HIGHLIGHT_NAME = "t3-mail-text-comment";
@@ -199,23 +202,6 @@ function formatAnchorLabel(
   return preferHeading && on.heading?.trim() ? on.heading : parsed.label;
 }
 
-function documentTitleForComment(
-  messages: ReadonlyArray<MailMessageView>,
-  comment: MailTextComment,
-): string | null {
-  const file = comment.on.file;
-  if (file === null) return null;
-  const message = messages.find((entry) => entry.by === "agent" && entry.seq === comment.seq);
-  if (message?.by !== "agent") return null;
-  return (
-    message.documents?.find((document) => document.file === file)?.title ??
-    Object.values(message.cards ?? {}).find(
-      ({ full }) => full.preset === "document" && full.file === file,
-    )?.title ??
-    null
-  );
-}
-
 export function useMailTextCommentLabel(
   comment: MailComment,
   fallbackMessages?: ReadonlyArray<MailMessageView>,
@@ -225,7 +211,7 @@ export function useMailTextCommentLabel(
   if (!isMailTextComment(comment)) return null;
   const base = formatAnchorLabel(gt, comment.on, true);
   const messages = ctx?.messages ?? fallbackMessages;
-  const docTitle = messages ? documentTitleForComment(messages, comment) : null;
+  const docTitle = messages ? mailDocumentTitleForComment(messages, comment) : null;
   if (!docTitle) return base;
   if (!base || base.trim() === docTitle.trim()) return docTitle;
   return `${docTitle} · ${base}`;

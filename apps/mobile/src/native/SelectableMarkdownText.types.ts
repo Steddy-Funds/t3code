@@ -80,6 +80,12 @@ export interface SelectableMarkdownTextProps {
   readonly preserveSoftBreaks?: boolean;
   readonly onLinkPress?: (href: string) => void;
   readonly onCiteText?: (text: string) => void;
+  /** Adds Comment to the selection menu; `start` and `end` are offsets in its block. */
+  readonly onCommentSelection?: (selection: {
+    readonly text: string;
+    readonly start: number;
+    readonly end: number;
+  }) => void;
   readonly onCopyThought?: () => void;
   /** Adds Read from here to the selection menu; `start` is where it starts in its block. */
   readonly onReadFromSelection?: (selection: {

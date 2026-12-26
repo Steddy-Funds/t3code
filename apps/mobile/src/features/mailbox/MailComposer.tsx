@@ -38,6 +38,7 @@ import { ComposerAttachmentButton } from "../threads/ComposerAttachmentButton";
 import { useReaderClock } from "../threads/useMessageTimeFormatter";
 import { MailCommentStrip } from "./MailCommentStrip";
 import type { MailRef } from "./mailDraft";
+import { useMailTextCommentsSettlement } from "./MailTextComments";
 import type { LocalMailUploadFile } from "./mailUpload";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -74,6 +75,7 @@ export function MailComposer(props: {
     control;
   const { text } = reply;
   const files = filesWithoutMarkedCopies(reply);
+  const textComments = useMailTextCommentsSettlement();
   const locked = sending || !canReply;
   const sendLocked = locked || awayReason !== null;
   const { presentation } = useEnvironmentPresentation(mailRef.environmentId);
@@ -100,10 +102,19 @@ export function MailComposer(props: {
       return;
     }
     const chip = chips.find((each) => each.action === action);
-    if (chip) void send(text, seen, chip);
+    if (chip) {
+      if (!textComments.settleBeforeSend()) return;
+      void send(text, seen, chip);
+    }
   };
 
-  const submitDisabled = sendLocked || uploads.length > 0 || control.isEmpty;
+  const handleSubmit = () => {
+    if (!textComments.settleBeforeSend()) return;
+    void send(text, seen);
+  };
+
+  const submitDisabled =
+    sendLocked || uploads.length > 0 || (control.isEmpty && !textComments.hasPendingComment);
 
   const handlePickMedia = async (source: ComposerMediaSource) => {
     const picked = await pickComposerMedia({
@@ -267,7 +278,7 @@ export function MailComposer(props: {
                 icon="arrow.up"
                 variant="primary"
                 disabled={submitDisabled}
-                onPress={() => void send(text, seen)}
+                onPress={handleSubmit}
               />
             )}
           </View>

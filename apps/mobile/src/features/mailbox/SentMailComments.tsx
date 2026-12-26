@@ -1,11 +1,12 @@
 import type { MailComment } from "@t3tools/contracts";
-import { markdownProseDirection } from "@t3tools/shared/textDirection";
+import { markdownProseDirection, textDirection } from "@t3tools/shared/textDirection";
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { useMailCommentPlaceName, useMailPins } from "./MailPins";
+import { useMailTextCommentLabel, useWaitingTextComment } from "./MailTextComments";
 
 const SHOWN_AT_FIRST = 4;
 
@@ -43,19 +44,24 @@ export function SentMailComments(props: { readonly comments: ReadonlyArray<MailC
 }
 
 function SentComment(props: { readonly comment: MailComment }) {
-  const { open } = useMailPins();
+  const { open, messages } = useMailPins();
   const { comment } = props;
-  const about = useMailCommentPlaceName(comment);
+  const place = useMailCommentPlaceName(comment);
+  const textLabel = useMailTextCommentLabel(comment, messages);
+  const textTarget = useWaitingTextComment(comment);
+  const about = textLabel ?? place;
   const { id, seq, on, text } = comment;
   const direction = markdownProseDirection(text);
+  const aboutDirection = textDirection(about);
+  const onOpen = on.what === "picture" ? () => open(seq, on.file, id) : textTarget?.open;
 
   return (
     <View className="gap-0.5">
-      {on.what === "picture" ? (
+      {onOpen ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={about}
-          onPress={() => open(seq, on.file, id)}
+          onPress={onOpen}
           hitSlop={4}
           className="self-start active:opacity-70"
         >
@@ -63,12 +69,18 @@ function SentComment(props: { readonly comment: MailComment }) {
             textRole="caption"
             numberOfLines={1}
             className="font-t3-medium text-primary-text underline"
+            style={aboutDirection ? { writingDirection: aboutDirection } : undefined}
           >
             {about}
           </Text>
         </Pressable>
       ) : (
-        <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+        <Text
+          textRole="caption"
+          numberOfLines={1}
+          className="text-foreground-muted"
+          style={aboutDirection ? { writingDirection: aboutDirection } : undefined}
+        >
           {about}
         </Text>
       )}

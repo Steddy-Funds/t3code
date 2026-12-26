@@ -7,6 +7,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useMailCommentPlaceName, useMailPins } from "./MailPins";
+import { useWaitingTextComment } from "./MailTextComments";
 
 const SHOWN_AT_FIRST = 2;
 
@@ -150,9 +151,13 @@ function WaitingComment(props: { readonly comment: MailComment; readonly divider
   const gt = useGT();
   const { open, remove, canComment } = useMailPins();
   const { comment, divider } = props;
-  const about = useMailCommentPlaceName(comment);
+  const place = useMailCommentPlaceName(comment);
+  const textTarget = useWaitingTextComment(comment);
+  const about = textTarget?.label ?? place;
   const { id, seq, text, on } = comment;
+  const onOpen = on.what === "picture" ? () => open(seq, on.file, id) : textTarget?.open;
   const direction = textDirection(text);
+  const aboutDirection = textDirection(about);
 
   const rowContent = (
     <View className="min-w-0 flex-1 flex-row items-baseline gap-2">
@@ -160,6 +165,7 @@ function WaitingComment(props: { readonly comment: MailComment; readonly divider
         textRole="caption"
         numberOfLines={1}
         className="max-w-[48%] shrink-0 font-t3-medium text-foreground"
+        style={aboutDirection ? { writingDirection: aboutDirection } : undefined}
       >
         {about}
       </Text>
@@ -183,11 +189,11 @@ function WaitingComment(props: { readonly comment: MailComment; readonly divider
           : "flex-row items-center gap-2 px-3.5 py-2"
       }
     >
-      {on.what === "picture" ? (
+      {onOpen ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${about}: ${text}`}
-          onPress={() => open(seq, on.file, id)}
+          onPress={onOpen}
           className="min-h-[28px] min-w-0 flex-1 justify-center active:opacity-70"
         >
           {rowContent}

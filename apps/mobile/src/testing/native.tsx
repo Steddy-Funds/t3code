@@ -1,5 +1,5 @@
 import type { CSSProperties, ElementType, ReactNode, Ref } from "react";
-import { createContext, useLayoutEffect, useState } from "react";
+import { createContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type AccessibilityState = {
   readonly busy?: boolean;
@@ -9,13 +9,24 @@ type AccessibilityState = {
   readonly selected?: boolean;
 };
 
+type AccessibilityAction = {
+  readonly name: string;
+  readonly label?: string;
+};
+
 type HostProps = {
+  readonly accessibilityActions?: ReadonlyArray<AccessibilityAction>;
   readonly accessibilityElementsHidden?: boolean;
+  readonly accessibilityHint?: string;
   readonly accessibilityLabel?: string;
   readonly accessibilityRole?: string;
   readonly accessibilityState?: AccessibilityState;
   readonly children?: ReactNode | ((state: { readonly pressed: boolean }) => ReactNode);
   readonly disabled?: boolean;
+  readonly onAccessibilityAction?: (event: {
+    readonly nativeEvent: { readonly actionName: string };
+  }) => void;
+  readonly onLongPress?: () => void;
   readonly onPress?: () => void;
   readonly ref?: Ref<HTMLElement>;
 };
@@ -25,15 +36,27 @@ const hostAttributes = (props: HostProps) => ({
   role: props.accessibilityRole,
   "aria-busy": props.accessibilityState?.busy,
   "aria-checked": props.accessibilityState?.checked,
+  "aria-description": props.accessibilityHint,
   "aria-disabled": props.disabled || props.accessibilityState?.disabled || undefined,
   "aria-expanded": props.accessibilityState?.expanded,
   "aria-hidden": props.accessibilityElementsHidden,
   "aria-label": props.accessibilityLabel,
   "aria-selected": props.accessibilityState?.selected,
+  "data-accessibility-actions": props.accessibilityActions
+    ? props.accessibilityActions.map((action) => `${action.name}:${action.label ?? ""}`).join("|")
+    : undefined,
+  "data-long-pressable": props.onLongPress ? "true" : undefined,
 });
 
 const content = ({ children }: HostProps) =>
   typeof children === "function" ? children({ pressed: false }) : children;
+
+function assignRef<Value>(ref: Ref<Value> | undefined, value: Value | null) {
+  if (typeof ref === "function") ref(value);
+  else if (ref && typeof ref === "object" && "current" in ref) {
+    (ref as { current: Value | null }).current = value;
+  }
+}
 
 export function View(props: HostProps) {
   return <div {...hostAttributes(props)}>{content(props)}</div>;
@@ -44,9 +67,241 @@ export function Text(props: HostProps) {
 }
 
 export function Pressable(props: HostProps) {
+  const elementRef = useRef<HTMLDivElement | null>(null);
+  const { disabled, onAccessibilityAction, onLongPress, onPress } = props;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dispatches synthetic VoiceOver/TalkBack accessibility actions in jsdom screen tests
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element || !onAccessibilityAction) return;
+    const handleAction = (event: Event) => {
+      if (disabled) return;
+      const detail = (event as CustomEvent<{ readonly actionName?: string }>).detail;
+      if (typeof detail?.actionName === "string") {
+        onAccessibilityAction({ nativeEvent: { actionName: detail.actionName } });
+      }
+    };
+    element.addEventListener("t3-accessibility-action", handleAction);
+    return () => element.removeEventListener("t3-accessibility-action", handleAction);
+  }, [disabled, onAccessibilityAction]);
+
   return (
-    <div {...hostAttributes(props)} onClick={props.disabled ? undefined : props.onPress}>
+    <div
+      {...hostAttributes(props)}
+      ref={(node) => {
+        elementRef.current = node;
+        assignRef(props.ref as Ref<HTMLDivElement> | undefined, node);
+      }}
+      onClick={disabled ? undefined : onPress}
+      onContextMenu={
+        disabled || !onLongPress
+          ? undefined
+          : (event) => {
+              event.preventDefault();
+              onLongPress();
+            }
+      }
+    >
       {content(props)}
+    </div>
+  );
+}
+
+export function TextInput(props: {
+  readonly accessibilityLabel?: string;
+  readonly editable?: boolean;
+  readonly maxLength?: number;
+  readonly onBlur?: () => void;
+  readonly onChangeText?: (text: string) => void;
+  readonly onFocus?: () => void;
+  readonly placeholder?: string;
+  readonly value?: string;
+}) {
+  return (
+    <textarea
+      aria-label={props.accessibilityLabel}
+      disabled={props.editable === false}
+      maxLength={props.maxLength}
+      placeholder={props.placeholder}
+      value={props.value ?? ""}
+      onChange={(event) => props.onChangeText?.(event.currentTarget.value)}
+      onFocus={props.onFocus}
+      onBlur={props.onBlur}
+    />
+  );
+}
+
+export function FormSheet(props: {
+  readonly isOpen?: boolean;
+  readonly onDismiss?: () => void;
+  readonly onNativeDismiss?: () => void;
+  readonly children?: ReactNode;
+}) {
+  const { isOpen = true, onDismiss, onNativeDismiss, children } = props;
+  const wasOpenRef = useRef(isOpen);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mimics native FormSheet onDismiss callback when Sheet toggles isOpen to false
+  useEffect(() => {
+    if (wasOpenRef.current && !isOpen) {
+      onDismiss?.();
+      onNativeDismiss?.();
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen, onDismiss, onNativeDismiss]);
+
+  if (!isOpen) return null;
+  return <div data-form-sheet="">{children}</div>;
+}
+
+export function Modal(props: { readonly visible?: boolean; readonly children?: ReactNode }) {
+  if (props.visible === false) return null;
+  return <div data-modal="">{props.children}</div>;
+}
+
+export function ScreenStackHeaderConfig(props: {
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly headerRightBarButtonItems?: ReadonlyArray<{
+    readonly identifier?: string;
+    readonly accessibilityLabel?: string;
+    readonly disabled?: boolean;
+    readonly onPress?: () => void;
+  }>;
+}) {
+  return (
+    <div data-sheet-header="">
+      {props.title ? <span role="heading">{props.title}</span> : null}
+      {props.subtitle ? <span>{props.subtitle}</span> : null}
+      {props.headerRightBarButtonItems?.map((item, index) => (
+        <Pressable
+          key={item.identifier ?? index}
+          accessibilityRole="button"
+          accessibilityLabel={item.accessibilityLabel}
+          disabled={item.disabled}
+          onPress={item.onPress}
+        />
+      ))}
+    </div>
+  );
+}
+
+interface MarkdownSegment {
+  readonly kind: "text" | "link";
+  readonly start: number;
+  readonly text: string;
+  readonly href?: string;
+}
+
+function parseStandInMarkdown(markdown: string): {
+  readonly segments: ReadonlyArray<MarkdownSegment>;
+  readonly plainText: string;
+} {
+  const segments: MarkdownSegment[] = [];
+  const plainParts: string[] = [];
+  const linkPattern = /(?<!!)\[([^[\]]+)\]\(([^)\s]+)\)/g;
+  const stripInline = (raw: string) =>
+    raw.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
+  let lastIndex = 0;
+  for (const match of markdown.matchAll(linkPattern)) {
+    const start = match.index;
+    if (start > lastIndex) {
+      const text = stripInline(markdown.slice(lastIndex, start));
+      segments.push({ kind: "text", start: lastIndex, text });
+      plainParts.push(text);
+    }
+    const label = stripInline(match[1] ?? "").replace(/\\([[\]\\])/g, "$1");
+    const href = match[2] ?? "";
+    segments.push({ kind: "link", start, text: label, href });
+    plainParts.push(label);
+    lastIndex = start + match[0].length;
+  }
+  if (lastIndex < markdown.length) {
+    const text = stripInline(markdown.slice(lastIndex));
+    segments.push({ kind: "text", start: lastIndex, text });
+    plainParts.push(text);
+  }
+  return { segments, plainText: plainParts.join("") };
+}
+
+export function EnrichedMarkdownText(props: {
+  readonly markdown: string;
+  readonly onLinkPress?: (event: { readonly url: string }) => void;
+  readonly contextMenuItems?: ReadonlyArray<{
+    readonly text: string;
+    readonly icon?: string;
+    readonly onPress: (event: {
+      readonly text: string;
+      readonly selection: { readonly start: number; readonly end: number };
+    }) => void;
+  }>;
+  readonly highlights?: ReadonlyArray<{
+    readonly start: number;
+    readonly end: number;
+    readonly color: string;
+  }>;
+  readonly onRenderedTextChange?: (event: {
+    readonly text: string;
+    readonly blocks: ReadonlyArray<{
+      readonly type: "text";
+      readonly start: number;
+      readonly end: number;
+    }>;
+  }) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const { segments, plainText } = parseStandInMarkdown(props.markdown);
+  const { onRenderedTextChange } = props;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notifies listeners of rendered plain text just as native EnrichedMarkdownText does after layout
+  useLayoutEffect(() => {
+    onRenderedTextChange?.({
+      text: plainText,
+      blocks: [{ type: "text", start: 0, end: plainText.length }],
+    });
+  }, [onRenderedTextChange, plainText]);
+
+  return (
+    <div
+      ref={containerRef}
+      data-enriched-markdown=""
+      data-highlights={props.highlights ? JSON.stringify(props.highlights) : undefined}
+    >
+      <span>
+        {segments.map((segment) =>
+          segment.kind === "link" && segment.href ? (
+            <a
+              key={`link-${segment.start}`}
+              href={segment.href}
+              onClick={(event) => {
+                event.preventDefault();
+                props.onLinkPress?.({ url: segment.href! });
+              }}
+            >
+              {segment.text}
+            </a>
+          ) : (
+            <span key={`text-${segment.start}`}>{segment.text}</span>
+          ),
+        )}
+      </span>
+      {props.contextMenuItems?.map((item) => (
+        <button
+          key={item.text}
+          type="button"
+          data-selection-menu-item={item.text}
+          onClick={() => {
+            const host = containerRef.current;
+            const selectedText = host?.dataset.selectedText ?? plainText;
+            const parsedStart = Number(host?.dataset.selectedStart);
+            const parsedEnd = Number(host?.dataset.selectedEnd);
+            const start = Number.isFinite(parsedStart) ? parsedStart : 0;
+            const end = Number.isFinite(parsedEnd) ? parsedEnd : selectedText.length;
+            item.onPress({ text: selectedText, selection: { start, end } });
+          }}
+        >
+          {item.text}
+        </button>
+      ))}
     </div>
   );
 }
@@ -56,7 +311,6 @@ const Children = ({ children }: { readonly children?: ReactNode }) => children;
 
 export {
   View as BlurView,
-  View as FormSheet,
   View as GlassContainer,
   View as GlassView,
   View as Host,
@@ -85,7 +339,6 @@ export {
   Nothing as LinearGradient,
   Nothing as Path,
   Nothing as RefreshControl,
-  Nothing as ScreenStackHeaderConfig,
   Nothing as SearchBar,
   Nothing as Spacer,
   Nothing as Stop,
@@ -93,7 +346,6 @@ export {
   Nothing as SvgXml,
   Nothing as Switch,
   Nothing as SymbolView,
-  Nothing as TextInput,
 };
 
 export function Button(props: { readonly label: string; readonly onPress: () => void }) {
@@ -276,13 +528,26 @@ export const createNativeStackNavigator = () => ({ Navigator: Children, Screen: 
 export const requireNativeModule = () => ({});
 export const requireNativeView = () => Nothing;
 export const requireOptionalNativeModule = () => null;
+export const codegenNativeComponent = () => Nothing;
+export const NitroModules = {
+  hasHybridObject: () => false,
+  createHybridObject: () => undefined,
+};
 export const isGlassEffectAPIAvailable = () => false;
 export const openDatabaseAsync = () => new Promise(noop);
 export const DeviceType = { PHONE: 1, TABLET: 2 };
 export const getItemAsync = async () => null;
 export const setItemAsync = async () => undefined;
+export const ImpactFeedbackStyle = {
+  Light: "light",
+  Medium: "medium",
+  Heavy: "heavy",
+} as const;
 export const selectionAsync = async () => undefined;
 export const impactAsync = async () => undefined;
+let nextTestUuid = 0;
+export const randomUUID = () =>
+  `00000000-0000-4000-8000-${String(++nextTestUuid).padStart(12, "0")}`;
 const auth = () => ({ isLoaded: true, isSignedIn: false });
 
 const defaults: Readonly<Record<string, unknown>> = {

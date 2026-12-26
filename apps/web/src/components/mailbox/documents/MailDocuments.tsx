@@ -1,4 +1,15 @@
 import {
+  adjacentMailDocuments,
+  highestDocumentCommentOffset,
+  type MailDocumentCommentCount,
+  mailDocumentCommentCounts,
+  mailDocumentFile,
+  mailDocumentsOf,
+  resolveActiveDocumentIndex,
+  splitLongDocument,
+  VERY_LONG_DOCUMENT_CHARS,
+} from "@t3tools/client-runtime/state/mailDocuments";
+import {
   linkedMailFile,
   linkedMailFileHash,
   linkMailFiles,
@@ -31,18 +42,7 @@ import { Button } from "../../ui/button";
 import { Skeleton } from "../../ui/skeleton";
 import { MailFileLink, MailInlinePicture } from "../MailPictures";
 import { MailCommentableText, useMailTextComments } from "../MailTextComments";
-import {
-  adjacentMailDocuments,
-  findDocumentHeadingByHash,
-  highestDocumentCommentOffset,
-  type MailDocumentCommentCount,
-  mailDocumentCommentCounts,
-  mailDocumentFile,
-  mailDocumentsOf,
-  resolveActiveDocumentIndex,
-  splitLongDocument,
-  VERY_LONG_DOCUMENT_CHARS,
-} from "./mailDocuments.logic";
+import { findDocumentHeadingByHash } from "./mailDocuments.logic";
 
 const MAX_CACHED_DOCUMENTS = 64;
 const documentTextCache = new Map<string, string>();

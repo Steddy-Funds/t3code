@@ -1,3 +1,4 @@
+import { withoutDocumentFiles } from "@t3tools/client-runtime/state/mailDocuments";
 import { linkMailFiles } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -7,7 +8,6 @@ import { MailFiles } from "./MailPictures";
 import { useMailPins } from "./MailPins";
 import { MailCommentableText, useMailTextComments } from "./MailTextComments";
 import { MailDocuments, mailFileRenderer } from "./documents/MailDocuments";
-import { withoutDocumentFiles } from "./documents/mailDocuments.logic";
 
 export function MailText({
   environmentId,

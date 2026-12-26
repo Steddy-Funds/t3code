@@ -11446,6 +11446,7 @@
   "9b718218125680d9": "Compartir referencia del modelo",
   "9fe5d463353fda2c": "Copiar razonamiento",
   "a4551afb9f8ca5db": "Citar",
+  "5529da0fa280fd5f": "Comentar",
   "121f65863c7ba81c": "Copiar",
   "7e1af7e45a4afe12": "Copiar código",
   "d10c9348f818220f": "No se pudo cargar el renderizador de diagramas.",
@@ -12364,13 +12365,23 @@
   "b38afbf590682e5b": "Listo",
   "2e32bfb2980fd31a": [
     "Se eliminaron ",
-    ["count", "plural", { "one": [["count"], " comentario"], "other": [["count"], " comentarios"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario"],
+        "other": [["count"], " comentarios"]
+      }
+    ]
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " comentario listo"], "other": [["count"], " comentarios listos"] }
+      {
+        "one": [["count"], " comentario listo"],
+        "other": [["count"], " comentarios listos"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Borrar",
@@ -13875,10 +13886,24 @@
   "bd1803359fc85c16": "No se pudo abrir el adjunto.",
   "61a3d1ef248832b0": ["Descargar ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " imagen"], "other": [["count"], " imágenes"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagen"],
+        "other": [["count"], " imágenes"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " grupo"], "other": [["count"], " grupos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " grupo"],
+        "other": [["count"], " grupos"]
+      }
+    ]
   ],
   "edc466b402d35029": "No llegó",
   "8ff27aa69c646f8b": "No se pudo cargar",
@@ -13901,6 +13926,48 @@
   "3436a02646a56762": "Este mensaje ya no está en el buzón",
   "260967cda133a309": "Se está resumiendo. Mientras tanto, este es el mensaje del agente.",
   "31e588b657f61760": "Mostrando el mensaje original",
+  "38e8a35b2c51e763": "No se pudo encontrar esa selección",
+  "f7c1ba04636b4698": "Selecciona texto dentro de un párrafo o mantén presionado un encabezado o una fila.",
+  "e532fa4d373a7f47": "Elegir pasaje",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Comentar en ", ["label"]],
+  "af7899e312a4e8a6": "Añade un comentario…",
+  "f3722f25e8b86480": "Eliminar comentario",
+  "55ea4384a5bea291": "Guardar",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario de sección"],
+        "other": [["count"], " comentarios de sección"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Mantén presionado para comentar en esta sección",
+  "8f836df9bf16df0b": "Comentar en la sección",
+  "759c072cd90aa78a": "Mantén presionado para comentar en esta fila",
+  "306eafdc4f7c7318": "Comentar en la fila",
+  "d707f985db37b8ea": ["Editar comentario: ", ["text"]],
+  "5b24a3932518c9e9": ["Eliminar comentario en ", ["label"]],
+  "359ff224b44b0637": ["Fila: ", ["row"]],
+  "f4238bce6dd83f34": [
+    "Los comentarios pueden tener hasta",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " caracteres."
+  ],
+  "b7beed1b816a67ee": [
+    "Puedes adjuntar hasta ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comentarios por respuesta."
+  ],
   "033710539906c37b": "No se pudo deshacer",
   "2d975d1454c5c380": "Enviado",
   "a698bedbffaa97c1": ["«", ["label"], "» enviado"],
@@ -14093,7 +14160,14 @@
   "e258bd4d3514b68d": "Redactando…",
   "f4ce0502b73e35f7": "Arreglo",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " captura"], "other": [["count"], " capturas"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " captura"],
+        "other": [["count"], " capturas"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " preguntas"],
   "3e6762f90d586d60": "Cargando correo",
@@ -14643,6 +14717,13 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Hilos",
   "266afba0a5935799": "PR",
+  "c6861240108ac6e2": "Cargando documento",
+  "725501dc0eb6e8bb": "Mostrar el resto",
+  "4e6c567c255f6701": "Este documento no llegó.",
+  "3eaf38d94535fd6d": "Este documento aún está llegando.",
+  "0b22ae1a228f0ad3": "No se pudo cargar este documento.",
+  "956528642a762444": "Mostrando la primera parte de un documento largo.",
+  "7cc4f7bad77f0a3f": "Contenido",
   "d25bb6870d32fe56": [
     "Iniciada",
     " ",

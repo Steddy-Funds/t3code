@@ -29,6 +29,7 @@ import { useStableCallback } from "../../lib/useStableCallback";
 import { mailboxEnvironment } from "./mailboxState";
 import {
   changeMailDraft,
+  readMailDraft,
   resumeMailDraft,
   useIsMailDraftRestored,
   useMailDraft,
@@ -135,7 +136,8 @@ export function useMailReply(
   };
 
   const send = useStableCallback(async (text: string, atSeen: number, chip?: MailChip) => {
-    const typed = chip ? replyWithChip({ ...reply, text }, chip) : { ...reply, text };
+    const latest = openMailReply(readMailDraft(ref, mail), usersTurn ? questions : []);
+    const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
     if (
       !canReply ||
       awayReason !== null ||

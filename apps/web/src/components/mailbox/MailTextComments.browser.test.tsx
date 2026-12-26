@@ -1,6 +1,7 @@
 import {
   EnvironmentId,
   MAIL_COMMENT_MAX_CHARS,
+  type MailComment,
   MailFile,
   MailId,
   type MailMessageView,
@@ -830,5 +831,106 @@ describe("MailTextComments", () => {
 
     expect(dataRow.hasAttribute("data-mail-commented-row")).toBe(true);
     await expect.element(page.getByText("Row: Range by region")).toBeVisible();
+  });
+
+  it("resolves phone-created heading, table-row, and passage comments at the exact places on web", async () => {
+    await page.viewport(1280, 900);
+    const markdown = [
+      "## Rollout plan",
+      "",
+      "Check the canary window before full rollout.",
+      "",
+      "| Plan | Scope | Risk |",
+      "| --- | --- | :---: |",
+      "| **Option A — Single pass** | One worker, `4` files | Low |",
+      "| **Option B — Split by type** | Two workers, `9` files | Medium |",
+    ].join("\n");
+    const fullPlain = [
+      "Rollout plan",
+      "Check the canary window before full rollout.",
+      "Plan",
+      "Scope",
+      "Risk",
+      "Option A — Single pass",
+      "One worker, 4 files",
+      "Low",
+      "Option B — Split by type",
+      "Two workers, 9 files",
+      "Medium",
+    ].join("\n");
+    const canaryStart = fullPlain.indexOf("canary window");
+    const rowBStart = fullPlain.indexOf("Option B — Split by type");
+    const rowBEnd = fullPlain.indexOf("Medium") + "Medium".length;
+    const phoneComments: ReadonlyArray<MailComment> = [
+      {
+        id: "phone-head",
+        seq: 1,
+        on: {
+          what: "text",
+          file: null,
+          heading: "Rollout plan",
+          quote: "Rollout plan",
+          start: 0,
+          end: 12,
+          prefix: "",
+          suffix: "\nCheck the canary window before ",
+        },
+        text: "Phone section note",
+      },
+      {
+        id: "phone-passage",
+        seq: 1,
+        on: {
+          what: "text",
+          file: null,
+          heading: "Rollout plan",
+          quote: "canary window",
+          start: canaryStart,
+          end: canaryStart + "canary window".length,
+          prefix: "Rollout plan\nCheck the ",
+          suffix: " before full rollout.\nPlan\nScope",
+        },
+        text: "Phone passage note",
+      },
+      {
+        id: "phone-row",
+        seq: 1,
+        on: {
+          what: "text",
+          file: null,
+          heading: "Rollout plan",
+          quote:
+            "| Plan | Scope | Risk |\n| --- | --- | :---: |\n| **Option B — Split by type** | Two workers, `9` files | Medium |",
+          start: rowBStart,
+          end: rowBEnd,
+          prefix: "One worker, 4 files\nLow\n",
+          suffix: "",
+        },
+        text: "Phone row note",
+      },
+    ];
+
+    await using screen = await render(
+      <MailSurface
+        messageText={markdown}
+        startReply={{ text: "", answers: {}, comments: phoneComments, files: [] }}
+        onReply={() => undefined}
+      />,
+    );
+
+    const messageSource = screen.container.querySelector<HTMLElement>(
+      '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+    )!;
+    await vi.waitFor(() => {
+      expect(messageSource.querySelectorAll("tbody > tr")).toHaveLength(2);
+      expect(screen.container.querySelectorAll("[data-mail-inline-comment]")).toHaveLength(3);
+    });
+    expect(screen.container.querySelector("[data-mail-unresolved-comments]")).toBeNull();
+    const rows = messageSource.querySelectorAll<HTMLElement>("tbody > tr");
+    expect(rows[0]!.hasAttribute("data-mail-commented-row")).toBe(false);
+    expect(rows[1]!.hasAttribute("data-mail-commented-row")).toBe(true);
+    expect(screen.container.textContent).toContain("Phone section note");
+    expect(screen.container.textContent).toContain("Phone passage note");
+    expect(screen.container.textContent).toContain("Phone row note");
   });
 });

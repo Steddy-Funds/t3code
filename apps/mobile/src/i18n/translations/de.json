@@ -11481,6 +11481,7 @@
   "9b718218125680d9": "Modellreferenz teilen",
   "9fe5d463353fda2c": "Gedanken kopieren",
   "a4551afb9f8ca5db": "Zitieren",
+  "5529da0fa280fd5f": "Kommentieren",
   "121f65863c7ba81c": "Kopieren",
   "7e1af7e45a4afe12": "Code kopieren",
   "d10c9348f818220f": "Der Diagramm-Renderer konnte nicht geladen werden.",
@@ -12399,14 +12400,24 @@
   "13efc633951ba973": "In der Web-App beantwortet",
   "b38afbf590682e5b": "Erledigt",
   "2e32bfb2980fd31a": [
-    ["count", "plural", { "one": [["count"], " Kommentar"], "other": [["count"], " Kommentare"] }],
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Kommentar"],
+        "other": [["count"], " Kommentare"]
+      }
+    ],
     " entfernt"
   ],
   "30e3f6da381c4dd5": [
     [
       "count",
       "plural",
-      { "one": [["count"], " Kommentar bereit"], "other": [["count"], " Kommentare bereit"] }
+      {
+        "one": [["count"], " Kommentar bereit"],
+        "other": [["count"], " Kommentare bereit"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Löschen",
@@ -13922,10 +13933,24 @@
   "bd1803359fc85c16": "Der Anhang konnte nicht geöffnet werden.",
   "61a3d1ef248832b0": [["name"], " herunterladen"],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " Bild"], "other": [["count"], " Bilder"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Bild"],
+        "other": [["count"], " Bilder"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " Gruppe"], "other": [["count"], " Gruppen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Gruppe"],
+        "other": [["count"], " Gruppen"]
+      }
+    ]
   ],
   "edc466b402d35029": "Nicht angekommen",
   "8ff27aa69c646f8b": "Konnte nicht geladen werden",
@@ -13947,6 +13972,48 @@
   "3436a02646a56762": "Diese Mail ist nicht mehr im Postfach",
   "260967cda133a309": "Wird zusammengefasst. Bis dahin steht hier die Nachricht des Agenten.",
   "31e588b657f61760": "Originalnachricht wird angezeigt",
+  "38e8a35b2c51e763": "Diese Auswahl konnte nicht zugeordnet werden",
+  "f7c1ba04636b4698": "Wähle Text innerhalb eines Absatzes aus oder drücke lange auf eine Überschrift oder Zeile.",
+  "e532fa4d373a7f47": "Textstelle wählen",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Kommentar zu ", ["label"]],
+  "af7899e312a4e8a6": "Kommentar hinzufügen…",
+  "f3722f25e8b86480": "Kommentar löschen",
+  "55ea4384a5bea291": "Speichern",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Abschnittskommentar"],
+        "other": [["count"], " Abschnittskommentare"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Lange drücken, um diesen Abschnitt zu kommentieren",
+  "8f836df9bf16df0b": "Abschnitt kommentieren",
+  "759c072cd90aa78a": "Lange drücken, um diese Zeile zu kommentieren",
+  "306eafdc4f7c7318": "Zeile kommentieren",
+  "d707f985db37b8ea": ["Kommentar bearbeiten: ", ["text"]],
+  "5b24a3932518c9e9": ["Kommentar zu ", ["label"], " entfernen"],
+  "359ff224b44b0637": ["Zeile: ", ["row"]],
+  "f4238bce6dd83f34": [
+    "Kommentare können bis zu",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Zeichen enthalten."
+  ],
+  "b7beed1b816a67ee": [
+    "Du kannst bis zu ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Kommentare pro Antwort anhängen."
+  ],
   "033710539906c37b": "Rückgängig fehlgeschlagen",
   "2d975d1454c5c380": "Gesendet",
   "a698bedbffaa97c1": ["„", ["label"], "“ gesendet"],
@@ -14139,7 +14206,14 @@
   "e258bd4d3514b68d": "Wird geschrieben…",
   "f4ce0502b73e35f7": "Fix",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " Screenshot"], "other": [["count"], " Screenshots"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Screenshot"],
+        "other": [["count"], " Screenshots"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " Fragen"],
   "3e6762f90d586d60": "Mail wird geladen",
@@ -14692,7 +14766,10 @@
     [
       "count",
       "plural",
-      { "one": ["Mail, ", ["count"], " wartet"], "other": ["Mail, ", ["count"], " warten"] }
+      {
+        "one": ["Mail, ", ["count"], " wartet"],
+        "other": ["Mail, ", ["count"], " warten"]
+      }
     ]
   ],
   "ae2a38475f21d31b": "Alle Bereiche sind ausgeblendet",
@@ -14702,6 +14779,13 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Threads",
   "266afba0a5935799": "Pulls",
+  "c6861240108ac6e2": "Dokument wird geladen",
+  "725501dc0eb6e8bb": "Rest anzeigen",
+  "4e6c567c255f6701": "Dieses Dokument ist nicht angekommen.",
+  "3eaf38d94535fd6d": "Dieses Dokument kommt noch an.",
+  "0b22ae1a228f0ad3": "Dieses Dokument konnte nicht geladen werden.",
+  "956528642a762444": "Der erste Teil eines langen Dokuments wird angezeigt.",
+  "7cc4f7bad77f0a3f": "Inhalt",
   "d25bb6870d32fe56": [
     "Gestartet",
     " ",

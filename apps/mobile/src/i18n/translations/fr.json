@@ -11521,6 +11521,7 @@
   "9b718218125680d9": "Partager la référence du modèle",
   "9fe5d463353fda2c": "Copier la réflexion",
   "a4551afb9f8ca5db": "Citer",
+  "5529da0fa280fd5f": "Commenter",
   "121f65863c7ba81c": "Copier",
   "7e1af7e45a4afe12": "Copier le code",
   "d10c9348f818220f": "Le moteur de rendu des diagrammes n’a pas pu se charger.",
@@ -12448,7 +12449,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " commentaire prêt"], "other": [["count"], " commentaires prêts"] }
+      {
+        "one": [["count"], " commentaire prêt"],
+        "other": [["count"], " commentaires prêts"]
+      }
     ]
   ],
   "98c9aae15b00c229": "Effacer",
@@ -13950,10 +13954,24 @@
   "bd1803359fc85c16": "La pièce jointe n’a pas pu être ouverte.",
   "61a3d1ef248832b0": ["Télécharger ", ["name"]],
   "021fef50c7e57fbe": [
-    ["count", "plural", { "one": [["count"], " image"], "other": [["count"], " images"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " image"],
+        "other": [["count"], " images"]
+      }
+    ]
   ],
   "7c8917d2c83215d7": [
-    ["count", "plural", { "one": [["count"], " groupe"], "other": [["count"], " groupes"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " groupe"],
+        "other": [["count"], " groupes"]
+      }
+    ]
   ],
   "edc466b402d35029": "Non reçu",
   "8ff27aa69c646f8b": "Chargement impossible",
@@ -13972,6 +13990,48 @@
   "3436a02646a56762": "Ce message n’est plus dans la boîte aux lettres",
   "260967cda133a309": "Résumé en cours. En attendant, voici le message de l’agent.",
   "31e588b657f61760": "Affichage du message d'origine",
+  "38e8a35b2c51e763": "Impossible de faire correspondre cette sélection",
+  "f7c1ba04636b4698": "Sélectionnez du texte dans un même paragraphe, ou appuyez longuement sur un titre ou une ligne.",
+  "e532fa4d373a7f47": "Choisir un passage",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Commenter ", ["label"]],
+  "af7899e312a4e8a6": "Ajouter un commentaire…",
+  "f3722f25e8b86480": "Supprimer le commentaire",
+  "55ea4384a5bea291": "Enregistrer",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commentaire de section"],
+        "other": [["count"], " commentaires de section"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Appuyez longuement pour commenter cette section",
+  "8f836df9bf16df0b": "Commenter la section",
+  "759c072cd90aa78a": "Appuyez longuement pour commenter cette ligne",
+  "306eafdc4f7c7318": "Commenter la ligne",
+  "d707f985db37b8ea": ["Modifier le commentaire : ", ["text"]],
+  "5b24a3932518c9e9": ["Supprimer le commentaire sur ", ["label"]],
+  "359ff224b44b0637": ["Ligne : ", ["row"]],
+  "f4238bce6dd83f34": [
+    "Les commentaires peuvent contenir jusqu’à",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " caractères."
+  ],
+  "b7beed1b816a67ee": [
+    "Vous pouvez joindre jusqu'à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " commentaires par réponse."
+  ],
   "033710539906c37b": "Impossible d'annuler",
   "2d975d1454c5c380": "Envoyé",
   "a698bedbffaa97c1": ["« ", ["label"], " » envoyé"],
@@ -14164,7 +14224,14 @@
   "e258bd4d3514b68d": "Rédaction…",
   "f4ce0502b73e35f7": "Correctif",
   "877ca58843c48db2": [
-    ["count", "plural", { "one": [["count"], " capture"], "other": [["count"], " captures"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " capture"],
+        "other": [["count"], " captures"]
+      }
+    ]
   ],
   "94df02aeba320b1d": [["count"], " questions"],
   "3e6762f90d586d60": "Chargement du courrier",
@@ -14711,6 +14778,13 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Conversations",
   "266afba0a5935799": "PR",
+  "c6861240108ac6e2": "Chargement du document",
+  "725501dc0eb6e8bb": "Afficher la suite",
+  "4e6c567c255f6701": "Ce document n'est pas arrivé.",
+  "3eaf38d94535fd6d": "Ce document est encore en cours d’arrivée.",
+  "0b22ae1a228f0ad3": "Impossible de charger ce document.",
+  "956528642a762444": "Affichage du début d'un long document.",
+  "7cc4f7bad77f0a3f": "Sommaire",
   "d25bb6870d32fe56": [
     "Démarré",
     " ",

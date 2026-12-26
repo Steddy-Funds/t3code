@@ -382,6 +382,7 @@ export const make = Effect.gen(function* () {
       linkFence: true,
       linkThreadStream: true,
       mailbox: true,
+      mailboxDelay: true,
       linkClientPairing: true,
       linkPairingForLink: true,
       threadImport: true,

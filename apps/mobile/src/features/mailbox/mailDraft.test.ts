@@ -8,8 +8,9 @@ import {
   MailMessageId,
   type MailMessageView,
   type MailReply,
+  type MailSaveDraftResult,
 } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createMailDraftStore, StoredMailDraftSchema } from "./mailDraftCore";
 import { createMailSender, type OneMail, UnclearSendSchema } from "./mailSendCore";
@@ -66,6 +67,26 @@ const makeMail = (
     closing: null,
   }) as unknown as MailDetail;
 
+const makeMailWithDraft = (
+  draft: MailDetail["draft"],
+  extraMessages: ReadonlyArray<MailMessageView> = [],
+): MailDetail => ({
+  ...makeMail(null, AT, extraMessages),
+  draft,
+});
+
+const savedResult = (
+  reply: MailReply,
+  savedAt: string = AT,
+): { readonly _tag: "Success"; readonly value: MailSaveDraftResult } => ({
+  _tag: "Success",
+  value: { outcome: "saved", draft: { reply, savedAt: IsoDateTime.make(savedAt) } },
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("mobile mail drafts", () => {
   it("never keeps an undone chip action in the draft or sends it on the next Send", async () => {
     const draftBacking = memoryBacking();
@@ -81,7 +102,7 @@ describe("mobile mail drafts", () => {
       readMail: () => currentMail,
       saveDraft: async (_ref, input) => {
         savedOnServer.push(input.reply);
-        return { _tag: "Success" };
+        return savedResult(input.reply);
       },
       saveAfterMs: 60_000,
     });
@@ -151,9 +172,9 @@ describe("mobile mail drafts", () => {
     const drafts = createMailDraftStore({
       kept: createKeptPerMail(draftBacking, StoredMailDraftSchema),
       readMail: () => initialMail,
-      saveDraft: async () => {
+      saveDraft: async (_ref, input) => {
         saves += 1;
-        return { _tag: "Success" };
+        return savedResult(input.reply, `2026-12-25T19:${`${saves}`.padStart(2, "0")}:00.000Z`);
       },
       saveAfterMs: 60_000,
     });
@@ -189,7 +210,7 @@ describe("mobile mail drafts", () => {
       readMail: () => mailOnServer,
       saveDraft: async (_ref, input) => {
         savedOnServer.push(input.reply);
-        return { _tag: "Success" };
+        return savedResult(input.reply);
       },
       saveAfterMs: 60_000,
     });
@@ -239,7 +260,7 @@ describe("mobile mail drafts", () => {
       saveDraft: async (_ref, input) => {
         savedOnServer.push(input.reply);
         resolveSave();
-        return { _tag: "Success" };
+        return savedResult(input.reply);
       },
       saveAfterMs: 60_000,
     });
@@ -286,7 +307,7 @@ describe("mobile mail drafts", () => {
       saveDraft: async (_ref, input) => {
         savedOnServer.push(input.reply);
         resolveSave();
-        return { _tag: "Success" };
+        return savedResult(input.reply);
       },
       saveAfterMs: 60_000,
     });
@@ -305,5 +326,324 @@ describe("mobile mail drafts", () => {
     expect(savedOnServer[0]?.text).toBe("From desktop\n\nFrom phone");
 
     secondSession.dispose();
+  });
+
+  it("sends basedOn and merges a newer_draft answer, showing it immediately and saving on the new basis", async () => {
+    vi.useFakeTimers();
+    const draftBacking = memoryBacking();
+    const t0 = IsoDateTime.make("2026-12-25T20:00:00.000Z");
+    const t1 = IsoDateTime.make("2026-12-25T20:01:00.000Z");
+    const t2 = IsoDateTime.make("2026-12-25T20:02:00.000Z");
+    const baseReply: MailReply = {
+      ...EMPTY_MAIL_REPLY,
+      text: "Shared intro",
+      answers: { q1: { picked: ["keep"] } },
+    };
+    const desktopReply: MailReply = {
+      ...EMPTY_MAIL_REPLY,
+      text: "Desktop note",
+      answers: { q1: { picked: ["keep"] }, qDesktop: { picked: ["yes"] } },
+      comments: [
+        {
+          id: "c-desktop",
+          seq: 1,
+          text: "Desktop pin",
+          on: { what: "picture", file: "shot.png", x: 0.2, y: 0.3, pin: 1 },
+        },
+      ],
+    };
+    const mailOnServer = makeMailWithDraft({ reply: baseReply, savedAt: t0 });
+    const calls: Array<{
+      readonly newest: number;
+      readonly reply: MailReply;
+      readonly basedOn: string | null;
+    }> = [];
+
+    const drafts = createMailDraftStore({
+      kept: createKeptPerMail(draftBacking, StoredMailDraftSchema),
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => {
+        calls.push(input);
+        if (calls.length === 1) {
+          return {
+            _tag: "Success",
+            value: { outcome: "newer_draft", draft: { reply: desktopReply, savedAt: t1 } },
+          };
+        }
+        return savedResult(input.reply, t2);
+      },
+      saveAfterMs: 500,
+    });
+
+    const phoneComment = {
+      id: "c-phone",
+      seq: 1,
+      text: "Phone pin",
+      on: { what: "picture", file: "shot.png", x: 0.7, y: 0.8, pin: 2 },
+    } as const;
+    drafts.changeMailDraft(ref, (reply) => ({
+      ...reply,
+      text: "Phone note",
+      answers: { ...reply.answers, qPhone: { picked: ["ship"] } },
+      comments: [...reply.comments, phoneComment],
+    }));
+
+    await drafts.saveMailDraft(ref);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.basedOn).toBe(t0);
+    expect(drafts.readMailDraft(ref)).toEqual({
+      text: "Desktop note\n\nPhone note",
+      answers: {
+        q1: { picked: ["keep"] },
+        qDesktop: { picked: ["yes"] },
+        qPhone: { picked: ["ship"] },
+      },
+      comments: [desktopReply.comments[0], phoneComment],
+      files: [],
+    });
+    expect(drafts.getLocal(ref)?.unsaved).toBe(true);
+    expect(drafts.getLocal(ref)?.basedOn).toBe(t1);
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.basedOn).toBe(t1);
+    expect(calls[1]?.reply).toEqual(drafts.readMailDraft(ref));
+    expect(drafts.getLocal(ref)?.unsaved).toBe(false);
+    expect(drafts.getLocal(ref)?.basedOn).toBe(t2);
+
+    drafts.dispose();
+  });
+
+  it("remembers in-flight saves via savingMailDraft so our own earlier draft does not overwrite newer edits", async () => {
+    vi.useFakeTimers();
+    const draftBacking = memoryBacking();
+    const t1 = IsoDateTime.make("2026-12-25T20:01:00.000Z");
+    const t2 = IsoDateTime.make("2026-12-25T20:02:00.000Z");
+    const mailOnServer = makeMail(null);
+    let releaseFirst!: () => void;
+    const calls: Array<{ readonly reply: MailReply; readonly basedOn: string | null }> = [];
+
+    const drafts = createMailDraftStore({
+      kept: createKeptPerMail(draftBacking, StoredMailDraftSchema),
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => {
+        calls.push({ reply: input.reply, basedOn: input.basedOn });
+        if (calls.length === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+          return {
+            _tag: "Success",
+            value: { outcome: "newer_draft", draft: { reply: input.reply, savedAt: t1 } },
+          };
+        }
+        return savedResult(input.reply, t2);
+      },
+      saveAfterMs: 500,
+    });
+
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "First words" }));
+    const savingFirst = drafts.saveMailDraft(ref);
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Edited words" }));
+    releaseFirst();
+    await savingFirst;
+
+    expect(drafts.readMailDraft(ref).text).toBe("Edited words");
+    expect(drafts.getLocal(ref)?.basedOn).toBe(t1);
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.basedOn).toBe(t1);
+    expect(calls[1]?.reply.text).toBe("Edited words");
+    expect(drafts.getLocal(ref)?.unsaved).toBe(false);
+
+    drafts.dispose();
+  });
+
+  it("retries already_sent with backoff and saves once the mail catches up or drops if already sent", async () => {
+    vi.useFakeTimers();
+    const draftBacking = memoryBacking();
+    let mailOnServer = makeMail(null);
+    const seenNewest: Array<number> = [];
+
+    const drafts = createMailDraftStore({
+      kept: createKeptPerMail(draftBacking, StoredMailDraftSchema),
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => {
+        seenNewest.push(input.newest);
+        if (input.newest < 2) {
+          return { _tag: "Success", value: { outcome: "already_sent", draft: null } };
+        }
+        return savedResult(input.reply, "2026-12-25T20:03:00.000Z");
+      },
+      saveAfterMs: 500,
+      retryAfterMs: 2_000,
+    });
+
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Follow-up on phone" }));
+    await drafts.saveMailDraft(ref);
+    expect(seenNewest).toEqual([1]);
+    expect(drafts.readMailDraft(ref).text).toBe("Follow-up on phone");
+    expect(drafts.getLocal(ref)?.unsaved).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(seenNewest).toEqual([1, 1]);
+
+    mailOnServer = makeMail(null, AT, [
+      {
+        id: MailMessageId.make(uuidOf(2)),
+        seq: 2,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "web",
+        reply: { ...EMPTY_MAIL_REPLY, text: "Sent from desktop" },
+        delivery: { reached: "thread" },
+      } as unknown as MailMessageView,
+    ]);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(seenNewest).toEqual([1, 1, 2]);
+    expect(drafts.readMailDraft(ref).text).toBe("Follow-up on phone");
+    expect(drafts.getLocal(ref)?.unsaved).toBe(false);
+
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Already sent elsewhere" }));
+    await drafts.saveMailDraft(ref);
+    expect(drafts.getLocal(ref)?.unsaved).toBe(false);
+
+    const dropBacking = memoryBacking();
+    let dropMail = makeMail(null);
+    let dropCalls = 0;
+    const dropStore = createMailDraftStore({
+      kept: createKeptPerMail(dropBacking, StoredMailDraftSchema),
+      readMail: () => dropMail,
+      saveDraft: async () => {
+        dropCalls += 1;
+        return { _tag: "Success", value: { outcome: "already_sent", draft: null } };
+      },
+      saveAfterMs: 500,
+      retryAfterMs: 1_000,
+    });
+    dropStore.changeMailDraft(ref, (reply) => ({ ...reply, text: "Sent on desktop" }));
+    await dropStore.saveMailDraft(ref);
+    expect(dropCalls).toBe(1);
+
+    dropMail = makeMail(null, AT, [
+      {
+        id: MailMessageId.make(uuidOf(3)),
+        seq: 2,
+        at: AT,
+        by: "user",
+        lastSeen: 1,
+        surface: "web",
+        reply: { ...EMPTY_MAIL_REPLY, text: "Sent on desktop" },
+        delivery: { reached: "thread" },
+      } as unknown as MailMessageView,
+    ]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(dropCalls).toBe(1);
+    expect(dropStore.getLocal(ref)).toBeUndefined();
+
+    drafts.dispose();
+    dropStore.dispose();
+  });
+
+  it("treats an undefined saveDraft response from an older mailbox as saved and resaves in-flight edits", async () => {
+    vi.useFakeTimers();
+    const draftBacking = memoryBacking();
+    const mailOnServer = makeMail("Older words", "2026-12-25T19:00:00.000Z");
+    let releaseFirst!: () => void;
+    const calls: Array<string> = [];
+
+    const drafts = createMailDraftStore({
+      kept: createKeptPerMail(draftBacking, StoredMailDraftSchema),
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => {
+        calls.push(input.reply.text);
+        if (calls.length === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+        return { _tag: "Success", value: undefined };
+      },
+      saveAfterMs: 400,
+    });
+
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Part one" }));
+    const firstSave = drafts.saveMailDraft(ref);
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Part one and two" }));
+    releaseFirst();
+    await firstSave;
+
+    expect(calls).toEqual(["Part one"]);
+    expect(drafts.getLocal(ref)?.unsaved).toBe(true);
+    expect(drafts.readMailDraft(ref).text).toBe("Part one and two");
+
+    await vi.advanceTimersByTimeAsync(400);
+    expect(calls).toEqual(["Part one", "Part one and two"]);
+    expect(drafts.getLocal(ref)?.unsaved).toBe(false);
+    expect(drafts.readMailDraft(ref).text).toBe("Part one and two");
+
+    drafts.dispose();
+  });
+
+  it("persists base in storage so 3-way merge keeps per-field removals across a cold restart and still decodes legacy storage without base", async () => {
+    const draftBacking = memoryBacking();
+    const t0 = IsoDateTime.make("2026-12-25T20:00:00.000Z");
+    const t1 = IsoDateTime.make("2026-12-25T20:05:00.000Z");
+    const baseReply: MailReply = {
+      ...EMPTY_MAIL_REPLY,
+      answers: { q1: { picked: ["a"] }, q2: { picked: ["b"] } },
+    };
+    const desktopReply: MailReply = {
+      ...EMPTY_MAIL_REPLY,
+      answers: { q1: { picked: ["a"] }, q2: { picked: ["b"] }, q3: { picked: ["c"] } },
+    };
+
+    const firstKept = createKeptPerMail(draftBacking, StoredMailDraftSchema);
+    const firstSession = createMailDraftStore({
+      kept: firstKept,
+      readMail: () => makeMailWithDraft({ reply: baseReply, savedAt: t0 }),
+      saveDraft: async () => ({ _tag: "Failure", error: { _tag: "MailboxUnreachableError" } }),
+      saveAfterMs: 60_000,
+    });
+    firstSession.changeMailDraft(ref, (reply) => {
+      const { q1: _removed, ...rest } = reply.answers;
+      return { ...reply, answers: rest };
+    });
+    await firstKept.flush();
+    firstSession.dispose();
+
+    const secondSession = createMailDraftStore({
+      kept: createKeptPerMail(draftBacking, StoredMailDraftSchema),
+      readMail: () => makeMailWithDraft({ reply: desktopReply, savedAt: t1 }),
+      saveDraft: async (_ref, input) => savedResult(input.reply, t1),
+      saveAfterMs: 60_000,
+    });
+    await secondSession.hydrate();
+    expect(secondSession.readMailDraft(ref).answers).toEqual({
+      q2: { picked: ["b"] },
+      q3: { picked: ["c"] },
+    });
+    secondSession.dispose();
+
+    const legacyBacking = memoryBacking();
+    legacyBacking.raw = JSON.stringify({
+      [mailKey(ref)]: {
+        reply: { ...EMPTY_MAIL_REPLY, text: "Legacy phone note" },
+        newest: 1,
+        basedOn: t0,
+      },
+    });
+    const legacySession = createMailDraftStore({
+      kept: createKeptPerMail(legacyBacking, StoredMailDraftSchema),
+      readMail: () => makeMail("Desktop note", t1),
+      saveDraft: async (_ref, input) => savedResult(input.reply, t1),
+      saveAfterMs: 60_000,
+    });
+    await legacySession.hydrate();
+    expect(legacySession.readMailDraft(ref).text).toBe("Desktop note\n\nLegacy phone note");
+    legacySession.dispose();
   });
 });

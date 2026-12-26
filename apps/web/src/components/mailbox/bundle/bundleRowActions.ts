@@ -5,8 +5,8 @@ export type BundleRowAction = NonNullable<MailReply["action"]>;
 
 export interface StoredBundleRowAction {
   readonly action: BundleRowAction;
-  /** `newestMailSeq` when picked; `null` while an Undo-restored pick waits for the reopened mail to load. */
-  readonly seq: number | null;
+  readonly seq: number;
+  readonly undone?: boolean;
 }
 
 type BundleActionsByMail = Readonly<Record<string, StoredBundleRowAction>>;
@@ -104,12 +104,16 @@ export function clearMailBundleRowActions(
 export function restoreBundleRowActions(
   environmentId: EnvironmentId,
   bundleId: string,
-  items: ReadonlyArray<{ readonly mailId: MailId; readonly reply: MailReply | null }>,
+  items: ReadonlyArray<{
+    readonly mailId: MailId;
+    readonly lastSeen?: number;
+    readonly reply: MailReply | null;
+  }>,
 ): void {
   const restored: Record<string, StoredBundleRowAction> = {};
-  for (const { mailId, reply } of items) {
-    if (reply?.action !== undefined) {
-      restored[mailId] = { action: reply.action, seq: null };
+  for (const { mailId, lastSeen, reply } of items) {
+    if (reply?.action !== undefined && lastSeen !== undefined) {
+      restored[mailId] = { action: reply.action, seq: lastSeen, undone: true };
     }
   }
   if (Object.keys(restored).length === 0) return;

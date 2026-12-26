@@ -36,7 +36,6 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
-import { clearPendingBundleShared } from "./bundle/bundleSharedDraft";
 import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 import { withMarkedCopies } from "./markedMailCopies";
@@ -46,6 +45,7 @@ export const MAIL_SURFACE: MailSurface = isElectron ? "desktop" : "web";
 export interface HeldMailItem {
   readonly mailId: MailId;
   readonly messageId: MailMessageId | null;
+  readonly lastSeen?: number;
   readonly reply: MailReply | null;
   readonly staysOpen?: boolean;
 }
@@ -512,7 +512,6 @@ export function sendMailBatch({
         clearSentMailDraft({ environmentId, mailId: mail.id }, mail);
       }
       clearMailBundleRowActions(environmentId, sentIds);
-      clearPendingBundleShared(environmentId, sentIds);
       const first = mails[0]!;
       const firstReply = entries[0]?.reply ?? first.reply;
       const itemsWithStaysOpen = mails.map((each, index) => {
@@ -521,6 +520,7 @@ export function sendMailBatch({
         return {
           mailId: each.mailId,
           messageId: each.messageId,
+          lastSeen: each.lastSeen,
           reply,
           staysOpen: isPolicyOnlyReply(entry.mail.messages, reply),
         };
@@ -643,7 +643,6 @@ export function finishMailBatch({
     if (result._tag === "Failure") return refusal(squashAtomCommandFailure(result));
     const closedIds = mails.map(({ mailId }) => mailId);
     clearMailBundleRowActions(environmentId, closedIds);
-    clearPendingBundleShared(environmentId, closedIds);
     hold(
       {
         environmentId,

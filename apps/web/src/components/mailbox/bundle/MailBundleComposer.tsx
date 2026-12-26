@@ -1,20 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { mailCommentPlace } from "@t3tools/client-runtime/mail-pins";
-import { type MailIcons, mailQueue } from "@t3tools/client-runtime/state/mailbox";
+import type { MailIcons } from "@t3tools/client-runtime/state/mailbox";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
-import {
-  type ComposerAction,
-  MAIL_REPLY_MAX_CHARS,
-  type MailId,
-  mailIsMoney,
-} from "@t3tools/contracts";
+import { type ComposerAction, MAIL_REPLY_MAX_CHARS, type MailId } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { part, plural, T, useGT } from "gt-react";
 import { ArrowUpIcon, FileIcon, MapPinIcon, PaperclipIcon, XIcon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { composerSubmissionIntentForKey } from "~/composer-logic";
@@ -50,9 +45,15 @@ import {
 import { Spinner } from "../../ui/spinner";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { MailIcon } from "../MailIcon";
-import { readLoadedBundleSharedText, writeBundleSharedText } from "./bundleSharedDraft";
 import { bundleVoiceOwnerKey } from "./mailBundle.logic";
-import type { BundleCommentEntry, BundleFileEntry, MailBundleControl } from "./useMailBundle";
+import {
+  type BundleCommentEntry,
+  type BundleFileEntry,
+  type MailBundleControl,
+  openBundleMailsOf,
+  toastUnsavedBundleWords,
+  writeLoadedBundleSharedText,
+} from "./useMailBundle";
 
 const SHOWN_COMMENTS_AT_FIRST = 2;
 
@@ -90,31 +91,32 @@ export function MailBundleComposer({
     uploads,
   } = control;
   const lastOffscreenSaveOkRef = useRef(true);
+  const dictationSnapshotRef = useRef<{
+    readonly loadedMailIds: ReadonlySet<MailId>;
+    readonly sharedText: string;
+  }>({ loadedMailIds: new Set(), sharedText: "" });
   const locked = sending || !canReply;
   const editorLocked = locked || !hasLoadedOnce;
 
-  const openBundleMails = () => {
-    const view = Option.getOrNull(
-      AsyncResult.value(appAtomRegistry.get(mailboxEnvironment.mailbox(environmentId))),
-    );
-    if (view === null) return [];
-    return mailQueue(view.mails).filter(
-      (mail) =>
-        mail.status.state === "open" &&
-        mail.bundle?.id === bundle.id &&
-        !mailIsMoney(mail) &&
-        mail.origin.claimed.origin !== "t3",
-    );
-  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- snapshots loaded rows and shared composer text for off-screen dictation writes
+  useLayoutEffect(() => {
+    dictationSnapshotRef.current = {
+      loadedMailIds: new Set(
+        rows.filter((row) => row.detail !== null).map((row) => row.summary.id),
+      ),
+      sharedText: composerText,
+    };
+  }, [rows, composerText]);
 
-  const openBundleRows = () =>
-    openBundleMails().map((mail) => {
+  const loadedOpenBundleRows = (allowedMailIds: ReadonlySet<MailId>) =>
+    openBundleMailsOf(environmentId, bundle.id).flatMap((mail) => {
+      if (!allowedMailIds.has(mail.id)) return [];
       const atom = mailboxEnvironment.mail({ environmentId, input: { mailId: mail.id } });
       const cacheAtom = atom.initialValueTarget ?? atom;
       const detail = appAtomRegistry.getNodes().has(cacheAtom)
         ? Option.getOrNull(AsyncResult.value(appAtomRegistry.get(atom)))
         : null;
-      return { mailId: mail.id, detail };
+      return detail !== null && detail.status.state === "open" ? [{ mailId: mail.id, detail }] : [];
     });
 
   const speech = useTextFieldSpeech({
@@ -126,40 +128,31 @@ export function MailBundleComposer({
     onTextChange: control.setComposerText,
     disabled: editorLocked,
     persistentDraft: {
-      readStoredText: () => readLoadedBundleSharedText(environmentId, openBundleRows()),
+      readStoredText: () => dictationSnapshotRef.current.sharedText,
       commitStoredText: (text) => {
-        const written = writeBundleSharedText({
+        const { loadedMailIds, sharedText } = dictationSnapshotRef.current;
+        const written = writeLoadedBundleSharedText({
           environmentId,
-          bundleId: bundle.id,
-          text,
-          rows: openBundleRows(),
+          previousShared: sharedText,
+          nextShared: text,
+          rows: loadedOpenBundleRows(loadedMailIds),
         });
         lastOffscreenSaveOkRef.current = written.ok;
-        if (written.ok) return;
-        const toastId = toastManager.add(
-          stackedThreadToast({
-            type: "warning",
-            title:
-              written.reason === "too_long"
-                ? gt`Couldn't save dictated reply: too long for one message`
-                : gt`Couldn't save dictated reply`,
-            description: text,
-            timeout: 0,
-            actionProps: {
-              children: gt({ context: "verb, copies text to the clipboard" })`Copy`,
-              onClick: () => {
-                void navigator.clipboard
-                  ?.writeText(text)
-                  .then(() => toastManager.close(toastId))
-                  .catch(() => undefined);
-              },
-            },
-            data: { fullDescription: true },
-          }),
-        );
+        if (written.ok) {
+          dictationSnapshotRef.current = { loadedMailIds, sharedText: text };
+          return;
+        }
+        toastUnsavedBundleWords({
+          title:
+            written.reason === "too_long"
+              ? gt`Couldn't save dictated reply: too long for one message`
+              : gt`Couldn't save dictated reply`,
+          text,
+          copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
+        });
       },
       open: () => {
-        const openMails = openBundleMails();
+        const openMails = openBundleMailsOf(environmentId, bundle.id);
         const target = openMails[0]?.id ?? bundle.leadMailId;
         void router.navigate({ to: "/mailbox/$mailId", params: { mailId: target } });
       },

@@ -304,24 +304,18 @@ export function composeBundleRowText(composerText: string, rowNote: string): str
   return `${rowNote}\n\n${composerText}`;
 }
 
-export function splitBundleDraftTexts(
-  texts: ReadonlyArray<string>,
-  pinnedShared?: string,
-): {
+export function stripSharedSuffix(text: string, shared: string): string {
+  if (shared === "") return text;
+  if (text === shared) return "";
+  const suffix = `\n\n${shared}`;
+  return text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
+}
+
+export function splitBundleDraftTexts(texts: ReadonlyArray<string>): {
   readonly shared: string;
   readonly notes: ReadonlyArray<string>;
 } {
   if (texts.length === 0) return { shared: "", notes: [] };
-  if (pinnedShared !== undefined) {
-    if (pinnedShared === "") return { shared: "", notes: [...texts] };
-    const suffix = `\n\n${pinnedShared}`;
-    if (texts.every((text) => text === pinnedShared || text.endsWith(suffix))) {
-      return {
-        shared: pinnedShared,
-        notes: texts.map((text) => (text === pinnedShared ? "" : text.slice(0, -suffix.length))),
-      };
-    }
-  }
   const first = texts[0]!;
   if (texts.every((text) => text === first)) {
     return { shared: first, notes: texts.map(() => "") };

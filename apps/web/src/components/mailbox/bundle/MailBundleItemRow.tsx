@@ -137,7 +137,7 @@ export function MailBundleItemRow({
     : (row.detail?.title ?? row.summary.title);
   const title = inlineQuestion ? inlineQuestion.question : mailTitle;
   const showNote = row.note !== "" || isCommenting;
-  const noteDisabled = disabled || !control.allLoaded;
+  const noteDisabled = disabled || !control.hasLoadedOnce || row.detail === null;
   const hasRowNoteOrComments = row.note !== "" || row.draft.comments.length > 0;
   const hasRowFiles = row.draft.files.length > 0 || row.uploads.length > 0;
   const policyAgentLabel = gt`Policy agent`;
@@ -673,9 +673,6 @@ function BundleRowNoteField({
   readonly control: MailBundleControl;
 }) {
   const gt = useGT();
-  const endEdit = useStableCallback(() => control.endRowNoteEdit(mailId));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends row-note pinning whenever the note input unmounts without firing blur
-  useEffect(() => endEdit, [endEdit]);
 
   return (
     <div className="flex flex-col gap-1 px-4 pb-3">
@@ -688,8 +685,6 @@ function BundleRowNoteField({
           aria-label={gt`Note for ${{ agent }}`}
           placeholder={gt`Note for ${{ agent }} only…`}
           value={note}
-          onFocus={() => control.beginRowNoteEdit(mailId)}
-          onBlur={endEdit}
           onChange={(event) => control.setRowNote(mailId, event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") {

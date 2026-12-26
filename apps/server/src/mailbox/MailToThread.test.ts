@@ -281,8 +281,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       },
       getThreadRecords: orchestrator.getThreadRecords,
       streamDomainEvents: orchestrator.streamDomainEvents,
-      hasUnreadSteer: orchestrator.hasUnreadSteer,
-      waitForThread: management.waitForThread,
+      waitForThread: (input) => TestClock.withLive(management.waitForThread(input)),
     },
     peers: {
       call: (input: PeerCall) =>
@@ -431,29 +430,6 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     yield* Fiber.join(said);
   });
 
-  const leavesUnread = Effect.fnUntraced(function* (name: string) {
-    const messageId = MessageId.make(`mail-reply:${messageIdOf(name)}`);
-    yield* worker.drain();
-    const { messages } = yield* orchestrator.getThreadProjection(threadId);
-    const { runId } = messages.find(({ id }) => id === messageId)!;
-    const unread = yield* orchestrator.streamDomainEvents.pipe(
-      Stream.filter(
-        ({ type, payload }) => type === "turn-item.updated" && payload.status === "pending",
-      ),
-      Stream.runHead,
-      Effect.forkScoped({ startImmediately: true }),
-    );
-    yield* Queue.offer(provider.events, {
-      type: "steer.updated",
-      driver,
-      threadId,
-      runId: runId!,
-      messageId,
-      status: "pending",
-    });
-    yield* Fiber.join(unread);
-  });
-
   const handsWorkOn = Effect.gen(function* () {
     yield* worker.drain();
     const { runs, providerThreads } = yield* orchestrator.getThreadProjection(threadId);
@@ -504,7 +480,43 @@ const makeWorld = Effect.fn("makeWorld")(function* (
       });
       yield* closes;
     });
-    return { reports, closes };
+    const reportsIntoTheRunningTurn = Effect.gen(function* () {
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      const running = runs.findLast(({ status }) => status === "running")!;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`event:test:${++ids}`),
+            type: "message.updated",
+            threadId,
+            runId: running.id,
+            occurredAt: now,
+            payload: {
+              id: MessageId.make(`message:test:${++ids}`),
+              threadId,
+              runId: running.id,
+              nodeId: running.rootNodeId,
+              role: "user",
+              text: "The check is done.",
+              attachments: [],
+              streaming: false,
+              delegatedCompletion: {
+                parentRunId: runId,
+                generation: 1,
+                taskIds: [NodeId.make("node:check")],
+              },
+              createdBy: "agent",
+              creationSource: "server",
+              createdAt: now,
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      yield* closes;
+    });
+    return { reports, reportsIntoTheRunningTurn };
   });
 
   const ended = new Set<string>();
@@ -790,7 +802,6 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     userSays,
     startTurn,
     agentSays,
-    leavesUnread,
     handsWorkOn,
     endTurn,
     openRequest,
@@ -1810,7 +1821,7 @@ describe("an answer the agent gave only in its thread", () => {
     inAWorld(
       Effect.fnUntraced(function* (world) {
         yield* world.startTurn({ supportsActiveSteering: false });
-        const { outbox, send, reply, arrived, settled, answers } = yield* world.start;
+        const { send, reply, arrived, settled, answers } = yield* world.start;
         const id = yield* send();
         yield* reply(id, "first", words("Which blue do you have?"));
         yield* reply(id, "second", words("And which red?"));
@@ -1819,42 +1830,95 @@ describe("an answer the agent gave only in its thread", () => {
         yield* TestClock.adjust("1 second");
         yield* world.endTurn("Navy and sky.");
         yield* settled(1);
-        yield* outbox.reply({ caller: agent, mailId: id, said: { body: "Red comes later." } });
-        yield* TestClock.adjust("1 second");
         yield* world.endTurn("Brick.");
         yield* settled();
-        assert.deepStrictEqual(yield* answers(id), ["Navy and sky.", "Red comes later.", "Brick."]);
+        assert.deepStrictEqual(yield* answers(id), ["Navy and sky.", "Brick."]);
       }),
     ),
   );
 
-  it.effect("goes once for two messages that went into the same turn", () =>
+  it.effect("stays there when the agent answers the mail itself after its last words", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
-        yield* world.startTurn();
-        const { send, reply, arrived, settled, answers } = yield* world.start;
-        const id = yield* send();
-        yield* reply(id, "first", words("Which blue do you have?"));
-        yield* reply(id, "second", words("And which red?"));
-        yield* arrived(id, 2);
-        yield* world.endTurn("Navy, sky and brick.");
-        yield* settled();
-        assert.deepStrictEqual(yield* answers(id), ["Navy, sky and brick."]);
-      }),
-    ),
-  );
-
-  it.effect("isn't mailed from a turn that was cut off, but from the one that goes on", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        const { until, turns, send, reply, arrived, settled, answers } = yield* world.start;
+        const { outbox, send, reply, arrived, settled, answers } = yield* world.start;
         const id = yield* send();
         yield* reply(id, "question", words("Which blue do you have?"));
         yield* arrived(id);
-        const [before] = yield* turns;
-        const cutOff = yield* world.endTurn("Let me look", "interrupted");
-        yield* until(turns, ([turn]) => turn!.news > before!.news && turn!.looked === 1);
+        yield* world.worker.drain();
+        yield* world.agentSays("Let me look.");
+        yield* outbox.reply({ caller: agent, mailId: id, said: { body: "Navy and sky." } });
+        yield* world.endTurn(null);
+        yield* settled();
+        assert.deepStrictEqual(yield* answers(id), ["Navy and sky."]);
+      }),
+    ),
+  );
+
+  it.effect("stays there when the reply came into a turn that was running", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        yield* world.startTurn();
+        const work = yield* world.handsWorkOn;
+        const { send, reply, arrived, settled, answers } = yield* world.start;
+        const id = yield* send();
+        yield* reply(id, "question", words("Which blue do you have?"));
+        yield* arrived(id);
+        yield* world.endTurn("Navy and sky.");
+        yield* TestClock.adjust("1 second");
+        yield* work.reports;
+        yield* world.endTurn("The tests pass.");
+        yield* settled();
         assert.deepStrictEqual(yield* answers(id), []);
+      }),
+    ),
+  );
+
+  it.effect("stays there when its turn read a second reply too", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived, settled, answers } = yield* world.start;
+        const door = yield* send();
+        const gate = yield* send();
+        yield* reply(door, "door", words("Which blue do you have?"));
+        yield* arrived(door);
+        yield* world.worker.drain();
+        yield* world.agentSays("Navy and sky.");
+        yield* reply(gate, "gate", words("Which red do you have?"));
+        yield* arrived(gate);
+        yield* world.endTurn("Brick.");
+        yield* settled();
+        assert.deepStrictEqual(yield* answers(door), []);
+        assert.deepStrictEqual(yield* answers(gate), []);
+      }),
+    ),
+  );
+
+  it.effect("stays there when the user wrote in the chat during its turn", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived, settled, answers } = yield* world.start;
+        const id = yield* send();
+        yield* reply(id, "question", words("Which blue do you have?"));
+        yield* arrived(id);
+        yield* world.worker.drain();
+        yield* world.agentSays("Navy and sky.");
+        yield* world.userSays("How is the garden?");
+        yield* world.endTurn("The garden is done.");
+        yield* settled();
+        assert.deepStrictEqual(yield* answers(id), []);
+      }),
+    ),
+  );
+
+  it.effect("stays there when its turn was cut off, also once that goes on", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, reply, arrived, settled, answers } = yield* world.start;
+        const id = yield* send();
+        yield* reply(id, "question", words("Which blue do you have?"));
+        yield* arrived(id);
+        const cutOff = yield* world.endTurn("Let me look", "interrupted");
+        yield* settled();
         yield* world.orchestrator.dispatch({
           type: "message.dispatch",
           commandId: CommandId.make("command:test:go-on"),
@@ -1867,186 +1931,48 @@ describe("an answer the agent gave only in its thread", () => {
           createdBy: "user",
           creationSource: "web",
         });
-        yield* world.endTurn("Navy and sky.");
-        yield* settled();
-        assert.deepStrictEqual(yield* answers(id), ["Navy and sky."]);
-      }),
-    ),
-  );
-
-  it.effect(
-    "comes from the turn that read the message, not from the one it came too late for",
-    () =>
-      inAWorld(
-        Effect.fnUntraced(function* (world) {
-          yield* world.startTurn();
-          const { send, reply, arrived, settled, answers } = yield* world.start;
-          const id = yield* send();
-          yield* reply(id, "question", words("Which blue do you have?"));
-          yield* arrived(id);
-          yield* world.leavesUnread("question");
-          yield* world.endTurn("The door is painted.");
-          yield* world.endTurn("Navy and sky.");
-          yield* TestClock.adjust("5 seconds");
-          yield* settled();
-          assert.deepStrictEqual(yield* answers(id), ["Navy and sky."]);
-        }),
-      ),
-  );
-
-  it.effect("goes to the second message of a turn when the agent mailed only the first", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        yield* world.startTurn();
-        const { outbox, send, reply, hears, arrived, settled, answers } = yield* world.start;
-        const id = yield* send();
-        yield* reply(id, "first", words("Which blue do you have?"));
-        yield* arrived(id);
-        yield* TestClock.adjust("1 second");
-        yield* outbox.reply({ caller: agent, mailId: id, said: { body: "Navy and sky." } });
-        yield* TestClock.adjust("1 second");
-        yield* hears(id, "second", 4, words("And which red?"));
-        yield* arrived(id, 2);
         yield* world.endTurn("Brick.");
-        yield* settled();
-        assert.deepStrictEqual(yield* answers(id), ["Navy and sky.", "Brick."]);
-      }),
-    ),
-  );
-
-  it.effect.each([
-    ["only in its thread", false],
-    ["in the mail", true],
-  ] as const)("comes after the work a turn handed on, when that was said %s", ([, isMailed]) =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        const { outbox, until, turns, send, reply, arrived, settled, answers } = yield* world.start;
-        const id = yield* send();
-        yield* reply(id, "question", words("Which blue do you have?"));
-        yield* arrived(id);
-        const [before] = yield* turns;
-        const work = yield* world.handsWorkOn;
-        const body = "I look and will report.";
-        if (isMailed) yield* outbox.reply({ caller: agent, mailId: id, said: { body } });
-        yield* world.endTurn(isMailed ? "I wrote that I look." : body);
-        yield* TestClock.adjust("1 second");
-        yield* until(turns, ([turn]) => turn!.news > before!.news && turn!.looked === 1);
-        assert.deepStrictEqual(yield* answers(id), isMailed ? [body] : []);
-        yield* work.reports;
-        yield* world.endTurn("Navy and sky.");
-        yield* settled();
-        const all = isMailed ? [body, "Navy and sky."] : ["Navy and sky."];
-        assert.deepStrictEqual(yield* answers(id), all);
-      }),
-    ),
-  );
-
-  it.effect("is mailed when the work its turn handed on ends and wakes nobody", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        const { until, turns, send, reply, arrived, settled, answers } = yield* world.start;
-        const id = yield* send();
-        yield* reply(id, "question", words("Which blue do you have?"));
-        yield* arrived(id);
-        const [before] = yield* turns;
-        const work = yield* world.handsWorkOn;
-        yield* world.endTurn("Navy and sky.");
-        yield* TestClock.adjust("1 second");
-        yield* until(turns, ([turn]) => turn!.news > before!.news && turn!.looked === 1);
-        yield* work.closes;
-        yield* settled();
-        assert.deepStrictEqual(yield* answers(id), ["Navy and sky."]);
-      }),
-    ),
-  );
-
-  it.effect("isn't waited for once another turn followed the one that was stopped", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        const { send, reply, arrived, settled, answers } = yield* world.start;
-        const id = yield* send();
-        yield* reply(id, "question", words("Which blue do you have?"));
-        yield* arrived(id);
-        yield* world.endTurn("Let me look", "interrupted");
-        yield* world.startTurn();
-        yield* world.endTurn("The door is painted.");
-        yield* settled();
+        yield* TestClock.adjust("10 seconds");
         assert.deepStrictEqual(yield* answers(id), []);
       }),
     ),
   );
 
-  it.effect("goes to the mail it answers when a turn read the replies of two", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        yield* world.startTurn();
-        const { send, reply, arrived, settled, answers } = yield* world.start;
-        const door = yield* send();
-        const gate = yield* send();
-        yield* reply(door, "door", words("Which blue do you have?"));
-        yield* arrived(door);
-        yield* world.agentSays("Let me look.");
-        yield* world.agentSays("Navy and sky.");
-        yield* reply(gate, "gate", words("Which red do you have?"));
-        yield* arrived(gate);
-        yield* world.endTurn("Brick.");
-        yield* settled();
-        assert.deepStrictEqual(yield* answers(door), ["Navy and sky."]);
-        assert.deepStrictEqual(yield* answers(gate), ["Brick."]);
-      }),
-    ),
-  );
-
-  it.effect("goes to both mails when the agent said nothing between their replies", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        yield* world.startTurn();
-        const { send, reply, arrived, settled, answers } = yield* world.start;
-        const door = yield* send();
-        const gate = yield* send();
-        yield* reply(door, "door", words("Which blue do you have?"));
-        yield* arrived(door);
-        yield* reply(gate, "gate", words("Which red do you have?"));
-        yield* arrived(gate);
-        yield* world.endTurn("Navy, sky and brick.");
-        yield* settled();
-        assert.deepStrictEqual(yield* answers(door), ["Navy, sky and brick."]);
-        assert.deepStrictEqual(yield* answers(gate), ["Navy, sky and brick."]);
-      }),
-    ),
-  );
-
-  it.effect("isn't what the agent then said to the user in the chat", () =>
+  it.effect("stays there when its turn handed work on that is still open", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
         const { send, reply, arrived, settled, answers } = yield* world.start;
         const id = yield* send();
         yield* reply(id, "question", words("Which blue do you have?"));
         yield* arrived(id);
-        yield* world.worker.drain();
-        yield* world.agentSays("Navy and sky.");
-        yield* world.userSays("How is the garden?");
-        yield* world.endTurn("The garden is done.");
+        const work = yield* world.handsWorkOn;
+        yield* world.endTurn("I look and will report.");
         yield* settled();
-        assert.deepStrictEqual(yield* answers(id), ["Navy and sky."]);
+        yield* work.reports;
+        yield* world.endTurn("Navy and sky.");
+        yield* TestClock.adjust("10 seconds");
+        assert.deepStrictEqual(yield* answers(id), []);
       }),
     ),
   );
 
-  it.effect("goes to each of two messages of a mail that one turn read apart", () =>
+  it.effect("stays there when its turn's work reported into another one with the server off", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
+        const first = yield* world.start;
+        const id = yield* first.send();
+        yield* first.reply(id, "question", words("Which blue do you have?"));
+        yield* first.arrived(id);
+        yield* first.stop;
+        const work = yield* world.handsWorkOn;
+        yield* world.endTurn("I look and will report.");
         yield* world.startTurn();
-        const { send, reply, arrived, settled, answers } = yield* world.start;
-        const id = yield* send();
-        yield* reply(id, "first", words("Which blue do you have?"));
-        yield* arrived(id);
-        yield* world.agentSays("Navy and sky.");
-        yield* reply(id, "second", words("And which red?"));
-        yield* arrived(id, 2);
-        yield* world.endTurn("Brick.");
-        yield* settled();
-        assert.deepStrictEqual(yield* answers(id), ["Navy and sky.", "Brick."]);
+        yield* work.reportsIntoTheRunningTurn;
+        yield* world.endTurn("Navy and sky.");
+
+        const second = yield* world.start;
+        yield* second.settled();
+        assert.deepStrictEqual(yield* second.answers(id), []);
       }),
     ),
   );

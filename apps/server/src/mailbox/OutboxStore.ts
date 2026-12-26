@@ -238,7 +238,7 @@ export class OutboxStore extends Context.Service<
     readonly awaitedTurns: (mailId: MailId) => Rows<ReadonlyArray<AwaitedTurn>>;
     readonly turnGoesOn: (turn: AwaitedTurn) => Rows<void>;
     readonly turnSettled: (turn: AwaitedTurn) => Rows<void>;
-    readonly agentRepliedAt: (mailId: MailId) => Rows<ReadonlyArray<IsoDateTime>>;
+    readonly agentRepliedSince: (mailId: MailId, messageId: MailMessageId) => Rows<boolean>;
 
     readonly arrivals: (mailbox: EnvironmentId) => Rows<MailAnswersRequest["arrivals"]>;
     readonly arrivalsReported: (
@@ -294,6 +294,7 @@ const make = Effect.gen(function* () {
   }
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_caller ON mailbox_outbox (caller, sent_at)`;
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_moved ON mailbox_outbox (mailbox, moved_at)`;
+  yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_thread ON mailbox_outbox (thread_id)`;
   yield* sql`
     CREATE TABLE IF NOT EXISTS mailbox_outbox_message (
       position INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -749,13 +750,17 @@ const make = Effect.gen(function* () {
     turnSettled: Effect.fn("OutboxStore.turnSettled")(function* ({ messageId }) {
       yield* sql`DELETE FROM mailbox_outbox_turn WHERE message_id = ${messageId}`;
     }),
-    agentRepliedAt: Effect.fn("OutboxStore.agentRepliedAt")(function* (mailId) {
-      const rows = yield* sql<{ readonly at: string }>`
-        SELECT json_extract(message_json, '$.at') AS "at" FROM mailbox_outbox_message
-        WHERE mail_id = ${mailId} AND author = 'agent' AND refused_at IS NULL
+    agentRepliedSince: Effect.fn("OutboxStore.agentRepliedSince")(function* (mailId, messageId) {
+      const rows = yield* sql`
+        SELECT 1 FROM mailbox_outbox_message
+        WHERE mail_id = ${mailId} AND author = 'agent'
+          AND position > (
+            SELECT position FROM mailbox_outbox_message WHERE message_id = ${messageId}
+          )
           AND (request_id IS NULL OR request_id NOT LIKE ${`${TURN_ANSWER_ID}%`})
+        LIMIT 1
       `;
-      return rows.map(({ at }) => at);
+      return rows.length > 0;
     }),
     arrivals: Effect.fn("OutboxStore.arrivals")(function* (mailbox) {
       return yield* sql`

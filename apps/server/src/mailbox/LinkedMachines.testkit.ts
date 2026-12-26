@@ -130,10 +130,7 @@ const threadsTitled = (
       }),
   }) as unknown as Threads;
 
-type ReadsTurns = Pick<
-  Threads,
-  "getThreadRecords" | "streamDomainEvents" | "hasUnreadSteer" | "waitForThread"
->;
+type ReadsTurns = Pick<Threads, "getThreadRecords" | "streamDomainEvents" | "waitForThread">;
 
 interface SenderMachine {
   readonly mailboxIs?: EnvironmentId;

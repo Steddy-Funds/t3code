@@ -246,8 +246,7 @@ function MailPage(props: {
 
   const updateDraft = (update: (reply: MailReply) => MailReply) => {
     if (!control.canReply || isMailSending(mailRef)) return false;
-    changeMailDraft(mailRef, update);
-    return true;
+    return changeMailDraft(mailRef, update);
   };
 
   const flushDraft = () => {

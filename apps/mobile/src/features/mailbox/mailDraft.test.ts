@@ -706,4 +706,168 @@ describe("mobile mail drafts", () => {
     expect(legacySession.readMailDraft(ref).text).toBe("Desktop note\n\nLegacy phone note");
     legacySession.dispose();
   });
+
+  it("preserves stored offline text and comments when typing before storage finishes loading", async () => {
+    const otherRef: MailRef = {
+      environmentId: EnvironmentId.make("env-1"),
+      mailId: MailId.make(uuidOf(201)),
+    };
+    const sentRef: MailRef = {
+      environmentId: EnvironmentId.make("env-1"),
+      mailId: MailId.make(uuidOf(202)),
+    };
+    const draftBacking = memoryBacking();
+    const savedOnServer: Array<MailReply> = [];
+    const mailOnServer = makeMail(null);
+
+    const firstKept = createKeptPerMail(draftBacking, StoredMailDraftSchema);
+    const firstSession = createMailDraftStore({
+      kept: firstKept,
+      readMail: () => mailOnServer,
+      saveDraft: async () => ({ _tag: "Failure", error: { _tag: "MailboxUnreachableError" } }),
+      saveAfterMs: 60_000,
+    });
+    firstSession.changeMailDraft(ref, (reply) => ({
+      ...reply,
+      text: "From yesterday",
+      comments: [
+        {
+          id: "c-disk",
+          seq: 1,
+          text: "Old pin",
+          on: { what: "picture", file: "shot.png", x: 0.2, y: 0.3, pin: 1 },
+        },
+      ],
+    }));
+    firstSession.changeMailDraft(otherRef, (reply) => ({ ...reply, text: "Other mail note" }));
+    firstSession.changeMailDraft(sentRef, (reply) => ({ ...reply, text: "Already sent draft" }));
+    await firstKept.flush();
+    firstSession.dispose();
+
+    let releaseRead!: (raw: string | null) => void;
+    const delayedBacking: MailStorageBacking = {
+      read: () =>
+        new Promise((resolve) => {
+          releaseRead = resolve;
+        }),
+      write: draftBacking.write,
+    };
+    const secondKept = createKeptPerMail(delayedBacking, StoredMailDraftSchema);
+    const secondSession = createMailDraftStore({
+      kept: secondKept,
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => {
+        savedOnServer.push(input.reply);
+        return savedResult(input.reply);
+      },
+      saveAfterMs: 60_000,
+    });
+
+    const hydrating = secondSession.hydrate();
+    secondSession.changeMailDraft(ref, (reply) => ({
+      ...reply,
+      text: "Today's note",
+      comments: [
+        ...reply.comments,
+        {
+          id: "c-today",
+          seq: 1,
+          text: "New pin",
+          on: { what: "picture", file: "shot.png", x: 0.7, y: 0.8, pin: 2 },
+        },
+      ],
+    }));
+    secondSession.clearSentMailDraft(sentRef, mailOnServer);
+    releaseRead(draftBacking.raw);
+    await hydrating;
+    await secondKept.flush();
+
+    expect(secondSession.readMailDraft(ref).text).toBe("From yesterday\n\nToday's note");
+    expect(secondSession.readMailDraft(ref).comments.map(({ id }) => id)).toEqual([
+      "c-disk",
+      "c-today",
+    ]);
+    expect(secondSession.readMailDraft(otherRef).text).toBe("Other mail note");
+    expect(secondSession.readMailDraft(sentRef).text).toBe("");
+
+    await secondSession.saveMailDraft(ref);
+    expect(savedOnServer).toHaveLength(1);
+    expect(savedOnServer[0]?.text).toBe("From yesterday\n\nToday's note");
+    expect(savedOnServer[0]?.comments.map(({ id }) => id)).toEqual(["c-disk", "c-today"]);
+
+    const persisted = JSON.parse(draftBacking.raw ?? "{}") as Record<
+      string,
+      { readonly reply: MailReply }
+    >;
+    expect(persisted[mailKey(otherRef)]?.reply.text).toBe("Other mail note");
+    expect(persisted[mailKey(sentRef)]).toBeUndefined();
+
+    secondSession.dispose();
+  });
+
+  it("recovers and merges stored drafts on a later write after a failed first read", async () => {
+    const otherRef: MailRef = {
+      environmentId: EnvironmentId.make("env-1"),
+      mailId: MailId.make(uuidOf(203)),
+    };
+    const draftBacking = memoryBacking();
+    const mailOnServer = makeMail(null);
+
+    const firstKept = createKeptPerMail(draftBacking, StoredMailDraftSchema);
+    const firstSession = createMailDraftStore({
+      kept: firstKept,
+      readMail: () => mailOnServer,
+      saveDraft: async () => ({ _tag: "Failure", error: { _tag: "MailboxUnreachableError" } }),
+      saveAfterMs: 60_000,
+    });
+    firstSession.changeMailDraft(ref, (reply) => ({ ...reply, text: "Saved offline" }));
+    firstSession.changeMailDraft(otherRef, (reply) => ({ ...reply, text: "Untouched mail" }));
+    await firstKept.flush();
+    firstSession.dispose();
+
+    let shouldFailRead = true;
+    const flakyBacking: MailStorageBacking = {
+      read: async () => {
+        if (shouldFailRead) throw new Error("EIO");
+        return draftBacking.raw;
+      },
+      write: draftBacking.write,
+    };
+    const secondKept = createKeptPerMail(flakyBacking, StoredMailDraftSchema);
+    const secondSession = createMailDraftStore({
+      kept: secondKept,
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => savedResult(input.reply),
+      saveAfterMs: 60_000,
+    });
+
+    await secondSession.hydrate();
+    shouldFailRead = false;
+    secondSession.changeMailDraft(ref, (reply) => ({ ...reply, text: "Typed after EIO" }));
+    await secondKept.flush();
+
+    expect(secondSession.readMailDraft(ref).text).toBe("Saved offline\n\nTyped after EIO");
+    expect(secondSession.readMailDraft(otherRef).text).toBe("Untouched mail");
+
+    secondSession.dispose();
+  });
+
+  it("returns false from changeMailDraft when an update refuses the edit and true when it applies", () => {
+    const draftBacking = memoryBacking();
+    const mailOnServer = makeMail(null);
+    const drafts = createMailDraftStore({
+      kept: createKeptPerMail(draftBacking, StoredMailDraftSchema),
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => savedResult(input.reply),
+      saveAfterMs: 60_000,
+    });
+
+    expect(drafts.changeMailDraft(ref, (reply) => reply)).toBe(false);
+    expect(drafts.getLocal(ref)).toBeUndefined();
+
+    expect(drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Applied" }))).toBe(true);
+    expect(drafts.readMailDraft(ref).text).toBe("Applied");
+
+    drafts.dispose();
+  });
 });

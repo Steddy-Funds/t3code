@@ -472,8 +472,7 @@ const DECISIONS: ReadonlySet<string | null> = new Set([
 const decidesTheReply = (error: unknown): boolean => DECISIONS.has(tagOf(error));
 
 const isMovedOn = (error: unknown): error is { readonly newest: number } =>
-  tagOf(error) === "MailMovedOnError" &&
-  typeof (error as { newest?: unknown }).newest === "number";
+  tagOf(error) === "MailMovedOnError" && typeof (error as { newest?: unknown }).newest === "number";
 
 const PROBLEMS: Readonly<Record<string, Marked>> = {
   MailNotFoundError: msg("This mail isn't in the mailbox any more."),

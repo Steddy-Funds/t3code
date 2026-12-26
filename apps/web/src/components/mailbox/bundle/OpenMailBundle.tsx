@@ -98,10 +98,7 @@ export function OpenMailBundle({
             className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
           >
             <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
-              <h1
-                className="text-lg font-semibold wrap-anywhere"
-                dir={textDirection(bundle.title)}
-              >
+              <h1 className="text-lg font-semibold wrap-anywhere" dir={textDirection(bundle.title)}>
                 {bundle.title}
               </h1>
               <p className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 border-b border-border pb-4 text-xs text-muted-foreground">

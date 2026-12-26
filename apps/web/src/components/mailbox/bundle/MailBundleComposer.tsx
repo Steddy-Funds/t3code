@@ -3,11 +3,7 @@ import { mailCommentPlace } from "@t3tools/client-runtime/mail-pins";
 import type { MailIcons } from "@t3tools/client-runtime/state/mailbox";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
-import {
-  type ComposerAction,
-  MAIL_REPLY_MAX_CHARS,
-  type MailId,
-} from "@t3tools/contracts";
+import { type ComposerAction, MAIL_REPLY_MAX_CHARS, type MailId } from "@t3tools/contracts";
 import { part, plural, T, useGT } from "gt-react";
 import { ArrowUpIcon, FileIcon, MapPinIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
@@ -185,9 +181,7 @@ export function MailBundleComposer({
                       environmentId={environmentId}
                       entry={entry}
                       onRemove={
-                        locked
-                          ? null
-                          : () => control.removeRowFile(entry.mailId, entry.file.name)
+                        locked ? null : () => control.removeRowFile(entry.mailId, entry.file.name)
                       }
                     />
                   ))}
@@ -262,9 +256,7 @@ export function MailBundleComposer({
                           {rows.map((row) => {
                             const rowIcon =
                               row.detail?.icon ??
-                              (row.summary.iconId === undefined
-                                ? null
-                                : icons[row.summary.iconId]);
+                              (row.summary.iconId === undefined ? null : icons[row.summary.iconId]);
                             return (
                               <MenuItem
                                 key={row.summary.id}
@@ -471,10 +463,7 @@ function BundleWaitingComment({
           <span className="max-w-3/5 shrink-0 truncate font-medium" dir={textDirection(heading)}>
             {heading}
           </span>
-          <span
-            className="truncate text-muted-foreground"
-            dir={textDirection(entry.comment.text)}
-          >
+          <span className="truncate text-muted-foreground" dir={textDirection(entry.comment.text)}>
             {entry.comment.text}
           </span>
         </button>

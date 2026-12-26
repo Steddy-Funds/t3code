@@ -43,9 +43,7 @@ export function MailBundleRow({
           <span
             className={cn(
               "min-w-0 flex-1 truncate",
-              bundle.opened
-                ? "text-sidebar-foreground/80"
-                : "font-medium text-sidebar-foreground",
+              bundle.opened ? "text-sidebar-foreground/80" : "font-medium text-sidebar-foreground",
             )}
             dir={textDirection(bundle.title)}
           >

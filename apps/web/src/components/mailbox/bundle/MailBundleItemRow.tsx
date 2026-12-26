@@ -18,12 +18,7 @@ import {
   type OpenMailQuestion,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import {
-  ChevronDownIcon,
-  MessageSquareIcon,
-  PaperclipIcon,
-  XIcon,
-} from "lucide-react";
+import { ChevronDownIcon, MessageSquareIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
@@ -49,11 +44,7 @@ import {
   MailTextCommentViewport,
   useMailTextComments,
 } from "../MailTextComments";
-import {
-  findRowComment,
-  isSingleInlineRowQuestion,
-  rowCommentTarget,
-} from "./mailBundle.logic";
+import { findRowComment, isSingleInlineRowQuestion, rowCommentTarget } from "./mailBundle.logic";
 import type { BundleRowState, MailBundleControl } from "./useMailBundle";
 
 export function MailBundleItemRow({
@@ -123,9 +114,7 @@ export function MailBundleItemRow({
           .filter((value) => isPicked(row.draft.answers[inlineQuestion.id], value));
 
   const firstMessage = row.shownMessages[0];
-  const laterAgentMessages = row.shownMessages
-    .slice(1)
-    .filter((message) => message.by === "agent");
+  const laterAgentMessages = row.shownMessages.slice(1).filter((message) => message.by === "agent");
 
   return (
     <div
@@ -173,7 +162,7 @@ export function MailBundleItemRow({
             type="button"
             aria-expanded={isExpanded}
             onClick={() => control.toggleExpanded(mailId)}
-            className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             <span className="flex w-full min-w-0 items-center gap-1.5">
               <span

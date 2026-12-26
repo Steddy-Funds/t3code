@@ -200,8 +200,7 @@ export function useMailBundle(
     }
   }
 
-  let seqUpdates: Record<string, number> | null = null;
-  const rows: Array<BundleRowState> = bundle.mails.map((summary, index) => {
+  const builtRows = bundle.mails.map((summary, index) => {
     const result = detailResults[index];
     const detail = details[index] ?? null;
     const key = mailKey({ environmentId, mailId: summary.id });
@@ -212,19 +211,22 @@ export function useMailBundle(
 
     if (detail === null) {
       return {
-        index,
-        summary,
-        agent,
-        detail: null,
-        isLoading: !hasError,
-        hasError,
-        shownMessages: [],
-        waitingCount: 0,
-        seen: 0,
-        openQuestions: [],
-        draft,
-        uploads,
-        usersTurn: true,
+        seqUpdate: null as number | null,
+        row: {
+          index,
+          summary,
+          agent,
+          detail: null,
+          isLoading: !hasError,
+          hasError,
+          shownMessages: [],
+          waitingCount: 0,
+          seen: 0,
+          openQuestions: [],
+          draft,
+          uploads,
+          usersTurn: true,
+        } satisfies BundleRowState,
       };
     }
 
@@ -235,27 +237,34 @@ export function useMailBundle(
       knownSeq ?? newestAgentSeq(detail.messages),
       composerText.trim() === "" && isMailReplyEmpty(draft) && uploads.length === 0,
     );
-    if (knownSeq === undefined || turn.shownSeq !== knownSeq) {
-      seqUpdates = { ...(seqUpdates ?? shownSeqByMail), [summary.id]: turn.shownSeq };
-    }
 
     return {
-      index,
-      summary,
-      agent,
-      detail,
-      isLoading: false,
-      hasError: false,
-      shownMessages: turn.messages,
-      waitingCount: turn.waiting.length,
-      seen: turn.seen,
-      openQuestions: turn.usersTurn ? turn.questions : [],
-      draft: turn.reply,
-      uploads,
-      usersTurn: turn.usersTurn,
+      seqUpdate: knownSeq === undefined || turn.shownSeq !== knownSeq ? turn.shownSeq : null,
+      row: {
+        index,
+        summary,
+        agent,
+        detail,
+        isLoading: false,
+        hasError: false,
+        shownMessages: turn.messages,
+        waitingCount: turn.waiting.length,
+        seen: turn.seen,
+        openQuestions: turn.usersTurn ? turn.questions : [],
+        draft: turn.reply,
+        uploads,
+        usersTurn: turn.usersTurn,
+      } satisfies BundleRowState,
     };
   });
-  if (seqUpdates !== null) setShownSeqByMail(seqUpdates);
+  const rows: ReadonlyArray<BundleRowState> = builtRows.map(({ row }) => row);
+  if (builtRows.some(({ seqUpdate }) => seqUpdate !== null)) {
+    const nextSeqs: Record<string, number> = { ...shownSeqByMail };
+    for (const { row, seqUpdate } of builtRows) {
+      if (seqUpdate !== null) nextSeqs[row.summary.id] = seqUpdate;
+    }
+    setShownSeqByMail(nextSeqs);
+  }
 
   const sources: ReadonlyArray<BundleRowReplySource> = allLoaded
     ? rows.map((row) => ({

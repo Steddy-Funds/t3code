@@ -1,5 +1,8 @@
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
-import { mailOptionDescription, mailOptionValue } from "@t3tools/client-runtime/state/mailQuestions";
+import {
+  mailOptionDescription,
+  mailOptionValue,
+} from "@t3tools/client-runtime/state/mailQuestions";
 import {
   isMailReplyEmpty,
   type MailMessages,
@@ -164,8 +167,7 @@ export function findYesOptionValue(question: OpenMailQuestion): string | null {
   if (question.multiSelect === true) return null;
   const match = question.options.find(
     (option) =>
-      option.label.trim().toLowerCase() === "yes" ||
-      option.value?.trim().toLowerCase() === "yes",
+      option.label.trim().toLowerCase() === "yes" || option.value?.trim().toLowerCase() === "yes",
   );
   return match === undefined ? null : mailOptionValue(match);
 }
@@ -319,9 +321,7 @@ export function rowCommentTarget(
   questionId?: string,
 ): { readonly seq: number; readonly on: MailCommentTarget } {
   const question =
-    questionId === undefined
-      ? openQuestions[0]
-      : openQuestions.find(({ id }) => id === questionId);
+    questionId === undefined ? openQuestions[0] : openQuestions.find(({ id }) => id === questionId);
   if (question !== undefined) {
     return {
       seq: questionSeqInMessages(messages, question.id),

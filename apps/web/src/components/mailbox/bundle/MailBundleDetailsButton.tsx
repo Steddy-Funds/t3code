@@ -153,10 +153,7 @@ function BundleDetails({ rows }: { readonly rows: ReadonlyArray<BundleRowState> 
         <ThreadDetailsSection headingId="mail-bundle-threads" title={gt`Threads`}>
           <div className="flex flex-col">
             {threads.map((thread) => (
-              <BundleThreadRow
-                key={`${thread.environmentId}:${thread.threadId}`}
-                thread={thread}
-              />
+              <BundleThreadRow key={`${thread.environmentId}:${thread.threadId}`} thread={thread} />
             ))}
           </div>
         </ThreadDetailsSection>

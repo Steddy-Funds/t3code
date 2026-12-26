@@ -1689,7 +1689,7 @@ it("a composer panel fill stays plain text, handles refusals, and scrolls to the
   await picker.getByRole("button", { name: "Kim", exact: true }).click();
   await vi.waitFor(() => expect(fillResults.at(-1)).toEqual({ key: "kim", result: true }));
   await vi.waitFor(() => expect(draft()).toBe("Assign to Kim"));
-  expect(refusedNotice.query()).toBeNull();
+  await expect.element(refusedNotice).not.toBeInTheDocument();
 
   await picker.getByRole("button", { name: "Sam", exact: true }).click();
   await vi.waitFor(() => expect(fillResults.at(-1)).toEqual({ key: "sam", result: true }));
@@ -1726,7 +1726,7 @@ it("a composer panel fill stays plain text, handles refusals, and scrolls to the
 
   await picker.getByRole("button", { name: "Kim", exact: true }).click();
   await vi.waitFor(() => expect(draft()).toBe("Assign to Kim"));
-  expect(refusedNotice.query()).toBeNull();
+  await expect.element(refusedNotice).not.toBeInTheDocument();
   useComposerDraftStore.getState().setPrompt(threadRef, "Assign to Kim please");
   await vi.waitFor(() => expect(draft()).toBe("Assign to Kim please"));
   await picker.getByRole("button", { name: "Link", exact: true }).click();
@@ -2050,7 +2050,7 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
   await picker.getByRole("button", { name: "Kim", exact: true }).click();
   await vi.waitFor(() => expect(fillResults.at(-1)).toEqual({ key: "kim", result: true }));
   await expect.element(editor).toHaveValue("Assign to Kim");
-  expect(refusedNotice.query()).toBeNull();
+  await expect.element(refusedNotice).not.toBeInTheDocument();
 
   await picker.getByRole("button", { name: "Sam", exact: true }).click();
   await vi.waitFor(() => expect(fillResults.at(-1)).toEqual({ key: "sam", result: true }));
@@ -2091,7 +2091,7 @@ it("a composer panel fill in an open mail stays plain text, handles refusals, an
 
   await picker.getByRole("button", { name: "Short", exact: true }).click();
   await vi.waitFor(() => expect(fillResults.at(-1)).toEqual({ key: "shortOk", result: true }));
-  expect(refusedNotice.query()).toBeNull();
+  await expect.element(refusedNotice).not.toBeInTheDocument();
   await expect.element(editor).toHaveValue(`${nearLimit}\n\nShort ok`);
 
   await userEvent.clear(editor);

@@ -5,7 +5,9 @@ import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, CircleAlertIcon, LayersIcon, XIcon } from "lucide-react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
+import { useCanDelayMail } from "~/state/mailbox";
 import { textDirection } from "~/textDirection";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 
@@ -19,6 +21,8 @@ import { Button } from "../../ui/button";
 import { useSidebarMobile, useSidebarVisibility } from "../../ui/sidebar";
 import { MailboxAwayNotice } from "../MailboxAwayNotice";
 import { MailboxShell } from "../MailboxShell";
+import { MailDelayButton } from "../MailDelay";
+import { getHeldMailIds } from "../mailSend";
 import { MailUndoNotice } from "../MailUndoNotice";
 import { nextMailAfterBundle, type OpenMailBundleSummary } from "./mailBundle.logic";
 import { MailBundleComposer } from "./MailBundleComposer";
@@ -43,8 +47,10 @@ export function OpenMailBundle({
   const dockWidth = useComposerDockWidthStore(({ width }) => width);
   const isSidebarVisible = useSidebarVisibility();
   const { isMobile } = useSidebarMobile();
+  const canDelay = useCanDelayMail(environmentId);
   const goOn = useGoOnBundle(bundle, queue);
   const control = useMailBundle(environmentId, bundle, { onSent: goOn });
+  const allUsersTurn = control.rows.every((row) => row.usersTurn);
 
   const jumpToRow = (mailId: MailId) => {
     control.setExpanded(mailId, true);
@@ -78,7 +84,20 @@ export function OpenMailBundle({
               </span>
             </>
           )}
-          <MailBundleDetailsButton rows={control.rows} />
+          <div className="flex items-center gap-1">
+            {allUsersTurn && canDelay ? (
+              <MailDelayButton
+                mailRef={{ environmentId, mailId: bundle.leadMailId }}
+                mailIds={bundle.mails.map(({ id }) => id)}
+                bundleId={bundle.id}
+                mailTitle={bundle.title}
+                previousUntil={null}
+                disabled={control.sending}
+                onDelayed={goOn}
+              />
+            ) : null}
+            <MailBundleDetailsButton rows={control.rows} />
+          </div>
         </>
       }
     >
@@ -180,17 +199,19 @@ export function OpenMailBundle({
 function useGoOnBundle(bundle: OpenMailBundleSummary, queue: ReadonlyArray<MailSummary>) {
   const router = useRouter();
   const { isMobile } = useSidebarMobile();
-  return () => {
+  return useStableCallback(() => {
     const here = bundle.mails.some(
       ({ id }) =>
         router.state.location.pathname ===
         router.buildLocation({ to: "/mailbox/$mailId", params: { mailId: id } }).pathname,
     );
     if (!here) return;
-    const next = isMobile ? null : nextMailAfterBundle(queue, bundle);
+    const held = getHeldMailIds();
+    const available = queue.filter(({ id }) => !held.has(id));
+    const next = isMobile ? null : nextMailAfterBundle(available, bundle);
     if (next !== null) requestWorkspaceFocus({ area: "mailbox" });
     void (next === null
       ? router.navigate({ to: "/mailbox" })
       : router.navigate({ to: "/mailbox/$mailId", params: { mailId: next } }));
-  };
+  });
 }

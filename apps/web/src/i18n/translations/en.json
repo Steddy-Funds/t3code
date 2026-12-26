@@ -526,6 +526,32 @@
   "a5d0450a81e31cfa": "Paste the secret",
   "5b9acf8a434c232e": "Saved securely and kept private",
   "383ec0d25615ca90": ["Use a 1Password reference like ", ["example"], "."],
+  "bd2380a09a89996f": "The signature could not be read.",
+  "4f05c6524e40ec78": "The words do not match what was signed.",
+  "76f495b505cb33de": "Signed for a different thread or server.",
+  "c09dbc991ae4e506": "This signature was already used on another message.",
+  "75d3472bbe34c157": "Signed for an older version of this message.",
+  "952c4a1c3ffcb56a": "An attached file does not match what was signed.",
+  "ae2f0944e9b7cd1d": "Attached context does not match what was signed.",
+  "d1fa5eac69050714": [
+    "Signed with a key of ",
+    ["person"],
+    "'s that was removed on ",
+    ["date"],
+    "; this machine hadn't checked it before then."
+  ],
+  "1acb0fa94526bb56": "Signed with a key that was removed; this machine hadn't checked it before then.",
+  "4c7e9a189fd1e093": "The signing key does not match the claimed signer.",
+  "4155ba9575884394": "Sent from the desktop app, by its own account",
+  "24986dcfde6b463a": "Sent from a browser, by its own account",
+  "a48fa2277e0dec6f": "Sent from a phone, by its own account",
+  "eb548b869f6b3192": "Sent from the CLI, by its own account",
+  "1487e84c43224b5b": "Sent from an agent, by its own account",
+  "8229f20f53ade866": "Sent by the server, by its own account",
+  "101e6795aaed2724": "Origin unknown",
+  "4304f3ced19b36b9": "This server only accepts signed messages. Send from the Mac app to sign.",
+  "58fa4651274543f5": "This server only accepts signed messages.",
+  "cdc35d2f14abaed2": "Your signing key is not pinned on this server.",
   "6e0ac92f285866e9": ["Not available on this server: ", ["hint"]],
   "a033a865a7861bfe": ["Authenticated as ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Authenticated as ", ["account"]],
@@ -6712,6 +6738,7 @@
   "0a11016604287688": "Find on page in browser",
   "1e4799a24780496c": "Copy prompt link",
   "e7c030ee935e6eff": "Copy prompt link with repo and model",
+  "3cf47cdf06b81012": "Copy for gpg",
   "646a8bc95b317f8c": "Copy thread",
   "a9d175e987c826db": "Link pull request to thread",
   "521642b9445bb6f1": "Show linked items",
@@ -8532,6 +8559,7 @@
     ]
   ],
   "293377eb25ebdf48": "Preview annotation",
+  "f4b3ff285ecb29f8": "Quoted message",
   "9ffc2b5860b3aaa4": "upload failed",
   "5b472f57107b9a40": "attach again",
   "6ab65beb9ec9bbb5": ["Preview video attachment, ", ["name"], ", ", ["size"]],
@@ -9219,6 +9247,8 @@
   "ee22957b5fbb641a": "This connection cannot search host files.",
   "41641060bcd240e1": ["Search is limited to ", ["count"], " characters."],
   "78d84dfb70888176": "The environment request failed.",
+  "c2d53897b8160487": "Signing requires the Mac desktop app.",
+  "ae161d3a1c0c4eb4": "No signing key is set up on this Mac.",
   "aaef714545c093db": "Initializing repository",
   "19002185afc9bed1": "Publishing repository",
   "a77f3a8c8a54e566": "Preparing pull request thread",
@@ -9463,6 +9493,8 @@
   "62a79f2a27bb1017": ["Replying to ", ["titles"]],
   "4735b9b3b4d00deb": "Replying to",
   "10f20fe7ed18a8e2": "Cancel reply",
+  "8c5911818b76b011": "Replacing",
+  "46eaadff68236396": "Cancel replace",
   "c2ed9fa66ed5d5c6": ["Couldn't get the path of \"", ["name"], "\""],
   "b5971dabf86941ef": "Type the folder path with @ instead.",
   "bbe74fb72b580e54": "Unable to add folder",
@@ -10137,6 +10169,15 @@
   ],
   "9bbecec926c3b695": "Retry",
   "de5331276861cb54": "Copy message",
+  "651fd2e6e106323e": "Failed to copy message.",
+  "6f642c54c3a064a3": "Failed to copy message text.",
+  "6a15ab9d4cc9d3ec": "Copied text",
+  "c6897ec42f74d0ff": "Could not prepare message for signing.",
+  "edd7b87a2f992c82": "Could not sign this message.",
+  "bf9777ec72358bba": "Could not save signature on this server.",
+  "6ce23518d5bae6ea": "Message signed",
+  "239e02315a53e240": "Message",
+  "ea708118b1923131": "More message actions",
   "4e61e6a74e395adc": [
     [
       "count",
@@ -10415,6 +10456,57 @@
   "de5c52c3f47ff209": "Sent by T3 Code",
   "ded43a280aed9f20": "Open thread",
   "7635dd64bbbe10ec": "Open automation",
+  "08c6b334958f5fd1": [["sender"], "’s words"],
+  "eadf6d75e8303282": "Quoted words",
+  "9cb512caada9db16": "Not the text seen when signing",
+  "6e0632cf902a5946": "The signature covers only the answered message id",
+  "9b66a74e9fbd7de8": "The signature is valid, but the original server did not answer.",
+  "b6667ca49715f99d": [["sender"], " sent"],
+  "f2a279c40b644218": "Passed on as",
+  "c0fabf2e0712a551": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " later message there"],
+        "other": [["count"], " later messages there"]
+      }
+    ],
+    " and ",
+    ["unsigned"],
+    " unsigned"
+  ],
+  "6542d9b8225ad818": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " later message there"],
+        "other": [["count"], " later messages there"]
+      }
+    ]
+  ],
+  "7e42ba5a68cca2de": "Not found",
+  "08d3a1bd16f4c921": "Quote",
+  "fd5cc2847a7f1fdc": [
+    "Quote cannot be found for message ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "be0b7e472e26c8ec": "Passed on with other words",
+  "c04a8d8f939da550": "Answered a different text",
+  "ad26a3e4e414c2c8": "Answered text not signed",
+  "99fce061a9dbf708": "Original not reachable",
+  "702a3f52f4206cd8": [
+    "According to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Original",
   "6f0e108a57a89d78": "Pull requests unavailable",
   "41a63028636d3638": "Update this environment's T3 Code server to browse pull requests.",
   "9d4dd7d1d3c2c1bf": "Issues unavailable",
@@ -10431,6 +10523,10 @@
   "a5e57fdfde50aade": "Add to chat",
   "492a438bf9dbd45d": "This side chat was deleted.",
   "255a537ab23ddd2d": "This thread is no longer available.",
+  "9c0782995b0d8fff": "This server only accepts signed messages. Open T3 Code on your Mac to sign.",
+  "bb08ca42d9d727c3": "This server only accepts signed messages. Set up a signing key to send.",
+  "a2275bcd62ba9730": "Send unsigned",
+  "e5a18038a282eb1c": "Identity settings",
   "40e1974e273b1144": ["Skill ", ["label"]],
   "0b63f56d3b1ca80b": "No description is available for this skill.",
   "274e087f814611a7": "View instructions",
@@ -10555,6 +10651,9 @@
   "01c4c228140e4c4d": ["Move ", ["name"]],
   "3ed9c97f8d57c3ee": "Thread details",
   "43c5fbd02c6f330a": "Show less",
+  "eb8680ec4663b89c": "Show whole message",
+  "cd0859404043b65f": "Replaced by",
+  "a42c3f8ae084f3f5": "Compare",
   "28d123ab4d64cf98": [
     "Show ",
     {
@@ -12957,6 +13056,7 @@
   "a25aa3b0fd78e5ae": ["Copy ", ["label"]],
   "af036929f69c9eca": ["Linked: ", ["environments"]],
   "9ec433045537acfc": "Check again",
+  "f977b0ee3045b22e": "Check on this Mac",
   "88f60e3d23ebcdd8": "Checking T3 Connect…",
   "5492129175e04f8d": "Your T3 Connect account is out of tunnels.",
   "303d2bfe3f92dfd1": [
@@ -18074,6 +18174,7 @@
   "91547f3c1c36c209": "No icons found.",
   "b20344861a0dcc70": "Copied fingerprint",
   "b35e5e4fd56aaa31": "Copy fingerprint",
+  "de7fb1b18c3e3d34": "Could not check on this Mac.",
   "748544ea27e89c12": "Keys unavailable",
   "228a1665411a1e85": "Update T3 Code",
   "11017896a63eeb59": "No permission to pin",
@@ -18135,6 +18236,40 @@
   "c978eb836bac1834": "Paste the login or key",
   "9a8be057d0a6aea3": "Add value",
   "b7088cd1c566d9c9": "Replace",
+  "d106acbd17b045e4": "Withdraw",
+  "99f9f0c33c60325e": "Could not sign withdrawal.",
+  "1f27b8e5513403e9": "Could not record withdrawal on this server.",
+  "e1aee31d58311cd3": "Why this no longer holds",
+  "053d33446d44b43c": "Could not notify selected threads.",
+  "c116553719216b67": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Notified ", ["count"], " thread"],
+        "other": ["Notified ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "3135b7b34fad1de0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Notify ", ["count"], " thread"],
+        "other": ["Notify ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "75260bc6a18dc3f4": "Withdraw message",
+  "080bf44bb8b37df7": "Reason (optional)",
+  "87d570d873c66072": "Notify threads of replacement",
+  "e1daf497bc725d8e": "Notify threads of withdrawal",
+  "e675740e85fc5119": "No other threads quote this message.",
+  "41ba1b5e8d4c73d6": "Sees it if it runs again",
+  "622a159ad0eabdcb": "Running",
+  "946196e49bad6204": "Settled",
+  "ee2e4562ff3c6874": "Waiting",
   "dbb7cfcafb948ebf": "Sign with",
   "4c86020ced5afd21": [
     "In ",
@@ -18891,6 +19026,8 @@
   "579a261154e2db62": "Copy MCP URL",
   "4a1e6124e121d54f": "Copy trace ID",
   "ffd3cdd328e21c9d": "Copy",
+  "8367a2d30451f9bb": "Copy text only",
+  "12358e4f078916c5": "Copy for gpg",
   "8693499e957364d1": "Get more tunnels",
   "903d91cbbe864b52": "No saved remote environments",
   "b7ea7dfbb8ca647c": "Su",
@@ -21351,6 +21488,27 @@
   "e41c3578557b5093": "Coalesced",
   "f8eddc4f38cb578f": "Filtered",
   "8d2fd603f7b69b7b": "Bad signature",
+  "1d5239e7d4439d16": "Signed by an unknown key",
+  "ce72141802188578": "Signed",
+  "3502ea2e17641d7f": "Unsigned",
+  "5b7851c25acdca4e": "This Mac",
+  "423c216bb326e5db": ["Signed by ", ["name"]],
+  "f487dd611952dc50": "Valid signature",
+  "ae9b82318bb1a581": "Signature verification failed.",
+  "324260c9bbcb6714": "Signed message",
+  "609195eede9271fb": "Agent message",
+  "ea96a771a1915984": "Unsigned message",
+  "c957f45f0d9005fd": ["Withdrawn ", ["time"]],
+  "4480ed17d49271bf": "Replaced",
+  "cea22e35db016d77": [
+    "Key removed",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9fbaaca157bae13f": "This Mac",
   "dcf7fd3cc178c7d3": "Task paused",
   "0b4bb4e046d6fc32": "Rate limited",
   "422484200eafc3e7": "Too old",
@@ -21858,10 +22016,21 @@
   "d4d3a0eea02ce9a6": "Re-pinning by hand records a recovery break in each machine’s key log.",
   "d35351dea1abeffb": "Add signing key",
   "7ca9c9a15764489d": "GitHub",
+  "13bf9789a6242ea3": "Sent",
+  "d5d2b6c41bfcb4d8": "Withdrawn",
+  "b8ee31bb4f485919": "Reason",
+  "f3be6c3191bd25e8": "Replaced",
+  "4f8ab75d4e2497ba": "View replacement",
+  "01743807a5283fe7": "Answers",
+  "346ef3d3a7dcf67b": "Doesn’t know this key",
+  "9be203e3bebf0d4a": "Sent from",
   "04ca49423195a4a9": "Create signing key",
   "d01a6f39b25cdca6": "Earlier signatures stay valid. Messages show that the key was removed later.",
   "132b068950b03b2e": "You’ll need to pin a new key by hand on each machine.",
   "4fb1cb70618c4301": "Key",
+  "2fb1fbc0628c0e4a": "Claims",
+  "bc38d777da3c4b14": "Problem",
+  "bbc376f14711c6fb": "Signed",
   "8b65e0d56d982c4b": "Used in",
   "5d14abb3bfd77337": [
     {
@@ -24432,6 +24601,10 @@
   "70c0a38e05364eb1": "Go to symbol",
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
+  "57de144a7eacc295": "Could not format signature for gpg.",
+  "f22d37309accb39d": "Clipboard API is unavailable.",
+  "6fe6ef4cf5279d35": "Failed to copy gpg block.",
+  "7e0f2798813119fb": "Copied for gpg",
   "9c5edc75a1300198": "Show thread images",
   "74f57609aefacf19": "Show thread artifacts",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],

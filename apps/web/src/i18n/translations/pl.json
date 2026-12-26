@@ -583,6 +583,32 @@
   "a5d0450a81e31cfa": "Wklej sekret",
   "5b9acf8a434c232e": "Zapisane bezpiecznie i zachowane w prywatności",
   "383ec0d25615ca90": ["Użyj odwołania 1Password, na przykład ", ["example"], "."],
+  "bd2380a09a89996f": "Nie można odczytać podpisu.",
+  "4f05c6524e40ec78": "Treść nie zgadza się z podpisanym tekstem.",
+  "76f495b505cb33de": "Podpisano dla innego wątku lub serwera.",
+  "c09dbc991ae4e506": "Ten podpis został już użyty w innej wiadomości.",
+  "75d3472bbe34c157": "Podpisano dla starszej wersji tej wiadomości.",
+  "952c4a1c3ffcb56a": "Załączony plik nie zgadza się z podpisaną treścią.",
+  "ae2f0944e9b7cd1d": "Załączony kontekst nie zgadza się z podpisaną treścią.",
+  "d1fa5eac69050714": [
+    "Podpisano kluczem użytkownika ",
+    ["person"],
+    " usuniętym ",
+    ["date"],
+    "; ta maszyna nie sprawdziła go wcześniej."
+  ],
+  "1acb0fa94526bb56": "Podpisano usuniętym kluczem; ta maszyna nie sprawdziła go wcześniej.",
+  "4c7e9a189fd1e093": "Klucz podpisujący nie pasuje do wskazanego podpisującego.",
+  "4155ba9575884394": "Wysłano z aplikacji desktopowej (według deklaracji)",
+  "24986dcfde6b463a": "Wysłano z przeglądarki (według deklaracji)",
+  "a48fa2277e0dec6f": "Wysłano z telefonu (według deklaracji)",
+  "eb548b869f6b3192": "Wysłano z CLI (według deklaracji)",
+  "1487e84c43224b5b": "Wysłano przez agenta (według deklaracji)",
+  "8229f20f53ade866": "Wysłano przez serwer (według deklaracji)",
+  "101e6795aaed2724": "Nieznane pochodzenie",
+  "4304f3ced19b36b9": "Ten serwer przyjmuje tylko podpisane wiadomości. Wyślij z aplikacji na Mac, aby podpisać.",
+  "58fa4651274543f5": "Ten serwer przyjmuje tylko podpisane wiadomości.",
+  "cdc35d2f14abaed2": "Twój klucz podpisujący nie jest przypięty na tym serwerze.",
   "6e0ac92f285866e9": ["Niedostępne na tym serwerze: ", ["hint"]],
   "a033a865a7861bfe": ["Uwierzytelniono jako ", ["account"], " · ", ["detail"]],
   "c0012a8eed24d513": ["Uwierzytelniono jako ", ["account"]],
@@ -7599,6 +7625,7 @@
   "0a11016604287688": "Znajdź na stronie w przeglądarce",
   "1e4799a24780496c": "Skopiuj link do promptu",
   "e7c030ee935e6eff": "Skopiuj link do promptu z repo i modelem",
+  "3cf47cdf06b81012": "Kopiuj dla gpg",
   "646a8bc95b317f8c": "Skopiuj wątek",
   "a9d175e987c826db": "Powiąż pull request z wątkiem",
   "521642b9445bb6f1": "Pokaż powiązane elementy",
@@ -9624,6 +9651,7 @@
     ]
   ],
   "293377eb25ebdf48": "Adnotacja podglądu",
+  "f4b3ff285ecb29f8": "Cytowana wiadomość",
   "9ffc2b5860b3aaa4": "przesyłanie nie powiodło się",
   "5b472f57107b9a40": "załącz ponownie",
   "6ab65beb9ec9bbb5": ["Podgląd załącznika wideo, ", ["name"], ", ", ["size"]],
@@ -10369,6 +10397,8 @@
   "ee22957b5fbb641a": "To połączenie nie może przeszukiwać plików hosta.",
   "41641060bcd240e1": ["Wyszukiwanie jest ograniczone do ", ["count"], " znaków."],
   "78d84dfb70888176": "Żądanie środowiska nie powiodło się.",
+  "c2d53897b8160487": "Podpisywanie wymaga aplikacji desktopowej na Mac.",
+  "ae161d3a1c0c4eb4": "Na tym Macu nie skonfigurowano klucza podpisującego.",
   "aaef714545c093db": "Inicjalizowanie repozytorium",
   "19002185afc9bed1": "Publikowanie repozytorium",
   "a77f3a8c8a54e566": "Przygotowywanie wątku pull requesta",
@@ -10615,6 +10645,8 @@
   "62a79f2a27bb1017": ["Odpowiadanie na ", ["titles"]],
   "4735b9b3b4d00deb": "Odpowiadanie na",
   "10f20fe7ed18a8e2": "Anuluj odpowiedź",
+  "8c5911818b76b011": "Zastępowanie",
+  "46eaadff68236396": "Anuluj zastępowanie",
   "c2ed9fa66ed5d5c6": ["Nie udało się uzyskać ścieżki \\\"", ["name"], "\\\""],
   "b5971dabf86941ef": "Wpisz zamiast tego ścieżkę folderu ze znakiem @.",
   "bbe74fb72b580e54": "Nie udało się dodać folderu",
@@ -11327,6 +11359,15 @@
   ],
   "9bbecec926c3b695": "Ponów",
   "de5331276861cb54": "Kopiuj wiadomość",
+  "651fd2e6e106323e": "Nie udało się skopiować wiadomości.",
+  "6f642c54c3a064a3": "Nie udało się skopiować treści wiadomości.",
+  "6a15ab9d4cc9d3ec": "Skopiowano tekst",
+  "c6897ec42f74d0ff": "Nie udało się przygotować wiadomości do podpisania.",
+  "edd7b87a2f992c82": "Nie udało się podpisać tej wiadomości.",
+  "bf9777ec72358bba": "Nie udało się zapisać podpisu na tym serwerze.",
+  "6ce23518d5bae6ea": "Podpisano wiadomość",
+  "239e02315a53e240": "Wiadomość",
+  "ea708118b1923131": "Więcej akcji wiadomości",
   "4e61e6a74e395adc": [
     [
       "count",
@@ -11619,6 +11660,61 @@
   "de5c52c3f47ff209": "Wysłane przez T3 Code",
   "ded43a280aed9f20": "Otwórz wątek",
   "7635dd64bbbe10ec": "Otwórz automatyzację",
+  "08c6b334958f5fd1": ["Słowa: ", ["sender"]],
+  "eadf6d75e8303282": "Cytowane słowa",
+  "9cb512caada9db16": "To nie jest tekst widziany podczas podpisywania",
+  "6e0632cf902a5946": "Podpis obejmuje wyłącznie identyfikator wiadomości, na którą odpowiedziano",
+  "9b66a74e9fbd7de8": "Podpis jest prawidłowy, ale oryginalny serwer nie odpowiedział.",
+  "b6667ca49715f99d": [["sender"], " wysłał(a)"],
+  "f2a279c40b644218": "Przekazano jako",
+  "c0fabf2e0712a551": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " późniejsza wiadomość tam"],
+        "few": [["count"], " późniejsze wiadomości tam"],
+        "many": [["count"], " późniejszych wiadomości tam"],
+        "other": [["count"], " późniejszych wiadomości tam"]
+      }
+    ],
+    " oraz ",
+    ["unsigned"],
+    " bez podpisu"
+  ],
+  "6542d9b8225ad818": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " późniejsza wiadomość tam"],
+        "few": [["count"], " późniejsze wiadomości tam"],
+        "many": [["count"], " późniejszych wiadomości tam"],
+        "other": [["count"], " późniejszych wiadomości tam"]
+      }
+    ]
+  ],
+  "7e42ba5a68cca2de": "Nie znaleziono",
+  "08d3a1bd16f4c921": "Cytat",
+  "fd5cc2847a7f1fdc": [
+    "Nie można znaleźć cytatu dla wiadomości ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "be0b7e472e26c8ec": "Przekazano innymi słowami",
+  "c04a8d8f939da550": "Odpowiedziano na inny tekst",
+  "ad26a3e4e414c2c8": "Tekst, na który odpowiedziano, nie jest podpisany",
+  "99fce061a9dbf708": "Oryginał niedostępny",
+  "702a3f52f4206cd8": [
+    "Według ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9977716eddbd3580": "Oryginał",
   "6f0e108a57a89d78": "Pull requesty niedostępne",
   "41a63028636d3638": "Zaktualizuj serwer T3 Code tego środowiska, aby przeglądać pull requesty.",
   "9d4dd7d1d3c2c1bf": "Zgłoszenia niedostępne",
@@ -11635,6 +11731,10 @@
   "a5e57fdfde50aade": "Dodaj do czatu",
   "492a438bf9dbd45d": "Ten czat boczny został usunięty.",
   "255a537ab23ddd2d": "Ten wątek nie jest już dostępny.",
+  "9c0782995b0d8fff": "Ten serwer przyjmuje tylko podpisane wiadomości. Otwórz T3 Code na Macu, aby podpisać.",
+  "bb08ca42d9d727c3": "Ten serwer przyjmuje tylko podpisane wiadomości. Skonfiguruj klucz podpisujący, aby wysyłać.",
+  "a2275bcd62ba9730": "Wyślij bez podpisu",
+  "e5a18038a282eb1c": "Ustawienia tożsamości",
   "40e1974e273b1144": ["Umiejętność ", ["label"]],
   "0b63f56d3b1ca80b": "Brak opisu dla tej umiejętności.",
   "274e087f814611a7": "Zobacz instrukcje",
@@ -11759,6 +11859,9 @@
   "01c4c228140e4c4d": ["Przenieś: ", ["name"]],
   "3ed9c97f8d57c3ee": "Szczegóły wątku",
   "43c5fbd02c6f330a": "Pokaż mniej",
+  "eb8680ec4663b89c": "Pokaż całą wiadomość",
+  "cd0859404043b65f": "Zastąpiono przez",
+  "a42c3f8ae084f3f5": "Porównaj",
   "28d123ab4d64cf98": [
     "Pokaż ",
     {
@@ -14303,6 +14406,7 @@
   "a25aa3b0fd78e5ae": ["Kopiuj ", ["label"]],
   "af036929f69c9eca": ["Powiązane: ", ["environments"]],
   "9ec433045537acfc": "Sprawdź ponownie",
+  "f977b0ee3045b22e": "Sprawdź na tym Macu",
   "88f60e3d23ebcdd8": "Sprawdzanie T3 Connect…",
   "5492129175e04f8d": "Konto T3 Connect wykorzystało już wszystkie tunele.",
   "303d2bfe3f92dfd1": [
@@ -19796,6 +19900,7 @@
   "91547f3c1c36c209": "Nie znaleziono ikon.",
   "b20344861a0dcc70": "Skopiowano odcisk klucza",
   "b35e5e4fd56aaa31": "Kopiuj odcisk klucza",
+  "de7fb1b18c3e3d34": "Nie udało się sprawdzić na tym Macu.",
   "748544ea27e89c12": "Klucze niedostępne",
   "228a1665411a1e85": "Zaktualizuj T3 Code",
   "11017896a63eeb59": "Brak uprawnień do przypięcia",
@@ -19857,6 +19962,44 @@
   "c978eb836bac1834": "Wklej dane logowania lub klucz",
   "9a8be057d0a6aea3": "Dodaj wartość",
   "b7088cd1c566d9c9": "Zastąp",
+  "d106acbd17b045e4": "Wycofaj",
+  "99f9f0c33c60325e": "Nie udało się podpisać wycofania.",
+  "1f27b8e5513403e9": "Nie udało się zapisać wycofania na tym serwerze.",
+  "e1aee31d58311cd3": "Dlaczego to już nie obowiązuje",
+  "053d33446d44b43c": "Nie udało się powiadomić wybranych wątków.",
+  "c116553719216b67": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Powiadomiono ", ["count"], " wątek"],
+        "few": ["Powiadomiono ", ["count"], " wątki"],
+        "many": ["Powiadomiono ", ["count"], " wątków"],
+        "other": ["Powiadomiono ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "3135b7b34fad1de0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Powiadom ", ["count"], " wątek"],
+        "few": ["Powiadom ", ["count"], " wątki"],
+        "many": ["Powiadom ", ["count"], " wątków"],
+        "other": ["Powiadom ", ["count"], " wątków"]
+      }
+    ]
+  ],
+  "75260bc6a18dc3f4": "Wycofaj wiadomość",
+  "080bf44bb8b37df7": "Powód (opcjonalnie)",
+  "87d570d873c66072": "Powiadom wątki o zastąpieniu",
+  "e1daf497bc725d8e": "Powiadom wątki o wycofaniu",
+  "e675740e85fc5119": "Żadne inne wątki nie cytują tej wiadomości.",
+  "41ba1b5e8d4c73d6": "Zobaczy to, jeśli uruchomi się ponownie",
+  "622a159ad0eabdcb": "Działa",
+  "946196e49bad6204": "Zakończono",
+  "ee2e4562ff3c6874": "Oczekuje",
   "dbb7cfcafb948ebf": "Podpisuj kluczem",
   "4c86020ced5afd21": [
     "W ",
@@ -20627,6 +20770,8 @@
   "579a261154e2db62": "Skopiuj adres URL MCP",
   "4a1e6124e121d54f": "Skopiuj Trace ID",
   "ffd3cdd328e21c9d": "Kopiuj",
+  "8367a2d30451f9bb": "Kopiuj tylko tekst",
+  "12358e4f078916c5": "Kopiuj dla gpg",
   "8693499e957364d1": "Uzyskaj więcej tuneli",
   "903d91cbbe864b52": "Brak zapisanych zdalnych środowisk",
   "b7ea7dfbb8ca647c": "Nd",
@@ -23198,6 +23343,27 @@
   "e41c3578557b5093": "Scalona",
   "f8eddc4f38cb578f": "Odfiltrowane",
   "8d2fd603f7b69b7b": "Zły podpis",
+  "1d5239e7d4439d16": "Podpisano nieznanym kluczem",
+  "ce72141802188578": "Podpisano",
+  "3502ea2e17641d7f": "Niepodpisano",
+  "5b7851c25acdca4e": "Ten Mac",
+  "423c216bb326e5db": ["Podpisano przez ", ["name"]],
+  "f487dd611952dc50": "Prawidłowy podpis",
+  "ae9b82318bb1a581": "Weryfikacja podpisu nie powiodła się.",
+  "324260c9bbcb6714": "Podpisana wiadomość",
+  "609195eede9271fb": "Wiadomość agenta",
+  "ea96a771a1915984": "Niepodpisana wiadomość",
+  "c957f45f0d9005fd": ["Wycofano ", ["time"]],
+  "4480ed17d49271bf": "Zastąpiono",
+  "cea22e35db016d77": [
+    "Klucz usunięty",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9fbaaca157bae13f": "Ten Mac",
   "dcf7fd3cc178c7d3": "Zadanie wstrzymane",
   "0b4bb4e046d6fc32": "Limit zapytań",
   "422484200eafc3e7": "Za stare",
@@ -23786,10 +23952,21 @@
   "d4d3a0eea02ce9a6": "Ręczne ponowne przypięcie zapisuje przerwę odzyskiwania w dzienniku kluczy każdej maszyny.",
   "d35351dea1abeffb": "Dodaj klucz podpisu",
   "7ca9c9a15764489d": "GitHub",
+  "13bf9789a6242ea3": "Wysłano",
+  "d5d2b6c41bfcb4d8": "Wycofano",
+  "b8ee31bb4f485919": "Powód",
+  "f3be6c3191bd25e8": "Zastąpiono",
+  "4f8ab75d4e2497ba": "Pokaż zastąpienie",
+  "01743807a5283fe7": "Odpowiada na",
+  "346ef3d3a7dcf67b": "Nie zna tego klucza",
+  "9be203e3bebf0d4a": "Wysłano z",
   "04ca49423195a4a9": "Utwórz klucz podpisu",
   "d01a6f39b25cdca6": "Wcześniejsze podpisy pozostają ważne. Przy wiadomościach widać, że klucz usunięto później.",
   "132b068950b03b2e": "Na każdej maszynie trzeba będzie ręcznie przypiąć nowy klucz.",
   "4fb1cb70618c4301": "Klucz",
+  "2fb1fbc0628c0e4a": "Deklaruje",
+  "bc38d777da3c4b14": "Problem",
+  "bbc376f14711c6fb": "Podpisano",
   "8b65e0d56d982c4b": "Używany w",
   "5d14abb3bfd77337": [
     {
@@ -26500,6 +26677,10 @@
   "70c0a38e05364eb1": "Go to symbol",
   "ed7d2894a9ce3057": "File structure",
   "eaf8ab7dd440d5c3": "Recent files",
+  "57de144a7eacc295": "Nie udało się sformatować podpisu dla gpg.",
+  "f22d37309accb39d": "API schowka jest niedostępne.",
+  "6fe6ef4cf5279d35": "Nie udało się skopiować bloku gpg.",
+  "7e0f2798813119fb": "Skopiowano dla gpg",
   "9c5edc75a1300198": "Show thread images",
   "74f57609aefacf19": "Pokaż artefakty wątku",
   "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],

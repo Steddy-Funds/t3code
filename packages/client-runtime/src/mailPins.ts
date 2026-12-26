@@ -239,6 +239,12 @@ const withoutMark = (comment: MailComment): MailComment => {
   return { ...comment, on };
 };
 
+export const unmarkedMailReply = (reply: MailReply): MailReply => ({
+  ...reply,
+  files: filesWithoutMarkedCopies(reply),
+  comments: reply.comments.map(withoutMark),
+});
+
 const withComments = (
   messages: MailMessages,
   reply: MailReply,

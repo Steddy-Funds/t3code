@@ -32,6 +32,7 @@ import {
   type MailNotYourTurnError,
   type MailReplyDraft,
   type MailSaveDraftInput,
+  type MailSaveDraftResult,
   type MailboxSnapshot,
   type MailClosedInput,
   type MailClosedPage,
@@ -189,7 +190,9 @@ export function createMailboxHarness(
       Effect.succeed({ icon: options.logos?.[domain] ?? null }),
     [WS_METHODS.mailboxSaveDraft]: ({ mailId, reply }: MailSaveDraftInput) =>
       Effect.sync(() => {
-        savedDrafts.set(mailId, { reply, savedAt: currentSnapshot.now });
+        const draft = { reply, savedAt: currentSnapshot.now };
+        savedDrafts.set(mailId, draft);
+        return { outcome: "saved", draft } satisfies MailSaveDraftResult;
       }),
     [WS_METHODS.mailboxDone]: (_input: MailDoneInput) =>
       Effect.sync(

@@ -969,8 +969,15 @@ export const MailSaveDraftInput = Schema.Struct({
   mailId: MailId,
   newest: MailSeq,
   reply: MailReply,
+  basedOn: Schema.optionalKey(Schema.NullOr(MailReplyDraft.fields.savedAt)),
 });
 export type MailSaveDraftInput = typeof MailSaveDraftInput.Type;
+
+export const MailSaveDraftResult = Schema.Struct({
+  outcome: Schema.Literals(["saved", "newer_draft", "already_sent"]),
+  draft: Schema.NullOr(MailReplyDraft),
+});
+export type MailSaveDraftResult = typeof MailSaveDraftResult.Type;
 
 export const MailDelayInput = Schema.Struct({
   mailIds: oneBatch(MailId),

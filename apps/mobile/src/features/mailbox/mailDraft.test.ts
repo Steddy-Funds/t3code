@@ -308,4 +308,62 @@ describe("mobile mail drafts", () => {
 
     secondSession.dispose();
   });
+
+  it("flushes registered overlay editors before saving on background or delay and keeps comments on delayed mails", async () => {
+    const draftBacking = memoryBacking();
+    const kept = createKeptPerMail(draftBacking, StoredMailDraftSchema);
+    const savedOnServer: Array<MailReply> = [];
+    let mailOnServer = makeMail(null);
+
+    const store = createMailDraftStore({
+      kept,
+      readMail: () => mailOnServer,
+      saveDraft: async (_ref, input) => {
+        savedOnServer.push(input.reply);
+        return { _tag: "Success" };
+      },
+      saveAfterMs: 60_000,
+    });
+    await store.hydrate();
+
+    let pendingComment: string | null = "Check retry count";
+    const unregister = store.registerMailDraftEditor(ref, () => {
+      if (pendingComment === null) return;
+      const text = pendingComment;
+      pendingComment = null;
+      store.changeMailDraft(ref, (reply) => ({
+        ...reply,
+        comments: [
+          ...reply.comments,
+          { id: "c-result-1", seq: 1, text, on: { what: "result", card: "checks", row: "r1" } },
+        ],
+      }));
+    });
+
+    await store.saveMailDraft(ref);
+    expect(savedOnServer).toHaveLength(1);
+    expect(savedOnServer[0]?.comments).toEqual([
+      {
+        id: "c-result-1",
+        seq: 1,
+        text: "Check retry count",
+        on: { what: "result", card: "checks", row: "r1" },
+      },
+    ]);
+
+    mailOnServer = {
+      ...mailOnServer,
+      status: { state: "delayed", until: IsoDateTime.make("2026-12-26T12:00:00.000Z") },
+    };
+    expect(store.readMailDraft(ref).comments).toHaveLength(1);
+
+    pendingComment = "Updated after reopen";
+    store.flushAllMailDrafts();
+    await Promise.resolve();
+    expect(savedOnServer).toHaveLength(2);
+    expect(savedOnServer[1]?.comments).toHaveLength(2);
+
+    unregister();
+    store.dispose();
+  });
 });

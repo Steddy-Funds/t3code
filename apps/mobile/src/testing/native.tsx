@@ -51,6 +51,74 @@ export function Pressable(props: HostProps) {
   );
 }
 
+export function Modal(props: {
+  readonly visible?: boolean;
+  readonly children?: ReactNode;
+  readonly onRequestClose?: () => void;
+}) {
+  if (props.visible === false) return null;
+  return (
+    <div
+      data-modal=""
+      onKeyDown={(event) => {
+        if (event.key === "Escape") props.onRequestClose?.();
+      }}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+export function TextInput(props: {
+  readonly accessibilityLabel?: string;
+  readonly editable?: boolean;
+  readonly placeholder?: string;
+  readonly value?: string;
+  readonly onChangeText?: (text: string) => void;
+}) {
+  return (
+    <input
+      aria-label={props.accessibilityLabel}
+      placeholder={props.placeholder}
+      disabled={props.editable === false}
+      value={props.value ?? ""}
+      onChange={(event) => props.onChangeText?.(event.currentTarget.value)}
+    />
+  );
+}
+
+const MARKDOWN_LINK = /\[([^[\]\n]+)\]\(([^)\n]+)\)/g;
+
+export function EnrichedMarkdownText(props: {
+  readonly markdown: string;
+  readonly onLinkPress?: (event: { readonly url: string }) => void;
+}) {
+  const parts: Array<ReactNode> = [];
+  let lastIndex = 0;
+  let tokenIndex = 0;
+  for (const match of props.markdown.matchAll(MARKDOWN_LINK)) {
+    const start = match.index;
+    if (start > lastIndex) parts.push(props.markdown.slice(lastIndex, start));
+    const label = match[1] ?? "";
+    const url = match[2] ?? "";
+    parts.push(
+      <a
+        key={tokenIndex++}
+        href={url}
+        onClick={(event) => {
+          event.preventDefault();
+          props.onLinkPress?.({ url });
+        }}
+      >
+        {label}
+      </a>,
+    );
+    lastIndex = start + match[0].length;
+  }
+  if (lastIndex < props.markdown.length) parts.push(props.markdown.slice(lastIndex));
+  return <div>{parts}</div>;
+}
+
 const Nothing = () => null;
 const Children = ({ children }: { readonly children?: ReactNode }) => children;
 
@@ -62,6 +130,7 @@ export {
   View as Host,
   View as HStack,
   View as KeyboardAvoidingView,
+  View as KeyboardStickyView,
   View as MenuView,
   View as Picker,
   View as RNHostView,
@@ -84,16 +153,17 @@ export {
   Nothing as Image,
   Nothing as LinearGradient,
   Nothing as Path,
+  Nothing as Rect,
   Nothing as RefreshControl,
   Nothing as ScreenStackHeaderConfig,
   Nothing as SearchBar,
   Nothing as Spacer,
   Nothing as Stop,
   Nothing as Svg,
+  Nothing as SvgAst,
   Nothing as SvgXml,
   Nothing as Switch,
   Nothing as SymbolView,
-  Nothing as TextInput,
 };
 
 export function Button(props: { readonly label: string; readonly onPress: () => void }) {
@@ -160,6 +230,31 @@ export const I18nManager = { isRTL: false };
 export const Keyboard = { addListener: listen, dismiss: noop, isVisible: () => false };
 export const KeyboardController = { dismiss: noop };
 export const Linking = { addEventListener: listen, openURL: async () => undefined };
+export const NitroModules = {
+  hasHybridObject: () => false,
+  createHybridObject: () => undefined,
+};
+export const PixelRatio = {
+  get: () => 1,
+  getFontScale: () => 1,
+  getPixelSizeForLayoutSize: identity,
+  roundToNearestPixel: identity,
+};
+export const Share = { share: async () => ({ action: "sharedAction" }) };
+
+function NativeSourceRun(props: { readonly text?: string; readonly children?: ReactNode }) {
+  return <span>{props.text ?? props.children}</span>;
+}
+
+export const codegenNativeComponent = () => NativeSourceRun;
+export const parse = () => null;
+export const inlineStyles = identity;
+
+const gestureBuilder: Record<string, (...args: ReadonlyArray<unknown>) => unknown> = {};
+const gestureProxy: unknown = new Proxy(gestureBuilder, {
+  get: () => () => gestureProxy,
+});
+export const Gesture = gestureProxy;
 export const Uniwind = { currentTheme: "light", setTheme: noop, updateCSSVariables: noop };
 const colorScheme = () => "light";
 const windowDimensions = () => ({ width: 402, height: 874, scale: 3, fontScale: 1 });
@@ -283,6 +378,7 @@ export const getItemAsync = async () => null;
 export const setItemAsync = async () => undefined;
 export const selectionAsync = async () => undefined;
 export const impactAsync = async () => undefined;
+export const randomUUID = () => globalThis.crypto.randomUUID();
 const auth = () => ({ isLoaded: true, isSignedIn: false });
 
 const defaults: Readonly<Record<string, unknown>> = {

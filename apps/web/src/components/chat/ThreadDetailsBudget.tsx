@@ -41,6 +41,7 @@ import { dueAsTyped, readTypedDue } from "@t3tools/client-runtime/state/threadBu
 import type { ScopedThreadRef, ThreadBudget, ThreadBudgetRead } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, PauseIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
@@ -64,6 +65,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
 const NO_THREAD: BudgetedThread = {};
+const NOT_SHOWN = Atom.make(false);
 
 export function ThreadDetailsBudget({
   threadRef,
@@ -123,8 +125,9 @@ function BudgetLines({
     (shell) => (shell === null ? null : budgetStopCause(shell.source))?.by ?? null,
   );
   const [isOpen, setIsOpen] = useState(false);
+  const hasOthers = useAtomValue(showAgents ? threadBudgets.hasOthersAtom(threadRef) : NOT_SHOWN);
   const read = useEnvironmentQuery(
-    (showAgents && isOpen) || view.isPartial
+    (showAgents && (isOpen || !hasOthers)) || view.isPartial
       ? threadBudgets.read({ environmentId, input: { threadId: threadRef.threadId } })
       : null,
   );
@@ -185,7 +188,7 @@ function BudgetLines({
           }
         />
       )}
-      {showAgents ? (
+      {hasOthers ? (
         <Collapsible open={isOpen} onOpenChange={setIsOpen}>
           <CollapsibleTrigger className="group/by-agent flex min-h-6 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
             <T context="what each agent under a thread cost">By agent</T>
@@ -207,6 +210,8 @@ function BudgetLines({
             )}
           </CollapsiblePanel>
         </Collapsible>
+      ) : showAgents ? (
+        <NotCountedLines lines={notCounted} />
       ) : null}
     </div>
   );
@@ -760,14 +765,17 @@ function ByAgent({
           />
         )}
       </ul>
-      {notCounted.map((line) => (
-        <p key={line} className="py-0.5 text-pretty">
-          {line}
-        </p>
-      ))}
+      <NotCountedLines lines={notCounted} />
     </>
   );
 }
+
+const NotCountedLines = ({ lines }: { readonly lines: ReadonlyArray<string> }) =>
+  lines.map((line) => (
+    <p key={line} className="py-0.5 text-pretty">
+      {line}
+    </p>
+  ));
 
 function AgentRow({
   title,

@@ -50,7 +50,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { fencingLinkOrigin } from "../mcp/linkOrigin.ts";
-import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { readCaller } from "../mcp/threadAccess.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -206,7 +207,7 @@ export const formatQuoteAsPlainFallback = (quote: Quote): string => {
         "sig",
       );
     } catch {
-      return quote.text;
+      return `Quote cannot be found for message ${stripControls(quote.source.messageId)}.`;
     }
   }
   const source = `t3-thread://v2/${stripControls(quote.source.environmentId)}/${stripControls(quote.source.threadId)} (message ${stripControls(quote.source.messageId)})`;
@@ -829,6 +830,7 @@ const make = Effect.gen(function* () {
       }
       if (foundItem === undefined) return null;
       let fullText = foundItem.text ?? "";
+      if (foundItem.textTruncated && foundItem.nextTextOffset == null) return null;
       let nextOffset = foundItem.textTruncated ? (foundItem.nextTextOffset ?? null) : null;
       for (let chunk = 0; chunk < MAX_REMOTE_TEXT_PAGES && nextOffset !== null; chunk += 1) {
         const nextPage = yield* peerMcp.call({
@@ -846,6 +848,11 @@ const make = Effect.gen(function* () {
         });
         const nextItem = nextPage.items.find((item) => item.itemId === foundItem!.itemId);
         if (nextItem === undefined || nextItem.messageId !== input.messageId || !nextItem.text)
+          return null;
+        if (
+          nextItem.textTruncated &&
+          (nextItem.nextTextOffset == null || nextItem.nextTextOffset <= nextOffset)
+        )
           return null;
         fullText += nextItem.text;
         nextOffset = nextItem.textTruncated ? (nextItem.nextTextOffset ?? null) : null;
@@ -968,9 +975,8 @@ const make = Effect.gen(function* () {
 
     const sqlHit = yield* findLocalMessageLocationBySql({
       armored: block.armored,
-      messageId: block.statement.id,
       ...(block.statement.to.environmentId === localEnvId
-        ? { threadId: block.statement.to.threadId }
+        ? { messageId: block.statement.id, threadId: block.statement.to.threadId }
         : {}),
     });
     const localThreadId =
@@ -1232,25 +1238,23 @@ const make = Effect.gen(function* () {
     return null;
   });
 
-  const assertMcpCallerCanRead = Effect.fn("QuoteResolver.assertMcpCallerCanRead")(function* (
+  const readableCaller = Effect.fn("QuoteResolver.readableCaller")(function* (
     caller: QuoteCallerContext,
   ) {
-    if (caller.capabilities !== undefined && !caller.capabilities.has("orchestration")) {
-      return yield* new OrchestratorMcpFailure({
-        code: "capability_denied",
-        message: QUOTE_UNAVAILABLE_MESSAGE,
-      });
+    const denied = () =>
+      new OrchestratorMcpFailure({ code: "capability_denied", message: QUOTE_UNAVAILABLE_MESSAGE });
+    if (caller.scope === undefined) {
+      if (caller.capabilities !== undefined && !caller.capabilities.has("orchestration"))
+        return yield* denied();
+      return caller;
     }
-    const callerThreadId = caller.scope?.thread?.threadId;
-    if (callerThreadId !== undefined) {
-      const shell = yield* loadLocalThreadShell(callerThreadId);
-      if (shell === null) {
-        return yield* new OrchestratorMcpFailure({
-          code: "capability_denied",
-          message: QUOTE_UNAVAILABLE_MESSAGE,
-        });
-      }
-    }
+    const context = yield* readCaller().pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, caller.scope),
+      Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+      Effect.mapError(denied),
+    );
+    const origin = fencingLinkOrigin(context);
+    return origin ? { ...caller, linkOriginSessionId: origin.sessionId } : caller;
   });
 
   const resolveRequestForMcp = Effect.fn("QuoteResolver.resolveRequestForMcp")(function* (
@@ -1364,11 +1368,11 @@ const make = Effect.gen(function* () {
     "QuoteResolver.fromRequests",
   )(function* (caller, requests) {
     if (requests.length === 0) return [];
-    yield* assertMcpCallerCanRead(caller);
+    const readable = yield* readableCaller(caller);
     const records: QuoteContextRecord[] = [];
     for (let i = 0; i < requests.length; i += 1) {
       const nested: Quote[] = [];
-      records.push(yield* resolveRequestForMcp(caller, requests[i]!, i, nested));
+      records.push(yield* resolveRequestForMcp(readable, requests[i]!, i, nested));
       for (const quote of nested) {
         const request =
           quote.found === "not_found"
@@ -1386,13 +1390,26 @@ const make = Effect.gen(function* () {
       if (blocks.length === 0) {
         return { text, records: [] };
       }
+      const readable =
+        caller === undefined
+          ? undefined
+          : yield* readableCaller(caller).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new IdentityError({
+                    code: "invalid_input",
+                    message: QUOTE_UNAVAILABLE_MESSAGE,
+                    cause,
+                  }),
+              ),
+            );
       const deadline = (yield* Clock.currentTimeMillis) + REMOTE_LOOKUP_MS;
       const records = yield* Effect.forEach(
         blocks,
         (block, i) =>
           Effect.gen(function* () {
             const quote = yield* resolveBlockWithThreeRows(block, {
-              caller,
+              caller: readable,
               remoteDeadline: i < MAX_REMOTE_BLOCKS ? deadline : 0,
             });
             const request: QuoteRequest = {
@@ -1417,6 +1434,11 @@ const make = Effect.gen(function* () {
     const records: QuoteContextRecord[] = [];
     for (let i = 0; i < quotes.length; i += 1) {
       const item = quotes[i]!;
+      if (item.focus !== undefined && !item.text.includes(item.focus))
+        return yield* new IdentityError({
+          code: "invalid_input",
+          message: "Quote focus must match an exact passage of the quoted message.",
+        });
       const overridden = yield* overrideOf(item.source);
       const quote: Extract<Quote, { readonly found: "original" }> = {
         found: "original",
@@ -1471,10 +1493,13 @@ const make = Effect.gen(function* () {
               : {}),
           };
         }
-        return yield* resolveBlockWithThreeRows(parsed, {
-          caller,
-          ...(focus === undefined ? {} : { focus }),
-        });
+        const resolved = yield* resolveBlockWithThreeRows(parsed, { caller, focus });
+        if (focus !== undefined && resolved.found !== "not_found" && !resolved.text.includes(focus))
+          return yield* new IdentityError({
+            code: "invalid_input",
+            message: "Quote focus must match an exact passage of the quoted message.",
+          });
+        return resolved;
       }
       if (!("messageId" in request)) {
         return yield* new IdentityError({

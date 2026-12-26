@@ -10,7 +10,7 @@ import {
   type SignatureVerdict,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { signedBlock } from "@t3tools/shared/signedText";
+import { canonicalAnswerSha256, signedBlock } from "@t3tools/shared/signedText";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -132,9 +132,7 @@ it.effect("the server checks local and linked signed blocks against its own pinn
     const handlers = yield* Identity.identityHandlers;
     const roster = yield* Identity.IdentityRoster.IdentityRoster;
     const signer = yield* key("ash");
-    yield* clock(2);
     yield* roster.pinFirst(signer);
-    yield* clock(14);
     for (const origin of [here, environmentId]) {
       const proof = yield* signed(signer, {
         id: MessageId.make(`msg-${origin}`),
@@ -148,7 +146,52 @@ it.effect("the server checks local and linked signed blocks against its own pinn
         signature: { fingerprint: signer.fingerprint, verdict: { is: "valid" } },
       });
     }
-  }).pipe(Effect.provide(base)),
+  }).pipe(Effect.provide(base), (test) => Effect.andThen(clock(13), test)),
+);
+
+it.effect(
+  "exact focus keeps the whole message, and answer hashes cover even the words beyond the opening",
+  () => {
+    const answer = {
+      ...original,
+      id: MessageId.make("answer"),
+      text: "a".repeat(8000) + " except staging",
+    };
+    const message = {
+      ...original,
+      signature: {
+        statement: {
+          ...statement,
+          to: { environmentId: here, threadId },
+          answers: [{ id: answer.id, sha256: canonicalAnswerSha256(answer.text) }],
+        },
+        armored,
+        fingerprint: "example",
+        checkedAt: date,
+        verdict: { is: "valid" as const },
+      },
+    };
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const read = (focus: string) => quotes.fromRequests({ threadId }, [{ messageId, focus }]);
+      expect((yield* Effect.flip(read("Approve"))).code).toBe("invalid_request");
+      const first = (yield* read("prove"))[0]?.quote;
+      expect(first).toMatchObject({
+        text: original.text,
+        focus: "prove",
+        answers: [{ hashMatches: true, text: expect.stringContaining("textOffset=8000") }],
+      });
+      answer.text += "!";
+      expect((yield* read("prove"))[0]?.quote).toMatchObject({ answers: [{ hashMatches: false }] });
+      for (const format of ["sig", "gpg"] as const) {
+        const result = yield* quotes.renderSignedBlock({ threadId, messageId, format });
+        expect(signedBlock.parse(result.block)).toMatchObject({
+          words: original.text,
+          statement: message.signature.statement,
+        });
+      }
+    }).pipe(Effect.provide(resolver({ messages: [answer, message] })));
+  },
 );
 
 it.effect(

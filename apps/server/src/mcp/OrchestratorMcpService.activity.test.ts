@@ -1023,7 +1023,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
         const itemId = TurnItemId.make("item");
         const projection = makeProjection(shell);
         const source = { environmentId, threadId: parentThreadId, messageId: id };
-        const text = "q".repeat(20000);
+        const text = "q".repeat(10000);
         const row = makeAssistantMessageTimelineRow({
           position: 0,
           sourceThreadId: parentThreadId,
@@ -1055,24 +1055,23 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
                     ? {
                         context: {
                           version: 1 as const,
-                          records: [
-                            {
-                              kind: "quote" as const,
-                              version: 1 as const,
-                              contextId: ComposerContextId.make("quote1"),
-                              label: "quote",
-                              request: source,
-                              quote: {
-                                found: "original" as const,
-                                source,
-                                text,
-                                author: { createdBy: "user" as const },
-                                sentAt: DateTime.formatIso(now),
-                                laterFromSigner: { signed: 0, unsigned: 0 },
-                                answers: [{ messageId: id, text, covered: false }],
-                              },
+                          records: [text, "ok", text].map((body, i) => ({
+                            kind: "quote" as const,
+                            version: 1 as const,
+                            contextId: ComposerContextId.make(`quote${i}`),
+                            label: "quote",
+                            request: source,
+                            quote: {
+                              found: "original" as const,
+                              source,
+                              text: body,
+                              attestedBy: environmentId,
+                              author: { createdBy: "user" as const },
+                              sentAt: DateTime.formatIso(now),
+                              laterFromSigner: { signed: 0, unsigned: 0 },
+                              answers: [{ messageId: id, text, covered: false }],
                             },
-                          ],
+                          })),
                         },
                       }
                     : {}),
@@ -1099,9 +1098,26 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
             textTruncated: true,
             fullQuoteWithItemId: itemId,
           });
+          expect(page.items[0]?.quoteCount).toBe(3);
+          expect(preview).toMatchObject({ attestedBy: environmentId });
+          const longer = yield* service.readThread(makeScope(), {
+            ...request,
+            maxCharsPerItem: 12000,
+          });
+          expect(longer.items[0]?.quotes?.[1]).toMatchObject({
+            found: "preview",
+            textTruncated: false,
+            fullLength: 2,
+            text: "ok",
+          });
           expect(preview?.text.length).toBeLessThanOrEqual(498);
           expect(preview).not.toHaveProperty("answers");
           const full = yield* service.readThread(makeScope(), { ...request, itemId });
+          expect(full.items[0]?.quotes?.map((q) => q.found)).toEqual([
+            "original",
+            "original",
+            "original",
+          ]);
           expect(full.items[0]?.quotes?.[0]).toMatchObject({ text, answers: [{ text }] });
         }).pipe(Effect.provide(layer));
       }),

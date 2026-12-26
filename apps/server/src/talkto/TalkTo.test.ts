@@ -13,6 +13,8 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import { signedBlock } from "@t3tools/shared/signedText";
+import { key, signed } from "../identity/signing.testkit.ts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -304,6 +306,37 @@ const inWorld = <A, E, R>(test: (world: World) => Effect.Effect<A, E, R>) =>
   makeWorld.pipe(Effect.flatMap(test), Effect.scoped, Effect.provide(NodeServices.layer));
 
 describe("TalkTo", () => {
+  it.effect("resolves a carried quote beyond the TalkTo excerpt against the original words", () =>
+    inWorld((world) =>
+      Effect.gen(function* () {
+        const reader = yield* startThread(world, "reader");
+        const { participantId } = yield* register(reader, "reader");
+        yield* endTurn(world, reader);
+        const alice = world.board.join({ name: "alice" });
+        const proof = yield* signed(yield* key("ash"), {
+          id: MessageId.make("message:reader"),
+          to: { threadId: reader, environmentId },
+        });
+        const block = signedBlock.render({ ...proof, text: "Changed wording" }, "sig");
+        world.board.post({
+          from: alice.id,
+          to: participantId,
+          body: `Review this. ${"x".repeat(8100)}\n${block}`,
+        });
+        yield* gets(reader, "Review this.");
+        const delivered = (yield* projection(reader)).messages.at(-1)!;
+        assert.notInclude(delivered.text, "<sig>");
+        const record = delivered.context?.records[0];
+        assert.isDefined(record);
+        assert.deepInclude(record && "quote" in record ? record.quote : undefined, {
+          found: "original",
+          text: "Join TalkTo",
+          carriedText: "Changed wording",
+        });
+      }).pipe(Effect.provide(world.server({ talkToWaitMinutes: 0 }))),
+    ),
+  );
+
   it.effect("wakes the idle thread a message is for, and keeps the rest until its turn ends", () =>
     inWorld((world) =>
       Effect.gen(function* () {

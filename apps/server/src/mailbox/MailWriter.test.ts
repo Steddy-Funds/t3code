@@ -44,6 +44,7 @@ import {
   envelopeOf,
   key,
   layerMachine,
+  layerNoScreener,
   mailId,
   overLink,
   setTime,
@@ -52,7 +53,6 @@ import {
 import * as Mailbox from "./Mailbox.ts";
 import * as MailFiles from "./MailFiles.ts";
 import * as MailPush from "./MailPush.ts";
-import * as MailScreener from "./MailScreener.ts";
 import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
@@ -582,7 +582,7 @@ describe("MailWriter", () => {
                 }),
               ),
             ),
-            MailScreener.layer,
+            layerNoScreener,
             MailPush.layer,
           ),
         ),

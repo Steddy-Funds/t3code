@@ -3,10 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   chosenMailbox,
+  isMailDelayed,
   machinesToTell,
   machinesWithAnotherMailbox,
   mailboxAwayTarget,
   mailboxReadyAway,
+  mailDelayed,
+  mailDelayedCount,
+  mailQueue,
   mailRowTime,
   mergeClosedMailPages,
   nextMailboxView,
@@ -62,7 +66,11 @@ it("keeps an icon the server sent once for every later snapshot", () => {
   expect(second.icons).toEqual({ a: icon });
 });
 
-const summary = (id: string, status: MailSummary["status"]): MailSummary => ({
+const summary = (
+  id: string,
+  status: MailSummary["status"],
+  queuedAt = "2026-12-25T11:00:00.000Z",
+): MailSummary => ({
   id: MailId.make(id),
   revision: 1,
   kind: "decision",
@@ -72,11 +80,56 @@ const summary = (id: string, status: MailSummary["status"]): MailSummary => ({
     claimed: { environmentId: server, machine: "server", origin: "internal" },
   },
   sentAt: "2026-12-25T10:00:00.000Z",
-  queuedAt: "2026-12-25T11:00:00.000Z",
+  queuedAt,
   status,
   opened: true,
   questionCount: 0,
   fileCount: 0,
+});
+
+it("lists delayed mails soonest first, counts only delayed mails, and reads their wake time", () => {
+  const later = summary("00000000-0000-4000-8000-000000000011", {
+    state: "delayed",
+    until: "2026-12-26T09:00:00.000Z",
+  });
+  const soonestOlder = summary(
+    "00000000-0000-4000-8000-000000000012",
+    { state: "delayed", until: "2026-12-25T14:00:00.000Z" },
+    "2026-12-25T10:30:00.000Z",
+  );
+  const soonestNewer = summary(
+    "00000000-0000-4000-8000-000000000013",
+    { state: "delayed", until: "2026-12-25T14:00:00.000Z" },
+    "2026-12-25T11:30:00.000Z",
+  );
+  const open = summary("00000000-0000-4000-8000-000000000014", { state: "open" });
+  const incoming = summary("00000000-0000-4000-8000-000000000015", {
+    state: "incoming",
+    waitsFor: "writer",
+  });
+  const held = summary("00000000-0000-4000-8000-000000000016", {
+    state: "held",
+    outcome: "answered",
+    undoUntil: "2026-12-25T12:00:10.000Z",
+  });
+  const closed = summary("00000000-0000-4000-8000-000000000017", {
+    state: "closed",
+    outcome: "done",
+    closedAt: "2026-12-25T12:00:00.000Z",
+  });
+  const mails = [later, open, soonestOlder, incoming, held, soonestNewer, closed];
+
+  expect(isMailDelayed(later)).toBe(true);
+  expect(isMailDelayed(open)).toBe(false);
+  expect(mailDelayedCount(mails)).toBe(3);
+  expect(mailDelayedCount([open, incoming, held, closed])).toBe(0);
+  expect(mailDelayed(mails).map(({ id }) => id)).toEqual([
+    soonestNewer.id,
+    soonestOlder.id,
+    later.id,
+  ]);
+  expect(mailQueue(mails).map(({ id }) => id)).toEqual([open.id, incoming.id]);
+  expect(mailRowTime(later)).toBe("2026-12-26T09:00:00.000Z");
 });
 
 it("merges closed mail pages in order without repeating overlap, and reads closed time", () => {

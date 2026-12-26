@@ -10,6 +10,8 @@ import {
   type MailKey,
   MailRouteRefusal,
   MailStuck,
+  type MailUserWordsRequest,
+  type MailUserWordsResponse,
   type MailWithdrawRequest,
   type MailWithdrawResponse,
   type MailWriteBackRequest,
@@ -62,4 +64,7 @@ export interface MailCarrier {
   readonly withdraw: (
     input: MailWithdrawRequest,
   ) => Effect.Effect<MailWithdrawResponse, MailCarrierError>;
+  readonly userWords: (
+    input: MailUserWordsRequest,
+  ) => Effect.Effect<MailUserWordsResponse, MailCarrierError>;
 }

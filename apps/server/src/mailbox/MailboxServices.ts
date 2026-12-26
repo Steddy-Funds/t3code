@@ -12,19 +12,23 @@ import * as MailScreener from "./MailScreener.ts";
 import * as MailScreening from "./MailScreening.ts";
 import * as MailStore from "./MailStore.ts";
 import * as MailThumbnails from "./MailThumbnails.ts";
+import * as MailToPolicyAgent from "./MailToPolicyAgent.ts";
 import * as MailToThread from "./MailToThread.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxFiles from "./OutboxFiles.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 import * as ReplyAttachments from "./ReplyAttachments.ts";
+import * as UserWords from "./UserWords.ts";
 
 export const layerWithoutHtmlRender = Layer.mergeAll(
   MailCourier.layer,
+  MailToPolicyAgent.layer,
   MailToThread.layer.pipe(Layer.provide(ReplyAttachments.layer)),
   MailOutbox.layer,
+  MailScreening.layer,
 ).pipe(
   Layer.provideMerge(Layer.mergeAll(MailCarriers.layer, OutboxFiles.layer)),
-  Layer.provideMerge(Layer.mergeAll(Mailbox.layer, MailArrivals.layer, MailScreening.layer)),
+  Layer.provideMerge(Layer.mergeAll(Mailbox.layer, MailArrivals.layer, UserWords.layer)),
   Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
   Layer.provideMerge(
     Layer.mergeAll(MailWriter.layer, MailScreener.layer, MailPush.layer, MailThumbnails.layer),

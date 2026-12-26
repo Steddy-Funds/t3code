@@ -1,0 +1,175 @@
+import {
+  type ChatAttachment,
+  CommandId,
+  type MailUserMessage,
+  MessageId,
+  OrchestrationV2DispatchCommandResult,
+  type OrchestrationV2ThreadShell,
+  OrchestratorMcpThreadSendResult,
+} from "@t3tools/contracts";
+import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+
+import type * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import type { QuickActionClick } from "../orchestration-v2/QuickActions.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import type * as DocumentText from "../provider/DocumentText.ts";
+import type * as ServerSettings from "../serverSettings.ts";
+import { MAIL_REPLY_ID, type MailReplyMessage } from "./mailReplyMessage.ts";
+
+type Departed = Extract<OrchestrationV2ThreadShell["handoff"], { state: "departed" }>;
+
+export type Reception =
+  | { readonly here: OrchestrationV2ThreadShell }
+  | { readonly moved: Departed; readonly thread: OrchestrationV2ThreadShell }
+  | "hold"
+  | "nobody";
+
+const receptionOf = (thread: OrchestrationV2ThreadShell | null): Reception => {
+  if (thread === null || thread.deletedAt !== null) return "nobody";
+  if (thread.handoff?.state === "departed") return { moved: thread.handoff, thread };
+  if (thread.handoff?.state === "departing" || thread.pendingRuntimeRequest !== null) return "hold";
+  return { here: thread };
+};
+
+export const passedOn = (theMail: string, { text, records }: MailReplyMessage, machine: string) => {
+  const [opening, _howToAnswer, ...rest] = projectComposerContextForProvider({
+    text,
+    records,
+  }).split("\n");
+  return [
+    `The user answered ${theMail} from ${JSON.stringify(machine)}, before it moved here. T3 Code passes their answer on as it is. The mail can't be answered from here: to write to the user, send a new one with \`t3_mail_send\`.`,
+    [opening, ...rest].map((line) => `> ${line}`.trimEnd()).join("\n"),
+  ].join("\n\n");
+};
+
+export const makeThreadReception = Effect.gen(function* () {
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+  const peers = yield* PeerMcpClient.PeerMcpClient;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const random = yield* SecureRandom.SecureRandom;
+  const { environmentId: here, label: machine } = yield* environment.getDescriptor;
+  const intake = yield* Effect.context<
+    | ThreadManagementService.ThreadManagementService
+    | ServerConfig.ServerConfig
+    | FileSystem.FileSystem
+    | DocumentText.DocumentText
+    | ServerSettings.ServerSettingsService
+  >();
+
+  const receive = Effect.fn("threadReception.receive")(function* (
+    threadId: OrchestrationV2ThreadShell["id"],
+  ) {
+    return receptionOf(yield* threads.getThreadShell(threadId));
+  });
+
+  const unarchived = Effect.fn("threadReception.unarchived")(function* (
+    thread: OrchestrationV2ThreadShell,
+  ) {
+    if (thread.archivedAt === null) return;
+    yield* threads.dispatch({
+      type: "thread.unarchive",
+      commandId: CommandId.make(`server:${MAIL_REPLY_ID}unarchive:${yield* random.uuidV4()}`),
+      threadId: thread.id,
+    });
+  });
+
+  const acceptedAt = Effect.fn("threadReception.acceptedAt")(function* (commandId: CommandId) {
+    const receipt = Option.getOrNull(yield* receipts.getByCommandId(commandId));
+    return receipt?.status === "accepted" ? DateTime.formatIso(receipt.acceptedAt) : null;
+  });
+
+  const sayAsUser = Effect.fn("threadReception.sayAsUser")(function* (
+    thread: OrchestrationV2ThreadShell,
+    {
+      commandId,
+      messageId,
+      surface,
+      message: { text, typedLength, records },
+      attachments = [],
+      quickActionClick = null,
+    }: {
+      readonly commandId: CommandId;
+      readonly messageId: string;
+      readonly surface: MailUserMessage["surface"];
+      readonly message: MailReplyMessage;
+      readonly attachments?: ReadonlyArray<ChatAttachment>;
+      readonly quickActionClick?: QuickActionClick | null;
+    },
+  ) {
+    yield* unarchived(thread);
+    yield* ThreadMessageIntake.dispatchCommand(
+      {
+        type: "message.dispatch",
+        commandId,
+        messageId: MessageId.make(messageId),
+        threadId: thread.id,
+        createdBy: "user",
+        creationSource: surface === "mobile" ? "mobile" : "web",
+        text,
+        context: { version: 1, typedLength, records },
+        attachments: [...attachments],
+        deliveryIntent: "auto",
+        dispatchMode: { type: "start_immediately" },
+        ...(quickActionClick === null ? {} : { quickActionClick }),
+      },
+      { managesProviders: false },
+    ).pipe(Effect.provideContext(intake));
+  });
+
+  const passToMovedThread = Effect.fn("threadReception.passToMovedThread")(function* (
+    { moved: { environmentId, threadId }, thread }: Extract<Reception, { readonly moved: unknown }>,
+    clientRequestId: string,
+    message: string,
+  ) {
+    const there = {
+      environmentId,
+      limits: { runtimeMode: "full-access", interactionMode: "default" },
+      sender: { environmentId: here, threadId: thread.id, title: thread.title },
+    } as const;
+    const send = peers.call({
+      ...there,
+      tool: "t3_thread_send",
+      arguments: {
+        threadId,
+        message,
+        mode: "auto",
+        clientRequestId,
+      },
+      success: OrchestratorMcpThreadSendResult,
+    });
+    const unarchive = peers.call({
+      ...there,
+      tool: "t3_thread_organize",
+      arguments: { threadId, action: "unarchive" },
+      success: OrchestrationV2DispatchCommandResult,
+    });
+    return yield* send.pipe(
+      Effect.catchTags({
+        OrchestratorMcpFailure: (failure) =>
+          failure.code === "thread_not_sendable"
+            ? unarchive.pipe(
+                Effect.mapError(() => failure),
+                Effect.andThen(send),
+              )
+            : Effect.fail(failure),
+      }),
+      Effect.as(true),
+      Effect.catchTags({
+        OrchestratorMcpFailure: (failure) =>
+          failure.code === "thread_not_found" ? Effect.succeed(false) : Effect.fail(failure),
+      }),
+    );
+  });
+
+  return { machine, receive, unarchived, acceptedAt, sayAsUser, passToMovedThread };
+});

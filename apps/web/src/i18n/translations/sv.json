@@ -1452,6 +1452,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Granskade mejl",
+  "085f0e8f5963f035": "Försökte granska mejl",
   "f3bc0766ea1bd8df": "Listade mejl",
   "3c16b46f6baa45a2": "Försökte lista mejl",
   "1e6e81e23532c670": [
@@ -28139,5 +28141,37 @@
   "13b82c9c44fd37c4": "Visa sammanfattat meddelande",
   "c5cef962664c63f1": "Ursprungligt meddelande",
   "31e588b657f61760": "Visar ursprungligt meddelande",
-  "9f8c8420d7fd325b": "Visa sammanfattat meddelande"
+  "9f8c8420d7fd325b": "Visa sammanfattat meddelande",
+  "f28a6dd2e5c4e2e7": "Välj återkomstdatum",
+  "10525b9d5f72e872": "Redigera tidsalternativ",
+  "34892cdfe4c4c129": "Anslutningen bröts",
+  "d1d759e4c7a6cd4a": [
+    "”",
+    ["mail"],
+    "” kan redan ha skjutits upp. Listan uppdateras när du är online igen."
+  ],
+  "6bae053f82e9c606": "Det här kan redan ha ångrats. Listan uppdateras när du är online igen.",
+  "b49cc3f8407c84b9": "Datorn med brevlådan behöver en nyare version av T3 Code för det.",
+  "a32eae7d0c61c82d": "Skjut upp till",
+  "7fa8f0b7ebc57296": "Skjut upp till",
+  "7a1b563637e91f13": "Skjut upp i",
+  "0199b556ba125874": "Skjut upp",
+  "1656d4d1c5ec967b": "Skjut upp",
+  "841005f07ce84d4d": ["”", ["mail"], "”: inte uppskjutet"],
+  "9af34eeec7d2d597": "Kunde inte skjuta upp brevet",
+  "6899b043726cca2a": "Den tiden har passerat. Välj en annan tid.",
+  "2fb0add55a14ceb7": ["”", ["mail"], "”: inte tillbakahämtat"],
+  "2f88b1fcd84a0c17": ["Uppskjutet till ", ["when"]],
+  "195b10b09743fc6c": [
+    "”",
+    ["mail"],
+    "” kan redan vara tillbaka. Listan uppdateras när du är online igen."
+  ],
+  "83f9e0d063c6d52d": "Hämta tillbaka nu",
+  "189bc5dc87d208c7": "Uppskjutna mejl",
+  "c9ee04b0f7713b87": "Uppskjutna",
+  "dd02fa6f15d1ff8c": "Granskas av",
+  "c7ef6e2f465cc849": "Kontrollerar ny post mot dina regler innan den når dig.",
+  "5aab6ca9e6fb8c2e": "Det gick inte att ändra vem som granskar post",
+  "fac64c9c5fd171df": "post brevlåda policyagent granskare tråd regler"
 }

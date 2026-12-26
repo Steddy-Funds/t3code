@@ -337,8 +337,6 @@ export const makeMachine = Effect.fn("mailboxGate.makeMachine")(function* (optio
         project,
         said(steps),
       ]),
-    tellThread: (threadId: string, steps: ReadonlyArray<GateStep>) =>
-      cli(["thread", "send", threadId, said(steps)]),
   };
 });
 

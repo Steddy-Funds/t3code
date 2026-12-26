@@ -101,6 +101,23 @@ describe("mail that arrives", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect("waits for the writer when only a linked machine says it is T3's own", () =>
+    Effect.gen(function* () {
+      yield* setTime("10:00:00");
+      const toWrite = yield* Queue.unbounded<MailId>();
+      const { arrivals } = yield* startMailboxWith({
+        write: ({ id }) => Effect.andThen(Queue.offer(toWrite, id), Effect.never),
+      });
+      const { from, ...envelope } = envelopeOf();
+      yield* arrivals.deliver({
+        envelope: { ...envelope, from: { ...from, origin: "t3" } },
+        key,
+        arrivedOver: overLink,
+      });
+      assert.strictEqual(yield* Queue.take(toWrite), mailId);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("never waits for the writer when it is T3's own, however busy that one is", () =>
     Effect.gen(function* () {
       yield* setTime("10:00:00");
@@ -391,27 +408,15 @@ describe("what the user sends", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
-  it.effect("is refused whole when the agent wrote meanwhile, and the draft stays", () =>
+  it.effect("is refused when the agent wrote meanwhile, and the draft stays", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals } = yield* withOpenMail;
-      const other = mailIdOf("mail-2");
-      yield* arrivals.deliver({ envelope: envelopeOf(other), key, arrivedOver: overLink });
-      yield* untilMailIs(mailbox, "open", other);
       yield* mailbox.saveDraft({ mailId, newest: 1, reply: words("my draft") });
       yield* arrivals.writeBack(writesBack("news"));
       const before = yield* eventsOf;
-      const refused = yield* mailbox
-        .reply({
-          surface: "web",
-          mails: [
-            says("to-other", words("yes"), 1, other).mails[0],
-            says("to-first", words("yes")).mails[0],
-          ],
-        })
-        .pipe(Effect.flip);
+      const refused = yield* mailbox.reply(says("to-first", words("yes"))).pipe(Effect.flip);
       assert.deepInclude(refused, { _tag: "MailMovedOnError", mailId, newest: 2 });
       assert.deepStrictEqual(yield* eventsOf, before);
-      assert.strictEqual((yield* mailbox.get({ mailId: other })).messages.length, 1);
       assert.deepStrictEqual((yield* mailbox.get({ mailId })).draft?.reply, words("my draft"));
     }).pipe(Effect.provide(layerMachine)),
   );

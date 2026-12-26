@@ -1,9 +1,5 @@
-import {
-  isMailWaiting,
-  mailAgentName,
-  mailMachine,
-  mailToOpenNext,
-} from "@t3tools/client-runtime/state/mailbox";
+import { mailAgentName, mailMachine, mailToOpenNext } from "@t3tools/client-runtime/state/mailbox";
+import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import type { EnvironmentId, MailDetail, MailId, MailReply, MailSummary } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -15,7 +11,7 @@ import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import { useEnvironment } from "~/state/environments";
-import { mailboxEnvironment } from "~/state/mailbox";
+import { mailboxEnvironment, useCanDelayMail } from "~/state/mailbox";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
@@ -35,12 +31,13 @@ import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
 import { changeMailDraft } from "./mailDraft";
 import { MailConversation, showNewestMailMessage } from "./MailConversation";
+import { MailDelayButton, MailDelayedNotice } from "./MailDelay";
 import { MailDetailsButton } from "./MailDetailsCard";
 import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
 import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
-import { isMailSending, MAIL_SURFACE } from "./mailSend";
+import { getHeldMailIds, isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailTextCommentsProvider, MailTextCommentViewport } from "./MailTextComments";
 import { MailUndoNotice } from "./MailUndoNotice";
@@ -145,15 +142,17 @@ function useTellMailIsOpen(environmentId: EnvironmentId, mailId: MailId, canTell
 function useGoOn(mail: MailDetail, queue: ReadonlyArray<MailSummary>) {
   const router = useRouter();
   const { isMobile } = useSidebarMobile();
-  return () => {
+  return useStableCallback(() => {
     const here = router.buildLocation({ to: "/mailbox/$mailId", params: { mailId: mail.id } });
     if (router.state.location.pathname !== here.pathname) return;
-    const next = isMobile ? null : mailToOpenNext(queue, mail);
+    const held = getHeldMailIds();
+    const available = queue.filter(({ id }) => !held.has(id));
+    const next = isMobile ? null : mailToOpenNext(available, mail);
     if (next !== null) requestWorkspaceFocus({ area: "mailbox" });
     void (next === null
       ? router.navigate({ to: "/mailbox" })
       : router.navigate({ to: "/mailbox/$mailId", params: { mailId: next.id } }));
-  };
+  });
 }
 
 function MailPage({
@@ -182,6 +181,7 @@ function MailPage({
     refresh,
     onSent: () => (control.usersTurn ? goOn() : void showNewestMailMessage()),
   });
+  const canDelay = useCanDelayMail(environmentId);
   const machine = mailMachine(mail.origin);
   const closed = useMailClosedMeanwhile(mail);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
@@ -201,14 +201,25 @@ function MailPage({
           title={displayTitle}
           icon={<MailIcon icon={mail.icon} origin={mail.origin} />}
           actions={
-            <MailDetailsButton
-              environmentId={environmentId}
-              mail={mail}
-              showOriginal={showOriginal}
-              onToggleOriginal={() =>
-                setOriginalForMailId((current) => (current === mail.id ? null : mail.id))
-              }
-            />
+            <div className="flex items-center gap-1">
+              {control.usersTurn && canDelay ? (
+                <MailDelayButton
+                  mailRef={mailRef}
+                  mailTitle={displayTitle}
+                  previousUntil={mail.status.state === "delayed" ? mail.status.until : null}
+                  disabled={control.sending}
+                  onDelayed={goOn}
+                />
+              ) : null}
+              <MailDetailsButton
+                environmentId={environmentId}
+                mail={mail}
+                showOriginal={showOriginal}
+                onToggleOriginal={() =>
+                  setOriginalForMailId((current) => (current === mail.id ? null : mail.id))
+                }
+              />
+            </div>
           }
         />
       }
@@ -267,6 +278,14 @@ function MailPage({
                   <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
                     {closed ? (
                       <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
+                    ) : null}
+                    {mail.status.state === "delayed" ? (
+                      <MailDelayedNotice
+                        mailRef={mailRef}
+                        mailTitle={mail.title}
+                        until={mail.status.until}
+                        canDelay={canDelay}
+                      />
                     ) : null}
                     <div
                       className={cn(
@@ -400,7 +419,7 @@ function SenderAway({ mail, machine }: { mail: MailDetail; machine: string }) {
   const sender = useEnvironment(arrivedOver.via === "link" ? claimed.environmentId : null);
   const phase = sender?.connection.phase;
   const isAway = phase === "offline" || phase === "error" || phase === "reconnecting";
-  if (!isAway || !isMailWaiting(mail)) return null;
+  if (!isAway || !isUsersTurn(mail)) return null;
   return (
     <div className="mt-4">
       <QuietLine icon={<WifiOffIcon aria-hidden className="size-3.5 shrink-0" />}>

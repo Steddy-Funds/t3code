@@ -83,8 +83,10 @@ export function MailComposer(props: {
   const supportsFiles =
     presentation?.serverConfig?.environment.capabilities.fileAttachments !== undefined;
 
+  let doneId = "t3-done";
+  while (chips.some(({ action }) => action.id === doneId)) doneId = `${doneId}-close`;
   const doneAction: ComposerAction = {
-    id: "t3-done",
+    id: doneId,
     label: gt({ context: "closes a mail" })`Done`,
   };
   const actions: ReadonlyArray<ComposerAction> = [

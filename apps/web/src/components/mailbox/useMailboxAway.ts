@@ -1,7 +1,4 @@
-import {
-  MAILBOX_AWAY_GRACE_MS,
-  mailboxAwayTarget,
-} from "@t3tools/client-runtime/state/mailbox";
+import { MAILBOX_AWAY_GRACE_MS, mailboxAwayTarget } from "@t3tools/client-runtime/state/mailbox";
 import { useGT } from "gt-react";
 
 import { useEnvironmentStateHeldFor } from "~/hooks/useEnvironmentDisconnectDelay";

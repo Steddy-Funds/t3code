@@ -303,6 +303,37 @@ function chunkRows<Item>(
   return rows;
 }
 
+export function planPictureGroups<File>(
+  groups: ReadonlyArray<MailFileGroup<File>>,
+  columns: number,
+  rowStep: number,
+  groupTops: Readonly<Record<number, number>>,
+) {
+  let estimatedY = groups.length > 1 ? SUMMARY_HEADER_HEIGHT : 0;
+  const planned: Array<{
+    readonly title: string | null;
+    readonly count: number;
+    readonly groupY: number;
+    readonly headerOffset: number;
+    readonly rows: ReadonlyArray<MailFileGroup<File>["files"]>;
+  }> = [];
+  for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
+    const group = groups[groupIndex]!;
+    const groupY = groupTops[groupIndex] ?? estimatedY;
+    const headerOffset = group.title === null ? 0 : GROUP_TITLE_HEIGHT;
+    const rows = chunkRows(group.files, columns);
+    estimatedY = groupY + headerOffset + rows.length * rowStep + GROUP_STACK_GAP;
+    planned.push({
+      title: group.title,
+      count: group.files.length,
+      groupY,
+      headerOffset,
+      rows,
+    });
+  }
+  return planned;
+}
+
 function PictureGroups(props: {
   readonly message: AgentMailMessage;
   readonly groups: ReadonlyArray<MailFileGroup<MailFileView>>;
@@ -344,8 +375,7 @@ function PictureGroups(props: {
       { count: amount },
       { one: part`${{ count: amount }} picture`, other: part`${{ count: amount }} pictures` },
     )}`;
-
-  let estimatedY = props.groups.length > 1 ? SUMMARY_HEADER_HEIGHT : 0;
+  const planned = planPictureGroups(props.groups, columns, rowStep, groupTops);
 
   return (
     <View
@@ -371,81 +401,74 @@ function PictureGroups(props: {
           )}`}`}
         </Text>
       ) : null}
-      {props.groups.map(({ title, files }, groupIndex) => {
-        const groupY = groupTops[groupIndex] ?? estimatedY;
-        const headerOffset = title === null ? 0 : GROUP_TITLE_HEIGHT;
-        const rows = chunkRows(files, columns);
-        estimatedY = groupY + headerOffset + rows.length * rowStep + GROUP_STACK_GAP;
-
-        return (
-          <View
-            key={title ?? ""}
-            className="gap-2"
-            onLayout={(event) => {
-              const nextY = event.nativeEvent.layout.y;
-              setGroupTops((current) =>
-                current[groupIndex] !== undefined && Math.abs(current[groupIndex] - nextY) < 1
-                  ? current
-                  : { ...current, [groupIndex]: nextY },
-              );
-            }}
-          >
-            {title === null ? null : (
-              <View className="flex-row items-baseline justify-between gap-3">
-                <Text
-                  accessibilityRole="header"
-                  textRole="footnote"
-                  numberOfLines={1}
-                  className="min-w-0 flex-1 font-t3-semibold text-foreground"
-                >
-                  {title}
-                </Text>
-                <Text
-                  textRole="caption"
-                  numberOfLines={1}
-                  className="shrink-0 text-foreground-muted"
-                >
-                  {picturesOf(files.length)}
-                </Text>
-              </View>
-            )}
-            <View style={{ gap: GRID_GAP }}>
-              {rows.map((row, rowIndex) => {
-                const rowTop = offsetY + groupY + headerOffset + rowIndex * rowStep;
-                const rowBottom = rowTop + rowStep;
-                const nearViewport =
-                  viewport === null || (rowBottom >= viewport.top && rowTop <= viewport.bottom);
-                const missing = columns - row.length;
-
-                return (
-                  <View
-                    key={row[0]?.file.name ?? rowIndex}
-                    className="flex-row"
-                    style={{ gap: GRID_GAP }}
-                  >
-                    {row.map(({ file, place }) => (
-                      <View key={file.name} className="min-w-0 flex-1 gap-1">
-                        <MailPictureTile
-                          message={props.message}
-                          file={file}
-                          fit="tile"
-                          nearViewport={nearViewport}
-                        />
-                        <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
-                          {`${`${place}`.padStart(2, "0")} · ${file.caption ?? file.name}`}
-                        </Text>
-                      </View>
-                    ))}
-                    {Array.from({ length: missing }, (_, spacer) => (
-                      <View key={`pad-${spacer}`} className="flex-1" />
-                    ))}
-                  </View>
-                );
-              })}
+      {planned.map(({ title, count, groupY, headerOffset, rows }, groupIndex) => (
+        <View
+          key={title ?? ""}
+          className="gap-2"
+          onLayout={(event) => {
+            const nextY = event.nativeEvent.layout.y;
+            setGroupTops((current) =>
+              current[groupIndex] !== undefined && Math.abs(current[groupIndex] - nextY) < 1
+                ? current
+                : { ...current, [groupIndex]: nextY },
+            );
+          }}
+        >
+          {title === null ? null : (
+            <View className="flex-row items-baseline justify-between gap-3">
+              <Text
+                accessibilityRole="header"
+                textRole="footnote"
+                numberOfLines={1}
+                className="min-w-0 flex-1 font-t3-semibold text-foreground"
+              >
+                {title}
+              </Text>
+              <Text
+                textRole="caption"
+                numberOfLines={1}
+                className="shrink-0 text-foreground-muted"
+              >
+                {picturesOf(count)}
+              </Text>
             </View>
+          )}
+          <View style={{ gap: GRID_GAP }}>
+            {rows.map((row, rowIndex) => {
+              const rowTop = offsetY + groupY + headerOffset + rowIndex * rowStep;
+              const rowBottom = rowTop + rowStep;
+              const nearViewport =
+                viewport === null || (rowBottom >= viewport.top && rowTop <= viewport.bottom);
+              const missing = columns - row.length;
+
+              return (
+                <View
+                  key={row[0]?.file.name ?? rowIndex}
+                  className="flex-row"
+                  style={{ gap: GRID_GAP }}
+                >
+                  {row.map(({ file, place }) => (
+                    <View key={file.name} className="min-w-0 flex-1 gap-1">
+                      <MailPictureTile
+                        message={props.message}
+                        file={file}
+                        fit="tile"
+                        nearViewport={nearViewport}
+                      />
+                      <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+                        {`${`${place}`.padStart(2, "0")} · ${file.caption ?? file.name}`}
+                      </Text>
+                    </View>
+                  ))}
+                  {Array.from({ length: missing }, (_, spacer) => (
+                    <View key={`pad-${spacer}`} className="flex-1" />
+                  ))}
+                </View>
+              );
+            })}
           </View>
-        );
-      })}
+        </View>
+      ))}
     </View>
   );
 }

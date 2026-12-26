@@ -157,11 +157,7 @@ export function WorkspaceToolbar(props: {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Moving the search bar to the bottom toolbar restores its focus and query.
   }, [restoreSearch, tabActive, bottomSearch]);
   const bottomCompose =
-    deviceType === "duo-unfolded" &&
-    bottomSearch &&
-    searchVisible &&
-    compose !== null &&
-    selectedTab !== "mail";
+    deviceType === "duo-unfolded" && bottomSearch && searchVisible && compose !== null;
   const composeButton = (
     <Toolbar.Button
       identifier="workspace-compose"

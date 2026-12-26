@@ -116,6 +116,8 @@ export interface MailTextCommentsContextValue {
     restoreFocus?: HTMLElement | null,
   ) => void;
   readonly openComment: (commentId: string) => void;
+  readonly selectedDocuments: ReadonlyMap<number, string>;
+  readonly selectDocument: (seq: number, file: string) => void;
   readonly closeComposer: () => void;
   readonly registerSource: (key: string, element: HTMLElement | null) => void;
 }
@@ -208,6 +210,13 @@ export function MailTextCommentsProvider({
 }) {
   const [activeComposer, setActiveComposer] = useState<ActiveMailTextComposer | null>(null);
   const sourcesRef = useRef<Map<string, HTMLElement>>(new Map());
+  const [selectedDocuments, setSelectedDocuments] = useState<ReadonlyMap<number, string>>(new Map());
+  const pendingJump = useRef<{ key: string; id: string } | null>(null);
+
+  const selectDocument = (seq: number, file: string) => {
+    pendingJump.current = null;
+    setSelectedDocuments((current) => new Map(current).set(seq, file));
+  };
 
   const closeComposer = () => {
     setActiveComposer((current) => {
@@ -225,6 +234,7 @@ export function MailTextCommentsProvider({
     restoreFocus: HTMLElement | null = null,
   ) => {
     if (!canComment) return;
+    pendingJump.current = null;
     setActiveComposer({
       kind: "edit",
       comment,
@@ -240,11 +250,20 @@ export function MailTextCommentsProvider({
       (candidate): candidate is MailTextComment =>
         isMailTextComment(candidate) && candidate.id === commentId,
     );
+    pendingJump.current = null;
     if (!comment) return;
-    const source = sourcesRef.current.get(
-      mailTextSourceKey({ seq: comment.seq, file: comment.on.file }),
-    );
-    if (!source) return;
+    const { seq } = comment;
+    const { file } = comment.on;
+    const key = mailTextSourceKey({ seq, file });
+    const source = sourcesRef.current.get(key);
+    if (!source) {
+      const message = messages.find((entry) => entry.seq === seq);
+      if (file && message?.by === "agent" && message.documents?.some((doc) => doc.file === file)) {
+        selectDocument(seq, file);
+        pendingJump.current = { key, id: commentId };
+      }
+      return;
+    }
     const resolved = resolveMailTextComment(source, comment.on);
     const targetElement = resolved?.row ?? resolved?.anchorBlock ?? source;
     targetElement.scrollIntoView({ block: "nearest" });
@@ -272,14 +291,21 @@ export function MailTextCommentsProvider({
     },
     startNew: (input) => {
       if (!canComment || !canCommentOnMailTextTarget(messages, input.target)) return;
+      pendingJump.current = null;
       setActiveComposer({ kind: "new", ...input });
     },
     openEdit,
     openComment,
+    selectedDocuments,
+    selectDocument,
     closeComposer,
     registerSource: (key, element) => {
-      if (element) sourcesRef.current.set(key, element);
-      else sourcesRef.current.delete(key);
+      if (!element) {
+        sourcesRef.current.delete(key);
+        return;
+      }
+      sourcesRef.current.set(key, element);
+      if (pendingJump.current?.key === key) openComment(pendingJump.current.id);
     },
   };
 

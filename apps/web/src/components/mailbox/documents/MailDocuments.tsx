@@ -58,8 +58,8 @@ interface MailDocumentsProps {
 export function MailDocuments(props: MailDocumentsProps) {
   const { message } = props;
   const documents = mailDocumentsOf(message);
-  const { messages, comments } = useMailTextComments();
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const { messages, comments, selectedDocuments, selectDocument } = useMailTextComments();
+  const selectedFile = selectedDocuments.get(message.seq) ?? null;
   const [menuOpen, setMenuOpen] = useState(false);
   const tocRef = useRef<HTMLDivElement>(null);
   const switcherTriggerRef = useRef<HTMLButtonElement>(null);
@@ -78,7 +78,7 @@ export function MailDocuments(props: MailDocumentsProps) {
     documents.length === 1 ? "grid-cols-1" : documents.length === 2 ? "grid-cols-2" : "grid-cols-3";
 
   const openDocument = (file: string, scrollToTop: boolean) => {
-    setSelectedFile(file);
+    selectDocument(message.seq, file);
     setMenuOpen(false);
     if (scrollToTop) {
       tocRef.current?.scrollIntoView({ block: "nearest" });
@@ -477,7 +477,38 @@ function MailDocumentContent({
     : splitLongDocument(loaded.text, VERY_LONG_DOCUMENT_CHARS, minCommentOffset);
   const linked = linkMailFiles(split.shown, message.files);
 
-  const showFile = ({ kind, contextId, label, leading }: ChatMarkdownContextReference) => {
+  return (
+    <div data-mail-document-state="ready">
+      <MailCommentableText seq={message.seq} file={file.name}>
+        <ChatMarkdown
+          text={linked.text}
+          cwd={undefined}
+          environmentId={environmentId}
+          renderContextReference={mailFileRenderer(message, onOpenDocument)}
+        />
+      </MailCommentableText>
+      {split.truncated ? (
+        <div
+          data-mail-document-truncated=""
+          className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground"
+        >
+          <span>
+            <T>Showing the first part of a long document.</T>
+          </span>
+          <Button type="button" size="xs" variant="outline" onClick={() => setExpanded(true)}>
+            <T>Show the rest</T>
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function mailFileRenderer(
+  message: AgentMailMessage,
+  onOpenDocument?: (file: string) => void,
+) {
+  return ({ kind, contextId, label, leading }: ChatMarkdownContextReference) => {
     const referenced = linkedMailFile(message.files, { kind, contextId });
     if (referenced === undefined) return label;
     const targetDocument = message.documents?.find((entry) => entry.file === referenced.name);
@@ -500,32 +531,6 @@ function MailDocumentContent({
       <MailFileLink message={message} file={referenced} label={label} />
     );
   };
-
-  return (
-    <div data-mail-document-state="ready">
-      <MailCommentableText seq={message.seq} file={file.name}>
-        <ChatMarkdown
-          text={linked.text}
-          cwd={undefined}
-          environmentId={environmentId}
-          renderContextReference={showFile}
-        />
-      </MailCommentableText>
-      {split.truncated ? (
-        <div
-          data-mail-document-truncated=""
-          className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground"
-        >
-          <span>
-            <T>Showing the first part of a long document.</T>
-          </span>
-          <Button type="button" size="xs" variant="outline" onClick={() => setExpanded(true)}>
-            <T>Show the rest</T>
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
 }
 
 function DocumentErrorCard({

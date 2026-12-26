@@ -1,16 +1,12 @@
-import {
-  linkedMailFile,
-  linkMailFiles,
-  mailFileShows,
-} from "@t3tools/client-runtime/state/mailFiles";
+import { linkMailFiles } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import type { EnvironmentId } from "@t3tools/contracts";
 
-import ChatMarkdown, { type ChatMarkdownContextReference } from "../ChatMarkdown";
-import { MailFileLink, MailFiles, MailInlinePicture } from "./MailPictures";
+import ChatMarkdown from "../ChatMarkdown";
+import { MailFiles } from "./MailPictures";
 import { useMailPins } from "./MailPins";
-import { MailCommentableText } from "./MailTextComments";
-import { MailDocuments } from "./documents/MailDocuments";
+import { MailCommentableText, useMailTextComments } from "./MailTextComments";
+import { MailDocuments, mailFileRenderer } from "./documents/MailDocuments";
 import { withoutDocumentFiles } from "./documents/mailDocuments.logic";
 
 export function MailText({
@@ -23,18 +19,8 @@ export function MailText({
   text?: string;
 }) {
   const { mailRef, machine } = useMailPins();
-  const attachments = withoutDocumentFiles(message);
-  const { files } = attachments;
-  const linked = linkMailFiles(text ?? message.body, files);
-  const showFile = ({ kind, contextId, label, leading }: ChatMarkdownContextReference) => {
-    const file = linkedMailFile(files, { kind, contextId });
-    if (file === undefined) return label;
-    return leading === undefined && mailFileShows(file) !== "download" ? (
-      <MailInlinePicture message={message} file={file} />
-    ) : (
-      <MailFileLink message={message} file={file} label={label} />
-    );
-  };
+  const { selectDocument } = useMailTextComments();
+  const linked = linkMailFiles(text ?? message.body, message.files);
   return (
     <>
       <MailCommentableText seq={message.seq} file={null}>
@@ -42,10 +28,10 @@ export function MailText({
           text={linked.text}
           cwd={undefined}
           environmentId={environmentId}
-          renderContextReference={showFile}
+          renderContextReference={mailFileRenderer(message, (file) => selectDocument(message.seq, file))}
         />
       </MailCommentableText>
-      <MailFiles message={attachments} named={linked.named} />
+      <MailFiles message={withoutDocumentFiles(message)} named={linked.named} />
       <MailDocuments {...mailRef} machine={machine} message={message} />
     </>
   );

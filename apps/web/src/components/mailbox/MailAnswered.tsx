@@ -18,6 +18,7 @@ import { mailboxEnvironment, type MailboxState } from "~/state/mailbox";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { LoadingRows, MailRow, moveBetweenRows, useOpenMailId } from "./MailQueue";
+import { mailQueueRows } from "./bundle/mailBundle.logic";
 
 const INITIAL_CURSORS: ReadonlyArray<string | undefined> = [undefined];
 
@@ -140,7 +141,7 @@ export function useVisibleMailIds(mailbox: MailboxState): ReadonlyArray<MailId> 
   if (ready === null) return [];
   return showingAnswered
     ? closed.mails.map(({ id }) => id)
-    : mailQueue(ready.view.mails).map(({ id }) => id);
+    : mailQueueRows(mailQueue(ready.view.mails)).map(({ leadMailId }) => leadMailId);
 }
 
 function focusInViewport(origin: HTMLElement, selector: string) {

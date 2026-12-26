@@ -25,6 +25,9 @@ import { MailQueue } from "./MailQueue";
 import { useHeldMailIds } from "./mailSend";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { OpenMail } from "./OpenMail";
+import { leadMailIdForOpenMail, openBundleForMail } from "./bundle/mailBundle.logic";
+import { useHeldBundleMailIds } from "./bundle/mailBundleSend";
+import { OpenMailBundle } from "./bundle/OpenMailBundle";
 
 export function MailboxPage({ mailId }: { mailId?: MailId }) {
   const mailbox = useMailboxState();
@@ -32,6 +35,7 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   const isSidebarVisible = useSidebarVisibility();
   const showingAnswered = useShowingAnsweredMail();
   const held = useHeldMailIds();
+  const heldBundles = useHeldBundleMailIds();
   if (mailbox.state !== "ready") {
     return (
       <MailboxShell isLoading={mailbox.state === "loading"}>
@@ -41,13 +45,26 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   }
   const queue = mailQueue(mailbox.view.mails);
   if (mailId !== undefined) {
+    const bundle = openBundleForMail(queue, mailId);
+    if (bundle !== null) {
+      return (
+        <OpenMailBundle
+          key={bundle.id}
+          environmentId={mailbox.environmentId}
+          bundle={bundle}
+          icons={mailbox.view.icons}
+          queue={queue}
+        />
+      );
+    }
     return (
       <OpenMail key={mailId} environmentId={mailbox.environmentId} mailId={mailId} queue={queue} />
     );
   }
-  const newest = queue.find(({ id }) => !held.has(id));
+  const newest = queue.find(({ id }) => !held.has(id) && !heldBundles.has(id));
   if (newest !== undefined && !isMobile) {
-    return <Navigate to="/mailbox/$mailId" params={{ mailId: newest.id }} replace />;
+    const leadId = (leadMailIdForOpenMail(queue, newest.id) ?? newest.id) as MailId;
+    return <Navigate to="/mailbox/$mailId" params={{ mailId: leadId }} replace />;
   }
   return (
     <MailboxShell>

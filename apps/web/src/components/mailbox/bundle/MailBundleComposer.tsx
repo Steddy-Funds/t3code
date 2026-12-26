@@ -1,0 +1,553 @@
+import { useAtomValue } from "@effect/atom-react";
+import { mailCommentPlace } from "@t3tools/client-runtime/mail-pins";
+import type { MailIcons } from "@t3tools/client-runtime/state/mailbox";
+import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
+import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
+import {
+  type ComposerAction,
+  MAIL_REPLY_MAX_CHARS,
+  type MailId,
+} from "@t3tools/contracts";
+import { part, plural, T, useGT } from "gt-react";
+import { ArrowUpIcon, FileIcon, MapPinIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+
+import { useAssetUrlState } from "~/assets/assetUrls";
+import { composerSubmissionIntentForKey } from "~/composer-logic";
+import { useClientSettings } from "~/hooks/useSettings";
+import { useHasSoftwareKeyboard, useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
+import { formatBytes } from "~/lib/formatBytes";
+import {
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+  useTextFieldSpeech,
+} from "~/speech/useTextFieldSpeech";
+import { primaryServerKeybindingsAtom } from "~/state/server";
+import { markdownProseDirection, textDirection } from "~/textDirection";
+import { readerClock } from "~/timestampFormat";
+
+import { ComposerActionRow } from "../../chat/ComposerActionRow";
+import { ComposerBanner } from "../../chat/ComposerBanner";
+import { composerFloatingLayerProps } from "../../chat/composerEventScope";
+import { composerMainSurfaceClassName, ComposerSurface } from "../../chat/ComposerSurface";
+import { Button } from "../../ui/button";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuItemDetail,
+  MenuItemLabel,
+  MenuPopup,
+  MenuTrigger,
+} from "../../ui/menu";
+import { Spinner } from "../../ui/spinner";
+import { stackedThreadToast, toastManager } from "../../ui/toast";
+import { MailIcon } from "../MailIcon";
+import type { BundleCommentEntry, BundleFileEntry, MailBundleControl } from "./useMailBundle";
+
+const SHOWN_COMMENTS_AT_FIRST = 2;
+
+export function MailBundleComposer({
+  control,
+  icons,
+}: {
+  readonly control: MailBundleControl;
+  readonly icons: MailIcons;
+}) {
+  const gt = useGT();
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const attachTargetMailIdRef = useRef<MailId | null>(null);
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
+  const hasSoftwareKeyboard = useHasSoftwareKeyboard();
+
+  const {
+    environmentId,
+    bundle,
+    rows,
+    allLoaded,
+    canReply,
+    sending,
+    awayReason,
+    composerText,
+    yesAllPlan,
+    files,
+    uploads,
+  } = control;
+  const locked = sending || !canReply;
+
+  const speech = useTextFieldSpeech({
+    environmentId,
+    ownerKey: JSON.stringify(["mail-bundle-reply", environmentId, bundle.id]),
+    text: composerText,
+    textareaRef,
+    onTextChange: control.setComposerText,
+    disabled: locked,
+  });
+
+  const yesAllAction: ComposerAction | null =
+    yesAllPlan === null
+      ? null
+      : {
+          id: "t3-bundle-yes-all",
+          label:
+            yesAllPlan.mode === "all"
+              ? gt`Yes to all ${{ count: yesAllPlan.count }}`
+              : gt`Yes to remaining ${{ count: yesAllPlan.count }}`,
+        };
+  const doneAction: ComposerAction = {
+    id: "t3-bundle-done",
+    label: gt({ context: "closes a mail" })`Done`,
+  };
+  const takesDone = control.takesDone && !speech.blocksSubmission;
+  const actions: ReadonlyArray<ComposerAction> = [
+    ...(yesAllAction === null ? [] : [yesAllAction]),
+    ...(takesDone ? [doneAction] : []),
+  ];
+
+  const handleAction = (action: ComposerAction) => {
+    if (action === doneAction) {
+      void control.finish();
+      return;
+    }
+    if (action === yesAllAction) {
+      if (!control.settleRowComments()) return;
+      speech.submitAfterDictation((said) => void control.send(said, "yes_all"));
+    }
+  };
+
+  const submit = () => {
+    if (!control.settleRowComments()) return;
+    speech.submitAfterDictation((said) => void control.send(said, "normal"));
+  };
+
+  const actionsDisabledReason = canReply
+    ? (awayReason ??
+      (sending ? gt`Sending` : uploads.length > 0 ? gt`Files are still uploading` : null))
+    : gt`This connection can read mail, not answer it`;
+
+  const submitDisabled =
+    locked ||
+    awayReason !== null ||
+    speech.preparing ||
+    uploads.length > 0 ||
+    !allLoaded ||
+    (control.isAllEmpty && !speech.blocksSubmission && !control.hasPendingRowComment);
+
+  const sendOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    const intent = composerSubmissionIntentForKey({
+      event: event.nativeEvent,
+      keybindings,
+      context: {},
+      isSoftwareKeyboardOpen,
+      hasSoftwareKeyboard,
+      isDraftThread: false,
+      sendShortcut,
+      prompt: composerText,
+    });
+    if (intent !== "foreground") return;
+    event.preventDefault();
+    if (!submitDisabled) submit();
+  };
+
+  const questionCount = <BundleQuestionCount control={control} />;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <ComposerActionRow
+        actions={actions}
+        clock={readerClock(timestampFormat)}
+        onAction={handleAction}
+        disabledReason={actionsDisabledReason}
+      />
+      {control.comments.length > 0 ? null : questionCount}
+      <ComposerSurface.Shell>
+        <ComposerSurface.Host>
+          <BundleCommentStrip control={control}>{questionCount}</BundleCommentStrip>
+          <div className={composerMainSurfaceClassName()}>
+            <form
+              tabIndex={-1}
+              className="relative z-10 flex flex-col outline-none"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!submitDisabled) submit();
+              }}
+            >
+              {files.length + uploads.length > 0 ? (
+                <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={gt`Attached files`}>
+                  {files.map((entry) => (
+                    <BundleReplyFileTile
+                      key={`${entry.mailId}:${entry.file.name}`}
+                      environmentId={environmentId}
+                      entry={entry}
+                      onRemove={
+                        locked
+                          ? null
+                          : () => control.removeRowFile(entry.mailId, entry.file.name)
+                      }
+                    />
+                  ))}
+                  {uploads.map((entry) => (
+                    <BundleFileTile
+                      key={`${entry.mailId}:${entry.upload.id}`}
+                      name={entry.upload.file.name}
+                      agent={entry.agent}
+                      onRemove={() => control.stopRowUpload(entry.mailId, entry.upload)}
+                    >
+                      <span className="text-2xs tabular-nums text-muted-foreground">
+                        {gt`${{ percent: Math.round(entry.upload.part * 100) }}%`}
+                      </span>
+                    </BundleFileTile>
+                  ))}
+                </ul>
+              ) : null}
+              <TextFieldDictationCover speech={speech}>
+                <textarea
+                  ref={textareaRef}
+                  data-mail-composer=""
+                  data-workspace-focus-default=""
+                  dir={markdownProseDirection(composerText)}
+                  rows={2}
+                  maxLength={MAIL_REPLY_MAX_CHARS}
+                  className="field-sizing-content max-h-64 min-h-[2lh] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/70 disabled:opacity-64 sm:text-sm"
+                  aria-label={gt`Reply to all ${{ count: rows.length }}`}
+                  placeholder={
+                    canReply
+                      ? gt`Reply to all ${{ count: rows.length }}…`
+                      : gt`This connection can read mail, not answer it`
+                  }
+                  value={composerText}
+                  disabled={locked}
+                  readOnly={speech.freezesEditor}
+                  onChange={(event) => control.setComposerText(event.target.value)}
+                  onKeyDown={sendOnEnter}
+                />
+              </TextFieldDictationCover>
+              <input
+                ref={pickerRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(event) => {
+                  const picked = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = "";
+                  const target = attachTargetMailIdRef.current;
+                  attachTargetMailIdRef.current = null;
+                  if (target !== null) control.addRowFiles(target, picked);
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
+                <span className="mr-auto">
+                  {locked ? null : (
+                    <Menu>
+                      <MenuTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={gt`Attach file to a row`}
+                          />
+                        }
+                      >
+                        <PaperclipIcon className="translate-y-px" />
+                      </MenuTrigger>
+                      <MenuPopup align="start" side="top" {...composerFloatingLayerProps}>
+                        <MenuGroup>
+                          <MenuGroupLabel>{gt`Attach file to…`}</MenuGroupLabel>
+                          {rows.map((row) => {
+                            const rowIcon =
+                              row.detail?.icon ??
+                              (row.summary.iconId === undefined
+                                ? null
+                                : icons[row.summary.iconId]);
+                            return (
+                              <MenuItem
+                                key={row.summary.id}
+                                disabled={row.detail === null || !row.usersTurn}
+                                onClick={() => {
+                                  attachTargetMailIdRef.current = row.summary.id;
+                                  pickerRef.current?.click();
+                                }}
+                              >
+                                <MailIcon icon={rowIcon} origin={row.summary.origin} />
+                                <MenuItemLabel>{row.agent}</MenuItemLabel>
+                                <MenuItemDetail>{gt`Row ${{ row: row.index + 1 }}`}</MenuItemDetail>
+                              </MenuItem>
+                            );
+                          })}
+                        </MenuGroup>
+                      </MenuPopup>
+                    </Menu>
+                  )}
+                </span>
+                <TextFieldSpeechControls speech={speech} disabled={locked} />
+                <button
+                  type="submit"
+                  className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
+                  disabled={submitDisabled}
+                  aria-label={
+                    sending ? gt`Sending` : gt({ context: "verb, sends the reply" })`Send`
+                  }
+                >
+                  {sending ? (
+                    <Spinner size="sm" aria-hidden />
+                  ) : (
+                    <ArrowUpIcon aria-hidden className="size-4" />
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </ComposerSurface.Host>
+      </ComposerSurface.Shell>
+    </div>
+  );
+}
+
+function BundleQuestionCount({ control }: { readonly control: MailBundleControl }) {
+  const gt = useGT();
+  if (control.totalQuestions === 0) return null;
+  const nextRow =
+    control.rows.find((row) =>
+      row.openQuestions.some((question) => {
+        const answer = row.draft.answers[question.id];
+        return answer === undefined || picksTooFew(question, answer);
+      }),
+    ) ?? control.rows.find((row) => row.openQuestions.length > 0);
+  if (nextRow === undefined) return null;
+  return (
+    <div className="flex">
+      <Button
+        size="xs"
+        variant="ghost"
+        onClick={() =>
+          document
+            .querySelector(`[data-mail-bundle-item="${CSS.escape(nextRow.summary.id)}"]`)
+            ?.scrollIntoView({ block: "center" })
+        }
+      >
+        <span className="font-normal tabular-nums text-muted-foreground">
+          {gt`${plural(
+            { count: control.totalQuestions },
+            {
+              one: part`${{ answered: control.answeredQuestions }}/${{ count: control.totalQuestions }} question`,
+              other: part`${{ answered: control.answeredQuestions }}/${{ count: control.totalQuestions }} questions`,
+            },
+          )}`}
+        </span>
+      </Button>
+    </div>
+  );
+}
+
+function BundleCommentStrip({
+  control,
+  children,
+}: {
+  readonly control: MailBundleControl;
+  readonly children?: ReactNode;
+}) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const { comments, canReply, sending } = control;
+  const count = comments.length;
+  if (count === 0) return null;
+
+  const canEdit = canReply && !sending;
+  const folds = count > SHOWN_COMMENTS_AT_FIRST + 1;
+  const shown = folds && !expanded ? comments.slice(0, SHOWN_COMMENTS_AT_FIRST) : comments;
+  const hiddenCount = comments.length - shown.length;
+
+  const clear = () => {
+    const removed = comments.map(({ mailId, comment }) => ({ mailId, comment }));
+    control.removeRowComments(removed.map(({ mailId, comment }) => ({ mailId, id: comment.id })));
+    const toast = toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title: gt`Removed ${plural({ count }, { one: part`${{ count }} comment`, other: part`${{ count }} comments` })}`,
+        actionProps: {
+          children: gt`Undo`,
+          onClick: () => {
+            if (control.putBackRowComments(removed)) toastManager.close(toast);
+          },
+        },
+      }),
+    );
+  };
+
+  return (
+    <ComposerBanner.Attachment>
+      <ComposerBanner.Root>
+        <ComposerBanner.Row>
+          <ComposerBanner.Icon>
+            <MapPinIcon />
+          </ComposerBanner.Icon>
+          <ComposerBanner.Content>
+            <span className="truncate font-medium">
+              {gt`${plural({ count }, { one: part`${{ count }} comment ready`, other: part`${{ count }} comments ready` })}`}
+            </span>
+          </ComposerBanner.Content>
+          <ComposerBanner.Actions>
+            {children}
+            {canEdit ? (
+              <Button size="xs" variant="ghost-muted" onClick={clear}>
+                <T context="verb, removes every waiting comment">Clear</T>
+              </Button>
+            ) : null}
+          </ComposerBanner.Actions>
+        </ComposerBanner.Row>
+        <ComposerBanner.Scroll>
+          <ComposerBanner.Children>
+            {shown.map((entry) => (
+              <BundleWaitingComment
+                key={`${entry.mailId}:${entry.comment.id}`}
+                entry={entry}
+                canEdit={canEdit}
+                onOpen={() => control.openRowComment(entry.mailId, entry.comment)}
+                onRemove={() =>
+                  control.removeRowComments([{ mailId: entry.mailId, id: entry.comment.id }])
+                }
+              />
+            ))}
+          </ComposerBanner.Children>
+        </ComposerBanner.Scroll>
+        {folds ? (
+          <ComposerBanner.Row
+            render={
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              />
+            }
+          >
+            <ComposerBanner.Icon />
+            <ComposerBanner.Content>
+              <span className="truncate text-muted-foreground">
+                {expanded ? <T>Show fewer</T> : gt`+ ${{ count: hiddenCount }} more`}
+              </span>
+            </ComposerBanner.Content>
+          </ComposerBanner.Row>
+        ) : null}
+      </ComposerBanner.Root>
+    </ComposerBanner.Attachment>
+  );
+}
+
+function BundleWaitingComment({
+  entry,
+  canEdit,
+  onOpen,
+  onRemove,
+}: {
+  readonly entry: BundleCommentEntry;
+  readonly canEdit: boolean;
+  readonly onOpen: () => void;
+  readonly onRemove: () => void;
+}) {
+  const gt = useGT();
+  const place = mailCommentPlace(entry.messages, entry.comment);
+  const placeText =
+    place.on === "words"
+      ? place.title || entry.mailTitle
+      : place.side === "mobile"
+        ? gt`${{ position: place.position }} · ${{ title: place.title }} (Mobile)`
+        : gt`${{ position: place.position }} · ${{ title: place.title }}`;
+  const heading = `${entry.agent} · ${placeText}`;
+  return (
+    <ComposerBanner.Row>
+      <ComposerBanner.Icon />
+      <ComposerBanner.Content>
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 cursor-pointer gap-2 rounded-sm text-start outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          onClick={onOpen}
+        >
+          <span className="max-w-3/5 shrink-0 truncate font-medium" dir={textDirection(heading)}>
+            {heading}
+          </span>
+          <span
+            className="truncate text-muted-foreground"
+            dir={textDirection(entry.comment.text)}
+          >
+            {entry.comment.text}
+          </span>
+        </button>
+      </ComposerBanner.Content>
+      {canEdit ? (
+        <ComposerBanner.Actions>
+          <ComposerBanner.Dismiss
+            aria-label={gt`Remove comment on ${{ picture: heading }}`}
+            onClick={onRemove}
+          />
+        </ComposerBanner.Actions>
+      ) : null}
+    </ComposerBanner.Row>
+  );
+}
+
+function BundleReplyFileTile({
+  environmentId,
+  entry,
+  onRemove,
+}: {
+  readonly environmentId: MailBundleControl["environmentId"];
+  readonly entry: BundleFileEntry;
+  readonly onRemove: (() => void) | null;
+}) {
+  const isImage = mailFileShows(entry.file) === "image";
+  const url = useAssetUrlState(
+    environmentId,
+    isImage ? { _tag: "mail-file", mailId: entry.mailId, sha256: entry.file.sha256 } : null,
+  );
+  return (
+    <BundleFileTile name={entry.file.name} agent={entry.agent} onRemove={onRemove}>
+      {url._tag === "Success" ? (
+        <img src={url.url} alt="" className="absolute inset-0 size-full object-cover" />
+      ) : (
+        <span className="text-2xs text-muted-foreground">{formatBytes(entry.file.bytes)}</span>
+      )}
+    </BundleFileTile>
+  );
+}
+
+function BundleFileTile({
+  name,
+  agent,
+  onRemove,
+  children,
+}: {
+  readonly name: string;
+  readonly agent: string;
+  readonly onRemove: (() => void) | null;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <li className="relative flex h-18 w-22 flex-col items-center justify-center gap-0.5 overflow-hidden rounded-lg border border-border/80 bg-background px-1.5 pb-4">
+      <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="w-full truncate text-center text-2xs">{name}</span>
+      {children}
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-background/90 px-1 py-0.5 text-center text-3xs font-medium text-muted-foreground">
+        {agent}
+      </span>
+      {onRemove ? (
+        <span className="absolute top-1 right-1">
+          <Button
+            variant="media-close"
+            size="icon-micro"
+            onClick={onRemove}
+            aria-label={gt`Remove ${{ name }} for ${{ agent }}`}
+          >
+            <XIcon />
+          </Button>
+        </span>
+      ) : null}
+    </li>
+  );
+}

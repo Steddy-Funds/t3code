@@ -4,11 +4,17 @@ import { Undo2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { useNewestHeldMail } from "./mailSend";
 import { useUndoMail } from "./useUndoMail";
+import { useNewestHeldBundle } from "./bundle/mailBundleSend";
+import { MailBundleUndoNotice } from "./bundle/MailBundleUndoNotice";
 
 export function MailUndoNotice() {
   const gt = useGT();
   const held = useNewestHeldMail();
+  const heldBundle = useNewestHeldBundle();
   const { undoing, undo } = useUndoMail();
+  if (heldBundle !== null && (held === null || heldBundle.undoUntil >= held.undoUntil)) {
+    return <MailBundleUndoNotice held={heldBundle} />;
+  }
   if (held === null) return null;
   const said = held.reply?.action?.label ?? held.reply?.text.trim();
   return (

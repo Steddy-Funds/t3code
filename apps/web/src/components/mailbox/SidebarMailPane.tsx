@@ -1,3 +1,4 @@
+import { mailQueue } from "@t3tools/client-runtime/state/mailbox";
 import { type MailId, THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
@@ -10,6 +11,7 @@ import { useMailboxState } from "~/state/mailbox";
 
 import { useVisibleMailIds } from "./MailAnswered";
 import { MailQueue, useOpenMailId } from "./MailQueue";
+import { leadMailIdForOpenMail } from "./bundle/mailBundle.logic";
 
 const takesKeys = (event: KeyboardEvent): boolean =>
   !event.repeat && !isCommandPaletteOpen() && !isModelPickerOpen();
@@ -25,8 +27,12 @@ export function SidebarMailPane() {
     event.stopPropagation();
     if (mailId !== undefined) void navigate({ to: "/mailbox/$mailId", params: { mailId } });
   });
+  const currentMailId =
+    mailbox.state === "ready"
+      ? leadMailIdForOpenMail(mailQueue(mailbox.view.mails), openMailId)
+      : openMailId;
   const step = useStableCallback((event: KeyboardEvent, by: 1 | -1) => {
-    const at = mailIds.findIndex((id) => id === openMailId);
+    const at = mailIds.findIndex((id) => id === currentMailId);
     open(event, mailIds[at === -1 ? 0 : at + by]);
   });
   const jump = useStableCallback((event: KeyboardEvent, position: number) =>

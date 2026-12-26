@@ -428,13 +428,19 @@ export type LinkRequestDisplay =
       readonly label: string;
     };
 
+export const oldLinkLeftNotice = (label: string) =>
+  msg`The old link is still on ${{ label }}. Revoke it there in Settings → Sharing & access.`;
+
 /**
  * `visibility` is the projected row's: a request inherited from another
  * thread (a fork) can only be answered where it was asked. `accessLabel`
  * names an access level the way the client's access picker does.
  */
 export function linkRequestDisplay(
-  item: Pick<LinkRequestItem, "linkStatus" | "url" | "linkedLabel" | "linkedAccess" | "failure">,
+  item: Pick<
+    LinkRequestItem,
+    "linkStatus" | "url" | "linkedLabel" | "linkedAccess" | "oldLinkLeftThere" | "failure"
+  >,
   visibility: "local" | "inherited" | "synthetic",
   accessLabel: (access: AuthMcpClientAccess) => string,
   resolve: M = mSource,
@@ -451,17 +457,21 @@ export function linkRequestDisplay(
       const target =
         item.linkedLabel ?? (item.url === undefined ? undefined : linkDestination(item.url));
       const access = item.linkedAccess === undefined ? undefined : accessLabel(item.linkedAccess);
+      const linked =
+        access === undefined
+          ? target === undefined
+            ? resolve(msg("Linked a machine"))
+            : resolve(msg`Linked ${{ target }}`)
+          : target === undefined
+            ? resolve(msg`Linked a machine · ${{ access }}`)
+            : resolve(msg`Linked ${{ target }} · ${{ access }}`);
       return {
         kind: "answered",
         outcome: "linked",
         label:
-          access === undefined
-            ? target === undefined
-              ? resolve(msg("Linked a machine"))
-              : resolve(msg`Linked ${{ target }}`)
-            : target === undefined
-              ? resolve(msg`Linked a machine · ${{ access }}`)
-              : resolve(msg`Linked ${{ target }} · ${{ access }}`),
+          item.oldLinkLeftThere && target !== undefined
+            ? `${linked}. ${resolve(oldLinkLeftNotice(target))}`
+            : linked,
       };
     }
     case "declined":

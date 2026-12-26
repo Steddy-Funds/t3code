@@ -76,6 +76,7 @@ export const AssetResource = Schema.Union([
     mailId: MailId,
     sha256: MailFileHash,
     disposition: Schema.optionalKey(Schema.Literal("attachment")),
+    variant: Schema.optionalKey(Schema.Literal("thumbnail")),
   }),
   Schema.TaggedStruct("project-favicon", {
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),

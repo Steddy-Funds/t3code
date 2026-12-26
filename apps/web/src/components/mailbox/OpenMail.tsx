@@ -36,8 +36,6 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
-import { MailDocuments } from "./documents/MailDocuments";
-import { withoutDocumentFiles } from "./documents/mailDocuments.logic";
 import { MailCardWorkspaceView } from "./cards/MailCardFullView";
 import { MailCardsProvider } from "./cards/MailCardsContext";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
@@ -53,11 +51,7 @@ import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
 import { isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
-import {
-  MailCommentableText,
-  MailTextCommentsProvider,
-  MailTextCommentViewport,
-} from "./MailTextComments";
+import { MailTextCommentsProvider, MailTextCommentViewport } from "./MailTextComments";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
 
@@ -250,7 +244,7 @@ function MailPage({
         messages={mail.messages}
         comments={control.reply.comments}
         canComment={canComment}
-        onChange={(update) => void updateDraft(update)}
+        onChange={updateDraft}
       >
         <MailCardsProvider
           mail={mail}
@@ -404,18 +398,10 @@ function MailBody({
         ) : null}
         {first.by === "agent" ? (
           <>
-            <MailCommentableText seq={first.seq} file={null}>
-              <MailText
-                environmentId={environmentId}
-                message={withoutDocumentFiles(first)}
-                text={mail.written?.message ?? first.body}
-              />
-            </MailCommentableText>
-            <MailDocuments
+            <MailText
               environmentId={environmentId}
-              mailId={mail.id}
               message={first}
-              machine={machine}
+              text={mail.written?.message ?? first.body}
             />
             {mail.kind === "money" ? <MailGuidelines environmentId={environmentId} /> : null}
             <MailQuestions control={control} message={first} />

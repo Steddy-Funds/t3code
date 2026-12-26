@@ -1,4 +1,4 @@
-import { ProjectId, ThreadId, type EnvironmentId } from "@t3tools/contracts";
+import { ProjectId, TextGenerationError, ThreadId, type EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -31,6 +31,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as MailArrivals from "./MailArrivals.ts";
 import { layerMachine, startMailbox } from "./Mailbox.testkit.ts";
@@ -116,11 +117,13 @@ interface SenderMachine {
   readonly peers?: PeerMcpClient.PeerMcpClient["Service"];
   readonly receipts?: CommandReceiptStore.CommandReceiptStoreV2["Service"];
   readonly prepareHtml?: HtmlRender.HtmlRender["Service"]["prepare"];
+  readonly generateMailMessage?: TextGeneration.TextGeneration["Service"]["generateMailMessage"];
 }
 
 const layerWorkspace = (
   threads: NonNullable<SenderMachine["threads"]>,
   prepareHtml: HtmlRender.HtmlRender["Service"]["prepare"] = (html) => Effect.succeed(html),
+  generateMailMessage?: SenderMachine["generateMailMessage"],
 ) =>
   Layer.mergeAll(
     Layer.succeed(ThreadManagementService.ThreadManagementService, threads as Threads),
@@ -131,6 +134,17 @@ const layerWorkspace = (
     Layer.succeed(HtmlRender.HtmlRender, {
       prepare: prepareHtml,
     } as unknown as HtmlRender.HtmlRender["Service"]),
+    Layer.succeed(TextGeneration.TextGeneration, {
+      generateMailMessage:
+        generateMailMessage ??
+        (() =>
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateMailMessage",
+              detail: "stand-in text generation in mailbox test",
+            }),
+          )),
+    } as unknown as TextGeneration.TextGeneration["Service"]),
   );
 
 export const senderMachine = ({
@@ -139,6 +153,7 @@ export const senderMachine = ({
   peers,
   receipts,
   prepareHtml,
+  generateMailMessage,
 }: SenderMachine = {}) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
@@ -153,7 +168,11 @@ export const senderMachine = ({
         ),
         WorkspacePaths.layer,
         layerWire(wire),
-        layerWorkspace(threads ?? threadsTitled(thread, received), prepareHtml),
+        layerWorkspace(
+          threads ?? threadsTitled(thread, received),
+          prepareHtml,
+          generateMailMessage,
+        ),
         receipts === undefined
           ? CommandReceiptStore.layer
           : Layer.succeed(CommandReceiptStore.CommandReceiptStoreV2, receipts),
@@ -199,6 +218,7 @@ export const senderMachine = ({
       }, Effect.scoped);
       return {
         outbox,
+        fromT3: Context.get(services, MailOutbox.MailFromT3),
         store,
         mailbox: Context.get(services, Mailbox.Mailbox),
         until,

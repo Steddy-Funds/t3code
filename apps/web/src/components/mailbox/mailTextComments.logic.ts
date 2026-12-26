@@ -1,4 +1,5 @@
 import {
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS,
   COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
   MAIL_COMMENT_MAX_CHARS,
@@ -263,12 +264,48 @@ export function parseMarkdownTableQuote(quote: string): ParsedMarkdownTableQuote
   };
 }
 
-export function mailTextCommentLabel(on: MailTextComment["on"]): MailTextLabel {
+function isWholeSingleRowTable(
+  on: Pick<MailTextAnchor, "quote"> & Partial<Pick<MailTextAnchor, "start" | "end" | "prefix">>,
+  table: ParsedMarkdownTableQuote,
+): boolean {
+  if (table.kind !== "row") return true;
+  const headerText = normalizeSpace(table.headerCells.join(" "));
+  if (headerText.length === 0) return false;
+  const rowText = normalizeSpace(table.rowCells.join(" "));
+  const fullText = rowText ? `${headerText} ${rowText}` : headerText;
+  const span = (on.end ?? 0) - (on.start ?? 0);
+  if (span <= 0) return false;
+  const expectedRow = Math.min(rowText.length, ASSISTANT_CITATION_MAX_TEXT_LENGTH);
+  const expectedFull = Math.min(fullText.length, ASSISTANT_CITATION_MAX_TEXT_LENGTH);
+  if (expectedFull > expectedRow) {
+    return Math.abs(span - expectedFull) < Math.abs(span - expectedRow);
+  }
+  const prefix = normalizeSpace(on.prefix ?? "");
+  if (prefix.length === 0) return false;
+  const tail = headerText.slice(-Math.min(headerText.length, prefix.length));
+  return !prefix.endsWith(tail);
+}
+
+export function mailTextCommentLabel(
+  on: Pick<MailTextAnchor, "quote" | "heading"> &
+    Partial<Pick<MailTextAnchor, "start" | "end" | "prefix">>,
+): MailTextLabel {
   const table = parseMarkdownTableQuote(on.quote);
-  if (table?.kind === "row") {
-    const first = table.rowCells.find((cell) => cell.length > 0) ?? table.headerCells[0] ?? "";
-    const label = truncate(first || on.heading || "", LABEL_MAX_CHARS);
-    return { kind: "row", label };
+  if (table !== null) {
+    if (!isWholeSingleRowTable(on, table)) {
+      const first = table.rowCells.find((cell) => cell.length > 0) ?? table.headerCells[0] ?? "";
+      const label = truncate(first || on.heading || "", LABEL_MAX_CHARS);
+      return { kind: "row", label };
+    }
+    const heading = on.heading?.trim();
+    if (heading) {
+      return { kind: "heading", label: truncate(normalizeSpace(heading), LABEL_MAX_CHARS) };
+    }
+    const headers = table.headerCells.filter((cell) => cell.length > 0).join(" · ");
+    return {
+      kind: "quote",
+      label: truncate(headers || normalizeSpace(on.quote), LABEL_MAX_CHARS),
+    };
   }
   const heading = on.heading?.trim();
   if (heading && normalizeSpace(on.quote) === normalizeSpace(heading)) {
@@ -447,7 +484,7 @@ export function resolveMailTextComment(
   if (tableQuote !== null) {
     const want = on.quote.trim();
     const wantNormalized = normalizeSpace(want);
-    if (tableQuote.kind === "row") {
+    if (!isWholeSingleRowTable(on, tableQuote)) {
       const allRows = [...source.querySelectorAll<HTMLElement>("table")]
         .filter((table) => !table.closest("[data-swipe-reply-ignore]"))
         .flatMap((table) => tableDataRows(table));

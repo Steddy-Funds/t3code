@@ -1,5 +1,6 @@
 import {
   type MailCards,
+  MAIL_DOCUMENT_MAX_BYTES,
   type MailDraft,
   type MailDraftFile,
   mailDraftFileName,
@@ -345,6 +346,14 @@ export const packDraft = Effect.fn("mailPacking.packDraft")(function* <
     return yield* new MailDraftRefusedError({ problem });
   }
   const files = packed.map((entry) => entry.file);
+  for (const document of said.documents ?? []) {
+    const packedFile = files.find(({ name }) => name === document.file);
+    if (packedFile !== undefined && packedFile.bytes > MAIL_DOCUMENT_MAX_BYTES) {
+      return yield* new MailDraftRefusedError({
+        problem: `The document "${document.title}" (${document.file}) is larger than 2 MB and can't open as a document.`,
+      });
+    }
+  }
   const keptHashes = new Set(files.map((file) => file.sha256));
   const superseded = packed.flatMap((entry) =>
     entry.superseded !== undefined && !keptHashes.has(entry.superseded) ? [entry.superseded] : [],

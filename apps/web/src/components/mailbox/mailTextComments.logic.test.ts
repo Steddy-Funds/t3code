@@ -234,40 +234,44 @@ describe("mailTextComments.logic", () => {
     });
     expect(
       mailTextCommentLabel({
-        what: "text",
-        file: null,
         heading: "2. Benchmark Comparison",
         quote: rowQuote,
-        start: 0,
-        end: 10,
-        prefix: "",
-        suffix: "",
+        start: 20,
+        end: 41,
+        prefix: "Strategy P99 enqueue ",
       }),
     ).toEqual({ kind: "row", label: "Range by region" });
 
     expect(
       mailTextCommentLabel({
-        what: "text",
-        file: null,
         heading: "2. Benchmark Comparison",
-        quote: "2. Benchmark Comparison",
+        quote: rowQuote,
         start: 0,
-        end: 23,
-        prefix: "",
-        suffix: "",
+        end: 42,
+        prefix: "Before table ",
       }),
     ).toEqual({ kind: "heading", label: "2. Benchmark Comparison" });
 
     expect(
       mailTextCommentLabel({
-        what: "text",
-        file: null,
+        quote: rowQuote,
+        start: 0,
+        end: 42,
+        prefix: "Before table ",
+      }),
+    ).toEqual({ kind: "quote", label: "Strategy · P99 enqueue" });
+
+    expect(
+      mailTextCommentLabel({
+        heading: "2. Benchmark Comparison",
+        quote: "2. Benchmark Comparison",
+      }),
+    ).toEqual({ kind: "heading", label: "2. Benchmark Comparison" });
+
+    expect(
+      mailTextCommentLabel({
         heading: "1. Context",
         quote: "SELECT ... FOR UPDATE SKIP LOCKED",
-        start: 10,
-        end: 43,
-        prefix: "",
-        suffix: "",
       }),
     ).toEqual({ kind: "quote", label: "SELECT ... FOR UPDATE SKIP LOCKED" });
   });

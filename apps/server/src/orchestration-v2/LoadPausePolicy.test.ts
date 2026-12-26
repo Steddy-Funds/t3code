@@ -4,7 +4,7 @@ import {
   LOAD_PAUSE_MAX_MS,
   type MachineTotalsSummary,
   type MachineVerdictReason,
-  type OrchestrationV2LoadPause,
+  type OrchestrationV2LoadPauseCause,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -20,7 +20,7 @@ import {
   LOAD_PAUSE_SHARE_THRESHOLD,
   type LoadPauseCandidate,
   loadPauseContainers,
-  loadPauseSetCommand,
+  loadPauseAddCommand,
   loadResumeCommands,
   selectLoadPauseVictims,
 } from "./LoadPausePolicy.ts";
@@ -64,10 +64,10 @@ const usage = (
   ...overrides,
 });
 
-const loadPause: OrchestrationV2LoadPause = {
-  runId: RunId.make("run:old"),
-  episodeId: "1",
-  pausedAt: DateTime.formatIso(at(NOW)),
+const load: OrchestrationV2LoadPauseCause = {
+  type: "load",
+  id: "1",
+  at: DateTime.formatIso(at(NOW)),
   reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.5 },
   containersPaused: [],
 };
@@ -92,7 +92,7 @@ const candidate = (id: string, share = 0.5, patch: CandidatePatch = {}): LoadPau
     activityRunStatus: "running",
     pendingRuntimeRequest: null,
     lastVisitedAt: null,
-    loadPause: null,
+    pause: null,
     archivedAt: null,
     deletedAt: null,
     ...patch.thread,
@@ -123,7 +123,11 @@ describe("selectLoadPauseVictims", () => {
     ["waiting on a tool or child", { thread: { activityRunStatus: "waiting" } }, false],
     ["no activity status", { thread: { activityRunStatus: undefined } }, false],
     ["no active run", { thread: { activeRunId: null } }, false],
-    ["already load-paused", { thread: { loadPause } }, false],
+    [
+      "already load-paused",
+      { thread: { pause: { cutRunId: RunId.make("run:old"), causes: [load] } } },
+      false,
+    ],
     ["archived", { thread: { archivedAt: at(NOW - 1) } }, false],
     ["deleted", { thread: { deletedAt: at(NOW - 1) } }, false],
     [
@@ -407,41 +411,46 @@ describe("loadPauseContainers", () => {
   });
 });
 
-describe("loadPauseSetCommand", () => {
+describe("loadPauseAddCommand", () => {
   it("keys the command by thread and episode and carries the victim's share", () => {
     expect(
-      loadPauseSetCommand({
+      loadPauseAddCommand({
         victim: { threadId: ThreadId.make("t"), runId: RunId.make("run:t"), shareOfLoad: 0.4 },
         episodeId: "123",
+        at: load.at,
         reason: reason({ deviceId: "gpu0" }),
         containersPaused: [{ id: FULL_A }],
       }),
     ).toEqual({
-      type: "thread.load-pause.set",
+      type: "thread.pause.add",
       commandId: "load-pause-set:t:123",
       threadId: "t",
-      runId: "run:t",
-      episodeId: "123",
-      reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.4 },
-      containersPaused: [{ id: FULL_A }],
+      onlyWhileRunning: "run:t",
+      cause: {
+        type: "load",
+        id: "123",
+        at: load.at,
+        reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.4 },
+        containersPaused: [{ id: FULL_A }],
+      },
     });
   });
 });
 
 const paused = (id: string, pausedAtMs: number | string) => ({
   threadId: ThreadId.make(id),
-  loadPause: {
-    ...loadPause,
-    episodeId: `e-${id}`,
-    pausedAt: typeof pausedAtMs === "string" ? pausedAtMs : DateTime.formatIso(at(pausedAtMs)),
+  load: {
+    ...load,
+    id: `e-${id}`,
+    at: typeof pausedAtMs === "string" ? pausedAtMs : DateTime.formatIso(at(pausedAtMs)),
   },
 });
 
 const clearFor = (id: string) => ({
-  type: "thread.load-pause.clear",
+  type: "thread.pause.drop",
   commandId: `load-pause-clear:${id}:e-${id}`,
   threadId: id,
-  episodeId: `e-${id}`,
+  causeId: `e-${id}`,
 });
 
 describe("loadResumeCommands", () => {

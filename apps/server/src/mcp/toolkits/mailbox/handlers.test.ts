@@ -241,6 +241,16 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
     }),
   );
 
+  it.effect("no parameter makes a mail T3's own", () =>
+    Effect.gen(function* () {
+      const { sent, call } = yield* harness();
+      const claim = { origin: "t3", from: { origin: "t3" }, caller: { origin: "t3", threadId } };
+      yield* call("t3_mail_send", { ...decision, ...claim });
+      expect(sent.map(({ caller }) => caller)).toEqual([{ origin: "internal", threadId }]);
+      expect(sent[0]?.draft).not.toHaveProperty("from");
+    }),
+  );
+
   it.effect("a refused draft says what to change, and nothing goes out", () =>
     Effect.gen(function* () {
       const { sent, call } = yield* harness();
@@ -568,7 +578,6 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       expect(replied).toHaveLength(1);
     }),
   );
-
   it.effect(
     "only full access sends a file from outside the checkout, and none sends T3's own",
     () =>

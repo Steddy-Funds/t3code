@@ -423,6 +423,7 @@ function MailCardPresetBody({
             machine={machine}
             message={message}
             fileName={card.full.file}
+            allowPlainText
           />
         </MailTextCommentViewport>
       );

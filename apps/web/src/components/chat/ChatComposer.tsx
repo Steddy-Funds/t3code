@@ -258,7 +258,7 @@ import {
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
-import { readThreadShell } from "~/state/entities";
+import { readThreadShell, useQuietThreadShellSelector } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
@@ -337,6 +337,7 @@ import {
   type ComposerDispatchMode,
   type ForkLatest,
 } from "@t3tools/client-runtime/state/composer-dispatch";
+import { stoppedComposerPlaceholder } from "@t3tools/client-runtime/state/threadBudget";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
   providerSkillInstructions,
@@ -3217,8 +3218,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
+  const stoppedPlaceholder = useQuietThreadShellSelector(routeThreadRef, (shell) =>
+    shell === null ? null : stoppedComposerPlaceholder(shell.source, m),
+  );
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
+    stoppedPlaceholder === null &&
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&
@@ -5062,7 +5067,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       {offeredPromptSuggestion}
                     </span>
                   ) : (
-                    gt`Ask anything...`
+                    (stoppedPlaceholder ?? gt`Ask anything...`)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
@@ -5263,7 +5268,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ??
+                              : (stoppedPlaceholder ??
+                                offeredPromptSuggestion ??
                                 m(
                                   aside ? QUICK_COMPOSER_PLACEHOLDER : DEFAULT_COMPOSER_PLACEHOLDER,
                                 ))

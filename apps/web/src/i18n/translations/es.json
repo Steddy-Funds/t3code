@@ -3749,6 +3749,100 @@
   "f5655e9e3559a718": "Trabajando",
   "8f87dd57633cf866": "Necesita aprobación",
   "775c4a4f12684201": "Necesita tu respuesta",
+  "8cd4abe646d0d310": [["amount"], " de más"],
+  "9d077fd976b240fa": ["quedan ", ["amount"]],
+  "330774e4bcfd5576": ["quedan ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " de retraso"],
+  "503fa95dd2751f9f": "Fuera de plazo",
+  "ed3604c14baa5c2c": "Sin presupuesto",
+  "d9484c96fea5e647": "Por encima de su presupuesto",
+  "e953303d60bd8ffe": "Fuera de plazo",
+  "1f952b11dc5bab25": "Detenido por su presupuesto",
+  "b1214a64d0cb4cde": ["Detenido al vencer el plazo: ", ["time"]],
+  "48e23fa68262519e": "Detenido junto con el hilo superior.",
+  "477f02c1490be56c": ["Detenido junto con ", ["thread"], "."],
+  "9d1793e9b72e852a": "Pregunta algo o dile que continúe",
+  "ed3a3a1d8afc1858": "Pregúntale algo",
+  "d603ebcea143e3a6": ["Detenido con ", ["used"], " gastados de su presupuesto de ", ["limit"]],
+  "e885333e4a220d54": [
+    "Detenido con ",
+    ["used"],
+    " gastados, un ",
+    ["percent"],
+    " % por encima de su presupuesto de ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Vence: ", ["time"], ". Se detiene entonces."],
+  "3db58b59e46d5db8": ["Vence: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Venció: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Venció: ", ["time"], ". Sigue hasta ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " por encima de su presupuesto de ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " por encima de su presupuesto de ",
+    ["limit"],
+    ". Se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Quedan ", ["amount"], " de su presupuesto de ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Quedan ",
+    ["amount"],
+    " de su presupuesto de ",
+    ["limit"],
+    ". Se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": ["Ya se gastaron ", ["used"], ", así que esto detiene el hilo."],
+  "cb85ab90322ce999": [
+    "Ya se gastaron ",
+    ["used"],
+    ". Con esto, el hilo se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "a5950b9316b9269b": "El hilo superior vence antes.",
+  "fde783b88a186a93": "El presupuesto superior no tiene margen para eso.",
+  "6d45bb0f3a3c1a51": "No puedes cambiar este presupuesto.",
+  "ddd28774da5fe2bd": "Su equipo necesita una versión más reciente de T3 Code para los presupuestos.",
+  "f335eeb33cd25318": [["machine"], " no responde. Sus hilos se detienen por sí solos."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["models"], " no tienen precio y no se cuentan."],
+        "one": [["models"], " no tiene precio y no se cuenta."],
+        "other": [["models"], " no tienen precio y no se cuentan."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Detenido por un presupuesto en otra máquina",
+  "d997fe276e7293c7": [["thread"], " vence: ", ["time"], ". Esto no puede ser más tarde."],
+  "e8295413471c68ed": ["Detenido por un presupuesto en ", ["machine"]],
+  "559611604b2ed4d5": ["Detenido junto con ", ["thread"], ", que está fuera de plazo"],
+  "5f4dc8c011839e40": ["Detenido junto con ", ["thread"], ", que se quedó sin presupuesto"],
+  "f7a09b6f55f03b01": ["Detenido por el presupuesto de ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Detenido con el plazo vencido (",
+    ["time"],
+    ") y ",
+    ["used"],
+    " gastados de su presupuesto de ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agente avisado: ", ["timeLeft"], ", vence: ", ["time"]],
+  "99d1120c54a1331f": ["Agente avisado: ", ["used"], " de ", ["limit"], " gastados"],
+  "27371e681109dcba": [
+    "Agente avisado: ",
+    ["used"],
+    " de ",
+    ["limit"],
+    " gastados, ",
+    ["timeLeft"]
+  ],
   "0a85b907cb9dc873": "Terminado",
   "7648cd8201317d85": "Falló",
   "cfc3f175863ddf0f": "Detenido",
@@ -8235,6 +8329,7 @@
       "v": "v"
     }
   ],
+  "665cee773c0cc409": "Parte de su coste no se cuenta.",
   "4f55be1fe16f685e": "Está en otra máquina, así que el agente de esta máquina no puede leerlo. Quítalo o vuelve a cambiar para enviar.",
   "5bbac0e5afeec779": "Hilo actual",
   "1f5e04895bb5ed00": ["Hilo, ", ["title"]],
@@ -10808,6 +10903,32 @@
   "bc4f9e0dbf9ed78b": [["item"], " devuelto a su lugar."],
   "0e88ab9f5175886c": [["item"], " se soltó en ", ["target"], "."],
   "01c4c228140e4c4d": ["Mover ", ["name"]],
+  "951072bd0d5502f3": "Presupuesto",
+  "31d9cdd3f3f84140": "No se guardó. Inténtalo de nuevo.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Cambiar."],
+  "b55953735750dab5": "Enter quita el presupuesto.",
+  "7e179aa0daebe56d": "Enter quita el plazo.",
+  "d375955c3cebae80": "Escribe una hora, como 20:00, mañana 9:00 o 3 horas.",
+  "612f170cd1d43716": "Esa hora ya pasó.",
+  "d274ce8ac3d996e9": ["Vence: ", ["time"], ". Enter lo guarda."],
+  "e0021368afe3af3a": "Plazo",
+  "bedc6cf70e85288b": "Está fuera de plazo. Enter quita el importe y detiene el hilo.",
+  "b2b01d5cbb80a81e": "Enter quita el importe.",
+  "7acc5cde129bdb38": "Escribe un importe, como 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter lo guarda."],
+  "ca864f0bf9af0c32": [["warning"], " Enter lo guarda."],
+  "de21883e6e2a57a1": "Presupuesto",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["count"], " más"],
+        "one": [["count"], " más"],
+        "other": [["count"], " más"]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Detalles del hilo",
   "43c5fbd02c6f330a": "Mostrar menos",
   "28d123ab4d64cf98": [
@@ -11652,6 +11773,7 @@
   "6420d1b544e25bc0": "Permite comandos y ediciones sin preguntar.",
   "176a04cb74bd9045": "Hacer todo en su sandbox. No puede acceder a ninguna máquina.",
   "f3e628efe079a3fc": [["organization"], " limita los hilos a ", ["mode"], "."],
+  "71d440181f7ff3a1": "Plazo y presupuesto",
   "d7cb45af5c78b157": "Checkout local o worktree",
   "4a5b2fa42b4f00e5": "Rama y pull request",
   "aa3c0b142e86e0b7": "Cambios",
@@ -16441,6 +16563,16 @@
   "c3634a39f8c033a6": "Revocar",
   "09ba343962484e0f": "Endpoint que usan el código QR y la URL de emparejamiento",
   "dd89d1ad1667ec1e": ["Conectado durante ", ["duration"]],
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Este vínculo caducó, pero aún detiene ", ["count"], " hilo."],
+        "other": ["Este vínculo caducó, pero aún detiene ", ["count"], " hilos."]
+      }
+    ]
+  ],
   "4c036a30f07c7caf": ["Última conexión a las ", ["time"]],
   "3590f38baae16865": "Aún no se ha conectado.",
   "6926af8ef81aa40a": "Escritorio",
@@ -17081,7 +17213,41 @@
     ["environment"],
     " de este dispositivo?\nEsto olvida aquí su emparejamiento, sus credenciales y sus hilos en caché. Desactívalo en su lugar para mantenerlo guardado."
   ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " hilo que detuvo un presupuesto de allí continúa en 2 minutos, con sus agentes."
+        ],
+        "other": [
+          ["count"],
+          " hilos que detuvo un presupuesto de allí continúan en 2 minutos, con sus agentes."
+        ]
+      }
+    ]
+  ],
+  "3828afd22b041b7f": "Los hilos de aquí que detuvieron presupuestos en otras máquinas continúan en 2 minutos.",
   "9601411b66e0e2a4": "¿Revocar todos los demás clientes?",
+  "0759982a1a9aa007": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " hilo que detuvo un presupuesto en otra máquina continúa en 2 minutos, con sus agentes."
+        ],
+        "other": [
+          "Hasta ",
+          ["count"],
+          " hilos que detuvieron presupuestos en otras máquinas continúan en 2 minutos, con sus agentes."
+        ]
+      }
+    ]
+  ],
   "f9c7065f2fcf5c40": "Activar el acceso a la red",
   "22bc67cd349cb76e": "No se pudo actualizar el backend de WSL.",
   "51ea846864fce77a": "No se pudo cambiar el backend de WSL",
@@ -18403,7 +18569,7 @@
       "c": "Más información"
     }
   ],
-  "b98758fde5f1896b": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación. Se aplica a este dispositivo mientras T3 Code está abierto.",
+  "688506ecf5d05c39": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación, o cuando llega un correo. Se aplica a este dispositivo mientras T3 Code está abierto.",
   "8f3543ce0f2efc8f": "Las notificaciones requieren un navegador compatible con HTTPS, o la app de escritorio. Solo sonido sigue disponible.",
   "ef17f1556922239b": "Las notificaciones no están disponibles en este navegador. Solo sonido sigue disponible.",
   "9ee6f063bf6f5ed6": "Permite las notificaciones en los ajustes del navegador o del sistema y vuelve a elegir esta opción. Solo sonido sigue disponible.",
@@ -19756,6 +19922,7 @@
   "388f38e8ab00ab3f": "Mantener los hilos con PR",
   "b30df6c651944a20": "Resolver automáticamente los hilos fusionados",
   "0b9bf3c26e587da8": "Reanudar tras los límites de uso",
+  "0ba0d1d29225bef5": "Presupuestos",
   "f969738f6417c716": "Posponer hasta que se restablezcan los límites",
   "d5110e041bd41b25": "Opciones de posponer",
   "ce4c1599719b5fd0": "Ajuste de línea",
@@ -19926,7 +20093,7 @@
   "7c0512387c3a42ea": "Estable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Última",
-  "cbf6a6bbc17e75e1": "Muestra un aviso cuando otro hilo termina, falla o necesita una respuesta o aprobación mientras la app está en primer plano.",
+  "60485bced4071bcf": "Muestra un aviso cuando otro hilo termina, falla o necesita una respuesta o aprobación, o cuando llega un correo, mientras la app está en primer plano.",
   "83ca942c7163904f": "Combina los repositorios coincidentes de distintos entornos.",
   "609da998ca13521e": "Orden de los proyectos en el selector de la barra lateral y en la paleta de comandos.",
   "b4c541137a76b351": "Agrupa los hilos activos y en seguimiento en la sección En curso. Vuelven arriba de la bandeja de entrada cuando te necesitan. La barra lateral simple (en Experimentos) no tiene sección En curso.",
@@ -21327,6 +21494,11 @@
   "ca8b75a7d7d7ce7e": "Duplicar tema",
   "f2043e87a10cb831": "Editar tema",
   "595bdeefcdc9bf31": "Exportar archivo de tema",
+  "309874a62c9b1564": "Antes solo se avisa a su agente. Los agentes de un hilo informan a ese hilo.",
+  "8cd50474ddc577b4": "Del tiempo que se le dio.",
+  "3bd3da478ce50303": "Sus agentes se detienen con él. Un plazo sin importe lo detiene a su hora.",
+  "9dc76d2b73ee33f8": "A partir del 90 % del presupuesto.",
+  "108269e690af714a": [["percent"], " % por encima"],
   "fa7d4ad3c25e571f": "Elige qué muestra la tarjeta de detalles del hilo. En la tarjeta, haz clic derecho para ver esta lista o arrastra un elemento para moverlo.",
   "924e03e2b25540c1": "Restablecer los detalles del hilo al valor predeterminado",
   "6376ba05eace0f70": ["Detalles del hilo: ", ["enabled"], " de ", ["total"], " activados"],
@@ -21870,6 +22042,14 @@
   "fab797610f6e1fe3": "Tareas de los agentes en sandboxes",
   "cd19901ce59764de": "Minutos que las tareas de los agentes esperan por un límite de uso",
   "c6228500ba1b2b95": "delegate delegar subagente tarea hilo uso límite presupuesto esperar iniciar restablecer",
+  "20562fd54d0f30a1": "Avisarme en",
+  "26c47561417b9d4d": "presupuesto dinero coste exceso aviso notificar importe",
+  "f36733bd0166dfc1": "Avisarme con un retraso de",
+  "d5e7ebd97537b21d": "presupuesto plazo vencimiento retraso aviso notificar tiempo",
+  "a5ff62baaeb2c6e2": "Detener un hilo en",
+  "2ebcf98274d4a8c1": "presupuesto dinero coste exceso límite pausa detener importe",
+  "5e2b7d8dcf10cdfe": "Avisar al agente cada",
+  "086eb917555713fa": "presupuesto dinero coste plazo aviso agente",
   "07b88f0e514ec75b": "Esquema de colores",
   "814fc53dfb629524": "apariencia claro oscuro modo del sistema",
   "8892e553d5365d77": "Temas",
@@ -21938,8 +22118,8 @@
   "3792d438dd71b999": "pull request fusionar cerrada automáticamente barra lateral",
   "6481013eafb34fdb": "pull request inactividad resolución automática fusionar cerrar barra lateral",
   "f1c5283ef348ebb4": "hilo tiempo de espera actividad barra lateral",
-  "06fc34ffaa476b64": "notificación sonido alerta finalización respuesta aprobación escritorio",
-  "e53926e46882fb86": "notificación aviso emergente finalización respuesta aprobación error",
+  "77267df83ff67671": "notificación sonido alerta finalización respuesta aprobación escritorio correo",
+  "67f31bc2878ca4b5": "notificación aviso emergente finalización respuesta aprobación error correo",
   "5ac8ffe5a0115823": "locale traducción english inglés deutsch alemán español spanish français francés português portugués brasil brasileño chino 中文 japonés 日本語 coreano 한국어 ruso русский sueco swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "marca de tiempo reloj configuración regional sistema navegador so 12 horas 24 horas",
   "91e5a5c66217e7d0": "salida token párrafo en búfer esperar turno heredado",
@@ -24300,6 +24480,11 @@
   "9a0dec0467a9d35e": ["No se pudo conectar con ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " no está en línea en T3 Code."],
   "8b02d3cdb4d6ac64": "Inicia T3 Code allí y vuelve a conectar para vincular sin un código de emparejamiento.",
+  "308cc6f4ce992c57": [
+    "El vínculo anterior sigue en ",
+    ["label"],
+    ". Revócalo allí en Ajustes → Compartir y acceso."
+  ],
   "fa895ba7c209a3e5": [
     "Tu sesión en ",
     {
@@ -24697,6 +24882,46 @@
       }
     ]
   ],
+  "e3343e95a46b4184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leyó el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Leyó el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "77c3d81d2a898188": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó leer el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Intentó leer el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "e957680fb0b63715": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Estableció el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Estableció el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "d37feba9f08a15e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó establecer el presupuesto del hilo ", ["count"], " vez"],
+        "other": ["Intentó establecer el presupuesto del hilo ", ["count"], " veces"]
+      }
+    ]
+  ],
   "a8d3cc5ccf5f3753": [
     [
       "count",
@@ -25066,7 +25291,39 @@
   "79e2a19eaaf134ca": "Mem",
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
-  "120eb06b162f0b8e": "This thread",
+  "120eb06b162f0b8e": "Este hilo",
+  "e976825cbf7180e1": ["vence: ", ["time"]],
+  "23e92e3261917fe3": "Llamadas de apps",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " gastados"
+    ]
+  },
+  "f956e8f432d286ec": "Por agente",
+  "f0ebd17721c50a75": [
+    "Plazo: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["Este hilo y todo lo que depende de él, ", ["threads"], " hilos"],
   "c6dcb7df47b9a2df": "Cost",
@@ -28030,6 +28287,7 @@
       }
     ]
   ],
+  "e6d721624d2f7f2a": "Los hilos de allí que detuvo un presupuesto de aquí continúan en 2 minutos.",
   "39dbf39462276c85": "Confirmar…",
   "bf0b3f29084653f0": "sandbox compute cómputo docker boat clave de api api key cuenta inicio de sesión presupuesto gasto tope precio límites máquina vinculada usado por",
   "6adf51568f767e0a": [
@@ -28144,6 +28402,14 @@
   "f69f2ecee1f8801b": "En paralelo",
   "3b5027192f9a223a": "Escritorio",
   "8d9ff8d11ae284b7": "Móvil",
+  "9e801c5f82e44a35": "No se pudieron activar las notificaciones.",
+  "825fdb2eb6a54a4b": "No se pudieron desactivar las notificaciones.",
+  "e0dc36d8a28d0ef3": "Esta conexión no puede cambiar las notificaciones en esta máquina.",
+  "0c59ed9d7549eefc": "Notificarme",
+  "264d9717048d29e1": "Abre T3 Code a través de HTTPS para activar las notificaciones.",
+  "ada4511cb935fa89": "Añade T3 Code a tu pantalla de inicio y ábrelo desde ahí.",
+  "07ee43e174cda6dd": "Las notificaciones están bloqueadas. Permítelas en los ajustes del navegador o del sistema.",
+  "59e0af057f2849c8": "Este navegador no admite notificaciones push.",
   "359ff224b44b0637": ["Fila: ", ["row"]],
   "b1e5351adc95a635": ["Comentar en ", ["label"]],
   "d5d93ddde8c5c21a": "La selección es demasiado larga para comentar",

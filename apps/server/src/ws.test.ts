@@ -14,6 +14,7 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
   AuthEnvironmentScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   AuthSessionId,
@@ -21,6 +22,7 @@ import {
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
+  CommandId,
   NodeId,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
@@ -37,6 +39,7 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   RunId,
+  RuntimeRequestId,
   WS_METHODS,
   WsRpcGroup,
   WsServerRefreshProvidersRpc,
@@ -110,6 +113,7 @@ import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
+import * as DocumentText from "./provider/DocumentText.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
@@ -124,6 +128,7 @@ import * as GatewayLoginsState from "./gatewayBudget/GatewayLoginsState.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
+import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerSettings from "./serverSettings.ts";
 
 import { CodexProviderCapabilities } from "./orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -138,6 +143,7 @@ import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
+import * as ReportedClock from "./userClock/ReportedClock.ts";
 import { fakeBudgets, fakeClaudeBudget, loginStatus } from "../testkit/FakeBudgetGateway.ts";
 import { makeMcpTestBaseLayer } from "../testkit/McpToolkitSupport.ts";
 import {
@@ -414,6 +420,17 @@ const provideServiceOverride =
     Effect.flatMap(tag, (base) =>
       Effect.provideService(effect, tag, tag.of({ ...base, ...overrides })),
     );
+
+const layerNoTelemetry = AnalyticsService.layer.pipe(
+  Layer.provide(
+    ManagedPolicy.layerTest({
+      schemaVersion: 1,
+      organization: "Test",
+      limits: { telemetry: false },
+    }),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const makeServerConfigRpcLayer = (id: string, scopes: ReadonlyArray<AuthEnvironmentScope> = []) =>
   Ws.layerServerConfigWsRpc({
@@ -1687,16 +1704,7 @@ it.live.each([
         markDisconnected: () => Effect.void,
         awaitInvalidation: () => Effect.never,
       }),
-      AnalyticsService.layer.pipe(
-        Layer.provide(
-          ManagedPolicy.layerTest({
-            schemaVersion: 1,
-            organization: "Test",
-            limits: { telemetry: false },
-          }),
-        ),
-        Layer.provide(FetchHttpClient.layer),
-      ),
+      layerNoTelemetry,
     ).pipe(Layer.provide(Layer.fresh(layerConfigSources)));
     const route = Ws.makeWsRoute(() => RpcServer.make(RpcGroup.make(), WS_RPC_SERVER_OPTIONS));
     const context = yield* Layer.build(
@@ -2973,6 +2981,111 @@ it.effect("subscribeServerConfig passes on the gateway's logins to the client th
       payload: { gatewayLogins: null },
     });
   }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
+);
+
+it.effect("words in a message, an answer or a quick action mark their device as typed on", () =>
+  Effect.gen(function* () {
+    let typed = 0;
+    const threadId = ThreadId.make("typed");
+    const refused = MessageId.make("refused");
+    const client = yield* RpcTest.makeClient(Ws.OrchestrationDispatchWsRpcGroup).pipe(
+      Effect.provide(
+        Ws.layerOrchestrationDispatchWsRpc({
+          currentSession: {
+            sessionId: AuthSessionId.make("typed"),
+            subject: "typed",
+            method: "bearer-access-token",
+            scopes: [AuthOrchestrationOperateScope],
+          },
+          device: { ...ReportedClock.otherDevice, typedOn: Effect.sync(() => void (typed += 1)) },
+          clientAnalyticsProps: {},
+        }).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              overrideService(ThreadManagement.ThreadManagementService, {
+                dispatch: (command) =>
+                  command.type === "message.dispatch" && command.messageId === refused
+                    ? Effect.fail(
+                        new Orchestrator.OrchestratorDispatchError({
+                          commandId: command.commandId,
+                          commandType: command.type,
+                          cause: "refused",
+                        }),
+                      )
+                    : Effect.succeed({ sequence: 1, storedEvents: [] }),
+              }),
+              DocumentText.layer,
+              layerNoTelemetry,
+              Layer.succeed(
+                ServerRuntimeStartup.ServerRuntimeStartup,
+                ServerRuntimeStartup.ServerRuntimeStartup.of({
+                  awaitCommandReady: Effect.void,
+                  markHttpListening: Effect.void,
+                  enqueueCommand: (effect) => effect,
+                }),
+              ),
+            ),
+          ),
+          Layer.merge(RpcAuthorization.layer([AuthOrchestrationOperateScope])),
+          Layer.merge(
+            RpcInstrumentation.makeRpcInstrumentationLayer({
+              userAgent: undefined,
+              surface: undefined,
+            }),
+          ),
+        ),
+      ),
+    );
+    const dispatch = client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
+    const send = (messageId: MessageId) =>
+      dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(messageId),
+        threadId,
+        messageId,
+        text: "Be done by six",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+    const respond = (response: { decision: "accept" } | { answers: { when: string } }) =>
+      dispatch({
+        type: "runtime-request.respond",
+        commandId: CommandId.make(Object.keys(response)[0]!),
+        threadId,
+        requestId: RuntimeRequestId.make("request"),
+        ...response,
+      });
+    const click = (text: string) =>
+      client[ORCHESTRATION_V2_WS_METHODS.sendQuickAction]({
+        commandId: CommandId.make(`click:${text}`),
+        threadId,
+        messageId: MessageId.make(`click:${text}`),
+        creationSource: "web",
+        offer: {
+          runId: RunId.make("run"),
+          actions: [{ id: "go-on", label: "Go on", says: "Go on." }],
+        },
+        actionId: "go-on",
+        typed: text,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+
+    yield* send(MessageId.make("sent"));
+    assert.equal(typed, 1);
+    yield* send(refused).pipe(Effect.flip);
+    assert.equal(typed, 2);
+    yield* respond({ decision: "accept" });
+    assert.equal(typed, 2);
+    yield* respond({ answers: { when: "at six" } });
+    assert.equal(typed, 3);
+    assert.deepEqual(yield* click(" "), { type: "sent", sequence: 1 });
+    assert.equal(typed, 3);
+    assert.deepEqual(yield* click("Be done by six"), { type: "sent", sequence: 1 });
+    assert.equal(typed, 4);
+  }).pipe(Effect.scoped, Effect.provide(layerConfigSources)),
 );
 
 it.effect("a git action that fails partway still refreshes the repository status", () =>

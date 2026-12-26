@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useOpenMailComment } from "./cards/MailCardsContext";
 import { MailCommentPlaceName, useMailCommentPlaceName, useMailPins } from "./MailPins";
+import { useWaitingTextComment } from "./MailTextComments";
 
 const SHOWN_AT_FIRST = 2;
 
@@ -106,13 +107,21 @@ function HiddenComments({ hidden }: { readonly hidden: ReadonlyArray<MailComment
 function WaitingComment({ comment }: { readonly comment: MailComment }) {
   const gt = useGT();
   const { canComment, remove } = useMailPins();
-  const about = useMailCommentPlaceName(comment);
+  const place = useMailCommentPlaceName(comment);
+  const target = useWaitingTextComment(comment);
+  const about = target?.label ?? place;
   const { id, text } = comment;
-  const openTarget = useOpenMailComment(comment);
+  const openTarget = useOpenMailComment(comment) ?? target?.open ?? null;
   const words = (
     <>
       <span className="flex max-w-3/5 shrink-0 font-medium">
-        <MailCommentPlaceName comment={comment} />
+        {target ? (
+          <span className="truncate" dir={textDirection(target.label)}>
+            {target.label}
+          </span>
+        ) : (
+          <MailCommentPlaceName comment={comment} />
+        )}
       </span>
       <span className="truncate text-muted-foreground" dir={textDirection(text)}>
         {text}

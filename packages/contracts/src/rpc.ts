@@ -34,7 +34,7 @@ import {
   McpAppUpdateModelContextInput,
 } from "./mcpApps.ts";
 import {
-  PeerLink,
+  PeerLinkCreated,
   PeerLinkClientPairingInput,
   PeerLinkLinkPairingInput,
   PeerLinkClientPairingResult,
@@ -539,6 +539,15 @@ import {
   UsageSummaryInput,
 } from "./usage.ts";
 import {
+  ThreadBudgetClearInput,
+  ThreadBudgetError,
+  ThreadBudgetGoOnInput,
+  ThreadBudgetRead,
+  ThreadBudgetReadInput,
+  ThreadBudgetSetInput,
+  ThreadBudgetsSnapshot,
+} from "./threadBudget.ts";
+import {
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
@@ -1013,6 +1022,11 @@ export const WS_METHODS = {
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
   subscribeMachine: "subscribeMachine",
   subscribeTokenBurnRates: "subscribeTokenBurnRates",
+  threadBudgetRead: "threadBudget.read",
+  threadBudgetSet: "threadBudget.set",
+  threadBudgetClear: "threadBudget.clear",
+  threadBudgetGoOn: "threadBudget.goOn",
+  subscribeThreadBudgets: "subscribeThreadBudgets",
   subscribeMachineProcesses: "subscribeMachineProcesses",
 } as const;
 
@@ -1342,7 +1356,7 @@ const WsPeerLinksNamesRpc = Rpc.make(WS_METHODS.peerLinksNames, {
 
 const WsPeerLinksLinkRpc = Rpc.make(WS_METHODS.peerLinksLink, {
   payload: PeerLinkCreateInput,
-  success: PeerLink,
+  success: PeerLinkCreated,
   error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
 });
 
@@ -3357,6 +3371,36 @@ const WsSubscribeTokenBurnRatesRpc = Rpc.make(WS_METHODS.subscribeTokenBurnRates
   stream: true,
 });
 
+const ThreadBudgetRpcError = Schema.Union([EnvironmentAuthorizationError, ThreadBudgetError]);
+
+const WsThreadBudgetReadRpc = Rpc.make(WS_METHODS.threadBudgetRead, {
+  payload: ThreadBudgetReadInput,
+  success: ThreadBudgetRead,
+  error: ThreadBudgetRpcError,
+});
+
+const WsThreadBudgetSetRpc = Rpc.make(WS_METHODS.threadBudgetSet, {
+  payload: ThreadBudgetSetInput,
+  error: ThreadBudgetRpcError,
+});
+
+const WsThreadBudgetClearRpc = Rpc.make(WS_METHODS.threadBudgetClear, {
+  payload: ThreadBudgetClearInput,
+  error: ThreadBudgetRpcError,
+});
+
+const WsThreadBudgetGoOnRpc = Rpc.make(WS_METHODS.threadBudgetGoOn, {
+  payload: ThreadBudgetGoOnInput,
+  error: ThreadBudgetRpcError,
+});
+
+const WsSubscribeThreadBudgetsRpc = Rpc.make(WS_METHODS.subscribeThreadBudgets, {
+  payload: Schema.Struct({}),
+  success: ThreadBudgetsSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsMachineClaimsReleaseRpc = Rpc.make(WS_METHODS.machineClaimsRelease, {
   payload: MachineClaimsReleaseInput,
   error: EnvironmentAuthorizationError,
@@ -3704,6 +3748,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeResourceTelemetryRpc,
   WsSubscribeMachineRpc,
   WsSubscribeTokenBurnRatesRpc,
+  WsThreadBudgetReadRpc,
+  WsThreadBudgetSetRpc,
+  WsThreadBudgetClearRpc,
+  WsThreadBudgetGoOnRpc,
+  WsSubscribeThreadBudgetsRpc,
   WsSubscribeMachineProcessesRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2SendQuickActionRpc,

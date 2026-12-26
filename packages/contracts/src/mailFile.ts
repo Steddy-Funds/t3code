@@ -13,6 +13,9 @@ const isFileName = Schema.makeFilter(
 export const MailFileName = TrimmedNonEmptyString.check(Schema.isMaxLength(255), isFileName);
 export type MailFileName = typeof MailFileName.Type;
 
+export const MAIL_DOCUMENT_MAX_BYTES = 2 * 1024 * 1024;
+export const isMarkdownDocumentName = (name: string): boolean => /\.(?:md|markdown)$/i.test(name);
+
 const MailFileCaption = Schema.String.check(Schema.isMaxLength(2_000));
 const MailFileHeading = TrimmedNonEmptyString.check(Schema.isMaxLength(300));
 

@@ -269,6 +269,7 @@ function TextPair({
               machine={machine}
               message={message}
               fileName={pair.before}
+              allowPlainText
             />
           </div>
         </section>
@@ -282,6 +283,7 @@ function TextPair({
               machine={machine}
               message={message}
               fileName={pair.after}
+              allowPlainText
             />
           </div>
         </section>

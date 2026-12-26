@@ -185,7 +185,11 @@ type LineageRow = ThreadRelationshipWalkRow | { readonly remote: RemoteSubagent 
 const lineageRowStatus = (row: LineageRow) =>
   "remote" in row ? row.remote.status : row.edge.status;
 
+const isStoppedByOwnBudget = (status: string | null | undefined) =>
+  status === "outOfBudget" || status === "pastDue";
+
 const isFinishedAgentStatus = (status: string | null | undefined) =>
+  isStoppedByOwnBudget(status) ||
   ["completed", "failed", "error", "cancelled", "interrupted", "idle"].includes(status ?? "");
 
 function ThreadLineageGroup<Row extends LineageRow>(props: {
@@ -946,8 +950,8 @@ export function ThreadRelationshipsPanel(props: {
     const isMergeTarget = threadId === mergeTargetThreadId;
     const isParent = isParentThreadRelationship(edge, props.threadId);
     const rowStatus =
-      (isParent && threadId === parentRef?.threadId
-        ? (node?.thread?.activityRunStatus ?? parentNativeStatus)
+      (isParent && threadId === parentRef?.threadId && node?.thread?.activityRunStatus == null
+        ? parentNativeStatus
         : undefined) ?? threadRelationshipRowStatus(graph, { threadId, edge });
     const RelationshipIcon = isParent
       ? CornerLeftUpIcon
@@ -1066,6 +1070,7 @@ export function ThreadRelationshipsPanel(props: {
         !failed &&
         !awaitingChildren &&
         !parked &&
+        !isStoppedByOwnBudget(rowStatus) &&
         (deriveSubagentElapsedMs(agent, 0) !== null || canStopWorkflow) ? (
           <span
             className={`shrink-0 text-2xs font-normal tabular-nums text-muted-foreground ${canStopWorkflow ? "min-w-6 text-end" : ""} ${trailingVisibilityClass}`}

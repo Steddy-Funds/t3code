@@ -17,6 +17,7 @@ import {
   type ContextMenuItem,
   effectiveThreadPriority,
   isBackgroundedThread,
+  loadPauseCauseOf,
   type PinTagSlug,
   type ScopedThreadRef,
   type ServerConfig,
@@ -119,7 +120,7 @@ export function useForkThreadMenu() {
             effective: effectiveThreadPriority(thread.source),
           }
         : undefined,
-      loadPaused: loadPauseResumeShown(serverConfig, thread.loadPause),
+      loadPaused: loadPauseResumeShown(serverConfig, loadPauseCauseOf(thread)),
     }),
     run,
     /** Pins every thread with the class, new pins on top in `listedKeys` order. */

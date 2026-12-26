@@ -116,9 +116,9 @@ const inlineAssetMimeType = (filePath: string, claimed: string | undefined): str
   );
 };
 
-export function downloadContentDisposition(fileName?: string): string {
+function formatContentDisposition(disposition: "attachment" | "inline", fileName?: string): string {
   if (fileName === undefined) {
-    return "attachment";
+    return disposition;
   }
   // toWellFormed: encodeURIComponent throws URIError on unpaired surrogates.
   const sanitized = fileName.toWellFormed().replace(/[\p{Cc}"\\]/gu, "_");
@@ -129,9 +129,13 @@ export function downloadContentDisposition(fileName?: string): string {
     /['()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `attachment; filename="${asciiFallback}"${
+  return `${disposition}; filename="${asciiFallback}"${
     needsExtended ? `; filename*=UTF-8''${extendedName}` : ""
   }`;
+}
+
+export function downloadContentDisposition(fileName?: string): string {
+  return formatContentDisposition("attachment", fileName);
 }
 
 export function assetResponseHeaders(
@@ -140,9 +144,14 @@ export function assetResponseHeaders(
     readonly download?: boolean;
     readonly fileName?: string;
     readonly mimeType?: string;
+    readonly cacheControl?: "no-store";
+    readonly inlineFileName?: boolean;
   },
 ): Record<string, string> {
-  const base = { "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" };
+  const base = {
+    "Cache-Control": options?.cacheControl === "no-store" ? "no-store" : "private, max-age=3600",
+    "X-Content-Type-Options": "nosniff",
+  };
   if (options?.download) {
     return {
       ...base,
@@ -165,6 +174,9 @@ export function assetResponseHeaders(
   return {
     ...base,
     "Content-Type": mimeType,
+    ...(options?.inlineFileName && options.fileName !== undefined
+      ? { "Content-Disposition": formatContentDisposition("inline", options.fileName) }
+      : {}),
     // XML types render as documents, so they get the same policy as SVG.
     ...(XML_DOCUMENT_MIME_TYPE_PATTERN.test(mimeType)
       ? { "Content-Security-Policy": SVG_CONTENT_SECURITY_POLICY }
@@ -278,6 +290,8 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly download?: boolean;
     readonly fileName?: string;
     readonly mimeType?: string;
+    readonly cacheControl?: "no-store";
+    readonly inlineFileName?: boolean;
     readonly file?: OpenMediaFile;
     readonly renderIntent?: "mcp-app" | "file-preview";
     readonly mcpAppDocumentProof?: string;
@@ -387,7 +401,8 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     }
   }
   let fileInfo: FileSystem.File.Info | undefined;
-  if (!isMedia && !isFilePreview) {
+  const skipFileValidators = isMedia || isFilePreview || asset.cacheControl === "no-store";
+  if (!skipFileValidators) {
     if (mediaInfo) {
       headers["Last-Modified"] = mediaInfo.mtime.toUTCString();
       headers.ETag = weakFileEtag(mediaInfo.size, mediaInfo.mtimeMs);
@@ -453,7 +468,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     bytesToRead,
     headers,
   });
-  if (isMedia || headers.ETag === undefined) {
+  if (skipFileValidators || headers.ETag === undefined) {
     return response.pipe(
       HttpServerResponse.removeHeader("etag"),
       HttpServerResponse.removeHeader("last-modified"),

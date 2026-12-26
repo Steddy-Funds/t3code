@@ -228,16 +228,12 @@ it.effect("deduplicates concurrent lookups for the same registrable domain", () 
     );
     const first = yield* Effect.forkChild(logos.logoFor("burst-example.com"));
     yield* Deferred.await(started);
-    const rest = yield* Effect.all(
-      [
-        Effect.forkChild(logos.logoFor("burst-example.com")),
-        Effect.forkChild(logos.logoFor("sub.burst-example.com")),
-        Effect.forkChild(logos.logoFor("BURST-EXAMPLE.COM")),
-      ],
-      { concurrency: "unbounded" },
-    );
+    const second = yield* Effect.forkChild(logos.logoFor("burst-example.com"));
+    const third = yield* Effect.forkChild(logos.logoFor("sub.burst-example.com"));
+    const fourth = yield* Effect.forkChild(logos.logoFor("BURST-EXAMPLE.COM"));
+    yield* Effect.yieldNow;
     yield* Deferred.succeed(release, undefined);
-    const results = yield* Effect.forEach([first, ...rest], Fiber.join, {
+    const results = yield* Effect.forEach([first, second, third, fourth], Fiber.join, {
       concurrency: "unbounded",
     });
     const expected = `data:image/png;base64,${Buffer.from("png-bytes").toString("base64")}`;

@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { WS_METHODS } from "@t3tools/contracts";
+import { AuthSessionId, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -84,7 +84,9 @@ it.layer(layerMachine)("mailboxHandlers", (it) => {
         });
 
         const fetched: Array<string> = [];
-        const handlers = yield* mailboxHandlers.pipe(
+        const handlers = yield* mailboxHandlers({
+          sessionId: AuthSessionId.make("session-1"),
+        }).pipe(
           Effect.provide(
             Layer.mergeAll(
               Layer.succeed(Mailbox.Mailbox, mailbox),

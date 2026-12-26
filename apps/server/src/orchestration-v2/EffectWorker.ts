@@ -697,21 +697,29 @@ export const layerExecutor: Layer.Layer<
             const continueRun =
               continuation === undefined
                 ? Effect.void
-                : threads.dispatch({
-                    type: "message.dispatch",
-                    commandId: CommandId.make(
-                      `${LOAD_PAUSE_CONTINUATION_ID_PREFIX}${effect.threadId}:${continuation.episodeId}`,
-                    ),
-                    messageId: MessageId.make(
-                      `${LOAD_PAUSE_CONTINUATION_ID_PREFIX}${effect.threadId}:${continuation.episodeId}`,
-                    ),
-                    threadId: effect.threadId,
-                    loadPauseContinuationOfRunId: continuation.runId,
-                    text: "Continue where you left off.",
-                    attachments: [],
-                    dispatchMode: { type: "start_immediately" },
-                    createdBy: "agent",
-                    creationSource: "server",
+                : threads
+                    .dispatch({
+                      type: "message.dispatch",
+                      commandId: CommandId.make(
+                        `${LOAD_PAUSE_CONTINUATION_ID_PREFIX}${effect.threadId}:${continuation.episodeId}`,
+                      ),
+                      messageId: MessageId.make(
+                        `${LOAD_PAUSE_CONTINUATION_ID_PREFIX}${effect.threadId}:${continuation.episodeId}`,
+                      ),
+                      threadId: effect.threadId,
+                      pauseContinuation: EffectOutbox.owedByCleanup(continuation),
+                      text: "Continue where you left off.",
+                      attachments: [],
+                      dispatchMode: { type: "start_immediately" },
+                      createdBy: "agent",
+                      creationSource: "server",
+                    })
+                    .pipe(Effect.asVoid);
+            const tellParent =
+              continuation === undefined
+                ? Effect.void
+                : threads.recoverDelegatedTask(effect.threadId, {
+                    sourceRunId: EffectOutbox.owedByCleanup(continuation).cutRunId,
                   });
             return Effect.gen(function* () {
               const unpaused = yield* Effect.result(
@@ -719,7 +727,12 @@ export const layerExecutor: Layer.Layer<
               );
               // A turn continued against a frozen container hangs, so the continuation waits for
               // the retries; the last attempt continues regardless.
-              if (unpaused._tag === "Success" || !willRetry) yield* continueRun;
+              if (unpaused._tag === "Success" || !willRetry) {
+                yield* continueRun.pipe(
+                  Effect.onError(() => (willRetry ? Effect.void : Effect.ignore(tellParent))),
+                );
+                yield* tellParent;
+              }
               if (unpaused._tag === "Failure") return yield* unpaused.failure;
             }).pipe(
               Effect.mapError(

@@ -32,6 +32,7 @@ vi.mock("@t3tools/client-runtime/rpc", async (importOriginal) => {
 import {
   layer,
   observeBackgroundActivitySubscription,
+  reportShownHour12,
   retainedBackgroundScopes,
 } from "./backgroundActivityReporter.ts";
 
@@ -149,6 +150,7 @@ describe("layer", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   // As when an environment's connection is torn down while its report is in flight.
@@ -216,6 +218,34 @@ describe("layer", () => {
         EnvironmentId.make("environment-reporter-test"),
         EnvironmentId.make("environment-reporter-test"),
         EnvironmentId.make("environment-reporter-test"),
+      ]);
+    }),
+  );
+
+  it.effect("tells the clock it shows, and again once its zone or format changes", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("TZ", "America/New_York");
+      reportShownHour12(true);
+      const registry = EnvironmentRegistry.EnvironmentRegistry.of({
+        entries: yield* SubscriptionRef.make(
+          new Map([[EnvironmentId.make("environment-clock-test"), { enabled: true }]]),
+        ),
+        run: () => Effect.void,
+      } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+      yield* Layer.build(
+        layer.pipe(Layer.provide(Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry))),
+      );
+      yield* TestClock.adjust("1 second");
+      reportShownHour12(false);
+      yield* TestClock.adjust("1 second");
+      vi.stubEnv("TZ", "Europe/London");
+      windowTarget.dispatchEvent(new Event("focus"));
+      yield* TestClock.adjust("1 second");
+
+      expect(reports.map((report) => report.clock)).toEqual([
+        { timeZone: "America/New_York", hour12: true },
+        { timeZone: "America/New_York", hour12: false },
+        { timeZone: "Europe/London", hour12: false },
       ]);
     }),
   );

@@ -1,10 +1,18 @@
 import {
   linkedMailFile,
+  linkedMailFileHash,
   linkMailFiles,
   mailFileShows,
 } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
-import { type EnvironmentId, mailCardOf, type MailFileView, type MailId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  isMarkdownDocumentName,
+  MAIL_DOCUMENT_MAX_BYTES,
+  mailCardOf,
+  type MailFileView,
+  type MailId,
+} from "@t3tools/contracts";
 import { part, plural, T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
@@ -28,6 +36,7 @@ import { MailFileLink, MailInlinePicture } from "../MailPictures";
 import { MailCommentableText, useMailTextComments } from "../MailTextComments";
 import {
   adjacentMailDocuments,
+  findDocumentHeadingByHash,
   highestDocumentCommentOffset,
   type MailDocumentCommentCount,
   mailDocumentCommentCounts,
@@ -60,13 +69,29 @@ interface MailDocumentsProps {
 export function MailDocuments(props: MailDocumentsProps) {
   const { message } = props;
   const documents = mailDocumentsOf(message);
-  const { messages, comments } = useMailTextComments();
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const { messages, comments, selectedDocuments, documentScrollRequest, selectDocument } =
+    useMailTextComments();
+  const selectedFile = selectedDocuments.get(message.seq) ?? null;
   const [menuOpen, setMenuOpen] = useState(false);
-  const tocRef = useRef<HTMLDivElement>(null);
+  const tocRef = useRef<HTMLElement>(null);
   const switcherTriggerRef = useRef<HTMLButtonElement>(null);
+  const handledScrollNonceRef = useRef(0);
   const menuId = useId();
   const gt = useGT();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the document Contents bar into view on imperative link or pager requests
+  useEffect(() => {
+    if (
+      documentScrollRequest === null ||
+      documentScrollRequest.seq !== message.seq ||
+      documentScrollRequest.hash !== null ||
+      documentScrollRequest.nonce === handledScrollNonceRef.current
+    ) {
+      return;
+    }
+    handledScrollNonceRef.current = documentScrollRequest.nonce;
+    tocRef.current?.scrollIntoView({ block: "nearest" });
+  }, [documentScrollRequest, message.seq]);
 
   if (documents.length === 0) return null;
 
@@ -79,12 +104,13 @@ export function MailDocuments(props: MailDocumentsProps) {
   const gridColsClass =
     documents.length === 1 ? "grid-cols-1" : documents.length === 2 ? "grid-cols-2" : "grid-cols-3";
 
-  const openDocument = (file: string, scrollToTop: boolean) => {
-    setSelectedFile(file);
+  const openDocument = (file: string, scrollToTop: boolean, hash?: string | null) => {
+    selectDocument(
+      message.seq,
+      file,
+      scrollToTop || hash ? { scroll: scrollToTop, hash } : undefined,
+    );
     setMenuOpen(false);
-    if (scrollToTop) {
-      tocRef.current?.scrollIntoView({ block: "nearest" });
-    }
   };
 
   return (
@@ -190,7 +216,7 @@ export function MailDocuments(props: MailDocumentsProps) {
         <MailDocumentBody
           {...props}
           fileName={activeDocument.file}
-          onOpenDocument={(file) => openDocument(file, true)}
+          onOpenDocument={(file, hash) => openDocument(file, true, hash)}
         />
       </div>
 
@@ -304,11 +330,24 @@ function DocumentCommentBadge({
 
 interface MailDocumentBodyProps extends MailDocumentsProps {
   readonly fileName: string;
-  readonly onOpenDocument?: (file: string) => void;
+  readonly allowPlainText?: boolean | undefined;
+  readonly onOpenDocument?: (file: string, hash?: string | null) => void;
 }
 
 export function MailDocumentBody(props: MailDocumentBodyProps) {
   const file = mailDocumentFile(props.message, props.fileName);
+  if (
+    file !== undefined &&
+    ((!props.allowPlainText && !isMarkdownDocumentName(file.name)) ||
+      mailFileShows(file) !== "download" ||
+      file.bytes > MAIL_DOCUMENT_MAX_BYTES)
+  ) {
+    return mailFileShows(file) !== "download" ? (
+      <MailInlinePicture message={props.message} file={file} />
+    ) : (
+      <MailFileLink message={props.message} file={file} label={file.name} />
+    );
+  }
   return (
     <MailDocumentContent
       key={`${props.message.id}:${props.fileName}:${file?.sha256 ?? ""}`}
@@ -328,7 +367,9 @@ function MailDocumentContent({
 }: MailDocumentBodyProps & { readonly file: MailFileView | undefined }) {
   const gt = useGT();
   const cardsContext = useOptionalMailCards();
-  const { messages, comments } = useMailTextComments();
+  const { messages, comments, documentScrollRequest } = useMailTextComments();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const handledHashNonceRef = useRef(0);
   const resource =
     file !== undefined && file.state === "here"
       ? ({ _tag: "mail-file", mailId, sha256: file.sha256 } as const)
@@ -381,6 +422,32 @@ function MailDocumentContent({
       });
     return () => controller.abort();
   }, [cacheKey, hasLoaded, refreshingUrl, resolvedUrl]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the target heading into view once the opened document finishes loading
+  useEffect(() => {
+    if (
+      !hasLoaded ||
+      file === undefined ||
+      documentScrollRequest === null ||
+      documentScrollRequest.seq !== message.seq ||
+      documentScrollRequest.file !== file.name ||
+      documentScrollRequest.hash === null ||
+      documentScrollRequest.nonce === handledHashNonceRef.current
+    ) {
+      return;
+    }
+    const container = contentRef.current;
+    if (!container) return;
+    handledHashNonceRef.current = documentScrollRequest.nonce;
+    const heading = findDocumentHeadingByHash(container, documentScrollRequest.hash);
+    if (heading !== null) {
+      heading.scrollIntoView({ block: "start" });
+    } else {
+      container.closest("[data-mail-documents]")?.querySelector("nav")?.scrollIntoView({
+        block: "nearest",
+      });
+    }
+  }, [documentScrollRequest, file, hasLoaded, message.seq]);
 
   const retry = () => {
     if (cacheKey === null) return;
@@ -478,31 +545,12 @@ function MailDocumentContent({
   const split = expanded
     ? { shown: loaded.text, truncated: false }
     : splitLongDocument(loaded.text, VERY_LONG_DOCUMENT_CHARS, minCommentOffset);
-  const linked = linkMailFiles(split.shown, message.files);
-
-  const showFile = ({ kind, contextId, label, leading }: ChatMarkdownContextReference) => {
-    const referenced = linkedMailFile(message.files, { kind, contextId });
-    if (referenced === undefined) return label;
-    const targetDocument = message.documents?.find((entry) => entry.file === referenced.name);
-    if (targetDocument !== undefined) {
-      const title = label === targetDocument.file ? targetDocument.title : label;
-      if (!onOpenDocument) return title;
-      return (
-        <button
-          type="button"
-          className="cursor-pointer font-medium text-primary underline-offset-3 hover:underline"
-          onClick={() => onOpenDocument(targetDocument.file)}
-        >
-          {title}
-        </button>
-      );
-    }
-    return leading === undefined && mailFileShows(referenced) !== "download" ? (
-      <MailInlinePicture message={message} file={referenced} />
-    ) : (
-      <MailFileLink message={message} file={referenced} label={label} />
-    );
-  };
+  const inDocuments = mailDocumentsOf(message).some((entry) => entry.file === file.name);
+  const linked = linkMailFiles(
+    split.shown,
+    message.files,
+    inDocuments && onOpenDocument !== undefined ? file.name : undefined,
+  );
 
   const showCard = ({ id, children }: { readonly id: string; readonly children: ReactNode }) => {
     if (cardsContext === null) return null;
@@ -516,13 +564,13 @@ function MailDocumentContent({
   };
 
   return (
-    <div data-mail-document-state="ready">
+    <div ref={contentRef} data-mail-document-state="ready">
       <MailCommentableText seq={message.seq} file={file.name}>
         <ChatMarkdown
           text={linked.text}
           cwd={undefined}
           environmentId={environmentId}
-          renderContextReference={showFile}
+          renderContextReference={mailFileRenderer(message, onOpenDocument, linked.hashes)}
           renderCardLink={showCard}
         />
       </MailCommentableText>
@@ -541,6 +589,37 @@ function MailDocumentContent({
       ) : null}
     </div>
   );
+}
+
+export function mailFileRenderer(
+  message: AgentMailMessage,
+  onOpenDocument?: (file: string, hash?: string | null) => void,
+  hashes?: ReadonlyArray<string>,
+) {
+  return ({ kind, contextId, label, leading }: ChatMarkdownContextReference) => {
+    const referenced = linkedMailFile(message.files, { kind, contextId });
+    if (referenced === undefined) return label;
+    const targetDocument = mailDocumentsOf(message).find((entry) => entry.file === referenced.name);
+    if (targetDocument !== undefined) {
+      const title = label === targetDocument.file ? targetDocument.title : label;
+      if (!onOpenDocument) return title;
+      const hash = linkedMailFileHash(hashes, { kind, contextId });
+      return (
+        <button
+          type="button"
+          className="cursor-pointer font-medium text-primary underline-offset-3 hover:underline"
+          onClick={() => onOpenDocument(targetDocument.file, hash)}
+        >
+          {title}
+        </button>
+      );
+    }
+    return leading === undefined && mailFileShows(referenced) !== "download" ? (
+      <MailInlinePicture message={message} file={referenced} />
+    ) : (
+      <MailFileLink message={message} file={referenced} label={label} />
+    );
+  };
 }
 
 function DocumentErrorCard({

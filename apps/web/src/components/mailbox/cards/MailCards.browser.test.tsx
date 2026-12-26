@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
+import { withoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import {
   EnvironmentId,
   MailDetail,
@@ -25,16 +26,13 @@ import { assetEnvironment } from "~/state/assets";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { environmentSession } from "~/state/session";
 
-import { render } from "../../../../test/render";
+import { act, render } from "../../../../test/render";
+import { ToastProvider } from "../../ui/toast";
 import { MailCommentStrip } from "../MailCommentStrip";
 import { MailPinsProvider } from "../MailPins";
 import { MailQuestions } from "../MailQuestions";
 import { MailText } from "../MailText";
-import {
-  MailCommentableText,
-  MailTextCommentsProvider,
-  MailTextCommentViewport,
-} from "../MailTextComments";
+import { MailTextCommentsProvider, MailTextCommentViewport } from "../MailTextComments";
 import type { MailReplyControl } from "../useMailReply";
 import { MailCardWorkspaceView } from "./MailCardFullView";
 import { MailCardsProvider } from "./MailCardsContext";
@@ -59,6 +57,7 @@ const hashes = {
   beforeImg: hash("c"),
   afterImg: hash("d"),
   specDoc: hash("e"),
+  rolloutDoc: hash("9"),
 };
 
 const decodeMailDetail = Schema.decodeSync(MailDetail);
@@ -260,6 +259,12 @@ function stubAssets() {
       expiresAt: 4_000_000_000_000,
     }),
   );
+  const rolloutAtom = Atom.make(
+    AsyncResult.success({
+      relativeUrl: `data:text/markdown;charset=utf-8,${encodeURIComponent("## Cutover Window\n\nKeep a 48h soak before switching traffic.")}`,
+      expiresAt: 4_000_000_000_000,
+    }),
+  );
   const connection = Atom.make(preparedConnection);
   const spyConn = vi
     .spyOn(environmentSession, "preparedConnectionValueAtom")
@@ -268,6 +273,7 @@ function stubAssets() {
     .spyOn(assetEnvironment, "createUrl")
     .mockImplementation(({ input: { resource } }) => {
       if (resource._tag === "mail-file" && resource.sha256 === hashes.specDoc) return docAtom;
+      if (resource._tag === "mail-file" && resource.sha256 === hashes.rolloutDoc) return rolloutAtom;
       if (resource._tag === "mail-file" && resource.sha256 === hashes.screenB) return imgB;
       return imgA;
     });
@@ -1135,9 +1141,7 @@ it("handles empty galleries, shared card ids across messages, strip jumps, badge
           >
             <div ref={setViewport}>
               <MailTextCommentViewport viewport={viewport}>
-                <MailCommentableText seq={msg1.seq} file={null}>
-                  <MailText environmentId={environmentId} message={msg1} />
-                </MailCommentableText>
+                <MailText environmentId={environmentId} message={msg1} />
                 <MailText environmentId={environmentId} message={msg2} />
               </MailTextCommentViewport>
             </div>
@@ -1188,7 +1192,7 @@ it("handles empty galleries, shared card ids across messages, strip jumps, badge
   await pairDialog.getByRole("button", { name: "Close", exact: true }).click();
 
   // Strip jumps to a comment on the mail's own body text.
-  await screen.getByText("Body note").click();
+  await screen.getByRole("button", { name: "Run Body note" }).click();
   await expect.element(page.getByRole("textbox")).toHaveValue("Body note");
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
@@ -1201,7 +1205,32 @@ it("handles empty galleries, shared card ids across messages, strip jumps, badge
   await expect.element(page.getByRole("dialog", { name: "14 contract checks" })).toBeVisible();
 });
 
-it("keeps a modal and full-screen document card open while editing and saving a text comment", async () => {
+function findTextNode(root: Element, needle: string): Text {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if ((node.textContent ?? "").includes(needle)) return node as Text;
+  }
+  throw new Error(`Text node containing "${needle}" not found`);
+}
+
+function selectTextIn(node: Text, needle: string) {
+  const start = (node.textContent ?? "").indexOf(needle);
+  const range = document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, start + needle.length);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  document.dispatchEvent(new Event("selectionchange"));
+}
+
+function expectTopmostHit(element: Element) {
+  const rect = element.getBoundingClientRect();
+  const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  expect(hit !== null && (hit === element || element.contains(hit))).toBe(true);
+}
+
+it("keeps a modal and full-screen document card open across hover, selection, and edit commenting", async () => {
   await page.viewport(1280, 800);
   const docMail = decodeMailDetail({
     ...mail,
@@ -1274,7 +1303,7 @@ it("keeps a modal and full-screen document card open while editing and saving a 
           messages={docMail.messages}
           comments={reply.comments}
           canComment
-          onChange={(change) => void update(change)}
+          onChange={update}
         >
           <MailCardsProvider
             mail={docMail}
@@ -1294,23 +1323,228 @@ it("keeps a modal and full-screen document card open while editing and saving a 
 
   await using screen = await render(<DocDialogSubject />, { router: `/mailbox/${mailId}` });
 
-  for (const [linkName, dialogName, nextText] of [
-    ["modal spec", "Modal spec", "Updated inside modal"],
-    ["screen spec", "Screen spec", "Updated inside screen"],
+  for (const [linkName, dialogName, hoverNote, selectNote, editNote] of [
+    ["modal spec", "Modal spec", "Hover in modal", "Select in modal", "Updated inside modal"],
+    ["screen spec", "Screen spec", "Hover in screen", "Select in screen", "Updated inside screen"],
   ] as const) {
     await screen.getByRole("button", { name: linkName }).click();
     const dialog = page.getByRole("dialog", { name: dialogName });
-    await expect.element(dialog.getByText("Prepend UTF-8 BOM for Excel.")).toBeVisible();
-    await dialog.getByRole("button", { name: /Existing note|Updated inside modal/ }).click();
+    const paragraph = dialog.getByText("Prepend UTF-8 BOM for Excel.");
+    await expect.element(paragraph).toBeVisible();
+
+    // Hover section trigger sits above the dialog and opens the editor without closing it.
+    const paragraphEl = paragraph.element();
+    const rect = paragraphEl.getBoundingClientRect();
+    await act(() => {
+      paragraphEl.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "mouse",
+          clientX: rect.left + 20,
+          clientY: rect.top + 8,
+        }),
+      );
+    });
+    const hoverButton = page.getByRole("button", { name: "Comment on section" });
+    await expect.element(hoverButton).toBeVisible();
+    expectTopmostHit(hoverButton.element());
+    await hoverButton.click();
     const editor = page.getByRole("textbox");
     await expect.element(editor).toBeVisible();
     await expect.element(editor).toHaveFocus();
-    await editor.fill(nextText);
-    await page.getByRole("button", { name: "Save comment", exact: true }).click();
+    await editor.fill(hoverNote);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(editor).not.toBeInTheDocument();
     await expect.element(dialog).toBeVisible();
-    expect(onReply.mock.lastCall?.[0].comments[0]?.text).toBe(nextText);
+
+    // Selection toolbar sits above the dialog and opens the editor without closing it.
+    const textNode = findTextNode(dialog.element(), "UTF-8 BOM");
+    await act(() => {
+      selectTextIn(textNode, "UTF-8 BOM");
+    });
+    const selectButton = page.getByRole("button", { name: "Comment on selected text" });
+    await expect.element(selectButton).toBeVisible();
+    expectTopmostHit(selectButton.element());
+    await selectButton.click();
+    await expect.element(editor).toBeVisible();
+    await expect.element(editor).toHaveFocus();
+    await editor.fill(selectNote);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(editor).not.toBeInTheDocument();
+    await expect.element(dialog).toBeVisible();
+
+    // Editing an existing inline comment also keeps the dialog open.
+    await dialog.getByRole("button", { name: /Existing note|Updated inside modal/ }).click();
+    await expect.element(editor).toBeVisible();
+    await expect.element(editor).toHaveFocus();
+    await editor.fill(editNote);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(editor).not.toBeInTheDocument();
+    await expect.element(dialog).toBeVisible();
+
+    const texts = onReply.mock.lastCall?.[0].comments.map((comment) => comment.text);
+    expect(texts).toContain(hoverNote);
+    expect(texts).toContain(selectNote);
+    expect(texts).toContain(editNote);
+
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect.element(dialog).not.toBeInTheDocument();
   }
+});
+
+it("collects text, document, and card comments in one reply and strip, and restores all on undo", async () => {
+  await page.viewport(1280, 800);
+  const unifiedMail = decodeMailDetail({
+    ...mail,
+    written: null,
+    messages: [
+      {
+        ...firstAgentMessage,
+        body: "Verify the deployment checklist and [14 contract checks](card:checks).",
+        documents: [{ title: "Rollout plan", file: "rollout.md" }],
+        files: [
+          ...firstAgentMessage.files,
+          {
+            sha256: hashes.rolloutDoc,
+            name: "rollout.md",
+            mimeType: "text/markdown",
+            bytes: 64,
+            state: "here",
+          },
+        ],
+      },
+    ],
+  });
+  using _assets = stubAssets();
+  const onReply = vi.fn<(reply: MailReply) => void>();
+
+  function UnifiedSubject() {
+    const [reply, setReply] = useState<MailReply>({ text: "", answers: {}, comments: [], files: [] });
+    const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+    onReply(reply);
+    const first = unifiedMail.messages[0]!;
+    if (first.by !== "agent") return null;
+    const update = (change: (current: MailReply) => MailReply) => {
+      setReply(change);
+      return true;
+    };
+    return (
+      <ToastProvider>
+        <MailPinsProvider
+          mailRef={{ environmentId, mailId }}
+          machine="Laptop"
+          messages={unifiedMail.messages}
+          comments={reply.comments}
+          canComment
+          onChange={update}
+        >
+          <MailTextCommentsProvider
+            environmentId={environmentId}
+            mailId={mailId}
+            messages={unifiedMail.messages}
+            comments={reply.comments}
+            canComment
+            onChange={update}
+          >
+            <MailCardsProvider
+              mail={unifiedMail}
+              mailRef={{ environmentId, mailId }}
+              machine="Laptop"
+              messages={unifiedMail.messages}
+              comments={reply.comments}
+              canComment
+              onChange={update}
+            >
+              <div ref={setViewport} className="mx-auto w-full max-w-172 p-4">
+                <MailTextCommentViewport viewport={viewport}>
+                  <MailText environmentId={environmentId} message={first} />
+                </MailTextCommentViewport>
+                <MailCommentStrip />
+              </div>
+            </MailCardsProvider>
+          </MailTextCommentsProvider>
+        </MailPinsProvider>
+      </ToastProvider>
+    );
+  }
+
+  await using screen = await render(<UnifiedSubject />, { router: `/mailbox/${mailId}` });
+  await expect.element(screen.getByText(/deployment checklist/)).toBeVisible();
+
+  // 1. Comment on the mail's body text.
+  const bodySource = screen.container.querySelector<HTMLElement>(
+    '[data-mail-comment-seq="1"]:not([data-mail-comment-file])',
+  )!;
+  const bodyNode = findTextNode(bodySource, "deployment checklist");
+  await act(() => {
+    selectTextIn(bodyNode, "deployment checklist");
+  });
+  await page.getByRole("button", { name: "Comment on selected text" }).click();
+  const editor = page.getByRole("textbox");
+  await expect.element(editor).toBeVisible();
+  await editor.fill("Body comment");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(editor).not.toBeInTheDocument();
+
+  // 2. Comment on a mail document.
+  await screen.getByRole("button", { name: /Rollout plan/ }).click();
+  await expect.element(screen.getByText("Keep a 48h soak before switching traffic.")).toBeVisible();
+  const docSource = screen.container.querySelector<HTMLElement>(
+    '[data-mail-comment-file="rollout.md"]',
+  )!;
+  const docNode = findTextNode(docSource, "48h soak");
+  await act(() => {
+    selectTextIn(docNode, "48h soak");
+  });
+  await page.getByRole("button", { name: "Comment on selected text" }).click();
+  await expect.element(editor).toBeVisible();
+  await editor.fill("Document comment");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(editor).not.toBeInTheDocument();
+
+  // 3. Comment on a card result row.
+  await screen.getByRole("button", { name: "14 contract checks" }).click();
+  const checksDialog = page.getByRole("dialog", { name: "14 contract checks" });
+  await checksDialog
+    .getByRole("button", { name: "Comment on Out-of-order retry after partial write" })
+    .click();
+  await expect.element(editor).toBeVisible();
+  await editor.fill("Card row comment");
+  await page.getByRole("button", { name: "Save comment", exact: true }).click();
+  await expect.element(editor).not.toBeInTheDocument();
+  await checksDialog.getByRole("button", { name: "Close", exact: true }).click();
+
+  // All three kinds land in the same reply and strip.
+  const combined = onReply.mock.lastCall![0];
+  expect(mailReplyProblem(unifiedMail.messages, combined)).toBeNull();
+  expect(
+    combined.comments.map(({ text, on }) => ({
+      text,
+      kind: on.what,
+      place: on.what === "text" ? on.file : on.what === "result" ? on.card : null,
+    })),
+  ).toEqual([
+    { text: "Body comment", kind: "text", place: null },
+    { text: "Document comment", kind: "text", place: "rollout.md" },
+    { text: "Card row comment", kind: "result", place: "checks" },
+  ]);
+  await expect.element(screen.getByText("3 comments ready")).toBeVisible();
+  await expect.element(screen.getByText("Body comment")).toBeVisible();
+  await expect.element(screen.getByText("Document comment")).toBeVisible();
+  await expect.element(screen.getByText("Card row comment")).toBeVisible();
+
+  // Sent-reply undo helper keeps all three kinds intact.
+  expect(withoutMarkedCopies(unifiedMail.messages, combined).comments).toHaveLength(3);
+
+  // Clear -> Undo restores every kind back to the reply and strip.
+  await screen.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect.poll(() => onReply.mock.lastCall?.[0].comments).toEqual([]);
+  await expect.element(screen.getByText("3 comments ready")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.element(screen.getByText("3 comments ready")).toBeVisible();
+  expect(onReply.mock.lastCall![0].comments.map(({ text }) => text)).toEqual([
+    "Body comment",
+    "Document comment",
+    "Card row comment",
+  ]);
 });

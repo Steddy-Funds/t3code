@@ -1,6 +1,7 @@
 import { type MailboxLogoInput, type MailDetail, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as LogoIcons from "../LogoIcons.ts";
 import * as Mailbox from "../mailbox/Mailbox.ts";
 import * as MailPush from "../mailbox/MailPush.ts";
@@ -22,7 +23,9 @@ const mailNamesLogoDomain = (detail: MailDetail, domain: string): boolean => {
   );
 };
 
-export const mailboxHandlers = Effect.gen(function* () {
+type Session = Pick<EnvironmentAuth.AuthenticatedSession, "sessionId">;
+
+export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (session: Session) {
   const mailbox = yield* Mailbox.Mailbox;
   const push = yield* MailPush.MailPush;
   const logoIcons = yield* LogoIcons.LogoIcons;
@@ -52,7 +55,7 @@ export const mailboxHandlers = Effect.gen(function* () {
     [WS_METHODS.mailboxLeft]: (input) => mailbox.left(input),
     [WS_METHODS.mailboxGuidelines]: () => mailbox.guidelines,
     [WS_METHODS.mailboxPushKey]: () => push.key,
-    [WS_METHODS.mailboxPushSubscribe]: (input) => push.subscribe(input),
+    [WS_METHODS.mailboxPushSubscribe]: (input) => push.subscribe(session.sessionId, input),
     [WS_METHODS.mailboxPushUnsubscribe]: (input) => push.unsubscribe(input),
     [WS_METHODS.mailboxLogo]: logo,
   });

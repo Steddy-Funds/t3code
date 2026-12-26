@@ -31,7 +31,6 @@ interface MailCardsContextValue {
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
   readonly isTextCommentOpen: boolean;
-  readonly openTextComment: (commentId: string) => void;
   readonly openCard: (seq: number, cardId: string, focus?: CardFocusTarget) => void;
   readonly saveResultComment: (input: {
     readonly id: string;
@@ -73,10 +72,10 @@ export function useOpenMailComment({ id, seq, on }: MailComment) {
   if (cards === null) return null;
   if (on.what === "result") return () => cards.openCard(seq, on.card, { rowId: on.row });
   if (on.what === "html") return () => cards.openCard(seq, on.card);
-  if (on.what !== "text") return null;
-  if (on.file === null) return () => cards.openTextComment(id);
+  if (on.what !== "text" || on.file === null) return null;
   const message = cards.messages.find((each) => each.seq === seq);
   if (message?.by !== "agent" || message.cards === undefined) return null;
+  if (message.documents?.some(({ file }) => file === on.file)) return null;
   const match = Object.entries(message.cards).find(([, { full }]) =>
     full.preset === "document"
       ? full.file === on.file
@@ -161,7 +160,6 @@ export function MailCardsProvider({
     comments,
     canComment,
     isTextCommentOpen: textComments.activeComposer !== null,
-    openTextComment: textComments.openComment,
     openCard,
     saveResultComment: (input) =>
       void onChange((reply) => withMailResultComment(messages, reply, input)),

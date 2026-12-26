@@ -24,10 +24,12 @@ import {
   mailIdOf,
   overLink,
   setTime,
+  says,
   snapshotWhere,
   startMailbox,
   startMailboxWith,
   untilMailIs,
+  words,
 } from "./Mailbox.testkit.ts";
 import { screenerChatOf } from "./mailScreenerChat.ts";
 import * as MailScreener from "./MailScreener.ts";
@@ -65,6 +67,40 @@ const arrives = (
     arrivedOver,
   });
 };
+
+const lunch = mailIdOf("lunch");
+const dinner = mailIdOf("dinner");
+const meals: MailVerdict = { action: "bundle", mailIds: [lunch], title: "Meals" };
+
+const withOpenMails = Effect.gen(function* () {
+  const world = yield* withScreener;
+  yield* arrives(world, lunch, { title: "Lunch?" });
+  yield* arrives(world, dinner, { title: "Dinner?" });
+  yield* snapshotWhere(world.mailbox, ({ counts }) => counts.open === 2);
+  yield* arrives(world, mailId, decision);
+  yield* Queue.take(world.woken);
+  return world;
+});
+
+const bundlesIn = ({ mailbox }: Pick<World, "mailbox">) =>
+  snapshotWhere(mailbox, () => true).pipe(
+    Effect.map(({ mails }) => new Map(mails.map(({ id, bundle }) => [id, bundle] as const))),
+  );
+
+const refusesToBundle = Effect.fnUntraced(function* (
+  world: World,
+  mailIds: ReadonlyArray<MailId>,
+  problem: string,
+) {
+  const refused = yield* world.screening
+    .decide({ by: chat, mailId, verdict: { action: "bundle", mailIds, title: "Meals" } })
+    .pipe(Effect.flip);
+  assert.strictEqual(refused._tag, "MailNotToBundleError");
+  assert.include(refused.message, problem);
+  const bundles = [...(yield* bundlesIn(world)).values()];
+  assert.isTrue(bundles.every((bundle) => bundle === undefined));
+  yield* untilMailIs(world.mailbox, "incoming");
+});
 
 const newsOf = ({ arrivals }: Pick<World, "arrivals">) =>
   arrivals.answers({
@@ -179,6 +215,143 @@ describe("a mail the policy agent screens", () => {
       const world = yield* startMailbox;
       yield* arrives(world, mailId, decision);
       yield* untilMailIs(world.mailbox, "open");
+    }).pipe(Effect.provide(layerMachine)),
+  );
+});
+
+describe("a mail the policy agent bundles", () => {
+  it.effect("is one of the open mails' row, which a later one joins under a new title", () =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      yield* world.screening.decide({ by: chat, mailId, verdict: meals });
+      const first = { id: mailId, title: "Meals" };
+      assert.deepStrictEqual(
+        yield* bundlesIn(world),
+        new Map([
+          [mailId, first],
+          [lunch, first],
+          [dinner, undefined],
+        ]),
+      );
+      const snack = mailIdOf("snack");
+      yield* arrives(world, snack, decision);
+      const { open } = yield* Queue.take(world.woken);
+      assert.strictEqual(open.find(({ id }) => id === lunch)?.bundle, "Meals");
+      yield* world.screening.decide({
+        by: screenerChatOf(snack),
+        mailId: snack,
+        verdict: { action: "bundle", mailIds: [lunch, dinner], title: "Food", message: "Today" },
+      });
+      const all = { id: mailId, title: "Food", message: "Today" };
+      assert.deepStrictEqual(
+        yield* bundlesIn(world),
+        new Map([
+          [mailId, all],
+          [snack, all],
+          [lunch, all],
+          [dinner, all],
+        ]),
+      );
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("takes one reply with the others, and each sender hears of its own row", () =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      yield* world.screening.decide({ by: chat, mailId, verdict: meals });
+      const both = {
+        surface: "web",
+        mails: [
+          says("to-lunch", words("Yes"), 1, lunch).mails[0],
+          says("to-colour", words("Yes")).mails[0],
+        ],
+      } as const;
+      yield* world.mailbox.reply(both);
+      yield* setTime("10:00:10");
+      const { mails } = yield* world.arrivals.answers({
+        asks: [lunch, mailId].map((id) => ({ mailId: id, key, after: 0, closedAt: null })),
+        arrivals: [],
+        waitSeconds: 0,
+      });
+      assert.sameDeepMembers(
+        mails.map((mail) => [mail.mailId, mail.messages.map(({ bundle }) => bundle)]),
+        [
+          [lunch, [{ mails: 2, row: 1 }]],
+          [mailId, [{ mails: 2, row: 2 }]],
+        ],
+      );
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("takes no part of a reply that one of them refuses", () =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      yield* world.screening.decide({ by: chat, mailId, verdict: meals });
+      const refusalOf = (id: MailId, lastSeen: number) =>
+        world.mailbox
+          .reply({
+            surface: "web",
+            mails: [
+              says("to-colour", words("Yes")).mails[0],
+              says("to-other", words("Yes"), lastSeen, id).mails[0],
+            ],
+          })
+          .pipe(Effect.flip);
+      assert.deepInclude(yield* refusalOf(lunch, 0), { _tag: "MailMovedOnError", mailId: lunch });
+      assert.deepInclude(yield* refusalOf(dinner, 1), {
+        _tag: "MailReplyRefusedError",
+        mailId: dinner,
+      });
+      assert.strictEqual((yield* world.mailbox.get({ mailId })).messages.length, 1);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  const other = mailIdOf("other");
+  it.effect.each<[string, ReadonlyArray<MailId>, string]>([
+    ["no other mail", [mailId], "name another mail"],
+    ["a mail that isn't here", [lunch, other], "there is no mail"],
+  ])("is in no bundle with %s", ([, mailIds, problem]) =>
+    Effect.gen(function* () {
+      yield* refusesToBundle(yield* withOpenMails, mailIds, problem);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect.each<[string, Partial<MailContent>, Partial<MailEnvelope["from"]>]>([
+    ["money", { kind: "money" }, {}],
+    ["T3's own mail", {}, { origin: "t3" }],
+  ])("is in no bundle with %s", ([, draft, from]) =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      yield* arrives(world, other, draft, from, here);
+      yield* untilMailIs(world.mailbox, "open", other);
+      yield* refusesToBundle(world, [lunch, other], "isn't one of the open mails");
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("is in no bundle with a mail the user answered already", () =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      yield* world.mailbox.reply(says("to-lunch", words("Yes"), 1, lunch));
+      yield* refusesToBundle(world, [lunch, dinner], "isn't one of the open mails");
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("from an outside client only joins others from outside", () =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      const [outside, another] = [mailIdOf("outside"), mailIdOf("another")];
+      for (const id of [outside, another]) {
+        yield* arrives(world, id, {}, { origin: "external" });
+        yield* Queue.take(world.woken);
+      }
+      const decide = (id: MailId, verdict: MailVerdict) =>
+        world.screening.decide({ by: screenerChatOf(id), mailId: id, verdict });
+      const mixed = yield* decide(outside, meals).pipe(Effect.flip);
+      assert.include(mixed.message, "outside client");
+      yield* decide(outside, admit);
+      yield* refusesToBundle(world, [outside], "outside client");
+      yield* decide(another, { action: "bundle", mailIds: [outside], title: "Clients" });
+      assert.strictEqual((yield* bundlesIn(world)).get(outside)?.title, "Clients");
     }).pipe(Effect.provide(layerMachine)),
   );
 });

@@ -48,7 +48,7 @@ export const MAIL_ANSWERS_WAIT_MAX_SECONDS = 25;
 const MAIL_TITLE_MAX_CHARS = 300;
 const MAIL_ACTION_LABEL_MAX_CHARS = 120;
 const MAIL_ACTION_SAYS_MAX_CHARS = 2_000;
-const MAIL_BATCH_MAX = 100;
+export const MAIL_BATCH_MAX = 100;
 const MAIL_ANSWERS_ASK_MAX = 500;
 
 const ShortText = TrimmedNonEmptyString.check(Schema.isMaxLength(MAIL_TITLE_MAX_CHARS));

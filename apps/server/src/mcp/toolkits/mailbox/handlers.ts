@@ -73,6 +73,7 @@ const toScreeningFailure = (
     case "MailNotYoursToScreenError":
       return new OrchestratorMcpFailure({ code: "capability_denied", message: error.message });
     case "MailScreenedAlreadyError":
+    case "MailNotToBundleError":
     case "MailWithUserError":
       return invalid(error.message);
     default:
@@ -85,8 +86,16 @@ const verdictOf = ({
   userWords,
   saidIn,
   note,
+  with: mailIds,
+  title,
+  message,
 }: MailScreenParameters): Effect.Effect<MailScreening.MailVerdict, OrchestratorMcpFailure> => {
   if (action === "admit") return Effect.succeed({ action });
+  if (action === "bundle") {
+    return mailIds === undefined || title === undefined
+      ? Effect.fail(invalid("Pass `with` and `title` to bundle a mail, or admit it."))
+      : Effect.succeed({ action, mailIds, title, ...(message === undefined ? {} : { message }) });
+  }
   if (userWords === undefined || saidIn === undefined) {
     return Effect.fail(
       invalid("Pass `userWords` and `saidIn` to return a mail. You have no such words: admit it."),

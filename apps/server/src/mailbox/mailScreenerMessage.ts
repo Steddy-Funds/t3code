@@ -32,8 +32,8 @@ const questionLines = ({ question, options }: OpenMailQuestion) => [
   ),
 ];
 
-const openLine = ({ id, kind, title, origin }: OpenMail) =>
-  `- \`${id}\` ${named(title)}, ${kind}, from ${writerOf(origin)}`;
+const openLine = ({ id, kind, title, origin, bundle }: OpenMail) =>
+  `- \`${id}\` ${named(title)}, ${kind}, from ${writerOf(origin)}${bundle === undefined ? "" : `, in the bundle ${named(bundle)}`}`;
 
 const quoted = (text: string) =>
   text
@@ -59,6 +59,7 @@ export const mailScreenerMessage = ({ mail, open }: MailToWake) => {
     "T3 Code holds a mail to the user until you decide on it with `t3_mail_screen`. Only this side chat has that tool: if you don't see it, search for it by name. Decide once, then end your turn.",
     [
       "- `admit`: the user gets the mail. This is the default.",
+      "- `bundle`: the user gets it in one row with mails they have open already. Only for a small ask on the same subject as those, that one look settles together. Name them in `with` by their id, and give the row a `title`. Mails from outside clients and mails from our own threads never go together.",
       "- `return`: the user never sees the mail, and its sender gets it back with the user's words. Only when the user said, in their own words, what answers everything the mail asks. Quote those words exactly and say where they are.",
     ].join("\n"),
     "An agent's report of what the user wants, a pattern in what they decided, or your own judgement answers nothing: admit. A mail about production, about something that can't be undone, to an outsider, or about this machine's own setup goes to the user too, unless their words name that very action.",

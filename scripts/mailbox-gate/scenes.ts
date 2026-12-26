@@ -22,6 +22,7 @@ import {
   read,
   Refused,
   reply,
+  replyToBundle,
   Screened,
   sendFromScheduledRun,
   sendFromThread,
@@ -528,6 +529,88 @@ const screened = Effect.fn("mailboxGate.screened")(function* (pair: Pair) {
   yield* desk.updateSettings({ mailbox: { screenerThreadId: null } });
 });
 
+const bundled = Effect.fn("mailboxGate.bundled")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const lunchTitle = "Lunch: soup or salad?";
+  const lunch = yield* sendFromThread(desk, {
+    title: lunchTitle,
+    body: "For the table of six.",
+    kind: "today",
+    questions: [yesOrNo("Soup", "Is it soup?")],
+  });
+  yield* inQueue(desk, lunchTitle);
+  const policy = yield* desk.startThread("User policy", []);
+  yield* desk.updateSettings({ mailbox: { screenerThreadId: ThreadId.make(policy) } });
+  const dinnerTitle = "Dinner: when?";
+  const dinner = yield* sendFromThread(laptop, {
+    title: dinnerTitle,
+    body: "The kitchen closes at nine.",
+    kind: "decision",
+    questions: [yesOrNo("Seven", "Is it at seven?")],
+  });
+  const asked = yield* until(
+    "a side chat of the policy thread reads it",
+    desk.prompts.pipe(
+      Effect.map(
+        (all) => all.find(({ prompt }) => prompt.includes(`The mail "${dinnerTitle}"`)) ?? null,
+      ),
+    ),
+  );
+  yield* check(
+    "it is shown the open mail of the other machine",
+    asked.prompt.includes(lunch.sent.mailId),
+    asked,
+  );
+  yield* callFrom(
+    desk,
+    `mail-screener:${dinner.sent.mailId}`,
+    "t3_mail_screen",
+    { action: "bundle", with: [lunch.sent.mailId], title: "Meals" },
+    Screened,
+  );
+  yield* desk.updateSettings({ mailbox: { screenerThreadId: null } });
+  yield* inQueue(desk, dinnerTitle);
+  const rows = (yield* queue(desk)).filter(({ id }) =>
+    [lunch.sent.mailId, dinner.sent.mailId].includes(id),
+  );
+  yield* check(
+    "both mails are in one row",
+    rows.length === 2 &&
+      rows.every(({ bundle }) => bundle?.title === "Meals" && bundle.id === rows[0]?.bundle?.id),
+    rows,
+  );
+
+  const [toLunch, toDinner] = yield* replyToBundle(
+    desk,
+    [lunch.sent.mailId, { text: "Go ahead.", answers: { Soup: { picked: ["Yes"] } } }],
+    [dinner.sent.mailId, { text: "Go ahead.", answers: { Seven: { picked: ["No"] } } }],
+  );
+  yield* desk.stop;
+  yield* desk.start;
+  const heardAtLunch = yield* reachesThreadOnce(pair, {
+    on: desk,
+    mailId: lunch.sent.mailId,
+    messageId: toLunch,
+    threadId: lunch.threadId,
+    saying: "Yours is row 1.",
+  });
+  const heardAtDinner = yield* reachesThreadOnce(pair, {
+    mailId: dinner.sent.mailId,
+    messageId: toDinner,
+    threadId: dinner.threadId,
+    saying: "Yours is row 2.",
+  });
+  yield* check(
+    "each sender hears of its own answer, and that the reply went to two",
+    [heardAtLunch, heardAtDinner].every((heard) => heard.includes("went to 2 mails")) &&
+      heardAtLunch.includes("Is it soup?") &&
+      !heardAtLunch.includes("Is it at seven?") &&
+      heardAtDinner.includes("Is it at seven?") &&
+      !heardAtDinner.includes("Is it soup?"),
+    { heardAtLunch, heardAtDinner },
+  );
+});
+
 export const scenes = {
   "scheduled-run": { about: "A scheduled run's mail, with files", play: scheduledRun },
   "mailbox-off": { about: "A mail sent while the mailbox is off", play: mailboxOff },
@@ -536,6 +619,7 @@ export const scenes = {
   later: { about: "A mail for a later time", play: forLater },
   "put-off": { about: "A mail the user puts off, over a restart", play: putOff },
   screened: { about: "The policy agent lets a mail in and returns one", play: screened },
+  bundled: { about: "Mails of two machines in one row, answered at once", play: bundled },
   "who-sent-it": { about: "Money, risk, and another thread's mail", play: whoSentIt },
   settled: { about: "A mail whose thread is settled when it is answered", play: settledSender },
 } as const;

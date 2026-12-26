@@ -63,6 +63,11 @@ export interface MailRecord {
   readonly said: ReadonlyArray<Said>;
 }
 
+export const senderKindOf = ({ envelope, origin }: MailRecord) => {
+  const claimed = envelope.from.origin;
+  return claimed === "t3" && origin.arrivedOver.via === "link" ? "internal" : claimed;
+};
+
 const queueTimeOf = ({ arrivedAt, envelope }: MailRecord, now: IsoDateTime) => {
   const { deliverAt } = envelope.draft;
   return deliverAt !== undefined && deliverAt > arrivedAt ? deliverAt : now;

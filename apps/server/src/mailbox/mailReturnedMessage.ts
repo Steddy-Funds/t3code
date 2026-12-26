@@ -1,32 +1,13 @@
-import type { EnvironmentId, MailId, MessageId, ThreadId } from "@t3tools/contracts";
+import type { MailId, MailReturnedWith } from "@t3tools/contracts";
 
 import { everyLineAfter, inert, named, onOneLine, quoted } from "./mailReplyMessage.ts";
 
-export interface MessageOfUser {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly messageId: MessageId;
-}
-
-export const wordsForSender = ({
-  message,
-  userWords,
-  threadTitle,
-  at,
-  saidIn,
-  confirmedBy,
-  note,
-}: {
-  readonly message: string;
-  readonly userWords: string;
-  readonly threadTitle: string;
-  readonly at: string;
-  readonly saidIn: MessageOfUser;
-  readonly confirmedBy: string | null;
-  readonly note?: string;
-}) =>
+export const wordsForSender = (
+  { message, userWords, threadTitle, at, saidIn, machine, note }: MailReturnedWith,
+  { isLinkedMachine }: { readonly isLinkedMachine: boolean },
+) =>
   [
-    `On ${at} the user wrote in ${named(threadTitle)} (thread ${named(saidIn.threadId)}, environment ${named(saidIn.environmentId)})${confirmedBy === null ? "" : `, says the linked machine ${named(confirmedBy)}`}:`,
+    `On ${at} the user wrote in ${named(threadTitle)} (thread ${named(saidIn.threadId)}, environment ${named(saidIn.environmentId)})${isLinkedMachine ? `, says the linked machine ${named(machine)}` : ""}:`,
     everyLineAfter("> ", message),
     `The policy agent went by these words in it: ${named(userWords)}`,
     ...(note === undefined

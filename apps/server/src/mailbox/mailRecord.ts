@@ -30,7 +30,13 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { mailClosingOf, mailStatusOf, type StoredStanding, withIncoming } from "./mailStanding.ts";
+import {
+  mailClosingOf,
+  mailStatusOf,
+  returnedWithOf,
+  type StoredStanding,
+  withIncoming,
+} from "./mailStanding.ts";
 
 export interface AgentSaid {
   readonly by: "agent";
@@ -292,6 +298,7 @@ export const mailDetailOf = (
   const asks = mailAsks(agentMessagesOf(record));
   const panel = agentMessagesOf(record).findLast((said) => said.panel !== undefined);
   const icon = envelope.from.project?.icon;
+  const returnedWith = returnedWithOf(standing);
   return {
     ...shown,
     ...(icon === undefined ? {} : { icon }),
@@ -307,5 +314,6 @@ export const mailDetailOf = (
     about,
     ...(userAskedIn === undefined ? {} : { userAskedIn }),
     closing: mailClosingOf(standing),
+    ...(returnedWith === undefined ? {} : { returnedWith }),
   };
 };

@@ -1371,6 +1371,28 @@ describe("a mail the policy agent returned", () => {
     ),
   );
 
+  it.effect("still takes what the user writes in it to its thread, once and as theirs", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, isTold, reply, arrived, stop } = yield* returning(world);
+        yield* isTold(id);
+        yield* reply(id, "back door", words("But not the back door."));
+        yield* arrived(id);
+        yield* stop;
+        const { mailbox } = yield* world.start;
+        yield* TestClock.adjust("1 minute");
+        const [message, ...more] = yield* world.inThread;
+        assert.deepStrictEqual(more, []);
+        assert.deepInclude(message, { by: "user" });
+        assert.include(message!.text, "But not the back door.");
+        assert.strictEqual((yield* world.toldReturned).length, 1);
+        const { closing, returnedWith } = yield* mailbox.get({ mailId: id });
+        assert.strictEqual(closing?.outcome, "returned");
+        assert.strictEqual(returnedWith?.userWords, "Every door is blue.");
+      }),
+    ),
+  );
+
   it.effect("waits behind a running turn", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {

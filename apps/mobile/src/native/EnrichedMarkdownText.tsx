@@ -527,9 +527,12 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           linkRecognition={linkRecognition}
           containerStyle={{ flexShrink: 1, minWidth: 0 }}
           flavor="github"
-          selectable
+          selectable={props.selectable ?? true}
           contextMenuItems={
-            props.onCopyThought || props.onCiteText || props.onReadFromSelection
+            props.onCopyThought ||
+            props.onCiteText ||
+            props.onCommentSelection ||
+            props.onReadFromSelection
               ? [
                   ...(props.onCopyThought
                     ? [{ text: gt`Copy thought`, icon: "doc.on.doc", onPress: props.onCopyThought }]
@@ -540,6 +543,26 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
                           text: gt({ context: "verb, quote selected text" })`Cite`,
                           icon: "quote.bubble",
                           onPress: ({ text }: { text: string }) => props.onCiteText?.(text),
+                        },
+                      ]
+                    : []),
+                  ...(props.onCommentSelection
+                    ? [
+                        {
+                          text: gt({ context: "verb, comment on selected text" })`Comment`,
+                          icon: "plus.bubble",
+                          onPress: ({
+                            text,
+                            selection,
+                          }: {
+                            text: string;
+                            selection: { start: number; end: number };
+                          }) =>
+                            props.onCommentSelection?.({
+                              text,
+                              start: selection.start,
+                              end: selection.end,
+                            }),
                         },
                       ]
                     : []),

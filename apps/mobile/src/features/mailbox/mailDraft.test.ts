@@ -708,6 +708,40 @@ describe("mobile mail drafts", () => {
     legacySession.dispose();
   });
 
+  it("flushes registered open editors before saveMailDraft and flushAllMailDrafts and stops after unregister", async () => {
+    const draftBacking = memoryBacking();
+    const savedOnServer: Array<MailReply> = [];
+    const drafts = createMailDraftStore({
+      kept: createKeptPerMail(draftBacking, StoredMailDraftSchema),
+      readMail: () => makeMail(null),
+      saveDraft: async (_ref, input) => {
+        savedOnServer.push(input.reply);
+        return savedResult(input.reply);
+      },
+      saveAfterMs: 60_000,
+    });
+
+    let openText = "Pending editor note";
+    const unregister = drafts.registerMailDraftEditor(ref, () => {
+      drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: openText }));
+    });
+
+    await drafts.saveMailDraft(ref);
+    expect(savedOnServer.at(-1)?.text).toBe("Pending editor note");
+
+    openText = "Updated before background";
+    drafts.flushAllMailDrafts();
+    await Promise.resolve();
+    expect(savedOnServer.at(-1)?.text).toBe("Updated before background");
+
+    unregister();
+    openText = "Should not flush after unregister";
+    await drafts.saveMailDraft(ref);
+    expect(savedOnServer.at(-1)?.text).toBe("Updated before background");
+
+    drafts.dispose();
+  });
+
   it("preserves stored offline text and comments when typing before storage finishes loading", async () => {
     const otherRef: MailRef = {
       environmentId: EnvironmentId.make("env-1"),

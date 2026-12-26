@@ -8,6 +8,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useOpenMailComment } from "./cards/MailCardsContext";
 import { useMailCommentPlaceName, useMailPins } from "./MailPins";
+import { useWaitingTextComment } from "./MailTextComments";
 
 const SHOWN_AT_FIRST = 2;
 
@@ -151,10 +152,14 @@ function WaitingComment(props: { readonly comment: MailComment; readonly divider
   const gt = useGT();
   const { remove, canComment } = useMailPins();
   const { comment, divider } = props;
-  const openComment = useOpenMailComment(comment);
-  const about = useMailCommentPlaceName(comment);
+  const openCardOrPicture = useOpenMailComment(comment);
+  const place = useMailCommentPlaceName(comment);
+  const textTarget = useWaitingTextComment(comment);
+  const onOpen = openCardOrPicture ?? textTarget?.open ?? null;
+  const about = openCardOrPicture !== null ? place : (textTarget?.label ?? place);
   const { id, text } = comment;
   const direction = textDirection(text);
+  const aboutDirection = textDirection(about);
 
   const rowContent = (
     <View className="min-w-0 flex-1 flex-row items-baseline gap-2">
@@ -162,6 +167,7 @@ function WaitingComment(props: { readonly comment: MailComment; readonly divider
         textRole="caption"
         numberOfLines={1}
         className="max-w-[48%] shrink-0 font-t3-medium text-foreground"
+        style={aboutDirection ? { writingDirection: aboutDirection } : undefined}
       >
         {about}
       </Text>
@@ -185,11 +191,11 @@ function WaitingComment(props: { readonly comment: MailComment; readonly divider
           : "flex-row items-center gap-2 px-3.5 py-2"
       }
     >
-      {openComment !== null ? (
+      {onOpen !== null ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${about}: ${text}`}
-          onPress={openComment}
+          onPress={onOpen}
           className="min-h-[28px] min-w-0 flex-1 justify-center active:opacity-70"
         >
           {rowContent}

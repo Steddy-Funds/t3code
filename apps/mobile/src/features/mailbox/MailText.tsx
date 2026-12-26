@@ -1,5 +1,7 @@
+import { mailDocumentsOf, withoutDocumentFiles } from "@t3tools/client-runtime/state/mailDocuments";
 import {
   linkedMailFile,
+  linkedMailFileHash,
   linkMailFiles,
   mailCardNamedFiles,
   mailFileShows,
@@ -7,37 +9,37 @@ import {
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import { mailCardOf } from "@t3tools/contracts";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
-import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
-import {
-  SelectableMarkdownText,
-  type MarkdownImageRenderer,
-} from "../../native/SelectableMarkdownText";
-import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
+import type { MarkdownImageRenderer } from "../../native/SelectableMarkdownText";
 import { ThreadMarkdownImageView } from "../threads/ThreadMarkdownImage";
 import { useOptionalMailCards } from "./cards/MailCardsContext";
 import { isMailCardHref, parseMailCardHref, stripUnknownCardLinks } from "./cards/mailCardsLogic";
+import { MailDocuments } from "./documents/MailDocuments";
+import { rewriteDocumentLinkLabels } from "./mailCommentBlocks";
 import { MailDownloadRow, MailFiles, MailInlinePicture } from "./MailPictures";
 import { useMailPins } from "./MailPins";
+import { MailCommentableMarkdown, useOptionalMailTextComments } from "./MailTextComments";
 
 export function MailText(props: { readonly message: AgentMailMessage; readonly text?: string }) {
   const gt = useGT();
   const { mailRef, open } = useMailPins();
   const cards = useOptionalMailCards();
-  const styles = useMarkdownPreviewStyles();
+  const textComments = useOptionalMailTextComments();
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const { message } = props;
   const { files } = message;
+  const documents = mailDocumentsOf(message);
   const shownBody = props.text ?? message.body;
   const linked = linkMailFiles(
     stripUnknownCardLinks(shownBody, cards === null ? undefined : message.cards),
     files,
   );
+  const markdown = rewriteDocumentLinkLabels(linked.text, message);
   const inCards =
     cards === null
       ? undefined
@@ -49,7 +51,9 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
 
   const fileForHref = (href: string) => {
     const parsed = parseComposerContextHref(href);
-    return parsed === null ? undefined : linkedMailFile(files, parsed);
+    return parsed === null
+      ? { parsed: null, file: undefined }
+      : { parsed, file: linkedMailFile(files, parsed) };
   };
 
   const openFileLink = (href: string) => {
@@ -59,9 +63,17 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
       return;
     }
     if (isMailCardHref(href)) return;
-    const file = fileForHref(href);
+    const { parsed, file } = fileForHref(href);
     if (file === undefined) {
       void tryOpenWebLink(href, "markdown-link");
+      return;
+    }
+    const targetDocument = documents.find((entry) => entry.file === file.name);
+    if (targetDocument !== undefined) {
+      if (textComments !== null) {
+        const hash = parsed ? linkedMailFileHash(linked.hashes, parsed) : null;
+        textComments.selectDocument(message.seq, targetDocument.file, { scroll: true, hash });
+      }
       return;
     }
     if (file.state !== "here") return;
@@ -84,7 +96,7 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
   };
 
   const renderImage: MarkdownImageRenderer = (image) => {
-    const file = fileForHref(image.href);
+    const { file } = fileForHref(image.href);
     if (file !== undefined) {
       return mailFileShows(file) !== "download" ? (
         <MailInlinePicture message={message} file={file} />
@@ -105,10 +117,12 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
 
   return (
     <View>
-      <SelectableMarkdownText
-        markdown={linked.text}
-        textStyle={styles.nativeTextStyle}
-        writingDirection={markdownProseDirection(linked.text)}
+      <MailCommentableMarkdown
+        seq={message.seq}
+        file={null}
+        message={message}
+        hasDocumentOpener
+        markdown={markdown}
         onLinkPress={openFileLink}
         renderImage={renderImage}
         fileContextMenu={(href) => {
@@ -125,11 +139,19 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
               };
             }
           }
-          const file = fileForHref(href);
+          const { file } = fileForHref(href);
           if (file === undefined) return undefined;
+          const targetDocument = documents.find((entry) => entry.file === file.name);
           return {
-            title: file.caption ?? file.name,
-            actions: [{ id: "open-mail-file", title: gt`Open`, disabled: file.state !== "here" }],
+            title: targetDocument?.title ?? file.caption ?? file.name,
+            actions: [
+              {
+                id: "open-mail-file",
+                title: gt`Open`,
+                disabled:
+                  targetDocument !== undefined ? textComments === null : file.state !== "here",
+              },
+            ],
           };
         }}
         onFileContextMenuAction={(href, actionId) => {
@@ -146,7 +168,8 @@ export function MailText(props: { readonly message: AgentMailMessage; readonly t
           if (actionId === "open-mail-file") openFileLink(href);
         }}
       />
-      <MailFiles message={message} named={linked.named} inCards={inCards} />
+      <MailFiles message={withoutDocumentFiles(message)} named={linked.named} inCards={inCards} />
+      {documents.length > 0 && textComments !== null ? <MailDocuments message={message} /> : null}
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
     </View>
   );

@@ -914,7 +914,6 @@ const make = Effect.gen(function* () {
       for (const [id, hold] of previous.modelResets)
         if (hold.reset > (account.modelResets.get(id)?.reset ?? 0))
           account.modelResets.set(id, hold);
-      previous.modelResets.clear();
       account.limitedAt = Math.max(account.limitedAt, previous.limitedAt);
       if (
         account.pressure.phase === "healthy" ||

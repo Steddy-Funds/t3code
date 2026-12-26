@@ -1799,7 +1799,8 @@ describe("a used-up quota on a Google login", () => {
     readonly auth?: ServerProvider["auth"];
     readonly names?: ReadonlyArray<string>;
     readonly known?: ReadonlyArray<ProviderOutage>;
-  } = {}) => makeLogin(auth, { driver: "antigravity", names, known: { limited: known } });
+  } = {}) =>
+    makeLogin(auth, { driver: "antigravity", names, known: { limited: known }, others: ["twin"] });
   const usedUpUntil = (resetsAt: string, model: string) =>
     ({ ...knownLogin, kind: "usage_limit", resetsAt, model }) as const;
   const report = Effect.fnUntraced(function* ({ publishWindows }: Login, used: UsedWindows) {
@@ -1813,8 +1814,8 @@ describe("a used-up quota on a Google login", () => {
     });
     yield* settle;
   });
-  const ends = ({ outages }: Login) =>
-    Object.fromEntries(outages().map(({ model, resetsAt }) => [model, resetsAt]));
+  const ends = ({ outages }: Login, id?: string) =>
+    Object.fromEntries(outages(id).map(({ model, resetsAt }) => [model, resetsAt]));
   const until = (end: string, models = gemini) =>
     Object.fromEntries(models.map((model) => [model, end]));
 
@@ -1916,7 +1917,7 @@ describe("a used-up quota on a Google login", () => {
     }),
   );
 
-  it.effect("stays out when the first check finds a login without an address", () =>
+  it.effect("stays out on each instance when a check finds their login without an address", () =>
     Effect.gen(function* () {
       const login = yield* googleLogin({ auth: { status: "unknown", type: google.type } });
       yield* Effect.gen(function* () {
@@ -1924,6 +1925,7 @@ describe("a used-up quota on a Google login", () => {
         yield* login.signIn({ status: "authenticated", type: google.type });
         yield* settle;
         assert.deepEqual(ends(login), until(week));
+        assert.deepEqual(ends(login, "twin"), until(week));
       }).pipe(Effect.provide(login.layer));
     }),
   );

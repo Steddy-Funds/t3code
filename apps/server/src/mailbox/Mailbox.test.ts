@@ -608,6 +608,14 @@ describe("a mail the user put off", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect("is put off once when it is named twice", () =>
+    Effect.gen(function* () {
+      const { mailbox } = yield* withOpenMail;
+      yield* mailbox.delay(putOff(at("12:00:00"), mailId));
+      assert.deepStrictEqual((yield* eventsOf).slice(-2), ["queued", "delayed"]);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("is put off with all the others or not at all", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals } = yield* withOpenMail;

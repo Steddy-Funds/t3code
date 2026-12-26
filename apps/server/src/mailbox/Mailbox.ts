@@ -391,7 +391,9 @@ const make = Effect.gen(function* () {
   }) {
     const now = yield* nowIso;
     const ahead = until !== null && until > now ? until : null;
-    yield* Effect.forEach(mailIds, (mailId) => delayOne(mailId, ahead, now), { discard: true });
+    yield* Effect.forEach(new Set(mailIds), (mailId) => delayOne(mailId, ahead, now), {
+      discard: true,
+    });
   }, store.change("mailbox.delay"));
 
   const done: Mailbox["Service"]["done"] = Effect.fn("Mailbox.done")(function* ({

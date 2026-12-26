@@ -17959,5 +17959,32 @@
   "a375dcd0b23c850d": "Aperçu",
   "e85ae7e1fcbabe2b": ["Aperçu de ", ["title"]],
   "11d07fb9a5c113af": "Les vues interactives s’ouvrent sur le web ou sur ordinateur.",
-  "ad8852b7b738a89f": "Les aperçus de dessins s’ouvrent sur le web ou sur ordinateur."
+  "ad8852b7b738a89f": "Les aperçus de dessins s’ouvrent sur le web ou sur ordinateur.",
+  "5529da0fa280fd5f": "Commenter",
+  "38e8a35b2c51e763": "Impossible de faire correspondre cette sélection",
+  "f7c1ba04636b4698": "Sélectionnez du texte dans un même paragraphe, ou appuyez longuement sur un titre ou une ligne.",
+  "e532fa4d373a7f47": "Choisir un passage",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Commenter ", ["label"]],
+  "af7899e312a4e8a6": "Ajouter un commentaire…",
+  "55ea4384a5bea291": "Enregistrer",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commentaire de section"],
+        "other": [["count"], " commentaires de section"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Appuyez longuement pour commenter cette section",
+  "8f836df9bf16df0b": "Commenter la section",
+  "759c072cd90aa78a": "Appuyez longuement pour commenter cette ligne",
+  "306eafdc4f7c7318": "Commenter la ligne",
+  "d707f985db37b8ea": ["Modifier le commentaire : ", ["text"]],
+  "5b24a3932518c9e9": ["Supprimer le commentaire sur ", ["label"]],
+  "359ff224b44b0637": ["Ligne : ", ["row"]],
+  "7cc4f7bad77f0a3f": "Sommaire",
+  "c33e2667518bac9c": "Section"
 }

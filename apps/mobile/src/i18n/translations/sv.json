@@ -17643,5 +17643,32 @@
   "a375dcd0b23c850d": "Förhandsvisning",
   "e85ae7e1fcbabe2b": ["Förhandsvisa ", ["title"]],
   "11d07fb9a5c113af": "Interaktiva vyer öppnas på webben eller datorn.",
-  "ad8852b7b738a89f": "Ritningsförhandsvisningar öppnas på webben eller datorn."
+  "ad8852b7b738a89f": "Ritningsförhandsvisningar öppnas på webben eller datorn.",
+  "5529da0fa280fd5f": "Kommentera",
+  "38e8a35b2c51e763": "Det gick inte att hitta markeringen",
+  "f7c1ba04636b4698": "Markera text inom ett stycke, eller tryck och håll på en rubrik eller rad.",
+  "e532fa4d373a7f47": "Välj stycke",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Kommentera ", ["label"]],
+  "af7899e312a4e8a6": "Lägg till en kommentar…",
+  "55ea4384a5bea291": "Spara",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " avsnittskommentar"],
+        "other": [["count"], " avsnittskommentarer"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Tryck och håll för att kommentera det här avsnittet",
+  "8f836df9bf16df0b": "Kommentera avsnitt",
+  "759c072cd90aa78a": "Tryck och håll för att kommentera den här raden",
+  "306eafdc4f7c7318": "Kommentera rad",
+  "d707f985db37b8ea": ["Redigera kommentar: ", ["text"]],
+  "5b24a3932518c9e9": ["Ta bort kommentar på ", ["label"]],
+  "359ff224b44b0637": ["Rad: ", ["row"]],
+  "7cc4f7bad77f0a3f": "Innehåll",
+  "c33e2667518bac9c": "Avsnitt"
 }

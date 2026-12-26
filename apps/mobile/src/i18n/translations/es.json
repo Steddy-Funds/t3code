@@ -17885,5 +17885,32 @@
   "a375dcd0b23c850d": "Vista previa",
   "e85ae7e1fcbabe2b": ["Vista previa de ", ["title"]],
   "11d07fb9a5c113af": "Las vistas interactivas se abren en la web o en el escritorio.",
-  "ad8852b7b738a89f": "Las vistas previas de dibujos se abren en la web o en el escritorio."
+  "ad8852b7b738a89f": "Las vistas previas de dibujos se abren en la web o en el escritorio.",
+  "5529da0fa280fd5f": "Comentar",
+  "38e8a35b2c51e763": "No se pudo encontrar esa selección",
+  "f7c1ba04636b4698": "Selecciona texto dentro de un párrafo o mantén presionado un encabezado o una fila.",
+  "e532fa4d373a7f47": "Elegir pasaje",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Comentar en ", ["label"]],
+  "af7899e312a4e8a6": "Añade un comentario…",
+  "55ea4384a5bea291": "Guardar",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario de sección"],
+        "other": [["count"], " comentarios de sección"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Mantén presionado para comentar en esta sección",
+  "8f836df9bf16df0b": "Comentar en la sección",
+  "759c072cd90aa78a": "Mantén presionado para comentar en esta fila",
+  "306eafdc4f7c7318": "Comentar en la fila",
+  "d707f985db37b8ea": ["Editar comentario: ", ["text"]],
+  "5b24a3932518c9e9": ["Eliminar comentario en ", ["label"]],
+  "359ff224b44b0637": ["Fila: ", ["row"]],
+  "7cc4f7bad77f0a3f": "Contenido",
+  "c33e2667518bac9c": "Sección"
 }

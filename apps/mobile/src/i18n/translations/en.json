@@ -17460,5 +17460,32 @@
   "a375dcd0b23c850d": "Preview",
   "e85ae7e1fcbabe2b": ["Preview ", ["title"]],
   "11d07fb9a5c113af": "Interactive views open on web or desktop.",
-  "ad8852b7b738a89f": "Drawing previews open on web or desktop."
+  "ad8852b7b738a89f": "Drawing previews open on web or desktop.",
+  "5529da0fa280fd5f": "Comment",
+  "38e8a35b2c51e763": "Couldn't match that selection",
+  "f7c1ba04636b4698": "Select text inside one paragraph, or long-press a heading or row.",
+  "e532fa4d373a7f47": "Choose passage",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Comment on ", ["label"]],
+  "af7899e312a4e8a6": "Add a comment…",
+  "55ea4384a5bea291": "Save",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " section comment"],
+        "other": [["count"], " section comments"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Long press to comment on this section",
+  "8f836df9bf16df0b": "Comment on section",
+  "759c072cd90aa78a": "Long press to comment on this row",
+  "306eafdc4f7c7318": "Comment on row",
+  "d707f985db37b8ea": ["Edit comment: ", ["text"]],
+  "5b24a3932518c9e9": ["Remove comment on ", ["label"]],
+  "359ff224b44b0637": ["Row: ", ["row"]],
+  "7cc4f7bad77f0a3f": "Contents",
+  "c33e2667518bac9c": "Section"
 }

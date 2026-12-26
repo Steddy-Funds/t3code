@@ -12,16 +12,20 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  isWholeSingleRowTable,
   mailTextCommentLabel,
   mailTextCommentsOn,
   mailTextSourceKey,
+  markdownTableQuotesMatch,
   parseMailTextSourceKey,
   parseMarkdownTableQuote,
+  serializeMarkdownTableQuote,
+  serializeMarkdownTableRowQuote,
   withMailTextComment,
   withMailTextCommentsBack,
   withoutMailTextComments,
   withUpdatedMailTextComment,
-} from "./mailTextComments.logic";
+} from "./mailTextComments.ts";
 
 const decodeReply = Schema.decodeUnknownSync(MailReply);
 const hash = MailFile.fields.sha256.make("a".repeat(64));
@@ -78,7 +82,7 @@ const messages = [
 
 const emptyReply: MailReply = { text: "", answers: {}, comments: [], files: [] };
 
-describe("mailTextComments.logic", () => {
+describe("mailTextComments", () => {
   it("adds, updates, removes, and restores text comments on messages and documents while preserving picture pins", () => {
     const withPin: MailReply = {
       ...emptyReply,
@@ -219,19 +223,74 @@ describe("mailTextComments.logic", () => {
       });
     }
     expect(full.comments).toHaveLength(MAIL_REPLY_MAX_COMMENTS);
+
+    // Refuses to re-add a comment id that already landed in a sent user reply
+    const dupAttempt = withMailTextComment(messages, emptyReply, {
+      id: "sent-1",
+      seq: 1,
+      file: null,
+      quote: "Body",
+      start: 0,
+      end: 4,
+      prefix: "",
+      suffix: "",
+      text: "Already sent",
+    });
+    expect(dupAttempt.comments).toEqual([]);
   });
 
-  it("parses table-row quotes and formats row, heading, and passage labels", () => {
-    const rowQuote = [
-      "| Strategy | P99 enqueue |",
-      "| --- | ---: |",
-      "| **Range by region** | 14 ms |",
-    ].join("\n");
-    expect(parseMarkdownTableQuote(rowQuote)).toEqual({
+  it("serializes, parses, and matches table-row quotes and formats row, heading, and passage labels", () => {
+    const rowQuote = serializeMarkdownTableRowQuote(
+      ["Strategy", "P99 enqueue"],
+      ["**Range by region**", "14 ms"],
+      [null, "right"],
+    );
+    expect(rowQuote).toBe(
+      ["| Strategy | P99 enqueue |", "| --- | ---: |", "| **Range by region** | 14 ms |"].join(
+        "\n",
+      ),
+    );
+    const parsed = parseMarkdownTableQuote(rowQuote);
+    expect(parsed).toEqual({
       kind: "row",
       headerCells: ["Strategy", "P99 enqueue"],
       rowCells: ["Range by region", "14 ms"],
     });
+    expect(
+      markdownTableQuotesMatch(
+        rowQuote,
+        "| Strategy | P99 enqueue |\n| --- | --- |\n| Range by region | 14 ms |",
+      ),
+    ).toBe(true);
+    expect(
+      markdownTableQuotesMatch(
+        rowQuote,
+        "| Strategy | P99 enqueue |\n| --- | ---: |\n| Hash by tenant | 11 ms |",
+      ),
+    ).toBe(false);
+
+    const wholeTable = serializeMarkdownTableQuote(
+      ["Strategy", "P99"],
+      [
+        ["Hash", "11 ms"],
+        ["Range", "14 ms"],
+      ],
+      ["left", "right"],
+    );
+    expect(parseMarkdownTableQuote(wholeTable)?.kind).toBe("table");
+    expect(
+      isWholeSingleRowTable(
+        { quote: rowQuote, start: 20, end: 41, prefix: "Strategy P99 enqueue " },
+        parsed!,
+      ),
+    ).toBe(false);
+    expect(
+      isWholeSingleRowTable(
+        { quote: rowQuote, start: 0, end: 42, prefix: "Before table " },
+        parsed!,
+      ),
+    ).toBe(true);
+
     expect(
       mailTextCommentLabel({
         heading: "2. Benchmark Comparison",

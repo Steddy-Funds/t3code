@@ -17961,5 +17961,32 @@
   "a375dcd0b23c850d": "Vorschau",
   "e85ae7e1fcbabe2b": [["title"], " in der Vorschau anzeigen"],
   "11d07fb9a5c113af": "Interaktive Ansichten werden im Web oder auf dem Desktop geöffnet.",
-  "ad8852b7b738a89f": "Zeichnungsvorschauen werden im Web oder auf dem Desktop geöffnet."
+  "ad8852b7b738a89f": "Zeichnungsvorschauen werden im Web oder auf dem Desktop geöffnet.",
+  "5529da0fa280fd5f": "Kommentieren",
+  "38e8a35b2c51e763": "Diese Auswahl konnte nicht zugeordnet werden",
+  "f7c1ba04636b4698": "Wähle Text innerhalb eines Absatzes aus oder drücke lange auf eine Überschrift oder Zeile.",
+  "e532fa4d373a7f47": "Textstelle wählen",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Kommentar zu ", ["label"]],
+  "af7899e312a4e8a6": "Kommentar hinzufügen…",
+  "55ea4384a5bea291": "Speichern",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Abschnittskommentar"],
+        "other": [["count"], " Abschnittskommentare"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Lange drücken, um diesen Abschnitt zu kommentieren",
+  "8f836df9bf16df0b": "Abschnitt kommentieren",
+  "759c072cd90aa78a": "Lange drücken, um diese Zeile zu kommentieren",
+  "306eafdc4f7c7318": "Zeile kommentieren",
+  "d707f985db37b8ea": ["Kommentar bearbeiten: ", ["text"]],
+  "5b24a3932518c9e9": ["Kommentar zu ", ["label"], " entfernen"],
+  "359ff224b44b0637": ["Zeile: ", ["row"]],
+  "7cc4f7bad77f0a3f": "Inhalt",
+  "c33e2667518bac9c": "Abschnitt"
 }

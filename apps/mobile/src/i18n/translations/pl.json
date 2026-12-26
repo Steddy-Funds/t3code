@@ -19250,5 +19250,34 @@
   "a375dcd0b23c850d": "Podgląd",
   "e85ae7e1fcbabe2b": ["Podgląd: ", ["title"]],
   "11d07fb9a5c113af": "Widoki interaktywne otwierają się w przeglądarce lub aplikacji na komputer.",
-  "ad8852b7b738a89f": "Podglądy rysunków otwierają się w przeglądarce lub aplikacji na komputer."
+  "ad8852b7b738a89f": "Podglądy rysunków otwierają się w przeglądarce lub aplikacji na komputer.",
+  "5529da0fa280fd5f": "Skomentuj",
+  "38e8a35b2c51e763": "Nie udało się dopasować tego zaznaczenia",
+  "f7c1ba04636b4698": "Zaznacz tekst w obrębie jednego akapitu albo przytrzymaj nagłówek lub wiersz.",
+  "e532fa4d373a7f47": "Wybierz fragment",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Skomentuj ", ["label"]],
+  "af7899e312a4e8a6": "Dodaj komentarz…",
+  "55ea4384a5bea291": "Zapisz",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " komentarze do sekcji"],
+        "many": [["count"], " komentarzy do sekcji"],
+        "one": [["count"], " komentarz do sekcji"],
+        "other": [["count"], " komentarzy do sekcji"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Przytrzymaj, aby skomentować tę sekcję",
+  "8f836df9bf16df0b": "Skomentuj sekcję",
+  "759c072cd90aa78a": "Przytrzymaj, aby skomentować ten wiersz",
+  "306eafdc4f7c7318": "Skomentuj wiersz",
+  "d707f985db37b8ea": ["Edytuj komentarz: ", ["text"]],
+  "5b24a3932518c9e9": ["Usuń komentarz do ", ["label"]],
+  "359ff224b44b0637": ["Wiersz: ", ["row"]],
+  "7cc4f7bad77f0a3f": "Spis treści",
+  "c33e2667518bac9c": "Sekcja"
 }

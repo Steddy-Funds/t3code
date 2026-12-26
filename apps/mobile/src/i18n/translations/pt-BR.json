@@ -17845,5 +17845,32 @@
   "a375dcd0b23c850d": "Pré-visualização",
   "e85ae7e1fcbabe2b": ["Pré-visualizar ", ["title"]],
   "11d07fb9a5c113af": "Visualizações interativas abrem na web ou no desktop.",
-  "ad8852b7b738a89f": "Pré-visualizações de desenhos abrem na web ou no desktop."
+  "ad8852b7b738a89f": "Pré-visualizações de desenhos abrem na web ou no desktop.",
+  "5529da0fa280fd5f": "Comentar",
+  "38e8a35b2c51e763": "Não foi possível encontrar essa seleção",
+  "f7c1ba04636b4698": "Selecione texto dentro de um parágrafo ou mantenha pressionado um título ou uma linha.",
+  "e532fa4d373a7f47": "Escolher trecho",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Comentar em ", ["label"]],
+  "af7899e312a4e8a6": "Adicione um comentário…",
+  "55ea4384a5bea291": "Salvar",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentário de seção"],
+        "other": [["count"], " comentários de seção"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Mantenha pressionado para comentar nesta seção",
+  "8f836df9bf16df0b": "Comentar na seção",
+  "759c072cd90aa78a": "Mantenha pressionado para comentar nesta linha",
+  "306eafdc4f7c7318": "Comentar na linha",
+  "d707f985db37b8ea": ["Editar comentário: ", ["text"]],
+  "5b24a3932518c9e9": ["Remover comentário em ", ["label"]],
+  "359ff224b44b0637": ["Linha: ", ["row"]],
+  "7cc4f7bad77f0a3f": "Sumário",
+  "c33e2667518bac9c": "Seção"
 }

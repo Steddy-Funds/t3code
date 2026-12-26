@@ -40,7 +40,7 @@ import { useImageAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import type { MailCardOverlayActions } from "./cards/MailCardsContext";
 import {
-  isMailCommentSent,
+  sentMailCommentText,
   useAutosavedCommentEditor,
   useCommentEditorProblemMessage,
 } from "./mailCommentEditor";
@@ -116,6 +116,7 @@ export function MailPictureViewer(props: {
   readonly pictures?: ReadonlyArray<MailPicture> | undefined;
   readonly embedded?: boolean | undefined;
   readonly actionsRef?: RefObject<MailCardOverlayActions | null> | undefined;
+  readonly onEditorClosed?: (() => void) | undefined;
   readonly onClosed: () => void;
 }) {
   const gt = useGT();
@@ -144,9 +145,9 @@ export function MailPictureViewer(props: {
     draft: card,
     sending: pins.sending,
     readOnly: card?.readOnly ?? false,
-    atLimit: card?.isNew === true && pins.comments.length >= MAIL_REPLY_MAX_COMMENTS,
+    atLimit: pins.comments.length >= MAIL_REPLY_MAX_COMMENTS,
     storedText: (id) => pins.comments.find((comment) => comment.id === id)?.text,
-    isSent: (id) => isMailCommentSent(pins.messages, id),
+    sentText: (id) => sentMailCommentText(pins.messages, id),
     save: (draft, text, options) =>
       pins.save(
         {
@@ -160,7 +161,10 @@ export function MailPictureViewer(props: {
         options,
       ),
     remove: (draft) => pins.remove([draft.id]),
-    onClose: () => setCard(null),
+    onClose: () => {
+      setCard(null);
+      props.onEditorClosed?.();
+    },
     flushDraft: pins.flushDraft,
     registerEditor: pins.registerEditor,
   });
@@ -416,7 +420,10 @@ export function MailPictureViewer(props: {
             >
               {cardHeading}
             </Text>
-            {card.kind === "waiting" && pins.canComment && !editor.removedElsewhere ? (
+            {card.kind === "waiting" &&
+            pins.canComment &&
+            !editor.removedElsewhere &&
+            !editor.sentElsewhere ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={gt`Delete pin`}
@@ -433,7 +440,7 @@ export function MailPictureViewer(props: {
               accessibilityRole="button"
               accessibilityLabel={gt`Close`}
               onPress={() => {
-                editor.cancel();
+                editor.saveAndClose();
               }}
               hitSlop={8}
               className="size-9 items-center justify-center rounded-full bg-white/10 active:opacity-70"
@@ -492,7 +499,7 @@ export function MailPictureViewer(props: {
                   disabled={!editor.canSave}
                   onPress={() => {
                     if (!editor.canSave) return;
-                    editor.saveAndClose();
+                    editor.save();
                   }}
                 />
               </View>

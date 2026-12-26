@@ -16,6 +16,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import type { MailCardOverlayActions } from "./cards/MailCardsContext";
 import { isMailCommentSent, type CommentSaveOptions } from "./mailCommentEditor";
@@ -91,6 +92,12 @@ export function MailPinsProvider(
     setOpened(null);
   }, [onFlushDraft, opened, screenActive]);
 
+  const closeIfInactive = useStableCallback(() => {
+    if (screenActive) return;
+    onFlushDraft?.();
+    setOpened(null);
+  });
+
   const pins: MailPins = {
     mailRef,
     machine,
@@ -128,6 +135,7 @@ export function MailPinsProvider(
           pins={pins}
           at={opened}
           actionsRef={viewerActionsRef}
+          onEditorClosed={closeIfInactive}
           onClosed={() => setOpened(null)}
         />
       ) : null}

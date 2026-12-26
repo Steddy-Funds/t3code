@@ -23971,6 +23971,8 @@
   "8a87fc86137536a5": "Feuilles",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Aperçu limité à 1 000 pages.",
+  "cb3c370029f3b349": "Couldn't save dictated reply: too long for one message",
+  "7b4549a40d8164d1": "Couldn't save dictated reply",
   "3cc486f46aa4c995": "Paire précédente",
   "87f7df408602b76f": "Paire suivante",
   "76849f77dcd74b79": "Avant",
@@ -28687,6 +28689,8 @@
   "1f8f9f8881e49dfb": "Impossible de charger",
   "5da611e4cc8a97a8": "Message d'origine",
   "b73ae6607294e30c": ["Voir la ligne ", ["row"]],
+  "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
+  "5e1682bc422e336e": "Only one mail is left in this bundle. Click the button on this mail to send it.",
   "dc0b5eb975b1bfa8": [
     "Trop long pour un seul message. Raccourcissez la réponse commune ou la note de la ligne ",
     ["row"],
@@ -28710,6 +28714,12 @@
   "98a064e1084afe47": "Un courrier a quitté ce lot avant l’envoi. Vérifiez les lignes restantes, puis renvoyez.",
   "ab405c12a2e8d091": ["Rien n’a été envoyé : « ", ["mail"], " » a changé"],
   "5df476d5d291cc2a": "Vérifiez la ligne mise à jour, puis renvoyez.",
+  "a7f35d2f24cb7601": [
+    "You left \"",
+    ["bundle"],
+    "\" before dictation finished. Your words were kept in the draft."
+  ],
+  "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
   "f4d0727fc3f4e9ae": ["La ligne ", ["row"], " (« ", ["mail"], " ») n’a rien à envoyer"],
   "a380f41a89c32b6a": "Répondez à cette ligne ou ajoutez une note dans le champ de réponse, puis renvoyez.",
   "1d09e159cbfe5117": ["Vérifiez votre réponse à la ligne ", ["row"], " et réessayez."],
@@ -28720,5 +28730,18 @@
     ["row"],
     " ne propose plus cette action. Choisissez une autre option ou modifiez votre réponse avant d’envoyer."
   ],
+  "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "Couldn't restore ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " picked action"],
+        "other": [["count"], " picked actions"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
   "e64d0e82ac82a7db": ["Terminé (", ["count"], ")"]
 }

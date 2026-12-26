@@ -23933,6 +23933,8 @@
   "8a87fc86137536a5": "Tabellenblätter",
   "397d7cee615a9376": [["count"], "+ Seiten"],
   "36e79f10e316305e": "Vorschau auf 1.000 Seiten begrenzt.",
+  "cb3c370029f3b349": "Couldn't save dictated reply: too long for one message",
+  "7b4549a40d8164d1": "Couldn't save dictated reply",
   "3cc486f46aa4c995": "Vorheriges Paar",
   "87f7df408602b76f": "Nächstes Paar",
   "76849f77dcd74b79": "Vorher",
@@ -28638,6 +28640,8 @@
   "1f8f9f8881e49dfb": "Konnte nicht geladen werden",
   "5da611e4cc8a97a8": "Originalnachricht",
   "b73ae6607294e30c": ["Zeile ", ["row"], " ansehen"],
+  "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
+  "5e1682bc422e336e": "Only one mail is left in this bundle. Click the button on this mail to send it.",
   "dc0b5eb975b1bfa8": [
     "Zu lang für eine Nachricht. Kürze die gemeinsame Antwort oder die Notiz in Zeile ",
     ["row"],
@@ -28661,6 +28665,12 @@
   "98a064e1084afe47": "Eine Mail hat dieses Paket vor dem Senden verlassen. Prüfe die übrigen Zeilen und sende erneut.",
   "ab405c12a2e8d091": ["Es wurde nichts gesendet: „", ["mail"], "“ hat sich geändert"],
   "5df476d5d291cc2a": "Prüfe die aktualisierte Zeile und sende erneut.",
+  "a7f35d2f24cb7601": [
+    "You left \"",
+    ["bundle"],
+    "\" before dictation finished. Your words were kept in the draft."
+  ],
+  "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
   "f4d0727fc3f4e9ae": ["Zeile ", ["row"], " („", ["mail"], "“) hat nichts zu senden"],
   "a380f41a89c32b6a": "Beantworte diese Zeile oder füge eine Notiz im Eingabefeld hinzu und sende dann erneut.",
   "1d09e159cbfe5117": ["Prüfe deine Antwort in Zeile ", ["row"], " und versuche es erneut."],
@@ -28677,5 +28687,18 @@
     ["row"],
     " bietet diese Aktion nicht mehr an. Wähle eine andere Option oder bearbeite deine Antwort vor dem Senden."
   ],
+  "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "Couldn't restore ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " picked action"],
+        "other": [["count"], " picked actions"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
   "e64d0e82ac82a7db": ["Fertig (", ["count"], ")"]
 }

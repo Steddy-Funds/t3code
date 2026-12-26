@@ -23663,6 +23663,8 @@
   "8a87fc86137536a5": "Blad",
   "397d7cee615a9376": [["count"], "+ sidor"],
   "36e79f10e316305e": "Förhandsvisningen är begränsad till 1 000 sidor.",
+  "cb3c370029f3b349": "Couldn't save dictated reply: too long for one message",
+  "7b4549a40d8164d1": "Couldn't save dictated reply",
   "3cc486f46aa4c995": "Föregående par",
   "87f7df408602b76f": "Nästa par",
   "76849f77dcd74b79": "Före",
@@ -28273,6 +28275,8 @@
   "1f8f9f8881e49dfb": "Kunde inte läsas in",
   "5da611e4cc8a97a8": "Ursprungligt meddelande",
   "b73ae6607294e30c": ["Visa rad ", ["row"]],
+  "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
+  "5e1682bc422e336e": "Only one mail is left in this bundle. Click the button on this mail to send it.",
   "dc0b5eb975b1bfa8": [
     "För långt för ett meddelande. Korta ner det gemensamma svaret eller anteckningen på rad ",
     ["row"],
@@ -28296,6 +28300,12 @@
   "98a064e1084afe47": "Ett mejl lämnade den här bunten innan det skickades. Granska de kvarvarande raderna och skicka igen.",
   "ab405c12a2e8d091": ["Inget skickades: \"", ["mail"], "\" ändrades"],
   "5df476d5d291cc2a": "Granska den uppdaterade raden och skicka igen.",
+  "a7f35d2f24cb7601": [
+    "You left \"",
+    ["bundle"],
+    "\" before dictation finished. Your words were kept in the draft."
+  ],
+  "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
   "f4d0727fc3f4e9ae": ["Rad ", ["row"], " (”", ["mail"], "”) har inget att skicka"],
   "a380f41a89c32b6a": "Svara på den här raden eller lägg till en anteckning i svarsfältet och skicka igen.",
   "1d09e159cbfe5117": ["Kontrollera ditt svar på rad ", ["row"], " och försök igen."],
@@ -28306,5 +28316,18 @@
     ["row"],
     " erbjuder inte längre den här åtgärden. Välj ett annat alternativ eller redigera ditt svar innan du skickar."
   ],
+  "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "Couldn't restore ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " picked action"],
+        "other": [["count"], " picked actions"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
   "e64d0e82ac82a7db": ["Klar (", ["count"], ")"]
 }

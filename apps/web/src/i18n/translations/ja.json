@@ -22796,6 +22796,8 @@
   "8a87fc86137536a5": "シート",
   "397d7cee615a9376": [["count"], " ページ以上"],
   "36e79f10e316305e": "プレビューは 1,000 ページまでに限られます。",
+  "cb3c370029f3b349": "Couldn't save dictated reply: too long for one message",
+  "7b4549a40d8164d1": "Couldn't save dictated reply",
   "3cc486f46aa4c995": "前のペア",
   "87f7df408602b76f": "次のペア",
   "76849f77dcd74b79": "変更前",
@@ -27313,6 +27315,8 @@
   "1f8f9f8881e49dfb": "読み込めませんでした",
   "5da611e4cc8a97a8": "元のメッセージ",
   "b73ae6607294e30c": ["行 ", ["row"], " を表示"],
+  "e3f0ce00e70cd833": ["\"", ["action"], "\" wasn't kept"],
+  "5e1682bc422e336e": "Only one mail is left in this bundle. Click the button on this mail to send it.",
   "dc0b5eb975b1bfa8": [
     "1件のメッセージとして長すぎます。共通の返信または行 ",
     ["row"],
@@ -27336,6 +27340,12 @@
   "98a064e1084afe47": "送信前にメールがこのバンドルから外れました。残りの行を確認してからもう一度送信してください。",
   "ab405c12a2e8d091": ["何も送信されていません。「", ["mail"], "」が変更されました"],
   "5df476d5d291cc2a": "更新された行を確認してからもう一度送信してください。",
+  "a7f35d2f24cb7601": [
+    "You left \"",
+    ["bundle"],
+    "\" before dictation finished. Your words were kept in the draft."
+  ],
+  "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
   "f4d0727fc3f4e9ae": ["行 ", ["row"], "（「", ["mail"], "」）に送信する内容がありません"],
   "a380f41a89c32b6a": "この行に回答するか、入力欄にメモを追加してから、もう一度送信してください。",
   "1d09e159cbfe5117": ["行 ", ["row"], " の回答を確認して、もう一度お試しください。"],
@@ -27346,5 +27356,18 @@
     ["row"],
     " ではこのアクションが提供されなくなりました。別の選択肢を選ぶか、返信を編集してから送信してください。"
   ],
+  "440c5a411de1221f": ["\"", ["action"], "\" on \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "Couldn't restore ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " picked action"],
+        "other": [["count"], " picked actions"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
   "e64d0e82ac82a7db": ["完了 (", ["count"], ")"]
 }

@@ -6131,6 +6131,8 @@
       }
     ]
   ],
+  "e4a7f1518d581cbb": "Erbjöd snabbåtgärder",
+  "bc2470c18eff3d91": "Försökte erbjuda snabbåtgärder",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7758,6 +7760,7 @@
   "65dacd78e64ee408": "Den här webbläsaren kan inte avkoda enhetens ström (WebCodecs är inte tillgängligt).",
   "d3136d981487784d": "Din DNS eller brandvägg kanske blockerar T3 Connect. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
+  "8926458a96d123cb": "Den snabbåtgärden erbjuds inte längre. Inget skickades.",
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
@@ -8351,6 +8354,14 @@
   "c1600e511e771dce": ["Miljön ", ["environmentId"], " är inte ansluten."],
   "706d2488c425d873": "Inloggningar och nycklar för kommandon i det här projektets sandlådor. En agent anger det värde som ett kommando behöver, och kommandot får det som en miljövariabel.",
   "2839fda8f264bc95": "Använd bokstäver, siffror och understreck, och börja inte med en siffra.",
+  "6ab220a47fc9da98": "Skal och andra program använder själva det här namnet. Välj ett annat.",
+  "7ca8872969111be0": "T3 Code eller en agent använder själv det här namnet. Välj ett annat.",
+  "abbcb5a546445722": "Ange en sökväg som börjar med / och bara har bokstäver, siffror och . _ ~ / -",
+  "d9cd1defd2829680": "Trådens egen nyckel",
+  "05f2a29daf51d07e": "Gatewayens adress",
+  "d8ba83559e598953": "Ett tomt värde",
+  "2ba71d4b421cd138": "T3 Code anger inte det här värdet. Använd nyckeln, adressen eller inget.",
+  "ce0698ebfef7e6fb": ["Gatewayens adress, sedan ", ["path"]],
   "a25bd35d23a77e9a": "Ett kommando använder redan det här namnet. Välj ett annat.",
   "9be7fe1b4a4908ea": ["Ange ", ["min"], " till ", ["max"], " tecken."],
   "919ef6f81dd41eb6": "Vilar",
@@ -10881,6 +10892,9 @@
   "b45f9c97ff41e89b": "Webb",
   "754ba940c1d26125": "Tråden är inte längre tillgänglig",
   "fa3ff3772d3cb1ba": "Tråd på en annan dator",
+  "2e1faaa18f472048": "Appanrop",
+  "a4fe0feb7507cc1c": ["Appanrop: ", ["label"]],
+  "cb112b6c3c6326b8": "Övriga appanrop",
   "12d674532011b38f": [
     [
       "threads",
@@ -10911,6 +10925,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Appanrop till ", ["model"], " har inget pris"],
   "2a69e5a7c987613a": "Datoranvändning",
   "cade4b3919fbf44c": "Kör JavaScript",
   "406c5498b85143cb": ["Färdighet: ", ["name"]],
@@ -12678,6 +12693,14 @@
   ],
   "97dc8d17b7903d75": "Uppdatera",
   "29ae57a173db626e": "Ingen nyare version är tillgänglig än.",
+  "7ac188b474401a46": "Kunde inte spara variablerna",
+  "373a431aa984e70d": "Lägg till en variabel",
+  "b80aee6a7a3b1f15": "Sökväg efter adressen (valfritt)",
+  "fdeff5b932246f75": "Nästa",
+  "9ae3279ec45de26c": ["Projektet har redan ", ["name"], "."],
+  "a62038f663ebc6b7": "Ta bort",
+  "4f98a58a8f112e36": "Lägg till variabel",
+  "f274820b4705cd3e": ["Använd ", ["file"]],
   "4e75e24839ff0af8": ["Ta bort ", ["name"], " från projektet"],
   "37e80263a4e725ab": "Ta bort",
   "81ab183754e08ba1": ["Låt agenter använda ", ["name"]],
@@ -12796,6 +12819,8 @@
   "ece74a6a5db59887": ["Kunde inte ta bort ”", ["project"], "”"],
   "631cdfb02e12bd33": "Avarkivera projekt",
   "ae211d5b43d0bd29": "Döljer projektet i projektväljare. Trådar och filer behålls.",
+  "1adf67467381f999": "Variabler för appar",
+  "88e3b5061772e02d": ["Variabler för appar · ", ["environment"]],
   "fbc4eeaff3065c7c": "Fara",
   "728196a992e71c49": "Ta bort projektet överallt",
   "d58cd2a76b084587": "Tar bort den valda datorns utcheckningsposter och deras trådar. Andra datorer och filer på disken berörs inte.",
@@ -12823,8 +12848,15 @@
   "fa38c677c3af4f00": "Projektet har ingen utcheckning i de valda anslutna miljöerna. Ändra filtret ovan.",
   "4614a422f1430cd7": "Namn",
   "89c5ab924f851b78": "Ta bort utcheckning",
+  "923433741e1c10a2": "Ansluten",
   "e127a4080352792f": "Anslut för att läsa in modeller",
   "4a5edce8eacf5f5a": "Ta bort ofullständig anslutning",
+  "df97f92a03d0354e": "Koppla från?",
+  "d9713e074eda1c8e": [
+    "Pågående trådar som använder den här anslutningen på ",
+    ["environment"],
+    " stoppas. Trådhistoriken behålls."
+  ],
   "76a590ec14e574b9": "Kunde inte öppna leverantörens dokumentation.",
   "59c47b8b26ebf553": ["Kontoalternativ för ", ["provider"]],
   "0f76020eb2fe072e": ["Logga in på ", ["provider"]],
@@ -13765,6 +13797,7 @@
   "75231e5de78863d0": [["count"], " från ", ["agent"]],
   "dc39128e395b598d": "Post som väntar på dig",
   "e258bd4d3514b68d": "Skrivs…",
+  "f4ce0502b73e35f7": "Åtgärd",
   "877ca58843c48db2": [
     ["count", "plural", { "one": [["count"], " skärmbild"], "other": [["count"], " skärmbilder"] }]
   ],
@@ -13792,6 +13825,7 @@
   "ebe3477ac28e88c4": [["machine"], " har ingen länk till ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " godtar inte längre länken från ", ["machine"], "."],
   "dbaab74eea17a386": ["Länken från ", ["machine"], " till ", ["mailbox"], " kan bara läsa."],
+  "a324005e22f130ed": ["Finns inte längre på ", ["mailbox"], ". Bara agenten kan skicka igen."],
   "81c67441d144d672": [["mailbox"], " behöver en nyare version av T3 Code."],
   "264279d1a57e78f0": [
     [
@@ -15451,6 +15485,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skapade ", ["count"], " appnyckel"],
+        "other": ["Skapade ", ["count"], " appnycklar"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skapa ", ["count"], " appnyckel"],
+        "other": ["Försökte skapa ", ["count"], " appnycklar"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -15535,6 +15589,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "För en app som själv anropar modeller, till exempel en eval eller ett skript. En agents skal får de här variablerna med en egen gateway-nyckel för tråden, så appens anrop räknas på den tråden.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

@@ -2,6 +2,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import { assert, describe, it } from "@effect/vitest";
 import {
   type ChatAttachment,
+  ComposerContextId,
   ContextHandoffId,
   MessageId,
   ProviderDriverKind,
@@ -14,6 +15,7 @@ import {
   type OrchestrationV2HistoricalMessage,
   type OrchestrationV2ProviderThread,
 } from "@t3tools/contracts";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -29,6 +31,7 @@ import {
   selectHistory,
   historicalMessage,
 } from "@t3tools/provider-core/server/handoffBudget";
+import { THEY_SAY } from "../mailbox/mailReplyMessage.ts";
 import { projectContextHandoffForWire } from "./WireProjection.ts";
 import {
   deliverContextHandoffs,
@@ -869,5 +872,33 @@ describe("handoff delivery", () => {
     assert.deepEqual(sent("user", reply), [reply, undefined]);
     assert.deepEqual(sent("agent", reply, 0), [reply, 0]);
     assert.deepEqual(sent("user", "/goal run $deploy", 0), ["/goal run $\u2060deploy", 0]);
+  });
+
+  it("ends a mail answer on the user's words, with their pin before them", () => {
+    const typed = "Run $deploy on @notes.md";
+    const pin = {
+      version: 1 as const,
+      contextId: ComposerContextId.make("review-comment_pin"),
+      label: "pin 1 on home.png",
+      kind: "review-comment" as const,
+      sectionId: "mail:1:1",
+      sectionTitle: "Mail comment",
+      filePath: "home.png",
+      startIndex: 0,
+      endIndex: 0,
+      rangeLabel: "pin 1",
+      text: "Too small",
+      diff: "",
+    };
+    const text = `The user answered your mail.\n\n${formatComposerContextReference(pin)}\n\n${THEY_SAY}\n\n${typed}`;
+    const context = { version: 1 as const, records: [pin], typedLength: typed.length };
+    const provided = messageTextForProvider(
+      { id: "mail-reply:1", createdBy: "user", creationSource: "web", text, context },
+      { reviewReplies: true },
+    );
+    assert.include(provided, "Too small");
+    assert.notInclude(provided, "reply_to_review_comment");
+    assert.isTrue(provided.endsWith(typed), provided);
+    assert.equal(typedLengthOf({ text, context }, provided), typed.length);
   });
 });

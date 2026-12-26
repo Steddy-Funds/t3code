@@ -1,12 +1,10 @@
 import {
-  mailAgentName,
   mailMachine,
   mailQueue,
   mailToOpenNext,
 } from "@t3tools/client-runtime/state/mailbox";
 import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import type { EnvironmentId, MailDetail, MailId, MailSummary } from "@t3tools/contracts";
-import { textDirection } from "@t3tools/shared/textDirection";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
 import { useCallback, useRef, useState, type ReactNode } from "react";
@@ -21,7 +19,6 @@ import {
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 
 import { useComposerBottomInset } from "../../components/ComposerSurface";
-import { RelativeTime } from "../../components/RelativeTime";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -47,6 +44,7 @@ import { MailDelayedNotice, useMailDelayMenu } from "./MailDelay";
 import { MailDetailsPane } from "./MailDetailsPane";
 import { changeMailDraft } from "./mailDraft";
 import { MailGuidelines } from "./MailGuidelines";
+import { MailHeading } from "./MailHeading";
 import { MailIcon } from "./MailIcon";
 import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
@@ -342,7 +340,6 @@ function MailBody(props: {
   const { environmentId } = control.mailRef;
   const [first] = mail.messages;
   const isBeingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
-  const titleDir = textDirection(mail.title);
   const bodyText =
     first.by === "agent"
       ? showOriginal || mail.written === null
@@ -359,21 +356,7 @@ function MailBody(props: {
         <View className="mt-1 shrink-0">
           <MailIcon icon={mail.icon} origin={mail.origin} size={24} />
         </View>
-        <View className="min-w-0 flex-1 gap-1">
-          <Text
-            accessibilityRole="header"
-            textRole="title"
-            className="font-t3-bold text-foreground"
-            style={titleDir ? { writingDirection: titleDir } : undefined}
-          >
-            {mail.title}
-          </Text>
-          <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
-            {mailAgentName(mail.origin)}
-            {" · "}
-            <RelativeTime timestamp={mail.sentAt} />
-          </Text>
-        </View>
+        <MailHeading mail={mail} />
       </View>
 
       <View className="gap-4 pt-4">

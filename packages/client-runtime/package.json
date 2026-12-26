@@ -645,6 +645,10 @@
       "types": "./src/state/threadWorkflows.ts",
       "default": "./src/state/threadWorkflows.ts"
     },
+    "./state/quick-actions": {
+      "types": "./src/state/quickActions.ts",
+      "default": "./src/state/quickActions.ts"
+    },
     "./state/composer-dispatch": {
       "types": "./src/state/composerDispatch.ts",
       "default": "./src/state/composerDispatch.ts"
@@ -977,6 +981,10 @@
       "types": "./src/state/computeRun.ts",
       "default": "./src/state/computeRun.ts"
     },
+    "./state/model-env": {
+      "types": "./src/state/modelEnv.ts",
+      "default": "./src/state/modelEnv.ts"
+    },
     "./state/saved-values": {
       "types": "./src/state/savedValues.ts",
       "default": "./src/state/savedValues.ts"
@@ -1036,6 +1044,10 @@
     "./state/mailFiles": {
       "types": "./src/state/mailFiles.ts",
       "default": "./src/state/mailFiles.ts"
+    },
+    "./state/mailNotifications": {
+      "types": "./src/state/mailNotifications.ts",
+      "default": "./src/state/mailNotifications.ts"
     },
     "./state/mailQuestions": {
       "types": "./src/state/mailQuestions.ts",

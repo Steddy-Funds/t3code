@@ -1,3 +1,4 @@
+import * as GatewayKeys from "../../gatewayBudget/GatewayKeys.ts";
 import {
   ComputeClientRequestId,
   type ComputeFailure,
@@ -218,6 +219,7 @@ const make = Effect.gen(function* () {
   const git = yield* HandoffGit.HandoffGit;
   const taskFolders = yield* TaskFolders.TaskFolders;
   const compute = yield* ComputeService;
+  const gatewayKeys = yield* GatewayKeys.GatewayKeys;
   const httpClient = yield* HttpClient.HttpClient;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -915,11 +917,13 @@ const make = Effect.gen(function* () {
         : extras.some((extra) => extra.commit !== null && extra.lfs)
           ? ` Some moved subagent branches contain Git LFS pointers. ${LFS_DOWNLOAD_GUIDANCE}`
           : "";
+      const gatewayKey = yield* gatewayKeys.nameFor(threadId);
       const importArgs = {
         source: {
           environmentId: hereId,
           threadId,
           handoffId: handoff.handoffId,
+          ...(gatewayKey !== "own" && { gatewayKey }),
         },
         ...(scratch === undefined ? { projectId } : { scratch }),
         title: thread.title,

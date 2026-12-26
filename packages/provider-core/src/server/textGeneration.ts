@@ -9,6 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
+import type * as Redacted from "effect/Redacted";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
 import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
@@ -77,6 +78,7 @@ export interface ThreadTitleGenerationInput {
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
   isAvailabilityCheck?: boolean | undefined;
+  gatewayKey?: Redacted.Redacted<string> | undefined;
 }
 
 export interface ThreadTitleGenerationResult {

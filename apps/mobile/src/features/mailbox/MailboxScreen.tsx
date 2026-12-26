@@ -547,6 +547,9 @@ export function useMailTagLabel(mail: MailSummary): string | null {
   if (tag.kind === "external") {
     return gt({ context: "mail from an agent outside this app" })`External`;
   }
+  if (tag.kind === "fix") {
+    return gt({ context: "mail about something that went wrong" })`Fix`;
+  }
   if (tag.kind === "pictures") {
     return gt`${plural(
       { count: tag.count },

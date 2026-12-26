@@ -483,6 +483,7 @@ function MailPinLayer({
           x={card.x}
           y={card.y}
           finalFocus={false}
+          opaque
           onClose={(reason) => (reason === "escape-key" ? onCard(null) : onLeaveCard())}
         >
           <div className="flex min-h-9 items-center justify-between gap-2 px-3 pt-1 text-xs font-medium text-muted-foreground">

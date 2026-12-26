@@ -119,7 +119,9 @@ export function mailTakesDone({
 }: Pick<MailDetail, "status"> & { readonly messages: MailMessages }): boolean {
   if (status.state !== "open" && status.state !== "delayed") return false;
   const { questions, actions } = mailOpenAsks(messages);
-  return questions.length === 0 && (actions.length === 0 || messages.some(isUserMessage));
+  const newestOffersActions = (messages.findLast(isAgentMessage)?.actions ?? []).length > 0;
+  if (questions.length > 0 || newestOffersActions) return false;
+  return actions.length === 0 || messages.some(isUserMessage);
 }
 
 export const mailFileNamesInUse = (messages: MailMessages, reply: MailReply): ReadonlySet<string> =>

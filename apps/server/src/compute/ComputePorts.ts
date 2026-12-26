@@ -405,6 +405,10 @@ export interface ComputeWorkspacePort {
   readonly skillDisabled: (threadId: ThreadId, name: string) => Result<boolean>;
   /** Those of the thread's project, also the ones its agents may not use. */
   readonly savedValues: (threadId: ThreadId) => Result<ReadonlyArray<ComputeSavedValue>>;
+  readonly appVariables: (
+    threadId: ThreadId,
+    from: "this-machine" | "a-sandbox",
+  ) => Result<Readonly<Record<string, string>>>;
   /** A save without the files that hold one, also a value that was saved after it. */
   readonly withoutValues: (
     threadId: ThreadId,

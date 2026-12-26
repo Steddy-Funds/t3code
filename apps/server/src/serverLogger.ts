@@ -1,4 +1,5 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { maskAppKeys } from "@t3tools/shared/maskAppKeys";
 import * as SharedObservability from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -15,7 +16,11 @@ import * as OtlpExportFailures from "./observability/OtlpExportFailures.ts";
 // HTTP errors logged with --log-ws-events carry the request URL and its connection ticket.
 const redactingCredentials = <Output>(logger: Logger.Logger<unknown, Output>) =>
   Logger.make<unknown, Output>((options) =>
-    logger.log({ ...options, cause: SharedObservability.redactCauseCredentials(options.cause) }),
+    logger.log({
+      ...options,
+      message: maskAppKeys(options.message),
+      cause: SharedObservability.redactCauseCredentials(options.cause),
+    }),
   );
 
 // consolePretty collapses Cause fields via util.inspect; render them with Cause.pretty like standalone arguments.

@@ -11,6 +11,7 @@ import {
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { SHELL_EXPORTS, USERS_FILE } from "../../modelEnv/claudeShell.ts";
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
 
@@ -80,6 +81,11 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
     CLAUDE_CODE_ENTRYPOINT: "t3-code",
   };
   for (const name of CLAUDE_HOST_SESSION_VARIABLES) delete baseEnvironment[name];
+  if (SHELL_EXPORTS in baseEnvironment) {
+    delete baseEnvironment.CLAUDE_ENV_FILE;
+    delete baseEnvironment[SHELL_EXPORTS];
+    delete baseEnvironment[USERS_FILE];
+  }
   // The desktop runs the server as Node through Electron. Commands Claude runs inherit its env, so
   // an Electron app they start (T3 Code itself, VS Code) would run as Node and exit.
   delete baseEnvironment.ELECTRON_RUN_AS_NODE;

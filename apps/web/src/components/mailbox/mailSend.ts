@@ -203,12 +203,7 @@ export const sendMailReply = (
       mailId: ref.mailId,
       messageId: MailMessageId.make(randomUUID()),
       lastSeen,
-      reply: await withMarkedCopies({
-        environmentId: ref.environmentId,
-        mailId: ref.mailId,
-        messages: mail.messages,
-        reply: typed,
-      }),
+      reply: await withMarkedCopies({ ...ref, messages: mail.messages, reply: typed }),
     };
     const problem = replyProblem(mail.messages, message.reply);
     if (problem !== null) return { state: "refused", why: problem };

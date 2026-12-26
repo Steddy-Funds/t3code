@@ -6,6 +6,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 
 import { scrubSecrets } from "../feedback/scrubFeedback.ts";
+import { mailReplyWords } from "../mailbox/mailReplyWords.ts";
 
 /*
  * A message holds more than its author's own words: passages they quote, a pull request comment
@@ -53,7 +54,7 @@ export function shorten(text: string, max: number): string {
 }
 
 // Scrubbed whole: a cut through a secret would leave a piece no pattern recognizes.
-const fit = (text: string, max: number) => shorten(scrubSecrets(text.trim()), max);
+export const fit = (text: string, max: number) => shorten(scrubSecrets(text.trim()), max);
 const passage = (text: string) => fit(text, PASSAGE_CHARS).replace(/^/gmu, "> ");
 
 type ContextRecord = NonNullable<OrchestrationV2ConversationMessage["context"]>["records"][number];
@@ -87,12 +88,21 @@ function attachedComment(record: ContextRecord): string | null {
  * its own limit, so a long message pushes none of them out.
  */
 export function writtenOut({ text, context }: OrchestrationV2ConversationMessage): string {
-  const quotes: Array<string> = [];
+  const clicked = context?.quickAction;
+  const buttonLabel = clicked === undefined ? [] : [clicked.label];
+  const quotes: Array<string> =
+    clicked?.says === undefined
+      ? []
+      : [`${label("the message its button sent, in the agent's words")}\n${passage(clicked.says)}`];
+  const passagesBefore = quotes.length;
   let typed = "";
   let end = 0;
-  const source = stripAttachmentOnlyBootstrapPrompt(text);
+  const source =
+    clicked === undefined
+      ? stripAttachmentOnlyBootstrapPrompt(text)
+      : text.slice(text.length - (context?.typedLength ?? 0));
   for (const { citation, start, end: next } of collectAssistantCitations(source)) {
-    const name = label(`passage ${quotes.length + 1}`);
+    const name = label(`passage ${quotes.length - passagesBefore + 1}`);
     const comment =
       citation.comment === undefined ? "" : `\n${fit(citation.comment, COMMENT_CHARS)}`;
     quotes.push(`${name}\n${passage(citation.text)}${comment}`);
@@ -105,8 +115,27 @@ export function writtenOut({ text, context }: OrchestrationV2ConversationMessage
       : label(reference.label),
   );
   const comments = (context?.records ?? []).flatMap((record) => attachedComment(record) ?? []);
-  return [fit(typed, TYPED_CHARS), ...quotes, ...comments].join("\n\n").trim();
+  return [...buttonLabel, fit(typed, TYPED_CHARS), ...quotes, ...comments].join("\n\n").trim();
 }
+
+export const mailReplyWrittenOut = (message: OrchestrationV2ConversationMessage) => {
+  const { answers, strayComments, typed } = mailReplyWords(
+    message.text,
+    message.context?.typedLength ?? 0,
+  );
+  return {
+    hasAnswers: answers.length > 0,
+    text: [
+      ...answers.map(({ question, answer }) => `Q: ${question}\nA: ${fit(answer, COMMENT_CHARS)}`),
+      writtenOut({ ...message, text: typed }),
+      ...strayComments.map(
+        ({ about, text }) => `${label(`comment on ${about}`)}\n${fit(text, COMMENT_CHARS)}`,
+      ),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
+};
 
 const PAGE_INPUT = "Page input from site ";
 

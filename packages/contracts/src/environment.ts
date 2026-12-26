@@ -115,6 +115,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   sideChats: Schema.optionalKey(Schema.Boolean),
   /** Review comments pinned on images: older servers drop the `image` anchor. */
   imageComments: Schema.optionalKey(Schema.Boolean),
+  threadArtifacts: Schema.optionalKey(Schema.Boolean),
   vcsBranchStatus: Schema.optionalKey(Schema.Boolean),
   /** Every protocol-2 server sends this; older mobile builds still read it. */
   inlineMessageContext: Schema.optionalKey(Schema.Boolean),
@@ -253,6 +254,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   computeV1: Schema.optionalKey(Schema.Boolean),
   /** Keeps `savedValues` of a project and gives them to commands in its sandboxes. */
   savedValues: Schema.optionalKey(Schema.Boolean),
+  /** Gives agents' shells the variables of a project's `modelEnv`. */
+  modelEnv: Schema.optionalKey(Schema.Boolean),
   computeAdapterV1: Schema.optionalKey(Schema.Boolean),
   /** Packs what a sandbox built, and takes such files for this machine. */
   computeDeployV1: Schema.optionalKey(Schema.Boolean),
@@ -287,6 +290,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   processSigterm: Schema.optionalKey(Schema.Boolean),
   /** Saves and runs `load` scheduled tasks; older servers reject the schedule on decode. */
   loadSchedules: Schema.optionalKey(Schema.Boolean),
+  spareTokens: Schema.optionalKey(Schema.Boolean),
   /** Runs the built-in auto-buckets task and saves `machineResources.autoBuckets`; older servers drop the key. */
   machineAutoBuckets: Schema.optionalKey(Schema.Boolean),
   /** Writes guard.json and the `t3 guard` launcher, injects `T3CODE_GUARD`, and saves `machineResources.loadManagement`. */

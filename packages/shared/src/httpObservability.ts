@@ -1,3 +1,4 @@
+import { PEER_LINK_MAIL_KEY_HEADER } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Headers from "effect/http/Headers";
@@ -7,7 +8,12 @@ export const layer = Layer.mergeAll(
   Layer.effect(
     Headers.CurrentRedactedNames,
     // `expo-session` carries the `eas login` session secret on Expo API requests.
-    Effect.map(Headers.CurrentRedactedNames, (names) => [...names, "dpop", "expo-session"]),
+    Effect.map(Headers.CurrentRedactedNames, (names) => [
+      ...names,
+      "dpop",
+      "expo-session",
+      PEER_LINK_MAIL_KEY_HEADER,
+    ]),
   ),
   Layer.effect(
     UrlParams.CurrentRedactedNames,

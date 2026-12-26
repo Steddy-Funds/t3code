@@ -1,5 +1,6 @@
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@t3tools/contracts";
@@ -48,6 +49,7 @@ export interface Request<S extends Schema.Top> {
       }
     | undefined;
   readonly isAvailabilityCheck?: boolean | undefined;
+  readonly gatewayKey?: Redacted.Redacted<string> | undefined;
 }
 
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
@@ -210,6 +212,7 @@ export function fromRunner(
       modelSelection: input.modelSelection,
       attachments: input.attachments,
       isAvailabilityCheck: input.isAvailabilityCheck,
+      gatewayKey: input.gatewayKey,
       ...buildThreadTitlePrompt({
         message: input.message,
         projectTitle: input.projectTitle,

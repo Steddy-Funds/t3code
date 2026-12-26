@@ -26,6 +26,7 @@ import { defineSecretProviderDriver } from "@t3tools/secret-provider-core/server
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { defineSecretProvider } from "@t3tools/secret-provider-core/shared/definition";
 import * as DateTime from "effect/DateTime";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -758,6 +759,7 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
           // No card and no stored copy: the thread never hears of it.
           assert.deepEqual(dispatched, []);
           assert.deepEqual(yield* storedValues, []);
+          yield* fs.utimes(file, 5, 5);
           // A retry with the same key gets the same file, unchanged even if the value differs.
           assert.equal(
             yield* service.savePasted({
@@ -767,6 +769,10 @@ it.effect("a pasted secret goes straight to an owner-only file, with no card", (
               value: "other",
             }),
             file,
+          );
+          assert.equal(
+            Option.getOrThrow((yield* fs.stat(file)).mtime).getTime(),
+            yield* Clock.currentTimeMillis,
           );
           assert.equal(yield* fs.readFileString(file), pasted);
           // Another key, or the same key from another provider session, gets its own file.

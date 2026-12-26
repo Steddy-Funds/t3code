@@ -6078,6 +6078,8 @@
       }
     ]
   ],
+  "e4a7f1518d581cbb": "Offered quick actions",
+  "bc2470c18eff3d91": "Tried to offer quick actions",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7675,6 +7677,7 @@
   "65dacd78e64ee408": "This browser cannot decode this device's stream (WebCodecs unavailable).",
   "d3136d981487784d": "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "It may be overloaded, asleep, or off the network.",
+  "8926458a96d123cb": "That quick action is no longer offered. Nothing was sent.",
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
@@ -8263,6 +8266,14 @@
   "c1600e511e771dce": ["Environment ", ["environmentId"], " is not connected."],
   "706d2488c425d873": "Logins and keys for commands in this project’s sandboxes. An agent names the one a command needs, and the command gets it as an environment variable.",
   "2839fda8f264bc95": "Use letters, digits and underscores, and don’t start with a digit.",
+  "6ab220a47fc9da98": "Shells and other programs use this name themselves. Choose another.",
+  "7ca8872969111be0": "T3 Code or an agent uses this name itself. Choose another.",
+  "abbcb5a546445722": "Enter a path that starts with / and has only letters, digits and . _ ~ / -",
+  "d9cd1defd2829680": "The thread’s own key",
+  "05f2a29daf51d07e": "The gateway’s address",
+  "d8ba83559e598953": "An empty value",
+  "2ba71d4b421cd138": "T3 Code doesn’t set this value. Use the key, the address or nothing.",
+  "ce0698ebfef7e6fb": ["The gateway’s address, then ", ["path"]],
   "a25bd35d23a77e9a": "A command already uses this name. Choose another.",
   "9be7fe1b4a4908ea": ["Enter ", ["min"], " to ", ["max"], " characters."],
   "919ef6f81dd41eb6": "Asleep",
@@ -10771,6 +10782,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread no longer available",
   "fa3ff3772d3cb1ba": "Thread on another machine",
+  "2e1faaa18f472048": "App calls",
+  "a4fe0feb7507cc1c": ["App calls: ", ["label"]],
+  "cb112b6c3c6326b8": "Other app calls",
   "12d674532011b38f": [
     [
       "threads",
@@ -10801,6 +10815,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["App calls to ", ["model"], " have no price"],
   "2a69e5a7c987613a": "Computer use",
   "cade4b3919fbf44c": "Run JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],
@@ -12579,6 +12594,14 @@
   ],
   "97dc8d17b7903d75": "Update",
   "29ae57a173db626e": "No newer version is available yet.",
+  "7ac188b474401a46": "Could not save the variables",
+  "373a431aa984e70d": "Add a variable",
+  "b80aee6a7a3b1f15": "Path after the address (optional)",
+  "fdeff5b932246f75": "Next",
+  "9ae3279ec45de26c": ["This project already has ", ["name"], "."],
+  "a62038f663ebc6b7": "Remove",
+  "4f98a58a8f112e36": "Add variable",
+  "f274820b4705cd3e": ["Use ", ["file"]],
   "4e75e24839ff0af8": ["Remove ", ["name"], " from the project"],
   "37e80263a4e725ab": "Remove",
   "81ab183754e08ba1": ["Let agents use ", ["name"]],
@@ -12697,6 +12720,8 @@
   "ece74a6a5db59887": ["Failed to remove \"", ["project"], "\""],
   "631cdfb02e12bd33": "Unarchive project",
   "ae211d5b43d0bd29": "Hides the project from project pickers. Threads and files are kept.",
+  "1adf67467381f999": "Variables for apps",
+  "88e3b5061772e02d": ["Variables for apps · ", ["environment"]],
   "fbc4eeaff3065c7c": "Danger",
   "728196a992e71c49": "Remove this project everywhere",
   "d58cd2a76b084587": "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.",
@@ -12719,8 +12744,15 @@
   "fa38c677c3af4f00": "This project has no checkout on the selected connected environments. Change the filter above.",
   "4614a422f1430cd7": "Name",
   "89c5ab924f851b78": "Remove checkout",
+  "923433741e1c10a2": "Connected",
   "e127a4080352792f": "Connect to load models",
   "4a5edce8eacf5f5a": "Remove incomplete connection",
+  "df97f92a03d0354e": "Disconnect?",
+  "d9713e074eda1c8e": [
+    "Running threads that use this connection on ",
+    ["environment"],
+    " will stop. Thread history is kept."
+  ],
   "76a590ec14e574b9": "Could not open the provider docs.",
   "59c47b8b26ebf553": [["provider"], " account options"],
   "0f76020eb2fe072e": ["Sign in to ", ["provider"]],
@@ -13650,6 +13682,7 @@
   "75231e5de78863d0": [["count"], " from ", ["agent"]],
   "dc39128e395b598d": "Mail waiting for you",
   "e258bd4d3514b68d": "Writing…",
+  "f4ce0502b73e35f7": "Fix",
   "877ca58843c48db2": [["count", "plural", { "=1": "1 shot", "other": [["count"], " shots"] }]],
   "94df02aeba320b1d": [["count"], " asks"],
   "3e6762f90d586d60": "Loading mail",
@@ -13672,6 +13705,7 @@
   "ebe3477ac28e88c4": [["machine"], " has no link to ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " no longer accepts the link from ", ["machine"], "."],
   "dbaab74eea17a386": ["The link from ", ["machine"], " to ", ["mailbox"], " can only read."],
+  "a324005e22f130ed": ["Gone from ", ["mailbox"], ". Only the agent can send it again."],
   "81c67441d144d672": [["mailbox"], " needs a newer T3 Code."],
   "264279d1a57e78f0": [
     [
@@ -15338,6 +15372,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Made ", ["count"], " app key"],
+        "other": ["Made ", ["count"], " app keys"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to make ", ["count"], " app key"],
+        "other": ["Tried to make ", ["count"], " app keys"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -15422,6 +15476,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "For an app that calls models itself, such as an eval or a script. An agent’s shell gets these variables, with a gateway key of the thread’s own, so the app’s calls count on that thread.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

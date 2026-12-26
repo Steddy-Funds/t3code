@@ -25,11 +25,12 @@ import {
   shouldHandleComposerAttachmentPaste,
 } from "../chat/composerAttachmentFiles";
 import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
-import { ComposerSurface } from "../chat/ComposerSurface";
+import { composerMainSurfaceClassName, ComposerSurface } from "../chat/ComposerSurface";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { MailCommentStrip } from "./MailCommentStrip";
 import type { MailRef } from "./mailDraft";
+import { MailQuestionCount } from "./MailQuestionCount";
 import type { MailReplyControl } from "./useMailReply";
 
 export function MailComposer({ control }: { control: MailReplyControl }) {
@@ -43,8 +44,9 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const { mailRef, agent, reply, uploads, chips, sending, canReply } = control;
   const { text } = reply;
   const files = filesWithoutMarkedCopies(reply);
-  const { seen, send } = control;
+  const { seen, send, awayReason } = control;
   const locked = sending || !canReply;
+  const questionCount = <MailQuestionCount control={control} />;
   const speech = useTextFieldSpeech({
     environmentId: mailRef.environmentId,
     ownerKey: JSON.stringify(["mail-reply", mailRef.environmentId, mailRef.mailId]),
@@ -62,8 +64,13 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     if (chip) speech.submitAfterDictation((said) => void send(said, seen, chip));
   };
   const submit = () => speech.submitAfterDictation((said) => void send(said, seen));
+  const actionsDisabledReason = canReply
+    ? (awayReason ??
+      (sending ? gt`Sending` : uploads.length > 0 ? gt`Files are still uploading` : null))
+    : gt`This connection can read mail, not answer it`;
   const submitDisabled =
     locked ||
+    awayReason !== null ||
     speech.preparing ||
     uploads.length > 0 ||
     (control.isEmpty && !speech.blocksSubmission);
@@ -109,12 +116,13 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       <ComposerActionRow
         actions={[...chips.map(({ action }) => action), ...(takesDone ? [done] : [])]}
         onAction={act}
-        disabled={locked || uploads.length > 0}
+        disabledReason={actionsDisabledReason}
       />
-      <div>
-        <MailCommentStrip />
-        <ComposerSurface.Shell>
-          <ComposerSurface.Host>
+      {reply.comments.length > 0 ? null : questionCount}
+      <ComposerSurface.Shell>
+        <ComposerSurface.Host>
+          <MailCommentStrip>{questionCount}</MailCommentStrip>
+          <div className={composerMainSurfaceClassName()}>
             <form
               tabIndex={-1}
               className="relative z-10 flex flex-col outline-none"
@@ -193,9 +201,9 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
                 </button>
               </div>
             </form>
-          </ComposerSurface.Host>
-        </ComposerSurface.Shell>
-      </div>
+          </div>
+        </ComposerSurface.Host>
+      </ComposerSurface.Shell>
     </div>
   );
 }

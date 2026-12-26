@@ -6211,6 +6211,8 @@
       }
     ]
   ],
+  "e4a7f1518d581cbb": "Actions rapides proposées",
+  "bc2470c18eff3d91": "Tentative de proposer des actions rapides",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7848,6 +7850,7 @@
   "65dacd78e64ee408": "Ce navigateur ne peut pas décoder le flux de cet appareil (WebCodecs indisponible).",
   "d3136d981487784d": "Votre DNS ou votre pare-feu bloque peut-être T3 Connect. Essayez un autre réseau, comme un autre Wi-Fi ou les données mobiles.",
   "6fe2a1d2cdd2b639": "Il est peut-être surchargé, en veille ou hors réseau.",
+  "8926458a96d123cb": "Cette action rapide n’est plus proposée. Rien n’a été envoyé.",
   "94bf1f38fc8b649e": [["host"], " n’a pas confirmé le message dans les 60 secondes."],
   "43f8b64a91308514": "URL Git",
   "6e7f53f8debf9323": "URL",
@@ -8498,6 +8501,14 @@
   "c1600e511e771dce": ["L’environnement ", ["environmentId"], " n’est pas connecté."],
   "706d2488c425d873": "Identifiants et clés pour les commandes dans les bacs à sable de ce projet. Un agent nomme la valeur dont une commande a besoin, et la commande la reçoit comme variable d’environnement.",
   "2839fda8f264bc95": "Utilisez des lettres, des chiffres et des tirets bas, sans commencer par un chiffre.",
+  "6ab220a47fc9da98": "Les shells et d’autres programmes utilisent eux-mêmes ce nom. Choisissez-en un autre.",
+  "7ca8872969111be0": "T3 Code ou un agent utilise lui-même ce nom. Choisissez-en un autre.",
+  "abbcb5a546445722": "Saisissez un chemin qui commence par / et ne contient que des lettres, des chiffres et . _ ~ / -",
+  "d9cd1defd2829680": "La clé propre au fil",
+  "05f2a29daf51d07e": "L’adresse de la passerelle",
+  "d8ba83559e598953": "Une valeur vide",
+  "2ba71d4b421cd138": "T3 Code ne définit pas cette valeur. Utilisez la clé, l’adresse ou rien.",
+  "ce0698ebfef7e6fb": ["L’adresse de la passerelle, puis ", ["path"]],
   "a25bd35d23a77e9a": "Une commande utilise déjà ce nom. Choisissez-en un autre.",
   "9be7fe1b4a4908ea": ["Saisissez entre ", ["min"], " et ", ["max"], " caractères."],
   "919ef6f81dd41eb6": "En veille",
@@ -11036,6 +11047,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Fil plus disponible",
   "fa3ff3772d3cb1ba": "Fil sur une autre machine",
+  "2e1faaa18f472048": "Appels d'apps",
+  "a4fe0feb7507cc1c": ["Appels d'apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Autres appels d'apps",
   "12d674532011b38f": [
     [
       "threads",
@@ -11066,6 +11080,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Les appels d'apps à ", ["model"], " n'ont pas de tarif"],
   "2a69e5a7c987613a": "Contrôle de l’ordinateur",
   "cade4b3919fbf44c": "Exécuter du JavaScript",
   "406c5498b85143cb": ["Skill : ", ["name"]],
@@ -12877,6 +12892,14 @@
   ],
   "97dc8d17b7903d75": "Mettre à jour",
   "29ae57a173db626e": "Aucune version plus récente n’est encore disponible.",
+  "7ac188b474401a46": "Impossible d’enregistrer les variables",
+  "373a431aa984e70d": "Ajouter une variable",
+  "b80aee6a7a3b1f15": "Chemin après l’adresse (facultatif)",
+  "fdeff5b932246f75": "Suivant",
+  "9ae3279ec45de26c": ["Ce projet a déjà ", ["name"], "."],
+  "a62038f663ebc6b7": "Retirer",
+  "4f98a58a8f112e36": "Ajouter une variable",
+  "f274820b4705cd3e": ["Utiliser ", ["file"]],
   "4e75e24839ff0af8": ["Retirer ", ["name"], " du projet"],
   "37e80263a4e725ab": "Retirer",
   "81ab183754e08ba1": ["Autoriser les agents à utiliser ", ["name"]],
@@ -12999,6 +13022,8 @@
   "ece74a6a5db59887": ["Échec de la suppression de « ", ["project"], " »"],
   "631cdfb02e12bd33": "Désarchiver le projet",
   "ae211d5b43d0bd29": "Masque le projet dans les sélecteurs de projet. Les fils et les fichiers sont conservés.",
+  "1adf67467381f999": "Variables pour les apps",
+  "88e3b5061772e02d": ["Variables pour les apps · ", ["environment"]],
   "fbc4eeaff3065c7c": "Zone dangereuse",
   "728196a992e71c49": "Supprimer ce projet partout",
   "d58cd2a76b084587": "Supprime les entrées de checkout de la machine sélectionnée et leurs fils. Les autres machines et les fichiers sur le disque ne sont pas touchés.",
@@ -13022,8 +13047,15 @@
   "fa38c677c3af4f00": "Ce projet n’a aucun checkout dans les environnements connectés sélectionnés. Modifiez le filtre ci-dessus.",
   "4614a422f1430cd7": "Nom",
   "89c5ab924f851b78": "Supprimer le checkout",
+  "923433741e1c10a2": "Connecté",
   "e127a4080352792f": "Connectez-vous pour charger les modèles",
   "4a5edce8eacf5f5a": "Supprimer la connexion incomplète",
+  "df97f92a03d0354e": "Déconnecter ?",
+  "d9713e074eda1c8e": [
+    "Les fils en cours qui utilisent cette connexion sur ",
+    ["environment"],
+    " s’arrêteront. L’historique des fils est conservé."
+  ],
   "76a590ec14e574b9": "Impossible d’ouvrir la documentation du fournisseur.",
   "59c47b8b26ebf553": ["Options du compte ", ["provider"]],
   "0f76020eb2fe072e": ["Se connecter à ", ["provider"]],
@@ -13964,6 +13996,7 @@
   "75231e5de78863d0": [["count"], " de ", ["agent"]],
   "dc39128e395b598d": "Courrier en attente",
   "e258bd4d3514b68d": "Rédaction…",
+  "f4ce0502b73e35f7": "Correctif",
   "877ca58843c48db2": [
     ["count", "plural", { "one": [["count"], " capture"], "other": [["count"], " captures"] }]
   ],
@@ -13991,6 +14024,7 @@
   "ebe3477ac28e88c4": [["machine"], " n’est pas liée à ", ["mailbox"], "."],
   "c7ad4361c5498a0a": [["mailbox"], " n’accepte plus le lien de ", ["machine"], "."],
   "dbaab74eea17a386": ["Le lien de ", ["machine"], " vers ", ["mailbox"], " est en lecture seule."],
+  "a324005e22f130ed": ["Introuvable sur ", ["mailbox"], ". Seul l’agent peut renvoyer."],
   "81c67441d144d672": [["mailbox"], " a besoin d’une version plus récente de T3 Code."],
   "264279d1a57e78f0": [
     [
@@ -15695,6 +15729,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " clé d’app créée"],
+        "other": [["count"], " clés d’app créées"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de création de ", ["count"], " clé d’app"],
+        "other": ["Tentative de création de ", ["count"], " clés d’app"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -15779,6 +15833,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Pour une app qui appelle elle-même des modèles, comme une eval ou un script. Le shell d’un agent reçoit ces variables avec une clé de passerelle propre au fil, et les appels de l’app comptent dans ce fil.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

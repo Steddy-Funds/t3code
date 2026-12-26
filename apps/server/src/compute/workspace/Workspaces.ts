@@ -31,6 +31,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
@@ -43,6 +44,7 @@ import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 import { RepositoryIdentityResolver } from "../../project/RepositoryIdentityResolver.ts";
 import { resolveExtractedTextPath } from "../../provider/DocumentText.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
+import * as ThreadModelEnv from "../../modelEnv/ThreadModelEnv.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { makeIsManagedWorktreePath } from "../../worktreesDirectory.ts";
 import type {
@@ -182,6 +184,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStoreV2;
   const identities = yield* RepositoryIdentityResolver;
   const settings = yield* ServerSettingsService;
+  const modelEnv = yield* ThreadModelEnv.make;
   const providers = yield* ProviderRegistry;
   const isManaged = yield* makeIsManagedWorktreePath;
   const blobs = yield* Effect.promise(() => openBlobs(path.join(stateDir, "compute", "blobs")));
@@ -587,6 +590,28 @@ const make = Effect.gen(function* () {
         isCurrent(value) ? [] : [{ name, value, enabled: false, retired: true }],
       ),
     ];
+  });
+
+  const appVariables = Effect.fn("ComputeWorkspaces.appVariables")(function* (
+    threadId: ThreadId,
+    from: "this-machine" | "a-sandbox",
+  ) {
+    const thread = yield* storage(projections.findThread(threadId));
+    if (!thread) return {};
+    const project = yield* storage(projects.get(thread.projectId));
+    const variables = yield* modelEnv.forThread({
+      threadId,
+      projectId: thread.projectId,
+      instanceId: thread.modelSelection.instanceId,
+      folders: [
+        ...(thread.worktreePath === null ? [] : [thread.worktreePath]),
+        ...(Option.isSome(project) ? [project.value.workspaceRoot] : []),
+      ],
+      from,
+    });
+    return Object.fromEntries(
+      Object.entries(variables).map(([name, value]) => [name, Redacted.value(value)]),
+    );
   });
 
   /** What a sandbox's files had at its commit and in the changes it started with, where that can be read. */
@@ -1610,6 +1635,7 @@ const make = Effect.gen(function* () {
     approvedSkills,
     skillDisabled,
     savedValues,
+    appVariables,
     withoutValues,
     keptBytes,
     readKept,

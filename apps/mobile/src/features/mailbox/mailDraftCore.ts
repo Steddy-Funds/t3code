@@ -36,6 +36,11 @@ export type MailDraftSaveResult =
   | { readonly _tag: "Success"; readonly value: MailSaveDraftResult | undefined }
   | { readonly _tag: "Failure"; readonly error: unknown };
 
+export interface MailDraftSendState {
+  readonly sending: boolean;
+  readonly deferDiskLoad: boolean;
+}
+
 export interface MailDraftStoreDeps {
   readonly kept: KeptPerMail<StoredMailDraft>;
   readonly readMail: (ref: MailRef) => MailDetail | null;
@@ -115,7 +120,8 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
   let loadedFromKept = false;
   const awaitingHydrate = new Set<string>();
   const sentBeforeLoad = new Map<string, Array<MailReply>>();
-  const sendLocked = new Set<string>();
+  const sendingDrafts = new Set<string>();
+  const deferredDiskLoads = new Set<string>();
   const deferredLoaded = new Map<string, StoredMailDraft>();
   const listeners = new Set<() => void>();
   const editors = new Map<string, Set<() => void>>();
@@ -192,7 +198,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     clearTimeout(timers.get(key));
     timers.delete(key);
     const unsaved = readLocal(ref);
-    if (!unsaved?.unsaved || saving.has(key) || sendLocked.has(key)) return;
+    if (!unsaved?.unsaved || saving.has(key) || sendingDrafts.has(key)) return;
     const mail = deps.readMail(ref);
     if (unsaved.restored === true && mail === null) return;
     if (mail !== null && !localMailDraftStands(unsaved, mail)) {
@@ -366,39 +372,49 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     return { kind: "ignored" };
   };
 
-  const setSendLocked = (ref: MailRef, locked: boolean): void => {
+  const setSendState = (ref: MailRef, state: MailDraftSendState): void => {
     const key = mailKey(ref);
-    if (locked) {
-      sendLocked.add(key);
-      return;
-    }
-    sendLocked.delete(key);
-    const deferred = deferredLoaded.get(key);
-    if (deferred !== undefined) {
-      deferredLoaded.delete(key);
-      const outcome = applyStoredEntry(key, deferred);
-      if (outcome.kind === "restored") {
-        drafts = { ...drafts, [key]: outcome.draft };
-        notify();
-        if (hydrated && deps.readMail(ref) !== null) resumeMailDraft(ref);
-        return;
+    if (state.sending) sendingDrafts.add(key);
+    else sendingDrafts.delete(key);
+
+    if (state.deferDiskLoad) {
+      deferredDiskLoads.add(key);
+    } else {
+      deferredDiskLoads.delete(key);
+      const deferred = deferredLoaded.get(key);
+      if (deferred !== undefined) {
+        deferredLoaded.delete(key);
+        const outcome = applyStoredEntry(key, deferred);
+        if (outcome.kind === "restored") {
+          drafts = { ...drafts, [key]: outcome.draft };
+          notify();
+          if (hydrated && deps.readMail(ref) !== null) resumeMailDraft(ref);
+          return;
+        }
+        if (outcome.kind === "ignored") {
+          const local = drafts[key];
+          deps.kept.write(
+            key,
+            local?.unsaved
+              ? {
+                  reply: local.reply,
+                  newest: local.newest,
+                  basedOn: local.basedOn,
+                  base: local.base,
+                }
+              : null,
+          );
+        }
       }
-      if (outcome.kind === "ignored") {
-        const local = drafts[key];
-        deps.kept.write(
-          key,
-          local?.unsaved
-            ? {
-                reply: local.reply,
-                newest: local.newest,
-                basedOn: local.basedOn,
-                base: local.base,
-              }
-            : null,
-        );
-      }
     }
-    if (drafts[key]?.unsaved && !timers.has(key) && !saving.has(key)) {
+
+    if (
+      !state.sending &&
+      drafts[key]?.unsaved &&
+      drafts[key]?.restored !== true &&
+      !timers.has(key) &&
+      !saving.has(key)
+    ) {
       saveIn(ref, saveAfterMs);
     }
   };
@@ -407,7 +423,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     loadedFromKept = true;
     const loaded: Record<string, LocalMailDraft> = {};
     for (const [key, entry] of Object.entries(stored)) {
-      if (sendLocked.has(key)) {
+      if (deferredDiskLoads.has(key)) {
         deferredLoaded.set(key, entry);
         deps.kept.write(key, entry);
         continue;
@@ -416,7 +432,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
       if (outcome.kind === "restored") loaded[key] = outcome.draft;
     }
     for (const key of Array.from(sentBeforeLoad.keys())) {
-      if (!sendLocked.has(key)) sentBeforeLoad.delete(key);
+      if (!deferredDiskLoads.has(key)) sentBeforeLoad.delete(key);
     }
     if (Object.keys(loaded).length > 0) {
       drafts = { ...loaded, ...drafts };
@@ -466,7 +482,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     resumeMailDraft,
     saveMailDraft,
     clearSentMailDraft,
-    setSendLocked,
+    setSendState,
     putBackUndoneMail,
     registerMailDraftEditor,
     flushMailDraftEditors,

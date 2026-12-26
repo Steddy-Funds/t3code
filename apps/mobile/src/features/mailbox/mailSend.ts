@@ -11,7 +11,7 @@ import { useSyncExternalStore } from "react";
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mailboxEnvironment } from "./mailboxState";
-import { clearSentMailDraft, putBackUndoneMail, setMailDraftSendLocked } from "./mailDraft";
+import { clearSentMailDraft, putBackUndoneMail, setMailDraftSendState } from "./mailDraft";
 import { withMobileMarkedCopies } from "./mailMarkedCopies";
 import {
   createMailSender,
@@ -92,7 +92,7 @@ const sender = createMailSender({
     ),
   clearSentDraft: clearSentMailDraft,
   putBackUndone: putBackUndoneMail,
-  onSendLockChange: setMailDraftSendLocked,
+  onSendStateChange: setMailDraftSendState,
 });
 
 const leavesQueue = (entry: HeldMail) => !(entry.kind === "reply" && entry.staysOpen === true);

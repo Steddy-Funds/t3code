@@ -1754,7 +1754,9 @@ describe("MailTextComments on phone", () => {
     expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
     expect(dom.querySelector('[role="alert"]')?.textContent).toContain("already sent");
     expect(
-      dom.querySelector<HTMLElement>('[aria-label="Delete comment"]')?.getAttribute("aria-disabled"),
+      dom
+        .querySelector<HTMLElement>('[aria-label="Delete comment"]')
+        ?.getAttribute("aria-disabled"),
     ).toBe("true");
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Save"]')?.click();

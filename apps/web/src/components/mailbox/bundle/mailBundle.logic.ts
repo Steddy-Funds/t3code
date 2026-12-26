@@ -306,7 +306,7 @@ export function initialBundleComposerText(drafts: ReadonlyArray<MailReply>): str
   return unique.join("\n\n");
 }
 
-export function questionSeqInMessages(messages: MailMessages, questionId: string): number {
+function questionSeqInMessages(messages: MailMessages, questionId: string): number {
   const asked = messages.findLast(
     (message) =>
       message.by === "agent" && message.questions?.some(({ id }) => id === questionId) === true,
@@ -342,7 +342,7 @@ export function rowCommentTarget(
   };
 }
 
-export const isSameCommentTarget = (left: MailCommentTarget, right: MailCommentTarget): boolean => {
+const isSameCommentTarget = (left: MailCommentTarget, right: MailCommentTarget): boolean => {
   if (left.what !== right.what) return false;
   switch (left.what) {
     case "question":

@@ -3,6 +3,7 @@ import {
   MailId,
   MailMessageId,
   type MailReply,
+  type MailReplyInput,
   mailCombinedAnswers,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   ScheduledTaskId,
@@ -83,6 +84,10 @@ export const SentMail = Schema.Struct({
     }),
   }),
 });
+
+export const Screened = Schema.Struct({ next: Schema.String });
+
+export const NotOffered = Schema.Struct({ message: Schema.String });
 
 export const Refused = Schema.Tuple([Schema.Struct({ text: Schema.String })]);
 
@@ -195,29 +200,41 @@ export const inQueue = (desk: Machine, title: string, within?: Duration.Input) =
 export const read = (desk: Machine, mailId: MailId) =>
   Effect.scoped(Effect.flatMap(desk.client, (rpc) => rpc["mailbox.get"]({ mailId })));
 
+type Said = Partial<MailReply>;
+
+const replyFor = Effect.fnUntraced(function* (desk: Machine, mailId: MailId, said: Said) {
+  const { messages } = yield* read(desk, mailId);
+  return {
+    mailId,
+    messageId: MailMessageId.make(yield* newId),
+    lastSeen: messages.at(-1)?.seq ?? 1,
+    reply: { text: "", answers: {}, comments: [], files: [], ...said },
+  };
+});
+
+const submit = (desk: Machine, mails: MailReplyInput["mails"]) =>
+  Effect.scoped(
+    Effect.flatMap(desk.client, (rpc) => rpc["mailbox.reply"]({ surface: "web", mails })),
+  );
+
 export const reply = Effect.fn("mailboxGate.reply")(function* (
   desk: Machine,
   mailId: MailId,
-  said: Partial<MailReply>,
+  said: Said,
 ) {
-  const messageId = MailMessageId.make(yield* newId);
-  const { messages } = yield* read(desk, mailId);
-  yield* Effect.scoped(
-    Effect.flatMap(desk.client, (rpc) =>
-      rpc["mailbox.reply"]({
-        surface: "web",
-        mails: [
-          {
-            mailId,
-            messageId,
-            lastSeen: messages.at(-1)?.seq ?? 1,
-            reply: { text: "", answers: {}, comments: [], files: [], ...said },
-          },
-        ],
-      }),
-    ),
-  );
-  return messageId;
+  const mail = yield* replyFor(desk, mailId, said);
+  yield* submit(desk, [mail]);
+  return mail.messageId;
+});
+
+export const replyToBundle = Effect.fn("mailboxGate.replyToBundle")(function* (
+  desk: Machine,
+  first: readonly [MailId, Said],
+  second: readonly [MailId, Said],
+) {
+  const mails = [yield* replyFor(desk, ...first), yield* replyFor(desk, ...second)] as const;
+  yield* submit(desk, mails);
+  return [mails[0].messageId, mails[1].messageId] as const;
 });
 
 export const answerAll = Effect.fn("mailboxGate.answerAll")(function* (
@@ -248,13 +265,14 @@ export const inThread = (machine: Machine, messageId: MailMessageId) =>
 export const reachesThreadOnce = Effect.fn("mailboxGate.reachesThreadOnce")(function* (
   { desk, laptop }: Pair,
   expected: {
+    readonly on?: Machine;
     readonly mailId: MailId;
     readonly messageId: MailMessageId;
     readonly threadId: string | null;
     readonly saying: string;
   },
 ) {
-  const { mailId, messageId, threadId, saying } = expected;
+  const { mailId, messageId, threadId, saying, on: sender = laptop } = expected;
   yield* until(
     "the mailbox hears that the thread has the answer",
     read(desk, mailId).pipe(
@@ -265,7 +283,7 @@ export const reachesThreadOnce = Effect.fn("mailboxGate.reachesThreadOnce")(func
     ),
     Duration.seconds(60),
   );
-  const rows = yield* inThread(laptop, messageId);
+  const rows = yield* inThread(sender, messageId);
   yield* check(
     "the answer is once in the thread that sent the mail",
     rows.length === 1 && rows[0]?.thread_id === threadId,
@@ -273,7 +291,7 @@ export const reachesThreadOnce = Effect.fn("mailboxGate.reachesThreadOnce")(func
   );
   const prompts = yield* until(
     "a turn starts with the answer",
-    laptop.prompts.pipe(
+    sender.prompts.pipe(
       Effect.map((all) => all.filter(({ prompt }) => prompt.includes(saying))),
       Effect.map((found) => (found.length > 0 ? found : null)),
     ),

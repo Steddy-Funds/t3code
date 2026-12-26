@@ -26,7 +26,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { mailClosingOf, mailStatusOf, type StoredStanding } from "./mailStanding.ts";
+import { mailClosingOf, mailStatusOf, type StoredStanding, withIncoming } from "./mailStanding.ts";
 
 export interface AgentSaid {
   readonly by: "agent";
@@ -62,6 +62,21 @@ export interface MailRecord {
   readonly screenerThreadId: ThreadId | null;
   readonly said: ReadonlyArray<Said>;
 }
+
+export const senderKindOf = ({ envelope, origin }: MailRecord) => {
+  const claimed = envelope.from.origin;
+  return claimed === "t3" && origin.arrivedOver.via === "link" ? "internal" : claimed;
+};
+
+const queueTimeOf = ({ arrivedAt, envelope }: MailRecord, now: IsoDateTime) => {
+  const { deliverAt } = envelope.draft;
+  return deliverAt !== undefined && deliverAt > arrivedAt ? deliverAt : now;
+};
+
+export const admitted = (record: MailRecord, now: IsoDateTime) => ({
+  standing: withIncoming(record.standing, { state: "open" }),
+  queuedAt: record.queuedAt ?? queueTimeOf(record, now),
+});
 
 export const MailRowSummary = Schema.Struct({
   kind: MailKind,

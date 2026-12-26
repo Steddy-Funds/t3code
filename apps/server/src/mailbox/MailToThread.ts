@@ -304,10 +304,16 @@ const make = Effect.gen(function* () {
       ),
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
+        const failure = Cause.squash(cause);
         const log = failures === 0 ? Effect.logWarning : Effect.logDebug;
-        return log("the user's message didn't reach its thread yet", { mailId }, cause).pipe(
-          Effect.andThen(pauseFor(growingPause(failures), failures + 1)),
-        );
+        const entry =
+          failure instanceof ThreadMessageIntake.SignedOnlyRejectionError
+            ? log("mail reply refused while Signed only is on; waiting to retry", {
+                mailId,
+                reason: failure.signedOnly.reason,
+              })
+            : log("the user's message didn't reach its thread yet", { mailId }, cause);
+        return entry.pipe(Effect.andThen(pauseFor(growingPause(failures), failures + 1)));
       }),
       Effect.ensuring(
         Effect.suspend(() => {

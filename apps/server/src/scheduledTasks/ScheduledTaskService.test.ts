@@ -2099,13 +2099,16 @@ it.effect(
         assert.equal(createdWebhook.signature?.verdict.is, "valid");
         const hookPath = createdWebhook.webhook!.path;
         const [, , , rawHookId, hookToken] = hookPath.split("/");
+        const webhookBodyText = JSON.stringify({ event: "deploy" });
         const webhookResult = yield* service.triggerWebhook({
           hookId: decodeURIComponent(rawHookId!),
           token: decodeURIComponent(hookToken!),
           method: "POST",
+          path: hookPath,
           headers: { "content-type": "application/json" },
           query: "",
-          body: new TextEncoder().encode(JSON.stringify({ event: "deploy" })),
+          bodyText: webhookBodyText,
+          body: new TextEncoder().encode(webhookBodyText),
         });
         assert.equal(webhookResult._tag, "accepted");
         const allLaunches = yield* Ref.get(launchedMessages);

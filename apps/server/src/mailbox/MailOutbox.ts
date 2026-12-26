@@ -413,8 +413,9 @@ const make = Effect.gen(function* () {
   const withdrawAs = Effect.fn("MailOutbox.withdrawAs")(function* (
     caller: OutboxCaller,
     mailId: MailId,
-    why: Pick<MailWithdrawRequest, "reason">,
+    { reason }: Pick<MailWithdrawRequest, "reason">,
   ) {
+    const why = reason === undefined ? {} : { reason: reason.replace(/\s+/gu, " ") };
     const closeAsWithdrawn = Effect.fnUntraced(function* () {
       const closedAt = yield* nowIso;
       yield* store

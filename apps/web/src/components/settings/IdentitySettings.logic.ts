@@ -97,6 +97,31 @@ export function savedRemovals(roster: IdentityRosterSnapshot) {
   );
 }
 
+export async function addSigningKey(
+  bridge: Pick<DesktopIdentityBridge, "signRosterEntry" | "syncLocalRoster">,
+  key: DesktopSigningKeyInfo,
+  signingFingerprint: string,
+  deliver: (entry: SignedRosterEntry) => Promise<void>,
+  failure: string,
+) {
+  const signed = await bridge.signRosterEntry({
+    kind: "key-add",
+    person: key.person,
+    github: [key.github],
+    role: "person",
+    publicKey: key.publicKey,
+    signingFingerprint,
+  });
+  if (signed.is !== "signed") throw new Error(signed.is === "failed" ? signed.message : failure);
+  const saved = await bridge.syncLocalRoster([signed.entry]);
+  if (
+    !trustsKey(saved, key.fingerprint) ||
+    !saved.log.some((entry) => entry.armored === signed.entry.armored)
+  )
+    throw new Error(failure);
+  await deliver(signed.entry);
+}
+
 export async function removeSigningKey(
   bridge: Pick<
     DesktopIdentityBridge,
@@ -108,11 +133,17 @@ export async function removeSigningKey(
   failure: string,
 ) {
   const local = await bridge.getLocalRoster();
-  if ([local, ...rosters].some((roster) => roster === null || trustsKey(roster, key.fingerprint))) {
+  const remote = rosters.find((roster) => trustsKey(roster, key.fingerprint));
+  const trustedHere = trustsKey(local, key.fingerprint);
+  if (trustedHere || remote) {
     let removal = savedRemovals(local).find(
       (entry) => normalizeFingerprint(entry.signedBy) === normalizeFingerprint(key.fingerprint),
     );
     if (!removal) {
+      if (!trustedHere && remote) {
+        const imported = await bridge.syncLocalRoster(remote.log);
+        if (!trustsKey(imported, key.fingerprint)) throw new Error(failure);
+      }
       const signed = await bridge.signRosterEntry({
         kind: "key-remove",
         person: key.person,

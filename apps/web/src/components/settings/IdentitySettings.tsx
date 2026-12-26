@@ -83,6 +83,7 @@ import {
   GITHUB_NEW_GPG_KEY_URL,
   activeRosterKeys,
   removeSigningKey,
+  addSigningKey,
   savedRemovals,
   signerForRoster,
   trustsKey,
@@ -389,7 +390,9 @@ export function IdentitySettingsView({
   const [syncingEnvId, setSyncingEnvId] = useState<EnvironmentId | null>(null);
 
   const [addKeyDialogOpen, setAddKeyDialogOpen] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<
+    { readonly cancelled: true } | { readonly message: string } | null
+  >(null);
   const [removals, setRemovals] = useState<readonly SignedRosterEntry[]>([]);
   const [deliveryErrors, setDeliveryErrors] = useState<Record<string, string>>({});
   const [keyActionPending, setKeyActionPending] = useState(false);
@@ -756,39 +759,27 @@ export function IdentitySettingsView({
   const addKeyToMachines = async (key: DesktopSigningKeyInfo, targets: typeof machineRows) => {
     const bridge = readDesktopIdentityBridge();
     if (!bridge) return;
-    const signedAdds = new Map<string, SignedRosterEntry>();
+    const bySigner = new Map<string, EnvironmentId[]>();
     for (const row of targets) {
-      const id = row.environment.environmentId;
       const signer = signerForRoster(row.roster, localKeys);
       if (!signer || !row.canOperate || trustsKey(row.roster, key.fingerprint)) continue;
-      let entry = signedAdds.get(signer.fingerprint);
-      if (!entry) {
-        const signed = await safeBridgeCall(() =>
-          bridge.signRosterEntry({
-            kind: "key-add",
-            person: key.person,
-            github: [key.github],
-            role: "person",
-            publicKey: key.publicKey,
-            signingFingerprint: signer.fingerprint,
-          }),
-        );
-        if (!signed.ok || signed.value.is !== "signed") {
-          recordDelivery(
-            id,
-            key.fingerprint,
-            !signed.ok
-              ? signed.message
-              : signed.value.is === "failed"
-                ? signed.value.message
-                : gt`Could not update machine roster`,
-          );
-          continue;
-        }
-        entry = signed.value.entry;
-        signedAdds.set(signer.fingerprint, entry);
-      }
-      await deliverEntry(id, entry, key.fingerprint);
+      const group = bySigner.get(signer.fingerprint) ?? [];
+      group.push(row.environment.environmentId);
+      bySigner.set(signer.fingerprint, group);
+    }
+    for (const [fingerprint, ids] of bySigner) {
+      const result = await safeBridgeCall(() =>
+        addSigningKey(
+          bridge,
+          key,
+          fingerprint,
+          async (entry) => {
+            for (const id of ids) await deliverEntry(id, entry, key.fingerprint);
+          },
+          gt`Could not update machine roster`,
+        ),
+      );
+      if (!result.ok) for (const id of ids) recordDelivery(id, key.fingerprint, result.message);
     }
   };
 
@@ -852,7 +843,11 @@ export function IdentitySettingsView({
     );
     setKeyActionPending(false);
     if (!deleted.ok) {
-      setRemoveError(deleted.message || gt`Could not remove key`);
+      setRemoveError(
+        /touch id.*(?:cancel|denied)/iu.test(deleted.message)
+          ? { cancelled: true }
+          : { message: deleted.message || gt`Could not remove key` },
+      );
       return;
     }
     setRemovingKey(null);

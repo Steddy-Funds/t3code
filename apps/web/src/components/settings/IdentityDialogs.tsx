@@ -405,7 +405,7 @@ export function RemoveKeyDialog({
   readonly projectNames: ReadonlyArray<string>;
   readonly fallbackKeyGitHub: string | null;
   readonly lastPinned: boolean;
-  readonly error: string | null;
+  readonly error: { readonly cancelled: true } | { readonly message: string } | null;
   readonly submitting: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onConfirm: (key: DesktopSigningKeyInfo) => void;
@@ -467,9 +467,13 @@ export function RemoveKeyDialog({
             </dl>
           </div>
         ) : null}
-        {error ? (
+        {error && "cancelled" in error ? (
+          <p role="status" className="px-6 text-sm text-muted-foreground">
+            <T>Key kept on this Mac.</T>
+          </p>
+        ) : error ? (
           <p role="alert" className="px-6 text-sm text-destructive">
-            {error}
+            {error.message}
           </p>
         ) : null}
         <AlertDialogFooter>
@@ -484,7 +488,7 @@ export function RemoveKeyDialog({
             }}
           >
             {submitting ? <LoaderCircleIcon className="animate-spin" /> : null}
-            {error ? <T>Try again</T> : <T>Remove key</T>}
+            {error !== null ? <T>Try again</T> : <T>Remove key</T>}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>

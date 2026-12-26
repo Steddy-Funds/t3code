@@ -72,6 +72,7 @@ interface ThreadRow {
   readonly deleted_at: string | null;
   readonly settled: number;
   readonly has_turn: number;
+  readonly awaits_work: number;
   readonly budget: string | null;
   readonly budgets_above: string | null;
 }
@@ -152,6 +153,16 @@ const make = Effect.gen(function* () {
             OR (run.status = 'queued' AND json_extract(run.payload_json, '$.queueHeld') IS NOT 1)
           )
       ) AS has_turn,
+      EXISTS (
+        SELECT 1
+        FROM orchestration_v2_projection_provider_threads provider_thread,
+          json_each(provider_thread.payload_json, '$.pendingBackgroundTasks') task
+        WHERE provider_thread.thread_id = t.thread_id
+          AND (
+            json_extract(task.value, '$.awaited') IS 1
+            OR json_extract(task.value, '$.kind') IN ('subagent', 'background_task')
+          )
+      ) AS awaits_work,
       json_extract(t.payload_json, '$.budget') AS budget,
       json_extract(t.payload_json, '$.budgetsAbove') AS budgets_above
     FROM orchestration_v2_projection_threads t
@@ -191,6 +202,7 @@ const make = Effect.gen(function* () {
       isDeleted: row.deleted_at !== null,
       isSettled: row.settled === 1,
       hasTurn: row.has_turn === 1,
+      awaitsWork: row.awaits_work === 1,
       isAtWork: row.has_turn === 1 || hasAppCalls,
       budget: Option.getOrNull(decodeBudget(row.budget)),
       budgetsAbove: Option.getOrElse(decodeAbove(row.budgets_above), () => []),

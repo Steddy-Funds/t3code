@@ -7,6 +7,7 @@ import {
   MessageId,
   type OrchestrationMessageContext,
   type OrchestrationV2AppThread,
+  type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
@@ -146,6 +147,7 @@ const makeWorld = () => ({
   managerOf: new Map<ThreadId, ThreadId>(),
   machineOf: new Map<ThreadId, EnvironmentId>(),
   silent: new Set<EnvironmentId>(),
+  withoutTask: new Set<ThreadId>(),
   answers: Effect.void as Effect.Effect<void>,
   reads: 0,
   asked: [] as ReadonlyArray<ThreadId>,
@@ -201,7 +203,7 @@ const countingOf = (world: World) =>
                 threadId: id,
                 title: id,
                 usedUsd: sumOf(turns.filter((cost) => cost.threadId === id)),
-                isSettled: false,
+                isSettled: world.withoutTask.has(id),
               })),
               unnamedAgents: 0,
               apps: [...new Set(calls.map(({ app }) => app!))].map((label) => {
@@ -471,6 +473,22 @@ const setRun = (threadId: ThreadId, status: OrchestrationV2Run["status"]) =>
         startedAt: run.startedAt ?? now,
         completedAt: isRunning ? null : now,
       },
+    });
+  });
+
+const setBackgroundTasks = (
+  threadId: ThreadId,
+  pendingBackgroundTasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
+) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { providerThreads } = yield* projections.getThreadRecords(threadId, ["providerThreads"]);
+    yield* projections.apply({
+      id: EventId.make(`event:${threadId}:background-tasks`),
+      type: "provider-thread.updated",
+      threadId,
+      occurredAt: yield* DateTime.now,
+      payload: { ...providerThreads.at(-1)!, pendingBackgroundTasks },
     });
   });
 
@@ -2049,6 +2067,47 @@ describe("what is used", () => {
         });
       }),
     ),
+  );
+
+  const awaitedCommand = {
+    taskId: "suite",
+    kind: "command" as const,
+    awaited: true as const,
+  };
+
+  it.effect.each([
+    { name: "waits on its command", tasks: [awaitedCommand], isSettled: false },
+    {
+      name: "left a server running",
+      tasks: [{ taskId: "server", kind: "command" as const }],
+      isSettled: true,
+    },
+    { name: "has nothing left to do", tasks: [], isSettled: true },
+    { name: "works in a turn", tasks: [], isWorking: true, isSettled: false },
+    { name: "was deleted", tasks: [awaitedCommand], isDeleted: true, isSettled: true },
+  ])(
+    "an agent whose task is over and that $name has isSettled $isSettled",
+    ({ tasks, isWorking = false, isDeleted = false, isSettled }) =>
+      scenario((world) =>
+        Effect.gen(function* () {
+          const server = yield* startServer(world);
+          const top = yield* working(world, "top");
+          const child = yield* working(world, "child", { under: top });
+          yield* server.budgets.set(user, { threadId: top, usd: 100 });
+          yield* spend(world, child, 7);
+          yield* setBackgroundTasks(child, tasks);
+          if (!isWorking) yield* setRun(child, "completed");
+          if (isDeleted) yield* patchThread(child, { deletedAt: yield* DateTime.now });
+          world.withoutTask.add(child);
+          yield* server.refresh;
+
+          const { agents } = yield* server.budgets.read(top);
+          assert.deepEqual(
+            agents.map((one) => [one.threadId, one.isSettled]),
+            [[child, isSettled]],
+          );
+        }),
+      ),
   );
 
   const rowOf = (environmentId: EnvironmentId, name: string, usedUsd: number) => ({

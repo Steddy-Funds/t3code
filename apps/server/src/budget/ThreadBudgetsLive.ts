@@ -48,6 +48,7 @@ import {
   childrenOf,
   dueAboveOf,
   isTopThread,
+  isUnfinished,
   managersOf,
   threadsUnder,
 } from "./budgetTree.ts";
@@ -318,7 +319,10 @@ export const make = Effect.gen(function* () {
         usd: one?.budget?.usd ?? null,
         dueAt: one?.budget == null ? null : dueOf(one.budget),
         isStopped: one !== undefined && isOut(one),
-        isSettled: agent.isSettled || one?.isSettled === true,
+        isSettled:
+          one === undefined
+            ? agent.isSettled
+            : one.isSettled || (agent.isSettled && !isUnfinished(one)),
       };
     };
     const budget = readingOf(thread);

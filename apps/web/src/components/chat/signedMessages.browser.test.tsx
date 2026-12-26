@@ -1740,7 +1740,7 @@ describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states
         createdAt,
         updatedAt: createdAt,
         streaming: false,
-        ...(records.length > 0 ? { context: { records } } : {}),
+        ...(records.length > 0 ? { context: { version: 1, records } } : {}),
       },
     });
 

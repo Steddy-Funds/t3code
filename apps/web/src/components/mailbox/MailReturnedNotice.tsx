@@ -1,5 +1,5 @@
 import type { MailDetail, MailReturnedWith } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { ExternalLinkIcon, ShieldIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -10,6 +10,7 @@ import { formatRelativeTimeLabel } from "~/timestampFormat";
 
 import { Alert, AlertDescription } from "../ui/alert";
 import { InlineButton } from "../ui/button";
+import { messageParts } from "./mailReturned.logic";
 import { MailThreadLink, useMailThread } from "./MailThreadLink";
 
 const LONGEST_UNFOLDED_WORDS = 180;
@@ -42,6 +43,10 @@ export function MailReturnedNotice({
   );
 }
 
+const Words = ({ children }: { children: string }) => (
+  <bdi dir={textDirection(children)}>{children}</bdi>
+);
+
 function WordsOfUser({
   returnedWith: { userWords, message, note, saidIn, threadTitle, machine },
   answered,
@@ -53,9 +58,15 @@ function WordsOfUser({
   const [isOpen, setIsOpen] = useState(false);
   const folds = userWords.length > LONGEST_UNFOLDED_WORDS || userWords.includes("\n");
   const saysMore = message.trim() !== userWords.trim();
-  const wordsAt = message.indexOf(userWords);
-  const isInMessageBelow = saysMore && wordsAt !== -1;
-  const words = gt`Answered by your policy agent, with your words: "${{ words: userWords }}"`;
+  const words = (
+    <T>
+      Answered by your policy agent, with your words: &quot;
+      <Var>
+        <Words>{userWords}</Words>
+      </Var>
+      &quot;
+    </T>
+  );
   const details = (
     <>
       {answered}
@@ -81,12 +92,7 @@ function WordsOfUser({
     <>
       {folds ? (
         <>
-          <p
-            className={cn(
-              "whitespace-pre-wrap wrap-anywhere",
-              (!isOpen || isInMessageBelow) && "line-clamp-3",
-            )}
-          >
+          <p className={cn("whitespace-pre-wrap wrap-anywhere", !isOpen && "line-clamp-3")}>
             {words}
           </p>
           <p className="wrap-anywhere">{details}</p>
@@ -98,28 +104,38 @@ function WordsOfUser({
           {details}
         </p>
       )}
-      {isOpen && saysMore ? (
-        <p
-          className="border-s-2 border-info/40 ps-2 whitespace-pre-wrap wrap-anywhere"
-          dir={textDirection(message)}
-        >
-          {isInMessageBelow ? (
-            <>
-              {message.slice(0, wordsAt)}
-              <mark className="rounded-xs bg-warning/25 px-0.5 text-inherit">{userWords}</mark>
-              {message.slice(wordsAt + userWords.length)}
-            </>
-          ) : (
-            message
-          )}
-        </p>
-      ) : null}
+      {isOpen && saysMore ? <WholeMessage message={message} /> : null}
       {isOpen && note !== undefined ? (
-        <p className="whitespace-pre-wrap wrap-anywhere" dir={textDirection(note)}>
-          {gt`Policy agent's note: "${{ note }}"`}
+        <p className="whitespace-pre-wrap wrap-anywhere">
+          <T>
+            Policy agent's note: &quot;
+            <Var>
+              <Words>{note}</Words>
+            </Var>
+            &quot;
+          </T>
         </p>
       ) : null}
     </>
+  );
+}
+
+function WholeMessage({ message }: { message: string }) {
+  return (
+    <p
+      className="border-s-2 border-info/40 ps-2 whitespace-pre-wrap wrap-anywhere"
+      dir={textDirection(message)}
+    >
+      {messageParts(message).map(({ at, text, isQuoted }) => (
+        <bdi
+          key={at}
+          dir={textDirection(text)}
+          className={isQuoted ? undefined : "text-foreground"}
+        >
+          {text}
+        </bdi>
+      ))}
+    </p>
   );
 }
 
@@ -128,22 +144,23 @@ function PlaceOfWords({
   threadTitle,
   machine,
 }: Pick<MailReturnedWith, "saidIn" | "threadTitle" | "machine">) {
+  const gt = useGT();
   const thread = {
     environmentId,
     threadId,
-    ...(threadTitle.trim() === "" ? {} : { title: threadTitle }),
+    title: threadTitle.trim() === "" ? gt`Open message` : threadTitle,
   };
   const { title, isInThisApp } = useMailThread(thread);
   return isInThisApp ? (
     <MailThreadLink
       thread={thread}
       messageId={messageId}
-      className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
+      className="inline-flex max-w-full items-center gap-0.5 underline underline-offset-2 hover:text-foreground"
     >
-      {title}
+      <Words>{title}</Words>
       <ExternalLinkIcon aria-hidden className="size-3 shrink-0" />
     </MailThreadLink>
   ) : (
-    machine
+    <Words>{machine}</Words>
   );
 }

@@ -267,6 +267,22 @@ const LONG_WORDS = Array.from(
   (_, till) => `Till ${till + 1} gets the new receipt once the one before it ran a full day.`,
 ).join(" ");
 
+function textNodeWith(root: Element, words: string): Text {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const { currentNode } = walker;
+    if (currentNode instanceof Text && currentNode.data.includes(words)) return currentNode;
+  }
+  throw new Error(`No text with "${words}"`);
+}
+
+function leftOf(text: Text, index: number): number {
+  const range = document.createRange();
+  range.setStart(text, index);
+  range.setEnd(text, index + 1);
+  return range.getBoundingClientRect().left;
+}
+
 function makeReturnedMail(id: MailId, overrides: Partial<MailDetail> = {}): MailDetail {
   return makeMail(id, {
     status: { state: "closed", outcome: "returned", closedAt: BASE_TIME },
@@ -1214,27 +1230,76 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
     await expect.element(line).toBeVisible();
 
     await alert.getByRole("button", { name: "Show more" }).click();
-    await expect.element(alert.getByRole("mark")).toHaveTextContent(words);
+    expect(isCut()).toBe(false);
     expect(alert.element().textContent).toContain(message);
     await expect
       .element(alert.getByText("Policy agent's note: \"The station shop isn't in this order.\""))
       .toBeVisible();
 
     await alert.getByRole("button", { name: "Show less" }).click();
-    expect(alert.getByRole("mark").query()).toBeNull();
+    expect(isCut()).toBe(true);
     expect(alert.element().textContent).not.toContain("Policy agent's note");
   });
 
-  it.each([
-    ["the words are the whole message", LONG_WORDS],
-    ["the words only match the message loosely", LONG_WORDS.replaceAll(" ", "  ")],
-  ])("opens long words in full in the line itself when %s", async (_, message) => {
+  it("shows what the user quoted or was asked quieter than their own words", async () => {
+    await using _viewport = await desktopViewport();
     const mailId = MailId.make("00000000-0000-4000-8000-000000000675");
+    const message = [
+      "Q: Which till goes first?",
+      "",
+      "Till 2 is at the entrance.",
+      "A: Till 4 first",
+      "",
+      "> Till 2 sees the most customers.",
+      "Not that one. See ⟦receipt.png⟧ for why.",
+    ].join("\n");
     using _run = controller.start([
       makeReturnedMail(mailId, {
         returnedWith: {
-          userWords: LONG_WORDS,
+          userWords: "Till 4 first",
           message,
+          at: BASE_TIME,
+          saidIn: {
+            environmentId: STUDIO_ENV_ID,
+            threadId: ThreadId.make("thread-till-rollout"),
+            messageId: MessageId.make("message-till-4"),
+          },
+          threadTitle: "",
+          machine: "Studio",
+        },
+      }),
+    ]);
+    await using view = await openMail(mailId);
+    const alert = view.screen.getByRole("alert");
+    await expect.element(alert.getByRole("link", { name: "Open message" })).toBeVisible();
+    await alert.getByRole("button", { name: "Show more" }).click();
+    const whole = alert.getByText(/^Q: Which till goes first\?.*for why\.$/su);
+    await expect.element(whole).toBeVisible();
+    expect(whole.element().textContent).toBe(message);
+    const quiet = getComputedStyle(whole.element()).color;
+    const parts = Array.from(whole.element().children, (part) => ({
+      text: part.textContent.trim(),
+      isQuiet: getComputedStyle(part).color === quiet,
+    })).filter(({ text }) => text !== "");
+    expect(parts).toEqual([
+      { text: "Q: Which till goes first?", isQuiet: true },
+      { text: "Till 2 is at the entrance.", isQuiet: true },
+      { text: "A: Till 4 first", isQuiet: false },
+      { text: "> Till 2 sees the most customers.", isQuiet: true },
+      { text: "Not that one. See", isQuiet: false },
+      { text: "⟦receipt.png⟧", isQuiet: true },
+      { text: "for why.", isQuiet: false },
+    ]);
+  });
+
+  it("keeps an override character in the words, the machine or the note from turning the rest", async () => {
+    await using _viewport = await desktopViewport();
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000678");
+    using _run = controller.start([
+      makeReturnedMail(mailId, {
+        returnedWith: {
+          userWords: "Till 4 \u202Efirst",
+          message: "Till 4 \u202Efirst",
           at: BASE_TIME,
           saidIn: {
             environmentId: OTHER_ENV_ID,
@@ -1242,18 +1307,23 @@ describe("Policy agent questions, money guidelines, and policy delivery notices"
             messageId: MessageId.make("message-elsewhere"),
           },
           threadTitle: "Receipts",
-          machine: "Shop laptop",
+          machine: "Shop \u202Elaptop",
+          note: "Only \u202Etill 4",
         },
       }),
     ]);
     await using view = await openMail(mailId);
     const alert = view.screen.getByRole("alert");
-    const line = alert.getByText(/^Answered by your policy agent, with your words: /u);
-    await expect.element(line).toBeVisible();
-    expect(line.element().scrollHeight).toBeGreaterThan(line.element().clientHeight + 1);
     await alert.getByRole("button", { name: "Show more" }).click();
-    expect(line.element().scrollHeight).toBeLessThanOrEqual(line.element().clientHeight + 1);
-    expect(alert.getByRole("mark").query()).toBeNull();
+    await expect.element(alert.getByText(/^Policy agent's note: /u)).toBeVisible();
+    expect(alert.element().textContent.split("Till 4")).toHaveLength(2);
+    const time = textNodeWith(alert.element(), " ago");
+    expect(leftOf(time, 0)).toBeLessThan(leftOf(time, time.data.length - 1));
+    const words = textNodeWith(alert.element(), "Till 4");
+    expect(leftOf(words, words.data.length - 1)).toBeLessThan(
+      leftOf(words, words.data.indexOf("f")),
+    );
+    expect(leftOf(words, 0)).toBeLessThan(leftOf(time, 0));
   });
 
   it("offers no pick, action or panel once an open mail is returned, only a reply in words", async () => {

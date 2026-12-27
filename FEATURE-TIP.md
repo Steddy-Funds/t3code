@@ -7,6 +7,11 @@ upstream; a feature can, from its own branch, when Akiva decides.
 Synced to upstream v0.1.17 (`7d83e0cad9`). Upstream #42692 handles Cursor worker
 registration under the Linux process launcher, so #117 stays reverted.
 
+> **The Mac doesn't take this branch as it is right now.** Its desktop part of the
+> fire panel (#476) waits for the other pieces. Until this note is gone, a Mac
+> update uses `akiva/desktop-without-fire-panel`, which is this branch without that
+> part. The Linux servers take this branch.
+
 ## Included
 
 | Feature                                                                                                                                                                                                                                                                                                                                                                                                         | PR                                                               | Merge   |

@@ -58,7 +58,8 @@ export function useMailArrivalNotice(): MailArrivalNotice | null {
   );
 }
 
-export function dismissMailArrivalNotice(): void {
+export function dismissMailArrivalNotice(expectedId?: string): void {
+  if (expectedId !== undefined && activeNotice?.id !== expectedId) return;
   clearTimeout(dismissTimer);
   dismissTimer = undefined;
   if (activeNotice === null) return;

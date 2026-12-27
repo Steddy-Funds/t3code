@@ -10,7 +10,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { GestureDetector, usePanGesture, type PanGesture } from "react-native-gesture-handler";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -123,6 +123,21 @@ export type ToastSwipeRelease =
   | { readonly kind: "dismiss-horizontal"; readonly targetX: number }
   | { readonly kind: "reset" };
 
+export type ToastSwipeGestureMode =
+  | "horizontal-only"
+  | "full-vertical-and-horizontal"
+  | "header-vertical-card-horizontal";
+
+export function toastSwipeGestureMode(options: {
+  readonly isTop: boolean;
+  readonly hasExpandedChildren: boolean;
+}): ToastSwipeGestureMode {
+  if (!options.isTop) return "horizontal-only";
+  return options.hasExpandedChildren
+    ? "header-vertical-card-horizontal"
+    : "full-vertical-and-horizontal";
+}
+
 export function topToastOffset(topInset: number): number {
   return Math.max(topInset, 8) + 4;
 }
@@ -213,7 +228,9 @@ export function Toast(props: ToastProps) {
   );
 }
 
-function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
+function ToastContent(
+  props: ToastProps & { readonly glassReady?: boolean; readonly headerGesture?: PanGesture },
+) {
   const gt = useGT();
   const { fontScale, width: windowWidth } = useWindowDimensions();
   const { colorScheme } = useControlTheme();
@@ -272,6 +289,92 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
   useEffect(() => {
     if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(props.message);
   }, [props.message]);
+  const header = (
+    <View
+      onLayout={
+        onCollapsedHeightChange &&
+        ((event) => {
+          // The surface pads this block equally above and below.
+          const { y, height } = event.nativeEvent.layout;
+          onCollapsedHeightChange(height + y * 2);
+        })
+      }
+    >
+      <View
+        testID="toast-header-row"
+        className={cn(
+          "flex-row items-center",
+          isTop ? "gap-2.5" : "gap-3",
+          // Match the leading inset to the action label's, which sits inside the button's padding.
+          !isTop && Platform.OS === "ios" && inlineAction && actions && "pl-5",
+          !isTop && Platform.OS === "ios" && props.onExpandedChange && "pl-3",
+        )}
+      >
+        {props.busy ? (
+          <AppActivityIndicator />
+        ) : props.leading ? (
+          props.leading
+        ) : (
+          <SymbolView
+            name={
+              props.tone === "danger" || props.tone === "warning"
+                ? "exclamationmark.triangle"
+                : "checkmark.circle"
+            }
+            size={isTop ? 18 : 20}
+            tintColorClassName={
+              props.tone === "danger"
+                ? "accent-danger-foreground"
+                : props.tone === "warning"
+                  ? "accent-warning-foreground"
+                  : "accent-icon"
+            }
+          />
+        )}
+        <View className="min-w-0 flex-1" accessibilityLiveRegion="polite">
+          <AppText
+            textRole="footnote"
+            className="font-t3-semibold"
+            numberOfLines={props.singleLine ? 1 : isTop ? 2 : undefined}
+            accessibilityLabel={props.singleLine ? message : undefined}
+          >
+            {message}
+          </AppText>
+          {props.description && !props.singleLine ? (
+            <AppText
+              textRole="label"
+              className="text-foreground-muted"
+              numberOfLines={isTop ? 1 : undefined}
+            >
+              {props.description}
+            </AppText>
+          ) : null}
+        </View>
+        {inlineAction && actions ? <View className="shrink-0 self-center">{actions}</View> : null}
+        {props.onExpandedChange ? (
+          <Disclosure
+            expanded={props.expanded === true}
+            onExpandedChange={props.onExpandedChange}
+          />
+        ) : null}
+        {props.onDismiss && props.dismissMode !== "swipe" ? (
+          <IconButton
+            accessibilityLabel={gt`Dismiss message`}
+            icon="xmark"
+            onPress={props.onDismiss}
+          />
+        ) : null}
+      </View>
+      {actions && !inlineAction ? (
+        <View
+          testID="toast-stacked-actions"
+          className={isTop ? "mt-1.5 flex-row items-center justify-end" : "mt-2 self-end"}
+        >
+          {actions}
+        </View>
+      ) : null}
+    </View>
+  );
   const surface = (
     <GlassSurface
       key={props.glassReady === false ? "entering" : "settled"}
@@ -288,90 +391,11 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
       }
       style={{ borderRadius }}
     >
-      <View
-        onLayout={
-          onCollapsedHeightChange &&
-          ((event) => {
-            // The surface pads this block equally above and below.
-            const { y, height } = event.nativeEvent.layout;
-            onCollapsedHeightChange(height + y * 2);
-          })
-        }
-      >
-        <View
-          testID="toast-header-row"
-          className={cn(
-            "flex-row items-center",
-            isTop ? "gap-2.5" : "gap-3",
-            // Match the leading inset to the action label's, which sits inside the button's padding.
-            !isTop && Platform.OS === "ios" && inlineAction && actions && "pl-5",
-            !isTop && Platform.OS === "ios" && props.onExpandedChange && "pl-3",
-          )}
-        >
-          {props.busy ? (
-            <AppActivityIndicator />
-          ) : props.leading ? (
-            props.leading
-          ) : (
-            <SymbolView
-              name={
-                props.tone === "danger" || props.tone === "warning"
-                  ? "exclamationmark.triangle"
-                  : "checkmark.circle"
-              }
-              size={isTop ? 18 : 20}
-              tintColorClassName={
-                props.tone === "danger"
-                  ? "accent-danger-foreground"
-                  : props.tone === "warning"
-                    ? "accent-warning-foreground"
-                    : "accent-icon"
-              }
-            />
-          )}
-          <View className="min-w-0 flex-1" accessibilityLiveRegion="polite">
-            <AppText
-              textRole="footnote"
-              className="font-t3-semibold"
-              numberOfLines={props.singleLine ? 1 : isTop ? 2 : undefined}
-              accessibilityLabel={props.singleLine ? message : undefined}
-            >
-              {message}
-            </AppText>
-            {props.description && !props.singleLine ? (
-              <AppText
-                textRole="label"
-                className="text-foreground-muted"
-                numberOfLines={isTop ? 1 : undefined}
-              >
-                {props.description}
-              </AppText>
-            ) : null}
-          </View>
-          {inlineAction && actions ? <View className="shrink-0 self-center">{actions}</View> : null}
-          {props.onExpandedChange ? (
-            <Disclosure
-              expanded={props.expanded === true}
-              onExpandedChange={props.onExpandedChange}
-            />
-          ) : null}
-          {props.onDismiss && props.dismissMode !== "swipe" ? (
-            <IconButton
-              accessibilityLabel={gt`Dismiss message`}
-              icon="xmark"
-              onPress={props.onDismiss}
-            />
-          ) : null}
-        </View>
-        {actions && !inlineAction ? (
-          <View
-            testID="toast-stacked-actions"
-            className={isTop ? "mt-1.5 flex-row items-center justify-end" : "mt-2 self-end"}
-          >
-            {actions}
-          </View>
-        ) : null}
-      </View>
+      {props.headerGesture ? (
+        <GestureDetector gesture={props.headerGesture}>{header}</GestureDetector>
+      ) : (
+        header
+      )}
       {props.children ? (
         <ToastExpansion expanded={props.expanded === true} compact={isTop}>
           {props.children}
@@ -509,21 +533,27 @@ function SwipeableToast(props: ToastProps & { readonly onDismiss: () => void }) 
     },
     [translationX, translationY],
   );
+  const gestureMode = toastSwipeGestureMode({
+    isTop,
+    hasExpandedChildren: Boolean(props.children && props.expanded),
+  });
+  const fullCardVertical = gestureMode === "full-vertical-and-horizontal";
+  const headerVertical = gestureMode === "header-vertical-card-horizontal";
   const gesture = usePanGesture({
     activeOffsetX: [-10, 10],
-    activeOffsetY: isTop ? [-8, 10] : undefined,
-    failOffsetY: isTop ? undefined : [-12, 12],
+    activeOffsetY: fullCardVertical ? [-8, 10] : undefined,
+    failOffsetY: fullCardVertical ? undefined : [-12, 12],
     onUpdate: (event) => {
       if (dismissing.value) return;
       translationX.set(event.translationX);
-      if (isTop) {
+      if (fullCardVertical) {
         translationY.set(dampDownwardDrag(event.translationY));
       }
     },
     onDeactivate: (event) => {
       if (dismissing.value) return;
       const decision = resolveToastSwipeRelease({
-        isTop,
+        isTop: fullCardVertical,
         canceled: event.canceled,
         translationX: event.translationX,
         translationY: event.translationY,
@@ -551,9 +581,43 @@ function SwipeableToast(props: ToastProps & { readonly onDismiss: () => void }) 
         );
       } else {
         translationX.set(withTiming(0, SWIPE_TIMING));
-        if (isTop) {
+        if (fullCardVertical) {
           translationY.set(withTiming(0, SWIPE_TIMING));
         }
+      }
+    },
+  });
+  const headerVerticalGesture = usePanGesture({
+    enabled: headerVertical,
+    activeOffsetY: [-8, 10],
+    failOffsetX: [-12, 12],
+    onUpdate: (event) => {
+      if (dismissing.value) return;
+      translationY.set(dampDownwardDrag(event.translationY));
+    },
+    onDeactivate: (event) => {
+      if (dismissing.value) return;
+      const decision = resolveToastSwipeRelease({
+        isTop: true,
+        canceled: event.canceled,
+        translationX: 0,
+        translationY: event.translationY,
+        velocityX: 0,
+        velocityY: event.velocityY,
+        width: width.value,
+        height: height.value,
+        topInset,
+      });
+      if (decision.kind === "dismiss-up") {
+        dismissing.set(true);
+        runOnJS(startDismissing)();
+        translationY.set(
+          withTiming(decision.targetY, SWIPE_TIMING, (finished) => {
+            if (finished) runOnJS(onDismiss)();
+          }),
+        );
+      } else {
+        translationY.set(withTiming(0, SWIPE_TIMING));
       }
     },
   });
@@ -590,7 +654,11 @@ function SwipeableToast(props: ToastProps & { readonly onDismiss: () => void }) 
               style={StyleSheet.absoluteFill}
             />
           ) : null}
-          <ToastContent {...props} glassReady={glassReady} />
+          <ToastContent
+            {...props}
+            glassReady={glassReady}
+            headerGesture={headerVertical ? headerVerticalGesture : undefined}
+          />
         </Animated.View>
       </GestureDetector>
     </Animated.View>

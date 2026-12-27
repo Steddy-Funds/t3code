@@ -26,6 +26,7 @@ import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { Toast, topToastOffset } from "../../components/ui/Toast";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import {
   acquireAudioSession,
@@ -727,6 +728,12 @@ function FireQueueSheetModal(props: {
   );
 }
 
+export function dismissFireToastIfCurrent(toastId: string): void {
+  if (appAtomRegistry.get(fireToastAtom)?.id === toastId) {
+    dismissFireToast();
+  }
+}
+
 export function FireAndForgetHost(props: { readonly onOpen: (deepLink: string) => void }) {
   const gt = useGT();
   const insets = useSafeAreaInsets();
@@ -762,7 +769,7 @@ export function FireAndForgetHost(props: { readonly onOpen: (deepLink: string) =
               description={toast.description}
               tone={toast.tone}
               dismissMode="swipe"
-              onDismiss={dismissFireToast}
+              onDismiss={() => dismissFireToastIfCurrent(toast.id)}
               leading={
                 <SymbolView name="arrow.up.circle" size={16} tintColorClassName="accent-primary" />
               }
@@ -772,7 +779,7 @@ export function FireAndForgetHost(props: { readonly onOpen: (deepLink: string) =
                       label: gt`Open`,
                       onPress: () => {
                         const target = toast.deepLink!;
-                        dismissFireToast();
+                        dismissFireToastIfCurrent(toast.id);
                         props.onOpen(target);
                       },
                     }

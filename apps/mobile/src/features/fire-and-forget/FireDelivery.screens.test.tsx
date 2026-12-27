@@ -9,18 +9,19 @@ import {
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { Alert, type AlertButton } from "react-native";
+import { Alert, AppState, type AlertButton, type AppStateStatus } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentThreadShells } from "../../state/threads";
 import * as remoteEnvRegistry from "../../state/use-remote-environment-registry";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
-import { FireAndForgetHost } from "./FireAndForgetHost";
+import { dismissFireToastIfCurrent, FireAndForgetHost } from "./FireAndForgetHost";
 import { FireResultToast } from "./FireDelivery";
 import {
   dismissFireResult,
   dismissFireToast,
+  fireToastAtom,
   pendingFireResultsAtom,
   showFireToast,
 } from "./fireAndForgetRuntime";
@@ -218,12 +219,19 @@ describe("FireResultToast and FireAndForgetHost top toasts", () => {
     expect(appAtomRegistry.get(pendingFireResultsAtom)).toEqual([]);
   });
 
-  it("renders FireAndForgetHost fire toasts with inline Open beside description", async () => {
+  it("renders FireAndForgetHost fire toasts with inline Open beside description and ignores stale toast dismissals", async () => {
+    showFireToast({
+      message: "First queued note",
+      description: "Will be replaced",
+    });
+    const firstId = appAtomRegistry.get(fireToastAtom)!.id;
     showFireToast({
       message: "Note queued on build-box",
       description: "Check mobile toast layout",
       deepLink: "/threads/env-1/t-1",
     });
+    dismissFireToastIfCurrent(firstId);
+    expect(appAtomRegistry.get(fireToastAtom)?.message).toBe("Note queued on build-box");
 
     const onOpen = vi.fn();
     const dom = await renderWithRegistry(<FireAndForgetHost onOpen={onOpen} />);
@@ -282,5 +290,86 @@ describe("FireResultToast and FireAndForgetHost top toasts", () => {
     expect(onOpen).toHaveBeenCalledWith(
       `/threads/${encodeURIComponent(ENV)}/${encodeURIComponent(TARGET_1.threadId)}`,
     );
+  });
+
+  it("does not restart the 4.5s timer when another result joins the queue, and preserves move pause across background/foreground", async () => {
+    vi.useFakeTimers();
+    const alerts: Array<{
+      readonly title: string | null | undefined;
+      readonly buttons?: ReadonlyArray<AlertButton>;
+    }> = [];
+    vi.spyOn(Alert, "alert").mockImplementation((title, _message, buttons) => {
+      alerts.push({ title, buttons });
+    });
+    const listeners = new Set<(state: AppStateStatus) => void>();
+    vi.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    });
+    vi.spyOn(remoteEnvRegistry, "useSavedEnvironmentLabels").mockReturnValue(
+      new Map([[ENV, "build-box"]]),
+    );
+    setDerivedAtom(fireTargetsAtom, {
+      targets: [{ environmentId: ENV, method: "fire.send" }],
+      ready: true,
+      preferred: ENV,
+    });
+    vi.spyOn(moveFire, "permissionAtom").mockReturnValue(Atom.make(true));
+    vi.spyOn(environmentThreadShells, "quietThreadShellAtom").mockImplementation(((
+      ref: typeof ORIGIN_1,
+    ) =>
+      Atom.make({
+        source:
+          ref === ORIGIN_1
+            ? makeFiredThread([makeDelivery("del-1", TARGET_1, [TARGET_2])])
+            : makeFiredThread([makeDelivery("del-2", TARGET_2, [TARGET_1])]),
+      })) as never);
+
+    try {
+      appAtomRegistry.set(pendingFireResultsAtom, [ORIGIN_1]);
+      const dom = await renderWithRegistry(<FireResultToast onOpen={vi.fn()} />);
+
+      await act(async () => {
+        vi.advanceTimersByTime(4_000);
+      });
+      await act(async () => {
+        appAtomRegistry.set(pendingFireResultsAtom, [ORIGIN_1, ORIGIN_2]);
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(appAtomRegistry.get(pendingFireResultsAtom)).toEqual([ORIGIN_2]);
+
+      const moveSecond = dom.querySelector<HTMLElement>('[role="button"][aria-label="Move to"]');
+      expect(moveSecond).not.toBeNull();
+      await act(async () => {
+        moveSecond!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(alerts).toHaveLength(1);
+
+      await act(async () => {
+        AppState.currentState = "background";
+        for (const fn of listeners) fn("background");
+      });
+      await act(async () => {
+        AppState.currentState = "active";
+        for (const fn of listeners) fn("active");
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(appAtomRegistry.get(pendingFireResultsAtom)).toEqual([ORIGIN_2]);
+
+      const cancelButton = alerts[0]?.buttons?.find((btn) => btn.style === "cancel");
+      await act(async () => {
+        cancelButton?.onPress?.();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(4_500);
+      });
+      expect(appAtomRegistry.get(pendingFireResultsAtom)).toEqual([]);
+    } finally {
+      AppState.currentState = "active";
+    }
   });
 });

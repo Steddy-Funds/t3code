@@ -281,20 +281,21 @@ function FireToastDeliveryRow(props: {
 
 function FireResultBanner(props: {
   readonly result: FireResultEntry;
+  readonly paused: boolean;
+  readonly onMovingChange: (moving: boolean) => void;
   readonly onOpen: (deepLink: string) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { result } = props;
+  const { result, paused, onMovingChange } = props;
   const { origin } = result;
   const labels = useSavedEnvironmentLabels();
-  const [movingOrigin, setMovingOrigin] = useState<ScopedThreadRef | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- give each result time on screen while the app is in the foreground
   useEffect(() => {
-    if (result.origin === movingOrigin) return;
-    const timer = setTimeout(() => dismissFireResult(result.origin), FIRE_RESULT_TOAST_MS);
+    if (paused) return;
+    const timer = setTimeout(() => dismissFireResult(origin), FIRE_RESULT_TOAST_MS);
     return () => clearTimeout(timer);
-  }, [result, movingOrigin]);
+  }, [origin, paused]);
   const rows = fireDestinations(result.deliveries, m);
   const dismiss = () => dismissFireResult(origin);
   const onOpenThread: OpenThread = (target) => {
@@ -304,8 +305,6 @@ function FireResultBanner(props: {
   };
   const single = rows.length === 1 ? rows[0] : undefined;
   const openDestination = useOpenFireDestination(origin, single?.open, onOpenThread, dismiss);
-  const onMovingChange = (moving: boolean) =>
-    setMovingOrigin((current) => (moving ? origin : current === origin ? null : current));
   const moveAction = useFireMoveAction({
     origin,
     delivery: single?.movable,
@@ -355,11 +354,17 @@ function FireResultBanner(props: {
 export function FireResultToast(props: { readonly onOpen: (deepLink: string) => void }) {
   const result = useAtomValue(nextFireResultAtom);
   const active = useAppActive();
+  const [movingOrigin, setMovingOrigin] = useState<ScopedThreadRef | null>(null);
   if (!result || !active) return null;
+  const { origin } = result;
   return (
     <FireResultBanner
-      key={`${result.origin.environmentId}:${result.origin.threadId}`}
+      key={`${origin.environmentId}:${origin.threadId}`}
       result={result}
+      paused={origin === movingOrigin}
+      onMovingChange={(moving) =>
+        setMovingOrigin((current) => (moving ? origin : current === origin ? null : current))
+      }
       onOpen={props.onOpen}
     />
   );

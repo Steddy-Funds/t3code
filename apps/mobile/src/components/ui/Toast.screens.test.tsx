@@ -11,6 +11,7 @@ import {
   resolveToastSwipeRelease,
   toastEntryOriginY,
   toastInlineAction,
+  toastSwipeGestureMode,
   topToastOffset,
 } from "./Toast";
 
@@ -209,6 +210,19 @@ describe("Toast top placement layout and gesture logic", () => {
       kind: "dismiss-horizontal",
       targetX: 366 + 24,
     });
+
+    expect(toastSwipeGestureMode({ isTop: true, hasExpandedChildren: false })).toBe(
+      "full-vertical-and-horizontal",
+    );
+    expect(toastSwipeGestureMode({ isTop: true, hasExpandedChildren: true })).toBe(
+      "header-vertical-card-horizontal",
+    );
+    expect(toastSwipeGestureMode({ isTop: false, hasExpandedChildren: false })).toBe(
+      "horizontal-only",
+    );
+    expect(toastSwipeGestureMode({ isTop: false, hasExpandedChildren: true })).toBe(
+      "horizontal-only",
+    );
   });
 
   it("renders top single and paired actions inside the header row while keeping bottom toasts with descriptions stacked", async () => {

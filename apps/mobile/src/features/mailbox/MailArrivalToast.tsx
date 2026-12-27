@@ -12,6 +12,8 @@ export function MailArrivalToast(props: { readonly onOpen: (deepLink: string) =>
   const notice = useMailArrivalNotice();
   if (notice === null) return null;
 
+  const noticeId = notice.id;
+
   return (
     <View
       pointerEvents="box-none"
@@ -19,18 +21,18 @@ export function MailArrivalToast(props: { readonly onOpen: (deepLink: string) =>
       style={{ top: topToastOffset(insets.top) }}
     >
       <Toast
-        key={notice.id}
+        key={noticeId}
         placement="top"
         message={notice.title}
         description={notice.agent}
         dismissMode="swipe"
-        onDismiss={dismissMailArrivalNotice}
+        onDismiss={() => dismissMailArrivalNotice(noticeId)}
         leading={<SymbolView name="tray.fill" size={18} tintColorClassName="accent-primary" />}
         action={{
           label: gt`Open`,
           onPress: () => {
             const target = notice.deepLink;
-            dismissMailArrivalNotice();
+            dismissMailArrivalNotice(noticeId);
             props.onOpen(target);
           },
         }}

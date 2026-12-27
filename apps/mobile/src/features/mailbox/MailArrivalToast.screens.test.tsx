@@ -144,4 +144,53 @@ describe("MailArrivalToast", () => {
     expect(onOpen).toHaveBeenCalledWith(`/mailbox/${ENV}/${MAIL_2}`);
     expect(container.querySelector('[role="button"][aria-label="Open"]')).toBeNull();
   });
+
+  it("ignores stale notice dismissal when a newer arrival notice has replaced it", async () => {
+    vi.useFakeTimers();
+    const mailNode = appAtomRegistry.ensureNode(mailboxStateAtom);
+    mailNode.setInitialValue(makeReady([]));
+    unmountMailbox = appAtomRegistry.mount(mailboxStateAtom);
+    uninstallNotifications = installMailNotifications();
+
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    roots.push({ unmount: () => root.unmount(), container });
+    await act(async () => {
+      root.render(
+        <AppearancePreferencesProvider>
+          <MailArrivalToast onOpen={vi.fn()} />
+        </AppearancePreferencesProvider>,
+      );
+    });
+
+    await act(async () => {
+      mailNode.setInitialValue(makeReady([makeMail(MAIL_1, "First mail", "Bot A")]));
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      mailNode.setInitialValue(
+        makeReady([
+          makeMail(MAIL_1, "First mail", "Bot A"),
+          makeMail(MAIL_2, "Second mail", "Bot B"),
+        ]),
+      );
+      await flushMicrotasks();
+    });
+    expect(container.textContent).toContain("Second mail");
+
+    await act(async () => {
+      dismissMailArrivalNotice(`${ENV}:${MAIL_1}`);
+    });
+    expect(container.textContent).toContain("Second mail");
+
+    await act(async () => {
+      vi.advanceTimersByTime(4_499);
+    });
+    expect(container.textContent).toContain("Second mail");
+
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(container.querySelector('[role="button"][aria-label="Open"]')).toBeNull();
+  });
 });

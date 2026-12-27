@@ -11,13 +11,14 @@ import {
   resolveReportedProviderEnabled,
 } from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { activeMobileSigningKey, useMobileSigningKeysLoadState } from "../../state/signedMessages";
 import type {
   EnvironmentId,
   ProjectId,
   ScheduledTask,
   ScheduledTaskThreadMode,
-  ScheduledTaskUpsertInput,
 } from "@t3tools/contracts";
+import type { UpsertScheduledTaskCommandInput } from "@t3tools/client-runtime/operations";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
@@ -734,6 +735,20 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
   );
 }
 
+function keepsTaskSignature(
+  draft: Draft,
+  task: ScheduledTask | undefined,
+  offersThreadModes: boolean,
+) {
+  return (
+    task?.signature?.verdict.is === "valid" &&
+    task.prompt === draft.prompt.trim() &&
+    task.projectId === draft.projectId &&
+    task.threadId === draft.threadId &&
+    (!offersThreadModes || scheduledTaskThreadMode(task) === draft.threadMode)
+  );
+}
+
 function TaskForm({
   environmentId,
   environmentLabel,
@@ -835,10 +850,8 @@ function TaskForm({
   const submissionPending = useRef(false);
   const [timePickerOpen, setTimePickerOpen] = useState(false);
   const [runAtPicker, setRunAtPicker] = useState<"date" | "time" | null>(null);
-  const taskMissing =
-    draft.task !== null &&
-    tasks.data !== null &&
-    !tasks.data.tasks.some((task) => task.id === draft.task?.id);
+  const currentTask = tasks.data?.tasks.find((task) => task.id === draft.task?.id);
+  const taskMissing = draft.task !== null && tasks.data !== null && !currentTask;
   const runAtZone = scheduleTimeZoneLabel(tasks.data?.timeZone);
   const environmentUnavailable = !availableTargets.some(
     (target) => target.environmentId === environmentId,
@@ -858,6 +871,13 @@ function TaskForm({
   const offersLoad = config?.environment.capabilities.loadSchedules === true;
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts = config?.environment.capabilities.scheduledTaskGateScripts === true;
+  const signingKeys = useMobileSigningKeysLoadState();
+  const warnUnsignedEdit =
+    currentTask?.signature?.verdict.is === "valid" &&
+    !keepsTaskSignature(draft, currentTask, offersThreadModes) &&
+    draft.projectId !== null &&
+    signingKeys.status === "ready" &&
+    !activeMobileSigningKey(signingKeys.state, { environmentId, projectId: draft.projectId });
   const save = async () => {
     const current = readEditor();
     if (!current || current.environmentId !== environmentId) return;
@@ -934,10 +954,12 @@ function TaskForm({
       Dialog.alert(gt`Project unavailable`, gt`Choose a project in this environment.`);
       return;
     }
-    const input: ScheduledTaskUpsertInput = {
+    const keepExistingSignature = keepsTaskSignature(draft, liveTask, offersThreadModes);
+    const input: UpsertScheduledTaskCommandInput = {
       ...(draft.task ? { id: draft.task.id, requireExisting: true } : {}),
       title: draft.title.trim(),
       prompt: draft.prompt.trim(),
+      ...(keepExistingSignature ? { keepExistingSignature: true } : {}),
       projectId: draft.projectId,
       modelSelection: withImplicitFastModeSelection(draft.modelSelection, config?.providers ?? []),
       schedule,
@@ -962,7 +984,7 @@ function TaskForm({
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
-      creationSource: draft.task?.creationSource ?? "mobile",
+      creationSource: "mobile",
     };
     submissionPending.current = true;
     setSaving(true);
@@ -1035,16 +1057,12 @@ function TaskForm({
             onChange={(title) => setDraft((current) => ({ ...current, title }))}
           />
           {promptField}
-          {config?.environment.capabilities.signedMessages === true &&
-          (tasks.data?.tasks.find((entry) => entry.id === draft.task?.id) ?? draft.task)?.signature
-            ?.verdict.is === "valid" ? (
+          {warnUnsignedEdit ? (
             <Text className="border-t border-border-subtle px-4 py-2.5 text-sm text-warning-foreground">
-              {draft.prompt.trim() !==
-              (tasks.data?.tasks.find((entry) => entry.id === draft.task?.id) ?? draft.task)
-                ?.prompt ? (
+              {draft.prompt.trim() !== currentTask.prompt ? (
                 <T>Saving this prompt edit from this client will drop its signature.</T>
               ) : (
-                <T>Editing the prompt from this client will drop its signature.</T>
+                <T>This device has no signing key for the new destination.</T>
               )}
             </Text>
           ) : null}

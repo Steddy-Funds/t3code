@@ -1,6 +1,18 @@
 import * as Dialog from "../components/ui/Dialog";
 import { useMessages, msg } from "gt-react-native";
 
+import type { ApprovalSigningMetadata } from "@t3tools/client-runtime/operations";
+import {
+  atomCommandFailureMessage,
+  isAtomCommandInterrupted,
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { mobileAttachmentHashes } from "../lib/attachmentHashes";
+import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
+import {
+  isFileBackedComposerAttachment,
+  type DraftComposerAttachment,
+} from "../lib/composerImages";
 import { useEnvironmentServerConfig } from "./entities";
 import {
   questionAttachmentDraftKey,
@@ -36,6 +48,7 @@ import {
 } from "@t3tools/contracts";
 import {
   type PendingThreadRequests,
+  type ThreadPendingApproval,
   type ThreadUserInputQuestion,
   appendUnsentAnswers,
   onThreadRequestsResolved,
@@ -58,7 +71,6 @@ import {
 } from "@t3tools/client-runtime/state/pending-user-input";
 import { appAtomRegistry } from "./atom-registry";
 import { useSelectedThreadPendingRequests } from "./use-thread-detail";
-import { useThreadSelection } from "./use-thread-selection";
 import { useAtomCommand } from "./use-atom-command";
 import { readEnvironmentScope } from "./session";
 
@@ -217,21 +229,33 @@ function collectAnsweredRequestDrafts(
   );
 }
 
-export function useSelectedThreadRequests() {
+export function approvalSigningMetadata(approval: ThreadPendingApproval): ApprovalSigningMetadata {
+  return {
+    requestKind: approval.requestKind,
+    title: approval.title,
+    prompt: approval.detail,
+    reason: approval.reason,
+    fullAccessOverride: approval.fullAccessOverride,
+    appName: approval.appName,
+    pushHooks: approval.pushHooks,
+    options: approval.options,
+  };
+}
+
+export function useSelectedThreadRequests(selectedThreadShell: EnvironmentThreadShell | null) {
   const m = useMessages();
-  const respondToApproval = useAtomCommand(
-    threadEnvironment.respondToApproval,
-    "thread approval response",
-  );
-  const respondToUserInput = useAtomCommand(
-    threadEnvironment.respondToUserInput,
-    "thread user input response",
-  );
+  const respondToApproval = useAtomCommand(threadEnvironment.respondToApproval, {
+    label: "thread approval response",
+    reportFailure: false,
+  });
+  const respondToUserInput = useAtomCommand(threadEnvironment.respondToUserInput, {
+    label: "thread user input response",
+    reportFailure: false,
+  });
   const dismissUserInput = useAtomCommand(
     threadEnvironment.dismissUserInput,
     "thread user input dismissal",
   );
-  const { selectedThread: selectedThreadShell } = useThreadSelection();
   const pendingRequests = useSelectedThreadPendingRequests();
   const userInputDraftsByRequestKey = useAtomValue(userInputDraftsByRequestKeyAtom);
   const userInputResponsesInFlight = useRef(new Set<string>());
@@ -382,10 +406,8 @@ export function useSelectedThreadRequests() {
     ) {
       return;
     }
-    if (
-      activePendingApprovals.find((approval) => approval.requestId === requestId)
-        ?.responseCapability !== "live"
-    ) {
+    const approval = activePendingApprovals.find((entry) => entry.requestId === requestId);
+    if (approval?.responseCapability !== "live") {
       return;
     }
 
@@ -394,12 +416,20 @@ export function useSelectedThreadRequests() {
       environmentId: selectedThreadShell.environmentId,
       input: {
         threadId: selectedThreadShell.id,
+        projectId: selectedThreadShell.projectId,
+        approval: approvalSigningMetadata(approval),
         requestId,
         decision,
         ...(feedback === undefined ? {} : { feedback }),
       },
     });
     setRespondingApprovalId((current) => (current === requestId ? null : current));
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      Dialog.alert(
+        m(msg("Failed to submit approval decision.")),
+        atomCommandFailureMessage(result, m),
+      );
+    }
     return result;
   };
 
@@ -421,6 +451,7 @@ export function useSelectedThreadRequests() {
       "",
     );
     if (userInputResponsesInFlight.current.has(responseKey)) return;
+    const draftAttachments: DraftComposerAttachment[] = [];
     const attachmentsByQuestionId = new Map<
       string,
       import("@t3tools/contracts").UserInputAttachments[string]
@@ -448,6 +479,7 @@ export function useSelectedThreadRequests() {
         );
         return;
       }
+      draftAttachments.push(...attachments);
       attachmentsByQuestionId.set(
         question.id,
         attachments.map((attachment) => ({
@@ -463,28 +495,46 @@ export function useSelectedThreadRequests() {
     const pick = appAtomRegistry.get(composerDraftsAtom)[threadKey]?.modelSelection;
     userInputResponsesInFlight.current.add(responseKey);
     setRespondingUserInputId(activePendingUserInput.requestId);
+    const releaseFiles = draftAttachments
+      .filter(isFileBackedComposerAttachment)
+      .map(retainComposerAttachmentFileForPreview);
     const result = await respondToUserInput({
       environmentId: selectedThreadShell.environmentId,
       input: {
         threadId: selectedThreadShell.id,
         requestId: activePendingUserInput.requestId,
+        projectId: selectedThreadShell.projectId,
+        questions: activePendingUserInput.questions,
+        responseMode: activePendingUserInput.responseCapability === "message" ? "message" : "live",
         answers: activePendingUserInputAnswers,
         ...questionAnswerModel(activePendingUserInput, selectedThreadShell.modelSelection, pick),
         ...(attachmentsByQuestionId.size > 0
-          ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
+          ? {
+              attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId),
+              attachmentHashes: mobileAttachmentHashes({
+                environmentId: selectedThreadShell.environmentId,
+                draftAttachments,
+                attachments: [...attachmentsByQuestionId.values()].flat(),
+                requireLocalBytes: true,
+              }),
+            }
           : {}),
       },
+    }).finally(() => {
+      for (const release of releaseFiles) release();
+      userInputResponsesInFlight.current.delete(responseKey);
+      setRespondingUserInputId((current) =>
+        current === activePendingUserInput.requestId ? null : current,
+      );
     });
-    userInputResponsesInFlight.current.delete(responseKey);
-    setRespondingUserInputId((current) =>
-      current === activePendingUserInput.requestId ? null : current,
-    );
     if (result._tag === "Success") {
       collectAnsweredRequestDrafts(
         selectedThreadShell.environmentId,
         selectedThreadShell.id,
         activePendingUserInput.requestId,
       );
+    } else if (!isAtomCommandInterrupted(result)) {
+      Dialog.alert(m(msg("Could not send the answer")), atomCommandFailureMessage(result, m));
     }
     return result;
   };

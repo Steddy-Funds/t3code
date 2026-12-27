@@ -9,6 +9,7 @@ import type {
   EnvironmentId,
   MessageId,
   ModelSelection,
+  ProjectId,
   ProviderInteractionMode,
   RunId,
   RuntimeMode,
@@ -25,6 +26,7 @@ export async function resumeThread<E>(input: {
   readonly thread: {
     readonly environmentId: EnvironmentId;
     readonly id: ThreadId;
+    readonly projectId?: ProjectId;
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
   };
@@ -64,6 +66,7 @@ export async function resumeThread<E>(input: {
       input: {
         creationSource: "mobile",
         threadId: thread.id,
+        ...(thread.projectId === undefined ? {} : { projectId: thread.projectId }),
         manualContinuationOfRunId: input.resumableRunId,
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         message: {

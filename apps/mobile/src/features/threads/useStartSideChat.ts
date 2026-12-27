@@ -2,6 +2,10 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
 import {
+  extractSignedOnlyRejection,
+  signedOnlyRejectionMessage,
+} from "@t3tools/client-runtime/signed-message-ui";
+import {
   isAtomCommandInterrupted,
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
@@ -16,6 +20,7 @@ import {
   MessageId,
   ThreadId,
   type ModelSelection,
+  type ProjectId,
   type RuntimeMode,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -44,7 +49,34 @@ const unconfirmedForks = makeUnconfirmedSideChatForks(() => ({
 export type SideChatMessage = Pick<
   StartThreadTurnInput["message"],
   "text" | "attachments" | "context"
-> & { readonly titleSeed: string };
+> &
+  Pick<
+    StartThreadTurnInput,
+    "projectId" | "attachmentHashes" | "answers" | "signingFingerprint"
+  > & { readonly titleSeed: string };
+
+export function sideChatTurnContent(
+  message: SideChatMessage,
+  projectId: ProjectId,
+  messageId: MessageId,
+) {
+  const { text, attachments, context, titleSeed, attachmentHashes, answers, signingFingerprint } =
+    message;
+  return {
+    titleSeed,
+    projectId: message.projectId ?? projectId,
+    ...(attachmentHashes === undefined ? {} : { attachmentHashes }),
+    ...(answers === undefined ? {} : { answers }),
+    ...(signingFingerprint === undefined ? {} : { signingFingerprint }),
+    message: {
+      messageId,
+      role: "user" as const,
+      text,
+      attachments,
+      ...(context ? { context } : {}),
+    },
+  };
+}
 
 /**
  * Forks `source` at its latest stable point into a side chat, sends `message` there, and opens
@@ -66,7 +98,13 @@ export function useStartSideChat() {
   ) => {
     if (isAtomCommandInterrupted(failure)) return;
     const error = squashAtomCommandFailure(failure);
-    Dialog.alert(gt`Side chat not started`, errorDisplayMessage(error, m) ?? fallback);
+    const rejection = extractSignedOnlyRejection(error);
+    Dialog.alert(
+      gt`Side chat not started`,
+      rejection
+        ? m(signedOnlyRejectionMessage(rejection, { isMobile: true }))
+        : (errorDisplayMessage(error, m) ?? fallback),
+    );
   };
 
   const start = async (
@@ -146,14 +184,12 @@ export function useStartSideChat() {
         return false;
       }
     }
-    const { titleSeed, ...content } = message;
     const turn = await startTurn({
       environmentId: source.environmentId,
       input: {
         threadId: targetThreadId,
-        message: { messageId: MessageId.make(uuidv4()), role: "user", ...content },
+        ...sideChatTurnContent(message, sideChat.projectId, MessageId.make(uuidv4())),
         modelSelection: settings.modelSelection,
-        titleSeed,
         runtimeMode: settings.runtimeMode,
         interactionMode: "default",
         createdAt: new Date().toISOString(),
@@ -169,7 +205,7 @@ export function useStartSideChat() {
     }
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: source.environmentId,
-      threadTitle: titleSeed || sideChat.title,
+      threadTitle: message.titleSeed || sideChat.title,
       projectTitle:
         appAtomRegistry.get(environmentServerConfigsAtom).get(source.environmentId)?.environment
           .label ?? "T3 Code",

@@ -4,6 +4,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
+import { localSetupAttachments } from "../../lib/attachmentHashes";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useWorktreeSetup } from "./use-worktree-setup";
@@ -807,7 +808,7 @@ function ThreadRouteContent(
   });
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
-  const requests = useSelectedThreadRequests();
+  const requests = useSelectedThreadRequests(selectedThread);
   useThreadStatusAnnouncements({
     threadKey:
       selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)
@@ -1469,7 +1470,7 @@ function ThreadRouteContent(
           text: setupMessage.text,
           titleText: selectedThread.title,
           ...(setupMessage.context ? { context: setupMessage.context } : {}),
-          uploadedAttachments: setupMessage.attachments,
+          ...localSetupAttachments(selectedThread.environmentId, setupMessage),
           modelSelection: selectedThread.modelSelection,
           runtimeMode: selectedThread.runtimeMode,
           interactionMode: selectedThread.interactionMode,

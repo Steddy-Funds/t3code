@@ -2,6 +2,7 @@ import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
 import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
+import { generateOpenPgpModule } from "./scripts/generate-openpgp.mts";
 
 const reactTests = [
   "src/components/EnvironmentMachineSymbol.test.tsx",
@@ -95,6 +96,14 @@ export default nativeDefault(${JSON.stringify(id.slice("\0native:".length))});`
 };
 
 export default defineConfig({
+  plugins: [
+    {
+      name: "mobile-openpgp",
+      resolveId(source) {
+        if (source === "@t3tools/mobile-openpgp") return generateOpenPgpModule();
+      },
+    },
+  ],
   resolve: {
     // gt-react-native loads react-native; its testing entry does not, and renders English with no provider.
     alias: [{ find: /^gt-react-native$/, replacement: "gt-react-native/testing" }],

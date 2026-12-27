@@ -141,6 +141,7 @@ import {
   ScheduledTaskBranchPickerRouteScreen,
   ScheduledTaskThreadPickerRouteScreen,
 } from "./features/settings/ScheduledTaskPickerScreens";
+import { SettingsIdentityRouteScreen } from "./features/settings/SettingsIdentityRouteScreen";
 import { SettingsKeyboardRouteScreen } from "./features/settings/SettingsKeyboardRouteScreen";
 import { SettingsLegalRouteScreen } from "./features/settings/SettingsLegalRouteScreen";
 import {
@@ -215,6 +216,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsOrganization: msg("General"),
   SettingsLanguage: msg("Language"),
   SettingsProjectOverview: msg("Projects"),
+  SettingsIdentity: msg("Identity"),
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
   SettingsVoiceAdvanced: msg("Advanced"),
@@ -391,6 +393,11 @@ const SETTINGS_SCREENS = {
   SettingsProjectOverview: createNativeStackScreen({
     screen: SettingsProjectOverviewRouteScreen,
     linking: "settings/project",
+    options: settingsPage(),
+  }),
+  SettingsIdentity: createNativeStackScreen({
+    screen: SettingsIdentityRouteScreen,
+    linking: "settings/identity",
     options: settingsPage(),
   }),
   SettingsKeyboard: createNativeStackScreen({

@@ -45,6 +45,7 @@ type LocalDrafts = Readonly<Record<string, Draft>>;
 
 const SAVE_AFTER_MS = 800;
 const SEND_SAVE_WAIT_MS = 2_000;
+const SAVE_TIMEOUT_MS = 30_000;
 const RETRY_AFTER_MS = 5_000;
 const RETRY_AT_MOST_MS = 60_000;
 
@@ -195,8 +196,13 @@ export type MailDraftSaveOutcome =
     }
   | { readonly outcome: "other" };
 
+interface ActiveMailDraftSave {
+  readonly promise: Promise<MailDraftSaveOutcome>;
+  readonly abandon: () => void;
+}
+
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
-const saving = new Map<string, Promise<MailDraftSaveOutcome>>();
+const saving = new Map<string, ActiveMailDraftSave>();
 const paused = new Set<string>();
 const failures = new Map<string, number>();
 
@@ -204,16 +210,22 @@ export async function awaitInFlightMailDraftSave(
   ref: MailRef,
   maxWaitMs = SEND_SAVE_WAIT_MS,
 ): Promise<MailDraftSaveOutcome | null> {
-  const inFlight = saving.get(mailKey(ref));
-  if (inFlight === undefined) return null;
+  const active = saving.get(mailKey(ref));
+  if (active === undefined) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
   try {
-    return await Promise.race([
-      inFlight,
+    const result = await Promise.race([
+      active.promise,
       new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), maxWaitMs);
+        timer = setTimeout(() => {
+          timedOut = true;
+          resolve(null);
+        }, maxWaitMs);
       }),
     ]);
+    if (timedOut) active.abandon();
+    return result;
   } finally {
     clearTimeout(timer);
   }
@@ -338,6 +350,7 @@ async function runMailDraftSave(
   local: LocalMailDraft,
   unsavedKindBy: MailReplyKind["by"] | undefined,
   mail: MailDetail | null,
+  isAbandoned: () => boolean,
 ): Promise<MailDraftSaveOutcome> {
   const save = {
     newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
@@ -362,6 +375,7 @@ async function runMailDraftSave(
     },
     { reportFailure: false, reportDefect: false },
   );
+  if (isAbandoned()) return { outcome: "other" };
   if (result._tag === "Failure" && isMailGone(squashAtomCommandFailure(result))) {
     ownDraftSaves.delete(key);
     writeLocal(ref, null);
@@ -437,10 +451,40 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   }
   const local = savingMailDraft(unsaved);
   writeLocal(ref, local);
-  const promise = runMailDraftSave(ref, key, local, unsaved.kind?.by, mail).finally(() => {
-    if (saving.get(key) === promise) saving.delete(key);
+  let abandoned = false;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const abandon = () => {
+    if (abandoned) return;
+    abandoned = true;
+    clearTimeout(timeout);
+    if (saving.get(key) === active) saving.delete(key);
+  };
+  const promise = runMailDraftSave(
+    ref,
+    key,
+    local,
+    unsaved.kind?.by,
+    mail,
+    () => abandoned,
+  ).finally(() => {
+    clearTimeout(timeout);
+    if (saving.get(key) === active) saving.delete(key);
   });
-  saving.set(key, promise);
+  const active: ActiveMailDraftSave = { promise, abandon };
+  timeout = setTimeout(() => {
+    abandon();
+    const current = readLocal(ref);
+    if (current?.unsaved && !paused.has(key) && !timers.has(key)) {
+      if (current.reply !== local.reply) {
+        saveIn(ref, 0);
+      } else {
+        const failed = (failures.get(key) ?? 0) + 1;
+        failures.set(key, failed);
+        saveIn(ref, Math.min(RETRY_AFTER_MS * 2 ** (failed - 1), RETRY_AT_MOST_MS));
+      }
+    }
+  }, SAVE_TIMEOUT_MS);
+  saving.set(key, active);
   await promise;
 }
 
@@ -497,6 +541,7 @@ export function clearSentMailDraft(ref: MailRef, mail: MailDetail, basedOn?: str
   const key = mailKey(ref);
   clearTimeout(timers.get(key));
   timers.delete(key);
+  saving.get(key)?.abandon();
   ownDraftSaves.delete(key);
   const sent = sentMailDraft(mail);
   writeLocal(ref, basedOn === undefined ? sent : { ...sent, basedOn });

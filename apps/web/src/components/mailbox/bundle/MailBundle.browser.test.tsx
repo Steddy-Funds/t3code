@@ -7530,12 +7530,76 @@ describe("mailbox bundles", () => {
         await composer.fill("Save never answers");
         await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
 
+        env.failNextReplyRefused(m1, "Temporary refusal");
         await screen.getByRole("button", { name: "Send", exact: true }).click();
         await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1), { timeout: 5_000 });
         expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Save never answers");
         expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBeNull();
+
+        await expect
+          .element(screen.getByRole("button", { name: "Send", exact: true }))
+          .toBeEnabled();
+        await composer.fill("Edited after abandoned save");
+        await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(2));
+        expect(env.saveDraftCalls()[1]!.reply.text).toBe("Edited after abandoned save");
+        await vi.waitFor(() =>
+          expect(env.mail(m1).detail.draft?.reply.text).toBe("Edited after abandoned save"),
+        );
+
+        releaseStuckSave();
+        await expect.element(composer).toHaveValue("Edited after abandoned save");
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Edited after abandoned save");
       } finally {
         releaseStuckSave();
+      }
+    }
+
+    {
+      const { m1 } = makeCaseIds(92);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Hanging autosave 30s timeout",
+          agent: "Release bot",
+          body: "Confirm rollout.",
+          queuedAt: "2026-12-26T10:02:30.000Z",
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      await expect
+        .element(screen.getByRole("textbox", { name: "Reply to Release bot" }))
+        .toBeVisible();
+
+      const releaseHangingSave = env.holdNextSaveDraft({ publishOnSave: false });
+      try {
+        using _timers = fakeTimers();
+        changeMailDraft({ environmentId: ENV_ID, mailId: m1 }, (before) => ({
+          ...before,
+          text: "First hanging draft",
+        }));
+        await vi.advanceTimersByTimeAsync(800);
+        expect(env.saveDraftCalls()).toHaveLength(1);
+
+        changeMailDraft({ environmentId: ENV_ID, mailId: m1 }, (before) => ({
+          ...before,
+          text: "Edited after 30s hang",
+        }));
+
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(env.saveDraftCalls()).toHaveLength(1);
+
+        await vi.advanceTimersByTimeAsync(1_500);
+        expect(env.saveDraftCalls()).toHaveLength(2);
+        expect(env.saveDraftCalls()[1]!.reply.text).toBe("Edited after 30s hang");
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Edited after 30s hang");
+
+        releaseHangingSave();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(env.saveDraftCalls()).toHaveLength(2);
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Edited after 30s hang");
+      } finally {
+        releaseHangingSave();
       }
     }
 

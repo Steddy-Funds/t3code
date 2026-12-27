@@ -1723,4 +1723,193 @@ describe("mobile mail drafts", () => {
     releaseHangingSave();
     drafts.dispose();
   });
+
+  it("lets go of an ordinary hanging autosave after 30 seconds so later edits reach the mailbox and ignores its late answer", async () => {
+    vi.useFakeTimers();
+    const t1 = IsoDateTime.make("2026-12-25T20:01:00.000Z");
+    const t2 = IsoDateTime.make("2026-12-25T20:02:00.000Z");
+    const currentMail: MailDetail = makeMail(null, AT);
+    const savedTexts: Array<string> = [];
+    let releaseFirstSave!: () => void;
+    const firstSaveGate = new Promise<void>((resolve) => {
+      releaseFirstSave = resolve;
+    });
+
+    const drafts = createMailDraftStore({
+      kept: createKeptPerMail(memoryBacking(), StoredMailDraftSchema),
+      readMail: () => currentMail,
+      saveDraft: async (_mailRef, input) => {
+        savedTexts.push(input.reply.text);
+        if (savedTexts.length === 1) {
+          await firstSaveGate;
+          return {
+            _tag: "Success",
+            value: { outcome: "saved", draft: { savedAt: t1, reply: input.reply } },
+          };
+        }
+        return {
+          _tag: "Success",
+          value: { outcome: "saved", draft: { savedAt: t2, reply: input.reply } },
+        };
+      },
+      saveAfterMs: 400,
+    });
+
+    await drafts.hydrate();
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "First hanging edit" }));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(savedTexts).toEqual(["First hanging edit"]);
+
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Edited after hang" }));
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(savedTexts).toEqual(["First hanging edit"]);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(savedTexts).toEqual(["First hanging edit", "Edited after hang"]);
+    expect(drafts.getLocal(ref)?.basedOn).toBe(t2);
+    expect(drafts.getLocal(ref)?.unsaved).toBe(false);
+
+    releaseFirstSave();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(drafts.getLocal(ref)?.basedOn).toBe(t2);
+    expect(drafts.readMailDraft(ref).text).toBe("Edited after hang");
+
+    drafts.dispose();
+  });
+
+  it("runs the 2-second save wait before prompting for a signature, keeps the draft on cancel, and lets subsequent edits save", async () => {
+    vi.useFakeTimers();
+    const t1 = IsoDateTime.make("2026-12-25T20:01:00.000Z");
+    const t2 = IsoDateTime.make("2026-12-25T20:02:00.000Z");
+    const t3 = IsoDateTime.make("2026-12-25T20:03:00.000Z");
+    let currentMail: MailDetail = makeMail("Initial", t1);
+    const saveCalls: Array<string> = [];
+    let releaseFirstSave!: () => void;
+    const firstSaveGate = new Promise<void>((resolve) => {
+      releaseFirstSave = resolve;
+    });
+    let releaseSignConfirm!: (
+      outcome:
+        | { readonly _tag: "SigningFailed"; readonly message: string }
+        | { readonly _tag: "Success"; readonly value: ReadonlyArray<OneMail> },
+    ) => void;
+    const signCalls: Array<ReadonlyArray<{ readonly basedOn?: string | null }>> = [];
+    const posted: Array<OneMail> = [];
+
+    const drafts = createMailDraftStore({
+      kept: createKeptPerMail(memoryBacking(), StoredMailDraftSchema),
+      readMail: () => currentMail,
+      saveDraft: async (_mailRef, input) => {
+        saveCalls.push(input.reply.text);
+        if (saveCalls.length === 1) {
+          await firstSaveGate;
+          return {
+            _tag: "Success",
+            value: { outcome: "saved", draft: { savedAt: t2, reply: input.reply } },
+          };
+        }
+        currentMail = {
+          ...currentMail,
+          draft: { savedAt: t3, reply: input.reply },
+        };
+        return {
+          _tag: "Success",
+          value: { outcome: "saved", draft: { savedAt: t3, reply: input.reply } },
+        };
+      },
+      saveAfterMs: 400,
+    });
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(memoryBacking(), UnclearBatchSendSchema),
+      newId: () => uuidOf(920),
+      withMarkedCopies: async ({ reply }) => reply,
+      signReplies: async (_env, entries) => {
+        signCalls.push(entries.map(({ basedOn }) => ({ basedOn })));
+        return await new Promise((resolve) => {
+          releaseSignConfirm = resolve;
+        });
+      },
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        posted.push(...mails);
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async () => currentMail,
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      draftBasedOn: (mailRef, mail) => drafts.mailDraftBasedOn(mailRef, mail),
+      awaitInFlightDraftSave: (mailRef) => drafts.awaitInFlightMailDraftSave(mailRef),
+      clearSentDraft: (mailRef, mail, sentReply, basedOn) =>
+        drafts.clearSentMailDraft(mailRef, mail, sentReply, basedOn),
+      putBackUndone: (mailRef, undone) => drafts.putBackUndoneMail(mailRef, undone),
+      onSendStateChange: (mailRef, state) => drafts.setSendState(mailRef, state),
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    await drafts.hydrate();
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Before sign" }));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(saveCalls).toEqual(["Before sign"]);
+
+    const firstAttempt = sender.sendMailReply(ref, currentMail, 1, drafts.readMailDraft(ref));
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(signCalls).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(signCalls).toEqual([[{ basedOn: t1 }]]);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(posted).toHaveLength(0);
+
+    releaseSignConfirm({ _tag: "SigningFailed", message: "Touch ID canceled" });
+    expect(await firstAttempt).toEqual({
+      state: "signing_failed",
+      message: "Touch ID canceled",
+    });
+    expect(posted).toHaveLength(0);
+    expect(drafts.readMailDraft(ref).text).toBe("Before sign");
+
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Edited after cancel" }));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(saveCalls).toEqual(["Before sign", "Edited after cancel"]);
+    expect(drafts.getLocal(ref)?.basedOn).toBe(t3);
+
+    releaseFirstSave();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(drafts.getLocal(ref)?.basedOn).toBe(t3);
+    expect(drafts.readMailDraft(ref).text).toBe("Edited after cancel");
+
+    const retryAttempt = sender.sendMailReply(
+      ref,
+      currentMail,
+      1,
+      drafts.readMailDraft(ref),
+      false,
+      false,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(signCalls).toEqual([[{ basedOn: t1 }], [{ basedOn: t3 }]]);
+    releaseSignConfirm({
+      _tag: "Success",
+      value: [
+        {
+          mailId: ref.mailId,
+          messageId: MailMessageId.make(uuidOf(921)),
+          lastSeen: 1,
+          reply: drafts.readMailDraft(ref),
+          basedOn: t3,
+        },
+      ],
+    });
+    expect(await retryAttempt).toEqual({ state: "sent" });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.basedOn).toBe(t3);
+
+    drafts.dispose();
+  });
 });

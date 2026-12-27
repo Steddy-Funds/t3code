@@ -1961,4 +1961,115 @@ describe("mobile mailbox PGP signing", () => {
     expect(signCalls).toBe(1);
     expect(posted[1]).toEqual(posted[0]);
   });
+
+  it("preserves basedOn through signed and send-unsigned retries after a refused signature", async () => {
+    const v1 = makeBacking();
+    const v2 = makeBacking();
+    const t1 = IsoDateTime.make("2026-12-25T20:01:00.000Z");
+    const t2 = IsoDateTime.make("2026-12-25T20:02:00.000Z");
+    let seq = 995;
+    let refuseNext = true;
+    const seenBasedOns: Array<string | null | undefined> = [];
+    const posted: Array<ReadonlyArray<OneMail>> = [];
+    const cleared: Array<{ readonly mailId: MailId; readonly basedOn: string | null | undefined }> =
+      [];
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(v1.backing, UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(v2.backing, UnclearBatchSendSchema),
+      newId: () => uuidOf(++seq),
+      withMarkedCopies: async ({ reply }) => reply,
+      signReplies: async (_env, entries) => {
+        for (const entry of entries) seenBasedOns.push(entry.basedOn);
+        if (refuseNext) {
+          refuseNext = false;
+          return { _tag: "SigningFailed", message: "Key locked" };
+        }
+        return {
+          _tag: "Success",
+          value: entries.map(({ mail, ...entry }) => ({
+            ...entry,
+            mailId: mail.id,
+            signature: sampleSig(`${mail.id}-${entry.messageId}`),
+          })),
+        };
+      },
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        posted.push(mails);
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => ({ ...mailDetail(), id: target.mailId }),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      draftBasedOn: (_target, mail) => mail.draft?.savedAt ?? null,
+      clearSentDraft: (target, _mail, _reply, basedOn) => {
+        cleared.push({ mailId: target.mailId, basedOn });
+      },
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const internalOrigin = {
+      arrivedOver: { via: "this_machine", machine: "desk" },
+      claimed: {
+        environmentId: ref.environmentId,
+        machine: "desk",
+        origin: "internal",
+        thread: { threadId: "thread-1", title: "Thread" },
+      },
+    } as unknown as MailDetail["origin"];
+    const mailA: MailDetail = {
+      ...mailDetail(),
+      id: MailId.make(uuidOf(411)),
+      origin: internalOrigin,
+      draft: { savedAt: t1, reply: { ...baseReply, text: "Draft A" } },
+    };
+    const mailB: MailDetail = {
+      ...mailDetail(),
+      id: MailId.make(uuidOf(412)),
+      origin: internalOrigin,
+      draft: { savedAt: t2, reply: { ...baseReply, text: "Draft B" } },
+    };
+    const entries = [
+      { mail: mailA, lastSeen: 1, reply: { ...baseReply, text: "Draft A" } },
+      { mail: mailB, lastSeen: 1, reply: { ...baseReply, text: "Draft B" } },
+    ];
+
+    expect(
+      await sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "b-retry",
+        entries,
+      }),
+    ).toEqual({ state: "signing_failed", message: "Key locked" });
+    expect(seenBasedOns).toEqual([t1, t2]);
+    expect(posted).toHaveLength(0);
+    expect(cleared).toHaveLength(0);
+
+    expect(
+      await sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "b-retry",
+        entries,
+        requireSigned: true,
+      }),
+    ).toEqual({ state: "sent" });
+    expect(seenBasedOns).toEqual([t1, t2, t1, t2]);
+    expect(
+      posted[0]?.map(({ mailId, basedOn, signature }) => ({
+        mailId,
+        basedOn,
+        hasSignature: signature !== undefined,
+      })),
+    ).toEqual([
+      { mailId: mailA.id, basedOn: t1, hasSignature: true },
+      { mailId: mailB.id, basedOn: t2, hasSignature: true },
+    ]);
+    expect(cleared).toEqual([
+      { mailId: mailA.id, basedOn: t1 },
+      { mailId: mailB.id, basedOn: t2 },
+    ]);
+  });
 });

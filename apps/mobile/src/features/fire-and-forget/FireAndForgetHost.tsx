@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AudioModule, RecordingPresets } from "expo-audio";
 import { File } from "expo-file-system";
 import * as Haptics from "expo-haptics";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
@@ -68,6 +69,14 @@ const FIRE_RECORDING_OPTIONS = {
 };
 
 const METER_SLOTS = Array.from({ length: 16 }, (_, slot) => `meter-${slot}`);
+let keepAwakeSequence = 0;
+
+function keepFireRecorderAwake(): () => void {
+  const tag = `fire-voice-note:${++keepAwakeSequence}`;
+  const activation = activateKeepAwakeAsync(tag);
+  void activation.catch(() => {});
+  return () => void activation.then(() => deactivateKeepAwake(tag)).catch(() => {});
+}
 
 function normalizeMeterLevel(db: number | undefined): number {
   if (db === undefined || !Number.isFinite(db)) return 0.14;
@@ -222,6 +231,7 @@ function FireVoiceRecorderModal() {
 
   const recorderRef = useRef<InstanceType<typeof AudioModule.AudioRecorder> | null>(null);
   const audioTokenRef = useRef<ReturnType<typeof acquireAudioSession> | null>(null);
+  const keepAwakeReleaseRef = useRef<(() => void) | null>(null);
   const startedAtRef = useRef<number>(0);
   const finalizedRef = useRef(false);
   const startCancelledRef = useRef(false);
@@ -230,7 +240,14 @@ function FireVoiceRecorderModal() {
     readonly durationMs: number;
   } | null>(null);
 
+  function releaseKeepAwake() {
+    const release = keepAwakeReleaseRef.current;
+    keepAwakeReleaseRef.current = null;
+    release?.();
+  }
+
   async function releaseResources(deleteTempFile: boolean) {
+    releaseKeepAwake();
     const recorder = recorderRef.current;
     recorderRef.current = null;
     const token = audioTokenRef.current;
@@ -334,6 +351,12 @@ function FireVoiceRecorderModal() {
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let statusSub: { remove(): void } | null = null;
     const isCancelled = () => cancelled || startCancelledRef.current || finalizedRef.current;
+    const clearKeepAwake = () => {
+      const release = keepAwakeReleaseRef.current;
+      keepAwakeReleaseRef.current = null;
+      release?.();
+    };
+    keepAwakeReleaseRef.current = keepFireRecorderAwake();
     const appStateSub = AppState.addEventListener("change", (nextState) => {
       if (
         nextState === "background" &&
@@ -356,6 +379,7 @@ function FireVoiceRecorderModal() {
       },
     }).then((started) => {
       if (cancelled || !awaitingRecorder()) {
+        clearKeepAwake();
         if (started.ok) {
           if (recorderRef.current === started.recorder) recorderRef.current = null;
           if (audioTokenRef.current === started.token) audioTokenRef.current = null;
@@ -364,6 +388,7 @@ function FireVoiceRecorderModal() {
         return;
       }
       if (!started.ok) {
+        clearKeepAwake();
         recorderRef.current = null;
         audioTokenRef.current = null;
         if (!started.cancelled) showRecorderError(started);
@@ -398,6 +423,7 @@ function FireVoiceRecorderModal() {
     return () => {
       cancelled = true;
       startCancelledRef.current = true;
+      clearKeepAwake();
       appStateSub.remove();
       statusSub?.remove();
       if (pollTimer !== null) clearInterval(pollTimer);

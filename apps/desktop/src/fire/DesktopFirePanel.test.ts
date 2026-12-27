@@ -9,9 +9,11 @@ function makeWindow() {
   let visible = false;
   let bounds = { x: 0, y: 0, width: 800, height: 600 };
   const window = Object.assign(new NodeEvents.EventEmitter(), {
-    isDestroyed: () => false,
+    isDestroyed: vi.fn(() => false),
+    getNativeWindowHandle: () => Buffer.from([77, 0, 0, 0]),
+    setSkipTaskbar: vi.fn(),
     isFocused: vi.fn(() => visible),
-    isVisible: () => visible,
+    isVisible: vi.fn(() => visible),
     getBounds: () => bounds,
     setBounds: vi.fn((next: Electron.Rectangle) => {
       bounds = next;
@@ -42,17 +44,18 @@ async function setup(platform: NodeJS.Platform) {
     expect(shown.isVisible()).toBe(true);
   });
   const pid = vi.fn<() => number>();
+  const foreground = vi.fn(() => 75n);
   const restore = vi.fn<() => boolean>();
   const fire = installFirePanel(main, platform, new Map([["thread", popout]]), afterShow, {
     macPid: async () => pid(),
-    windowsFocus: async () => ({ getForegroundWindow: () => 75n, setForegroundWindow: restore }),
+    windowsFocus: async () => ({ getForegroundWindow: foreground, setForegroundWindow: restore }),
     workArea: () => ({ x: -1200, y: 20, width: 1200, height: 800 }),
   });
   const name = "panel";
   await fire.allow(name);
   fire.admit({ url: "about:blank", frameName: name } as Electron.HandlerDetails);
   fire.attach(panel, name);
-  return { main, panel, popout, fire, name, afterShow, pid, restore };
+  return { main, panel, popout, fire, name, afterShow, pid, restore, foreground };
 }
 
 it("places and resizes a reusable panel in a single step without revealing the hidden main window", async () => {
@@ -82,6 +85,28 @@ it("places and resizes a reusable panel in a single step without revealing the h
   expect(main.webContents.setBackgroundThrottling).toHaveBeenLastCalledWith(true);
 });
 
+it("admits a replacement before the old panel finishes closing", async () => {
+  const { main, fire, panel, name } = await setup("linux");
+  const details = { frameName: name, url: "about:blank" } as Electron.HandlerDetails;
+  await fire.allow(name);
+  expect(fire.admit(details)).toBe(true);
+  vi.mocked(panel.isDestroyed).mockReturnValue(true);
+  vi.mocked(panel.isVisible).mockImplementation(() => {
+    throw new Error("Object has been destroyed");
+  });
+  main.emit("focus");
+  const replacement = makeWindow();
+  fire.attach(replacement, name);
+  panel.emit("closed");
+  expect(panel.destroy).not.toHaveBeenCalled();
+  await fire.show(name);
+  expect(replacement.isVisible()).toBe(true);
+  expect(replacement.setSkipTaskbar).toHaveBeenCalledWith(true);
+  vi.mocked(replacement.isDestroyed).mockReturnValue(true);
+  fire.reset();
+  expect(replacement.destroy).not.toHaveBeenCalled();
+});
+
 it("reads the Mac workspace owner even when AppKit gives T3 key focus", async () => {
   const { main, fire, name, pid } = await setup("darwin");
   vi.mocked(main.isFocused).mockReturnValue(true);
@@ -107,7 +132,10 @@ it("counts a focused thread popout and remembers the pre-panel focus on Linux", 
 });
 
 it("returns Windows focus to the prior HWND unless the user switched away", async () => {
-  const { fire, name, panel, restore } = await setup("win32");
+  const { fire, name, panel, restore, foreground } = await setup("win32");
+  await fire.show(name);
+  foreground.mockReturnValueOnce(77n);
+  vi.mocked(panel.isFocused).mockReturnValueOnce(false);
   await fire.show(name);
   fire.hide();
   expect(restore).toHaveBeenCalledWith(75n);

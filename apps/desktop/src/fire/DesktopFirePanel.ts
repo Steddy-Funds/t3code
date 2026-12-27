@@ -100,12 +100,25 @@ export function installFirePanel(
     holdBackgroundThrottlingOff(main.webContents, "fire-panel", needed);
   }
 
+  function livePanel(name?: string) {
+    if (!current || (name !== undefined && current.name !== name)) return undefined;
+    return current.panel.isDestroyed() ? undefined : current.panel;
+  }
+
+  function destroyPanel() {
+    const panel = livePanel();
+    current = undefined;
+    previousWindow = undefined;
+    panel?.destroy();
+  }
+
   main.on("focus", () => {
-    if (!current?.panel.isVisible()) hold(false);
+    if (!livePanel()?.isVisible()) hold(false);
   });
 
   function appWindowFocused() {
-    if (current?.panel.isFocused()) return previouslyInFront;
+    if (main.isDestroyed()) return false;
+    if (livePanel()?.isFocused()) return previouslyInFront;
     if (main.isFocused()) return true;
     for (const popout of threadPopouts.values()) {
       if (!popout.isDestroyed() && popout.isFocused()) return true;
@@ -113,10 +126,21 @@ export function installFirePanel(
     return false;
   }
 
+  function rememberForeground(panel: Electron.BrowserWindow) {
+    if (platform === "darwin" || panel.isFocused()) return;
+    if (windows) {
+      const handle = panel.getNativeWindowHandle();
+      const hwnd = handle.length === 8 ? handle.readBigUInt64LE() : BigInt(handle.readUInt32LE());
+      const foreground = windows.getForegroundWindow();
+      if (foreground === hwnd) return;
+      previousWindow = foreground;
+    }
+    previouslyInFront = appWindowFocused();
+  }
+
   function hide(name?: string) {
-    if (!current || (name !== undefined && current.name !== name)) return false;
-    const { panel } = current;
-    if (!panel.isVisible()) return false;
+    const panel = livePanel(name);
+    if (!panel?.isVisible()) return false;
     if (previousWindow && panel.isFocused()) windows?.setForegroundWindow(previousWindow);
     previousWindow = undefined;
     panel.hide();
@@ -125,13 +149,14 @@ export function installFirePanel(
   }
 
   const controller = {
+    livePanel,
     async inFront() {
       if (platform !== "darwin") return appWindowFocused();
       const pid = await host.macPid().catch(() => undefined);
       return pid === process.pid;
     },
     async allow(name: string) {
-      allowed = current?.name === name ? undefined : name;
+      allowed = name;
       if (platform === "win32" && !windows) {
         windows = await host.windowsFocus().catch(() => undefined);
       }
@@ -145,8 +170,9 @@ export function installFirePanel(
     attach(panel: Electron.BrowserWindow, name: string) {
       if (name !== opening) return false;
       opening = undefined;
-      current?.panel.destroy();
+      destroyPanel();
       current = { panel, name };
+      if (platform !== "darwin") panel.setSkipTaskbar(true);
       panel.setAlwaysOnTop(true, "floating");
       panel.webContents.setBackgroundThrottling(false);
       panel.setVisibleOnAllWorkspaces(true, {
@@ -166,27 +192,24 @@ export function installFirePanel(
       return true;
     },
     async show(name: string, bounds?: DesktopFirePanelBounds) {
-      if (!current || current.name !== name) return;
-      const { panel } = current;
+      const panel = livePanel(name);
+      if (!panel) return;
+      if (allowed === name) allowed = undefined;
       hold(true);
-      if (!panel.isFocused()) {
-        if (platform !== "darwin") previouslyInFront = appWindowFocused();
-        previousWindow = windows?.getForegroundWindow();
-      }
+      rememberForeground(panel);
       position(panel, bounds ?? panel.getBounds(), host.workArea());
       panel.show();
       await afterShow(panel);
     },
     resize(name: string, bounds: DesktopFirePanelBounds) {
-      if (current?.name === name)
-        position(current.panel, bounds, host.workArea(current.panel.getBounds()));
+      const panel = livePanel(name);
+      if (panel) position(panel, bounds, host.workArea(panel.getBounds()));
     },
     hide,
     reset() {
       allowed = undefined;
       opening = undefined;
-      current?.panel.destroy();
-      current = undefined;
+      destroyPanel();
       hold(false);
     },
   };

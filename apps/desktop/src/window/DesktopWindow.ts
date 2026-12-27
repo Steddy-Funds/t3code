@@ -835,8 +835,17 @@ export const make = Effect.gen(function* () {
       }
       return { action: "deny" } as const;
     };
-    const firePanel = installFirePanel(window, environment.platform, threadPopouts, (panel) =>
-      afterFirePanelShow?.(panel),
+    const firePanel = installFirePanel(
+      window,
+      environment.platform,
+      threadPopouts,
+      async (panel) => {
+        try {
+          await afterFirePanelShow?.(panel);
+        } catch {
+          runFork(logWindowWarning("failed to activate the Fire panel"));
+        }
+      },
     );
     window.webContents.setWindowOpenHandler((details) => {
       if (firePanel.admit(details)) {
@@ -912,6 +921,8 @@ export const make = Effect.gen(function* () {
       // Hold focus until shortcut release so remaining repeats cannot reach the next app.
       concealWindow: () => {
         concealPendingQuitWindow(window);
+        const panel = firePanel.livePanel();
+        if (panel) concealPendingQuitWindow(panel);
         for (const popout of threadPopouts.values()) {
           concealPendingQuitWindow(popout);
         }
@@ -1057,6 +1068,7 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
+    let hideAfterLeavingFullscreen = false;
     window.on("close", (event) => {
       runFork(flushBoundsPersist);
       if (
@@ -1065,7 +1077,13 @@ export const make = Effect.gen(function* () {
         !Ref.getUnsafe(desktopState.quitting)
       ) {
         event.preventDefault();
-        window.hide();
+        if (hideAfterLeavingFullscreen) return;
+        if (window.isFullScreen()) {
+          hideAfterLeavingFullscreen = true;
+          window.setFullScreen(false);
+        } else {
+          window.hide();
+        }
       }
     });
 
@@ -1087,6 +1105,11 @@ export const make = Effect.gen(function* () {
         window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true);
       });
       window.on("leave-full-screen", () => {
+        if (window.isDestroyed()) return;
+        if (hideAfterLeavingFullscreen) {
+          hideAfterLeavingFullscreen = false;
+          if (!Ref.getUnsafe(desktopState.quitting)) window.hide();
+        }
         syncMacosWindowButtons(window);
         window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, false);
       });

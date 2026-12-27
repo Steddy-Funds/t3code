@@ -27,6 +27,8 @@ vi.mock("electron", async (importOriginal) => ({
         bounds: { x: 0, y: 0, width: 1920, height: 1080 },
       },
     ]),
+    getCursorScreenPoint: () => ({ x: 250, y: 250 }),
+    getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1100, height: 780 } }),
     getDisplayMatching: vi.fn(() => ({ workAreaSize: { width: 1024, height: 1040 } })),
   },
 }));
@@ -1057,6 +1059,11 @@ describe("DesktopWindow", () => {
               .action,
             "deny",
           );
+          yield* desktop.setFirePanelAfterShowHook(async () => {
+            throw new Error("Focus request refused");
+          });
+          yield* Effect.promise(() => fire.show(details.frameName));
+          assert.equal(vi.mocked(child.window.show).mock.calls.length, 1);
           assert.isTrue(yield* desktop.hideVisibleFirePanels());
           assert.deepEqual(main.setBackgroundThrottling.mock.lastCall, [false]);
           assert.isEmpty(onReveal.mock.calls);
@@ -1068,6 +1075,32 @@ describe("DesktopWindow", () => {
           assert.equal(preventDefault.mock.calls.length, 1);
         }).pipe(Effect.provide(layer));
       }),
+  );
+
+  it.effect("leaves the Mac fullscreen Space before hiding on close", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+      yield* Effect.gen(function* () {
+        const desktop = yield* DesktopWindow.DesktopWindow;
+        yield* desktop.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        main.windowListeners.get("ready-to-show")?.();
+        yield* desktop.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        main.isFullScreen.mockReturnValue(true);
+        main.windowListeners.get("close")?.({ preventDefault: vi.fn() });
+        assert.deepEqual(main.setFullScreen.mock.calls, [[false]]);
+        assert.isEmpty(vi.mocked(main.window.hide).mock.calls);
+        main.isFullScreen.mockReturnValue(false);
+        main.windowListeners.get("leave-full-screen")?.();
+        assert.equal(vi.mocked(main.window.hide).mock.calls.length, 1);
+        main.windowListeners.get("leave-full-screen")?.();
+        assert.equal(vi.mocked(main.window.hide).mock.calls.length, 1);
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect("delivers capture completion and late errors without taking focus back", () =>
@@ -1165,6 +1198,11 @@ describe("DesktopWindow", () => {
           return yield* Effect.die("did-create-window listener was not registered");
         }
         didCreateWindow(popout.window, { frameName: "t3-thread-popout:1" });
+        const panel = makeFakeBrowserWindow();
+        const fire = firePanelFor(fakeWindow.window)!;
+        yield* Effect.promise(() => fire.allow("t3-fire-panel"));
+        fire.admit({ frameName: "t3-fire-panel", url: "about:blank" } as Electron.HandlerDetails);
+        didCreateWindow(panel.window, { frameName: "t3-fire-panel" });
 
         const popoutBeforeInput = popout.webContentsListeners.get("before-input-event");
         if (!popoutBeforeInput) {
@@ -1194,6 +1232,7 @@ describe("DesktopWindow", () => {
 
         assert.deepEqual(fakeWindow.setOpacity.mock.calls, [[0]]);
         assert.deepEqual(popout.setOpacity.mock.calls, [[0]]);
+        assert.deepEqual(panel.setOpacity.mock.calls, [[0]]);
       }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
     }),
   );

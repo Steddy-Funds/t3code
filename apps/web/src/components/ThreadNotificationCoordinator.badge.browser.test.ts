@@ -142,6 +142,7 @@ class TestNotification extends EventTarget {
 const thread = {
   id: "thread",
   title: "Test thread",
+  fired: false,
   archivedAt: null as string | null,
   hasPendingApprovals: false,
   hasPendingUserInput: false,
@@ -160,6 +161,9 @@ function toV2ThreadShell(input: typeof thread) {
     id: input.id,
     projectId: "project",
     title: input.title,
+    ...(input.fired && {
+      fired: { messageId: "fire", firedAt: DateTime.formatIso(SHELL_NOW), deliveries: [] },
+    }),
     providerInstanceId: "codex",
     modelSelection: { instanceId: "codex", model: "gpt-5.4" },
     runtimeMode: "full-access",
@@ -272,6 +276,22 @@ function setup() {
     [Symbol.asyncDispose]: () => stack.disposeAsync(),
   };
 }
+
+it("keeps fired threads silent, including an approval while another thread needs input", async () => {
+  await using app = setup();
+  app.setEnvironmentIds(["one"]);
+  state.mode = "notifications-and-sound";
+  state.shells.set("one", shell({ fired: true }, { id: "regular" }));
+  app.start();
+  state.shells.set(
+    "one",
+    shell({ fired: true, hasPendingApprovals: true }, { id: "regular", hasPendingUserInput: true }),
+  );
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Input needed");
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+  expect(state.sound).toHaveBeenCalledTimes(1);
+});
 
 it("notifies for a request added while a cursor-only snapshot keeps the thread list", async () => {
   await using app = setup();

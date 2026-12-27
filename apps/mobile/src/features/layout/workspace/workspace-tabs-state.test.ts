@@ -14,6 +14,7 @@ import {
 } from "./floating-workspace-tabs";
 import {
   initialWorkspaceTabsState,
+  resolveWorkspaceTabOrder,
   workspaceTabsReducer,
   type WorkspaceTab,
   type WorkspaceTabsState,
@@ -49,6 +50,26 @@ describe("workspace root navigation", () => {
       scrollOffset: 240,
       searchMode: "active",
     });
+  });
+
+  it("honors a saved tab order even when Settings tab reordering is hidden", () => {
+    expect(resolveWorkspaceTabOrder(undefined)).toEqual([
+      "mail",
+      "threads",
+      "pullRequests",
+      "issues",
+      "usage",
+    ]);
+    expect(resolveWorkspaceTabOrder(["usage", "threads", "pullRequests", "issues"])).toEqual([
+      "mail",
+      "usage",
+      "threads",
+      "pullRequests",
+      "issues",
+    ]);
+    expect(
+      resolveWorkspaceTabOrder(["threads", "mail", "usage", "pullRequests", "issues"]),
+    ).toEqual(["threads", "mail", "usage", "pullRequests", "issues"]);
   });
 });
 
@@ -206,6 +227,7 @@ vi.mock("../../pull-requests/PullRequestFilterMenuContext", () => ({
 }));
 vi.mock("../../pull-requests/PullRequestsScreen", () => ({ PullRequestsScreen: () => null }));
 vi.mock("../../issues/IssuesScreen", () => ({ IssuesScreen: () => null }));
+vi.mock("../../mailbox/MailboxScreen", () => ({ MailboxScreen: () => null }));
 vi.mock("./ListSearchToolbar.android", () => ({ ListSearchToolbar: () => null }));
 vi.mock("./AndroidWorkspaceNavigation", () => ({
   AndroidWorkspaceNavigation: () => null,

@@ -1077,6 +1077,18 @@
       "types": "./src/state/mailbox.ts",
       "default": "./src/state/mailbox.ts"
     },
+    "./state/mailBundle": {
+      "types": "./src/state/mailBundle.ts",
+      "default": "./src/state/mailBundle.ts"
+    },
+    "./state/mailDictation": {
+      "types": "./src/state/mailDictation.ts",
+      "default": "./src/state/mailDictation.ts"
+    },
+    "./state/mailDocuments": {
+      "types": "./src/state/mailDocuments.ts",
+      "default": "./src/state/mailDocuments.ts"
+    },
     "./state/mailFiles": {
       "types": "./src/state/mailFiles.ts",
       "default": "./src/state/mailFiles.ts"
@@ -1093,6 +1105,10 @@
       "types": "./src/state/mailReply.ts",
       "default": "./src/state/mailReply.ts"
     },
+    "./state/mailTextComments": {
+      "types": "./src/state/mailTextComments.ts",
+      "default": "./src/state/mailTextComments.ts"
+    },
     "./state/servedSites": {
       "types": "./src/state/servedSites.ts",
       "default": "./src/state/servedSites.ts"
@@ -1100,6 +1116,14 @@
     "./state/code-intel": {
       "types": "./src/state/codeIntel.ts",
       "default": "./src/state/codeIntel.ts"
+    },
+    "./state/fire-shelf": {
+      "types": "./src/state/fire-shelf.ts",
+      "default": "./src/state/fire-shelf.ts"
+    },
+    "./fire/presentation": {
+      "types": "./src/fire/firePresentation.ts",
+      "default": "./src/fire/firePresentation.ts"
     },
     "./state/thread-shelves": {
       "types": "./src/state/threadShelves.ts",

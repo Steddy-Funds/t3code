@@ -8,7 +8,9 @@ import android.media.MediaFormat
 import android.net.Uri
 import java.io.Closeable
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -40,6 +42,7 @@ internal suspend fun <T> withRecordedPcm(
 }
 
 private suspend fun decodeRecording(context: Context, uri: Uri, output: File) {
+  if (tryDecodeWav(context, uri, output)) return
   val extractor = MediaExtractor()
   Closeable { extractor.release() }.use {
     extractor.setDataSource(context, uri, null)
@@ -55,6 +58,123 @@ private suspend fun decodeRecording(context: Context, uri: Uri, output: File) {
       0L
     }
     withTimeout(30000 + durationMillis) { decodeTrack(extractor, format, output) }
+  }
+}
+
+private fun openRecordingStream(context: Context, uri: Uri): InputStream? {
+  if (uri.scheme == "file") {
+    val path = uri.path ?: return null
+    return File(path).inputStream()
+  }
+  return context.contentResolver.openInputStream(uri)
+}
+
+private fun readExactBytes(input: InputStream, target: ByteArray, length: Int = target.size): Boolean {
+  var offset = 0
+  while (offset < length) {
+    val count = input.read(target, offset, length - offset)
+    if (count < 0) return false
+    offset += count
+  }
+  return true
+}
+
+private fun skipExactBytes(input: InputStream, count: Long): Boolean {
+  var remaining = count
+  val scratch = ByteArray(4096)
+  while (remaining > 0L) {
+    val read = input.read(scratch, 0, minOf(remaining, scratch.size.toLong()).toInt())
+    if (read < 0) return false
+    remaining -= read
+  }
+  return true
+}
+
+private suspend fun tryDecodeWav(context: Context, uri: Uri, output: File): Boolean {
+  val input = openRecordingStream(context, uri) ?: return false
+  input.buffered().use { stream ->
+    val header = ByteArray(12)
+    if (!readExactBytes(stream, header)) return false
+    if (
+      header[0] != 'R'.code.toByte() ||
+      header[1] != 'I'.code.toByte() ||
+      header[2] != 'F'.code.toByte() ||
+      header[3] != 'F'.code.toByte() ||
+      header[8] != 'W'.code.toByte() ||
+      header[9] != 'A'.code.toByte() ||
+      header[10] != 'V'.code.toByte() ||
+      header[11] != 'E'.code.toByte()
+    ) {
+      return false
+    }
+    var sampleRate = 0
+    var channels = 0
+    var bitsPerSample = 0
+    val chunkHeader = ByteArray(8)
+    while (readExactBytes(stream, chunkHeader)) {
+      currentCoroutineContext().ensureActive()
+      val id = String(chunkHeader, 0, 4, Charsets.US_ASCII)
+      val size = ByteBuffer.wrap(chunkHeader, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFF_FFFFL
+      when (id) {
+        "fmt " -> {
+          requireCompleteAudio(size >= 16L) { "The recording has an invalid WAV format chunk." }
+          val fmt = ByteArray(16)
+          requireCompleteAudio(readExactBytes(stream, fmt)) {
+            "The recording ended inside its WAV format chunk."
+          }
+          val parsed = ByteBuffer.wrap(fmt).order(ByteOrder.LITTLE_ENDIAN)
+          val audioFormat = parsed.short.toInt() and 0xFFFF
+          if (audioFormat != 1) return false
+          channels = parsed.short.toInt() and 0xFFFF
+          sampleRate = parsed.int
+          parsed.int
+          parsed.short
+          bitsPerSample = parsed.short.toInt() and 0xFFFF
+          requireCompleteAudio(channels > 0 && sampleRate > 0 && bitsPerSample == 16) {
+            "The recording did not provide 16-bit PCM audio."
+          }
+          val extra = (size - 16L) + (size and 1L)
+          if (extra > 0L) {
+            requireCompleteAudio(skipExactBytes(stream, extra)) {
+              "The recording ended inside its WAV format chunk."
+            }
+          }
+        }
+        "data" -> {
+          requireCompleteAudio(sampleRate > 0 && channels > 0 && bitsPerSample == 16) {
+            "The recording has no WAV format chunk."
+          }
+          val frameSize = channels * 2
+          requireCompleteAudio(size % frameSize == 0L) {
+            "The recording did not contain complete audio samples."
+          }
+          output.outputStream().buffered().use { out ->
+            createConverter(Triple(sampleRate, channels, AudioFormat.ENCODING_PCM_16BIT), out).use { converter ->
+              val bufferSize = (8192 / frameSize).coerceAtLeast(1) * frameSize
+              val buffer = ByteArray(bufferSize)
+              var remaining = size
+              while (remaining > 0L) {
+                currentCoroutineContext().ensureActive()
+                val want = minOf(remaining, buffer.size.toLong()).toInt()
+                requireCompleteAudio(readExactBytes(stream, buffer, want)) {
+                  "The recording ended before reading the complete WAV audio."
+                }
+                val wrapped = ByteBuffer.wrap(buffer, 0, want).order(ByteOrder.LITTLE_ENDIAN)
+                converter.write(wrapped)
+                remaining -= want
+              }
+              converter.finish()
+            }
+          }
+          return true
+        }
+        else -> {
+          val skip = size + (size and 1L)
+          if (skip > 0L && !skipExactBytes(stream, skip)) break
+        }
+      }
+    }
+    throw VoiceTranscriptionException("incomplete-audio", "The recording has no audio track.")
   }
 }
 

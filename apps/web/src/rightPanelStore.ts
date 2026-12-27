@@ -137,12 +137,21 @@ export type RightPanelSurface =
       title: string;
     };
 
-export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
+export type ThreadSurface = {
+  id: `thread:${string}`;
+  kind: "thread";
+  threadId: ThreadId;
+  environmentId?: EnvironmentId;
+};
 
-const threadSurface = (threadId: ThreadId): ThreadSurface => ({
-  id: `thread:${threadId}`,
+const threadSurface = (threadId: ThreadId, environmentId?: EnvironmentId): ThreadSurface => ({
+  id:
+    environmentId === undefined
+      ? `thread:${threadId}`
+      : `thread:${encodeURIComponent(environmentId)}:${encodeURIComponent(threadId)}`,
   kind: "thread",
   threadId,
+  ...(environmentId !== undefined && { environmentId }),
 });
 
 /**
@@ -150,9 +159,12 @@ const threadSurface = (threadId: ThreadId): ThreadSurface => ({
  * subagents opened here saved it as `side-chat`.
  */
 export function decodeThreadSurface(surface: object): ThreadSurface | null {
-  const { kind, threadId } = surface as Record<string, unknown>;
+  const { kind, threadId, environmentId } = surface as Record<string, unknown>;
   if ((kind !== "thread" && kind !== "side-chat") || typeof threadId !== "string") return null;
-  return threadId === "" ? null : threadSurface(ThreadId.make(threadId));
+  if (!threadId) return null;
+  if (environmentId === undefined) return threadSurface(ThreadId.make(threadId));
+  if (typeof environmentId !== "string" || !environmentId) return null;
+  return threadSurface(ThreadId.make(threadId), EnvironmentId.make(environmentId));
 }
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
@@ -210,6 +222,8 @@ interface RightPanelStoreState {
   openProactive: (
     ref: ScopedThreadRef,
     request:
+      | { kind: "thread"; target: ScopedThreadRef }
+      | { kind: "linked-thread"; target: LinkedThreadTarget }
       | Extract<RightPanelSurface, { kind: "pull-request" }>
       | (Extract<RightPanelSurface, { kind: "pull-requests" }> & { key?: string })
       | {
@@ -237,7 +251,7 @@ interface RightPanelStoreState {
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
-  openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  openThread: (ref: ScopedThreadRef, threadId: ThreadId, environmentId?: EnvironmentId) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
@@ -1112,6 +1126,19 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         let opened = false;
         set((state) => {
           const threadKey = scopedThreadKey(ref);
+          if (request.kind === "thread" || request.kind === "linked-thread") {
+            if (
+              scopedThreadKey(request.target) === threadKey ||
+              (state.userActionRevisionByThreadKey[threadKey] ?? 0) !== expectedUserActionRevision
+            )
+              return state;
+            const surface =
+              request.kind === "thread"
+                ? threadSurface(request.target.threadId, request.target.environmentId)
+                : linkedThreadSurface(request.target);
+            opened = true;
+            return automaticUpdate(state, threadKey, (thread) => upsertSurface(thread, surface));
+          }
           if (request.kind === "diff") {
             const current = selectThreadRightPanelState(state.byThreadKey, ref);
             if (current.proactiveDiffTurnId === request.turnId) return state;
@@ -1225,14 +1252,16 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             );
           }),
         ),
-      openThread: (ref, threadId) =>
-        set((state) =>
-          rightPanelHostRef(ref).threadId === threadId
+      openThread: (ref, threadId, environmentId) =>
+        set((state) => {
+          const host = rightPanelHostRef(ref);
+          return host.threadId === threadId &&
+            host.environmentId === (environmentId ?? host.environmentId)
             ? state
             : userAction(state, scopedThreadKey(ref), (current) =>
-                upsertSurface(current, threadSurface(threadId)),
-              ),
-        ),
+                upsertSurface(current, threadSurface(threadId, environmentId)),
+              );
+        }),
       openLinkedThread: (ref, target) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {

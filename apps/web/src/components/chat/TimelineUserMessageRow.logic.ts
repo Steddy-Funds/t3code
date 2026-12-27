@@ -29,10 +29,40 @@ export function userMessageFileLabel(
   return file.source?._tag === "pasted-text" ? resolve(msg("Pasted text")) : file.name;
 }
 
+export function firedMessageWords(text: string): string {
+  const words = replaceComposerContextReferences(text, (ref) =>
+    ref.kind === "view" || ref.kind === "image" ? "" : ref.source,
+  );
+  if (words === text) return text;
+  const endOfHeader = words.indexOf("\n");
+  return endOfHeader >= 0 && !words.slice(0, endOfHeader).trim()
+    ? words.slice(endOfHeader + 1)
+    : words.trim();
+}
+
+export function timelineUserMessage(message: ChatMessage) {
+  const presentation = resolveUserMessagePresentation(message);
+  const { fired } = presentation;
+  const context = message.context;
+  const resolved = resolveUserMessageContext({
+    text: fired ? firedMessageWords(fired.text) : presentation.text,
+    context:
+      fired && context
+        ? {
+            ...context,
+            records: context.records.filter(
+              (record) => record.kind !== "quote" && record.kind !== "view",
+            ),
+          }
+        : context,
+  });
+  return { presentation, resolved };
+}
+
 /** The words a reply quotes: as the row shows them, without the citations they replied to. */
 export function userMessageReplyText(message: ChatMessage): string {
-  const presentation = resolveUserMessagePresentation(message);
-  const context = resolveUserMessageContext({ ...message, text: presentation.text });
+  const { presentation, resolved: context } = timelineUserMessage(message);
+  if (presentation.fired) return context.text;
   return withoutRepliedCitations(
     replaceComposerContextReferences(context.text, (reference) => reference.label),
   );

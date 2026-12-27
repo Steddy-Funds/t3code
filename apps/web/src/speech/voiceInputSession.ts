@@ -1,6 +1,7 @@
 import {
   postProcessEnvironmentTranscript,
   VoiceInputController,
+  VoiceTranscriptionError,
   resolveVoiceInputState,
   voiceInputBlocksSubmission,
   type VoiceDraftSnapshot,
@@ -8,6 +9,7 @@ import {
   type VoiceRecordingHandler,
   type VoiceInputFailure,
   type VoiceInputState,
+  type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import type {
@@ -40,7 +42,19 @@ import {
   useRawAudioChoice,
 } from "./voiceConsent";
 import { getMessages, msg, useMessages } from "gt-react";
-import { translatableError } from "@t3tools/client-runtime/errors";
+import { translatableError, translatableMessage } from "@t3tools/client-runtime/errors";
+
+const MAIL_TRANSCRIPTION_TIMEOUT_MS = 120_000;
+
+const DIVERTED_RETRY_FAILURE = translatableMessage(
+  msg("Option kept. Retry to get your words, or dismiss to discard."),
+);
+
+export type SpokenSubmission = {
+  readonly ownerKey: string;
+  readonly text: string;
+  readonly diverted: boolean;
+};
 
 const isEnvironmentInternalError = Schema.is(EnvironmentInternalError);
 
@@ -76,6 +90,7 @@ export type VoiceInputTarget = {
   readonly waitForDraft?: VoiceInputControllerDependencies["waitForDraft"];
   readonly waitForSubmission?: VoiceInputControllerDependencies["waitForDraft"];
   readonly readDraft: () => DraftInput | null;
+  readonly readStoredText?: (() => string | null) | undefined;
   readonly commitDraft: (text: string, selection: DraftInput["selection"]) => boolean | void;
   readonly readContext: () => VoiceRecordingContext;
 };
@@ -89,6 +104,9 @@ export type VoiceInputSessionSnapshot = {
   readonly draftHadText: boolean;
   readonly sendPending: boolean;
   readonly nextOwnerKey: string | null;
+  readonly hasRecordingToRetry: boolean;
+  readonly wordsSetAside: boolean;
+  readonly waitingRecordingPromptCount: number;
 };
 
 export type VoiceInputSessionActivity = {
@@ -113,6 +131,9 @@ const IDLE_SNAPSHOT: VoiceInputSessionSnapshot = {
   draftHadText: false,
   sendPending: false,
   nextOwnerKey: null,
+  hasRecordingToRetry: false,
+  wordsSetAside: false,
+  waitingRecordingPromptCount: 0,
 };
 const SILENT_ACTIVITY: VoiceInputSessionActivity = { level: 0, levels: 0, preview: null };
 /** More levels than any meter draws at once, newest last. */
@@ -137,13 +158,17 @@ function cleanupContext({ text, selection }: DraftInput): DraftInput {
  */
 export class VoiceInputSession {
   readonly key: SessionKey;
+  private currentPrepared: PreparedConnection | null;
   private readonly controller: VoiceInputController;
   private target: VoiceInputTarget | null = null;
   private pendingSubmission: {
     readonly ownerKey: string;
-    readonly submit: (text: string) => void;
+    readonly submit: (text: string, spoken?: SpokenSubmission) => void;
+    readonly shouldWithdraw?: (() => boolean) | undefined;
     text?: string;
   } | null = null;
+  private postProcessingTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeTranscriptionFail: ((error: VoiceTranscriptionError) => void) | null = null;
   private next: {
     readonly ownerKey: string;
     readonly settle: (starts: boolean) => void;
@@ -162,6 +187,7 @@ export class VoiceInputSession {
 
   constructor(key: SessionKey) {
     this.key = key;
+    this.currentPrepared = key.prepared;
     const hasAudioConsent = key.grantId ? bindAudioGrant(key.grantId) : () => false;
     let recordingPreferences:
       | {
@@ -225,6 +251,8 @@ export class VoiceInputSession {
       ? createBrowserVoiceInputPlatform({
           ...platformInput,
           prepared: key.prepared,
+          getPrepared: () => this.currentPrepared,
+          keepAudioForRetry: () => this.target?.group != null,
           cloudProvider: key.cloudProvider,
           cloudModel: key.cloudModel,
           onText: (preview) => {
@@ -277,7 +305,7 @@ export class VoiceInputSession {
           }
         };
       },
-      getTranscriber: () => (key.grantId ? platform.transcriber : null),
+      getTranscriber: () => (key.grantId ? this.wrapTranscriber(platform.transcriber) : null),
       requestPermission: async () => ({ granted: true, canAskAgain: true }),
       configureRecording: async () => undefined,
       releaseRecording: async () => platform.cancelRecording(),
@@ -306,19 +334,102 @@ export class VoiceInputSession {
         const draft = target?.readDraft();
         return target && draft ? { ownerKey: target.ownerKey, ...draft } : null;
       },
-      commitDraft: (text, selection) => {
+      commitDraft: (text, selection, applyToDraft) => {
         const ownerKey = this.target?.ownerKey ?? null;
+        let pending =
+          ownerKey !== null && this.pendingSubmission?.ownerKey === ownerKey
+            ? this.pendingSubmission
+            : null;
+        if (pending?.shouldWithdraw?.() === true) {
+          this.clearPostProcessingTimer();
+          this.pendingSubmission = null;
+          pending = null;
+          this.publish({ ...this.snapshot, sendPending: false });
+          if (this.areWordsSetAside) {
+            const rebased = applyToDraft?.({
+              ownerKey: ownerKey!,
+              text: "",
+              selection: { start: 0, end: 0 },
+            });
+            if (rebased?.kind === "commit") {
+              this.target?.commitDraft(rebased.text, rebased.selection);
+              return;
+            }
+          } else {
+            const stored = this.target?.readStoredText?.();
+            if (stored != null) {
+              const rebased = applyToDraft?.({
+                ownerKey: ownerKey!,
+                text: stored,
+                selection: { start: stored.length, end: stored.length },
+              });
+              if (rebased?.kind === "commit") {
+                this.target?.commitDraft(rebased.text, rebased.selection);
+                return;
+              }
+            }
+          }
+        }
         const kept = this.target?.commitDraft(text, selection) !== false;
-        if (kept && ownerKey !== null && this.pendingSubmission?.ownerKey === ownerKey) {
-          this.pendingSubmission.text = text;
+        if (kept && pending !== null) {
+          pending.text = text;
         }
       },
       onStateChange: (state) => {
         if (this.disposed) return;
+        this.clearPostProcessingTimer();
         if (state.phase === "error" && this.areWordsSetAside) {
-          if (this.pendingSubmission) this.pendingSubmission.text ??= "";
-          this.controller.cancel();
+          const pending = this.pendingSubmission;
+          this.pendingSubmission = null;
+          if (!this.controller.hasRecordingToRetry) {
+            this.areWordsSetAside = false;
+            this.controller.cancel();
+            if (pending !== null) {
+              if (this.target?.group != null) {
+                pending.submit(pending.text ?? "", {
+                  ownerKey: pending.ownerKey,
+                  text: pending.text ?? "",
+                  diverted: true,
+                });
+              } else {
+                pending.submit(pending.text ?? "");
+              }
+            }
+            return;
+          }
+          const divertedState: VoiceInputState = {
+            ...state,
+            error: DIVERTED_RETRY_FAILURE.message,
+            i18nMessage: DIVERTED_RETRY_FAILURE.i18nMessage,
+            errorAction: "retry",
+            errorCode: "transcription-failed",
+          };
+          this.publish({
+            ...this.snapshot,
+            state: divertedState,
+            recordingStartedAt: null,
+            sendPending: false,
+            hasRecordingToRetry: true,
+            wordsSetAside: true,
+            waitingRecordingPromptCount: this.snapshot.waitingRecordingPromptCount,
+          });
+          this.publishActivity(SILENT_ACTIVITY);
+          this.settleNext(false);
+          if (pending !== null) {
+            if (this.target?.group != null) {
+              pending.submit(pending.text ?? "", {
+                ownerKey: pending.ownerKey,
+                text: pending.text ?? "",
+                diverted: true,
+              });
+            } else {
+              pending.submit(pending.text ?? "");
+            }
+          }
           return;
+        }
+        if (state.phase === "idle" && this.pendingSubmission === null) {
+          this.areWordsSetAside = false;
         }
         const recordingStartedAt =
           state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());
@@ -327,7 +438,20 @@ export class VoiceInputSession {
           state,
           recordingStartedAt,
           sendPending: voiceInputBlocksSubmission(state) && this.pendingSubmission !== null,
+          hasRecordingToRetry: this.controller.hasRecordingToRetry,
+          wordsSetAside: this.areWordsSetAside,
+          waitingRecordingPromptCount:
+            state.phase === "error" && this.controller.hasRecordingToRetry
+              ? this.snapshot.waitingRecordingPromptCount
+              : 0,
         });
+        if (
+          state.phase === "post-processing" &&
+          this.target?.group != null &&
+          this.pendingSubmission !== null
+        ) {
+          this.armPostProcessingTimeout();
+        }
         if (this.target?.attachRecording) {
           for (const listener of registryListeners) listener();
         }
@@ -346,8 +470,20 @@ export class VoiceInputSession {
         }
         if (state.phase === "idle" && this.pendingSubmission !== null) {
           const pending = this.pendingSubmission;
+          const diverted = this.areWordsSetAside;
           this.pendingSubmission = null;
-          if (pending.text !== undefined) pending.submit(pending.text);
+          this.areWordsSetAside = false;
+          if (pending.text !== undefined) {
+            if (this.target?.group != null) {
+              pending.submit(pending.text, {
+                ownerKey: pending.ownerKey,
+                text: pending.text,
+                diverted,
+              });
+            } else {
+              pending.submit(pending.text);
+            }
+          }
         }
       },
     });
@@ -400,7 +536,29 @@ export class VoiceInputSession {
         ? this.startAfterCurrent(target, onSpeechStatus)
         : Promise.resolve();
     }
-    if (this.target?.ownerKey !== target.ownerKey && this.revealRecordingToRetry(target.group)) {
+    if (
+      this.areWordsSetAside &&
+      this.target?.ownerKey === target.ownerKey &&
+      this.controller.hasRecordingToRetry &&
+      this.controller.currentState.phase === "error"
+    ) {
+      this.settleNext(false);
+      this.pendingSubmission = null;
+      this.onSpeechStatus = onSpeechStatus;
+      this.publish({ ...this.snapshot, waitingRecordingPromptCount: 0 });
+      return this.controller.start();
+    }
+    if (
+      this.target?.ownerKey !== target.ownerKey &&
+      this.target?.group != null &&
+      this.controller.hasRecordingToRetry
+    ) {
+      if (!this.revealField()) {
+        this.publish({
+          ...this.snapshot,
+          waitingRecordingPromptCount: this.snapshot.waitingRecordingPromptCount + 1,
+        });
+      }
       return Promise.resolve();
     }
     this.settleNext(false);
@@ -413,7 +571,7 @@ export class VoiceInputSession {
     for (const listener of this.levelListeners) listener();
     this.publishActivity(SILENT_ACTIVITY);
     const draftHadText = (target.readDraft()?.text.trim().length ?? 0) > 0;
-    this.publish({ ...this.snapshot, target, draftHadText });
+    this.publish({ ...this.snapshot, target, draftHadText, waitingRecordingPromptCount: 0 });
     return this.controller.start();
   }
 
@@ -466,8 +624,24 @@ export class VoiceInputSession {
     this.publish({ ...this.snapshot, target });
   }
 
-  /** Only a successful transcript or recording attachment releases the queued send. */
-  queueSubmission(ownerKey: string, submit: (text: string) => void): boolean {
+  hasPendingSubmission(group?: string | null, ownerKey?: string | null): boolean {
+    if (
+      this.pendingSubmission === null ||
+      !voiceInputBlocksSubmission(this.controller.currentState)
+    ) {
+      return false;
+    }
+    return (
+      (ownerKey != null && this.pendingSubmission.ownerKey === ownerKey) ||
+      (group != null && this.target?.group === group)
+    );
+  }
+
+  queueSubmission(
+    ownerKey: string,
+    submit: (text: string, spoken?: SpokenSubmission) => void,
+    options?: { readonly shouldWithdraw?: (() => boolean) | undefined },
+  ): boolean {
     if (
       this.disposed ||
       this.target?.ownerKey !== ownerKey ||
@@ -475,11 +649,23 @@ export class VoiceInputSession {
     ) {
       return false;
     }
+    if (this.pendingSubmission !== null && this.target.group != null) {
+      return false;
+    }
     this.settleNext(false);
-    this.pendingSubmission = { ownerKey, submit };
+    this.pendingSubmission = {
+      ownerKey,
+      submit,
+      shouldWithdraw: options?.shouldWithdraw,
+    };
     this.publish({ ...this.snapshot, sendPending: true });
     if (this.controller.currentState.phase === "recording") {
       void this.controller.stop();
+    } else if (
+      this.controller.currentState.phase === "post-processing" &&
+      this.target?.group != null
+    ) {
+      this.armPostProcessingTimeout();
     }
     return true;
   }
@@ -489,30 +675,70 @@ export class VoiceInputSession {
   }
 
   cancel(): void {
+    this.clearPostProcessingTimer();
     this.settleNext(false);
     this.pendingSubmission = null;
+    this.areWordsSetAside = false;
     this.controller.cancel();
   }
 
   withdrawSubmission(group: string): void {
     if (this.pendingSubmission === null || this.target?.group !== group) return;
+    this.clearPostProcessingTimer();
     this.pendingSubmission = null;
     this.publish({ ...this.snapshot, sendPending: false });
+  }
+
+  setConnection(prepared: PreparedConnection | null): void {
+    if (this.disposed || this.key.prepared === null) return;
+    this.currentPrepared = prepared;
+    if (
+      prepared === null &&
+      this.target?.group != null &&
+      this.controller.currentState.phase === "transcribing" &&
+      this.activeTranscriptionFail !== null
+    ) {
+      this.activeTranscriptionFail(
+        new VoiceTranscriptionError({
+          code: "transcription-failed",
+          ...translatableMessage(msg("Lost the connection")),
+        }),
+      );
+    }
   }
 
   divertWords(ownerKey: string, keepWords: (words: string) => void): void {
     this.cancelNext(ownerKey);
     const { phase } = this.controller.currentState;
     if (this.target?.ownerKey !== ownerKey || phase === "idle") return;
-    if (phase === "preparing" || phase === "error") return this.cancel();
+    if (phase === "preparing" || (phase === "error" && !this.controller.hasRecordingToRetry)) {
+      return this.cancel();
+    }
     this.endedOnLeave = true;
     this.areWordsSetAside = true;
     this.target = {
       ...this.target,
       readDraft: () => ({ text: "", selection: { start: 0, end: 0 } }),
+      readStoredText: undefined,
       commitDraft: keepWords,
     };
-    this.publish({ ...this.snapshot, target: this.target });
+    if (phase === "error") {
+      this.publish({
+        ...this.snapshot,
+        target: this.target,
+        state: {
+          ...this.snapshot.state,
+          error: DIVERTED_RETRY_FAILURE.message,
+          i18nMessage: DIVERTED_RETRY_FAILURE.i18nMessage,
+          errorAction: "retry",
+          errorCode: "transcription-failed",
+        },
+        hasRecordingToRetry: true,
+        wordsSetAside: true,
+      });
+      return;
+    }
+    this.publish({ ...this.snapshot, target: this.target, wordsSetAside: true });
     if (phase === "recording") void this.controller.stop();
   }
 
@@ -537,12 +763,101 @@ export class VoiceInputSession {
 
   dispose(): void {
     this.disposed = true;
+    this.clearPostProcessingTimer();
     this.settleNext(false);
     this.pendingSubmission = null;
     this.controller.dispose();
     this.listeners.clear();
     this.activityListeners.clear();
     notifyVoiceActivity();
+  }
+
+  private clearPostProcessingTimer(): void {
+    if (this.postProcessingTimer !== null) {
+      clearTimeout(this.postProcessingTimer);
+      this.postProcessingTimer = null;
+    }
+  }
+
+  private armPostProcessingTimeout(): void {
+    this.clearPostProcessingTimer();
+    this.postProcessingTimer = setTimeout(() => {
+      this.postProcessingTimer = null;
+      if (this.disposed) return;
+      const group = this.target?.group;
+      if (group != null) this.withdrawSubmission(group);
+      this.controller.skipPostProcessing();
+    }, MAIL_TRANSCRIPTION_TIMEOUT_MS);
+  }
+
+  private wrapTranscriber(transcriber: VoiceTranscriber): VoiceTranscriber {
+    const runTimed = (signal: AbortSignal, run: (signal: AbortSignal) => Promise<string>) =>
+      this.runTimedTranscription(signal, run);
+    return {
+      prepare: async (options) => {
+        const prepared = await transcriber.prepare(options);
+        return {
+          get locale() {
+            return prepared.locale;
+          },
+          get streaming() {
+            const stream = prepared.streaming;
+            if (!stream) return undefined;
+            return {
+              finish: (finishOptions: { readonly signal: AbortSignal }) =>
+                runTimed(finishOptions.signal, (signal) => stream.finish({ signal })),
+            };
+          },
+          ...(prepared.start
+            ? {
+                start: (uri, startOptions) => prepared.start!(uri, startOptions),
+              }
+            : {}),
+          transcribe: (uri, transcribeOptions) =>
+            runTimed(transcribeOptions.signal, (signal) => prepared.transcribe(uri, { signal })),
+        };
+      },
+    };
+  }
+
+  private runTimedTranscription(
+    outerSignal: AbortSignal,
+    run: (signal: AbortSignal) => Promise<string>,
+  ): Promise<string> {
+    if (this.target?.group == null) return run(outerSignal);
+    const attempt = new AbortController();
+    const forwardAbort = () => attempt.abort(outerSignal.reason);
+    outerSignal.addEventListener("abort", forwardAbort, { once: true });
+    if (outerSignal.aborted) forwardAbort();
+    let failed: VoiceTranscriptionError | null = null;
+    let rejectAttempt!: (error: VoiceTranscriptionError) => void;
+    const failurePromise = new Promise<never>((_, reject) => {
+      rejectAttempt = reject;
+    });
+    const failAttempt = (error: VoiceTranscriptionError) => {
+      if (failed !== null) return;
+      failed = error;
+      attempt.abort(error);
+      rejectAttempt(error);
+    };
+    this.activeTranscriptionFail = failAttempt;
+    const timer = setTimeout(() => {
+      failAttempt(
+        new VoiceTranscriptionError({
+          code: "transcription-failed",
+          ...translatableMessage(msg("Voice transcription timed out. Try again.")),
+        }),
+      );
+    }, MAIL_TRANSCRIPTION_TIMEOUT_MS);
+    const work = run(attempt.signal).catch((error) => {
+      throw failed ?? error;
+    });
+    void work.catch(() => undefined);
+    return Promise.race([work, failurePromise]).finally(() => {
+      clearTimeout(timer);
+      if (this.activeTranscriptionFail === failAttempt) this.activeTranscriptionFail = null;
+      outerSignal.removeEventListener("abort", forwardAbort);
+    });
   }
 
   private publish(snapshot: VoiceInputSessionSnapshot): void {
@@ -596,6 +911,21 @@ export function divertVoiceInput(ownerKey: string, keepWords: (words: string) =>
   for (const session of sessions.keys()) session.divertWords(ownerKey, keepWords);
 }
 
+export function withdrawVoiceSubmissions(groups: ReadonlySet<string>): void {
+  for (const session of sessions.keys()) {
+    const group = session.getSnapshot().target?.group;
+    if (group != null && groups.has(group)) session.withdrawSubmission(group);
+  }
+}
+
+export function activeVoiceOwnerInGroup(group: string): string | null {
+  for (const session of sessions.keys()) {
+    const { target, state } = session.getSnapshot();
+    if (target?.group === group && voiceInputBlocksSubmission(state)) return target.ownerKey;
+  }
+  return null;
+}
+
 export function useHasActiveVoiceInput(ownerKey: string | null): boolean {
   return useSyncExternalStore(
     subscribeVoiceActivity,
@@ -614,6 +944,19 @@ export function hasActiveVoiceInputMatching(predicate: (ownerKey: string) => boo
     }
   }
   return false;
+}
+
+export function isVoiceSendPending(group: string | null | undefined): boolean {
+  if (group == null) return false;
+  for (const session of sessions.keys()) {
+    const { target, sendPending } = session.getSnapshot();
+    if (target?.group === group && sendPending) return true;
+  }
+  return false;
+}
+
+export function useIsVoiceSendPending(group: string | null | undefined): boolean {
+  return useSyncExternalStore(subscribeVoiceActivity, () => isVoiceSendPending(group));
 }
 
 export function useVoiceInputBusyOutside(group: string): boolean {
@@ -652,10 +995,13 @@ function snapshotOfOwner(ownerKey: string): VoiceInputSessionSnapshot {
 export function useVoiceOwner(ownerKey: string) {
   const m = useMessages();
   const snapshot = useSyncExternalStore(subscribeVoiceActivity, () => snapshotOfOwner(ownerKey));
+  const owns = snapshot.target?.ownerKey === ownerKey;
   return {
     ownerKey,
     state: resolveVoiceInputState(voiceStateOf(snapshot, ownerKey), m),
     draftHadText: snapshot.draftHadText,
+    hasRecordingToRetry: owns && snapshot.hasRecordingToRetry,
+    wordsSetAside: owns && snapshot.wordsSetAside,
   };
 }
 
@@ -705,6 +1051,25 @@ function retainVoiceInputSession(key: SessionKey): () => void {
   };
 }
 
+function retainExistingSession(session: VoiceInputSession): () => void {
+  if (!sessions.has(session)) return () => {};
+  sessions.set(session, (sessions.get(session) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const count = (sessions.get(session) ?? 1) - 1;
+    if (count > 0) {
+      sessions.set(session, count);
+      return;
+    }
+    sessions.delete(session);
+    session.dispose();
+    for (const listener of registryListeners) listener();
+    notifyVoiceActivity();
+  };
+}
+
 function subscribeRegistry(listener: () => void): () => void {
   registryListeners.add(listener);
   return () => registryListeners.delete(listener);
@@ -719,19 +1084,47 @@ function activeRecording() {
   return null;
 }
 
+function retainedMailSession(grantId: string | null) {
+  if (grantId === null) return null;
+  for (const session of sessions.keys()) {
+    const { target, state, hasRecordingToRetry } = session.getSnapshot();
+    if (
+      target?.group != null &&
+      session.key.grantId === grantId &&
+      (voiceInputBlocksSubmission(state) || (state.phase === "error" && hasRecordingToRetry))
+    ) {
+      return session;
+    }
+  }
+  return null;
+}
+
 export function useRetainedVoiceInputSession(input: {
   readonly prepared: PreparedConnection | null;
   readonly grantId: string | null;
   readonly onDevice?: boolean | undefined;
   readonly cloudProvider?: CloudSpeechProvider | undefined;
   readonly cloudModel?: CloudSpeechModelId | undefined;
+  readonly disconnected?: boolean | undefined;
 }) {
   const [rawAudio] = useRawAudioChoice();
   const recording = useSyncExternalStore(subscribeRegistry, activeRecording);
+  const protectedMail = useSyncExternalStore(subscribeVoiceActivity, () =>
+    retainedMailSession(input.grantId),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retain raw capture independently of changes to the transcription destination
   useEffect(() => (recording ? retainVoiceInputSession(recording.key) : undefined), [recording]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retain active or retryable mail recordings across machine disconnects while consent holds
+  useEffect(
+    () => (protectedMail ? retainExistingSession(protectedMail) : undefined),
+    [protectedMail],
+  );
   const { cloudProvider, cloudModel } = input;
   const prepared = input.onDevice ? null : input.prepared;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- route mail transcription retries over the latest environment connection
+  useEffect(() => {
+    protectedMail?.setConnection(input.disconnected ? null : prepared);
+  }, [protectedMail, prepared, input.disconnected]);
   const grantId = input.onDevice || prepared ? input.grantId : null;
   const ready = grantId !== null || rawAudio === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retains the shared recording session for this destination while mounted
@@ -742,7 +1135,7 @@ export function useRetainedVoiceInputSession(input: {
   const destinationSession = useSyncExternalStore(subscribeRegistry, () =>
     ready ? findSession({ prepared, grantId, cloudProvider, cloudModel }) : null,
   );
-  return { session: recording ?? destinationSession, destinationSession };
+  return { session: recording ?? protectedMail ?? destinationSession, destinationSession };
 }
 
 const noSubscription = () => () => {};

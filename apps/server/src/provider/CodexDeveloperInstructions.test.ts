@@ -11,7 +11,11 @@ describe("buildCodexAdditionalContext", () => {
     { model: "custom-model", modelName: "Custom 🦊 Model", reasoningEffort: "xhigh" },
   ])("with runtime $model", (runtime) => {
     it.each([
+      { browser: false, device: false },
+      { browser: true, device: false },
+      { browser: false, device: true },
       { browser: true, device: true },
+      { browser: false, device: false, homeWidgets: true, gatewayBudget: true },
       { browser: true, device: true, homeWidgets: true, gatewayBudget: true },
     ])("keeps every entry within Codex's per-entry cap with tools %j", (availability) => {
       const context = buildCodexAdditionalContext(runtime, availability);

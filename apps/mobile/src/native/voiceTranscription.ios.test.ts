@@ -47,7 +47,7 @@ async function transcribeOnce(signal = new AbortController().signal) {
 }
 
 /** Drives one on-device dictation through the controller the composer uses. */
-function createDictation() {
+function createDictation(options: { readonly retryFailedRecording?: boolean } = {}) {
   const recorder = {
     uri: "file:///voice.m4a",
     prepareToRecordAsync: async () => {},
@@ -59,8 +59,10 @@ function createDictation() {
   const ended = Promise.withResolvers<void>();
   const controller = new VoiceInputController({
     recorder,
+    retryFailedRecording: options.retryFailedRecording,
     getTranscriber: () => ({
-      prepare: async (options) => (await getLocalVoiceTranscriber())!.prepare(options),
+      prepare: async (prepareOptions) =>
+        (await getLocalVoiceTranscriber())!.prepare(prepareOptions),
     }),
     requestPermission: async () => ({ granted: true, canAskAgain: true }),
     configureRecording: async () => {},
@@ -182,4 +184,54 @@ describe("getLocalVoiceTranscriber", () => {
       );
     },
   );
+
+  it("keeps audio on disk when Apple transcription fails and retries without re-recording", async () => {
+    mocks.transcribe
+      .mockRejectedValueOnce(new Error("recognizer failed"))
+      .mockResolvedValueOnce("Hej igen.");
+    const dictation = createDictation({ retryFailedRecording: true });
+
+    await dictation.controller.start();
+    await dictation.controller.stop();
+
+    expect(dictation.controller.currentState.phase).toBe("error");
+    expect(dictation.controller.hasRecordingToRetry).toBe(true);
+    expect(dictation.deleted).toEqual([]);
+
+    await dictation.controller.start();
+    expect(dictation.recorder.record).toHaveBeenCalledOnce();
+    expect(mocks.transcribe).toHaveBeenCalledTimes(2);
+    expect(dictation.commits).toEqual(["Hej igen."]);
+    expect(dictation.deleted).toEqual(["file:///voice.m4a"]);
+  });
+
+  it("releases the voice session on cancel even when Apple transcription hangs", async () => {
+    const hung = Promise.withResolvers<string>();
+    const entered = Promise.withResolvers<void>();
+    mocks.transcribe.mockImplementationOnce(() => {
+      entered.resolve();
+      return hung.promise;
+    });
+    const first = createDictation({ retryFailedRecording: true });
+
+    await first.controller.start();
+    const stopping = first.controller.stop();
+    await entered.promise;
+
+    first.controller.cancel();
+    await stopping;
+    expect(first.controller.currentState.phase).toBe("idle");
+    expect(first.deleted).toEqual(["file:///voice.m4a"]);
+
+    mocks.transcribe.mockResolvedValueOnce("Ny inspelning.");
+    const next = createDictation({ retryFailedRecording: true });
+    await next.controller.start();
+    expect(next.controller.currentState.phase).toBe("recording");
+    await next.controller.stop();
+    expect(next.commits).toEqual(["Ny inspelning."]);
+
+    hung.resolve("late hung text");
+    await hung.promise;
+    expect(first.commits).toEqual([]);
+  });
 });

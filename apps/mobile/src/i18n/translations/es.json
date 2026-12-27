@@ -1,5 +1,7 @@
 {
   "50b334d6f70f8d11": "Audio original",
+  "c899b61965f39f69": "El buzón se está reconectando",
+  "d81f4ac87ffbe784": "El buzón está sin conexión",
   "e5b62c3f63ffccc9": "Adjunta la grabación sin transcribirla cuando el modelo admita audio.",
   "a412efdadf33bfca": "Este modelo admite audio. Puedes activar el audio original en los ajustes de voz.",
   "86e2b95d33827ca8": "Ajustes de voz",
@@ -12535,12 +12537,15 @@
   "916ef61df1b2381a": "Reintentar cargar más issues",
   "ceb3277ddbff1866": "Cargar más issues",
   "c0a2d58ea50122a3": "El gestor de issues lo rechazó.",
+  "287377b47ec9a0d7": "Abrir correo",
   "f101ed3586e8039c": "Cerrar paleta de comandos",
   "fc080539514cc277": "Buscar comandos, proyectos e hilos",
   "dbc0288da29ce1d4": "Buscando mensajes…",
   "7b073faf6d51f8a6": "En los mensajes",
   "cf0225a9a4404255": "No se pudo mostrar la barra lateral",
   "861840a810a02123": "Ocultar barra lateral",
+  "f0a6c50a149704fa": "Selecciona un correo",
+  "1ff9b09d7833e570": "Elige un correo en la barra lateral para leerlo.",
   "53c4c5ac161a2ca9": "Elige un hilo de la barra lateral o inicia una tarea nueva.",
   "276b8f37e4b18bd0": "Cambiar el tamaño del inspector",
   "94aec532dda0da44": "No se pudo mostrar el inspector",
@@ -12553,6 +12558,106 @@
   "94085cbbb38a0351": "Ensanchar panel",
   "d80ba0b64baf79e6": "Estrechar panel",
   "8451b629b604f32b": [["width"], " puntos de ancho"],
+  "7b0aa21dde485b57": "Abrir",
+  "bd9f449016e9688c": ["Retirado por ", ["agent"]],
+  "5cd690ed3dbf0105": "Respondido en tu teléfono",
+  "1cf3a866e3da00f6": "Respondido en la app de escritorio",
+  "13efc633951ba973": "Respondido en la app web",
+  "b38afbf590682e5b": "Listo",
+  "2e32bfb2980fd31a": [
+    "Se eliminaron ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario"],
+        "other": [["count"], " comentarios"]
+      }
+    ]
+  ],
+  "30e3f6da381c4dd5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario listo"],
+        "other": [["count"], " comentarios listos"]
+      }
+    ]
+  ],
+  "98c9aae15b00c229": "Borrar",
+  "18f973aa82e5ed53": ["+ ", ["count"], " más en ", ["pictures"], " imágenes"],
+  "e2bacd6321b17abc": ["+ ", ["count"], " más"],
+  "fa58658dfcbcbcd7": ["Quitar el comentario sobre ", ["picture"]],
+  "f510356291976f4f": "Deshacer",
+  "bce65dfc0d6b7e33": "Borrar",
+  "ace3070cbeb32e31": "Mostrar menos",
+  "6081ff2efec6491e": "Listo",
+  "5daa9a144a0994cf": [["agent"], " ha escrito"],
+  "d850daf1b6b2ef12": "Archivos adjuntos",
+  "da40b3b52a1803dc": [["percent"], " %"],
+  "711b5ef4236cd575": ["Responder a ", ["agent"]],
+  "a2f15000cda4d611": ["Responder a ", ["agent"], "…"],
+  "472d997acb54860e": "Esta conexión puede leer el correo, pero no responderlo",
+  "e3ab2e2511c53475": "Enviando",
+  "f31917b6fa995267": "Enviar",
+  "837993cecee361ca": "Conversación",
+  "cd510d9826cff631": "Pregunta",
+  "49702871e455a897": [
+    "Tu respuesta al agente de políticas espera: ",
+    ["machine"],
+    " solo acepta mensajes firmados"
+  ],
+  "c54dc0fa767cb72e": "Tu respuesta al agente de políticas espera: otra máquina solo acepta mensajes firmados",
+  "423827d3744cf016": ["Esperando: ", ["machine"], " solo acepta mensajes firmados"],
+  "5d3d4b252aab7ce2": "Esperando: otra máquina solo acepta mensajes firmados",
+  "cd3b0a50129211f8": ["Irá a ", ["machine"], " cuando vuelva"],
+  "ae71490018d87d78": "Fue al nuevo lugar del hilo",
+  "b71e29e3014e6d88": "No le llegó a nadie: se eliminó su hilo",
+  "0635f8341438f70c": ["Espera aquí hasta que ", ["agent"], " mire"],
+  "841005f07ce84d4d": ["«", ["mail"], "»: no pospuesto"],
+  "1656d4d1c5ec967b": "Posponer",
+  "c9e26432c4ed874e": ["Respuesta prevista ", ["when"]],
+  "9af34eeec7d2d597": "No se pudo posponer el mensaje",
+  "6899b043726cca2a": "Esa hora ya pasó. Elige otra.",
+  "2fb0add55a14ceb7": ["«", ["mail"], "»: no recuperado"],
+  "fc35791eed12ce22": "Traer ahora",
+  "2f88b1fcd84a0c17": ["Pospuesto hasta ", ["when"]],
+  "b54f1f020eab0cbe": "Detalles de la solicitud",
+  "1f8c245f834657d8": "Cerrar detalles de la solicitud",
+  "7f8c6929439f7ed5": "Externo",
+  "98c079c44da88468": ["se llama a sí mismo ", ["name"]],
+  "71afb70242b2766b": "Riesgo",
+  "13b82c9c44fd37c4": "Ver mensaje resumido",
+  "d477b8b0781ab22f": "Ver mensaje original",
+  "809609420f7e5a2c": "Externo",
+  "9bc51ce3a6a91f42": "Riesgo",
+  "7de6cc7b1fe0d9e6": "Hilos",
+  "9f8c8420d7fd325b": "Ver mensaje resumido",
+  "9787585820890874": "Ver mensaje original",
+  "ba44cee13bf254e1": "Normas de gasto",
+  "a4a08b77eb4a1229": "Normas de gasto",
+  "358b6e5030f05082": ["Marcador ", ["number"], " · ", ["title"]],
+  "a9b1dbd60e76cde8": ["Marcador ", ["number"], " · ", ["title"], " (Móvil)"],
+  "7e2f438f5ae3c81f": ["Marcador ", ["number"], " · ", ["title"], " (Escritorio)"],
+  "a43c8b92cce07b72": "Cerrar imagen",
+  "321e7353f923c889": "Escritorio y móvil",
+  "ea0d9a9cbc3a7d90": ["Una respuesta admite ", ["count"], " comentarios"],
+  "9475bfea9b21ca0f": "Envía estos primero y luego continúa.",
+  "f399c91dbd9f1739": "Eliminar marcador",
+  "d334a053db470e0e": "Comentar este punto…",
+  "6acdf49705564f2e": "Imagen anterior",
+  "07106e0790c68a7b": "Imagen siguiente",
+  "e38bf1a225138b47": "Esta imagen aún está en camino.",
+  "7f8ec3c49cccc28e": "Esta imagen no llegó.",
+  "54d6e8d625e8b600": "La máquina del buzón no tiene espacio, así que esta imagen se quedó con su remitente.",
+  "f670159808c7f0d6": "No se pudo cargar esta imagen.",
+  "84ff2472dc39e638": ["Toca para colocar un pin de comentario en ", ["name"]],
+  "786846ae791ece17": ["Marcador ", ["number"], ": ", ["comment"]],
+  "032930709b34ba5e": ["Nuevo marcador ", ["number"]],
+  "cf75cef28f6e1670": "Llegando",
+  "bc4dbb36f324bf16": ["Sigue en ", ["machine"], ": aquí no hay espacio"],
+  "9eb31446fd7be8ff": "No llegó",
   "f5e7433b460e2114": "No se añadió el proyecto",
   "3b89afbe41e33667": "Ruta de la carpeta",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
@@ -13811,6 +13916,7 @@
   "3cf5edff32d8b019": "Descartar límites de uso",
   "3b83ac2c1d6ca9ae": "Límites de uso",
   "bf0454a93bc145ac": "Elige una fecha y una hora futuras.",
+  "7fa8f0b7ebc57296": "Posponer hasta",
   "77c421d90fa5745b": "Modo de posposición",
   "66f7a4348b77956c": "Cantidad de tiempo",
   "409315b93a11c682": "Unidad de tiempo",
@@ -14286,6 +14392,50 @@
   "da64789fe051c23a": "Archivo",
   "bd1803359fc85c16": "No se pudo abrir el adjunto.",
   "61a3d1ef248832b0": ["Descargar ", ["name"]],
+  "021fef50c7e57fbe": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagen"],
+        "other": [["count"], " imágenes"]
+      }
+    ]
+  ],
+  "7c8917d2c83215d7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " grupo"],
+        "other": [["count"], " grupos"]
+      }
+    ]
+  ],
+  "edc466b402d35029": "No llegó",
+  "8ff27aa69c646f8b": "No se pudo cargar",
+  "df006a46120eae76": [["position"], " · ", ["title"], " (Móvil)"],
+  "31c0d4418d6b2793": [["position"], " · ", ["title"]],
+  "d81bca7296f8b278": "Ninguna de estas",
+  "b5f87080ee35357e": ["Selecciona al menos ", ["count"]],
+  "08ded25461220abe": ["Elige al menos ", ["count"], ", o ninguna de estas."],
+  "cf0f7a25b321a21a": ["Tu respuesta a «", ["question"], "»"],
+  "d14a3f2d3a50b89b": "O escribe una respuesta…",
+  "c004c3f562f4b092": "Escribe una respuesta…",
+  "81353cccfb7acd83": "Correo",
+  "9c13c4652848d2e4": "No se pudo abrir este mensaje",
+  "53ba2f7b6341c873": "El buzón no respondió.",
+  "95c13ce1ac77056b": [
+    "No se puede acceder a ",
+    ["machine"],
+    ". Recibirá tu respuesta cuando vuelva."
+  ],
+  "3436a02646a56762": "Este mensaje ya no está en el buzón",
+  "260967cda133a309": "Se está resumiendo. Mientras tanto, este es el mensaje del agente.",
+  "31e588b657f61760": "Mostrando el mensaje original",
+  "033710539906c37b": "No se pudo deshacer",
+  "2d975d1454c5c380": "Enviado",
+  "a698bedbffaa97c1": ["«", ["label"], "» enviado"],
   "3b3e92c2b7d50036": "Usar plantilla",
   "e67d305ddecc3b56": ["Usar la plantilla ", ["name"]],
   "de47f523169f904e": "Elige el origen de la cita",
@@ -14465,6 +14615,87 @@
   "17b875b68b15c9d7": "Desplazarse al final",
   "0670e7f30dbecd48": "Esperando la aprobación del dispositivo",
   "54749e4dbf685fcb": "Reconectando…",
+  "1a6423e234391909": "Aplazados",
+  "ce2b1e3e445deb0a": "Respondido",
+  "f0f2be53efb78c33": "No se pudo cargar el correo respondido.",
+  "977cc1572f104fa1": "Todavía no hay correo respondido.",
+  "eea200a1bede92b3": [["count"], " en espera"],
+  "75231e5de78863d0": [["count"], " de ", ["agent"]],
+  "dc39128e395b598d": "Correo que te espera",
+  "e258bd4d3514b68d": "Redactando…",
+  "f4ce0502b73e35f7": "Arreglo",
+  "877ca58843c48db2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " captura"],
+        "other": [["count"], " capturas"]
+      }
+    ]
+  ],
+  "94df02aeba320b1d": [["count"], " preguntas"],
+  "3e6762f90d586d60": "Cargando correo",
+  "93e59a2de869c814": "Ninguna de tus máquinas tiene un T3 Code con buzón. Actualiza una para recibir correo.",
+  "30e84c0696a5f8d9": [
+    ["machine"],
+    " necesita una versión más reciente de T3 Code para guardar tu correo."
+  ],
+  "02c0b1880f6ed7a7": "No se pudo abrir el correo",
+  "7f919bffc8022fc4": [["machine"], " está conectado, pero su buzón no respondió."],
+  "c5d43eebe657e264": "La máquina del buzón",
+  "2f60d602e7875c06": "No se puede acceder a la máquina del buzón",
+  "7f171dedf2669315": [
+    ["machine"],
+    " no responde. Comprueba que esté en línea e inténtalo de nuevo."
+  ],
+  "5b572ccdaa6e0c4c": [
+    ["machine"],
+    " no está conectado a esta app. Conéctalo o elige otra máquina en Ajustes."
+  ],
+  "9eab6ab5ab182768": "Buzón vacío",
+  "d3cefa3c951eb2b9": "Redactando…",
+  "c7c7f07e4ddbb290": "Aún no hay buzón",
+  "9fee73fef652b246": "Comentarios",
+  "871fb342962363b1": [["mailbox"], " no responde. Saldrán cuando vuelva."],
+  "ebe3477ac28e88c4": [["machine"], " no tiene enlace con ", ["mailbox"], "."],
+  "c7ad4361c5498a0a": [["mailbox"], " ya no acepta el enlace de ", ["machine"], "."],
+  "dbaab74eea17a386": ["El enlace de ", ["machine"], " a ", ["mailbox"], " solo permite leer."],
+  "a324005e22f130ed": ["Ya no está en ", ["mailbox"], ". Solo el agente puede volver a enviarlo."],
+  "81c67441d144d672": [["mailbox"], " necesita una versión más reciente de T3 Code."],
+  "264279d1a57e78f0": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["1 mensaje no puede llegar a ", ["mailbox"]],
+        "other": [["count"], " mensajes no pueden llegar a ", ["mailbox"]]
+      }
+    ]
+  ],
+  "9b43b9fab70c1694": "Abrir entornos",
+  "532d0b25e77cdaf6": ["Elige al menos ", ["count"], " para «", ["question"], "», o ninguna."],
+  "ca495b7c8e6e3d1f": ["Un mensaje admite como máximo ", ["count"], " archivos. Envíalo en dos."],
+  "6e5b1baadd95b27b": ["Dos archivos se llaman «", ["name"], "». Quita uno de ellos."],
+  "d6098471463b3107": "Es demasiado largo para un mensaje. Envíalo en dos.",
+  "2b33a063653213f9": "El buzón no aceptó esta respuesta.",
+  "5fac5e419e94a519": "Este mensaje ya no está en el buzón.",
+  "f5f355356878111f": "Este mensaje ya está cerrado.",
+  "198afe5127d6ff6d": "Este mensaje ya se respondió. Aún puedes enviar texto.",
+  "649e8e2b8b49244d": "Este mensaje tiene preguntas, así que se cierra con una respuesta.",
+  "eebcd3c27d5ad8ac": "Ya es tarde para deshacer esto.",
+  "05303e71b9cebafe": "Escribiste de nuevo después de esto. Deshaz primero el mensaje más reciente.",
+  "4ff8905e63fe9eb5": "No se puede acceder a la máquina del buzón.",
+  "5ce9fa24a90f4e04": "No funcionó. Inténtalo de nuevo.",
+  "a342226d493ca101": "Este servidor no admite archivos.",
+  "d1a544b5c08bbcdd": "Este archivo está vacío.",
+  "9f08d187cf69c56d": [["agent"], " escribió antes"],
+  "b82ebee3ef6fbd2b": "No se envió nada. Lee el mensaje nuevo y vuelve a enviar.",
+  "7e853af046707486": "Se perdió la conexión durante el envío",
+  "4acc7a90ed0463aa": "Puede que este correo ya esté cerrado.",
+  "3c0f5314690e24bb": "Puede que tu respuesta ya haya salido. Si sigue en el cuadro de mensaje, envíala otra vez: no se enviará dos veces.",
+  "b78789e7942142e6": ["«", ["mail"], "»: no enviado"],
+  "8ed8a113b325f411": ["No se pudo adjuntar «", ["name"], "»"],
   "20973d6691a119af": "Reintentando la conexión…",
   "fc316c5cb7f4a88f": ["No se pudo conectar con ", ["environmentLabel"], ": ", ["connectionError"]],
   "a30f05c0c2a88f23": ["No se pudo conectar con ", ["environmentLabel"]],
@@ -14914,6 +15145,7 @@
       "v": "v"
     }
   ],
+  "65c9711e232768e8": "Correo",
   "f86e230035fbc5eb": "Filtrar issues",
   "34bb3200495d37ad": "Filtrar pull requests",
   "51e4c77f8ed218f0": [
@@ -14942,6 +15174,16 @@
   "90ad2e9842897efe": "Hilos",
   "f90f0350d232b28f": "Filtrar hilos",
   "f1f93588e6aae8ba": "Opciones de la lista de hilos",
+  "6375f1c6e2c26381": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Correo, ", ["count"], " en espera"],
+        "other": ["Correo, ", ["count"], " en espera"]
+      }
+    ]
+  ],
   "ae2a38475f21d31b": "Todas las secciones están ocultas",
   "2bd5ef6aa4afc5f4": "Muestra una sección para volver a añadirla a la navegación.",
   "32dfb3ede9a2a65f": "Editar pestañas de navegación",
@@ -14949,6 +15191,7 @@
   "a7d580b66c9dff55": [["product"], ", ", ["title"]],
   "d818bb7d6e141dec": "Hilos",
   "266afba0a5935799": "PR",
+  "439b117b48c9e252": "Adjuntar archivo a una fila",
   "d25bb6870d32fe56": [
     "Iniciada",
     " ",
@@ -18117,5 +18360,216 @@
   "19020a22474bf864": "Guardar esta edición del prompt desde este cliente eliminará su firma.",
   "c4fc7d086f83fd59": "This device has no signing key for the new destination.",
   "8b84d863cb6ca347": "Guardar esta edición del prompt desde este cliente eliminará su firma.",
-  "5a5dbebab9bb104c": "Editar el prompt desde este cliente eliminará su firma."
+  "5a5dbebab9bb104c": "Editar el prompt desde este cliente eliminará su firma.",
+  "f42f2ef7515df375": "Espera a que termine de enviarse la respuesta.",
+  "ef897ee4dad633e6": ["Los comentarios pueden tener hasta ", ["max"], " caracteres."],
+  "68760e8faf534614": "Este comentario se eliminó en otro lugar. Tu texto sigue aquí.",
+  "d7aed44d8a8384ea": "Este comentario ya se envió. Tu texto sigue aquí.",
+  "e046e2fda9697e28": "No se pudo guardar este comentario.",
+  "3cc486f46aa4c995": "Par anterior",
+  "87f7df408602b76f": "Par siguiente",
+  "76849f77dcd74b79": "Antes",
+  "8f34004b1bd34932": "Después",
+  "c5e13446e748dc4f": "Antes",
+  "2e17b58cd5d1a3c0": "Después",
+  "f3722f25e8b86480": "Eliminar comentario",
+  "6b0c6d6f0bccbec9": "No hay imágenes en esta tarjeta.",
+  "bc210a35d42bf760": [["count"], " correctas"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " advertencia"],
+        "other": [["count"], " advertencias"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " informativas"],
+  "dd6d779438f6debc": "Correctas",
+  "e7eb18d98f6569b0": "Fallidas",
+  "1ba53d1617fc977a": "Advertencia",
+  "93aa2e9e7d100505": "Información",
+  "d0ce484f794ecea0": ["Todas (", ["count"], ")"],
+  "b50b8da87d02a041": "Filtrar por grupo",
+  "30ff4bdce0b555f6": "Todos los grupos",
+  "30f6db03422ec848": "Comentar",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario pendiente de envío"],
+        "other": [["count"], " comentarios pendientes de envío"]
+      }
+    ]
+  ],
+  "6a85643bbf8085e6": "Comentar esta fila…",
+  "0e09f269f86b64cd": "No hay filas que coincidan.",
+  "c6861240108ac6e2": "Cargando documento",
+  "4e6c567c255f6701": "Este documento no llegó.",
+  "3eaf38d94535fd6d": "Este documento aún está llegando.",
+  "0b22ae1a228f0ad3": "No se pudo cargar este documento.",
+  "956528642a762444": "Mostrando la primera parte de un documento largo.",
+  "89c3d41419145376": "Falta el archivo",
+  "725501dc0eb6e8bb": "Mostrar el resto",
+  "a375dcd0b23c850d": "Vista previa",
+  "e85ae7e1fcbabe2b": ["Vista previa de ", ["title"]],
+  "11d07fb9a5c113af": "Las vistas interactivas se abren en la web o en el escritorio.",
+  "ad8852b7b738a89f": "Las vistas previas de dibujos se abren en la web o en el escritorio.",
+  "5529da0fa280fd5f": "Comentar",
+  "38e8a35b2c51e763": "No se pudo encontrar esa selección",
+  "f7c1ba04636b4698": "Selecciona texto dentro de un párrafo o mantén presionado un encabezado o una fila.",
+  "e532fa4d373a7f47": "Elegir pasaje",
+  "9711896ec9d993f4": [["current"], " / ", ["total"]],
+  "b1e5351adc95a635": ["Comentar en ", ["label"]],
+  "af7899e312a4e8a6": "Añade un comentario…",
+  "55ea4384a5bea291": "Guardar",
+  "b1701e0a7a1fe21d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comentario de sección"],
+        "other": [["count"], " comentarios de sección"]
+      }
+    ]
+  ],
+  "56687e4e6fab06e8": "Mantén presionado para comentar en esta sección",
+  "8f836df9bf16df0b": "Comentar en la sección",
+  "759c072cd90aa78a": "Mantén presionado para comentar en esta fila",
+  "306eafdc4f7c7318": "Comentar en la fila",
+  "d707f985db37b8ea": ["Editar comentario: ", ["text"]],
+  "5b24a3932518c9e9": ["Eliminar comentario en ", ["label"]],
+  "359ff224b44b0637": ["Fila: ", ["row"]],
+  "7cc4f7bad77f0a3f": "Contenido",
+  "c33e2667518bac9c": "Sección",
+  "13ff0625bd8c7b27": ["Esperando: el enlace con ", ["machine"], " rechazó esta respuesta"],
+  "240310f26ae3b334": "Tu respuesta al agente de políticas espera: el enlace de otra máquina la rechazó",
+  "431f1273698d7f82": "Esperando: el enlace de otra máquina rechazó esta respuesta",
+  "4d8d489c65a0bca6": [
+    "Tu respuesta al agente de políticas espera: el enlace con ",
+    ["machine"],
+    " la rechazó"
+  ],
+  "6d92cdcdc5fbbfdf": ["Va a tu hilo de políticas, no a ", ["agent"]],
+  "78c914f97bf4e27a": "Esperando al hilo de políticas",
+  "8e3e28d6ce0e1d95": ["Nota del agente: «", ["reason"], "»"],
+  "a0d2096ba137d22e": "Agente de políticas",
+  "ab95500267090c4c": "Tu respuesta al agente de políticas no le llegó a nadie: se eliminó su hilo",
+  "c82ef99a8f6971aa": "Tu respuesta al agente de políticas fue al nuevo lugar de su hilo",
+  "e64d0e82ac82a7db": ["Listo (", ["count"], ")"],
+  "e92274de681ad470": ["Enviado a ", ["count"], " correos"],
+  "b49cc3f8407c84b9": "La máquina del buzón necesita una versión más reciente de T3 Code para hacer eso.",
+  "7fe9ec3a4f14bc23": "Estos correos ya no pertenecen al mismo lote.",
+  "b97075b3ecb96d7c": "Este correo solo puede responderse por separado.",
+  "0d1eb605c7deb39b": "Uno de estos correos ya no está abierto.",
+  "e8c9c9f038be43dd": ["Sí a los ", ["count"]],
+  "1e137a964ea9bd7c": ["Sí a los ", ["count"], " restantes"],
+  "4f23f4d11636af64": "Adjuntar archivo a…",
+  "48fd91bb6621c569": ["Responder a los ", ["count"]],
+  "b5f6af8e0db8df4b": ["Responder a los ", ["count"], "…"],
+  "d15e7da536e43bec": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["answered"], "/", ["count"], " pregunta"],
+        "other": [["answered"], "/", ["count"], " preguntas"]
+      }
+    ]
+  ],
+  "31d0692c3f4fe587": ["Quitar ", ["name"], " para ", ["agent"]],
+  "44919307857ab89d": ["Adjuntar archivo para ", ["agent"]],
+  "3aa68d84d4fdcf91": ["Comentar para ", ["agent"]],
+  "753f9c0caac3e1cf": ["Nota para ", ["agent"]],
+  "cb2b8b04f965f101": ["Nota solo para ", ["agent"], "…"],
+  "f30e8c0126e0f701": ["Quitar nota para ", ["agent"]],
+  "bc975d9ae412d9e4": "Mensaje nuevo",
+  "1f8f9f8881e49dfb": "No se pudo cargar",
+  "5da611e4cc8a97a8": "Mensaje original",
+  "b73ae6607294e30c": ["Ver fila ", ["row"]],
+  "e3f0ce00e70cd833": ["No se conservó \"", ["action"], "\""],
+  "d94205753bbca749": "Solo queda un correo en este lote. Toca el botón de este correo para enviarlo.",
+  "63c0feebe79f2c3f": "No se pudo conservar la respuesta compartida",
+  "a8dcf2b2c9819649": "Copiar",
+  "dc0b5eb975b1bfa8": [
+    "Demasiado largo para un solo mensaje. Acorta la respuesta compartida o la nota de la fila ",
+    ["row"],
+    "."
+  ],
+  "b58e8320e37edeb6": ["No se pudo restaurar «", ["action"], "» en «", ["mail"], "»"],
+  "697380d76660a1e0": "Esta fila cambió después de que la enviaras. Revisa el último mensaje antes de volver a enviar.",
+  "b0eb4248b02f25c8": [
+    "La fila ",
+    ["row"],
+    " cambió después de que la enviaras. Revisa el último mensaje antes de volver a enviar."
+  ],
+  "440c5a411de1221f": ["\"", ["action"], "\" en \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "No se pudieron restaurar ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " acción elegida"],
+        "other": [["count"], " acciones elegidas"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Elige otras opciones o edita tu respuesta antes de enviar."],
+  "03e8b946c7e923b6": "No se envió nada: un correo de este lote tiene un mensaje nuevo",
+  "1d30b6c28e685cd4": [["agent"], " escribió en «", ["mail"], "»"],
+  "7d3aa0897f5e9268": [
+    "No se envió nada. Lee el mensaje nuevo en la fila ",
+    ["row"],
+    " y vuelve a enviar."
+  ],
+  "458f8639851350ea": ["«", ["mail"], "» no tiene nada que enviar"],
+  "f4d0727fc3f4e9ae": ["La fila ", ["row"], " («", ["mail"], "») no tiene nada que enviar"],
+  "a380f41a89c32b6a": "Responde esta fila o agrega una nota en el editor y vuelve a enviar.",
+  "6fb41fba6be79b8f": ["No se envió nada: «", ["mail"], "»"],
+  "d28bd29bddc7af15": "Revisa tu respuesta e inténtalo de nuevo.",
+  "1d09e159cbfe5117": ["Revisa tu respuesta en la fila ", ["row"], " e inténtalo de nuevo."],
+  "38da6794d46999e8": "Esta fila no tiene la respuesta compartida. Revisa su borrador antes de volver a enviar.",
+  "37c384cb95ff4c71": [
+    "La fila ",
+    ["row"],
+    " no tiene la respuesta compartida. Revisa su borrador antes de volver a enviar."
+  ],
+  "ce13e1b07d63acaf": "Demasiado largo para un solo mensaje. Acorta esta nota o la respuesta compartida.",
+  "c93d0d3e62e8c65b": "Puede que estos correos ya estén cerrados.",
+  "9048022a56d6109e": "No se envió nada",
+  "e8e21136517f34fe": ["No se envió nada: «", ["mail"], "» se unió a este lote"],
+  "0e829824968cbade": "Revisa la nueva fila antes de enviar.",
+  "f224eda84598f4eb": "No se envió nada: este lote cambió",
+  "98a064e1084afe47": "Un correo salió de este lote antes de enviar. Revisa las filas restantes y vuelve a enviar.",
+  "ab405c12a2e8d091": ["No se envió nada: «", ["mail"], "» cambió"],
+  "5df476d5d291cc2a": "Revisa la fila actualizada y vuelve a enviar.",
+  "cb3c370029f3b349": "No se pudo guardar la respuesta dictada: es demasiado larga para un mensaje",
+  "88b2820d4a37265a": ["Ya no se puede responder a «", ["mail"], "»"],
+  "7b4549a40d8164d1": "No se pudo guardar la respuesta dictada",
+  "08e94bd1f0d60dff": "Elegiste una opción, así que no se usaron estas palabras",
+  "a7f35d2f24cb7601": [
+    "Saliste de \"",
+    ["bundle"],
+    "\" antes de que terminara el dictado. Tus palabras se guardaron en el borrador."
+  ],
+  "aea3f3237504fc05": ["Saliste de \"", ["bundle"], "\" antes de que terminara el dictado."],
+  "802c2f17566cc3ae": "Reintentar transcripción",
+  "0e4b2d3b2f5a4cd8": "Opción conservada. Reintenta para recuperar tus palabras o cierra para descartar.",
+  "bf9d7a6c162c2b33": ["Termina o descarta primero la grabación en «", ["label"], "»"],
+  "c78dc0538d1b2375": "Descartar grabación",
+  "afd46d966ae7798d": "Se perdió la conexión con el equipo de transcripción. Vuelve a intentarlo cuando se reconecte.",
+  "fea1904136795847": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Preparando ", ["count"], " archivo"],
+        "other": ["Preparando ", ["count"], " archivos"]
+      }
+    ]
+  ],
+  "09db2d15c204678b": "Ya hay otra grabación en curso."
 }

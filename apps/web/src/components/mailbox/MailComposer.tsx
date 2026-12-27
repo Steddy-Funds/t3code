@@ -1,3 +1,4 @@
+import { MailSigningBanner } from "./MailSigningBanner";
 import { useAtomValue } from "@effect/atom-react";
 import { mailPanelForReply } from "@t3tools/client-runtime/state/composer-panel";
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
@@ -42,7 +43,7 @@ import { useSetSpokenWordsAside, useSpokenReply } from "./mailDictation";
 import { readMailDraft, type MailRef } from "./mailDraft";
 import { MailQuestionCount } from "./MailQuestionCount";
 import { useMailTextCommentsSettlement } from "./MailTextComments";
-import type { MailReplyControl } from "./useMailReply";
+import { type MailSendSnapshot, type MailReplyControl } from "./useMailReply";
 
 export function MailComposer({ control }: { control: MailReplyControl }) {
   const gt = useGT();
@@ -60,7 +61,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const textComments = useMailTextCommentsSettlement();
   const locked = sending || !canReply;
   const questionCount = <MailQuestionCount control={control} />;
-  const { ownerKey, persistentDraft } = useSpokenReply({
+  const { ownerKey, persistentDraft, fitsReply } = useSpokenReply({
     mailRef,
     mail: control.mail,
     isTheirs: control.usersTurn,
@@ -73,12 +74,16 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     persistentDraft,
     text,
     textareaRef,
-    onTextChange: control.setText,
+    onTextChange: (words) => {
+      if (!fitsReply(words)) return false;
+      control.setText(words);
+    },
     disabled: locked,
   });
+  const editLocked = locked || speech.sendPending;
 
   const panel =
-    control.usersTurn && !locked && !speech.freezesEditor
+    control.usersTurn && !editLocked && !speech.freezesEditor
       ? mailPanelForReply(control.mail, control.messages)
       : null;
   const panelKey = panel && {
@@ -90,7 +95,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     {
       read: () => readMailDraft(mailRef).text,
       write: (next) => {
-        if (next.length > MAIL_REPLY_MAX_CHARS) return false;
+        if (editLocked || next.length > MAIL_REPLY_MAX_CHARS) return false;
         control.setText(next);
         (textareaRef.current?.ownerDocument.defaultView ?? window).requestAnimationFrame(() => {
           const box = textareaRef.current;
@@ -121,24 +126,37 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     }
   };
   const act = (action: ComposerAction) => {
+    if (editLocked) return;
     if (action === done) return speech.submitAfterDictation(() => void control.finish());
     const chip = chips.find((each) => each.action === action);
     if (chip) {
       if (speech.preparing || !textComments.settleBeforeSend()) return;
       if (chip.kind === "combined") setAsideWordsFor(chip.answers);
-      speech.submitAfterDictation((said) => void send(said, seen, chip));
+      const snapshot: MailSendSnapshot = control.captureSendSnapshot();
+      speech.submitAfterDictation((said, spoken) => void send(said, seen, chip, snapshot, spoken), {
+        shouldWithdraw: control.checkOutsideDraftChange,
+      });
     }
   };
   const submit = () => {
-    if (!textComments.settleBeforeSend()) return;
-    speech.submitAfterDictation((said) => void send(said, seen));
+    if (editLocked || !textComments.settleBeforeSend()) return;
+    const snapshot: MailSendSnapshot = control.captureSendSnapshot();
+    speech.submitAfterDictation(
+      (said, spoken) => void send(said, seen, undefined, snapshot, spoken),
+      { shouldWithdraw: control.checkOutsideDraftChange },
+    );
   };
   const actionsDisabledReason = canReply
     ? (awayReason ??
-      (sending ? gt`Sending` : uploads.length > 0 ? gt`Files are still uploading` : null))
+      (sending || speech.sendPending
+        ? gt`Sending`
+        : uploads.length > 0
+          ? gt`Files are still uploading`
+          : null))
     : gt`This connection can read mail, not answer it`;
+  const busySending = sending || speech.sendPending;
   const submitDisabled =
-    locked ||
+    editLocked ||
     awayReason !== null ||
     speech.preparing ||
     uploads.length > 0 ||
@@ -160,6 +178,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     if (!submitDisabled) submit();
   };
   const attachPasted = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (editLocked) return;
     const pasted = [...event.clipboardData.files];
     const handles = shouldHandleComposerAttachmentPaste({
       files: pasted,
@@ -207,6 +226,11 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       ) : null}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
+          <MailSigningBanner
+            environmentId={mailRef.environmentId}
+            mails={[control.mail]}
+            signing={control.signing}
+          />
           <MailCommentStrip>{questionCount}</MailCommentStrip>
           <div className={composerMainSurfaceClassName()}>
             <form
@@ -224,14 +248,14 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
                       key={file.name}
                       mailRef={mailRef}
                       file={file}
-                      onRemove={locked ? null : () => control.removeFile(file.name)}
+                      onRemove={editLocked ? null : () => control.removeFile(file.name)}
                     />
                   ))}
                   {uploads.map((upload) => (
                     <FileTile
                       key={upload.id}
                       name={upload.file.name}
-                      onRemove={() => control.stopUpload(upload)}
+                      onRemove={editLocked ? null : () => control.stopUpload(upload)}
                     >
                       <span className="text-2xs tabular-nums text-muted-foreground">
                         {gt`${{ percent: Math.round(upload.part * 100) }}%`}
@@ -256,9 +280,11 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
                       : gt`This connection can read mail, not answer it`
                   }
                   value={text}
-                  disabled={locked}
+                  disabled={editLocked}
                   readOnly={speech.freezesEditor}
-                  onChange={(event) => control.setText(event.target.value)}
+                  onChange={(event) => {
+                    if (!editLocked) control.setText(event.target.value);
+                  }}
                   onKeyDown={sendOnEnter}
                   onPaste={attachPasted}
                 />
@@ -266,20 +292,20 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
               <ComposerAttachInput ref={pickerRef} onPickFiles={control.addFiles} />
               <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
                 <span className="mr-auto">
-                  {locked ? null : (
+                  {editLocked ? null : (
                     <ComposerAttachButton onOpenPicker={() => pickerRef.current?.click()} />
                   )}
                 </span>
-                <TextFieldSpeechControls speech={speech} disabled={locked} />
+                <TextFieldSpeechControls speech={speech} disabled={editLocked} />
                 <button
                   type="submit"
                   className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
                   disabled={submitDisabled}
                   aria-label={
-                    sending ? gt`Sending` : gt({ context: "verb, sends the reply" })`Send`
+                    busySending ? gt`Sending` : gt({ context: "verb, sends the reply" })`Send`
                   }
                 >
-                  {sending ? (
+                  {busySending ? (
                     <Spinner size="sm" aria-hidden />
                   ) : (
                     <ArrowUpIcon aria-hidden className="size-4" />

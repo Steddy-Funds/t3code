@@ -1,4 +1,9 @@
 import type { MailIcons } from "@t3tools/client-runtime/state/mailbox";
+import {
+  bundleVoiceOwnerKey,
+  nextMailAfterBundle,
+  type OpenMailBundleSummary,
+} from "@t3tools/client-runtime/state/mailBundle";
 import type { EnvironmentId, MailId, MailSummary } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -8,6 +13,7 @@ import { useEffect, useRef } from "react";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
+import { useIsVoiceSendPending } from "~/speech/voiceInputSession";
 import { useCanDelayMail } from "~/state/mailbox";
 import { textDirection } from "~/textDirection";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
@@ -26,11 +32,6 @@ import { MailDelayButton } from "../MailDelay";
 import { getHeldMailIds } from "../mailSend";
 import { MailUndoNotice } from "../MailUndoNotice";
 import { MailVoiceProvider } from "../MailVoice";
-import {
-  bundleVoiceOwnerKey,
-  nextMailAfterBundle,
-  type OpenMailBundleSummary,
-} from "./mailBundle.logic";
 import { MailBundleComposer } from "./MailBundleComposer";
 import { MailBundleDetailsButton } from "./MailBundleDetailsButton";
 import { MailBundleItemRow } from "./MailBundleItemRow";
@@ -56,6 +57,8 @@ export function OpenMailBundle({
   const canDelay = useCanDelayMail(environmentId);
   const goOn = useGoOnBundle(bundle, queue);
   const control = useMailBundle(environmentId, bundle, { onSent: goOn });
+  const voiceGroup = bundleVoiceOwnerKey(environmentId, bundle.id);
+  const sendPending = useIsVoiceSendPending(voiceGroup);
   const allUsersTurn = control.rows.every((row) => row.usersTurn);
   const blockerMailId = control.blocker?.mailId ?? null;
   const { blockedSends } = control;
@@ -111,7 +114,7 @@ export function OpenMailBundle({
                 bundleId={bundle.id}
                 mailTitle={bundle.title}
                 previousUntil={null}
-                disabled={control.sending}
+                disabled={control.sending || sendPending}
                 onDelayed={goOn}
               />
             ) : null}
@@ -227,11 +230,7 @@ export function OpenMailBundle({
       </div>
     </MailboxShell>
   );
-  return (
-    <MailVoiceProvider group={bundleVoiceOwnerKey(environmentId, bundle.id)}>
-      {page}
-    </MailVoiceProvider>
-  );
+  return <MailVoiceProvider group={voiceGroup}>{page}</MailVoiceProvider>;
 }
 
 function useGoOnBundle(bundle: OpenMailBundleSummary, queue: ReadonlyArray<MailSummary>) {

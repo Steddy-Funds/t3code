@@ -92,7 +92,23 @@ import { incomingOf, isUsersTurn, type StoredStanding, withIncoming } from "./ma
 import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
-import { replyForPolicyAgent, replyForSender } from "./policyAnswer.ts";
+import { replyForPolicyAgent, replyForSender } from "@t3tools/shared/mailReplySignedText";
+
+const signedReply = (
+  { lastSeen, reply, signature, policySignature }: MailReplyInput["mails"][number],
+  known: MailUserMessage | undefined,
+) => ({
+  signatures: {
+    ...(signature === undefined ? {} : { signature }),
+    ...(policySignature === undefined ? {} : { policySignature }),
+  },
+  repeated:
+    known !== undefined &&
+    known.lastSeen === lastSeen &&
+    Equal.equals(known.reply, reply) &&
+    Equal.equals(known.signature, signature) &&
+    Equal.equals(known.policySignature, policySignature),
+});
 
 const UNDO_TIME = Duration.seconds(10);
 const WRITER_TIME = Duration.seconds(90);
@@ -326,7 +342,7 @@ const make = Effect.gen(function* () {
   }, store.read("mailbox.closed"));
 
   const takeReply = Effect.fn("Mailbox.takeReply")(function* (
-    { mailId, messageId, lastSeen, reply }: MailReplyInput["mails"][number],
+    input: MailReplyInput["mails"][number],
     {
       now,
       bundleId,
@@ -336,9 +352,11 @@ const make = Effect.gen(function* () {
       readonly bundleId: string | null;
     },
   ) {
+    const { mailId, messageId, lastSeen, reply } = input;
     const record = yield* shown(mailId, now);
     const known = userSaidWith(record, messageId);
-    if (known !== undefined && Equal.equals(known.message.reply, reply)) return known.deliverAfter;
+    const { signatures, repeated } = signedReply(input, known?.message);
+    if (known !== undefined && repeated) return known.deliverAfter;
     if (known !== undefined || (yield* store.mailOfMessage(messageId)) !== null) {
       return yield* new MailMessageIdReusedError({ mailId, messageId });
     }
@@ -389,6 +407,7 @@ const make = Effect.gen(function* () {
       by: "user",
       lastSeen,
       ...sentFrom,
+      ...signatures,
       reply,
     };
     const said = yield* store.addUserMessage(record, message, undoUntil);

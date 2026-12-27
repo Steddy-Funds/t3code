@@ -47,7 +47,10 @@ export type ThreadListStatusInput = Pick<
 export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
   readonly lastVisitedAt?: string | null | undefined;
   readonly source?:
-    | Pick<EnvironmentThreadShell["source"], "latestRunQuiet" | "pause" | "pendingBackgroundTasks">
+    | Pick<
+        EnvironmentThreadShell["source"],
+        "latestRunQuiet" | "pause" | "pendingBackgroundTasks" | "fired"
+      >
     | undefined;
 };
 
@@ -60,7 +63,7 @@ export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolea
     return false;
   }
   // A scheduled check that said nothing has no result to mark Done.
-  if (thread.source?.latestRunQuiet === true) return false;
+  if (thread.source?.fired !== undefined || thread.source?.latestRunQuiet === true) return false;
   if (thread.source !== undefined && stopHoldsCompletion(thread.source)) return false;
   const completedAtMs = Date.parse(completedAt);
   if (Number.isNaN(completedAtMs)) return false;

@@ -1,7 +1,10 @@
+import type { MailReplyToSign } from "@t3tools/client-runtime/operations";
+import { isMessageSigningFailedError } from "@t3tools/client-runtime/signed-message-ui";
 import type { Marked } from "@t3tools/client-runtime/errors";
-import { errorI18nMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage, errorI18nMessage } from "@t3tools/client-runtime/errors";
 import { isPolicyOnlyReply, picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
 import type { MailboxView } from "@t3tools/client-runtime/state/mailbox";
+import { bundleVoiceOwnerKey } from "@t3tools/client-runtime/state/mailBundle";
 import type { MailMessages } from "@t3tools/client-runtime/state/mailReply";
 import {
   isAtomCommandOutcomeUnknown,
@@ -20,6 +23,7 @@ import {
   MailMessageId,
   mailOpenAsks,
   MailReply,
+  MailReplyInput,
   mailReplyProblem,
   type MailSurface,
 } from "@t3tools/contracts";
@@ -27,16 +31,17 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import { create } from "zustand";
 
 import { isElectron } from "~/env";
 import { randomUUID } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { withdrawVoiceSubmissions } from "~/speech/voiceInputSession";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
-import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
+import { clearSentMailDraft, putBackUndoneMail, readLoadedMail } from "./mailDraft";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 import { withMarkedCopies } from "./markedMailCopies";
 
@@ -298,12 +303,7 @@ export const useWasSentHere = (id: string | null): boolean =>
 const sendsHere = (id: string) =>
   useSentHere.setState(({ ids }) => ({ ids: new Set([...ids, id]) }));
 
-const OneMail = Schema.Struct({
-  mailId: MailId,
-  messageId: MailMessageId,
-  lastSeen: Schema.Number,
-  reply: MailReply,
-});
+const OneMail = MailReplyInput.fields.mails.value;
 type OneMail = typeof OneMail.Type;
 
 const TypedMail = Schema.Struct({
@@ -351,7 +351,7 @@ function clearUnclearSend(key: string, isSingleMail: boolean): void {
   if (isSingleMail) unclearSendsV1.write(key, null);
 }
 
-type MailChange = "answer" | "delay";
+type MailChange = "answer" | "delay" | "undo";
 
 const useSendingMails = create<{ readonly mails: ReadonlyMap<string, MailChange> }>(() => ({
   mails: new Map(),
@@ -384,6 +384,7 @@ export const isAnyMailSending = (
 
 export type MailSendResult =
   | { readonly state: "sent" }
+  | { readonly state: "signing_failed"; readonly message: string }
   | { readonly state: "sending" }
   | { readonly state: "moved_on"; readonly mailId: MailId | null; readonly newest: number }
   | { readonly state: "unclear"; readonly what: "reply" | "done" }
@@ -484,7 +485,9 @@ export function sendMailBatch({
   entries,
   bundleId,
   label,
+  sendUnsigned = false,
 }: {
+  readonly sendUnsigned?: boolean;
   readonly environmentId: EnvironmentId;
   readonly entries: ReadonlyArray<MailBatchEntry>;
   readonly bundleId?: string;
@@ -566,6 +569,7 @@ export function sendMailBatch({
     if (isSameAgain) {
       for (const { messageId } of before.mails) sendsHere(messageId);
       const result = await postBatch(environmentId, before.mails);
+      if (result.state === "undecided") return { state: "unclear", what: "reply" };
       const undone =
         result.state === "taken" ? await anyUndoneSince(environmentId, before.mails) : false;
       if (undone === null) return { state: "unclear", what: "reply" };
@@ -579,7 +583,7 @@ export function sendMailBatch({
       }
     }
 
-    const mails: Array<OneMail> = [];
+    const prepared: Array<MailReplyToSign> = [];
     for (const { mail, lastSeen, reply } of entries) {
       const withCopies = await withMarkedCopies({
         environmentId,
@@ -591,14 +595,35 @@ export function sendMailBatch({
       if (problem !== null) {
         return { state: "refused", mailId: mail.id, why: problem };
       }
-      mails.push({
-        mailId: mail.id,
+      prepared.push({
+        mail,
         messageId: MailMessageId.make(randomUUID()),
         lastSeen,
         reply: withCopies,
       });
     }
 
+    let mails: ReadonlyArray<OneMail>;
+    if (sendUnsigned) {
+      mails = prepared.map(({ mail, ...entry }) => ({ ...entry, mailId: mail.id }));
+    } else {
+      const signed = await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.signReplies,
+        { environmentId, input: prepared },
+        { reportFailure: false },
+      );
+      if (signed._tag === "Failure") {
+        const error = squashAtomCommandFailure(signed);
+        return isMessageSigningFailedError(error)
+          ? {
+              state: "signing_failed",
+              message: errorDisplayMessage(error, await getMessages()) ?? error.message,
+            }
+          : refusal(error);
+      }
+      mails = signed.value;
+    }
     for (const { messageId } of mails) sendsHere(messageId);
     unclearSendsV2.write(key, { typed, mails });
     if (isSingleMail) unclearSendsV1.write(key, null);
@@ -613,8 +638,10 @@ export const sendMailReply = (
   mail: MailDetail,
   lastSeen: number,
   typed: MailReply,
+  sendUnsigned = false,
 ): Promise<MailSendResult> =>
   sendMailBatch({
+    sendUnsigned,
     environmentId: ref.environmentId,
     entries: [{ mail, lastSeen, reply: typed }],
   });
@@ -744,9 +771,21 @@ const TERMINAL_UNDO_ERRORS: ReadonlySet<string | null> = new Set([
 
 export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
   const ids = heldMailIdsOf(held);
+  const voiceGroups = new Set<string>();
+  if (held.bundleId !== undefined) {
+    voiceGroups.add(bundleVoiceOwnerKey(held.environmentId, held.bundleId));
+  }
+  for (const mailId of ids) {
+    voiceGroups.add(JSON.stringify(["mail-reply", held.environmentId, mailId]));
+    const bundleId = readLoadedMail({ environmentId: held.environmentId, mailId })?.bundle?.id;
+    if (bundleId !== undefined) {
+      voiceGroups.add(bundleVoiceOwnerKey(held.environmentId, bundleId));
+    }
+  }
+  withdrawVoiceSubmissions(voiceGroups);
   const refs = ids.map((mailId) => ({ environmentId: held.environmentId, mailId }));
   return oneAtATime<MailUndoResult>(
-    held.kind === "delay" ? "delay" : "answer",
+    held.kind === "delay" ? "delay" : "undo",
     refs,
     { state: "busy" },
     async () => {

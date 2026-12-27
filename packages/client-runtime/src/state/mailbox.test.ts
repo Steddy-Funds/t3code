@@ -6,10 +6,13 @@ import {
   isMailDelayed,
   machinesToTell,
   machinesWithAnotherMailbox,
+  mailboxAwayTarget,
+  mailboxReadyAway,
   mailDelayed,
   mailDelayedCount,
   mailQueue,
   mailRowTime,
+  mailToOpenNextFrom,
   mergeClosedMailPages,
   nextMailboxView,
   replyBringingMailBack,
@@ -131,6 +134,47 @@ it("lists delayed mails soonest first, counts only delayed mails, and reads thei
   expect(mailRowTime(later)).toBe("2026-12-26T09:00:00.000Z");
 });
 
+it("advances to the next delayed mail from Delayed, never to waiting from Delayed or Answered", () => {
+  const openNew = summary(
+    "00000000-0000-4000-8000-000000000021",
+    { state: "open" },
+    "2026-12-25T12:00:00.000Z",
+  );
+  const openOld = summary(
+    "00000000-0000-4000-8000-000000000022",
+    { state: "open" },
+    "2026-12-25T11:00:00.000Z",
+  );
+  const delayedFirst = summary(
+    "00000000-0000-4000-8000-000000000023",
+    { state: "delayed", until: "2026-12-25T14:00:00.000Z" },
+    "2026-12-25T11:30:00.000Z",
+  );
+  const delayedTie = summary(
+    "00000000-0000-4000-8000-000000000024",
+    { state: "delayed", until: "2026-12-25T14:00:00.000Z" },
+    "2026-12-25T10:30:00.000Z",
+  );
+  const delayedLast = summary(
+    "00000000-0000-4000-8000-000000000025",
+    { state: "delayed", until: "2026-12-26T09:00:00.000Z" },
+    "2026-12-25T11:00:00.000Z",
+  );
+  const closedMail = summary("00000000-0000-4000-8000-000000000026", {
+    state: "closed",
+    outcome: "answered",
+    closedAt: "2026-12-25T12:00:00.000Z",
+  });
+  const mails = [delayedLast, openOld, delayedTie, closedMail, openNew, delayedFirst];
+
+  expect(mailToOpenNextFrom(mails, delayedFirst)?.id).toBe(delayedTie.id);
+  expect(mailToOpenNextFrom(mails, delayedTie)?.id).toBe(delayedLast.id);
+  expect(mailToOpenNextFrom(mails, delayedLast)?.id).toBe(delayedTie.id);
+  expect(mailToOpenNextFrom([openNew, delayedFirst], delayedFirst)).toBeNull();
+  expect(mailToOpenNextFrom(mails, closedMail)).toBeNull();
+  expect(mailToOpenNextFrom(mails, openNew)?.id).toBe(openOld.id);
+});
+
 it("lists a closed mail by its pending reply without moving an open mail or changing a user's delay", () => {
   const waitingReply = {
     id: MailMessageId.make("00000000-0000-4000-8000-000000000090"),
@@ -201,5 +245,27 @@ it("merges closed mail pages in order without repeating overlap, and reads close
     mails: [closedA, closedB],
     icons: { a: iconA, b: iconB },
     nextCursor: null,
+  });
+});
+
+it("classifies ready mailbox connection phases and targets away states", () => {
+  expect(mailboxReadyAway("connected")).toEqual({ away: null });
+  expect(mailboxReadyAway("connecting")).toEqual({ away: "reconnecting" });
+  expect(mailboxReadyAway("reconnecting")).toEqual({ away: "reconnecting" });
+  expect(mailboxReadyAway("offline")).toEqual({ away: "offline" });
+  expect(mailboxReadyAway("error")).toBeNull();
+  expect(mailboxReadyAway("unsupported")).toBeNull();
+
+  expect(mailboxAwayTarget({ state: "loading" })).toBeNull();
+  expect(mailboxAwayTarget({ state: "ready", environmentId: server, away: null })).toBeNull();
+  expect(mailboxAwayTarget({ state: "ready", environmentId: server, away: "offline" })).toEqual({
+    environmentId: server,
+    away: "offline",
+  });
+  expect(
+    mailboxAwayTarget({ state: "ready", environmentId: server, away: "reconnecting" }),
+  ).toEqual({
+    environmentId: server,
+    away: "reconnecting",
   });
 });

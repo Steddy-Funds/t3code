@@ -1,13 +1,16 @@
-import type { NotificationResponse } from "expo-notifications";
+import type { Notification, NotificationResponse } from "expo-notifications";
 import * as Notifications from "expo-notifications";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
+import { foregroundNotificationBehavior } from "./foregroundNotificationBehavior";
 import { installAgentNotificationNavigation } from "./notificationNavigation";
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
 
 import {
   extractAgentNotificationDeepLink,
+  isSameNotificationDeepLink,
+  mailDeepLinkOnScreen,
   routeAgentNotificationResponseOnce,
 } from "./notificationPayload";
 
@@ -69,6 +72,45 @@ describe("extractAgentNotificationDeepLink", () => {
         }),
       ),
     ).toBe("/threads/env%201/thread%2F2");
+  });
+
+  it("extracts explicit and fallback mailbox deep links", () => {
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({
+          deepLink: "/mailbox/env%201/mail%2F9",
+        }),
+      ),
+    ).toBe("/mailbox/env%201/mail%2F9");
+    expect(
+      extractAgentNotificationDeepLink(
+        responseWithData({
+          environmentId: "env 1",
+          mailId: "mail/9",
+        }),
+      ),
+    ).toBe("/mailbox/env%201/mail%2F9");
+    expect(mailDeepLinkOnScreen("/mailbox/env-1/mail-2")).toBe("/mailbox/env-1/mail-2");
+    expect(mailDeepLinkOnScreen("/mailbox/mail-2")).toBe("/mailbox/mail-2");
+    expect(mailDeepLinkOnScreen("/threads/env-1/thread-2")).toBeNull();
+    expect(isSameNotificationDeepLink("/mailbox/env-1/mail-2", "/mailbox/mail-2")).toBe(true);
+    expect(isSameNotificationDeepLink("/mailbox/env-1/mail-3", "/mailbox/mail-2")).toBe(false);
+    expect(isSameNotificationDeepLink("/mailbox/env-1/mail-2", "/mailbox/env-2/mail-2")).toBe(
+      false,
+    );
+
+    const sameMailNotification = responseWithData({
+      environmentId: "env-1",
+      mailId: "mail-2",
+    }).notification as Notification;
+    expect(
+      foregroundNotificationBehavior(sameMailNotification, "/mailbox/mail-2", new Set())
+        .shouldShowBanner,
+    ).toBe(false);
+    expect(
+      foregroundNotificationBehavior(sameMailNotification, "/mailbox/mail-3", new Set())
+        .shouldShowBanner,
+    ).toBe(true);
   });
 
   it("ignores malformed or external links", () => {

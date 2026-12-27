@@ -55,6 +55,7 @@ import {
 import {
   IDLE_VOICE_STATE,
   presentVoiceOwner,
+  type SpokenSubmission,
   useRetainedVoiceInputSession,
   useVoiceInputBusyOutside,
   useVoiceInputSessionActivity,
@@ -200,6 +201,10 @@ export function useVoiceTranscriptionDestination() {
         provider ? "cloudVoiceTranscription" : "voiceTranscription"
       ] === true,
   );
+  const disconnected = useAtomValue(environmentPresentationAtom, (presentation) => {
+    const phase = presentation?.connection?.phase;
+    return phase === "offline" || phase === "reconnecting" || phase === "error";
+  });
   return {
     ...(hydrated && choice === null ? { offerFirstRunSetup: true } : {}),
     ...(hydrated && choice === null && primaryIsClientHost && primaryTranscribes
@@ -211,6 +216,7 @@ export function useVoiceTranscriptionDestination() {
     ...(device ? { device: true, onDevice: appleSpeechAvailable } : {}),
     ...(provider ? { cloudProvider: provider } : {}),
     ...(model ? { cloudModel: model } : {}),
+    ...(disconnected ? { disconnected: true } : {}),
     grantId: grant?.id ?? null,
     label: device
       ? APPLE_SPEECH_LABEL
@@ -250,17 +256,18 @@ const browserRecordsVoice = () =>
   typeof AudioWorkletNode !== "undefined";
 
 export function useVoiceInputOffered(group: string): boolean {
-  const { prepared, grantId, cloudProvider, onDevice, localDefaultEnvironmentId } =
+  const { prepared, grantId, cloudProvider, onDevice, localDefaultEnvironmentId, disconnected } =
     useVoiceTranscriptionDestination();
-  const [status] = useSpeechStatusProbe(cloudProvider ? null : prepared);
+  const mailPrepared = disconnected ? null : prepared;
+  const [status] = useSpeechStatusProbe(cloudProvider ? null : mailPrepared);
   const isBusyOutside = useVoiceInputBusyOutside(group);
   const destinationReady =
     grantId === null
       ? Boolean(localDefaultEnvironmentId)
       : onDevice === true ||
-        (prepared !== null &&
+        (mailPrepared !== null &&
           (cloudProvider !== undefined ||
-            (status?.prepared === prepared && status.value?.supported !== false)));
+            (status?.prepared === mailPrepared && status.value?.supported !== false)));
   return destinationReady && !isBusyOutside && browserRecordsVoice();
 }
 
@@ -275,7 +282,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const navigate = useNavigate();
   const [rawAudioChoice, setRawAudioChoice] = useRawAudioChoice();
   const destination = useVoiceTranscriptionDestination();
-  const prepared = destination.prepared;
+  const prepared = input.group != null && destination.disconnected ? null : destination.prepared;
   const onDevice = destination.onDevice === true;
   const grantId = destination.grantId;
   const cloudProvider = destination.cloudProvider;
@@ -311,6 +318,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     onDevice,
     cloudProvider,
     cloudModel,
+    disconnected: destination.disconnected,
   });
   const snapshot = useVoiceInputSessionSnapshot(session);
   const owns = snapshot.target?.ownerKey === input.ownerKey;
@@ -437,21 +445,30 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     } else if (session?.ownerKey === input.ownerKey) session.cancel();
   }, [input.ownerKey, input.disabled, input.group, session]);
 
-  const submitAfterDictation = useStableCallback((submit: (text: string) => void) => {
-    if (latestRef.current.input.disabled || groupState.phase === "preparing") return;
-    if (session?.revealRecordingToRetry(latestRef.current.input.group)) return;
-    if (!session || !voiceInputBlocksSubmission(groupState)) {
-      submit(latestRef.current.input.readDraft().text);
-      return;
-    }
-    if (isSiblingBusy && session.ownerKey !== null) {
-      session.queueSubmission(session.ownerKey, () =>
-        submit(latestRef.current.input.readDraft().text),
-      );
-      return;
-    }
-    session.queueSubmission(latestRef.current.input.ownerKey, submit);
-  });
+  const submitAfterDictation = useStableCallback(
+    (
+      submit: (text: string, spoken?: SpokenSubmission) => void,
+      options?: { readonly shouldWithdraw?: (() => boolean) | undefined },
+    ) => {
+      if (latestRef.current.input.disabled || groupState.phase === "preparing") return;
+      const group = latestRef.current.input.group ?? null;
+      if (group !== null && session?.hasPendingSubmission(group)) return;
+      if (session?.revealRecordingToRetry(group)) return;
+      if (!session || !voiceInputBlocksSubmission(groupState)) {
+        submit(latestRef.current.input.readDraft().text);
+        return;
+      }
+      if (isSiblingBusy && session.ownerKey !== null) {
+        session.queueSubmission(
+          session.ownerKey,
+          (_text, spoken) => submit(latestRef.current.input.readDraft().text, spoken),
+          options,
+        );
+        return;
+      }
+      session.queueSubmission(latestRef.current.input.ownerKey, submit, options);
+    },
+  );
 
   const createTarget = useStableCallback((): VoiceInputTarget => {
     const owner = latestRef.current.input.ownerKey;
@@ -512,6 +529,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         const text = persistent?.readStoredText();
         return text == null ? null : { text, selection: { start: text.length, end: text.length } };
       },
+      readStoredText: persistent ? () => persistent.readStoredText() : undefined,
       commitDraft: (text, selection) => {
         if (!live()) return persistent?.commitStoredText(text);
         if (latestRef.current.input.disabled) return;
@@ -659,7 +677,23 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       (session && !isSiblingBusy && voiceInputBlocksSubmission(session.state))
     )
       return;
-    if (session !== destinationSession && session?.state.phase === "error") session.cancel();
+    const sessionSnapshot = session?.getSnapshot() ?? null;
+    const hasProtectedMailRetry =
+      sessionSnapshot?.target?.group != null && sessionSnapshot.hasRecordingToRetry;
+    if (
+      session &&
+      hasProtectedMailRetry &&
+      (session.ownerKey !== latestRef.current.input.ownerKey || session.state.phase === "error")
+    ) {
+      await session.start(createTarget());
+      return;
+    }
+    if (
+      session !== destinationSession &&
+      session?.state.phase === "error" &&
+      !hasProtectedMailRetry
+    )
+      session.cancel();
     if (rawAudio) {
       if (destinationSession) await destinationSession.start(createTarget());
       return;
@@ -840,6 +874,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     draftHadText: owns && snapshot.draftHadText,
     preparing: groupState.phase === "preparing",
     busyElsewhere,
+    sendPending: voiceInputBlocksSubmission(groupState) && snapshot.sendPending,
+    hasRecordingToRetry: owns && input.group != null && snapshot.hasRecordingToRetry,
+    wordsSetAside: owns && input.group != null && snapshot.wordsSetAside,
     blocksSubmission: voiceInputBlocksSubmission(groupState),
     freezesEditor:
       (voiceInputBlocksSubmission(state) && !input.allowDraftEdits) ||

@@ -116,6 +116,13 @@ export type PullRequestListPreferences = typeof PullRequestListPreferences.Type;
  * that page's route key: reopening under the same key reuses the screen a tab kept mounted.
  */
 const WorkspaceSelections = Schema.Struct({
+  mail: Schema.optional(
+    Schema.Struct({
+      environmentId: Schema.optional(Schema.String),
+      mailId: Schema.String,
+      key: Schema.optional(Schema.String),
+    }),
+  ),
   threads: Schema.optional(
     Schema.Struct({
       environmentId: Schema.String,
@@ -171,6 +178,8 @@ export interface Preferences {
   readonly readAloud?: ReadAloudSettings;
   readonly navigationTabOrder?: readonly string[];
   readonly hiddenNavigationTabs?: readonly string[];
+  /** Schema version for `hiddenNavigationTabs` so legacy defaults migrate once. */
+  readonly navigationTabsVersion?: number;
   /** Whether pull requests or issues last held the tab bar slot they share. */
   readonly sharedSlotTab?: "pullRequests" | "issues";
   readonly pullRequestHideTestFiles?: boolean;
@@ -321,6 +330,7 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     readAloud?: ReadAloudSettings;
     navigationTabOrder?: readonly string[];
     hiddenNavigationTabs?: readonly string[];
+    navigationTabsVersion?: number;
     sharedSlotTab?: "pullRequests" | "issues";
     pullRequestHideTestFiles?: boolean;
     pullRequestHideViewedFiles?: boolean;
@@ -412,6 +422,10 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.navigationTabOrder = parsed.navigationTabOrder.filter(
       (tab): tab is string => typeof tab === "string",
     );
+  }
+
+  if (typeof parsed.navigationTabsVersion === "number") {
+    preferences.navigationTabsVersion = parsed.navigationTabsVersion;
   }
 
   if (parsed.sharedSlotTab === "pullRequests" || parsed.sharedSlotTab === "issues") {

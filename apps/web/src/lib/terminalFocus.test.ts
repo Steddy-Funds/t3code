@@ -7,6 +7,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import {
   focusPanelTerminalAfterClose,
   focusTerminal,
+  preserveFocusOnThreadEntry,
   registerTerminalFocusTarget,
   restoreFocusOnThreadEnter,
 } from "./terminalFocus";
@@ -22,6 +23,23 @@ const enterThread = (ref: ReturnType<typeof threadRef>) =>
     } as unknown as HTMLElement,
     focusComposer: () => {},
   });
+
+it("keeps focus on a passive thread entry across remounts, then restores it after an explicit action", () => {
+  const ref = threadRef("passive");
+  const doc = Object.assign(new EventTarget(), { activeElement: null });
+  const content = {
+    root: { ownerDocument: doc } as unknown as HTMLElement,
+    focusComposer: vi.fn(),
+  };
+  preserveFocusOnThreadEntry(ref);
+  restoreFocusOnThreadEnter(ref, content)();
+  const leave = restoreFocusOnThreadEnter(ref, content);
+  expect(content.focusComposer).not.toHaveBeenCalled();
+  doc.dispatchEvent(new Event("pointerdown"));
+  leave();
+  restoreFocusOnThreadEnter(ref, content)();
+  expect(content.focusComposer).toHaveBeenCalledOnce();
+});
 
 describe("focusTerminal", () => {
   it("waits for the requested terminal to mount, then consumes the request", () => {

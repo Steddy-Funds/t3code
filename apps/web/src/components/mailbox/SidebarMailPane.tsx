@@ -3,6 +3,7 @@ import { type MailId, THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { FireAttentionRow } from "~/fire/list/FireAttentionRow";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
@@ -12,7 +13,7 @@ import { useMailboxState } from "~/state/mailbox";
 import { useCustomSnoozeRequest } from "../customSnoozeDialogStore";
 import { useVisibleMailIds } from "./MailAnswered";
 import { MailQueue, useOpenMailId } from "./MailQueue";
-import { leadMailIdForOpenMail } from "./bundle/mailBundle.logic";
+import { leadMailIdForOpenMail } from "@t3tools/client-runtime/state/mailBundle";
 
 const OPEN_DIALOG_SELECTOR =
   '[role="alertdialog"], [role="dialog"][aria-modal="true"], [data-slot="dialog-popup"]:is([data-open],[data-ending-style]), [data-slot="alert-dialog-popup"]:is([data-open],[data-ending-style])';
@@ -72,5 +73,12 @@ export function SidebarMailPane() {
     };
   }, [jump, step]);
 
-  return <MailQueue />;
+  return (
+    <>
+      <div className="shrink-0 px-(--sidebar-content-inset) pt-2 empty:hidden">
+        <FireAttentionRow />
+      </div>
+      <MailQueue />
+    </>
+  );
 }

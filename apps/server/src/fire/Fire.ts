@@ -3,6 +3,7 @@ import {
   type FireDeliverResult,
   type FireDelivery,
   FireDeliveryId,
+  firedScreenshots,
   type FireError,
   type FireInput,
   type FireMoveInput,
@@ -68,7 +69,7 @@ const deliveryOf = (
   state: "sent" | "held" | "failed",
   pendingTitle = "",
 ): FireDelivery => {
-  const { to, id, received, environmentId, at, note, candidates } = attempt;
+  const { to, id, received, environmentId, at, note, candidates, screenshots, show } = attempt;
   return {
     id,
     at,
@@ -84,6 +85,8 @@ const deliveryOf = (
     started: !("threadId" in to),
     ...(note && { note }),
     ...(focus && { focus }),
+    ...(screenshots && { screenshots }),
+    ...(show && { show }),
     ...(candidates && { candidates }),
   };
 };
@@ -239,7 +242,18 @@ const make = Effect.gen(function* () {
     input: FireDeliverInput,
     replaces?: FireDeliveryId,
   ) {
-    const { to, focus, note } = input;
+    const { to, focus, note, screenshots, show } = input;
+    const count = firedScreenshots(source.message).length;
+    if (count && !screenshots) {
+      return yield* refused("Choose which screenshots go along, or pass [] for none.");
+    }
+    if (
+      screenshots &&
+      (new Set(screenshots).size !== screenshots.length ||
+        screenshots.some((n) => !Number.isInteger(n) || n < 1 || n > count))
+    ) {
+      return yield* refused("Use each listed screenshot number at most once.");
+    }
     const { threadId } = source.by;
     if ("sameAsFiredThreadId" in to)
       return yield* refused("Same-target follow is not implemented yet.");
@@ -275,6 +289,8 @@ const make = Effect.gen(function* () {
       ...(note && { note }),
       ...(candidates && { candidates }),
       ...(replaces && { replaces }),
+      ...(screenshots && { screenshots: { passed: screenshots, of: count } }),
+      ...(show && { show }),
       ...(focus && { focus: { start: source.message.text.indexOf(focus), length: focus.length } }),
       at: DateTime.formatIso(yield* DateTime.now),
       ...(remote && { incarnation: yield* peers.incarnation(environmentId) }),
@@ -330,6 +346,7 @@ const make = Effect.gen(function* () {
             to: input.to,
             ...(previous.focus && { focus: previous.focus }),
             ...(previous.note && { note: previous.note }),
+            ...(previous.screenshots && { screenshots: previous.screenshots.passed }),
           },
           previous.id,
         );

@@ -40,11 +40,24 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   private let composeButton = UIButton(type: .system)
   private lazy var tabBarTrailing = tabBar.trailingAnchor.constraint(equalTo: trailingAnchor)
   private var itemsByTab: [String: UITabBarItem] = [:]
-  var tabs = ["threads", "pullRequests", "issues", "usage", "settings"] {
+  var tabs = ["mail", "threads", "pullRequests", "issues", "usage", "settings"] {
     didSet { if tabs != oldValue { updateItems() } }
   }
+  var tabBadges: [String: String] = [:] {
+    didSet { if tabBadges != oldValue { updateBadges() } }
+  }
   var selectedTab = "threads" { didSet { updateSelection() } }
-  var selectedColor: UIColor = .systemBlue { didSet { tabBar.tintColor = selectedColor } }
+  var selectedColor: UIColor = .systemBlue {
+    didSet {
+      tabBar.tintColor = selectedColor
+      updateBadges()
+    }
+  }
+  var badgeTextColor: UIColor = .white {
+    didSet {
+      updateBadges()
+    }
+  }
   var compact = false {
     didSet {
       tabBarTrailing.constant = showsCompose ? (compact ? -64 : -74) : 0
@@ -112,12 +125,12 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     let iconBundle = Bundle(for: Self.self).url(forResource: "T3NativeControlIcons", withExtension: "bundle").flatMap(Bundle.init(url:))
     let pullRequestIcon = UIImage(named: "pull-request", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
     let labels = [
-      "threads": "Chats", "pullRequests": "PRs", "issues": "Issues", "workflows": "Workflows",
-      "usage": "Usage", "settings": "Settings",
+      "mail": "Mail", "threads": "Chats", "pullRequests": "PRs", "issues": "Issues",
+      "workflows": "Workflows", "usage": "Usage", "settings": "Settings",
     ]
     let issueIcon = UIImage(named: "issue", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
     let symbols = [
-      "threads": "text.bubble", "workflows": "point.3.connected.trianglepath.dotted",
+      "mail": "tray", "threads": "text.bubble", "workflows": "point.3.connected.trianglepath.dotted",
       "usage": "chart.bar.xaxis", "settings": "gearshape",
     ]
     for (tab, label) in labels {
@@ -126,7 +139,23 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       item.accessibilityLabel = label
       item.accessibilityIdentifier = "workspace-tab-\(tab)"
       if tab == "threads" { item.selectedImage = tabIcon(UIImage(systemName: "text.bubble.fill")) }
+      if tab == "mail" { item.selectedImage = tabIcon(UIImage(systemName: "tray.fill")) }
       itemsByTab[tab] = item
+    }
+    updateBadges()
+  }
+
+  private func updateBadges() {
+    let textAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: badgeTextColor]
+    for (tab, item) in itemsByTab {
+      if let badge = tabBadges[tab], !badge.isEmpty {
+        item.badgeValue = badge
+      } else {
+        item.badgeValue = nil
+      }
+      item.badgeColor = selectedColor
+      item.setBadgeTextAttributes(textAttributes, for: .normal)
+      item.setBadgeTextAttributes(textAttributes, for: .selected)
     }
   }
 

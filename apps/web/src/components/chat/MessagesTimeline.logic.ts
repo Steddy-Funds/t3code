@@ -3090,11 +3090,9 @@ export function deriveMessagesTimelineRows(
 function timelineRowIsOwnUserMessage(
   row: MessagesTimelineRow | undefined,
 ): row is Extract<MessagesTimelineRow, { kind: "message" }> {
-  return (
-    row?.kind === "message" &&
-    row.message.role === "user" &&
-    resolveUserMessagePresentation(row.message).attribution === null
-  );
+  if (row?.kind !== "message" || row.message.role !== "user") return false;
+  const { attribution, fired } = resolveUserMessagePresentation(row.message);
+  return attribution === null || fired !== undefined;
 }
 
 function messageIsSteer(message: ChatMessage): boolean {

@@ -31,7 +31,11 @@ export type ThreadBudgetStop = typeof ThreadBudgetStop.Type;
 export const ThreadBudgetWarnedPercent = Schema.Struct({ usd: Percent, due: Percent });
 export type ThreadBudgetWarnedPercent = typeof ThreadBudgetWarnedPercent.Type;
 
-const ThreadBudgetAlert = Schema.Struct({ key: TrimmedNonEmptyString, at: Time });
+const ThreadBudgetAlert = Schema.Struct({
+  key: TrimmedNonEmptyString,
+  at: Time,
+  mailbox: Schema.optionalKey(EnvironmentId),
+});
 
 export const ThreadBudgetAlerts = Schema.Struct({
   over: Schema.optionalKey(ThreadBudgetAlert),

@@ -32,7 +32,7 @@ import {
   fireDestinations,
   fireMoveRequest,
   fireRoutingStatus,
-} from "./firePresentation";
+} from "@t3tools/client-runtime/fire/presentation";
 
 function FireMoveButton({
   origin,

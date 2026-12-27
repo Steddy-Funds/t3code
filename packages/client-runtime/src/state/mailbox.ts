@@ -18,9 +18,12 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { signMailReplyBatch } from "../operations/mailSigning.ts";
 import { subscribe } from "../rpc/client.ts";
 import {
+  createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
@@ -42,6 +45,37 @@ export const nextMailboxView = (
     : snapshot.mails,
   icons: Object.keys(newIcons).length === 0 ? known : { ...known, ...newIcons },
 });
+
+export type MailboxAwayKind = "reconnecting" | "offline";
+
+export const MAILBOX_AWAY_GRACE_MS = 2_000;
+
+export function mailboxReadyAway(
+  phase: EnvironmentConnectionPhase,
+): { readonly away: MailboxAwayKind | null } | null {
+  if (phase === "connected") return { away: null };
+  if (phase === "connecting" || phase === "reconnecting") return { away: "reconnecting" };
+  if (phase === "offline") return { away: "offline" };
+  return null;
+}
+
+export interface MailboxAwayTarget {
+  readonly environmentId: EnvironmentId;
+  readonly away: MailboxAwayKind;
+}
+
+export function mailboxAwayTarget(mailbox: {
+  readonly state: string;
+  readonly environmentId?: EnvironmentId | undefined;
+  readonly away?: MailboxAwayKind | null | undefined;
+}): MailboxAwayTarget | null {
+  return mailbox.state === "ready" &&
+    mailbox.environmentId !== undefined &&
+    mailbox.away !== undefined &&
+    mailbox.away !== null
+    ? { environmentId: mailbox.environmentId, away: mailbox.away }
+    : null;
+}
 
 export interface MailboxMachine {
   readonly environmentId: EnvironmentId;
@@ -186,6 +220,19 @@ export function mailToOpenNext(
   return older ?? others.at(-1) ?? null;
 }
 
+export function mailToOpenNextFrom(
+  mails: ReadonlyArray<MailSummary>,
+  from: MailSummary,
+): MailSummary | null {
+  if (from.status.state === "closed") return null;
+  if (isMailDelayed(from)) {
+    const ordered = mailDelayed([...mails.filter(({ id }) => id !== from.id), from]);
+    const index = ordered.findIndex(({ id }) => id === from.id);
+    return ordered[index + 1] ?? ordered[index - 1] ?? null;
+  }
+  return mailToOpenNext(mailQueue(mails), from);
+}
+
 export type MailTag =
   | { readonly kind: "amount"; readonly amount: string }
   | { readonly kind: "external" }
@@ -301,6 +348,10 @@ export function createMailboxEnvironmentAtoms<R, E>(
     logo: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:mailbox:logo",
       tag: WS_METHODS.mailboxLogo,
+    }),
+    signReplies: createEnvironmentCommand(runtime, {
+      label: "environment-command:mailbox:sign-replies",
+      execute: signMailReplyBatch,
     }),
     reply: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:mailbox:reply",

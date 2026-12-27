@@ -1,4 +1,8 @@
 import {
+  isMessageSigningFailedError,
+  extractSignedOnlyRejection,
+} from "@t3tools/client-runtime/signed-message-ui";
+import {
   CommandId,
   type EnvironmentId,
   type ModelSelection,
@@ -123,7 +127,12 @@ export async function startFanoutThread(input: {
     }
     return true;
   } catch (error) {
-    if (requestMayHaveStarted && !uncertainSubmissions.has(retryKey)) {
+    if (
+      requestMayHaveStarted &&
+      !isMessageSigningFailedError(error) &&
+      !extractSignedOnlyRejection(error) &&
+      !uncertainSubmissions.has(retryKey)
+    ) {
       uncertainSubmissions.set(retryKey, targetThreadId);
     }
     const retainedThreadId = uncertainSubmissions.get(retryKey);

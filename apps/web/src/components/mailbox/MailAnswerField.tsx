@@ -53,6 +53,7 @@ export function MailAnswerField({
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const dictationRef = useRef<Dictation>(null);
   const canDictate = voice !== null && !disabled;
+  const sendPending = voice?.sendPending === true;
   const text = answer !== undefined && "typed" in answer ? answer.typed : "";
   const write = (typed: string) => setAnswer(typed === "" ? null : { typed });
   const reach = () => flushSync(() => useFieldInUse.setState({ reached: ownerKey }));
@@ -64,6 +65,9 @@ export function MailAnswerField({
         state={owner.state}
         shortcutLabel={voice.shortcutLabel}
         fieldName={question.question}
+        disabled={disabled || sendPending}
+        hasRecordingToRetry={owner.hasRecordingToRetry}
+        showErrorMessage={owner.wordsSetAside}
         onPrewarm={() => {
           reach();
           dictationRef.current?.prewarm();
@@ -87,14 +91,14 @@ export function MailAnswerField({
           ref={fieldRef}
           rows={1}
           maxLength={MAIL_COMMENT_MAX_CHARS}
-          disabled={disabled}
-          readOnly={canDictate && voiceInputBlocksSubmission(owner.state)}
+          disabled={disabled || sendPending}
+          readOnly={sendPending || (canDictate && voiceInputBlocksSubmission(owner.state))}
           aria-label={gt`Your answer to "${{ question: question.question }}"`}
           placeholder={question.options.length > 0 ? gt`Or type an answer…` : gt`Type an answer…`}
           value={text}
           onFocus={() => useFieldInUse.setState({ focused: ownerKey })}
           onChange={({ target: { value } }) => {
-            if (isNotice) dictationRef.current?.cancel();
+            if (isNotice && !owner.hasRecordingToRetry) dictationRef.current?.cancel();
             write(value);
           }}
           end={isNotice ? null : controls}

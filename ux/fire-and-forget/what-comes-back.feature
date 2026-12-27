@@ -4,6 +4,27 @@ Feature: What comes back
 
   Sources: REQUEST.md, its lines as intent-<line>; the wireframes, groups results and focus; DESIGN.md v7
   Approved: 2026-12-26, "Go — start building"
+  Code: apps/web/src/components/CommandPalette.tsx
+  Code: apps/web/src/fire/results/FireResults.tsx
+  Code: apps/web/src/fire/results/MoveFire.tsx
+  Code: apps/web/src/fire/results/activity.ts
+  Code: apps/web/src/fire/results/deliveries.ts
+  Code: apps/web/src/fire/results/useFireTarget.ts
+  Code: apps/web/src/fire/list/outboxAdapter.ts
+  Code: apps/web/src/fire/list/FireAttentionRow.tsx
+  Code: apps/web/src/fire/list/attention.ts
+  Code: apps/web/src/components/Sidebar.tsx
+  Code: apps/web/src/components/mailbox/SidebarMailPane.tsx
+  Code: apps/web/src/components/ChatView.tsx
+  Code: apps/web/src/components/RightPanelTabs.tsx
+  Code: apps/web/src/components/chat/SideThreadPane.tsx
+  Code: apps/web/src/components/chat/useRightPanelActions.ts
+  Code: apps/web/src/hooks/useOpenSurfaceInMainView.ts
+  Code: apps/web/src/hooks/useProactivePanels.ts
+  Code: apps/web/src/hooks/useRightPanelSurfaceClose.ts
+  Code: apps/web/src/lib/terminalFocus.ts
+  Code: apps/web/src/rightPanelStore.ts
+  Code: packages/client-runtime/src/fire/firePresentation.ts
 
   Background:
     Given the user is typing in the composer of "Release captain"

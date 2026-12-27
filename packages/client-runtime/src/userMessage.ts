@@ -144,6 +144,8 @@ interface FiredMessage {
   readonly from: QuoteFired["by"];
   readonly note: string | undefined;
   readonly deliveryId: QuoteFired["deliveryId"];
+  readonly screenshots?: QuoteFired["screenshots"];
+  readonly leftOut?: QuoteFired["leftOut"];
   readonly quote: Exclude<Quote, { readonly found: "not_found" }>;
 }
 
@@ -153,7 +155,7 @@ function firedMessageOf(
   for (const record of records ?? []) {
     if (record.kind !== "quote" || !("request" in record)) continue;
     const { fired, quote } = record;
-    if (!fired || !quote || quote.found === "not_found") continue;
+    if (record.forwardedFire || !fired || !quote || quote.found === "not_found") continue;
     if (quote.author.createdBy !== "user") continue;
     return {
       text: quote.text,
@@ -162,6 +164,8 @@ function firedMessageOf(
       from: fired.by,
       note: fired.note,
       deliveryId: fired.deliveryId,
+      ...(fired.screenshots && { screenshots: fired.screenshots }),
+      ...(fired.leftOut && { leftOut: fired.leftOut }),
       quote,
     };
   }

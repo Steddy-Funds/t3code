@@ -366,6 +366,7 @@ export async function pickComposerFiles(input: {
   readonly existingCount: number;
   readonly maxBytes?: number;
   readonly acceptSelection?: () => boolean;
+  readonly onSelectionPicked?: (count: number) => void;
   readonly resizeImages?: boolean;
 }): Promise<{
   readonly files: ReadonlyArray<DraftComposerAttachment>;
@@ -405,6 +406,7 @@ export async function pickComposerFiles(input: {
     if (input.acceptSelection?.() === false) {
       return { files: [], error: null };
     }
+    if (result.assets.length > 0) input.onSelectionPicked?.(result.assets.length);
 
     const maxBytes = clampFileAttachmentUploadBytes(
       input.maxBytes ?? PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -518,6 +520,7 @@ export async function pickComposerMedia(input: {
   readonly existingCount: number;
   readonly maxVideoBytes?: number;
   readonly acceptSelection?: () => boolean;
+  readonly onSelectionPicked?: (count: number) => void;
   readonly resizeImages?: boolean;
 }): Promise<{
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
@@ -568,6 +571,7 @@ export async function pickComposerMedia(input: {
   if (!result || result.canceled) return { attachments: [], error: null };
   try {
     if (input.acceptSelection?.() === false) return { attachments: [], error: null };
+    if (result.assets.length > 0) input.onSelectionPicked?.(result.assets.length);
     return await prepareComposerMedia(
       result.assets,
       remainingSlots,

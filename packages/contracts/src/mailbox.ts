@@ -50,6 +50,7 @@ import {
 } from "./mailReply.ts";
 import { OrchestrationV2UserInputQuestion } from "./orchestrationV2.ts";
 import { ProjectIconOverride } from "./project.ts";
+import { SignedMessageSubmission, SignedOnlyRejection } from "./signedMessage.ts";
 
 const MAIL_BODY_MAX_CHARS = 200_000;
 export const MAIL_ICON_MAX_BYTES = 32 * 1024;
@@ -545,6 +546,7 @@ export const MailEnvelope = Schema.Struct({
   draft: MailContent,
   files: Schema.Array(MailFile),
   from: MailSender,
+  series: Schema.optionalKey(Schema.NonEmptyString),
 });
 export type MailEnvelope = typeof MailEnvelope.Type;
 
@@ -588,6 +590,7 @@ export type MailArrival = typeof MailArrival.Type;
 
 export const MailWait = Schema.Struct({
   reason: Schema.Literals(["link_access", "signed_only"]),
+  signedOnly: Schema.optionalKey(SignedOnlyRejection),
   thread: ScopedThreadRef,
 });
 export type MailWait = typeof MailWait.Type;
@@ -619,7 +622,13 @@ export const MailBundlePlace = Schema.Struct({ mails: PositiveInt, row: Positive
 );
 export type MailBundlePlace = typeof MailBundlePlace.Type;
 
+const replySignatures = {
+  signature: Schema.optionalKey(SignedMessageSubmission),
+  policySignature: Schema.optionalKey(SignedMessageSubmission),
+};
+
 const userMessageFields = {
+  ...replySignatures,
   ...messageFields,
   by: Schema.Literal("user"),
   lastSeen: MailSeq,
@@ -887,6 +896,9 @@ export const MailDetail = Schema.Struct({
   ...mailSummaryFields,
   icon: ForwardCompatibleOptional(MailProjectIcon),
   originalTitle: Schema.String,
+  policyTarget: Schema.optionalKey(
+    Schema.Struct({ questionId: MailQuestionId, threadId: ThreadId }),
+  ),
   written: Schema.NullOr(MailWritten),
   questions: Schema.Array(OpenMailQuestion),
   combined: Schema.Array(MailCombinedAnswer),
@@ -1065,6 +1077,7 @@ export const MailReplyInput = Schema.Struct({
       messageId: MailMessageId,
       lastSeen: MailSeq,
       reply: MailReply,
+      ...replySignatures,
     }),
   ).check(
     Schema.makeFilter((mails: ReadonlyArray<{ readonly mailId: MailId }>) => {
@@ -1360,6 +1373,7 @@ export const MailFileQuery = Schema.Struct({
 export type MailFileQuery = typeof MailFileQuery.Type;
 
 export const MailAnswersRequest = Schema.Struct({
+  takesSignatures: Schema.optionalKey(Schema.Boolean),
   asks: Schema.Array(
     Schema.Struct({
       ...MailAndKey.fields,
@@ -1413,13 +1427,14 @@ export type MailAnswersResponse = typeof MailAnswersResponse.Type;
 
 export const MailWithdrawRequest = Schema.Struct({
   ...MailAndKey.fields,
+  onlyIfNotDue: Schema.optionalKey(Schema.Literal(true)),
   reason: Schema.optionalKey(MailWithdrawReason),
   waitingReplyId: Schema.optionalKey(MailMessageId),
 });
 export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 
 export const MailWithdrawResponse = Schema.Struct({
-  outcome: MailOutcome,
+  outcome: Schema.Union([MailOutcome, Schema.Literal("already_due")]),
   cancelledReplyId: Schema.optionalKey(MailMessageId),
   postedReply: Schema.optionalKey(Schema.Struct({ seq: MailSeq, postedAt: IsoDateTime })),
 });

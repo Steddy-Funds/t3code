@@ -80,6 +80,7 @@ import {
   isMessageSigningFailedError,
   isQuickActionStale,
   pinThread,
+  setThreadPriority,
   promoteQueuedRun,
   resolveGuestMessage,
   respondToThreadApproval,
@@ -275,6 +276,29 @@ describe("V2 environment commands", () => {
       ]);
       expect("pinTags" in commands[0]!).toBe("pinTags" in classes);
     }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect.each(["high", "normal", "low", "default"] as const)(
+    "sets only the chosen priority, %s",
+    (priority) =>
+      Effect.gen(function* () {
+        const commands: OrchestrationV2Command[] = [];
+        const supervisor = yield* makeSupervisor({ commands, projects: [] });
+        const threadId = ThreadId.make("priority");
+        yield* setThreadPriority({ threadId, priority, commandId: CommandId.make("choose") }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        );
+        expect(commands).toHaveLength(3);
+        for (const tier of ["high", "normal", "low"]) {
+          expect(commands).toContainEqual({
+            type: "thread.tag.set",
+            threadId,
+            tag: `priority:${tier}`,
+            tagged: tier === priority,
+            commandId: `choose:${tier}`,
+          });
+        }
+      }).pipe(Effect.provide(layerTestRandom)),
   );
 
   it.effect("resolves run ordinal zero to the persisted thread-start checkpoint", () =>

@@ -680,8 +680,11 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     return Effect.suspend(() => sweeps[0]!);
   });
 
-  const openRequest = Effect.fnUntraced(function* (kind: OrchestrationV2RuntimeRequest["kind"]) {
-    yield* startTurn();
+  const openRequest = Effect.fnUntraced(function* (
+    kind: OrchestrationV2RuntimeRequest["kind"],
+    start = true,
+  ) {
+    if (start) yield* startTurn();
     const { runs, providerSessions } = yield* orchestrator.getThreadProjection(threadId);
     const run = runs.at(-1)!;
     const now = yield* DateTime.now;
@@ -2886,6 +2889,28 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
     ),
   );
 
+  it.effect("still reminds the agent about a question after a timed answer is taken back", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { id, outbox, settled } = yield* steeredIn(world);
+        const ref = { caller: agent, mailId: id };
+        const waiting = yield* outbox.reply({
+          ...ref,
+          said: { body: "Navy and sky.", deliverAt: at("14:00:00") },
+          waitForMailbox: true,
+        });
+        assert.strictEqual(waiting.status.state, "waiting");
+        assert.strictEqual(
+          (yield* outbox.withdraw(ref)).cancelledReplyId,
+          waiting.waitingReply!.id,
+        );
+        yield* world.endTurn("I took it back.");
+        yield* settled();
+        assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
   it.effect("isn't sent once the agent answered with its tool", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
@@ -3010,29 +3035,56 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
     ),
   );
 
-  it.effect("runs one reminder when a completed turn was settled before the mailbox saw it", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        const first = yield* world.start;
-        const id = yield* first.send();
-        yield* first.reply(id, "question", words("Which blue do you have?"));
-        yield* first.arrived(id);
-        yield* first.stop;
-        yield* world.endTurn("Navy and sky.");
-        yield* world.checkpointed;
-        yield* world.command("thread.settle");
-        assert.isNotNull((yield* world.orchestrator.getThreadShell(threadId))!.settledAt);
-        const second = yield* world.start;
-        yield* second.settled();
-        assert.strictEqual((yield* world.reminded).length, 1);
-        yield* world.nextTurn;
-        assert.isNull((yield* world.orchestrator.getThreadShell(threadId))!.settledAt);
-        yield* second.outbox.reply({ caller: agent, mailId: id, said: { body: "Navy and sky." } });
-        yield* world.endTurn("I sent the answer.");
-        assert.deepStrictEqual(yield* second.answers(id), ["Navy and sky."]);
-        assert.strictEqual((yield* world.reminded).length, 1);
-      }),
-    ),
+  it.effect.each(["answered", "restarted", "interrupted", "steered", "approval"] as const)(
+    "restores the previous settlement only after an uneventful reminder (%s)",
+    (after) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const first = yield* world.start;
+          const id = yield* first.send();
+          yield* first.reply(id, "question", words("Which blue do you have?"));
+          yield* first.arrived(id);
+          yield* first.stop;
+          yield* world.endTurn("Navy and sky.");
+          yield* world.checkpointed;
+          yield* world.command("thread.settle");
+          const shell = world.orchestrator.getThreadShell(threadId);
+          const before = (yield* shell)!.settledAt;
+          assert.isNotNull(before);
+          yield* TestClock.adjust("2 minutes");
+          const second = yield* world.start;
+          yield* world.nextTurn;
+          assert.strictEqual((yield* world.reminded).length, 1);
+          assert.isNull((yield* shell)!.settledAt);
+          if (after === "approval") {
+            const resolve = yield* world.openRequest("command", false);
+            assert.isNull((yield* shell)!.settledAt);
+            assert.isNotNull((yield* shell)!.pendingRuntimeRequest);
+            yield* resolve;
+            return;
+          }
+          if (after === "steered") yield* world.userSays("And the window?");
+          yield* second.outbox.reply({
+            caller: agent,
+            mailId: id,
+            said: { body: "Navy and sky." },
+          });
+          if (after === "restarted") yield* second.stop;
+          yield* world.endTurn(
+            "I sent the answer.",
+            after === "interrupted" ? "interrupted" : "completed",
+          );
+          const finished = after === "restarted" ? yield* world.start : second;
+          yield* finished.settled();
+          assert.deepStrictEqual(yield* finished.answers(id), ["Navy and sky."]);
+          assert.strictEqual((yield* world.reminded).length, 1);
+          const current = (yield* shell)!.settledAt;
+          if (after === "answered" || after === "restarted") {
+            assert.isNotNull(current);
+            assert.strictEqual(DateTime.formatIso(current!), DateTime.formatIso(before!));
+          } else assert.isNull(current);
+        }),
+      ),
   );
 
   it.effect("keeps the question when its own background work wakes a turn that fails", () =>

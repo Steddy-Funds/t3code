@@ -22,12 +22,13 @@ export interface MachineThread {
 /** The threads at work on a machine; load-paused ones stay listed, after the rest. */
 export function machineThreads(
   threads: ReadonlyArray<
-    Pick<OrchestrationV2ThreadShell, "id" | "title" | "status" | "pause" | "loadPause">
+    Pick<OrchestrationV2ThreadShell, "id" | "title" | "status" | "pause" | "loadPause" | "fired">
   >,
 ): ReadonlyArray<MachineThread> {
   const active: MachineThread[] = [];
   const paused: MachineThread[] = [];
   for (const thread of threads) {
+    if (thread.fired) continue;
     const { id, title, status } = thread;
     if (loadPauseCauseOf(thread) !== undefined) paused.push({ id, title, state: "paused" });
     else if (status === "queued") active.push({ id, title, state: "queued" });

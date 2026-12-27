@@ -142,6 +142,11 @@ import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFol
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import * as PurgedThreadUsage from "./purgedThreadUsage.ts";
+import {
+  budgetResumeOrder,
+  inBudgetOrder,
+  type BudgetResumeOrder,
+} from "../budget/budgetPolicy.ts";
 import { threadBudgetForShell } from "../budget/threadBudgetForShell.ts";
 import { UNREAD_STEER_ITEM_TYPES } from "./unreadSteer.ts";
 import {
@@ -316,6 +321,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "promotedAt"
   | "pinnedAt"
   | "autoSettleDisabledAt"
+  | "fired"
   | "snoozedUntil"
   | "snoozedAt"
   | "latestRunId"
@@ -817,6 +823,7 @@ export interface ActiveShellIndexEntry extends Pick<
 > {
   /** False only when no run, request, work item, or watch can make the shell live. */
   readonly mayBeLive: boolean;
+  readonly fired?: true;
   /** Whether it delegated a task to a linked environment, whose clients nest that task under it. */
   readonly hasRemoteTasks: boolean;
 }
@@ -837,6 +844,7 @@ export type ActiveThreadListEntry = Pick<
 >;
 
 export interface OlderSettledThreadsQuery {
+  readonly fired?: boolean;
   readonly before: OrchestrationV2OlderSettledCursor;
   readonly projectIds?: ReadonlyArray<ProjectId> | undefined;
   readonly limit: number;
@@ -2619,6 +2627,7 @@ export function threadShellFromProjection(
     ...(projection.thread.delegatedFrom === undefined
       ? {}
       : { delegatedFrom: projection.thread.delegatedFrom }),
+    ...(projection.thread.fired && { fired: projection.thread.fired }),
     ...(projection.thread.workflowRun === undefined
       ? {}
       : { workflowRun: projection.thread.workflowRun }),
@@ -2943,6 +2952,7 @@ function shellFromState(input: {
     ...(input.state.thread.delegatedFrom === undefined
       ? {}
       : { delegatedFrom: input.state.thread.delegatedFrom }),
+    ...(input.state.thread.fired && { fired: input.state.thread.fired }),
     ...(input.state.thread.workflowRun === undefined
       ? {}
       : { workflowRun: input.state.thread.workflowRun }),
@@ -3044,7 +3054,7 @@ const ensureActiveShellIndex = Effect.fn("ProjectionStore.ensureActiveShellIndex
   const stale = yield* sql`
     SELECT 1 FROM sqlite_master
     WHERE type = 'index' AND name = 'orchestration_v2_projection_threads_active_shell_idx'
-      AND instr(sql, '$.promotedAt') = 0
+      AND instr(sql, '$.fired.messageId') = 0
   `;
   if (stale.length === 0) return;
   yield* sql.withTransaction(
@@ -3062,6 +3072,7 @@ const ensureActiveShellIndex = Effect.fn("ProjectionStore.ensureActiveShellIndex
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.sideChat') END,
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.workflowStep') END,
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.promotedAt') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.fired.messageId') END,
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.environmentId') END,
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.threadId') END,
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.title') END,
@@ -3085,7 +3096,7 @@ const ensureProjectSettledIndex = Effect.fn("ProjectionStore.ensureProjectSettle
   const stale = yield* sql`
     SELECT 1 FROM sqlite_master
     WHERE type = 'index' AND name = 'orchestration_v2_projection_threads_project_settled_idx'
-      AND instr(sql, '$.promotedAt') = 0
+      AND instr(sql, '$.fired.messageId') = 0
   `;
   if (stale.length === 0) return;
   yield* sql.withTransaction(
@@ -3103,6 +3114,7 @@ const ensureProjectSettledIndex = Effect.fn("ProjectionStore.ensureProjectSettle
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.sideChat') END,
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.workflowStep') END,
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.promotedAt') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.fired.messageId') END,
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.environmentId') END,
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.threadId') END,
           CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledOverride') END,
@@ -7147,6 +7159,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ORDER BY t.thread_id
         `;
         const candidates: Array<LimitRecoveryRow> = [];
+        const order = new Map<ThreadId, BudgetResumeOrder>();
         for (const row of rows) {
           const thread = yield* decodeThreadPayload(row.payload_json);
           const item = yield* decodeTurnItemPayload(row.failure_payload_json);
@@ -7155,6 +7168,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           );
           if (summary.lastErrorClass !== "usage_limit") continue;
+          if (row.is_our_budget === 1) order.set(thread.id, budgetResumeOrder(thread));
           candidates.push({
             id: thread.id,
             providerInstanceId: thread.providerInstanceId,
@@ -7181,7 +7195,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             snoozedUntil: thread.snoozedUntil ?? null,
           });
         }
-        return candidates;
+        return inBudgetOrder(candidates, (candidate) => order.get(candidate.id));
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
@@ -7916,6 +7930,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 SELECT 1 FROM orchestration_v2_projection_messages
                 WHERE thread_id = ${threadId} AND role = 'user'
                     AND (lower(trim(json_extract(payload_json, '$.text'), ${JAVASCRIPT_TRIM_WHITESPACE})) <> '/compact'
+                      OR json_extract(payload_json, '$.fired') = 1
                       OR json_array_length(payload_json, '$.attachments') > 0)
               ) AS present
             `;
@@ -13694,6 +13709,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               snoozedAt: state.thread.snoozedAt ?? null,
               lastVisitedAt: state.thread.lastVisitedAt,
               ...(state.thread.budget && { budget: state.thread.budget }),
+              ...(state.thread.fired && { fired: state.thread.fired }),
               pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
               activeRunId: state.activeRunId,
               latestRunId: state.latestRunId,
@@ -13861,6 +13877,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly pin_order_key: string | null;
         readonly snoozed_until: string | null;
         readonly may_be_live: number;
+        readonly fired_message_id: string | null;
         readonly has_remote_tasks: number;
       }>`
         SELECT
@@ -13872,6 +13889,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${indexedField("$.lineage.sideChat")} AS side_chat,
           ${indexedField("$.lineage.workflowStep")} AS workflow_step,
           ${indexedField("$.promotedAt")} AS promoted_at,
+          ${indexedField("$.fired.messageId")} AS fired_message_id,
           ${indexedField("$.delegatedFrom.environmentId")} AS delegated_from_environment_id,
           ${indexedField("$.delegatedFrom.threadId")} AS delegated_from_thread_id,
           ${indexedField("$.delegatedFrom.title")} AS delegated_from_title,
@@ -13920,6 +13938,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         pinOrderKey: row.pin_order_key,
         snoozedUntil: row.snoozed_until === null ? null : DateTime.makeUnsafe(row.snoozed_until),
         mayBeLive: row.may_be_live === 1,
+        ...(row.fired_message_id !== null && { fired: true }),
         hasRemoteTasks: row.has_remote_tasks === 1,
       }));
     }, Effect.mapError(shellSnapshotReadError));
@@ -14221,7 +14240,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const listOlderSettledThreads: ProjectionStoreV2Shape["listOlderSettledThreads"] = Effect.fn(
       "ProjectionStore.listOlderSettledThreads",
-    )(function* ({ before, projectIds, limit }) {
+    )(function* ({ before, projectIds, limit, fired = false }) {
       // Both indexes cover every field read here, so neither path seeks thread payloads.
       const index =
         projectIds === undefined
@@ -14249,6 +14268,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND ${field("$.lineage.sideChat")} IS NOT 1
           AND ${field("$.lineage.workflowStep")} IS NOT 1
           AND ${field("$.settledOverride")} = 'settled'
+          AND ${field("$.fired.messageId")} ${fired ? sql`IS NOT NULL` : sql`IS NULL`}
           ${projectIds === undefined ? sql`` : sql`AND t.project_id IN ${sql.in(projectIds)}`}
       `;
       const belowCursor =

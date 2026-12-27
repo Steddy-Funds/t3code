@@ -386,10 +386,7 @@ export function WorkflowsPage() {
               }
             />
           ) : environmentId === null ? (
-            <WorkflowsEmpty
-              title={gt`No environment connected`}
-              description={gt`Connect an environment to see its workflow runs.`}
-            />
+            <WorkflowsEmpty title={gt`No environment connected`} />
           ) : (
             <WorkflowInbox
               key={environmentId}

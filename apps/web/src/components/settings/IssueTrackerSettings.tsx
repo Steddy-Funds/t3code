@@ -77,6 +77,7 @@ export function IssueTrackerSettings({ environmentId }: { readonly environmentId
       <SettingsSection id={searchableSetting("issue-trackers").id} title={title}>
         <SettingsRow
           title={gt`Could not load issue trackers`}
+          descriptionInline
           description={query.error}
           control={
             <Button size="xs" variant="outline" onClick={query.refresh}>
@@ -238,6 +239,7 @@ function TrackerRow({
               />
               <SettingsRow
                 title={<label htmlFor={inputId}>{tracker.credential.label}</label>}
+                descriptionInline
                 description={
                   <>
                     <T>Stored on the server.</T>
@@ -492,6 +494,7 @@ function AddAccountRow({
       />
       <SettingsRow
         title={<label htmlFor={inputId}>{tracker.credential.label}</label>}
+        descriptionInline={Boolean(failure)}
         description={
           <>
             {gt`For the new ${{ tracker: tracker.displayName }} account.`}

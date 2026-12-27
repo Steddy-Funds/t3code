@@ -405,6 +405,7 @@ function StuckMailRow({ stuck }: { stuck: StuckMail }) {
           {what}
         </span>
       }
+      descriptionInline
       description={why}
     />
   );

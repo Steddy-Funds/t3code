@@ -104,6 +104,7 @@ function ThreadRecordForm({ environmentId }: { readonly environmentId: Environme
       <SettingsRow
         serverScoped
         title={gt`Cloudflare API token`}
+        descriptionInline
         description={gt`A token with the Artifacts Read and Edit permissions.`}
         control={
           <div className="flex w-full min-w-0 items-start gap-1.5 sm:w-72">
@@ -177,6 +178,7 @@ function RemoveThreadRecord({ environmentId }: { readonly environmentId: Environ
     <SettingsRow
       serverScoped
       title={gt`Remove a thread's record`}
+      descriptionInline
       description={gt`Agents can read earlier versions of a record. If something private got into one, paste the thread's link to delete its record and history for good.`}
       status={
         removal === "failed" ? (

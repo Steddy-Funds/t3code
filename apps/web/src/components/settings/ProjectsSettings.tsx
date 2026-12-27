@@ -60,11 +60,7 @@ export function ProjectsSettings() {
       ) : (
         <SettingsPageContainer className="min-h-full">
           <div className="flex flex-1 flex-col justify-center gap-4">
-            <PageEmptyState
-              icon={<FolderOpenIcon />}
-              title={gt`Choose a project`}
-              description={gt`Choose a project to manage its name, icon, checkouts and actions.`}
-            >
+            <PageEmptyState icon={<FolderOpenIcon />} title={gt`Choose a project`}>
               <Button
                 size="sm"
                 variant="outline"
@@ -98,6 +94,7 @@ function ImportProjectsSection() {
     <SettingsSection title={title} hideTitle>
       <SettingsRow
         title={title}
+        descriptionInline
         description={<span dir={textDirection(environment.label)}>{environment.label}</span>}
         control={
           <Button

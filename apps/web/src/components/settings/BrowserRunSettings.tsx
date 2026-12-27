@@ -144,6 +144,7 @@ function BrowserRunForm({ environmentId }: { readonly environmentId: Environment
       <SettingsRow
         serverScoped
         title={gt`API token`}
+        descriptionInline
         description={gt`A Cloudflare API token with the Browser Rendering Edit permission.`}
         control={
           <div className="flex w-full min-w-0 items-start gap-1.5 sm:w-72">

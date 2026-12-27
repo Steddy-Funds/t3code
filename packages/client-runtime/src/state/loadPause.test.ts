@@ -1,5 +1,6 @@
 import {
   LOAD_PAUSE_MAX_MS,
+  HIGH_PRIORITY_THREAD_TAG,
   LOW_PRIORITY_THREAD_TAG,
   NORMAL_PRIORITY_THREAD_TAG,
   type OrchestrationV2LoadPauseCause,
@@ -13,6 +14,8 @@ import {
   loadPausedContainerNames,
   loadPauseResumeShown,
   loadPriorityControlsShown,
+  threadPriorityControlsShown,
+  threadPriorityBadge,
   threadPriorityChoice,
 } from "./loadPause.ts";
 
@@ -65,10 +68,35 @@ describe("loadPauseResumeShown", () => {
   });
 });
 
+it("offers thread priority for budgets even with load management off", () => {
+  const off = config(true, false);
+  expect(
+    threadPriorityControlsShown({
+      ...off,
+      environment: {
+        ...off.environment,
+        capabilities: { ...off.environment.capabilities, threadBudgets: true },
+      },
+    }),
+  ).toBe(true);
+  expect(threadPriorityControlsShown(config(undefined, false))).toBe(false);
+});
+
+it.each([
+  [[], null],
+  [["priority:normal", "backgrounded"], null],
+  [["priority:high"], "high"],
+  [["priority:low"], "low"],
+  [["backgrounded"], "low"],
+] as const)("shows only high and low badges for %j", (tags, badge) => {
+  expect(threadPriorityBadge({ tags })).toBe(badge);
+});
+
 describe("threadPriorityChoice", () => {
   it.each([
     [[NORMAL_PRIORITY_THREAD_TAG, LOW_PRIORITY_THREAD_TAG], "normal"],
     [[LOW_PRIORITY_THREAD_TAG, NORMAL_PRIORITY_THREAD_TAG], "normal"],
+    [[HIGH_PRIORITY_THREAD_TAG, NORMAL_PRIORITY_THREAD_TAG], "high"],
     [[LOW_PRIORITY_THREAD_TAG], "low"],
     [[NORMAL_PRIORITY_THREAD_TAG], "normal"],
     [["backgrounded"], "default"],

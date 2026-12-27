@@ -208,6 +208,7 @@ export function DockerSetupProgress({
   return (
     <SettingsRow
       title={title}
+      descriptionInline
       description={text}
       status={
         signIn ? (

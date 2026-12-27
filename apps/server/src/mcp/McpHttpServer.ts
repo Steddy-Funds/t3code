@@ -97,6 +97,8 @@ import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ServedSitesToolkit } from "./toolkits/servedSites/tools.ts";
 import * as ServedSitesHandlers from "./toolkits/servedSites/handlers.ts";
+import { FireToolkit } from "./toolkits/fire/tools.ts";
+import * as FireHandlers from "./toolkits/fire/handlers.ts";
 import { MailboxToolkit } from "./toolkits/mailbox/tools.ts";
 import * as MailboxHandlers from "./toolkits/mailbox/handlers.ts";
 import { ThreadRecordToolkit } from "./toolkits/threadRecord/tools.ts";
@@ -610,6 +612,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     return {
       ...limited,
       ...boundary,
+      acceptsHighPriority:
+        limited.client?.linked !== true ||
+        request.headers[McpInvocationContext.HIGH_PRIORITY_HEADER] === "1",
       questionCursor:
         limited.client?.linked === true
           ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]
@@ -1832,6 +1837,7 @@ const layerServedSitesToolkit = servedToolkitRegistration(
   ServedSitesHandlers.layer,
 );
 
+const layerFireToolkit = servedToolkitRegistration(FireToolkit, FireHandlers.layer);
 const layerMailboxToolkit = servedToolkitRegistration(MailboxToolkit, MailboxHandlers.layer);
 
 const layerThemeToolkit = servedToolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
@@ -1943,6 +1949,7 @@ export const layerTools = Layer.mergeAll(
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerServedSitesToolkit,
+  layerFireToolkit,
   layerMailboxToolkit,
   layerThemeToolkit,
   layerHomeWidgetToolkit,

@@ -346,6 +346,7 @@ function CleanupResults({
           <SettingsRow
             key={`${entry.path ?? entry.kind}:${entry.threadId ?? index}`}
             title={<span className="wrap-anywhere select-text">{name}</span>}
+            descriptionInline
             description={
               <span className="block space-y-2 wrap-anywhere select-text">
                 <span className={`block ${entry.outcome === "failed" ? "text-destructive" : ""}`}>
@@ -545,6 +546,7 @@ function CleanupSection() {
       <SettingsGroup>
         <SettingsRow
           {...setting("storage-delete-now")}
+          descriptionInline
           description={
             <span>
               {!hasRules
@@ -747,6 +749,7 @@ export function WorktreeCleanupSection() {
               title={gt`Delete worktrees with deleted threads`}
               status={ruleStatus("worktreeOnDelete")}
               managedPaths={lockablePath("worktreeOnDelete")}
+              descriptionInline
               description={gt`Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.`}
               serverScoped={!isProjectScope}
               control={
@@ -761,6 +764,7 @@ export function WorktreeCleanupSection() {
               title={gt`Delete merged worktrees`}
               status={ruleStatus("worktreeOnMerge")}
               managedPaths={lockablePath("worktreeOnMerge")}
+              descriptionInline
               description={gt`Remove worktrees whose pull request is merged and whose commits are included in the default branch.`}
               serverScoped={!isProjectScope}
               control={
@@ -775,6 +779,7 @@ export function WorktreeCleanupSection() {
               title={gt`Delete inactive worktrees`}
               status={ruleStatus("worktreeAfterDays")}
               managedPaths={lockablePath("worktreeAfterDays")}
+              descriptionInline
               description={gt`Remove worktrees after their threads have been inactive for this many days. Branches and thread history are kept.`}
               serverScoped={!isProjectScope}
               control={
@@ -808,6 +813,7 @@ export function WorktreeCleanupSection() {
                     ]
                       .filter(Boolean)
                       .join(". ")}
+                    descriptionInline
                     description={gt`Remove worktrees this many days after their thread settles. Set 0 days to remove them at the next cleanup. Branches and thread history are kept.`}
                     serverScoped={!isProjectScope}
                     control={
@@ -826,6 +832,7 @@ export function WorktreeCleanupSection() {
                 title={gt`Delete unchanged worktrees`}
                 status={ruleStatus("worktreeUnchanged")}
                 managedPaths={lockablePath("worktreeUnchanged")}
+                descriptionInline
                 description={gt`Remove worktrees with no commits beyond the default branch.`}
                 serverScoped={!isProjectScope}
                 control={
@@ -844,6 +851,7 @@ export function WorktreeCleanupSection() {
                   {...setting("storage-worktree-keep-when")}
                   status={ruleStatus("worktreeKeepWhen")}
                   managedPaths={lockablePath("worktreeKeepWhen")}
+                  descriptionInline
                   description={
                     settings.worktreeKeepWhen === "any-local-files"
                       ? gt`Includes ignored files, except node_modules.`
@@ -955,6 +963,7 @@ export function StorageCleanupSections() {
             title={gt`Delete old browser artifacts`}
             status={artifactsStatus}
             managedPaths={["storageCleanup.browserArtifactsAfterDays"]}
+            descriptionInline
             description={gt`Delete saved browser captures after this many days. Older capture links will no longer open.`}
             serverScoped
             control={
@@ -973,6 +982,7 @@ export function StorageCleanupSections() {
             title={gt`Delete old rotated logs`}
             status={logsStatus}
             managedPaths={["storageCleanup.logsAfterDays"]}
+            descriptionInline
             description={gt`Delete inactive rotated log files after this many days. Current logs are kept.`}
             serverScoped
             control={

@@ -67,7 +67,11 @@ export function CodexSetupSection(props: CodexSetupSectionProps) {
   const gt = useGT();
   const content =
     props.mode === "existing" ? null : !props.provider?.setup?.canAuthenticate ? (
-      <SettingsRow title={gt`ChatGPT account`} description={gt`Preparing sign-in.`} />
+      <SettingsRow
+        title={gt`ChatGPT account`}
+        descriptionInline
+        description={gt`Preparing sign-in.`}
+      />
     ) : (
       <ManagedCodexSetup
         key={`${props.environmentId}:${props.instanceId}`}
@@ -689,6 +693,7 @@ function ManagedCodexSetup({
       {accountPicker}
       <SettingsRow
         title={gt`ChatGPT account`}
+        descriptionInline
         description={accountDescription}
         control={
           <div className="flex max-w-88 flex-wrap items-center justify-end gap-2">
@@ -880,6 +885,7 @@ export function CodexManagedRuntimeFields({
       />
       <SettingsRow
         title={gt`Shadow home path`}
+        descriptionInline
         description={
           provider?.runtimePaths?.shadowHomePath
             ? gt`Account-specific home sharing the Codex state above.`

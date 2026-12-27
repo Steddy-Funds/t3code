@@ -387,18 +387,19 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         title: "Laptop parent",
       };
       const task = yield* launch(laptop, "Delegated from the laptop", {
-        delegatedFrom: { ...delegatedFrom, autonomy: "on" },
+        delegatedFrom: { ...delegatedFrom, autonomy: "on", priority: "high" },
       });
       const taskShell = yield* projections.getThreadShell(task);
       // The parent's autonomy lands as the child's tag, which the user can change there.
       assert.deepEqual(taskShell?.delegatedFrom, delegatedFrom);
-      assert.deepEqual(taskShell?.tags, ["autonomy:on"]);
+      assert.deepEqual(taskShell?.tags, ["autonomy:on", "priority:high"]);
       const claimed = yield* launch(claudeCode, "Claims a parent", {
-        delegatedFrom: { ...delegatedFrom, autonomy: "on" },
+        delegatedFrom: { ...delegatedFrom, autonomy: "on", priority: "high" },
       });
       const claimedShell = yield* projections.getThreadShell(claimed);
       assert.equal(claimedShell?.delegatedFrom, undefined);
       assert.notInclude(claimedShell?.tags ?? [], "autonomy:on");
+      assert.notInclude(claimedShell?.tags ?? [], "priority:high");
     }),
   );
 

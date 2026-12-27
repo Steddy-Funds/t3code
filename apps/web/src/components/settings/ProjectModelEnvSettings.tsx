@@ -123,6 +123,7 @@ function CheckoutModelEnv({
     <>
       <SettingsRow
         title={member.environmentLabel ?? gt`Environment`}
+        descriptionInline
         description={member.workspaceRoot}
         control={
           <div className="flex items-center gap-1.5">
@@ -159,6 +160,7 @@ function CheckoutModelEnv({
               ) : null}
             </span>
           }
+          descriptionInline
           description={modelEnvRowText(variable, m)}
           control={
             <div className="flex items-center gap-1.5">

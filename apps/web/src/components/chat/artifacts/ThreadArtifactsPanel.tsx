@@ -172,7 +172,7 @@ function ArtifactList(props: {
           </EmptyTitle>
           <EmptyDescription>
             {overview.enabled
-              ? gt`This thread's record starts with your second message, or your first when it is long. Designs and checklists that agents save show up here too.`
+              ? gt`This thread's record starts with your second message, or your first when it is long.`
               : gt`Turn on Keep a record of each thread in Settings → Threads.`}
           </EmptyDescription>
         </EmptyHeader>

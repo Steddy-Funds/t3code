@@ -1,5 +1,5 @@
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
-import { ClaimId, type ProcessOwner, ThreadId } from "@t3tools/contracts";
+import { ClaimId, type ProcessOwner, MessageId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeRawThreadShell } from "../../test-fixtures";
@@ -48,6 +48,14 @@ describe("machineThreads", () => {
       shell("idle", { status: "idle" }),
       shell("queued", { status: "queued" }),
       shell("running", { status: "running" }),
+      shell("routing", {
+        status: "running",
+        fired: {
+          messageId: MessageId.make("note"),
+          firedAt: "2026-11-08T10:00:00.000Z",
+          deliveries: [],
+        },
+      }),
     ]);
     expect(threads.map(({ id, state }) => [id, state])).toEqual([
       ["queued", "queued"],

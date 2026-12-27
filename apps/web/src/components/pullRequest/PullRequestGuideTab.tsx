@@ -127,15 +127,16 @@ export function PullRequestGuideTab({
               ? gt`No review guide yet`
               : gt`Could not write a review guide`}
         </p>
-        <p className="max-w-md text-xs text-muted-foreground">
-          {running
-            ? (query.error ??
-              gt`An agent is reading the change. A large one takes a few minutes. You can leave; you will be told when it is ready.`)
-            : failure === null
+        {running || failure !== null || query.error ? (
+          <p className="max-w-md text-xs text-muted-foreground">
+            {running
               ? (query.error ??
-                gt`A guide is a tour of the change: stops through the code in reading order, with the calls only a maintainer can make.`)
-              : resolve(FAILURE_HINT)}
-        </p>
+                gt`An agent is reading the change. A large one takes a few minutes. You can leave; you will be told when it is ready.`)
+              : failure === null
+                ? query.error
+                : resolve(FAILURE_HINT)}
+          </p>
+        ) : null}
         {writeButton(failure === null ? gt`Write guide` : gt`Try again`, "sm")}
         {failure === null || running ? null : <FailureDetails detail={failure} />}
       </div>

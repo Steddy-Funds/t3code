@@ -1,8 +1,7 @@
 import {
+  effectiveThreadPriority,
   LOAD_PAUSE_MAX_MS,
-  LOW_PRIORITY_THREAD_TAG,
   MachineVerdictRule,
-  NORMAL_PRIORITY_THREAD_TAG,
   type OrchestrationV2LoadPauseCause,
   type OrchestrationV2LoadPauseReason,
   type ServerConfig,
@@ -31,16 +30,18 @@ export function loadPauseResumeShown(
   return pause != null && config?.environment.capabilities.loadPause === true;
 }
 
-/** What the thread's tags pick; "default" defers to `effectiveThreadPriority`. Normal wins over low. */
-export type ThreadPriorityChoice = "low" | "normal" | "default";
-
-export function threadPriorityChoice(thread: {
-  readonly tags?: ReadonlyArray<string> | undefined;
-}): ThreadPriorityChoice {
-  if (thread.tags?.includes(NORMAL_PRIORITY_THREAD_TAG)) return "normal";
-  if (thread.tags?.includes(LOW_PRIORITY_THREAD_TAG)) return "low";
-  return "default";
+export function threadPriorityControlsShown(config: LoadConfig | null | undefined): boolean {
+  return (
+    config?.environment.capabilities.threadBudgets === true || loadPriorityControlsShown(config)
+  );
 }
+
+export function threadPriorityBadge(thread: Parameters<typeof effectiveThreadPriority>[0]) {
+  const priority = effectiveThreadPriority(thread);
+  return priority === "normal" ? null : priority;
+}
+
+export { threadPriorityChoice, type ThreadPriorityChoice } from "@t3tools/contracts";
 
 export function loadPauseDeadlineMs(pause: OrchestrationV2LoadPauseCause): number {
   return Date.parse(pause.at) + LOAD_PAUSE_MAX_MS;

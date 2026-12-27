@@ -46,7 +46,7 @@ import {
   type UserSaid,
 } from "./mailRecord.ts";
 import {
-  afterAgentMessage,
+  afterWriteBack,
   backSince,
   closingKnownToSender,
   incomingOf,
@@ -567,7 +567,7 @@ const make = Effect.gen(function* () {
 
   const postReply: MailStore["Service"]["postReply"] = Effect.fn("MailStore.postReply")(
     function* (record, reply, now, options) {
-      const standing = afterAgentMessage(record.standing, reply);
+      const standing = afterWriteBack(record.standing, reply);
       const { deliverAt, ...content } = reply;
       const seq = nextSeq(record);
       const message: MailAgentMessage = {
@@ -585,8 +585,10 @@ const make = Effect.gen(function* () {
           standing,
           waitingReply: null,
           ...(quiet ? {} : { opened: false }),
-          ...(standing.state === "open" &&
-          (record.standing.state !== "open" || deliverAt !== undefined)
+          ...(options?.announces !== false &&
+          standing.state === "open" &&
+          (record.standing.state !== "open" ||
+            (deliverAt !== undefined && record.stored.state !== "delayed"))
             ? { queuedAt: now }
             : {}),
         },
@@ -902,12 +904,13 @@ const make = Effect.gen(function* () {
           json_extract(ask.value, '$.after') AS "after",
           json_extract(ask.value, '$.closedAt') AS "closedAt",
           json_extract(ask.value, '$.keyHash') AS "askedHash",
-          finished.message_id AS "settledId", posted.seq AS "settledSeq",
+          CASE WHEN finished.pending = 1 THEN NULL ELSE json_extract(ask.value, '$.waitingReplyId') END AS "settledId",
+          posted.seq AS "settledSeq",
           json_extract(posted.message_json, '$.at') AS "postedAt"
         FROM json_each(${asked}) ask
         JOIN mailbox_mail mail ON mail.mail_id = json_extract(ask.value, '$.mailId')
         LEFT JOIN mailbox_scheduled_reply finished ON finished.mail_id = mail.mail_id
-          AND finished.message_id = json_extract(ask.value, '$.waitingReplyId') AND finished.pending = 0
+          AND finished.message_id = json_extract(ask.value, '$.waitingReplyId')
         LEFT JOIN mailbox_message posted ON posted.message_id = finished.message_id
       `.pipe(Effect.flatMap(decodeAskedMailRows));
       const known = [

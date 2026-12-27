@@ -6,7 +6,6 @@ import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
-import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { projectIconTintClassName } from "../../projectIconColors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
@@ -41,6 +40,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 
+import { threadPriorityBadge } from "@t3tools/client-runtime/state/loadPause";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   AlarmClockIcon,
@@ -76,6 +76,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 
@@ -149,7 +150,7 @@ import {
   type SnoozePreset,
 } from "../Sidebar.snooze";
 import { useQuietThreadShell } from "../../state/entities";
-import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
+import { ProjectFavicon } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -162,6 +163,7 @@ import {
   ThreadMachineVerdict,
   ThreadOpeningPrompt,
   ThreadStartedLine,
+  useSidebarRowLabels,
 } from "./SidebarTooltipDetails";
 import { stopReason, stopReasonWords } from "@t3tools/client-runtime/state/threadBudget";
 import { threadBudgetMarkId } from "../ThreadBudgetMark";
@@ -342,9 +344,7 @@ export function SidebarProviderStack(props: {
 
 function SidebarThreadTooltip({
   thread,
-  project,
-  projectIconFallbacks,
-  projectDisplayName,
+  row,
   environmentLabel,
   environmentMachine,
   providerEntry,
@@ -357,9 +357,7 @@ function SidebarThreadTooltip({
   terminalProcessCount,
 }: {
   thread: SidebarThreadSummary;
-  project: ProjectFaviconProject | null;
-  projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
-  projectDisplayName: string | null;
+  row: RefObject<HTMLElement | null>;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
   providerEntry: SidebarProviderEntry | null;
@@ -374,6 +372,11 @@ function SidebarThreadTooltip({
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
 }) {
+  const { observe, titleClipped, branchShown, machineShown, pullRequestUrl } =
+    useSidebarRowLabels(row);
+  const pullRequests = pullRequestUrl
+    ? thread.pullRequests.filter((link) => link.url !== pullRequestUrl)
+    : thread.pullRequests;
   const driverKind = providerEntry?.driverKind ?? null;
   const worktreePath = thread.worktreePath?.trim();
   const previousProviderNames = thread.providerInstanceHistory
@@ -383,68 +386,66 @@ function SidebarThreadTooltip({
   const gt = useGT();
   const m = useMessages();
   return (
-    <>
+    <div ref={observe}>
       <ThreadHoverCard
-        title={thread.title}
         footer={
           <>
             <ThreadOpeningPrompt thread={thread} />
-            {supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
+            {supportsMultiplePullRequests && pullRequests.length > 0 ? (
               <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
                 <ThreadPullRequestsMiniList
                   environmentId={thread.environmentId}
                   projectId={thread.projectId}
-                  pullRequests={thread.pullRequests}
+                  pullRequests={pullRequests}
                 />
               </div>
             ) : null}
           </>
         }
       >
-        <ThreadStartedLine createdAt={thread.createdAt} />
-        {projectDisplayName ? (
-          <div className="flex min-w-0 items-center gap-2">
-            {project ? (
-              <ProjectFavicon
-                project={project}
-                fallbackProjects={projectIconFallbacks}
-                className="size-3 shrink-0"
-              />
-            ) : null}
-            <div
-              className="min-w-0 truncate text-foreground/75"
-              dir={textDirection(projectDisplayName)}
-            >
-              {projectDisplayName}
-            </div>
+        {titleClipped ? (
+          <div
+            className="font-medium text-foreground wrap-anywhere"
+            dir={textDirection(thread.title)}
+          >
+            {thread.title}
           </div>
         ) : null}
+        <ThreadStartedLine createdAt={thread.createdAt} />
         {environmentLabel ? (
-          <div className="flex min-w-0 items-center gap-2">
-            <EnvironmentMachineIcon
-              kind={environmentMachine}
-              environmentId={thread.environmentId}
-              className="size-3 shrink-0 stroke-muted-foreground"
-            />
-            <div
-              className="min-w-0 truncate text-foreground/75"
-              dir={textDirection(environmentLabel)}
-            >
-              {environmentLabel}
-            </div>
+          <div className="flex min-w-0 items-center gap-2 empty:hidden">
+            {machineShown ? null : (
+              <>
+                <EnvironmentMachineIcon
+                  kind={environmentMachine}
+                  environmentId={thread.environmentId}
+                  className="size-3 shrink-0 stroke-muted-foreground"
+                />
+                <div
+                  className="min-w-0 text-foreground/75 wrap-anywhere"
+                  dir={textDirection(environmentLabel)}
+                >
+                  {environmentLabel}
+                </div>
+              </>
+            )}
             <ThreadMachineVerdict environmentId={thread.environmentId} />
           </div>
         ) : null}
-        {thread.branch ? (
+        {thread.branch && !branchShown ? (
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
-            <MiddleTruncate value={thread.branch} className="flex" />
+            <span className="min-w-0 wrap-anywhere" dir={textDirection(thread.branch)}>
+              {thread.branch}
+            </span>
           </div>
         ) : null}
         {worktreePath ? (
           <div className="flex min-w-0 items-center gap-2">
             <FolderGit2Icon className="size-3 shrink-0 stroke-muted-foreground" />
-            <MiddleTruncate value={formatWorktreePathForDisplay(worktreePath)} className="flex" />
+            <span className="min-w-0 wrap-anywhere" dir="ltr">
+              {worktreePath}
+            </span>
           </div>
         ) : null}
         <SidebarThreadHostPressureLine environmentId={thread.environmentId} threadId={thread.id} />
@@ -456,22 +457,24 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
-        {driverKind ? (
+        {modelLabel ? (
           <div className="flex min-w-0 items-center gap-2">
-            <ProviderInstanceIcon
-              driverKind={driverKind}
-              displayName={
-                providerEntry?.displayName ?? thread.runtime?.providerName ?? modelInstanceId
-              }
-              accentColor={providerEntry?.accentColor}
-              acpRegistryAgentId={providerEntry?.acpRegistryAgentId}
-              acpRegistryIconUrl={providerEntry?.acpRegistryIconUrl}
-              showBadge={showInstanceBadge && providerEntry?.accentColor !== undefined}
-              badgeContent="none"
-              badgeClassName="h-2 min-w-2 px-0"
-              iconClassName="size-3 shrink-0 opacity-60"
-            />
-            <div className="min-w-0 truncate text-foreground/75">
+            {driverKind ? (
+              <ProviderInstanceIcon
+                driverKind={driverKind}
+                displayName={
+                  providerEntry?.displayName ?? thread.runtime?.providerName ?? modelInstanceId
+                }
+                accentColor={providerEntry?.accentColor}
+                acpRegistryAgentId={providerEntry?.acpRegistryAgentId}
+                acpRegistryIconUrl={providerEntry?.acpRegistryIconUrl}
+                showBadge={showInstanceBadge && providerEntry?.accentColor !== undefined}
+                badgeContent="none"
+                badgeClassName="h-2 min-w-2 px-0"
+                iconClassName="size-3 shrink-0 opacity-60"
+              />
+            ) : null}
+            <div className="min-w-0 wrap-anywhere text-foreground/75">
               {showInstanceBadge && providerEntry
                 ? `${modelLabel} · ${providerEntry.displayName}`
                 : modelLabel}
@@ -481,7 +484,7 @@ function SidebarThreadTooltip({
         {previousProviderNames.length > 0 ? (
           <div className="flex min-w-0 items-center gap-2">
             <ArrowRightLeftIcon className="size-3 shrink-0 stroke-muted-foreground" />
-            <div className="min-w-0 truncate text-foreground/75">
+            <div className="min-w-0 wrap-anywhere text-foreground/75">
               <T>
                 Handed off from <Var>{previousProviderNames.join(", ")}</Var>
               </T>
@@ -515,7 +518,7 @@ function SidebarThreadTooltip({
           </div>
         ) : null}
       </ThreadHoverCard>
-    </>
+    </div>
   );
 }
 
@@ -1090,6 +1093,24 @@ const NO_INTENT_PREFETCH = {
   onPointerDown: undefined,
 } as const;
 
+function ThreadPriorityBadge({ thread }: { thread: SidebarThreadSummary }) {
+  const gt = useGT();
+  const priority = threadPriorityBadge(thread.source);
+  if (!priority) return null;
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded px-1 text-3xs font-medium",
+        priority === "high" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
+      )}
+    >
+      {priority === "high"
+        ? gt({ context: "thread priority" })`High`
+        : gt({ context: "thread priority" })`Low`}
+    </span>
+  );
+}
+
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -1135,7 +1156,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // A preview row draws from its thread alone: its sample checkouts and links don't exist.
   const leaseLiveStatus = leased && !props.preview;
   const { revealRef } = props;
+  const rowElement = useRef<HTMLElement | null>(null);
   const rowRef = (row: HTMLElement | null) => {
+    rowElement.current = row;
     const stopReveal = row === null ? undefined : revealRef?.(row, threadKey);
     const releaseLease = leaseRowRef(row);
     if (!stopReveal) return releaseLease;
@@ -1239,9 +1262,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const detailsTooltip = (
     <SidebarThreadTooltip
       thread={checkoutThread}
-      project={props.project}
-      projectIconFallbacks={projectIconFallbacks}
-      projectDisplayName={props.projectDisplayName}
+      row={rowElement}
       environmentLabel={props.environmentLabel}
       environmentMachine={props.environmentMachine}
       providerEntry={providerEntry}
@@ -1480,6 +1501,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     />
   ) : (
     <span
+      data-sidebar-thread-title
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
@@ -1703,7 +1725,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
   const worktreeIndicator = <ThreadWorktreeIndicator thread={checkoutThread} />;
   const branchName = checkoutThread.branch ? (
-    <MiddleTruncate value={checkoutThread.branch} showTitle={false} />
+    <MiddleTruncate data-sidebar-thread-branch value={checkoutThread.branch} showTitle={false} />
   ) : null;
   const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
   const statusNode = pendingSync ? (
@@ -1737,7 +1759,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
           >
             {environmentIcon}
-            <span className="min-w-0 truncate" dir={textDirection(props.environmentLabel)}>
+            <span
+              data-sidebar-thread-machine
+              className="min-w-0 truncate"
+              dir={textDirection(props.environmentLabel)}
+            >
               {props.environmentLabel}
             </span>
           </span>
@@ -1792,6 +1818,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
+            <ThreadPriorityBadge thread={thread} />
             {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
@@ -2083,6 +2110,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline ? projectFavicon : null}
             {parentLink}
             {draftIndicator}
+            <ThreadPriorityBadge thread={thread} />
             {title}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
@@ -2519,7 +2547,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     props.isHighlighted || props.isRouteActive,
   );
   const isRegeneratingTitle = thread.titleRegeneration != null;
+  const rowElement = useRef<HTMLElement | null>(null);
   const rowRef = (row: HTMLElement | null) => {
+    rowElement.current = row;
     setDragNodeRef(row);
     return leaseRowRef(row);
   };
@@ -2585,9 +2615,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         card={
           <SidebarThreadTooltip
             thread={checkoutThread}
-            project={props.project}
-            projectIconFallbacks={projectIconFallbacks}
-            projectDisplayName={props.projectDisplayName}
+            row={rowElement}
             environmentLabel={props.environmentLabel}
             environmentMachine={props.environmentMachine}
             providerEntry={providerEntry}
@@ -2659,7 +2687,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         ) : null}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
+            <ThreadPriorityBadge thread={thread} />
             <span
+              data-sidebar-thread-title
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
               className={cn(
                 "min-w-0 flex-1 truncate",

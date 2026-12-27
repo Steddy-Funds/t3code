@@ -30,10 +30,11 @@ const outputSchemaProblem = (schema: OutputSchema): string | null =>
 
 /** Whether a message is a command its provider runs itself, which takes no appended instructions. */
 export const isProviderCommand = (message: {
+  readonly fired?: true | undefined;
   readonly text: string;
   readonly attachments?: ReadonlyArray<unknown> | undefined;
 }): boolean => {
-  if ((message.attachments?.length ?? 0) !== 0) return false;
+  if (message.fired || (message.attachments?.length ?? 0) !== 0) return false;
   const text = message.text.trim();
   return (
     text.startsWith("/") &&

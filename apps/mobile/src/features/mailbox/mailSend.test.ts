@@ -1306,4 +1306,35 @@ describe("batch send, delay, done, undo, and unclear batch persistence", () => {
       true,
     );
   });
+
+  it("preserves mailId on undecided batch refusal errors so the UI names the offending row", async () => {
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(memoryBacking(), UnclearBatchSendSchema),
+      newId: () => uuidOf(700),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async () => ({
+        _tag: "Failure",
+        error: { _tag: "MailHasQuestionsError", mailId: mailIdB },
+      }),
+      readMail: async (target) => detailOf(target.mailId),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: () => undefined,
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const result = await sender.sendMailBatch({
+      environmentId: ref.environmentId,
+      bundleId: "bundle-undecided-mailid",
+      entries: [
+        { mail: detailOf(mailIdA), lastSeen: 1, reply: { ...baseReply, text: "Approve" } },
+        { mail: detailOf(mailIdB), lastSeen: 1, reply: { ...baseReply, text: "Approve" } },
+      ],
+    });
+    expect(result).toMatchObject({ state: "refused", mailId: mailIdB });
+  });
 });

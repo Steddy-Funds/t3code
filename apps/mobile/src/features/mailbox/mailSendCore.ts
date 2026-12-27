@@ -308,7 +308,7 @@ function refusal(error: unknown): Extract<MailSendResult, { state: "moved_on" | 
 type PostResult =
   | Exclude<MailSendResult, { state: "sent" | "sending" }>
   | { readonly state: "taken"; readonly held: MailHeldResult }
-  | { readonly state: "undecided"; readonly why: Marked };
+  | { readonly state: "undecided"; readonly mailId: MailId | null; readonly why: Marked };
 
 function parseStorageEnv(key: string): EnvironmentId | null {
   try {
@@ -431,7 +431,7 @@ export function createMailSender(deps: MailSenderDeps) {
     if (result._tag === "Unknown") return { state: "unclear", what: "reply" };
     return decidesTheReply(result.error)
       ? refusal(result.error)
-      : { state: "undecided", why: mailProblem(result.error) };
+      : { state: "undecided", mailId: mailIdOf(result.error), why: mailProblem(result.error) };
   };
 
   const wasUndoneSince = async (ref: MailRef, { messageId }: OneMail): Promise<boolean | null> => {
@@ -483,7 +483,11 @@ export function createMailSender(deps: MailSenderDeps) {
         await deps.unclearSends.ready();
         const settle = (message: OneMail, result: PostResult): MailSendResult => {
           if (result.state === "unclear") return result;
-          if (result.state === "undecided") return { state: "refused", why: result.why };
+          if (result.state === "undecided") {
+            return result.mailId === null
+              ? { state: "refused", why: result.why }
+              : { state: "refused", mailId: result.mailId, why: result.why };
+          }
           deps.unclearSends.write(key, null);
           if (result.state !== "taken") return result;
           deps.clearSentDraft(ref, mail, typed);
@@ -601,7 +605,7 @@ export function createMailSender(deps: MailSenderDeps) {
         const settle = (mails: ReadonlyArray<OneMail>, result: PostResult): MailSendResult => {
           if (result.state === "unclear") return result;
           if (result.state === "undecided") {
-            return { state: "refused", mailId: null, why: result.why };
+            return { state: "refused", mailId: result.mailId, why: result.why };
           }
           writeUnclear(null);
           if (result.state !== "taken") return result;

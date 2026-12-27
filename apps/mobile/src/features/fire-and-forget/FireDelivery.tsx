@@ -1,4 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandOutcomeUnknown,
@@ -7,7 +8,7 @@ import {
 import type { FireDelivery, ScopedThreadRef, ThreadPlace } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
@@ -15,9 +16,13 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { Toast } from "../../components/ui/Toast";
 import { useAppActive } from "../../lib/appState";
+import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
+import { useLinkedEnvironments } from "../../state/peerLinks";
+import { environmentPresentations } from "../../state/presentation";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { OpenThread } from "../home/HostPressurePill";
+import { linkedThreadRouteParams } from "../threads/linkedThreadRoute";
 import { dismissFireResult, pendingFireResultsAtom } from "./fireAndForgetRuntime";
 import { fireTargetsAtom, moveFire } from "./fireEnvironment";
 import {
@@ -84,14 +89,59 @@ function FireMoveButton({
   );
 }
 
+function useOpenFireDestination(
+  origin: ScopedThreadRef | undefined,
+  target: ThreadPlace | null | undefined,
+  openThread: OpenThread,
+  onDismiss?: () => void,
+) {
+  const gt = useGT();
+  const registry = useContext(RegistryContext);
+  const via =
+    origin && target && origin.environmentId !== target.environmentId ? origin.environmentId : null;
+  const labels = useLinkedEnvironments(via, via && target ? [target.environmentId] : []);
+  return () => {
+    if (!origin) return;
+    onDismiss?.();
+    if (via && target) {
+      const own = registry.get(environmentPresentations.presentationAtom(target.environmentId));
+      const route = resolveLinkedThreadOpen({
+        environmentId: target.environmentId,
+        viaEnvironmentId: via,
+        own: own ? { connected: own.connection.phase === "connected" } : undefined,
+        linked: true,
+      });
+      if (route === "linked") {
+        const label = labels.get(target.environmentId) ?? gt`Linked machine`;
+        const params = linkedThreadRouteParams(
+          target,
+          { viaEnvironmentId: via, label },
+          target.title,
+        );
+        whenRootNavigationReady(() => rootNavigationRef.navigate("LinkedThread", params));
+        return;
+      }
+    }
+    const { environmentId, threadId } = target ?? origin;
+    openThread({ environmentId, threadId });
+  };
+}
+
 export function FireDeliveryRow(props: {
   readonly origin: ScopedThreadRef;
   readonly destination: FireDestination;
   readonly onOpenThread: OpenThread;
   readonly sidebar?: boolean;
+  readonly onDismiss?: () => void;
 }) {
   const gt = useGT();
   const { label, open, movable } = props.destination;
+  const openDestination = useOpenFireDestination(
+    props.origin,
+    open,
+    props.onOpenThread,
+    props.onDismiss,
+  );
   return (
     <View className="gap-1">
       <AppText
@@ -108,9 +158,7 @@ export function FireDeliveryRow(props: {
               label={gt`Open`}
               accessibilityLabel={gt`Open ${{ title: open.title }}`}
               size="compact"
-              onPress={() =>
-                props.onOpenThread({ environmentId: open.environmentId, threadId: open.threadId })
-              }
+              onPress={openDestination}
             />
           ) : null}
           {movable ? <FireMoveButton origin={props.origin} delivery={movable} /> : null}
@@ -142,17 +190,16 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
     const timer = setTimeout(() => dismissFireResult(result.origin), 8_000);
     return () => clearTimeout(timer);
   }, [active, result]);
-  if (!origin || !result || !active) return null;
-
-  const rows = fireDestinations(result.deliveries, m);
+  const rows = fireDestinations(result?.deliveries ?? [], m);
+  const dismiss = () => origin && dismissFireResult(origin);
   const onOpenThread: OpenThread = (target) => {
-    dismissFireResult(origin);
     props.onOpen(
       `/threads/${encodeURIComponent(target.environmentId)}/${encodeURIComponent(target.threadId)}`,
     );
   };
   const single = rows.length === 1 ? rows[0] : undefined;
-  const target = single?.open ?? origin;
+  const openDestination = useOpenFireDestination(origin, single?.open, onOpenThread, dismiss);
+  if (!origin || !result || !active) return null;
   return (
     <Toast
       message={
@@ -161,10 +208,8 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
       }
       tone={single?.open || rows.length > 1 ? "default" : "warning"}
       dismissMode="swipe"
-      onDismiss={() => dismissFireResult(origin)}
-      action={
-        rows.length <= 1 ? { label: gt`Open`, onPress: () => onOpenThread(target) } : undefined
-      }
+      onDismiss={dismiss}
+      action={rows.length <= 1 ? { label: gt`Open`, onPress: openDestination } : undefined}
       expanded
     >
       {single?.movable ? (
@@ -177,6 +222,7 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
               origin={origin}
               destination={destination}
               onOpenThread={onOpenThread}
+              onDismiss={dismiss}
             />
           ))}
         </ScrollView>

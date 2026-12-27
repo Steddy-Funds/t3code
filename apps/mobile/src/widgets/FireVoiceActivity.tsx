@@ -146,10 +146,9 @@ function FireVoiceActivity(
   const linkModifiers = deepLink ? [widgetURL(deepLink)] : [];
 
   const accentColor = phaseTint(props.phase);
-  const sendButtonTint: Foreground = environment.isLuminanceReduced
-    ? secondaryForeground
-    : monochrome
-      ? primaryForeground
+  const sendButtonTint =
+    environment.isLuminanceReduced || monochrome
+      ? undefined
       : isLightScheme
         ? "#0284c7"
         : "#38bdf8";
@@ -205,7 +204,11 @@ function FireVoiceActivity(
         // oxlint-disable-next-line t3code/no-untranslated-copy -- Live Activity extension runs without app i18n catalogs
         label="Send"
         systemImage="arrow.up.circle.fill"
-        modifiers={[buttonStyle("borderedProminent"), controlSize("small"), tint(sendButtonTint)]}
+        modifiers={[
+          buttonStyle("borderedProminent"),
+          controlSize("small"),
+          ...(sendButtonTint ? [tint(sendButtonTint)] : []),
+        ]}
       />
     </HStack>
   );

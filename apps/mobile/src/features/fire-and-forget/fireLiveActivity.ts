@@ -11,6 +11,10 @@ export function finishFireLiveActivity(
 
 export function dismissFireLiveActivity(): void {}
 
+export function claimFireRecordingLiveActivity(): () => void {
+  return () => {};
+}
+
 export function addFireLiveActivityInteractionListener(
   _listener: (action: FireLiveActivityAction) => void,
 ): () => void {

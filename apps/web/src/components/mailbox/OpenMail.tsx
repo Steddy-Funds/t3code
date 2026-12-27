@@ -27,6 +27,7 @@ import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { isVoiceSendPending, useIsVoiceSendPending } from "~/speech/voiceInputSession";
 import { useEnvironment } from "~/state/environments";
 import { mailboxEnvironment, useCanDelayMail } from "~/state/mailbox";
 import { useEnvironmentQuery } from "~/state/query";
@@ -232,6 +233,9 @@ function MailPage({
         ? goOn()
         : void showNewestMailMessage(),
   });
+  const voiceGroup = mailReplyVoiceOwnerKey(environmentId, mail);
+  const sendPending = useIsVoiceSendPending(voiceGroup);
+  const editingLocked = control.sending || sendPending;
   const canDelay = useCanDelayMail(environmentId);
   const due =
     mail.status.state === "open" && mail.status.waitingOnAgent !== undefined
@@ -241,14 +245,14 @@ function MailPage({
   const closed = useMailClosedMeanwhile(mail);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
 
-  const canComment = control.canReply && !control.sending;
+  const canComment = control.canReply && !editingLocked;
   const updateDraft = (update: (reply: MailReply) => MailReply) => {
-    if (isMailSending(mailRef)) return false;
+    if (isMailSending(mailRef) || isVoiceSendPending(voiceGroup)) return false;
     changeMailDraft(mailRef, update);
     return true;
   };
   const takesDrop = (event: DragEvent) =>
-    control.canReply && event.dataTransfer.types.includes("Files");
+    !editingLocked && control.canReply && event.dataTransfer.types.includes("Files");
 
   const workspaceMessage =
     workspaceCard !== undefined && workspaceCard !== "invalid"
@@ -308,7 +312,7 @@ function MailPage({
                           mailRef={mailRef}
                           mailTitle={displayTitle}
                           previousUntil={mail.status.state === "delayed" ? mail.status.until : null}
-                          disabled={control.sending}
+                          disabled={editingLocked}
                           onDelayed={goOn}
                         />
                       ) : null}
@@ -419,11 +423,7 @@ function MailPage({
       </MailTextCommentsProvider>
     </MailPinsProvider>
   );
-  return (
-    <MailVoiceProvider group={mailReplyVoiceOwnerKey(environmentId, mail)}>
-      {page}
-    </MailVoiceProvider>
-  );
+  return <MailVoiceProvider group={voiceGroup}>{page}</MailVoiceProvider>;
 }
 
 function MailBody({

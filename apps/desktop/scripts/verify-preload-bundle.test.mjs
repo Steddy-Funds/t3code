@@ -10,11 +10,25 @@ const validPreload = `
     getClientPlatform: () => process.platform,
     getLocalEnvironmentBootstraps: () => [],
     getPathForFile: () => "",
+    allowFirePanel: () => undefined,
+    showFirePanel: () => undefined,
+    resizeFirePanel: () => undefined,
+    hideFirePanel: () => undefined,
+    getFireFrontmostState: () => undefined,
     pickFolder: (options) => electron.ipcRenderer.invoke(PICK_FOLDER_CHANNEL, options),
   });
 `;
 
 describe("desktop preload bundle verifier", () => {
+  it("requires all five fire panel methods in the sandbox", () => {
+    verifyPreloadBundle(validPreload);
+    const withoutPanel = validPreload.replace(/^    .*Fire.*$/gm, "");
+    assert.throws(
+      () => verifyPreloadBundle(withoutPanel),
+      /missing executable APIs: allowFirePanel, showFirePanel, resizeFirePanel, hideFirePanel, getFireFrontmostState/,
+    );
+  });
+
   it("rejects a required API whose exposed value is not callable", () => {
     assert.throws(
       () =>

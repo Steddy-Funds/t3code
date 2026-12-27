@@ -1,6 +1,8 @@
 {
+  "0e4b2d3b2f5a4cd8": "Opção mantida. Tente novamente para obter suas palavras ou feche para descartar.",
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
   "86e2b95d33827ca8": "Configurações de voz",
+  "bf9d7a6c162c2b33": ["Conclua ou descarte primeiro a gravação em \"", ["label"], "\""],
   "fb3692e31c480e22": "Gravar áudio",
   "e5b62c3f63ffccc9": "Anexe a gravação sem transcrevê-la quando o modelo aceitar áudio.",
   "50b334d6f70f8d11": "Áudio original",
@@ -9591,6 +9593,7 @@
   "1b97c33e42a717f1": "O ambiente do rascunho não está disponível para limpar a transcrição.",
   "1db011556ef33d67": "A transcrição original foi adicionada.",
   "6efe47ed9a984825": "Falha ao limpar a transcrição",
+  "339d87ba0cf03367": "A transcrição de voz expirou. Tente novamente.",
   "148bdf408bc16284": "O comando t3 não está disponível.",
   "1fd1fd941607f813": "Falha ao carregar o estado do comando t3.",
   "9b0bc9933df21dd0": "O acesso à rede do desktop não está disponível.",
@@ -28971,5 +28974,6 @@
     ]
   ],
   "e9b217ab43753d0e": [["items"], ". Escolha outras opções ou edite sua resposta antes de enviar."],
-  "e64d0e82ac82a7db": ["Concluído (", ["count"], ")"]
+  "e64d0e82ac82a7db": ["Concluído (", ["count"], ")"],
+  "7d64caa450476aa3": "Sua resposta foi alterada em outro dispositivo, por isso não foi enviada."
 }

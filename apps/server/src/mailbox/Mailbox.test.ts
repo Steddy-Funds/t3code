@@ -1170,6 +1170,27 @@ describe("a reply that waits at the mailbox", () => {
       }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect.each(["done", "answered"] as const)(
+    "Undo after the original delay ends does not announce the same reply again (%s)",
+    (outcome) =>
+      Effect.gen(function* () {
+        const { mailbox, arrivals } = yield* started;
+        yield* arrivals.deliver({ envelope: envelopeOf(), key, arrivedOver: overLink });
+        yield* untilMailIs(mailbox, "open");
+        yield* mailbox.delay({ mailIds: [mailId], until: at("10:00:07") });
+        yield* arrivals.writeBack(later("later", "10:00:05"));
+        if (outcome === "done") yield* mailbox.done(done);
+        else yield* mailbox.reply(answer);
+        yield* TestClock.adjust("5 seconds");
+        yield* untilMailIs(mailbox, "open");
+        yield* TestClock.adjust("3 seconds");
+        yield* mailbox.undo(undone(outcome === "done" ? null : "answer"));
+        yield* untilMailIs(mailbox, "open");
+        assert.strictEqual((yield* mailbox.get({ mailId })).queuedAt, at("10:00:05"));
+        assert.strictEqual(yield* queued, 2);
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("keeps the place of an open mail when Undo beats Bring back now", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals } = yield* withOpenMail;

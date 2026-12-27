@@ -4,9 +4,11 @@ import { truncate } from "@t3tools/shared/String";
 import {
   dayOnTheirClock,
   inert,
+  type MailReplyMessageInput,
   named,
   quoted,
   replyKindLine,
+  waitingReplyNotice,
   whenToReply,
 } from "./mailReplyMessage.ts";
 
@@ -16,6 +18,7 @@ const ALL_WORDS_MAX_CHARS = 10_000;
 export interface UnansweredMail {
   readonly mailId: MailId;
   readonly title: string;
+  readonly waitingReply?: MailReplyMessageInput["waitingReply"];
   readonly questions: ReadonlyArray<MailQuestion>;
   readonly replies: ReadonlyArray<Pick<MailUserMessage, "reply" | "kind" | "bundle">>;
 }
@@ -42,12 +45,13 @@ export const mailReminderMessage = (
   mails: ReadonlyArray<UnansweredMail>,
   { from, timeZone }: { readonly from?: string; readonly timeZone?: string | undefined } = {},
 ) => {
-  const told = mails.map(({ mailId, title, questions, replies }) => {
+  const told = mails.map(({ mailId, title, questions, replies, waitingReply }) => {
     const last = replies.at(-1);
     const chat = last?.bundle === undefined && last?.kind?.is === "chat" ? last.kind : undefined;
     return {
       mail: `${named(title)} (\`${mailId}\`)`,
       chat,
+      waitingReply,
       said: replies.flatMap(({ reply }) => wordsOf(reply, questions)),
     };
   });
@@ -62,9 +66,10 @@ export const mailReminderMessage = (
   );
   return [
     `This is a reminder from T3 Code, not a message from the user. They ${chats === 0 ? "answered" : "wrote in"} ${mails.length === 1 ? "a mail of yours" : `${mails.length} mails of yours`}, and you haven't written there since:`,
-    ...told.map(({ mail, chat, said }) =>
+    ...told.map(({ mail, chat, said, waitingReply }) =>
       [
         mail,
+        ...waitingReplyNotice(waitingReply, timeZone),
         ...(chat === undefined ? [] : [`${replyKindLine(chat)} ${answerChat}`]),
         ...said.map(({ from, words }) => `${from}\n${quoted(inert(truncate(words, maxChars)))}`),
       ].join("\n"),

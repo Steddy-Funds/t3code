@@ -150,6 +150,7 @@ const make = Effect.gen(function* () {
     return {
       mailId,
       title: envelope.draft.title,
+      waitingReply: OutboxStore.waitingReplyOf(said),
       questions: said.flatMap((each) =>
         each.by === "agent" && OutboxStore.inConversation(each)
           ? (each.message.questions ?? [])
@@ -230,20 +231,25 @@ const make = Effect.gen(function* () {
     if (hasOpenTasks || hasQueued || isRunning || thread.snoozedUntil != null) return over;
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     if (!isAutoSettlementCandidate(thread, now)) return over;
-    const { messages, runtimeRequests } = yield* threads.getThreadRecords(
-      thread.id,
-      ["messages", "runtimeRequests"],
-      {
-        messageRunIds: [run.id],
-        messageRoles: ["user"],
-        runtimeRequestStatuses: ["resolved"],
-      },
-    );
+    const {
+      thread: { quickActions, composerPanel },
+      messages,
+      nodes,
+      runtimeRequests,
+    } = yield* threads.getThreadRecords(thread.id, ["messages", "nodes", "runtimeRequests"], {
+      messageRunIds: [run.id],
+      messageRoles: ["user"],
+      nodeRunId: run.id,
+      omitSettledLeafNodes: true,
+      runtimeRequestStatuses: ["resolved"],
+    });
+    if (quickActions != null || composerPanel != null) return over;
     if (messages.some((message) => message.id !== id)) return over;
+    const inRun = new Set(nodes.map(({ id }) => id));
     if (
       runtimeRequests.some(
         ({ nodeId, kind }) =>
-          nodeId === run.rootNodeId && kind !== "dynamic_tool_call" && kind !== "auth_refresh",
+          inRun.has(nodeId) && kind !== "dynamic_tool_call" && kind !== "auth_refresh",
       )
     )
       return over;

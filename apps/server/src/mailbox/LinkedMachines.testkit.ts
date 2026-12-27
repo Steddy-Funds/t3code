@@ -98,6 +98,7 @@ export const serveMailbox = (
 export interface Wire {
   state: "up" | "down" | "loses_the_reply" | "old_mailbox";
   readonly calls: Array<string>;
+  beforeScheduledReply?: Effect.Effect<void>;
 }
 
 const layerWire = (wire: Wire) =>
@@ -116,6 +117,12 @@ const layerWire = (wire: Wire) =>
             return new URL(request.url).pathname === PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE
               ? client.execute(HttpClientRequest.setUrl(request, new URL("/missing", request.url)))
               : response;
+          }
+          if (
+            wire.beforeScheduledReply &&
+            new URL(request.url).pathname === PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE
+          ) {
+            return Effect.andThen(wire.beforeScheduledReply, response);
           }
           if (wire.state === "up") return response;
           return wire.state === "down" ? cut : Effect.andThen(response, cut);

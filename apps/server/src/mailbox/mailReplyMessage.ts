@@ -399,6 +399,16 @@ export const replyKindLine = ({ is, by }: MailReplyKind) => {
     : "The user chose to send this as an answer.";
 };
 
+export const waitingReplyNotice = (
+  reply: MailReplyMessageInput["waitingReply"],
+  timeZone?: string,
+) =>
+  reply === undefined
+    ? []
+    : [
+        `Your reply ${named(reply.body)} is waiting for ${onTheirClock(reply.deliverAt, timeZone)}. Any new reply replaces it.`,
+      ];
+
 const openingOf = ({
   writtenBy,
   title,
@@ -479,11 +489,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
 
   const fromT3 = [
     openingOf(input).join("\n"),
-    ...(input.waitingReply === undefined || takesNoAnswer !== null
-      ? []
-      : [
-          `Your reply ${named(input.waitingReply.body)} is waiting for ${onTheirClock(input.waitingReply.deliverAt, input.timeZone)}. Any new reply replaces it.`,
-        ]),
+    ...(takesNoAnswer === null ? waitingReplyNotice(input.waitingReply, input.timeZone) : []),
     ...(bundle === undefined
       ? []
       : [`This reply went to ${bundle.mails} mails at once. Yours is row ${bundle.row}.`]),

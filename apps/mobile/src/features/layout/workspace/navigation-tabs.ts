@@ -6,6 +6,7 @@ import {
   NAVIGATION_TAB_LABELS,
   effectiveHiddenNavigationTabs,
   enabledNavigationTabs,
+  resolveHiddenNavigationTabs,
   type NavigationTab,
 } from "./navigation-tab-order";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
@@ -41,11 +42,22 @@ export function useNavigationTabOrder() {
   return resolveWorkspaceTabOrder(saved);
 }
 
+export function useUserHiddenNavigationTabs() {
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
+  return resolveHiddenNavigationTabs(saved?.hiddenNavigationTabs, saved?.navigationTabsVersion);
+}
+
 export function useHiddenNavigationTabs() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const selected = useWorkspaceTabsSelector((state) => state.selectedTab) ?? "threads";
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
-  return effectiveHiddenNavigationTabs(saved?.hiddenNavigationTabs, selected, saved?.sharedSlotTab);
+  return effectiveHiddenNavigationTabs(
+    saved?.hiddenNavigationTabs,
+    selected,
+    saved?.sharedSlotTab,
+    saved?.navigationTabsVersion,
+  );
 }
 
 export function useEnabledNavigationTabs() {

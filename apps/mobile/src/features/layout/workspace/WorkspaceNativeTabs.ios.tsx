@@ -239,7 +239,11 @@ export function WorkspaceNativeTabs(props: {
         >
           {NATIVE_WORKSPACE_TAB_SLOTS.map((slot, index) => {
             const settings = slot === "settings";
-            const tab = settings ? (overflow ?? selectedTab) : primaryTabs[index];
+            const tab = settings
+              ? selectedSlot === -1 && !workspace.settingsOpen
+                ? selectedTab
+                : (overflow ?? selectedTab)
+              : primaryTabs[index];
             if (!tab) return null;
             return (
               <Tabs.Screen

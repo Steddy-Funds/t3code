@@ -853,6 +853,7 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
             caller: { origin: "internal", threadId },
             mailId,
             said: { body: "Done.", questions: [] },
+            waitForMailbox: true,
           },
         ]);
       }),

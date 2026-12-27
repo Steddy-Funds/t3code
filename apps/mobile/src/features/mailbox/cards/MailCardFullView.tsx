@@ -14,7 +14,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -68,34 +68,36 @@ export function MailCardStackModal(props: {
       statusBarTranslucent
       onRequestClose={handleRequestClose}
     >
-      <View className="flex-1">
-        {stack.map((layer, index) => {
-          const active = index === stack.length - 1;
-          return (
-            <View
-              key={layer.entry.opening}
-              pointerEvents={active ? "auto" : "none"}
-              accessibilityElementsHidden={!active}
-              importantForAccessibility={active ? "auto" : "no-hide-descendants"}
-              style={[StyleSheet.absoluteFill, { zIndex: index }]}
-            >
-              <MailCardLayer
-                active={active}
-                stage={layer.entry.stage}
-                message={layer.message}
-                cardId={layer.entry.cardId}
-                card={layer.card}
-                opening={layer.entry.opening}
-                focus={layer.entry.focus}
-                layerActionsRef={active ? topActionsRef : undefined}
-                onOpenFull={onOpenFull}
-                onClose={onCloseTop}
-              />
-            </View>
-          );
-        })}
-        <MailTextCommentModalHost />
-      </View>
+      <SafeAreaProvider style={{ flex: 1 }}>
+        <View className="flex-1">
+          {stack.map((layer, index) => {
+            const active = index === stack.length - 1;
+            return (
+              <View
+                key={layer.entry.opening}
+                pointerEvents={active ? "auto" : "none"}
+                accessibilityElementsHidden={!active}
+                importantForAccessibility={active ? "auto" : "no-hide-descendants"}
+                style={[StyleSheet.absoluteFill, { zIndex: index }]}
+              >
+                <MailCardLayer
+                  active={active}
+                  stage={layer.entry.stage}
+                  message={layer.message}
+                  cardId={layer.entry.cardId}
+                  card={layer.card}
+                  opening={layer.entry.opening}
+                  focus={layer.entry.focus}
+                  layerActionsRef={active ? topActionsRef : undefined}
+                  onOpenFull={onOpenFull}
+                  onClose={onCloseTop}
+                />
+              </View>
+            );
+          })}
+          <MailTextCommentModalHost />
+        </View>
+      </SafeAreaProvider>
     </Modal>
   );
 }

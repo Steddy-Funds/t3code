@@ -97,7 +97,12 @@ describe("newWaitingMails", () => {
     });
     const next = {
       environmentId,
-      mails: [mail(1, open, until), mail(2, open, until), mail(3, open), mail(4, open)],
+      mails: [
+        mail(1, open, until),
+        mail(2, open, until),
+        { ...mail(3, open, until), broughtBack: true as const },
+        mail(4, open),
+      ],
     };
     const second = newWaitingMails(first.snapshot, next);
     expect(second.arrived).toEqual([mail(1, open, until), mail(2, open, until)]);

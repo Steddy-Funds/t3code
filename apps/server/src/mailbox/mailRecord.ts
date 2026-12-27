@@ -296,6 +296,7 @@ export const mailSummaryOf = ({
       status.state === "open" && waitingOnAgent !== undefined
         ? { ...status, waitingOnAgent }
         : status,
+    ...(standing.state === "open" && standing.broughtBack ? { broughtBack: true } : {}),
     ...(queuedAt === null ? {} : { queuedAt }),
   };
 };

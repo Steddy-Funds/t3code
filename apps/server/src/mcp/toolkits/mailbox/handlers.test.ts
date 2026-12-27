@@ -30,6 +30,7 @@ import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
 import { screenerChatOf } from "../../../mailbox/mailScreenerChat.ts";
 import * as MailScreening from "../../../mailbox/MailScreening.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as UserClock from "../../../userClock/UserClock.ts";
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -61,6 +62,7 @@ const outsideClient = {
 } as NonNullable<Client>;
 
 const harness = Effect.fnUntraced(function* (options?: {
+  readonly timeZone?: string;
   readonly as?: ThreadId;
   readonly runtimeMode?: RuntimeMode;
   readonly client?: Client;
@@ -85,6 +87,7 @@ const harness = Effect.fnUntraced(function* (options?: {
   const asked: Array<MailOutbox.MailCaller> = [];
   const decided: Array<Parameters<MailScreening.MailScreening["Service"]["decide"]>[0]> = [];
   const dependencies = yield* Layer.mergeAll(
+    UserClock.layerOf(options?.timeZone ? { timeZone: options.timeZone, hour12: false } : null),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
       requestNamespace: "provider:mail",
@@ -248,6 +251,37 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         mail: { mailbox: "Desk", status: { state: "waiting", atMailbox: true, deliverAt } },
         next: expect.stringContaining("Desk"),
       });
+    }),
+  );
+
+  it.effect(
+    "reads a first mail and replies on the user's clock across a daylight saving change",
+    () =>
+      Effect.gen(function* () {
+        const { call, sent, replied } = yield* harness({ timeZone: "America/Chicago" });
+        yield* call("t3_mail_send", { ...decision, deliverAt: "2026-10-30T08:00" });
+        yield* call("t3_mail", {
+          action: "reply",
+          mailId,
+          body: "Again?",
+          deliverAt: "2026-11-02T08:00:00.123",
+        });
+        expect(sent[0]?.draft.deliverAt).toBe("2026-10-30T13:00:00.000Z");
+        expect(replied[0]?.said.deliverAt).toBe("2026-11-02T14:00:00.123Z");
+      }),
+  );
+
+  it.effect("asks for an offset when no device has reported the user's clock", () =>
+    Effect.gen(function* () {
+      const { call, sent, replied } = yield* harness();
+      const deliverAt = "2026-11-02T08:00";
+      const failure = { code: "invalid_request", message: expect.stringContaining("offset") };
+      expect(yield* call("t3_mail_send", { ...decision, deliverAt })).toMatchObject(failure);
+      expect(
+        yield* call("t3_mail", { action: "reply", mailId, body: "Again?", deliverAt }),
+      ).toMatchObject(failure);
+      expect(sent).toEqual([]);
+      expect(replied).toEqual([]);
     }),
   );
 

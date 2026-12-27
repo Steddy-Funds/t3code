@@ -17,6 +17,7 @@ import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
 import { mailScreenedIn } from "../../../mailbox/mailScreenerChat.ts";
 import * as MailScreening from "../../../mailbox/MailScreening.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import { UserClock } from "../../../userClock/UserClock.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -27,7 +28,14 @@ import {
   unavailable,
 } from "../../threadAccess.ts";
 import { mailFilePath } from "./mailFilePath.ts";
-import { attachedPage, attachedPath, checkedDraft, checkedSaid, given } from "./mailToSend.ts";
+import {
+  attachedPage,
+  attachedPath,
+  checkedDraft,
+  checkedSaid,
+  deliveryTime,
+  given,
+} from "./mailToSend.ts";
 import { makeSandboxMailFiles } from "./sandboxMailFile.ts";
 import {
   MAIL_READ_ACTIONS,
@@ -267,6 +275,7 @@ const make = Effect.gen(function* () {
   const outbox = yield* MailOutbox.MailOutbox;
   const screening = yield* MailScreening.MailScreening;
   const projects = yield* ProjectService.ProjectService;
+  const clock = yield* UserClock;
   const sandboxFiles = yield* makeSandboxMailFiles;
   const context = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
@@ -310,7 +319,7 @@ const make = Effect.gen(function* () {
     });
     const attached = yield* Effect.forEach(files ?? [], attachFile);
     const parts = given({
-      deliverAt,
+      deliverAt: yield* deliveryTime(clock, deliverAt),
       questions,
       combined,
       actions,

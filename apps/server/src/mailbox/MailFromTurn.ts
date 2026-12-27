@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { isAutoSettlementCandidate } from "../orchestration-v2/ThreadSettlementService.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
 import * as UserClock from "../userClock/UserClock.ts";
 import { growingPause, keepDelivering } from "./deliveryLoop.ts";
 import { mailReminderMessage } from "./mailReminderMessage.ts";
@@ -58,6 +59,7 @@ const isSettled = (thread: OrchestrationV2ThreadShell) =>
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const terminals = yield* TerminalManager.TerminalManager;
 
   const reception = yield* makeThreadReception;
   const clock = yield* UserClock.UserClock;
@@ -228,11 +230,24 @@ const make = Effect.gen(function* () {
     if (hasOpenTasks || hasQueued || isRunning || thread.snoozedUntil != null) return over;
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     if (!isAutoSettlementCandidate(thread, now)) return over;
-    const { messages } = yield* threads.getThreadRecords(thread.id, ["messages"], {
-      messageRunIds: [run.id],
-      messageRoles: ["user"],
-    });
+    const { messages, runtimeRequests } = yield* threads.getThreadRecords(
+      thread.id,
+      ["messages", "runtimeRequests"],
+      {
+        messageRunIds: [run.id],
+        messageRoles: ["user"],
+        runtimeRequestStatuses: ["resolved"],
+      },
+    );
     if (messages.some((message) => message.id !== id)) return over;
+    if (
+      runtimeRequests.some(
+        ({ nodeId, kind }) =>
+          nodeId === run.rootNodeId && kind !== "dynamic_tool_call" && kind !== "auth_refresh",
+      )
+    )
+      return over;
+    if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return over;
     const restore = threads.dispatch({
       type: "thread.auto-settle",
       commandId: CommandId.make(`server:mail-reminder:settle:${reminder}`),

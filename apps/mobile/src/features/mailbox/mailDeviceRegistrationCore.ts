@@ -1,4 +1,4 @@
-import type { EnvironmentId, MailNotifications } from "@t3tools/contracts";
+import type { EnvironmentId, MailDevice, MailNotifications } from "@t3tools/contracts";
 
 import type { MailboxDeviceRegistrationRecord } from "../../persistence/mobile-storage";
 import type { IosApsEnvironment } from "./iosApsEnvironment";
@@ -46,12 +46,16 @@ export function connectedMailboxEnvironmentIds(
 }
 
 export function isValidApnsDeviceToken(token: string): boolean {
-  return token.length > 0 && token.length <= MAX_APNS_TOKEN_LENGTH && APNS_TOKEN_PATTERN.test(token);
+  return (
+    token.length > 0 && token.length <= MAX_APNS_TOKEN_LENGTH && APNS_TOKEN_PATTERN.test(token)
+  );
 }
 
 export function isValidMailBundleId(bundleId: string): boolean {
   return (
-    bundleId.length > 0 && bundleId.length <= MAX_BUNDLE_ID_LENGTH && BUNDLE_ID_PATTERN.test(bundleId)
+    bundleId.length > 0 &&
+    bundleId.length <= MAX_BUNDLE_ID_LENGTH &&
+    BUNDLE_ID_PATTERN.test(bundleId)
   );
 }
 
@@ -72,7 +76,13 @@ type MailDeviceSyncDecision =
   | { readonly kind: "noop" }
   | {
       readonly kind: "register";
-      readonly reason: "initial" | "updated" | "missing-token" | "expired" | "new-session" | "forced";
+      readonly reason:
+        | "initial"
+        | "updated"
+        | "missing-token"
+        | "expired"
+        | "new-session"
+        | "forced";
     }
   | { readonly kind: "mark-removed" }
   | { readonly kind: "clear-removed" };
@@ -104,8 +114,10 @@ export function decideMailDeviceSyncAction(input: {
     force,
   } = input;
   const listed =
-    notifications.devices.find((device) => device.kind === "iphone" && device.id === deviceId) ??
-    null;
+    notifications.devices.find(
+      (device): device is Extract<MailDevice, { readonly kind: "iphone" }> =>
+        device.kind === "iphone" && device.id === deviceId,
+    ) ?? null;
 
   if (force) {
     return { kind: "register", reason: "forced" };

@@ -68,19 +68,19 @@ describe("connectedMailboxEnvironmentIds", () => {
       {
         environmentId: ENV_A,
         label: "A",
-        settings: { environmentId: null, screenerThreadId: null },
+        settings: { environmentId: null, screenerThreadId: null, spendGuidelinesPath: null },
         connected: true,
       },
       {
         environmentId: ENV_B,
         label: "B",
-        settings: { environmentId: ENV_A, screenerThreadId: null },
+        settings: { environmentId: ENV_A, screenerThreadId: null, spendGuidelinesPath: null },
         connected: true,
       },
       {
         environmentId: ENV_C,
         label: "C",
-        settings: { environmentId: null, screenerThreadId: null },
+        settings: { environmentId: null, screenerThreadId: null, spendGuidelinesPath: null },
         connected: true,
       },
     ]);
@@ -90,13 +90,13 @@ describe("connectedMailboxEnvironmentIds", () => {
       {
         environmentId: ENV_A,
         label: "A",
-        settings: { environmentId: null, screenerThreadId: null },
+        settings: { environmentId: null, screenerThreadId: null, spendGuidelinesPath: null },
         connected: false,
       },
       {
         environmentId: ENV_B,
         label: "B",
-        settings: { environmentId: ENV_A, screenerThreadId: null },
+        settings: { environmentId: ENV_A, screenerThreadId: null, spendGuidelinesPath: null },
         connected: true,
       },
     ]);

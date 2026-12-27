@@ -9,7 +9,9 @@ let lastNativePushToken: string | null = null;
 let nativePushTokenRotations = 0;
 let inFlightLookup: Promise<string | null> | null = null;
 
-function normalizePlatformToken(token: { readonly type?: unknown; readonly data?: unknown } | null) {
+function normalizePlatformToken(
+  token: { readonly type?: unknown; readonly data?: unknown } | null,
+) {
   return token?.type === Platform.OS &&
     typeof token.data === "string" &&
     token.data.trim().length > 0
@@ -35,7 +37,7 @@ export function subscribeNativePushToken(listener: PushTokenListener): () => voi
       const normalized = normalizePlatformToken(token);
       if (normalized === null) return;
       observeNativePushToken(normalized);
-      for (const subscriber of [...listeners]) subscriber(normalized);
+      for (const subscriber of Array.from(listeners)) subscriber(normalized);
     });
   }
   return () => {

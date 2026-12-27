@@ -176,12 +176,10 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
     environmentId !== null &&
     (catalog.entries.has(environmentId) ||
       (mailbox.state === "ready" && mailbox.environmentId === environmentId));
-  const environmentMissing =
-    catalog.isReady && environmentId !== null && !hasTargetEnvironment;
+  const environmentMissing = catalog.isReady && environmentId !== null && !hasTargetEnvironment;
   const [rememberedState, setRememberedState] = useState<RememberedRouteBundleState | null>(null);
   const needsOtherMailbox =
-    hasTargetEnvironment &&
-    (mailbox.state !== "ready" || mailbox.environmentId !== environmentId);
+    hasTargetEnvironment && (mailbox.state !== "ready" || mailbox.environmentId !== environmentId);
   const otherMailbox = useAtomValue(
     needsOtherMailbox ? mailboxEnvironment.mailbox(environmentId) : EMPTY_MAILBOX_RESULT,
   );

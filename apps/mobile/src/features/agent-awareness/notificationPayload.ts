@@ -11,7 +11,9 @@ function requestFromNotificationResponse(response: unknown): Record<string, unkn
   return recordFromUnknown(notification.request);
 }
 
-function triggerPayloadFromRequest(request: Record<string, unknown>): Record<string, unknown> | null {
+function triggerPayloadFromRequest(
+  request: Record<string, unknown>,
+): Record<string, unknown> | null {
   const trigger = recordFromUnknown(request.trigger);
   return trigger === null ? null : recordFromUnknown(trigger.payload);
 }

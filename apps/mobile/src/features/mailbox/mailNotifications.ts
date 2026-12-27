@@ -106,8 +106,7 @@ const clearDeps = {
     return Platform.OS;
   },
   getPresentedNotifications: () => Notifications.getPresentedNotificationsAsync(),
-  dismissNotification: (identifier: string) =>
-    Notifications.dismissNotificationAsync(identifier),
+  dismissNotification: (identifier: string) => Notifications.dismissNotificationAsync(identifier),
   setBadgeCount: (badge: number) => Notifications.setBadgeCountAsync(badge),
   dismissNoticeFor: dismissMailArrivalNoticeFor,
 };

@@ -165,7 +165,9 @@ function resolveAppVariant(value: string | undefined): AppVariant {
   }
 }
 
-function resolveIosApsEnvironment(value: string | undefined): "development" | "production" | undefined {
+function resolveIosApsEnvironment(
+  value: string | undefined,
+): "development" | "production" | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
   if (trimmed === "development" || trimmed === "production") return trimmed;

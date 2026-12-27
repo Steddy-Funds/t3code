@@ -1,7 +1,9 @@
 import * as Schema from "effect/Schema";
 
 import {
+  ClientSurface,
   EnvironmentId,
+  ForwardCompatibleOptional,
   IsoDateTime,
   MessageId,
   NonBlankString,
@@ -202,6 +204,7 @@ export const PeerSignedQuoteMeta = Schema.Struct({
     createdBy: MessageAuthorActor,
     senderThreadId: Schema.optional(ThreadId),
   }),
+  clientSurface: ForwardCompatibleOptional(ClientSurface),
   laterFromSigner: Schema.optional(
     Schema.Struct({
       signed: NonNegativeInt,
@@ -223,6 +226,7 @@ export const PeerAttestedQuote = Schema.Struct({
     createdBy: MessageAuthorActor,
     senderThreadId: Schema.optional(ThreadId),
   }),
+  clientSurface: ForwardCompatibleOptional(ClientSurface),
   sentAt: IsoDateTime,
   answers: Schema.optional(Schema.Array(PeerAttestedQuoteAnswer)),
   focus: Schema.optional(Schema.String),
@@ -243,6 +247,7 @@ const QuotedFields = {
     createdBy: MessageAuthorActor,
     senderThreadId: Schema.optional(ThreadId),
   }),
+  clientSurface: ForwardCompatibleOptional(ClientSurface),
   signer: Schema.optional(QuotedSigner),
   removedKey: Schema.optional(QuotedRemovedKey),
   sentAt: IsoDateTime,

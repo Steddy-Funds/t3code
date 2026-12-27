@@ -1270,6 +1270,7 @@ it.live(
             messageId: "fired-message",
             text: "  Keep this text.\r\n",
             attachments: [],
+            clientSurface: "desktop",
             firedAt,
           };
           expect(await call("fire.send", fire)).toEqual({

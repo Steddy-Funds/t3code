@@ -64,13 +64,19 @@ export const LINK_ACCESS_CODES: ReadonlySet<OrchestratorMcpFailure["code"]> = ne
   "interaction_mode_escalation_denied",
 ]);
 
-export const passedOn = (theMail: string, { text, records }: MailReplyMessage, machine: string) => {
+export const passedOn = (
+  theMail: string,
+  { text, records }: MailReplyMessage,
+  machine: string,
+  surface?: MailUserMessage["surface"],
+) => {
   const [opening, _howToAnswer, ...rest] = projectComposerContextForProvider({
     text,
     records,
   }).split("\n");
+  const fromSurface = surface ? ` (sent from ${surface})` : "";
   return [
-    `The user answered ${theMail} from ${JSON.stringify(machine)}, before it moved here. T3 Code passes their answer on as it is. The mail can't be answered from here: to write to the user, send a new one with \`t3_mail_send\`.`,
+    `The user answered ${theMail} from ${JSON.stringify(machine)}${fromSurface}, before it moved here. T3 Code passes their answer on as it is. The mail can't be answered from here: to write to the user, send a new one with \`t3_mail_send\`.`,
     [opening, ...rest].map((line) => `> ${line}`.trimEnd()).join("\n"),
   ].join("\n\n");
 };
@@ -196,6 +202,7 @@ export const makeThreadReception = Effect.gen(function* () {
         threadId: thread.id,
         createdBy: "user",
         creationSource: surface === "mobile" ? "mobile" : "web",
+        clientSurface: surface,
         text,
         context: { version: 1, typedLength, records },
         attachments: [...attachments],
@@ -222,6 +229,7 @@ export const makeThreadReception = Effect.gen(function* () {
     message: string,
     noteWait: NoteWait = () => Effect.void,
     signed?: SignedReply,
+    surface?: MailUserMessage["surface"],
   ) {
     const there = {
       environmentId,
@@ -256,6 +264,18 @@ export const makeThreadReception = Effect.gen(function* () {
         clientRequestId,
         ...(carried === undefined ? {} : { quotes: [{ carried }] }),
       },
+      ...(carried !== undefined &&
+        signed !== undefined &&
+        surface !== undefined && {
+          peerSignedQuotesMeta: [
+            {
+              messageId: signed.signature.statement.id,
+              isOriginal: false,
+              author: { createdBy: "user" },
+              clientSurface: surface,
+            },
+          ],
+        }),
       success: OrchestratorMcpThreadSendResult,
     });
     const unarchive = peers.call({

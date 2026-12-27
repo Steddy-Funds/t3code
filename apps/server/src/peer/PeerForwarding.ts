@@ -372,6 +372,9 @@ const make = Effect.gen(function* () {
                 messageId: quote.source.messageId,
                 isOriginal: quote.found === "original",
                 author: quote.author,
+                ...(quote.clientSurface === undefined
+                  ? {}
+                  : { clientSurface: quote.clientSurface }),
                 laterFromSigner: quote.laterFromSigner,
                 ...(quote.chips !== undefined && quote.chips.length > 0
                   ? { chips: quote.chips }
@@ -382,6 +385,9 @@ const make = Effect.gen(function* () {
                 source: quote.source,
                 text: quote.text,
                 author: quote.author,
+                ...(quote.clientSurface === undefined
+                  ? {}
+                  : { clientSurface: quote.clientSurface }),
                 sentAt: quote.sentAt,
                 ...(quote.answers !== undefined && quote.answers.length > 0
                   ? {

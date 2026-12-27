@@ -1356,6 +1356,63 @@ describe("withMessageSenderNote", () => {
       feed,
     );
     expect(ordinaryPrompt).toBe("Actually staging");
+
+    expect(
+      withMessageSenderNote(
+        { createdBy: "user", creationSource: "mobile", clientSurface: "mobile", fired: true },
+        "Check deploy",
+      ),
+    ).toContain("[T3 Code: The user fired this message from mobile.");
+    expect(
+      withMessageSenderNote(
+        {
+          createdBy: "user",
+          creationSource: "mobile",
+          clientSurface: "mobile",
+        },
+        "Dictated note",
+      ),
+    ).toBe("[T3 Code: sent from mobile.]\n\nDictated note");
+    expect(
+      withMessageSenderNote(
+        {
+          createdBy: "user",
+          creationSource: "web",
+          clientSurface: "desktop",
+          context: {
+            version: 1,
+            records: [],
+            guest: {
+              guestMessageId: GuestMessageId.make("g2"),
+              shareId: GuestShareId.make("s2"),
+              name: "Sam",
+              text: "Hi",
+            },
+          },
+        },
+        "Hi",
+      ),
+    ).toBe("Hi");
+    expect(
+      withMessageSenderNote(
+        { createdBy: "user", creationSource: "web", clientSurface: "desktop" },
+        "Hi",
+        {
+          keys: [
+            {
+              fingerprint: "A".repeat(40),
+              person: "Alice",
+              github: ["alice"],
+              role: "person",
+              publicKey: "pub",
+              pinnedAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+              manuallyPinned: true,
+            },
+          ],
+          overrides: [],
+        },
+      ),
+    ).toBe("[T3 Code: unsigned, from a signed-in desktop client of this environment.]\n\nHi");
   });
 });
 

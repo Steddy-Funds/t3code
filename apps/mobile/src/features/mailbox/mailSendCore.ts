@@ -515,6 +515,7 @@ export function createMailSender(deps: MailSenderDeps) {
           const { message } = before;
           sendsHere([message.messageId]);
           const result = await postBatch(ref.environmentId, [message]);
+          if (result.state === "undecided") return { state: "unclear", what: "reply" };
           const undone = result.state === "taken" ? await wasUndoneSince(ref, message) : false;
           if (undone === null) return { state: "unclear", what: "reply" };
           if (!undone) return settle(message, result);
@@ -663,6 +664,7 @@ export function createMailSender(deps: MailSenderDeps) {
         if (isSameAgain) {
           sendsHere(before.mails.map(({ messageId }) => messageId));
           const result = await postBatch(environmentId, before.mails);
+          if (result.state === "undecided") return { state: "unclear", what: "reply" };
           const undone =
             result.state === "taken" ? await anyUndoneSince(environmentId, before.mails) : false;
           if (undone === null) return { state: "unclear", what: "reply" };

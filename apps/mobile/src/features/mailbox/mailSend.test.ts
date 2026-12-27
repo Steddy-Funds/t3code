@@ -134,6 +134,7 @@ describe("sendMailReply after a lost connection", () => {
     const outcomes: Array<MailCommandOutcome<MailHeldResult>> = [
       { _tag: "Unknown" },
       { _tag: "Failure", error: { _tag: "MailboxUnreachableError" } },
+      { _tag: "Failure", error: { _tag: "MailboxStorageError" } },
       { _tag: "Success", value: HELD },
     ];
 
@@ -188,7 +189,7 @@ describe("sendMailReply after a lost connection", () => {
     const reloaded = makeSender();
     const second = await reloaded.sender.sendMailReply(ref, mail, 1, typed);
     await reloaded.kept.flush();
-    expect(second.state).toBe("refused");
+    expect(second).toEqual({ state: "unclear", what: "reply" });
     expect(backing.raw).not.toBeNull();
     expect(cleared).toBe(0);
 
@@ -928,6 +929,7 @@ describe("batch send, delay, done, undo, and unclear batch persistence", () => {
     const outcomes: Array<MailCommandOutcome<MailHeldResult>> = [
       { _tag: "Unknown" },
       { _tag: "Failure", error: { _tag: "MailboxUnreachableError" } },
+      { _tag: "Failure", error: { _tag: "MailboxStorageError" } },
       { _tag: "Success", value: HELD },
     ];
 
@@ -1009,7 +1011,20 @@ describe("batch send, delay, done, undo, and unclear batch persistence", () => {
       entries,
     });
     await restarted.unclearV2.flush();
-    expect(offlineRetry.state).toBe("refused");
+    expect(offlineRetry).toEqual({ state: "unclear", what: "reply" });
+    expect(v2Backing.raw).not.toBeNull();
+    expect(sendStates.slice(-2)).toEqual([
+      { mailId: mailIdA, sending: false, deferDiskLoad: true },
+      { mailId: mailIdB, sending: false, deferDiskLoad: true },
+    ]);
+
+    const storageRetry = await restarted.sender.sendMailBatch({
+      environmentId: ref.environmentId,
+      bundleId: "bundle-v2",
+      entries,
+    });
+    await restarted.unclearV2.flush();
+    expect(storageRetry).toEqual({ state: "unclear", what: "reply" });
     expect(v2Backing.raw).not.toBeNull();
     expect(sendStates.slice(-2)).toEqual([
       { mailId: mailIdA, sending: false, deferDiskLoad: true },
@@ -1030,8 +1045,9 @@ describe("batch send, delay, done, undo, and unclear batch persistence", () => {
       { mailId: mailIdA, sending: false, deferDiskLoad: false },
       { mailId: mailIdB, sending: false, deferDiskLoad: false },
     ]);
-    expect(postedBatches).toHaveLength(3);
+    expect(postedBatches).toHaveLength(4);
     expect(postedBatches.map((batch) => batch.map(({ messageId }) => messageId))).toEqual([
+      [MailMessageId.make(uuidOf(400)), MailMessageId.make(uuidOf(401))],
       [MailMessageId.make(uuidOf(400)), MailMessageId.make(uuidOf(401))],
       [MailMessageId.make(uuidOf(400)), MailMessageId.make(uuidOf(401))],
       [MailMessageId.make(uuidOf(400)), MailMessageId.make(uuidOf(401))],

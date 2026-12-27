@@ -80,12 +80,14 @@ it("never claims arrival for a pending, failed, held, or future state", () => {
   expect(fireDestinations([{ ...sent, state: "failed" }], mSource)).toMatchObject([
     { label: "Not delivered to New topic", open: null, movable: { candidates: [candidate] } },
   ]);
-  expect(fireDestinations([{ ...sent, state: "held" }], mSource)[0]?.label).toBe(
-    "Waiting for New topic",
-  );
-  expect(fireDestinations([{ ...sent, state: null }], mSource)[0]?.label).toBe(
-    "Delivery status unknown for New topic",
-  );
+  expect(fireDestinations([{ ...sent, state: "held" }], mSource)[0]).toMatchObject({
+    label: "Waiting for New topic",
+    movable: null,
+  });
+  expect(fireDestinations([{ ...sent, state: null }], mSource)[0]).toMatchObject({
+    label: "Delivery status unknown for New topic",
+    movable: null,
+  });
 });
 
 it("counts a message once when a delivery is held, fails or needs help, and clears after recovery", () => {

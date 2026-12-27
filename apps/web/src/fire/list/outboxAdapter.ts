@@ -61,7 +61,7 @@ interface FireOutbox {
     readonly edit: (id: string, patch: Partial<FireEntry>) => Promise<unknown>;
     readonly shelve: EntryAction;
     readonly remove: EntryAction;
-    readonly restore: EntryAction;
+    readonly restore: (id: string) => Promise<FireEntry | undefined>;
     readonly fire: EntryAction;
     readonly retry: EntryAction;
     readonly sendUnsigned: EntryAction;
@@ -95,7 +95,9 @@ export function isLocallyFiredThread(id: ThreadId): boolean {
     return (
       typeof value.at === "number" &&
       Date.now() - value.at < 86_400_000 &&
-      (!("tabId" in value) || value.tabId === sessionStorage.getItem("t3:fire:tab-id"))
+      (!("tabId" in value) ||
+        (typeof value.tabId === "string" &&
+          value.tabId === sessionStorage.getItem("t3:fire:tab-id")))
     );
   } catch {
     return false;

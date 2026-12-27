@@ -5,6 +5,7 @@ export interface FireResultNotice {
   readonly key: string;
   readonly origin: ScopedThreadRef;
   readonly delivery: FireDelivery;
+  readonly deliveries: readonly FireDelivery[];
 }
 
 export function pendingFireResults(
@@ -21,7 +22,7 @@ export function pendingFireResults(
       const key = JSON.stringify([environmentId, source.id, delivery.id, delivery.state]);
       if (seen.has(key)) continue;
       if (!local(source.id)) break;
-      pending.push({ key, origin, delivery });
+      pending.push({ key, origin, delivery, deliveries: source.fired.deliveries });
     }
   }
   return pending.sort((a, b) => a.delivery.at.localeCompare(b.delivery.at));

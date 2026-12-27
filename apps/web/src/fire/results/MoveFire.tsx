@@ -13,6 +13,7 @@ import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { refreshFireHistory } from "../list/useFireShelf";
@@ -38,7 +39,8 @@ export function MoveFire({
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const candidates = delivery.candidates?.slice(0, 2);
-  if (!candidates?.length || delivery.state === "moved") return null;
+  if (!allowed || !candidates?.length || (delivery.state !== "sent" && delivery.state !== "failed"))
+    return null;
   const choose = async (candidate: ThreadPlace) => {
     if (busy || !allowed) return;
     setBusy(true);
@@ -60,7 +62,7 @@ export function MoveFire({
   };
 
   const choices = (
-    <div className="flex min-w-0 flex-wrap items-center gap-1">
+    <span className="flex min-w-0 flex-wrap items-center gap-1">
       <span className="me-1 text-xs text-muted-foreground">{gt`Move to`}</span>
       {candidates.map((candidate) => (
         <Button
@@ -68,28 +70,36 @@ export function MoveFire({
           className="max-w-full"
           variant="outline"
           size="xs"
-          disabled={!allowed || busy}
+          disabled={busy}
           onClick={() => void choose(candidate)}
         >
           <span className="truncate">{candidate.title || gt`Untitled thread`}</span>
         </Button>
       ))}
       {error ? (
-        <p role="alert" className="w-full text-xs wrap-anywhere text-destructive-foreground">
+        <span
+          role="alert"
+          className="block w-full text-xs wrap-anywhere text-destructive-foreground"
+        >
           {error}
-        </p>
+        </span>
       ) : null}
-    </div>
+    </span>
   );
   return inline ? (
     choices
   ) : (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={<Button variant="ghost-muted" size="icon-sm" aria-label={gt`Move to`} />}
+      <SharedTooltipTrigger
+        label={gt`Move to`}
+        render={
+          <PopoverTrigger
+            render={<Button variant="ghost-muted" size="icon-sm" aria-label={gt`Move to`} />}
+          />
+        }
       >
         <ArrowRightIcon aria-hidden />
-      </PopoverTrigger>
+      </SharedTooltipTrigger>
       <PopoverPopup align="end" aria-label={gt`Move to`}>
         <div className="w-max max-w-[min(18rem,calc(100vw-4rem))]">{choices}</div>
       </PopoverPopup>

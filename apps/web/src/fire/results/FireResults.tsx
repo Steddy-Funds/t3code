@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { fireDestinations } from "@t3tools/client-runtime/fire/presentation";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { SendIcon } from "lucide-react";
+import { SendIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { toastManager } from "~/components/ui/toast";
@@ -69,7 +69,9 @@ function FireNotice({
     delivery.state === "failed" ? origin : delivery.to,
   );
   const title = delivery.to.title || gt`Untitled thread`;
-  const destination = fireDestinations([delivery], messages)[0]!;
+  const destination = fireDestinations(result.deliveries, messages).find(
+    (row) => row.id === delivery.id,
+  )!;
   const show = delivery.state === "sent" ? delivery.show : undefined;
   const toastId = useRef<string | null>(null);
   const handled = useRef(false);
@@ -102,7 +104,12 @@ function FireNotice({
       ) : undefined,
       actionProps: { children: gt`Open`, onClick: open },
       data: {
-        leadingIcon: <SendIcon aria-hidden className="size-4 text-muted-foreground" />,
+        leadingIcon:
+          delivery.state === "failed" ? (
+            <TriangleAlertIcon aria-hidden className="size-4 text-destructive" />
+          ) : (
+            <SendIcon aria-hidden className="size-4 text-muted-foreground" />
+          ),
         ...(show === undefined && { dismissAfterVisibleMs: VISIBLE_MS }),
       },
       onClose: () => {

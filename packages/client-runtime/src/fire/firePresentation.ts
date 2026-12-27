@@ -57,7 +57,8 @@ export function fireDestinations(deliveries: ReadonlyArray<FireDelivery>, m: M):
       id,
       label,
       open: state === "failed" ? null : to,
-      movable: delivery.candidates?.length ? delivery : null,
+      movable:
+        (state === "sent" || state === "failed") && delivery.candidates?.length ? delivery : null,
     });
   }
   return rows;

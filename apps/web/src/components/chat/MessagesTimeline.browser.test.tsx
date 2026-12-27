@@ -3442,8 +3442,8 @@ describe("a message delivered by a fired thread", () => {
   };
   const wrapped = formatComposerContextReference(quote);
 
-  it.each([1, 3])(
-    "shows the quote's proof, view and pictures with %i of 3 passed",
+  it.each([1, 3, "files only"] as const)(
+    "shows the quote's proof, view and pictures with screenshot metadata %s",
     async (passed) => {
       using registry = new DisposableStack();
       const atoms = AtomRegistry.make();
@@ -3475,7 +3475,24 @@ describe("a message delivered by a fired thread", () => {
         creationSource: "mcp",
         context: {
           version: 1,
-          records: [view, shot, { ...quote, fired: { ...fired, screenshots: { passed, of: 3 } } }],
+          records: [
+            view,
+            shot,
+            {
+              ...quote,
+              fired: {
+                ...fired,
+                ...(passed === "files only"
+                  ? {
+                      leftOut: ["albums", "recent"].map((name) => ({
+                        name,
+                        sha256: "a".repeat(64),
+                      })),
+                    }
+                  : { screenshots: { passed, of: 3 } }),
+              },
+            },
+          ],
         },
         attachments: [
           {

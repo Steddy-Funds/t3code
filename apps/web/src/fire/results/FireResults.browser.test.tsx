@@ -55,7 +55,7 @@ const delivery: FireDelivery = {
   candidates: [candidate],
 };
 
-function fixture(id: string, deliveries: readonly FireDelivery[], local = true) {
+function fixture(id: string, deliveries: readonly FireDelivery[], local = true, allowMove = true) {
   const key = "t3:fire:origin-threads";
   vi.setSystemTime(at);
   if (local) localStorage.setItem(key, JSON.stringify({ [id]: Date.parse(at) }));
@@ -80,7 +80,7 @@ function fixture(id: string, deliveries: readonly FireDelivery[], local = true) 
           ],
         ]),
       ],
-      [fireMove.permissionAtom(environmentId), true],
+      [fireMove.permissionAtom(environmentId), allowMove],
     ],
   });
   const release = registry.mount(fireMove.permissionAtom(environmentId));
@@ -148,6 +148,18 @@ it.each([false, true])(
     expect(app.router.state.location.pathname).toBe("/studio/release");
   },
 );
+
+it("describes the replacement of a moved delivery without repeating its former notice", async () => {
+  using _focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  using app = fixture("replaced", [
+    { ...delivery, state: "moved", id: FireDeliveryId.make("old"), movedTo: delivery.id },
+    { ...delivery, candidates: [] },
+  ]);
+  await using screen = await render(app.ui, { router: false });
+  await expect.element(page.getByText("Moved to Photo upload")).toBeInTheDocument();
+  expect(screen.container.querySelector('[data-sidebar-row="fire:attention"]')).toBeNull();
+  expect(document.body.textContent).not.toContain("Added to Photo upload");
+});
 
 it("holds a failure while away and opens its origin instead of the failed destination", async () => {
   using focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
@@ -305,4 +317,17 @@ it("makes another client's delivery searchable in the list without opening it or
   await page.getByRole("button", { name: /Keep the last album/ }).click();
   await expect.poll(() => app.router.state.location.pathname).toBe("/studio/photo");
   expect(pendingThreadMessageJump(scopedThreadKey(copy))?.messageId).toBe(copy.messageId);
+});
+
+it("hides Move to when the user lacks fire.move permission", async () => {
+  using _focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  using app = fixture("no-move", [delivery], true, false);
+  await using screen = await render(app.ui, { router: false });
+  await expect.element(page.getByText("Added to Photo upload")).toBeInTheDocument();
+  expect(document.body.textContent).not.toContain("Move to");
+  expect(document.body.textContent).not.toContain("Holiday hours");
+  await act(() => openFiredMessagesList());
+  await expect.element(page.getByText("Keep the last album")).toBeInTheDocument();
+  expect(screen.container.querySelector('[aria-label="Move to"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Move to"]')).toBeNull();
 });

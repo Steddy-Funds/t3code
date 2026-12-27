@@ -7,6 +7,7 @@ import { ChevronDownIcon } from "lucide-react";
 
 import { RelativeTimeLabel } from "~/components/sidebar/SidebarThreadRow";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 import type { useFireShelf } from "./useFireShelf";
 
@@ -86,13 +87,24 @@ export function FireShelf({
       destinations.map((row) => row.label).join(" · ") || fireRoutingStatus(item.source, m);
     return (
       <li key={item.key} className="mx-0.5 min-w-0 list-none">
-        <button
-          type="button"
-          data-sidebar-row={item.key}
-          data-sidebar-parent="shelf:fire"
-          aria-current={routeKey === scopedThreadKey(origin) ? "page" : undefined}
-          onClick={() => onOpen(origin)}
-          className="flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sidebar-foreground hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-current:bg-sidebar-row-active"
+        <SharedTooltipTrigger
+          label={
+            <span className="block max-w-72 whitespace-normal wrap-anywhere">
+              {title} · {subtitle}
+            </span>
+          }
+          onlyWhenTruncated
+          side="right"
+          render={
+            <button
+              type="button"
+              data-sidebar-row={item.key}
+              data-sidebar-parent="shelf:fire"
+              aria-current={routeKey === scopedThreadKey(origin) ? "page" : undefined}
+              onClick={() => onOpen(origin)}
+              className="flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sidebar-foreground hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-current:bg-sidebar-row-active"
+            />
+          }
         >
           <span className="flex w-full min-w-0 items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-sm">{title}</span>
@@ -104,7 +116,7 @@ export function FireShelf({
             </time>
           </span>
           <span className="w-full truncate text-xs text-sidebar-muted-foreground">{subtitle}</span>
-        </button>
+        </SharedTooltipTrigger>
       </li>
     );
   });

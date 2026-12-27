@@ -1338,6 +1338,7 @@ function UserTimelineRow({
   );
   const standingMark = fired ? (
     <FiredMessageDetails
+      pictureCount={userImages.length}
       fired={fired}
       environmentId={ctx.activeThreadEnvironmentId}
       timestampFormat={ctx.timestampFormat}

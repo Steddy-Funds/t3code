@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import { ChevronRightIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 
-import { useServerConfigs } from "~/state/entities";
 import { fireAttentionItems } from "./attention";
 import { openFiredMessagesList } from "./index";
 import { useFireEntries } from "./outboxAdapter";
@@ -11,13 +10,8 @@ import { liveFiresAtom } from "./useFireShelf";
 export function FireAttentionRow() {
   const entries = useFireEntries();
   const threads = useAtomValue(liveFiresAtom);
-  const configs = useServerConfigs();
   const { waiting, stuck } = fireAttentionItems(entries, threads);
-  if (!waiting.length && !stuck.length) {
-    return Array.from(configs.values()).some((config) => config.environment.capabilities.fire) ? (
-      <div className="h-6 shrink-0" aria-hidden />
-    ) : null;
-  }
+  if (!waiting.length && !stuck.length) return null;
   return <FireAttentionButton waiting={waiting.length} stuck={stuck.length} />;
 }
 
@@ -31,7 +25,7 @@ function FireAttentionButton({ waiting, stuck }: { waiting: number; stuck: numbe
       onClick={openFiredMessagesList}
     >
       {stuck ? (
-        <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-destructive-foreground" />
+        <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-destructive" />
       ) : (
         <SendIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
       )}

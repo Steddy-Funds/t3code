@@ -25,7 +25,7 @@ export function FireViewChip({ view, copyMarkdown }: { view: ViewChip; copyMarkd
     [gt`From`, mail?.from?.title],
     [gt`Page`, details.page],
     [gt`Side panel`, side?.showing],
-    [gt`Terminal`, terminal?.focused ? gt`In focus` : null],
+    [gt`Terminal`, terminal ? (terminal.focused ? gt`In focus` : gt`Open`) : null],
     [
       gt`Other threads`,
       details.threadsInView

@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { RelativeTimeLabel } from "~/components/sidebar/SidebarThreadRow";
 import { Button } from "~/components/ui/button";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { toastManager } from "~/components/ui/toast";
 import { navigateToIdentitySettings, useSignedMessagesOnly } from "~/state/signedMessages";
 import { editWaitingEntry, fireEntries, type FireEntry } from "./outboxAdapter";
@@ -65,8 +66,8 @@ export function LocalFireRow({
     setBusy(true);
     try {
       if (action === "edit") {
-        close();
         await editWaitingEntry(entry.id);
+        close();
       } else {
         const result = await fireEntries[action](entry.id);
         if (action === "remove" && result !== false) onDeleted(entry.id);
@@ -125,24 +126,34 @@ export function LocalFireRow({
       )}
       {entry.state !== "sending" ? (
         <div className="col-start-2 row-start-1 flex items-center justify-end">
-          <Button
-            size="icon-sm"
-            variant="ghost-muted"
-            disabled={locked}
-            aria-label={gt`Edit waiting message`}
-            onClick={() => void act("edit")}
+          <SharedTooltipTrigger
+            label={gt`Edit waiting message`}
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost-muted"
+                disabled={locked}
+                aria-label={gt`Edit waiting message`}
+                onClick={() => void act("edit")}
+              />
+            }
           >
             <PencilIcon aria-hidden />
-          </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost-destructive"
-            disabled={locked}
-            aria-label={gt`Delete waiting message`}
-            onClick={() => void act("remove")}
+          </SharedTooltipTrigger>
+          <SharedTooltipTrigger
+            label={gt`Delete waiting message`}
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost-destructive"
+                disabled={locked}
+                aria-label={gt`Delete waiting message`}
+                onClick={() => void act("remove")}
+              />
+            }
           >
             <Trash2Icon aria-hidden />
-          </Button>
+          </SharedTooltipTrigger>
         </div>
       ) : null}
     </li>

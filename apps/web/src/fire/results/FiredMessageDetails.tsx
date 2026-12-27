@@ -24,10 +24,12 @@ type FiredMessage = NonNullable<ReturnType<typeof resolveUserMessagePresentation
 
 export function FiredMessageDetails({
   environmentId,
+  pictureCount,
   fired,
   timestampFormat,
 }: {
   environmentId: EnvironmentId;
+  pictureCount: number;
   fired: FiredMessage;
   timestampFormat: TimestampFormat;
 }) {
@@ -50,8 +52,10 @@ export function FiredMessageDetails({
   const origin = useFireTarget(environmentId, from);
   const machine = useEnvironment(from.environmentId)?.label ?? origin.linked?.label;
   const time = formatDayAwareTimestamp(fired.firedAt, timestampFormat, undefined, undefined, m);
-  const total = screenshots?.of ?? 0;
-  const leftOut = total - (screenshots?.passed ?? 0);
+  const leftOut = screenshots
+    ? Math.max(0, screenshots.of - screenshots.passed)
+    : (fired.leftOut?.length ?? 0);
+  const total = screenshots?.of ?? pictureCount + leftOut;
   const person = display.rosterKey?.person ?? quote.signer?.person;
   const signed =
     display.effectiveStanding === "bad_signature"

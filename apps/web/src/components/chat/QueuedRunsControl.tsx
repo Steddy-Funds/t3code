@@ -754,6 +754,7 @@ function QueuedMessage(props: {
         <>
           <FiredView records={props.message?.context?.records} summaries={fired.quote.chips} />
           <FiredMessageDetails
+            pictureCount={props.thumbnails.length}
             fired={fired}
             environmentId={props.environmentId}
             timestampFormat={props.timestampFormat}

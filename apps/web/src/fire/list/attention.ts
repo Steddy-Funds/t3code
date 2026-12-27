@@ -42,6 +42,7 @@ export function fireAttentionItems(
     const failed =
       entry.state === "not_signed" ||
       entry.state === "untranscribed" ||
+      entry.sendError !== undefined ||
       entry.signedOnly !== undefined;
     (failed ? stuck : waiting).push({ type: "local", key: entry.id, entry });
   }

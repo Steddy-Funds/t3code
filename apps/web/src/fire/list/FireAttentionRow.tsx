@@ -14,7 +14,7 @@ export function FireAttentionRow() {
   return <FireAttentionButton waiting={waiting.length} stuck={stuck.length} />;
 }
 
-export function FireAttentionButton({ waiting, stuck }: { waiting: number; stuck: number }) {
+function FireAttentionButton({ waiting, stuck }: { waiting: number; stuck: number }) {
   const gt = useGT();
   if (!waiting && !stuck) return null;
   return (

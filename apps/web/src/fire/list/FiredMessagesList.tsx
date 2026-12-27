@@ -133,7 +133,7 @@ function DeletedFire({ id, onUndo }: { id: string; onUndo: () => void }) {
     setPending(true);
     try {
       const restored = await fireEntries.restore(id);
-      if (restored === false) setFailed(true);
+      if (!restored) setFailed(true);
       else onUndo();
     } catch {
       setFailed(true);
@@ -157,7 +157,7 @@ function DeletedFire({ id, onUndo }: { id: string; onUndo: () => void }) {
   );
 }
 
-export function FiredMessagesList({ close, drafts }: { close: () => void; drafts?: ReactNode }) {
+function FiredMessagesList({ close, drafts }: { close: () => void; drafts?: ReactNode }) {
   const gt = useGT();
   const configs = useServerConfigs();
   const live = useAtomValue(liveFiresAtom);

@@ -35,6 +35,7 @@ export interface FireEntry {
   readonly recordingDurationMs?: number;
   readonly transcriptionError?: string;
   readonly signingError?: string;
+  readonly sendError?: string;
   readonly signedOnly?: SignedOnlyRejection;
   readonly viewLeftOut?: readonly string[];
   readonly pictures: readonly FireEntryPicture[];

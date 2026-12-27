@@ -43,7 +43,7 @@ export function LocalFireRow({
         : gt`Couldn't sign`
       : transcriptionFailed
         ? entry.transcriptionError || gt`Couldn't transcribe the recording`
-        : null;
+        : entry.sendError || null;
   const status =
     entry.state === "sending"
       ? gt`Sending…`
@@ -92,17 +92,11 @@ export function LocalFireRow({
             <RelativeTimeLabel timestamp={entry.input.firedAt} />
           </time>
         </div>
-        <p
-          className={
-            error
-              ? "text-xs wrap-anywhere text-destructive-foreground"
-              : "text-xs wrap-anywhere text-muted-foreground"
-          }
-        >
-          {error ?? status}
-        </p>
         {error ? (
-          <div className="flex flex-wrap gap-1 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/5 p-2">
+            <p className="min-w-0 flex-auto text-xs wrap-anywhere text-destructive-foreground">
+              {error}
+            </p>
             {signedOnly ? (
               <Button
                 size="xs"
@@ -124,7 +118,9 @@ export function LocalFireRow({
               {transcriptionFailed ? gt`Retry` : gt`Try again`}
             </Button>
           </div>
-        ) : null}
+        ) : (
+          <p className="text-xs wrap-anywhere text-muted-foreground">{status}</p>
+        )}
       </div>
       {entry.state !== "sending" ? (
         <div className="flex shrink-0 items-center">

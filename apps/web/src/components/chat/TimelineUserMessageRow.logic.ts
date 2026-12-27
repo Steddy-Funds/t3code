@@ -33,7 +33,11 @@ export function firedMessageWords(text: string): string {
   const words = replaceComposerContextReferences(text, (ref) =>
     ref.kind === "view" || ref.kind === "image" ? "" : ref.source,
   );
-  return words === text ? words : words.trim();
+  if (words === text) return text;
+  const endOfHeader = words.indexOf("\n");
+  return endOfHeader >= 0 && !words.slice(0, endOfHeader).trim()
+    ? words.slice(endOfHeader + 1)
+    : words.trim();
 }
 
 export function timelineUserMessage(message: ChatMessage) {

@@ -21,12 +21,14 @@ export function refreshFireHistory(environmentId: EnvironmentId) {
   appAtomRegistry.update(revisionAtom(environmentId), (revision) => revision + 1);
 }
 
-export const { liveFiresAtom, shelfAtom } = createFireShelfAtoms(connectionAtomRuntime, {
+const { liveFiresAtom, shelfAtom } = createFireShelfAtoms(connectionAtomRuntime, {
   navigationThreadShellsAtom: environmentThreadShells.navigationThreadShellsAtom,
   shellStateValueAtom: environmentShell.stateValueAtom,
   configValueAtom: serverEnvironment.configValueAtom,
   revisionAtom,
 });
+
+export { liveFiresAtom };
 
 export function useFireShelf(scopes: readonly OlderSettledScope[], expanded = false) {
   const sorted = sortOlderSettledScopes(scopes);

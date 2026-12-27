@@ -43,6 +43,7 @@ it("counts a local send only once across acknowledgements and keeps deleted item
     localEntry("Already fired", { state: "sending", input: localEntry("received").input }),
     localEntry("Draft", { state: "draft" }),
     localEntry("Removed", { deletedAt: at }),
+    localEntry("Refused", { sendError: "This thread is no longer available." }),
     localEntry("Locked", { state: "not_signed", signingError: "Keychain is locked." }),
     localEntry("Unsigned", { state: "not_signed", signedOnly: { reason: "unsigned" } }),
   ];
@@ -50,6 +51,7 @@ it("counts a local send only once across acknowledgements and keeps deleted item
   expect(waiting.map((item) => item.key)).toEqual(["Ask the import checker"]);
   expect(stuck).toMatchObject([
     { type: "list-fired-thread", source: { id: "received" } },
+    { key: "Refused" },
     { key: "Locked" },
     { key: "Unsigned" },
   ]);

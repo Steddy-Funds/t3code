@@ -87,8 +87,8 @@ const body = draftFields.body.annotate({
 const cards = Schema.Record(Schema.String, MailCard).check(Schema.isPropertyNames(MailCardId));
 
 const saidParameters = {
-  deliverAt: Schema.optional(draftFields.deliverAt.schema).annotate({
-    description: "ISO with offset. Send now. The mailbox holds it until then.",
+  deliverAt: Schema.optional(Schema.String).annotate({
+    description: "ISO. No offset means the user's clock. Send now for then.",
   }),
   panel: Schema.optional(draftFields.panel.schema).annotate({
     description:

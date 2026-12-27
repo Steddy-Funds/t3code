@@ -117,22 +117,23 @@ const make = Effect.gen(function* () {
   const afterRefusal = Effect.fn("MailCourier.afterRefusal")(function* (
     mailbox: EnvironmentId,
     { id: messageId, mailId }: OutboxStore.OutgoingSaid,
-    { refused }: MailRefusedError,
+    { refused, replyRefused }: MailRefusedError,
   ) {
-    switch (refused) {
-      case "mail_not_found":
-        yield* lost(mailbox, [mailId]);
-        return "next_mail" as const;
-      case "mail_closed":
-      case "message_id_reused":
-      case "reply_refused":
-        yield* store.refused(messageId, yield* nowIso).pipe(store.change("courier.refused"));
-        yield* files.drop(messageId);
-        return "next_message" as const;
-      default:
-        yield* Effect.logWarning("the mailbox can't take this message", { mailId, refused });
-        return "too_old" as const;
+    if (refused === "mail_not_found") {
+      yield* lost(mailbox, [mailId]);
+      return "next_mail" as const;
     }
+    if (
+      refused === "mail_closed" ||
+      refused === "message_id_reused" ||
+      (refused === "invalid_mail" && replyRefused)
+    ) {
+      yield* store.refused(messageId, yield* nowIso).pipe(store.change("courier.refused"));
+      yield* files.drop(messageId);
+      return "next_message" as const;
+    }
+    yield* Effect.logWarning("the mailbox can't take this message", { mailId, refused });
+    return "too_old" as const;
   });
 
   const say = Effect.fn("MailCourier.say")(

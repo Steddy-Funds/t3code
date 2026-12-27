@@ -43,6 +43,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as UserClock from "../userClock/UserClock.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -205,6 +206,7 @@ export const senderMachine = ({
 }: SenderMachine = {}) =>
   Effect.gen(function* () {
     const wire: Wire = { state: "up", calls: [] };
+    const busyTerminals = new Set<string>();
     const thread = { title: "Paint the door", hasQuestion: false };
     const received: Array<Command> = [];
     const dispatches = yield* Queue.unbounded<Command>();
@@ -216,6 +218,9 @@ export const senderMachine = ({
           Layer.provide(T3ProjectFileLoader.layer),
         ),
         WorkspacePaths.layer,
+        Layer.succeed(TerminalManager.TerminalManager, {
+          hasActiveSubprocess: ({ threadId }) => Effect.succeed(busyTerminals.has(threadId)),
+        } as TerminalManager.TerminalManager["Service"]),
         layerWire(wire),
         layerWorkspace(
           threads ?? threadsTitled(thread, received, dispatches),
@@ -287,6 +292,7 @@ export const senderMachine = ({
 
     return {
       wire,
+      busyTerminals,
       thread,
       received,
       dispatches,

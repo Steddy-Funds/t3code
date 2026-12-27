@@ -1,7 +1,6 @@
 import type {
   MailAlreadyClosedError,
   MailboxStorageError,
-  MailFileProgress,
   MailMessageIdReusedError,
   MailNotFoundError,
   MailReplyRefusedError,
@@ -25,19 +24,17 @@ const REFUSED = {
   MailNotFoundError: "mail_not_found",
   MailMessageIdReusedError: "message_id_reused",
   MailAlreadyClosedError: "mail_closed",
-  MailReplyRefusedError: "reply_refused",
+  MailReplyRefusedError: "invalid_mail",
   MailFileOffsetError: "wrong_offset",
   MailFileSpoiltError: "wrong_hash",
   MailboxStorageError: "not_available",
 } as const satisfies Record<MailArrivalError["_tag"], Refused>;
 
-export interface MailRefusal {
-  readonly refused: Refused;
-  readonly file?: MailFileProgress;
-}
+export type MailRefusal = MailRouteRefusal;
 
 export const refusalOf = (error: MailArrivalError): MailRefusal => ({
   refused: REFUSED[error._tag],
+  ...(error._tag === "MailReplyRefusedError" ? { replyRefused: true } : {}),
   ...(error._tag === "MailFileOffsetError" ? { file: error.progress } : {}),
 });
 
@@ -49,7 +46,6 @@ export const REFUSAL_STATUS = {
   file_not_found: 404,
   mail_closed: 409,
   message_id_reused: 409,
-  reply_refused: 409,
   wrong_offset: 409,
   wrong_hash: 422,
   not_available: 503,

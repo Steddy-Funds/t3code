@@ -33,9 +33,14 @@ export function newWaitingMails(
     return { snapshot, arrived: [] };
   }
   const arrived = next.mails.filter((mail) => {
-    if (!mailNeedsAttention(mail)) return false;
+    if (!mailNeedsAttention(mail) || mail.broughtBack) return false;
     const before = previous.states.get(mail.id);
-    if (before === undefined || before.status.state === "incoming") return true;
+    if (
+      before === undefined ||
+      before.status.state === "incoming" ||
+      before.status.state === "closed"
+    )
+      return true;
     if (before.status.state === "delayed") return mail.queuedAt === before.status.until;
     return mail.queuedAt !== before.queuedAt;
   });

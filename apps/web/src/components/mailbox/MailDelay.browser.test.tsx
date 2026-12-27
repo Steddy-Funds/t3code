@@ -235,6 +235,51 @@ describe("putting mail off", () => {
     expect(harness.closedRequests).toEqual([]);
   });
 
+  it.each(["answered", "done"] as const)(
+    "shows a waiting reply only in Delayed after %s and brings it back by id",
+    async (outcome) => {
+      await using _desktop = await desktopViewport();
+      vi.setSystemTime(new Date(now));
+      using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+      const waitingReply = {
+        id: MailMessageId.make("00000000-0000-4000-8000-000000000092"),
+        deliverAt: until,
+      };
+      const closed = {
+        ...first,
+        revision: 2,
+        status: { state: "closed", outcome, closedAt: now },
+        waitingReply,
+      } as const;
+      using harness = createMailboxHarness({ closedWithWaitingReply: [closed] }, [
+        ["", { mails: [closed], icons: {}, nextCursor: null }],
+      ]);
+      const app = createMailboxApp(harness, "/mailbox");
+      await using screen = await render(app.element, { router: false });
+      await expect.element(screen.getByText("Waiting: 0")).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Answered", exact: true }));
+      await expect.element(screen.getByText("No answered mail yet.")).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Mail", exact: true }));
+      await userEvent.click(screen.getByRole("button", { name: /Delayed\s*1/ }));
+      const list = screen.getByRole("list", { name: "Delayed mail" });
+      await userEvent.click(list.getByRole("link", { name: /Deployment/ }));
+      expect(list.element().querySelector("time")?.dateTime).toBe(until);
+      await expect.element(screen.getByText(/Reply due/)).toBeVisible();
+      const action = outcome === "answered" ? screen.getByRole("article") : list;
+      await userEvent.click(action.getByRole("button", { name: "Bring back now" }));
+      expect(harness.delays).toEqual([
+        { mailIds: [first.id], until: null, waitingReplyId: waitingReply.id },
+      ]);
+      harness.pushSnapshot({
+        mails: [{ ...first, revision: 3 }],
+        counts: { open: 1, incoming: 0 },
+      });
+      await expect.element(screen.getByText("Waiting: 1")).toBeVisible();
+      await expect.element(screen.getByText(/Reply due/)).not.toBeInTheDocument();
+      await expect.element(screen.getByRole("button", { name: /Delayed/ })).not.toBeInTheDocument();
+    },
+  );
+
   it("opens Delayed from an empty mailbox with the sidebar closed", async () => {
     using harness = createMailboxHarness({ mails: [delayed] });
     await using screen = await render(

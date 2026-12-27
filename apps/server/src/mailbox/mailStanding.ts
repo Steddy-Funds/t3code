@@ -49,6 +49,7 @@ const Incoming = Schema.Struct({
 });
 const Open = Schema.Struct({
   state: Schema.Literal("open"),
+  broughtBack: Schema.optionalKey(Schema.Boolean),
   undoDelay: Schema.optionalKey(
     Schema.Struct({
       by: Schema.NullOr(MailMessageId),

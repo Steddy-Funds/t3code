@@ -1,8 +1,8 @@
 # Mail
 
-Agents on all your machines can write you a mail when they have a question, a result to show or an
-update. Every mail lands in one mailbox, so you answer from one place instead of looking through
-threads.
+Agents on all your machines can write you a mail when they need you to act, have an answer you asked
+for or have news you need now. Every mail lands in one mailbox, so you answer from one place instead
+of looking through threads.
 
 Open **Mail** at the top of the sidebar on web and desktop, or choose **Open mail** in the command
 palette. The number beside **Mail** counts the mails that wait for you. **Threads** takes you back to
@@ -43,8 +43,11 @@ such as **Ship it**, is an answer the agent offers: it sends right away, togethe
 picked or wrote. A mail that asks nothing has a **Done** button instead.
 
 Your reply goes to the agent's thread after 10 seconds. Until then, **Undo** takes it back and puts
-your words back in the composer. When the agent answers, the mail returns to the top of the list with
-the whole conversation.
+your words back in the composer. Ask a question and the agent answers in the mail. If you gave the
+agent what it needed, it can go ahead without sending a receipt.
+
+**Done** leaves the conversation under **Answered**. You can still read anything the agent adds
+there. A new question, a choice to make or a reply you asked for later brings the mail back.
 
 - **Drafts** are kept in the mailbox. You can start on one device and finish on another.
 - **[Voice input](./voice-input.md)** in a question's own field writes what you say into that answer, and
@@ -65,7 +68,14 @@ only** off for it.
 ### Put a mail off
 
 The clock at the top right puts a mail off until a time you choose. It leaves the list and comes back
-then. **Delayed**, under the list, shows what you put off, and **Bring back now** returns a mail early.
+then. You can also tell the agent when to ask again. For example, “Ask me on Monday” means Monday at
+8 a.m. in your time zone. Any questions you left open come back with the reply.
+
+**Delayed**, under the list, shows mails you put off and replies due on mails you answered or marked
+**Done**. They don't count as waiting for you. **Bring back now** lets you read a reply early.
+
+If the mail is still open, it stays in place until the reply arrives. If you put it off yourself, it
+comes back at the time you picked, even if the agent's reply arrives sooner.
 
 ### Answer several asks at once
 

@@ -811,6 +811,7 @@ export type MailWaitingReply = typeof MailWaitingReply.Type;
 
 const mailSummaryFields = {
   waitingReply: Schema.optionalKey(MailWaitingReply),
+  broughtBack: Schema.optionalKey(Schema.Literal(true)),
   id: MailId,
   revision: NonNegativeInt,
   kind: MailKind,
@@ -1439,7 +1440,6 @@ export const MailRouteRefusal = Schema.Struct({
     "mail_not_found",
     "mail_closed",
     "message_id_reused",
-    "reply_refused",
     "file_not_found",
     "invalid_mail",
     "wrong_offset",
@@ -1448,6 +1448,7 @@ export const MailRouteRefusal = Schema.Struct({
     "not_a_link",
     "link_read_only",
   ]),
+  replyRefused: Schema.optionalKey(Schema.Literal(true)),
   file: Schema.optionalKey(MailFileProgress),
 });
 export type MailRouteRefusal = typeof MailRouteRefusal.Type;

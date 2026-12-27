@@ -207,7 +207,9 @@ export function createMailboxHarness(
     [WS_METHODS.mailboxUndo]: () => Effect.void,
     [WS_METHODS.mailboxGet]: ({ mailId }: MailInput) =>
       Effect.sync(() => {
-        const item = currentSnapshot.mails.find(({ id }) => id === mailId);
+        const item =
+          currentSnapshot.mails.find(({ id }) => id === mailId) ??
+          currentSnapshot.closedWithWaitingReply?.find(({ id }) => id === mailId);
         if (!item) throw new Error(`Missing mail ${mailId}`);
         const messages: readonly [MailMessageView, ...Array<MailMessageView>] = options.messages?.[
           mailId

@@ -53,7 +53,7 @@ function isLongText(text: string, maxChars: number, maxLines: number): boolean {
   return text.split(/\r?\n/).length > maxLines;
 }
 
-function renderWithFocus(words: string, focus: string | undefined): ReactNode {
+export function renderWithFocus(words: string, focus: string | undefined): ReactNode {
   if (!focus) return words;
   const idx = words.indexOf(focus);
   if (idx < 0) return words;

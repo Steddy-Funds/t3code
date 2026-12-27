@@ -3523,6 +3523,24 @@ describe("a message delivered by a fired thread", () => {
     },
   );
 
+  it("marks the subject of a delivery without dropping the rest of the fired words", async () => {
+    const focus = "Keep the last album.";
+    const text = focus + " Also, check the import dates.";
+    await using screen = await renderTimeline([
+      message(wrapped, {
+        createdBy: "agent",
+        creationSource: "mcp",
+        context: {
+          version: 1,
+          records: [{ ...quote, fired, quote: { ...quote.quote, text, focus } }],
+        },
+      }),
+    ]);
+    const bubble = screen.container.querySelector("[data-user-message-body]");
+    expect(bubble?.textContent).toBe(text);
+    expect(bubble?.querySelector("mark")?.textContent).toBe(focus);
+  });
+
   it("leaves an unsigned remote forwarding visibly attributed to the agent as a quote", async () => {
     const source = { ...quote.quote.source, environmentId: EnvironmentId.make("remote") };
     const record = {

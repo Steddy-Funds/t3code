@@ -67,36 +67,35 @@ export function LocalFireRow({
       if (action === "edit") {
         close();
         await editWaitingEntry(entry.id);
-        return;
+      } else {
+        const result = await fireEntries[action](entry.id);
+        if (action === "remove" && result !== false) onDeleted(entry.id);
       }
-      const result = await fireEntries[action](entry.id);
-      if (action === "remove" && result !== false) onDeleted(entry.id);
     } catch (reason) {
       report(reason);
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (
-    <li className="flex min-w-0 items-start gap-1 py-2">
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex items-baseline gap-2">
-          <span className="line-clamp-2 min-w-0 flex-1 text-sm wrap-anywhere">
-            {entry.input.text.trim() || (entry.recording ? gt`Voice message` : gt`Screenshot`)}
-          </span>
-          <time
-            className="shrink-0 text-xs text-muted-foreground tabular-nums"
-            dateTime={entry.input.firedAt}
-          >
-            <RelativeTimeLabel timestamp={entry.input.firedAt} />
-          </time>
-        </div>
-        {error ? (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/5 p-2">
-            <p className="min-w-0 flex-auto text-xs wrap-anywhere text-destructive-foreground">
-              {error}
-            </p>
+    <li className="grid min-w-0 grid-cols-[minmax(0,1fr)_3.5rem] items-start gap-1 py-2">
+      <div className="flex items-baseline gap-2 pt-1 pe-2">
+        <span className="line-clamp-2 min-w-0 flex-1 text-sm wrap-anywhere">
+          {entry.input.text.trim() || (entry.recording ? gt`Voice message` : gt`Screenshot`)}
+        </span>
+        <time
+          className="shrink-0 text-xs text-muted-foreground tabular-nums"
+          dateTime={entry.input.firedAt}
+        >
+          <RelativeTimeLabel timestamp={entry.input.firedAt} />
+        </time>
+      </div>
+      {error ? (
+        <div className="col-span-full row-start-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/5 p-2">
+          <p className="min-w-0 flex-auto text-xs wrap-anywhere text-destructive-foreground">
+            {error}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
             {signedOnly ? (
               <Button
                 size="xs"
@@ -118,12 +117,14 @@ export function LocalFireRow({
               {transcriptionFailed ? gt`Retry` : gt`Try again`}
             </Button>
           </div>
-        ) : (
-          <p className="text-xs wrap-anywhere text-muted-foreground">{status}</p>
-        )}
-      </div>
+        </div>
+      ) : (
+        <p className="col-span-full row-start-2 text-xs wrap-anywhere text-muted-foreground">
+          {status}
+        </p>
+      )}
       {entry.state !== "sending" ? (
-        <div className="flex shrink-0 items-center">
+        <div className="col-start-2 row-start-1 flex items-center justify-end">
           <Button
             size="icon-sm"
             variant="ghost-muted"

@@ -19,9 +19,9 @@ export function FireViewChip({ view, copyMarkdown }: { view: ViewChip; copyMarkd
   const { thread, mail, side, terminal } = details;
   const label = view.label || thread?.title || mail?.title || gt`View`;
   const rows = [
-    [gt`Thread`, thread?.title],
+    [gt`Thread`, thread?.title === label ? undefined : thread?.title],
     [gt`In view`, thread?.startsWith],
-    [gt`Mail`, mail?.title],
+    [gt`Mail`, mail?.title === label ? undefined : mail?.title],
     [gt`From`, mail?.from?.title],
     [gt`Page`, details.page],
     [gt`Side panel`, side?.showing],

@@ -74,8 +74,8 @@ export function FiredMessageDetails({
           {gt`Fire and forget`}
         </PopoverTrigger>
         <PopoverPopup align="end" width="md">
-          <PopoverTitle>{gt`Fire and forget`}</PopoverTitle>
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-xs leading-relaxed wrap-anywhere">
+          <PopoverTitle className="sr-only">{gt`Fire and forget`}</PopoverTitle>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-xs leading-relaxed wrap-anywhere">
             <dt className="text-muted-foreground">{gt`Fired`}</dt>
             <dd>{machine ? gt`${{ time }} on ${{ machine }}` : time}</dd>
             <dt className="text-muted-foreground">{gt`Passed on by`}</dt>

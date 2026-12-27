@@ -68,7 +68,9 @@ function DeliveryRow({
           {destination?.label ?? fireRoutingStatus(thread.source, m)}
         </span>
       </button>
-      {destination?.movable ? <MoveFire origin={origin} delivery={destination.movable} /> : null}
+      <div className="flex w-14 shrink-0 justify-end">
+        {destination?.movable ? <MoveFire origin={origin} delivery={destination.movable} /> : null}
+      </div>
     </li>
   );
 }
@@ -137,9 +139,8 @@ function DeletedFire({ id, onUndo }: { id: string; onUndo: () => void }) {
       else onUndo();
     } catch {
       setFailed(true);
-    } finally {
-      setPending(false);
     }
+    setPending(false);
   };
   return (
     <div

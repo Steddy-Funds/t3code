@@ -7,6 +7,7 @@ Feature: A fired message in the thread that got it
   Code: packages/client-runtime/src/userMessage.ts
   Code: apps/web/src/components/chat/MessagesTimeline.logic.ts
   Code: apps/web/src/components/chat/QueuedRunsControl.tsx
+  Code: apps/web/src/components/chat/QuoteCard.tsx
   Code: apps/web/src/components/chat/TimelineUserMessageRow.logic.ts
   Code: apps/web/src/components/chat/TimelineUserMessageRow.tsx
   Code: apps/web/src/components/chat/UserMessageContextChips.tsx

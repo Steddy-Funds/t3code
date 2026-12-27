@@ -86,7 +86,7 @@ import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { MessageIdentityMenu } from "./MessageIdentityMenu";
 import { MessageStandingMark } from "./MessageStandingMark";
-import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
+import { FoldedQuoteChips, QuoteCard, renderWithFocus } from "./QuoteCard";
 import { identityEnvironment } from "../../state/identity";
 import {
   activeDesktopSigningKey,
@@ -759,9 +759,9 @@ function UserTimelineRow({
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
   const folded = !fired && userMessage.attribution === "agent";
   const quoteRecords = extractQuoteRecordsFromContext(row.message.context);
-  const [expanded, setExpanded] = useState(() =>
-    quoteRecords.some((record) => record.forwardedFire),
-  );
+  const forwardedFire = quoteRecords.some((record) => record.forwardedFire);
+  const [foldOpen, setExpanded] = useState<boolean>();
+  const expanded = foldOpen ?? forwardedFire;
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const senderShellTitle = useQuietThreadShellSelector(folded ? senderRef : null, selectShellTitle);
   const senderTitle = senderShellTitle || row.message.linkedSender?.title.trim();
@@ -1472,10 +1472,12 @@ function UserTimelineRow({
             fitLabel={!senderTitle}
             summary={foldSummary}
             trailing={
-              quoteRecords.length > 0 ? <FoldedQuoteChips records={quoteRecords} /> : undefined
+              (!forwardedFire || !expanded) && quoteRecords.length > 0 ? (
+                <FoldedQuoteChips records={quoteRecords} />
+              ) : undefined
             }
             expanded={expanded}
-            onToggle={() => setExpanded((value) => !value)}
+            onToggle={() => setExpanded(!expanded)}
           />
         ) : null}
         {/* Find reads the DOM, so a folded message stays mounted but hidden while find is open. */}
@@ -1616,6 +1618,7 @@ function UserTimelineRow({
                   <CurrentMessageIdContext value={row.message.id}>
                     <CollapsibleUserMessageBody
                       text={body.text}
+                      focus={fired?.focus}
                       quotes={body.quotes}
                       signedQuotes={signedQuoteSplit.quotes}
                       overridden={isOverridden}
@@ -1736,6 +1739,7 @@ const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(
 
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
   text: string;
+  focus?: string | undefined;
   quotes: ReturnType<typeof splitUserMessageFileQuotes>["quotes"];
   signedQuotes?: ReadonlyArray<{
     readonly record: QuoteContextRecord;
@@ -1789,12 +1793,18 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
             >
               {props.text.trim().length > 0 ? (
                 <div className={props.overridden ? "line-through opacity-70" : undefined}>
-                  <UserMessageBody
-                    text={props.text}
-                    renderContextReference={props.renderContextReference}
-                    skills={props.skills}
-                    markdownCwd={props.markdownCwd}
-                  />
+                  {props.focus && props.text.includes(props.focus) ? (
+                    <div className="whitespace-pre-wrap wrap-anywhere">
+                      {renderWithFocus(props.text, props.focus)}
+                    </div>
+                  ) : (
+                    <UserMessageBody
+                      text={props.text}
+                      renderContextReference={props.renderContextReference}
+                      skills={props.skills}
+                      markdownCwd={props.markdownCwd}
+                    />
+                  )}
                 </div>
               ) : null}
               {props.quotes.map(({ record, start }) => (

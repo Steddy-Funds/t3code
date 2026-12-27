@@ -230,20 +230,23 @@ const make = Effect.gen(function* () {
     if (hasOpenTasks || hasQueued || isRunning || thread.snoozedUntil != null) return over;
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     if (!isAutoSettlementCandidate(thread, now)) return over;
-    const { messages, runtimeRequests } = yield* threads.getThreadRecords(
+    const { messages, nodes, runtimeRequests } = yield* threads.getThreadRecords(
       thread.id,
-      ["messages", "runtimeRequests"],
+      ["messages", "nodes", "runtimeRequests"],
       {
         messageRunIds: [run.id],
         messageRoles: ["user"],
+        nodeRunId: run.id,
+        omitSettledLeafNodes: true,
         runtimeRequestStatuses: ["resolved"],
       },
     );
     if (messages.some((message) => message.id !== id)) return over;
+    const inRun = new Set(nodes.map(({ id }) => id));
     if (
       runtimeRequests.some(
         ({ nodeId, kind }) =>
-          nodeId === run.rootNodeId && kind !== "dynamic_tool_call" && kind !== "auth_refresh",
+          inRun.has(nodeId) && kind !== "dynamic_tool_call" && kind !== "auth_refresh",
       )
     )
       return over;

@@ -690,7 +690,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     const now = yield* DateTime.now;
     const payload: OrchestrationV2RuntimeRequest = {
       id: RuntimeRequestId.make("request-1"),
-      nodeId: NodeId.make(run.rootNodeId!),
+      nodeId: NodeId.make("node:runtime-request:request-1"),
       providerTurnId: null,
       nativeRequestRef: null,
       kind,
@@ -705,9 +705,35 @@ const makeWorld = Effect.fn("makeWorld")(function* (
           events: [
             {
               id: EventId.make(`event:test:${++ids}`),
+              type: "node.updated",
+              threadId,
+              runId: run.id,
+              nodeId: request.nodeId,
+              occurredAt: now,
+              payload: {
+                id: request.nodeId,
+                threadId,
+                runId: run.id,
+                parentNodeId: run.rootNodeId,
+                rootNodeId: run.rootNodeId!,
+                kind: kind === "user_input" ? "user_input_request" : "approval_request",
+                status: request.status === "pending" ? "waiting" : "completed",
+                countsForRun: false,
+                providerThreadId: run.providerThreadId,
+                providerTurnId: null,
+                nativeItemRef: null,
+                runtimeRequestId: request.id,
+                checkpointScopeId: null,
+                startedAt: now,
+                completedAt: request.resolvedAt,
+              },
+            },
+            {
+              id: EventId.make(`event:test:${++ids}`),
               type: "runtime-request.updated",
               threadId,
               runId: run.id,
+              nodeId: request.nodeId,
               occurredAt: now,
               payload: request,
             },
@@ -3051,6 +3077,11 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
         const id = yield* first.send();
         yield* first.reply(id, "question", words("Which blue do you have?"));
         yield* first.arrived(id);
+        if (after === "answered") {
+          yield* world.nextTurn;
+          const resolve = yield* world.openRequest("command", false);
+          yield* resolve;
+        }
         yield* first.stop;
         yield* world.endTurn("Navy and sky.");
         yield* world.checkpointed;

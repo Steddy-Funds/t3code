@@ -61,7 +61,11 @@ const Open = Schema.Struct({
 const Delayed = Schema.Struct({ state: Schema.Literal("delayed"), until: IsoDateTime });
 const closedAs = { state: Schema.Literal("closed"), closedAt: IsoDateTime };
 const Closed = Schema.Union([
-  Schema.Struct({ ...closedAs, outcome: Schema.Literal("answered") }),
+  Schema.Struct({
+    ...closedAs,
+    outcome: Schema.Literal("answered"),
+    closedBy: Schema.optionalKey(Schema.Literal("agent")),
+  }),
   Schema.Struct({ ...closedAs, outcome: Schema.Literal("done"), surface: MailSurface }),
   Schema.Struct({
     ...closedAs,
@@ -241,7 +245,14 @@ export const mailStatusOf = (standing: StoredStanding): MailStatus | null => {
     case "held":
       return { state: "held", outcome: standing.outcome, undoUntil: standing.undoUntil };
     case "closed":
-      return { state: "closed", outcome: standing.outcome, closedAt: standing.closedAt };
+      return {
+        state: "closed",
+        outcome: standing.outcome,
+        closedAt: standing.closedAt,
+        ...(standing.outcome === "answered" && standing.closedBy === "agent"
+          ? { closedBy: "agent" as const }
+          : {}),
+      };
   }
 };
 

@@ -21,6 +21,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { cn } from "../../lib/cn";
 import { relativeTime } from "../../lib/time";
+import { isAgentClosed } from "./mailChat";
 import { doneId, useWasSentHere } from "./mailSend";
 
 export type ClosedMeanwhile =
@@ -57,7 +58,7 @@ export function useMailClosedMeanwhile(mail: MailDetail): ClosedMeanwhile | null
   const isDoneHere = useWasSentHere(
     mail.closing?.outcome === "done" ? doneId(mail.id, latestAgentSeq) : null,
   );
-  if (isUsersTurn(mail)) return null;
+  if (isUsersTurn(mail) || isAgentClosed(mail.status)) return null;
   const closed = closedBy(mail.closing);
   if (closed?.how === "withdrawn") return closed;
   if (!wasWaiting) return null;

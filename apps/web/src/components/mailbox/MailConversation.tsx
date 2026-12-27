@@ -20,7 +20,7 @@ import type {
 import { Link } from "@tanstack/react-router";
 import { signedOnlyRejectionMessage } from "@t3tools/client-runtime/signed-message-ui";
 import { T, useGT, useMessages } from "gt-react";
-import { ExternalLinkIcon, FileIcon, ShieldIcon } from "lucide-react";
+import { CheckIcon, ExternalLinkIcon, FileIcon, ShieldIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { isFireReminderQuestion } from "~/fire/drafts/FireReminderMailStatus";
@@ -34,7 +34,7 @@ import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
 import type { MailRef } from "./mailDraft";
 import { AnswerWords, MailQuestions } from "./MailQuestions";
-import { lateAnswerInView, useChatInView } from "./mailChat";
+import { isAgentClosed, lateAnswerInView, useChatInView } from "./mailChat";
 import { MailText } from "./MailText";
 import { MailThreadLink, useMailThread } from "./MailThreadLink";
 import type { MailReplyControl } from "./useMailReply";
@@ -59,7 +59,9 @@ export function MailConversation({
   const { mail, mailRef } = control;
   const chat = useChatInView(mailRef.environmentId, mailRef.mailId);
   const [, ...later] = control.messages;
-  if (later.length === 0) return null;
+  const agentClosedAt =
+    mail.status.state === "closed" && isAgentClosed(mail.status) ? mail.status.closedAt : undefined;
+  if (later.length === 0 && agentClosedAt === undefined) return null;
   const newestOfUser = later.findLast(({ by }) => by === "user");
   const waitingSince =
     mail.status.state === "open" ? mail.status.waitingOnAgent : lateAnswerInView(mail, chat)?.at;
@@ -78,7 +80,9 @@ export function MailConversation({
         <li
           key={message.id}
           className="flex scroll-mt-4 scroll-mb-48 flex-col"
-          {...(index === later.length - 1 ? { [NEWEST_MESSAGE]: "" } : {})}
+          {...(agentClosedAt === undefined && index === later.length - 1
+            ? { [NEWEST_MESSAGE]: "" }
+            : {})}
         >
           {message.by === "agent" ? (
             <AgentMessage control={control} message={message} />
@@ -96,6 +100,19 @@ export function MailConversation({
           )}
         </li>
       ))}
+      {agentClosedAt === undefined ? null : (
+        <li
+          role="status"
+          className="flex scroll-mt-4 scroll-mb-48 items-center gap-1.5 text-xs text-muted-foreground"
+          {...{ [NEWEST_MESSAGE]: "" }}
+        >
+          <CheckIcon aria-hidden className="size-3.5 shrink-0" />
+          <span>
+            {gt`Closed by ${{ agent: control.agent }}`} ·{" "}
+            <RelativeTimeLabel timestamp={agentClosedAt} />
+          </span>
+        </li>
+      )}
     </ol>
   );
 }

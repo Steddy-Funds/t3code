@@ -139,6 +139,7 @@ const harness = Effect.fnUntraced(function* (options?: {
           }),
         read: () => Effect.succeed({ ...sentMail, messages: [] }),
         withdraw: () => Effect.succeed(sentMail),
+        done: () => Effect.succeed({ ...sentMail, status: { state: "answered" } }),
         ...options?.outbox,
       }),
     ),
@@ -952,6 +953,53 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       const reason = "The check passed on its own.";
       yield* own.call("t3_mail", { action: "withdraw", mailId, reason });
       expect(withdrawn).toEqual([{ caller: { origin: "internal", threadId }, mailId, reason }]);
+
+      const closed: Array<unknown> = [];
+      const closing = yield* harness({
+        outbox: {
+          done: (input) =>
+            Effect.sync(() => {
+              closed.push(input);
+              return { ...sentMail, status: { state: "answered" } };
+            }),
+        },
+      });
+      expect(yield* closing.call("t3_mail", { action: "done", mailId })).toMatchObject({
+        mail: { mailId, status: { state: "answered" } },
+        next: expect.stringContaining("Closed."),
+      });
+      expect(closed).toEqual([{ caller: { origin: "internal", threadId }, mailId }]);
+
+      const queuedClose = yield* harness({
+        outbox: {
+          done: () =>
+            Effect.succeed({ ...sentMail, status: { state: "queued", stuck: "unreachable" } }),
+        },
+      });
+      expect(yield* queuedClose.call("t3_mail", { action: "done", mailId })).toMatchObject({
+        mail: { mailId, status: { state: "queued", stuck: "unreachable" } },
+        next: expect.stringContaining("Queued here."),
+      });
+
+      const refusedClose = yield* harness({
+        outbox: {
+          done: ({ mailId: id }) =>
+            Effect.fail(
+              new MailOutbox.MailDoneRefusedError({
+                mailId: id,
+                problem: "The user has an unsent draft in this mail.",
+              }),
+            ),
+        },
+      });
+      expect(yield* refusedClose.call("t3_mail", { action: "done", mailId })).toMatchObject({
+        code: "invalid_request",
+        message: "The user has an unsent draft in this mail.",
+      });
+      expect(yield* refusedClose.call("t3_mail", { action: "done" })).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("`mailId`"),
+      });
 
       const deleted = yield* harness({ deleted: true });
       for (const args of [{ action: "list" }, { action: "read", mailId }] as const) {

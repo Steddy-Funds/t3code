@@ -813,6 +813,7 @@ export const MailStatus = Schema.Union([
     state: Schema.Literal("closed"),
     outcome: MailOutcome,
     closedAt: IsoDateTime,
+    closedBy: Schema.optionalKey(Schema.Literal("agent")),
   }),
 ]);
 export type MailStatus = typeof MailStatus.Type;
@@ -1325,6 +1326,7 @@ export const PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE = `${PEER_LINK_MAIL_ROUTE_PR
 export const PEER_LINK_MAIL_MESSAGES_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/messages`;
 export const PEER_LINK_MAIL_ANSWERS_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/answers`;
 export const PEER_LINK_MAIL_WITHDRAW_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/withdraw`;
+export const PEER_LINK_MAIL_DONE_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/done`;
 export const PEER_LINK_MAIL_USER_WORDS_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/user-words`;
 export const PEER_LINK_MAIL_KEY_HEADER = "x-t3-mail-key";
 
@@ -1464,6 +1466,38 @@ export const MailWithdrawResponse = Schema.Struct({
   postedReply: Schema.optionalKey(Schema.Struct({ seq: MailSeq, postedAt: IsoDateTime })),
 });
 export type MailWithdrawResponse = typeof MailWithdrawResponse.Type;
+
+export const MailDoneRequest = Schema.Struct({
+  ...MailAndKey.fields,
+  after: NonNegativeInt,
+});
+export type MailDoneRequest = typeof MailDoneRequest.Type;
+
+export const MailDoneRefusalReason = Schema.Literals([
+  "user_has_draft",
+  "user_wrote_since",
+  "held_undo",
+  "agent_unanswered",
+  "waiting_reply",
+  "not_due",
+  "incoming",
+  "delayed",
+  "already_answered",
+  "already_done",
+  "already_withdrawn",
+  "already_returned",
+]);
+export type MailDoneRefusalReason = typeof MailDoneRefusalReason.Type;
+
+export const MailDoneResponse = Schema.Union([
+  Schema.Struct({ outcome: Schema.Literal("done"), closedAt: IsoDateTime }),
+  Schema.Struct({
+    outcome: Schema.Literal("refused"),
+    reason: MailDoneRefusalReason,
+    message: Schema.NonEmptyString,
+  }),
+]);
+export type MailDoneResponse = typeof MailDoneResponse.Type;
 
 export const MAIL_USER_WORDS_MAX_CHARS = 4_000;
 export const MAIL_USER_WORDS_TITLE_MAX_CHARS = 300;

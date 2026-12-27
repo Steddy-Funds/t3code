@@ -4,6 +4,8 @@ import {
   MailAnswersResponse,
   MailDeliverRequest,
   MailDeliverResponse,
+  MailDoneRequest,
+  MailDoneResponse,
   MailFileProgress,
   type MailKey,
   MailRouteRefusal,
@@ -15,6 +17,7 @@ import {
   MailWriteBackRequest,
   MailWriteBackResponse,
   PEER_LINK_MAIL_ANSWERS_ROUTE,
+  PEER_LINK_MAIL_DONE_ROUTE,
   PEER_LINK_MAIL_FILE_ROUTE,
   PEER_LINK_MAIL_KEY_HEADER,
   PEER_LINK_MAIL_MESSAGES_ROUTE,
@@ -179,6 +182,11 @@ export const linkCarriers = Effect.gen(function* () {
         PEER_LINK_MAIL_WITHDRAW_ROUTE,
         MailWithdrawRequest,
         Schema.decodeUnknownEffect(MailWithdrawResponse),
+      ),
+      done: post(
+        PEER_LINK_MAIL_DONE_ROUTE,
+        MailDoneRequest,
+        Schema.decodeUnknownEffect(MailDoneResponse),
       ),
       userWords: post(
         PEER_LINK_MAIL_USER_WORDS_ROUTE,

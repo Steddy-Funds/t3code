@@ -3,6 +3,8 @@ import {
   MailAnswersResponse,
   MailDeliverRequest,
   MailDeliverResponse,
+  MailDoneRequest,
+  MailDoneResponse,
   MailFileHash,
   MailFileProgress,
   MailFileQuery,
@@ -16,6 +18,7 @@ import {
   MailWriteBackRequest,
   MailWriteBackResponse,
   PEER_LINK_MAIL_ANSWERS_ROUTE,
+  PEER_LINK_MAIL_DONE_ROUTE,
   PEER_LINK_MAIL_FILE_ROUTE,
   PEER_LINK_MAIL_KEY_HEADER,
   PEER_LINK_MAIL_MESSAGES_ROUTE,
@@ -249,6 +252,9 @@ export const layer = Layer.mergeAll(
   ),
   postRoute(PEER_LINK_MAIL_WITHDRAW_ROUTE, MailWithdrawRequest, MailWithdrawResponse, (mail) =>
     MailArrivals.MailArrivals.use((arrivals) => arrivals.withdraw(mail)),
+  ),
+  postRoute(PEER_LINK_MAIL_DONE_ROUTE, MailDoneRequest, MailDoneResponse, (mail) =>
+    MailArrivals.MailArrivals.use((arrivals) => arrivals.done(mail)),
   ),
   postRoute(PEER_LINK_MAIL_USER_WORDS_ROUTE, MailUserWordsRequest, MailUserWordsResponse, (asked) =>
     UserWords.UserWords.use((userWords) => userWords.find(asked)),

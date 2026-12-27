@@ -6273,6 +6273,26 @@
       }
     ]
   ],
+  "d620eee2b1547729": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Mail geschlossen"],
+        "other": [["count"], " Mails geschlossen"]
+      }
+    ]
+  ],
+  "49f1d0a2255ddfc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Mail zu schließen"],
+        "other": ["Versucht, ", ["count"], " Mails zu schließen"]
+      }
+    ]
+  ],
   "dea14994183b97a0": [
     [
       "count",
@@ -12645,6 +12665,8 @@
   "e3ab2e2511c53475": "Wird gesendet",
   "f31917b6fa995267": "Senden",
   "837993cecee361ca": "Unterhaltung",
+  "5397bc5c5d3e79a2": ["Geschlossen von ", ["agent"]],
+  "e4eeb2532e0f0399": "Der Agent ist dran",
   "cd510d9826cff631": "Frage",
   "49702871e455a897": [
     "Deine Antwort an den Richtlinien-Agent wartet: ",
@@ -14680,6 +14702,8 @@
   "eea200a1bede92b3": [["count"], " wartend"],
   "75231e5de78863d0": [["count"], " von ", ["agent"]],
   "dc39128e395b598d": "Mails, die auf dich warten",
+  "da768fbc9eab652b": "Beim Agenten",
+  "b504e3fd207c15a8": "Vom Agenten geschlossen",
   "e258bd4d3514b68d": "Wird geschrieben…",
   "f4ce0502b73e35f7": "Fix",
   "877ca58843c48db2": [

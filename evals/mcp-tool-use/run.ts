@@ -4137,7 +4137,11 @@ const mailThread = ({ environmentId, threadId }: MailThread) => ({
 });
 
 const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
-  function* (name: string, decodedOrRaw: unknown, { closedMail: closed, mailTimeZone }: CaseSetup) {
+  function* (
+    name: string,
+    decodedOrRaw: unknown,
+    { closedMail: closed, answeredMail, mailTimeZone }: CaseSetup,
+  ) {
     const input = asSentInJson(decodedOrRaw);
     if (name === "t3_mail_send") {
       const mail = yield* decodeMailSend(input);
@@ -4163,9 +4167,21 @@ const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
       }
       const isRefusedOnceClosed =
         (mail.action === "reply" && mail.body !== undefined) ||
+        mail.action === "done" ||
         (mail.action === "withdraw" && closed?.outcome === "returned");
       if (closed !== undefined && closed.mailId === mail.mailId && isRefusedOnceClosed) {
         return yield* new Contracts.MailAlreadyClosedError(closed);
+      }
+      if (
+        mail.action === "done" &&
+        answeredMail !== undefined &&
+        answeredMail.mailId === mail.mailId &&
+        answeredMail.kind?.is !== "chat"
+      ) {
+        return yield* new Contracts.MailAlreadyClosedError({
+          mailId: answeredMail.mailId,
+          outcome: "answered",
+        });
       }
     }
     return undefined;

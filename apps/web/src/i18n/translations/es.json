@@ -1540,6 +1540,26 @@
       }
     ]
   ],
+  "d620eee2b1547729": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cerró ", ["count"], " correo"],
+        "other": ["Cerró ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "49f1d0a2255ddfc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó cerrar ", ["count"], " correo"],
+        "other": ["Intentó cerrar ", ["count"], " correos"]
+      }
+    ]
+  ],
   "dea14994183b97a0": [
     [
       "count",
@@ -13487,6 +13507,7 @@
   "77201374138f873f": "Mantener este correo en la lista al enviar",
   "7f18a3e65d22e9e2": "Sigue abierto",
   "8b5202a3364fe3a5": "Se cierra al enviar",
+  "5397bc5c5d3e79a2": ["Cerrado por ", ["agent"]],
   "a0d2096ba137d22e": "Agente de políticas",
   "cd510d9826cff631": "Pregunta",
   "49702871e455a897": [
@@ -13581,6 +13602,7 @@
   },
   "d3cefa3c951eb2b9": "Redactando…",
   "b659f5338f939f6e": "Con el agente",
+  "fbad806639e77f8f": "Cerrado por el agente",
   "f0b1df47abb235bd": "El agente se ocupa",
   "dce884789b47e43e": "Respondido por tu agente de políticas",
   "2158db48a0c156f1": "Mostrar menos",

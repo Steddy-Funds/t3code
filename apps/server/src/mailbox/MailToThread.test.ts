@@ -3307,7 +3307,7 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
           assert.include(latest.text, "T3 reads this as an answer.");
           assert.include(
             latest.text,
-            "You still owe them an answer to what they wrote before this.",
+            "You still owe them an answer to what they wrote before this if it left an open question or concern on this topic",
           );
           assert.include(latest.text, question);
           assert.strictEqual((yield* mailbox.get({ mailId })).status.state, "closed");
@@ -3317,7 +3317,7 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
           assert.deepStrictEqual(more, []);
           assert.include(
             reminder!.text,
-            "You still owe them an answer to what they wrote before this.",
+            "You still owe them an answer to what they wrote before this if it left an open question or concern on this topic",
           );
           assert.strictEqual(reminder!.text.split(question).length, 2);
           yield* outbox.reply({ caller: agent, mailId, said: { body: "At least ten years." } });
@@ -3344,14 +3344,22 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
             by === "user" ? "The user chose to keep this mail open." : "T3 reads this as chat.";
           const delivered = messages.find(({ id }) => id.startsWith("mail-reply:"))!;
           assert.include(delivered.text, source);
-          assert.include(delivered.text, "Always answer them in this mail");
+          assert.include(
+            delivered.text,
+            "Answer open questions or concerns on this topic in this mail",
+          );
+          assert.include(delivered.text, "`done`");
           assert.notInclude(delivered.text, "The user answered");
           yield* world.endTurn("The dye is lightfast.");
           yield* settled();
           const [reminder, ...more] = yield* world.reminded;
           assert.deepStrictEqual(more, []);
           assert.include(reminder!.text, source);
-          assert.include(reminder!.text, "You still owe them an answer in this mail.");
+          assert.include(
+            reminder!.text,
+            "Answer any open question or concern on this topic in this mail",
+          );
+          assert.include(reminder!.text, "`done`");
           assert.notInclude(reminder!.text, "Carry out a change or decision silently");
         }),
       ),
@@ -3467,6 +3475,58 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
         assert.deepStrictEqual(yield* world.reminded, []);
       }),
     ),
+  );
+
+  it.effect(
+    "isn't sent once the agent closed the chat with done, and a later chat doesn't repeat the closed one",
+    () =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          yield* world.startTurn();
+          const { send, mailbox, outbox, arrived, settled } = yield* world.start;
+          const id = yield* send();
+          yield* mailbox.reply({
+            surface: "web",
+            mails: [
+              {
+                mailId: id,
+                messageId: messageIdOf("go-ahead"),
+                lastSeen: 1,
+                reply: words("Go ahead, start the migration."),
+                kind: { is: "chat", by: "user" },
+              },
+            ],
+          });
+          yield* TestClock.adjust("10 seconds");
+          yield* arrived(id);
+          yield* outbox.done({ caller: agent, mailId: id });
+          yield* world.endTurn("Started the migration.");
+          yield* settled();
+          assert.deepStrictEqual(yield* world.reminded, []);
+
+          yield* world.startTurn();
+          yield* mailbox.reply({
+            surface: "web",
+            mails: [
+              {
+                mailId: id,
+                messageId: messageIdOf("later-question"),
+                lastSeen: 1,
+                reply: words("Which backup snapshot did you take?"),
+                kind: { is: "chat", by: "user" },
+              },
+            ],
+          });
+          yield* TestClock.adjust("10 seconds");
+          yield* arrived(id, 2);
+          yield* world.endTurn("Checked the backup.");
+          yield* settled();
+          const [reminder, ...more] = yield* world.reminded;
+          assert.deepStrictEqual(more, []);
+          assert.include(reminder!.text, "Which backup snapshot did you take?");
+          assert.notInclude(reminder!.text, "Go ahead, start the migration.");
+        }),
+      ),
   );
 
   it.effect.each(["done", "withdrawn"] as const)("isn't sent for a mail that is %s", (outcome) =>

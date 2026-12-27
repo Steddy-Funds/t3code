@@ -1387,6 +1387,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "mail-done": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Closed ${{ count }} mail`,
+                other: part`Closed ${{ count }} mails`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to close ${{ count }} mail`,
+                other: part`Tried to close ${{ count }} mails`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "mail-withdraw": {
       const count = selected.length;
       label = done

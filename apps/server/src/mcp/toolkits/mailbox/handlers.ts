@@ -412,6 +412,16 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const caller = yield* mailCaller();
             const mailId = yield* requireMailId(input.mailId);
+            if (input.action === "done") {
+              const mail = yield* outbox.done({ caller, mailId }).pipe(Effect.mapError(toFailure));
+              return {
+                mail: summary(mail),
+                next:
+                  mail.status.state === "queued"
+                    ? "Queued here. The mailbox can't be reached yet; T3 will try closing it again once it's back."
+                    : "Closed. The mail moved to Answered; reply later if you have news for the user.",
+              };
+            }
             if (input.action === "withdraw") {
               const mail = yield* outbox
                 .withdraw({ caller, mailId, ...given({ reason: input.reason }) })

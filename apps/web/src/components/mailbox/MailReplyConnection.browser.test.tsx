@@ -1353,6 +1353,67 @@ describe("chat and answers in one mail", () => {
     await expect.element(row).not.toBeInTheDocument();
   });
 
+  it("keeps a mail closed by its agent in view with a small line until leaving, and lets the user write in it", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000049");
+    using mailbox = mailboxController.start(mailId);
+    await using opened = await openMailPage(mailId, true);
+    await opened.composer().fill("Go ahead, start the migration.");
+    await opened.sendButton().click();
+    const row = opened.screen.getByRole("link", { name: /Release review/ });
+    await expect.element(row.getByText("With agent")).toBeVisible();
+    mailbox.update((mail) => ({
+      ...mail,
+      messages: [
+        mail.messages[0],
+        ...mail.messages
+          .slice(1)
+          .map((message, index, rest) =>
+            index === rest.length - 1 && message.by === "user"
+              ? { ...message, delivery: { reached: "thread" as const, at: UNDO_TIME } }
+              : message,
+          ),
+      ],
+    }));
+    await expect.element(opened.screen.getByText(/The agent is on it/)).toBeVisible();
+
+    mailbox.update((mail) => ({
+      ...mail,
+      status: {
+        state: "closed",
+        outcome: "answered",
+        closedAt: UNDO_TIME,
+        closedBy: "agent",
+      },
+    }));
+
+    await expect.element(opened.screen.getByText(/Closed by Release check/)).toBeVisible();
+    await expect.element(opened.screen.getByText(/The agent is on it/)).not.toBeInTheDocument();
+    await expect
+      .element(opened.screen.getByText(/Answered in the web app/))
+      .not.toBeInTheDocument();
+    await expect.element(row.getByText("Closed by agent")).toBeVisible();
+
+    await opened.composer().fill("Wait, also check the logs.");
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
+    expect(mailbox.replyCalls()[1]?.input.mails[0].kind).toEqual({ is: "chat", by: "t3" });
+
+    mailbox.update((mail) => ({
+      ...mail,
+      status: {
+        state: "closed",
+        outcome: "answered",
+        closedAt: UNDO_TIME,
+        closedBy: "agent",
+      },
+    }));
+    await expect.element(row.getByText("Closed by agent")).toBeVisible();
+    await act(async () => {
+      await opened.router.navigate({ to: "/mailbox" });
+    });
+    await expect.element(row).not.toBeInTheDocument();
+  });
+
   it("treats a button without any words as an answer immediately", async () => {
     const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000015");
     using mailbox = mailboxController.start(mailId, {

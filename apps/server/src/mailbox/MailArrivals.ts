@@ -8,6 +8,9 @@ import {
   type MailboxStorageError,
   type MailDeliverRequest,
   type MailDeliverResponse,
+  type MailDoneRefusalReason,
+  type MailDoneRequest,
+  type MailDoneResponse,
   type MailFileHash,
   type MailFileProgress,
   type MailId,
@@ -23,6 +26,7 @@ import {
   type MailWriteBackRequest,
   type MailWriteBackResponse,
 } from "@t3tools/contracts";
+import { replyForSender } from "@t3tools/shared/mailReplySignedText";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -42,9 +46,11 @@ import {
   agentMessagesOf,
   agentPagesOf,
   agentPanelsOf,
+  isPastUndo,
   type MailRecord,
   senderKindOf,
   standsStill,
+  type UserSaid,
   userSaidWith,
   waitingOnAgent,
 } from "./mailRecord.ts";
@@ -71,6 +77,7 @@ export class MailArrivals extends Context.Service<
       input: MailAnswersRequest,
     ) => Effect.Effect<MailAnswersResponse, MailboxStorageError>;
     readonly withdraw: (input: MailWithdrawRequest) => Effect.Effect<MailWithdrawResponse, Refused>;
+    readonly done: (input: MailDoneRequest) => Effect.Effect<MailDoneResponse, Refused>;
     readonly receiveFile: (input: {
       readonly mailId: MailId;
       readonly key: MailKey;
@@ -380,6 +387,110 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const done: MailArrivals["Service"]["done"] = Effect.fn("MailArrivals.done")(function* ({
+    mailId,
+    key,
+    after,
+  }) {
+    const keyHash = yield* hashOf(key);
+    const { response, changed } = yield* Effect.gen(function* () {
+      const now = yield* nowIso;
+      const loaded = yield* loadWithKey(mailId, keyHash, now);
+      const record = yield* store.deliverDueReply(loaded, now);
+      const delivered = record !== loaded;
+      const { standing } = record;
+      if (
+        standing.state === "closed" &&
+        standing.outcome === "answered" &&
+        standing.closedBy === "agent"
+      ) {
+        return {
+          response: { outcome: "done", closedAt: standing.closedAt } as const,
+          changed: delivered,
+        };
+      }
+      const refused = (reason: MailDoneRefusalReason, message: string) => ({
+        response: { outcome: "refused", reason, message } as const,
+        changed: delivered,
+      });
+      switch (standing.state) {
+        case "not_due":
+          return refused(
+            "not_due",
+            "This mail hasn't been delivered to the user yet; use `withdraw` to take it back.",
+          );
+        case "incoming":
+          return refused(
+            "incoming",
+            "This mail hasn't reached the user yet; use `withdraw` to take it back.",
+          );
+        case "delayed":
+          return refused("delayed", "This mail is put off until later.");
+        case "held":
+          return refused(
+            "held_undo",
+            standing.outcome === "done"
+              ? "The user just marked this mail Done (still held for Undo)."
+              : "The user's answer is still held for Undo.",
+          );
+        case "closed":
+          switch (standing.outcome) {
+            case "answered":
+              return refused("already_answered", "This mail is already answered.");
+            case "done":
+              return refused("already_done", "The user already marked this mail Done.");
+            case "withdrawn":
+              return refused("already_withdrawn", "This mail was already withdrawn.");
+            case "returned":
+              return refused("already_returned", "This mail was already returned by the screener.");
+          }
+        case "open":
+          break;
+      }
+      if (record.waitingReply !== null) {
+        return refused(
+          "waiting_reply",
+          "This mail has a scheduled reply waiting to be delivered; use `withdraw` to cancel it.",
+        );
+      }
+      const policyQuestionId = record.policyQuestion?.question.id ?? null;
+      const userMessages = record.said.filter(
+        (each): each is UserSaid =>
+          each.by === "user" &&
+          each.undoneAt === null &&
+          replyForSender(each.message.reply, policyQuestionId) !== null,
+      );
+      if (userMessages.some((each) => !isPastUndo(each, now))) {
+        return refused("held_undo", "The user's latest message is still held for Undo.");
+      }
+      if (waitingOnAgent(record) === undefined) {
+        return refused(
+          "agent_unanswered",
+          "Your message or question in this mail is still unanswered; use `withdraw` to take it back.",
+        );
+      }
+      if (userMessages.some((each) => each.message.seq > after)) {
+        return refused(
+          "user_wrote_since",
+          "The user wrote again since you last read this mail. Read it first.",
+        );
+      }
+      if ((yield* store.draft(mailId)) !== null) {
+        return refused("user_has_draft", "The user has an unsent draft in this mail.");
+      }
+      yield* store.update(
+        record,
+        { standing: { state: "closed", outcome: "answered", closedAt: now, closedBy: "agent" } },
+        now,
+        { announces: false },
+      );
+      yield* store.event(mailId, "done", now);
+      return { response: { outcome: "done", closedAt: now } as const, changed: true };
+    }).pipe(store.keep("mailbox.done"));
+    if (changed) yield* store.signal;
+    return response;
+  });
+
   const messagesWithUploads = (record: MailRecord) =>
     record.waitingReply === null
       ? agentMessagesOf(record)
@@ -472,6 +583,7 @@ const make = Effect.gen(function* () {
     writeBack,
     answers,
     withdraw,
+    done,
     receiveFile,
     adoptFile,
     userFile,

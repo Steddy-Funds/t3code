@@ -1530,6 +1530,26 @@
       }
     ]
   ],
+  "d620eee2b1547729": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stängde ", ["count"], " mejl"],
+        "other": ["Stängde ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "49f1d0a2255ddfc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte stänga ", ["count"], " mejl"],
+        "other": ["Försökte stänga ", ["count"], " mejl"]
+      }
+    ]
+  ],
   "dea14994183b97a0": [
     [
       "count",
@@ -13420,6 +13440,7 @@
   "77201374138f873f": "Behåll mejlet i listan när du skickar",
   "7f18a3e65d22e9e2": "Förblir öppet",
   "8b5202a3364fe3a5": "Stängs när du skickar",
+  "5397bc5c5d3e79a2": ["Stängt av ", ["agent"]],
   "a0d2096ba137d22e": "Policyagent",
   "cd510d9826cff631": "Fråga",
   "49702871e455a897": [
@@ -13514,6 +13535,7 @@
   },
   "d3cefa3c951eb2b9": "Skrivs…",
   "b659f5338f939f6e": "Hos agenten",
+  "fbad806639e77f8f": "Stängt av agenten",
   "f0b1df47abb235bd": "Agenten jobbar på det",
   "dce884789b47e43e": "Besvarat av din policyagent",
   "2158db48a0c156f1": "Visa mindre",

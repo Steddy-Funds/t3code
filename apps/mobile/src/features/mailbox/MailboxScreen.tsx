@@ -37,6 +37,7 @@ import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
@@ -51,9 +52,10 @@ import {
   useMailboxSupportsDelay,
   useStuckMail,
 } from "./mailboxState";
+import { agentClosedInView, isAgentClosed, useWaitingInView } from "./mailChat";
 import { BringBackMail, mailReturnTime } from "./MailDelay";
 import { MailIcon } from "./MailIcon";
-import { isSelectedMailKey } from "./mailRouteParams";
+import { isSelectedMailKey, selectedMailIdFor } from "./mailRouteParams";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { StuckMailNotice } from "./StuckMailNotice";
 
@@ -328,10 +330,47 @@ function AnsweredMail(props: MailListProps & { readonly label: string }) {
   );
 }
 
+const queueTimeOf = ({ queuedAt, sentAt }: MailSummary) => queuedAt ?? sentAt;
+
+function useQueueWhileReading(
+  environmentId: EnvironmentId,
+  view: MailboxView,
+  selectedKey: string | null,
+): {
+  readonly mails: ReadonlyArray<MailSummary>;
+  readonly keptIcon?: {
+    readonly id: MailSummary["id"];
+    readonly icon: MailProjectIcon | undefined;
+  };
+} {
+  const selectedMailId = selectedMailIdFor(selectedKey, String(environmentId));
+  const waiting = useWaitingInView(environmentId, selectedMailId);
+  const { data } = useEnvironmentQuery(
+    waiting === null
+      ? null
+      : mailboxEnvironment.mail({ environmentId, input: { mailId: waiting.mailId } }),
+  );
+  const base = mailQueue(view.mails);
+  if (data !== null && agentClosedInView(data, waiting) && !base.some(({ id }) => id === data.id)) {
+    const current = view.mails.find(({ id }) => id === data.id);
+    return {
+      mails: [...base, current ?? data].sort((left, right) =>
+        queueTimeOf(right).localeCompare(queueTimeOf(left)),
+      ),
+      ...(current ? {} : { keptIcon: { id: data.id, icon: data.icon } }),
+    };
+  }
+  return { mails: base };
+}
+
 function MailQueueContent(props: MailListProps) {
   const gt = useGT();
   const selectDetail = useSelectWorkspaceDetail();
-  const mails = mailQueue(props.view.mails);
+  const { mails, keptIcon } = useQueueWhileReading(
+    props.environmentId,
+    props.view,
+    props.selectedKey,
+  );
   const rows = mailQueueRows(mails);
   const crowd = mailCrowd(mails);
 
@@ -434,7 +473,13 @@ function MailQueueContent(props: MailListProps) {
             ) : (
               <MailQueueRow
                 mail={row.mail}
-                icon={row.mail.iconId === undefined ? null : props.view.icons[row.mail.iconId]}
+                icon={
+                  row.mail.iconId === undefined
+                    ? keptIcon?.id === row.mail.id
+                      ? keptIcon.icon
+                      : null
+                    : props.view.icons[row.mail.iconId]
+                }
                 isOpen={isSelectedMailKey(
                   props.selectedKey,
                   String(props.environmentId),
@@ -538,13 +583,24 @@ function MailQueueRow(props: {
   const { mail, icon, isOpen, sidebar } = props;
   const beingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
   const agent = mailAgentName(mail.origin);
-  const tagLabel = useMailTagLabel(mail);
+  const waitingLabel =
+    mail.status.state === "open" && mail.status.waitingOnAgent !== undefined
+      ? isOpen
+        ? gt`With agent`
+        : gt`The agent is on it`
+      : isAgentClosed(mail.status)
+        ? gt`Closed by agent`
+        : null;
+  const rawTagLabel = useMailTagLabel(mail);
+  const tagLabel = waitingLabel === null ? rawTagLabel : null;
   const ageLabel = isMailDelayed(mail)
     ? null
     : beingWritten
       ? gt`Writing…`
       : relativeTime(mailRowTime(mail), undefined, m);
-  const accessibilityLabel = [mail.title, agent, tagLabel, ageLabel].filter(Boolean).join(", ");
+  const accessibilityLabel = [mail.title, agent, waitingLabel ?? tagLabel, ageLabel]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <Pressable
@@ -591,11 +647,22 @@ function MailQueueRow(props: {
           <Text
             textRole="footnote"
             numberOfLines={1}
-            className="min-w-0 shrink text-foreground-muted"
+            className={cn(
+              "min-w-0 text-foreground-muted",
+              waitingLabel === null ? "shrink" : "flex-1",
+            )}
           >
             {agent}
           </Text>
-          {tagLabel !== null ? (
+          {waitingLabel !== null ? (
+            <Text
+              textRole="caption"
+              numberOfLines={1}
+              className="max-w-[66%] shrink-0 text-foreground-muted"
+            >
+              {waitingLabel}
+            </Text>
+          ) : tagLabel !== null ? (
             <View className="shrink-0 rounded-md bg-subtle px-1.5 py-0.5">
               <Text
                 textRole="caption"

@@ -914,6 +914,7 @@ function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction)
     case "attachment-send":
     case "mail-send":
     case "mail-reply":
+    case "mail-done":
     case "mail-withdraw":
     case "mail-screen":
       return 0;

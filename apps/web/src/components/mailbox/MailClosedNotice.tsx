@@ -21,6 +21,7 @@ import { formatRelativeTimeLabel } from "~/timestampFormat";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
+import { isAgentClosed } from "./mailChat";
 import { MailReturnedNotice } from "./MailReturnedNotice";
 import { doneId, useWasSentHere } from "./mailSend";
 
@@ -60,7 +61,7 @@ export function useMailClosedMeanwhile(mail: MailDetail): ClosedMeanwhile | null
   const isDoneHere = useWasSentHere(
     mail.closing?.outcome === "done" ? doneId(mail.id, latestAgentSeq) : null,
   );
-  if (isUsersTurn(mail)) return null;
+  if (isUsersTurn(mail) || isAgentClosed(mail.status)) return null;
   const closed = closedBy(mail.closing);
   if (closed?.how === "withdrawn" || closed?.how === "returned") return closed;
   if (!wasWaiting) return null;

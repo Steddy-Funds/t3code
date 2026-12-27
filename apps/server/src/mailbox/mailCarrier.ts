@@ -4,6 +4,8 @@ import {
   type MailAnswersResponse,
   type MailDeliverRequest,
   type MailDeliverResponse,
+  type MailDoneRequest,
+  type MailDoneResponse,
   type MailFileHash,
   type MailFileProgress,
   type MailId,
@@ -64,6 +66,7 @@ export interface MailCarrier {
   readonly withdraw: (
     input: MailWithdrawRequest,
   ) => Effect.Effect<MailWithdrawResponse, MailCarrierError>;
+  readonly done: (input: MailDoneRequest) => Effect.Effect<MailDoneResponse, MailCarrierError>;
   readonly userWords: (
     input: MailUserWordsRequest,
   ) => Effect.Effect<MailUserWordsResponse, MailCarrierError>;

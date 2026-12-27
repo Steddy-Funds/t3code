@@ -2239,3 +2239,181 @@ describe("a mail the user put off", () => {
       }).pipe(Effect.provide(layerMachine)),
   );
 });
+
+describe("an agent closing a chat with done", () => {
+  const chat = (id: string, text: string, lastSeen = 1, to: MailId = mailId) => ({
+    surface: "web" as const,
+    mails: [
+      {
+        mailId: to,
+        messageId: messageIdOf(id),
+        lastSeen,
+        reply: words(text),
+        kind: { is: "chat", by: "user" } as MailReplyKind,
+      },
+    ] as const,
+  });
+
+  const withWaitingChat = Effect.gen(function* () {
+    const services = yield* withOpenMail;
+    yield* services.mailbox.reply(chat("go", "Go ahead, run the migration."));
+    yield* TestClock.adjust("10 seconds");
+    yield* services.arrivals.answers(asked());
+    return services;
+  });
+
+  it.effect(
+    "moves a waiting chat to Answered silently, keeps conversation, is idempotent, and reopens on reply or user chat",
+    () =>
+      Effect.gen(function* () {
+        const { mailbox, arrivals } = yield* withWaitingChat;
+        const sql = yield* SqlClient.SqlClient;
+        const beforeEvents = yield* eventsOf;
+
+        const closed = yield* arrivals.done({ mailId, key, after: 2 });
+        if (closed.outcome !== "done") assert.fail("expected done");
+        const again = yield* arrivals.done({ mailId, key, after: 2 });
+        assert.deepStrictEqual(again, closed);
+
+        const detail = yield* mailbox.get({ mailId });
+        assert.deepStrictEqual(detail.status, {
+          state: "closed",
+          outcome: "answered",
+          closedAt: closed.closedAt,
+          closedBy: "agent",
+        });
+        assert.isNull(detail.closing);
+        assert.strictEqual(detail.messages.length, 2);
+        assert.deepStrictEqual((yield* eventsOf).slice(beforeEvents.length), ["done"]);
+        const notices = yield* sql<{ readonly phase: string }>`
+          SELECT phase FROM mailbox_notice WHERE mail_id = ${mailId}
+        `;
+        assert.isTrue(notices.every(({ phase }) => phase === "clear"));
+
+        const { mails } = yield* mailbox.closed({});
+        assert.deepStrictEqual(
+          mails.map(({ id, status }) => [id, status]),
+          [
+            [
+              mailId,
+              {
+                state: "closed",
+                outcome: "answered",
+                closedAt: closed.closedAt,
+                closedBy: "agent",
+              },
+            ],
+          ],
+        );
+
+        yield* mailbox.reply(chat("more", "Wait, also check the staging logs."));
+        const reopened = yield* mailbox.get({ mailId });
+        if (reopened.status.state !== "open") assert.fail("expected open");
+        assert.isDefined(reopened.status.waitingOnAgent);
+        yield* mailbox.undo(undone("more"));
+        assert.deepStrictEqual((yield* mailbox.get({ mailId })).status, {
+          state: "closed",
+          outcome: "answered",
+          closedAt: closed.closedAt,
+          closedBy: "agent",
+        });
+
+        yield* setTime("10:05:00");
+        yield* arrivals.writeBack(writesBack("update"));
+        const back = yield* mailbox.get({ mailId });
+        assert.deepStrictEqual(back.status, { state: "open" });
+        assert.strictEqual(back.queuedAt, at("10:05:00"));
+        assert.strictEqual(back.messages.length, 3);
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect(
+    "refuses with plain-word reasons when a draft exists, user wrote since, held in Undo, or mail is not waiting on the agent",
+    () =>
+      Effect.gen(function* () {
+        const { mailbox, arrivals } = yield* withOpenMail;
+
+        const expectRefused = (
+          result: Effect.Success<ReturnType<typeof arrivals.done>>,
+          reason: string,
+        ) => {
+          if (result.outcome !== "refused") assert.fail(`expected refused (${reason})`);
+          assert.strictEqual(result.reason, reason);
+          return result;
+        };
+
+        const unanswered = expectRefused(
+          yield* arrivals.done({ mailId, key, after: 1 }),
+          "agent_unanswered",
+        );
+        assert.include(unanswered.message, "withdraw");
+
+        yield* mailbox.delay({ mailIds: [mailId], until: at("12:00:00") });
+        expectRefused(yield* arrivals.done({ mailId, key, after: 1 }), "delayed");
+        yield* mailbox.delay({ mailIds: [mailId], until: null });
+
+        yield* mailbox.reply(chat("c1", "Go ahead."));
+        expectRefused(yield* arrivals.done({ mailId, key, after: 2 }), "held_undo");
+
+        yield* TestClock.adjust("10 seconds");
+        expectRefused(yield* arrivals.done({ mailId, key, after: 1 }), "user_wrote_since");
+
+        yield* mailbox.saveDraft({ mailId, newest: 2, reply: words("Wait one second") });
+        expectRefused(yield* arrivals.done({ mailId, key, after: 2 }), "user_has_draft");
+        yield* mailbox.saveDraft({ mailId, newest: 2, reply: words("") });
+
+        yield* arrivals.writeBack({
+          mailId,
+          key,
+          message: {
+            id: messageIdOf("sched"),
+            at: at("10:00:10"),
+            deliverAt: at("11:00:00"),
+            body: "Checking back.",
+          },
+          files: [],
+        });
+        const waitingReply = expectRefused(
+          yield* arrivals.done({ mailId, key, after: 2 }),
+          "waiting_reply",
+        );
+        assert.include(waitingReply.message, "withdraw");
+
+        const answeredId = mailIdOf("answered-by-user");
+        yield* arrivals.deliver({ envelope: envelopeOf(answeredId), key, arrivedOver: overLink });
+        yield* untilMailIs(mailbox, "open", answeredId);
+        yield* mailbox.reply(says("ans", words("Done."), 1, answeredId));
+        expectRefused(yield* arrivals.done({ mailId: answeredId, key, after: 2 }), "held_undo");
+        yield* TestClock.adjust("10 seconds");
+        expectRefused(
+          yield* arrivals.done({ mailId: answeredId, key, after: 2 }),
+          "already_answered",
+        );
+
+        const doneId = mailIdOf("done-by-user");
+        yield* arrivals.deliver({ envelope: envelopeOf(doneId), key, arrivedOver: overLink });
+        yield* untilMailIs(mailbox, "open", doneId);
+        yield* mailbox.done({ surface: "web", mails: [{ mailId: doneId, lastSeen: 1 }] });
+        expectRefused(yield* arrivals.done({ mailId: doneId, key, after: 1 }), "held_undo");
+        yield* TestClock.adjust("10 seconds");
+        expectRefused(yield* arrivals.done({ mailId: doneId, key, after: 1 }), "already_done");
+
+        const withdrawnId = mailIdOf("withdrawn-mail");
+        yield* arrivals.deliver({ envelope: envelopeOf(withdrawnId), key, arrivedOver: overLink });
+        yield* untilMailIs(mailbox, "open", withdrawnId);
+        yield* arrivals.withdraw({ mailId: withdrawnId, key });
+        expectRefused(
+          yield* arrivals.done({ mailId: withdrawnId, key, after: 1 }),
+          "already_withdrawn",
+        );
+
+        const futureId = mailIdOf("not-due");
+        yield* arrivals.deliver({
+          envelope: envelopeOf(futureId, { deliverAt: at("14:00:00") }),
+          key,
+          arrivedOver: overLink,
+        });
+        expectRefused(yield* arrivals.done({ mailId: futureId, key, after: 1 }), "not_due");
+      }).pipe(Effect.provide(layerMachine)),
+  );
+});

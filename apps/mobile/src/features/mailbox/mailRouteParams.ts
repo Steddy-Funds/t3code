@@ -29,6 +29,17 @@ export function isSelectedMailKey(
   return selectedKey === `${environmentId}:${mailId}` || selectedKey === `:${mailId}`;
 }
 
+export function selectedMailIdFor(
+  selectedKey: string | null,
+  environmentId: string,
+): string | null {
+  if (selectedKey === null) return null;
+  if (selectedKey.startsWith(`${environmentId}:`))
+    return selectedKey.slice(environmentId.length + 1);
+  if (selectedKey.startsWith(":")) return selectedKey.slice(1);
+  return null;
+}
+
 export function isShowingMail(
   state: Pick<NavigationState, "index" | "routes"> | undefined,
   mail: { readonly environmentId: string; readonly mailId: string },

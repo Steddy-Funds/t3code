@@ -6283,6 +6283,26 @@
       }
     ]
   ],
+  "d620eee2b1547729": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cerró ", ["count"], " correo"],
+        "other": ["Cerró ", ["count"], " correos"]
+      }
+    ]
+  ],
+  "49f1d0a2255ddfc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó cerrar ", ["count"], " correo"],
+        "other": ["Intentó cerrar ", ["count"], " correos"]
+      }
+    ]
+  ],
   "dea14994183b97a0": [
     [
       "count",
@@ -12608,6 +12628,8 @@
   "e3ab2e2511c53475": "Enviando",
   "f31917b6fa995267": "Enviar",
   "837993cecee361ca": "Conversación",
+  "5397bc5c5d3e79a2": ["Cerrado por ", ["agent"]],
+  "e4eeb2532e0f0399": "El agente se ocupa",
   "cd510d9826cff631": "Pregunta",
   "49702871e455a897": [
     "Tu respuesta al agente de políticas espera: ",
@@ -14631,6 +14653,8 @@
   "eea200a1bede92b3": [["count"], " en espera"],
   "75231e5de78863d0": [["count"], " de ", ["agent"]],
   "dc39128e395b598d": "Correo que te espera",
+  "da768fbc9eab652b": "Con el agente",
+  "b504e3fd207c15a8": "Cerrado por el agente",
   "e258bd4d3514b68d": "Redactando…",
   "f4ce0502b73e35f7": "Arreglo",
   "877ca58843c48db2": [

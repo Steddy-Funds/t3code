@@ -1746,6 +1746,30 @@
       }
     ]
   ],
+  "d620eee2b1547729": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Zamknięto ", ["count"], " maile"],
+        "many": ["Zamknięto ", ["count"], " maili"],
+        "one": ["Zamknięto ", ["count"], " mail"],
+        "other": ["Zamknięto ", ["count"], " maila"]
+      }
+    ]
+  ],
+  "49f1d0a2255ddfc8": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano zamknąć ", ["count"], " maile"],
+        "many": ["Próbowano zamknąć ", ["count"], " maili"],
+        "one": ["Próbowano zamknąć ", ["count"], " mail"],
+        "other": ["Próbowano zamknąć ", ["count"], " maila"]
+      }
+    ]
+  ],
   "dea14994183b97a0": [
     [
       "count",
@@ -14653,6 +14677,7 @@
   "77201374138f873f": "Zostaw tę wiadomość na liście po wysłaniu odpowiedzi",
   "7f18a3e65d22e9e2": "Zostaje otwarte",
   "8b5202a3364fe3a5": "Zamknij po wysłaniu",
+  "5397bc5c5d3e79a2": ["Zamknięte przez: ", ["agent"]],
   "a0d2096ba137d22e": "Agent zasad",
   "cd510d9826cff631": "Pytanie",
   "49702871e455a897": [
@@ -14755,6 +14780,7 @@
   },
   "d3cefa3c951eb2b9": "Trwa pisanie…",
   "b659f5338f939f6e": "U agenta",
+  "fbad806639e77f8f": "Zamknięte przez agenta",
   "f0b1df47abb235bd": "Agent się tym zajmuje",
   "dce884789b47e43e": "Odpowiedział Twój agent zasad",
   "2158db48a0c156f1": "Pokaż mniej",

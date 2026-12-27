@@ -6636,6 +6636,30 @@
       }
     ]
   ],
+  "d620eee2b1547729": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Zamknięto ", ["count"], " maile"],
+        "many": ["Zamknięto ", ["count"], " maili"],
+        "one": ["Zamknięto ", ["count"], " mail"],
+        "other": ["Zamknięto ", ["count"], " maila"]
+      }
+    ]
+  ],
+  "49f1d0a2255ddfc8": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano zamknąć ", ["count"], " maile"],
+        "many": ["Próbowano zamknąć ", ["count"], " maili"],
+        "one": ["Próbowano zamknąć ", ["count"], " mail"],
+        "other": ["Próbowano zamknąć ", ["count"], " maila"]
+      }
+    ]
+  ],
   "dea14994183b97a0": [
     [
       "count",
@@ -13665,6 +13689,8 @@
   "e3ab2e2511c53475": "Wysyłanie",
   "f31917b6fa995267": "Wyślij",
   "837993cecee361ca": "Rozmowa",
+  "5397bc5c5d3e79a2": ["Zamknięte przez: ", ["agent"]],
+  "e4eeb2532e0f0399": "Agent się tym zajmuje",
   "cd510d9826cff631": "Pytanie",
   "49702871e455a897": [
     "Twoja odpowiedź dla agenta zasad czeka: ",
@@ -15771,6 +15797,8 @@
   "eea200a1bede92b3": [["count"], " oczekuje"],
   "75231e5de78863d0": [["count"], " od ", ["agent"]],
   "dc39128e395b598d": "Poczta czekająca na ciebie",
+  "da768fbc9eab652b": "U agenta",
+  "b504e3fd207c15a8": "Zamknięte przez agenta",
   "e258bd4d3514b68d": "Trwa pisanie…",
   "f4ce0502b73e35f7": "Poprawka",
   "877ca58843c48db2": [

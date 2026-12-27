@@ -35,7 +35,7 @@ import { create } from "zustand";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 
-import { stillReadingAnswer } from "./mailChat";
+import { isAgentClosed, stillReadingAnswer } from "./mailChat";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 
 export type { MailRef };
@@ -258,7 +258,8 @@ const takesKind = (ref: MailRef, mail: MailDetail, reply: MailReply) =>
   (mail.origin.claimed.origin !== "t3" || mail.origin.arrivedOver.via === "link") &&
   (mail.status.state === "open" ||
     mail.status.state === "delayed" ||
-    stillReadingAnswer(ref, mail)) &&
+    stillReadingAnswer(ref, mail) ||
+    isAgentClosed(mail.status)) &&
   !isPolicyOnlyReply(mail.messages, reply);
 
 function inBundle({ environmentId }: MailRef, mail: MailDetail) {

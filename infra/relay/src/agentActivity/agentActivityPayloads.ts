@@ -2,6 +2,7 @@ import type {
   RelayAgentActivityAggregateRow,
   RelayAgentActivityAggregateState,
   RelayAgentActivityState,
+  RelayAgentBudgetAlert,
 } from "@t3tools/contracts/relay";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -110,7 +111,7 @@ export function sanitizeApnsNotificationPayload(
 }
 
 export function notificationForActivity(
-  row: RelayAgentActivityAggregateRow,
+  row: RelayAgentActivityAggregateRow & { readonly budgetAlert?: RelayAgentBudgetAlert },
 ): ApnsNotificationPayload {
   const activity = sanitizeAgentActivityAggregateRow(row);
   return sanitizeApnsNotificationPayload({
@@ -121,5 +122,6 @@ export function notificationForActivity(
     deepLink: activity.deepLink,
     phase: activity.phase,
     updatedAt: activity.updatedAt,
+    ...(row.budgetAlert === undefined ? {} : { budgetAlert: row.budgetAlert }),
   });
 }

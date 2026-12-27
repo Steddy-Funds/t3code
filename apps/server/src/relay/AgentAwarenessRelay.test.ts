@@ -568,7 +568,9 @@ describe("AgentAwarenessRelay", () => {
 
   it.effect("tells a budget's alert once the child's request is answered", () =>
     Effect.gen(function* () {
-      const over = { over: { key: "budget:over", at: DateTime.makeUnsafe(NOW) } };
+      const mailboxEnv = EnvironmentId.make("env-mailbox");
+      const overAt = DateTime.makeUnsafe(NOW);
+      const over = { over: { key: "budget:over", at: overAt, mailbox: mailboxEnv } };
       const child = yield* Ref.make(waitingChild());
       const { relay, publications } = yield* makeTestRelay({
         readShell: (threadId) =>
@@ -583,6 +585,13 @@ describe("AgentAwarenessRelay", () => {
         publications.map(({ state }) => state?.headline),
         ["Approval needed", "Over its budget"],
       );
+      assert.isUndefined(publications[0]?.state?.budgetAlert);
+      assert.deepEqual(publications[1]?.state?.budgetAlert, {
+        kind: "over",
+        key: "budget:over",
+        at: DateTime.formatIso(overAt),
+        mailbox: mailboxEnv,
+      });
     }),
   );
 

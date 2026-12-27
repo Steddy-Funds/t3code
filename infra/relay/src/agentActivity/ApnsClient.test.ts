@@ -136,6 +136,32 @@ describe("ApnsClient", () => {
           deepLink: "/threads/env/thread",
         },
       });
+
+      const budgetAlert = {
+        kind: "over" as const,
+        key: "budget:over",
+        at: "2026-12-27T10:00:00.000Z",
+        mailbox: EnvironmentId.make("env-mailbox"),
+      };
+      const budgetRequest = apns.makePushNotificationRequest({
+        token: "push-token",
+        notification: {
+          title: "Thread",
+          body: "Input: Project",
+          environmentId: "env",
+          threadId: "thread",
+          deepLink: "/threads/env/thread",
+          budgetAlert,
+        },
+      });
+      expect(budgetRequest.payload).toMatchObject({
+        body: {
+          environmentId: "env",
+          threadId: "thread",
+          deepLink: "/threads/env/thread",
+          budgetAlert,
+        },
+      });
     }).pipe(Effect.provide(layerTest)),
   );
 

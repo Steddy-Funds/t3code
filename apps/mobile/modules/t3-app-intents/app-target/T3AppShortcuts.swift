@@ -74,7 +74,7 @@ struct T3FireAndForgetIntent: AppIntent {
       return .result(dialog: "Nothing saved.")
     }
     try T3FireQueueStore.enqueueText(trimmed, source: "siri")
-    return .result(dialog: "Saved. I'll send it right away or when you're back online.")
+    return .result(dialog: "Saved on this device.")
   }
 }
 

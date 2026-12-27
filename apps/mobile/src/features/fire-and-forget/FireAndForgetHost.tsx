@@ -406,7 +406,11 @@ function FireVoiceRecorderModal() {
                   onPress={() => void handleCancel()}
                 />
                 <Button
-                  label={gt({ context: "verb, switch to typing" })`Type`}
+                  label={
+                    phase === "recording"
+                      ? gt`Discard and type`
+                      : gt({ context: "verb, switch to typing" })`Type`
+                  }
                   size="compact"
                   tone="text"
                   disabled={phase === "saving"}

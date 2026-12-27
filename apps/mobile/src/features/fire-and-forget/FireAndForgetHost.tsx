@@ -80,7 +80,6 @@ export type StartedRecorderSession =
 export async function startFireRecorderSession(options?: {
   readonly isCancelled?: () => boolean;
   readonly onToken?: (token: ReturnType<typeof acquireAudioSession>) => void;
-  readonly onRecorder?: (recorder: InstanceType<typeof AudioModule.AudioRecorder>) => void;
 }): Promise<StartedRecorderSession> {
   const isCancelled = () => options?.isCancelled?.() === true;
   let token: ReturnType<typeof acquireAudioSession> | null = null;
@@ -115,7 +114,6 @@ export async function startFireRecorderSession(options?: {
       return { ok: false, busy: true };
     }
     recorder = new AudioModule.AudioRecorder(FIRE_RECORDING_OPTIONS);
-    options?.onRecorder?.(recorder);
     if (isCancelled()) {
       await stopAndReleaseRecorder(recorder, token, Date.now(), true);
       return { ok: false, cancelled: true };
@@ -322,15 +320,6 @@ function FireVoiceRecorderModal() {
           return;
         }
         audioTokenRef.current = token;
-      },
-      onRecorder: (recorder) => {
-        if (isCancelled()) {
-          try {
-            recorder.release();
-          } catch {}
-          return;
-        }
-        recorderRef.current = recorder;
       },
     }).then((started) => {
       if (cancelled || !awaitingRecorder()) {

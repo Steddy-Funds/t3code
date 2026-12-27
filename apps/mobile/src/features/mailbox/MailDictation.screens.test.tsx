@@ -1757,25 +1757,35 @@ describe("mobile mailbox dictation", () => {
     const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
 
     let resolvePrepare: (() => void) | null = null;
+    let preparing = false;
     const recordSpy = vi.fn();
     const releaseSpy = vi.fn();
+    const getStatusSpy = vi.fn();
     class PendingRecorder {
       uri = "file:///fire-pending.m4a";
       getStatus() {
+        getStatusSpy(preparing);
+        if (preparing) throw new Error("native lock held during prepareToRecordAsync");
         return { isRecording: false, durationMillis: 0, metering: undefined, url: this.uri };
       }
       prepareToRecordAsync() {
+        preparing = true;
         return new Promise<void>((resolve) => {
-          resolvePrepare = resolve;
+          resolvePrepare = () => {
+            preparing = false;
+            resolve();
+          };
         });
       }
       record() {
         recordSpy();
       }
       stop() {
+        if (preparing) throw new Error("native lock held during prepareToRecordAsync");
         return Promise.resolve();
       }
       release() {
+        if (preparing) throw new Error("native lock held during prepareToRecordAsync");
         releaseSpy();
       }
     }
@@ -1796,6 +1806,8 @@ describe("mobile mailbox dictation", () => {
 
       await click(dom.querySelector('[aria-label="Cancel"]'));
       expect(isAudioSessionOwned()).toBe(false);
+      expect(getStatusSpy).not.toHaveBeenCalled();
+      expect(releaseSpy).not.toHaveBeenCalled();
 
       mailToken = acquireAudioSession("recording");
       expect(isAudioSessionOwner(mailToken)).toBe(true);
@@ -1806,7 +1818,7 @@ describe("mobile mailbox dictation", () => {
       await flush();
 
       expect(recordSpy).not.toHaveBeenCalled();
-      expect(releaseSpy).toHaveBeenCalled();
+      expect(releaseSpy).toHaveBeenCalledTimes(1);
       expect(isAudioSessionOwner(mailToken)).toBe(true);
 
       await act(async () => {
@@ -1817,6 +1829,35 @@ describe("mobile mailbox dictation", () => {
       expect(dom.textContent).toContain("Another recording is already in progress.");
       expect(dom.textContent).not.toContain("Could not start recording.");
       expect(isAudioSessionOwner(mailToken)).toBe(true);
+
+      closeFireVoiceRecorder();
+      await releaseAudioSession(mailToken);
+      mailToken = null;
+      await flush();
+
+      resolvePrepare = null;
+      getStatusSpy.mockClear();
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flush();
+
+      expect(resolvePrepare).not.toBeNull();
+      expect(isAudioSessionOwned()).toBe(true);
+
+      await click(dom.querySelector('[aria-label="Type"]'));
+      expect(isAudioSessionOwned()).toBe(false);
+      expect(getStatusSpy).not.toHaveBeenCalled();
+      expect(releaseSpy).toHaveBeenCalledTimes(1);
+      expect(dom.textContent).toContain("Fire and forget");
+
+      await act(async () => {
+        resolvePrepare?.();
+      });
+      await flush();
+
+      expect(recordSpy).not.toHaveBeenCalled();
+      expect(releaseSpy).toHaveBeenCalledTimes(2);
     } finally {
       closeFireVoiceRecorder();
       if (mailToken) await releaseAudioSession(mailToken);

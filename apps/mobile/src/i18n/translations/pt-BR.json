@@ -18191,5 +18191,8 @@
     "\" antes que o ditado terminasse. Suas palavras foram mantidas no rascunho."
   ],
   "aea3f3237504fc05": ["Você saiu de \"", ["bundle"], "\" antes que o ditado terminasse."],
-  "802c2f17566cc3ae": "Tentar transcrever novamente"
+  "802c2f17566cc3ae": "Tentar transcrever novamente",
+  "0e4b2d3b2f5a4cd8": "Opção mantida. Tente novamente para obter suas palavras ou feche para descartar.",
+  "bf9d7a6c162c2b33": ["Conclua ou descarte primeiro a gravação em \"", ["label"], "\""],
+  "c78dc0538d1b2375": "Descartar gravação"
 }

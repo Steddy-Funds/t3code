@@ -52,6 +52,7 @@ function createSession(
     locale: "en-US",
     transcribe: async () => "spoken text",
   }));
+  const deleteRecording = vi.fn();
   const session = new VoiceInputSession({
     recorder,
     canStart: () => true,
@@ -59,13 +60,21 @@ function createSession(
     requestPermission: async () => ({ granted: true, canAskAgain: true }),
     configureRecording: async () => {},
     releaseRecording: vi.fn(async () => {}),
-    deleteRecording: vi.fn(),
+    deleteRecording,
     sampleRecording: () => null,
     publishAudioLevels,
     keepAwake,
     ...overrides,
   });
-  return { session, recorder, prepare, keepAwake, releaseKeepAwake, publishAudioLevels };
+  return {
+    session,
+    recorder,
+    deleteRecording,
+    prepare,
+    keepAwake,
+    releaseKeepAwake,
+    publishAudioLevels,
+  };
 }
 
 describe("global voice input", () => {
@@ -617,9 +626,7 @@ describe("global voice input", () => {
     const { session, recorder, deleteRecording, prepare } = createSession({
       retryFailedRecording: true,
     });
-    const transcribeA = vi
-      .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(new Error("offline"));
+    const transcribeA = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error("offline"));
     const transcribeB = vi.fn<() => Promise<string>>().mockResolvedValueOnce("mail B words");
     prepare
       .mockResolvedValueOnce({ locale: "en-US", transcribe: transcribeA })

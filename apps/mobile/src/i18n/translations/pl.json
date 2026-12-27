@@ -19608,5 +19608,8 @@
     "” przed zakończeniem dyktowania. Twoje słowa zostały zachowane w wersji roboczej."
   ],
   "aea3f3237504fc05": ["Opuszczono „", ["bundle"], "” przed zakończeniem dyktowania."],
-  "802c2f17566cc3ae": "Ponów transkrypcję"
+  "802c2f17566cc3ae": "Ponów transkrypcję",
+  "0e4b2d3b2f5a4cd8": "Opcja zachowana. Spróbuj ponownie, aby odzyskać słowa, lub zamknij, aby odrzucić.",
+  "bf9d7a6c162c2b33": ["Najpierw dokończ lub odrzuć nagranie w „", ["label"], "”"],
+  "c78dc0538d1b2375": "Odrzuć nagranie"
 }

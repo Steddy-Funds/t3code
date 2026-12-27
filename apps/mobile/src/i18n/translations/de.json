@@ -18323,5 +18323,8 @@
     ["bundle"],
     "\" verlassen, bevor das Diktat abgeschlossen war."
   ],
-  "802c2f17566cc3ae": "Transkription wiederholen"
+  "802c2f17566cc3ae": "Transkription wiederholen",
+  "0e4b2d3b2f5a4cd8": "Auswahl behalten. Erneut versuchen, um deine Worte zu erhalten, oder schließen zum Verwerfen.",
+  "bf9d7a6c162c2b33": ["Schließe oder verwirf zuerst die Aufnahme in „", ["label"], "“"],
+  "c78dc0538d1b2375": "Aufnahme verwerfen"
 }

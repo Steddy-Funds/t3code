@@ -510,9 +510,14 @@ function makeControlledTranscriber(): ControlledTranscriber {
       prepares += 1;
       return {
         locale: "en-US",
-        transcribe: () => {
+        transcribe: (_uri, options) => {
           transcribes += 1;
           const deferred = Promise.withResolvers<string>();
+          options?.signal?.addEventListener(
+            "abort",
+            () => deferred.reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
           pending.push(deferred);
           return deferred.promise;
         },
@@ -1462,7 +1467,7 @@ describe("mobile mailbox dictation", () => {
       el.textContent?.includes("Yes"),
     )!;
     const q2Input = dom.querySelector(
-      'input[aria-label=\'Your answer to "Run migrations?"\']',
+      "input[aria-label='Your answer to \"Run migrations?\"']",
     ) as HTMLInputElement;
     const replyInput = dom.querySelector(
       'input[aria-label="Reply to Release Bot"]',
@@ -1514,6 +1519,8 @@ describe("mobile mailbox dictation", () => {
     await renderNode(mailScreen(b1.detail.id));
     await flush();
 
+    const sharedInput = dom.querySelector('input[aria-label="Reply to all 2"]') as HTMLInputElement;
+    await typeInto(sharedInput, "Ship together");
     await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
     await click(dom.querySelector('[aria-label="Send"]'));
     expect(voice.pending).toHaveLength(3);
@@ -1541,11 +1548,14 @@ describe("mobile mailbox dictation", () => {
     expect(harness.replyCalls[1]!.mails).toEqual([
       expect.objectContaining({
         mailId: b1.detail.id,
-        reply: expect.objectContaining({ answers: { bq1: { typed: "After tests" } } }),
+        reply: expect.objectContaining({
+          text: "Ship together",
+          answers: { bq1: { typed: "After tests" } },
+        }),
       }),
       expect.objectContaining({
         mailId: b2.detail.id,
-        reply: expect.objectContaining({ answers: {} }),
+        reply: expect.objectContaining({ text: "Ship together", answers: {} }),
       }),
     ]);
   });

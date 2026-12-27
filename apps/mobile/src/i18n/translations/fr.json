@@ -18308,5 +18308,8 @@
     " » avant la fin de la dictée. Vos mots ont été conservés dans le brouillon."
   ],
   "aea3f3237504fc05": ["Vous avez quitté « ", ["bundle"], " » avant la fin de la dictée."],
-  "802c2f17566cc3ae": "Relancer la transcription"
+  "802c2f17566cc3ae": "Relancer la transcription",
+  "0e4b2d3b2f5a4cd8": "Option conservée. Réessayez pour récupérer vos mots, ou fermez pour l'ignorer.",
+  "bf9d7a6c162c2b33": ["Terminez ou supprimez d'abord l'enregistrement dans « ", ["label"], " »"],
+  "c78dc0538d1b2375": "Supprimer l'enregistrement"
 }

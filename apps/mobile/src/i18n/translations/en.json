@@ -17803,5 +17803,8 @@
     "\" before dictation finished. Your words were kept in the draft."
   ],
   "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
-  "802c2f17566cc3ae": "Retry transcription"
+  "802c2f17566cc3ae": "Retry transcription",
+  "0e4b2d3b2f5a4cd8": "Option kept. Retry to get your words, or dismiss to discard.",
+  "bf9d7a6c162c2b33": ["Finish or discard the recording in \"", ["label"], "\" first"],
+  "c78dc0538d1b2375": "Discard recording"
 }

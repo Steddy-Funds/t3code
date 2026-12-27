@@ -214,7 +214,9 @@ describe("MailboxAwayNotice and MailComposer offline guards", () => {
     });
     registry.ensureNode(environmentCatalog.catalogValueAtom).setInitialValue({
       isReady: true,
-      entries: new Map([[otherEnv, { target: otherTarget, profile: Option.none(), enabled: true }]]),
+      entries: new Map([
+        [otherEnv, { target: otherTarget, profile: Option.none(), enabled: true }],
+      ]),
     });
     registry.ensureNode(environmentCatalog.stateAtom(otherEnv)).setInitialValue(
       AsyncResult.success({
@@ -242,7 +244,9 @@ describe("MailboxAwayNotice and MailComposer offline guards", () => {
     });
     connectedRegistry.ensureNode(environmentCatalog.catalogValueAtom).setInitialValue({
       isReady: true,
-      entries: new Map([[otherEnv, { target: otherTarget, profile: Option.none(), enabled: true }]]),
+      entries: new Map([
+        [otherEnv, { target: otherTarget, profile: Option.none(), enabled: true }],
+      ]),
     });
     connectedRegistry.ensureNode(environmentCatalog.stateAtom(otherEnv)).setInitialValue(
       AsyncResult.success({

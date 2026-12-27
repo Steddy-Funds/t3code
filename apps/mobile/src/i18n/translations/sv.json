@@ -17992,5 +17992,8 @@
     "\" innan dikteringen var klar. Dina ord sparades i utkastet."
   ],
   "aea3f3237504fc05": ["Du lämnade \"", ["bundle"], "\" innan dikteringen var klar."],
-  "802c2f17566cc3ae": "Försök transkribera igen"
+  "802c2f17566cc3ae": "Försök transkribera igen",
+  "0e4b2d3b2f5a4cd8": "Valet behålls. Försök igen för att få dina ord, eller stäng för att kasta dem.",
+  "bf9d7a6c162c2b33": ["Slutför eller kasta inspelningen i \"", ["label"], "\" först"],
+  "c78dc0538d1b2375": "Kasta inspelning"
 }

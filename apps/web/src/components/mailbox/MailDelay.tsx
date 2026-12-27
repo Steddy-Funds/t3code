@@ -22,6 +22,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { delayMail, delayMailBatch, useIsAnyMailSending, useIsMailSending } from "./mailSend";
 import type { MailRef } from "./mailStorage";
+import { useMailVoice } from "./MailVoice";
 
 export function MailDelayButton({
   mailRef,
@@ -86,6 +87,7 @@ export function MailDelayButton({
   };
 
   const applyDelay = useStableCallback(async (until: string) => {
+    if (busy) return;
     const wasDelayed = previousUntil !== null;
     const result = await delayMailBatch({
       environmentId: mailRef.environmentId,
@@ -116,6 +118,7 @@ export function MailDelayButton({
   });
 
   const choosePreset = async (id: string) => {
+    if (busy) return;
     const picked = pickSnoozeChoice(presets, id, timestampFormat, mailRef.environmentId, m);
     if (!picked) {
       toastManager.add({
@@ -129,6 +132,7 @@ export function MailDelayButton({
   };
 
   const chooseCustom = async () => {
+    if (busy) return;
     customRequestRef.current?.controller.abort();
     const controller = new AbortController();
     const pending = { key: targetKey, controller };
@@ -147,7 +151,7 @@ export function MailDelayButton({
   };
 
   return (
-    <Menu open={open} onOpenChange={handleOpenChange}>
+    <Menu open={open && !busy} onOpenChange={handleOpenChange}>
       <SharedTooltipTrigger
         label={<T>Put off</T>}
         render={
@@ -243,7 +247,10 @@ export function BringBackMailButton({
   const gt = useGT();
   const m = useMessages();
   const sending = useIsMailSending(mailRef);
+  const sendPending = useMailVoice()?.sendPending === true;
+  const disabled = sending || sendPending;
   const bringBack = async () => {
+    if (disabled) return;
     const result = await delayMail(mailRef, null);
     if (result.state === "unclear") {
       toastManager.add({
@@ -267,7 +274,7 @@ export function BringBackMailButton({
       <InlineButton
         tone="muted"
         touchTarget="padded"
-        disabled={sending}
+        disabled={disabled}
         onClick={() => void bringBack()}
       >
         <T>Bring back now</T>
@@ -276,7 +283,7 @@ export function BringBackMailButton({
   }
 
   return (
-    <Button size="xs" variant="outline" disabled={sending} onClick={() => void bringBack()}>
+    <Button size="xs" variant="outline" disabled={disabled} onClick={() => void bringBack()}>
       <T>Bring back now</T>
     </Button>
   );

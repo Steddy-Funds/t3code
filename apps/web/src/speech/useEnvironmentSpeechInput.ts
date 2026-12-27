@@ -55,6 +55,7 @@ import {
 import {
   IDLE_VOICE_STATE,
   presentVoiceOwner,
+  type SpokenSubmission,
   useRetainedVoiceInputSession,
   useVoiceInputBusyOutside,
   useVoiceInputSessionActivity,
@@ -195,10 +196,15 @@ export function useVoiceTranscriptionDestination() {
   const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
   const supported = useAtomValue(
     environmentPresentationAtom,
-    (presentation) =>
-      presentation?.serverConfig?.environment.capabilities[
-        provider ? "cloudVoiceTranscription" : "voiceTranscription"
-      ] === true,
+    (presentation) => {
+      const phase = presentation?.connection?.phase;
+      if (phase === "offline" || phase === "backoff" || phase === "error") return false;
+      return (
+        presentation?.serverConfig?.environment.capabilities[
+          provider ? "cloudVoiceTranscription" : "voiceTranscription"
+        ] === true
+      );
+    },
   );
   return {
     ...(hydrated && choice === null ? { offerFirstRunSetup: true } : {}),
@@ -437,21 +443,23 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     } else if (session?.ownerKey === input.ownerKey) session.cancel();
   }, [input.ownerKey, input.disabled, input.group, session]);
 
-  const submitAfterDictation = useStableCallback((submit: (text: string) => void) => {
-    if (latestRef.current.input.disabled || groupState.phase === "preparing") return;
-    if (session?.revealRecordingToRetry(latestRef.current.input.group)) return;
-    if (!session || !voiceInputBlocksSubmission(groupState)) {
-      submit(latestRef.current.input.readDraft().text);
-      return;
-    }
-    if (isSiblingBusy && session.ownerKey !== null) {
-      session.queueSubmission(session.ownerKey, () =>
-        submit(latestRef.current.input.readDraft().text),
-      );
-      return;
-    }
-    session.queueSubmission(latestRef.current.input.ownerKey, submit);
-  });
+  const submitAfterDictation = useStableCallback(
+    (submit: (text: string, spoken?: SpokenSubmission) => void) => {
+      if (latestRef.current.input.disabled || groupState.phase === "preparing") return;
+      if (session?.revealRecordingToRetry(latestRef.current.input.group)) return;
+      if (!session || !voiceInputBlocksSubmission(groupState)) {
+        submit(latestRef.current.input.readDraft().text);
+        return;
+      }
+      if (isSiblingBusy && session.ownerKey !== null) {
+        session.queueSubmission(session.ownerKey, (_text, spoken) =>
+          submit(latestRef.current.input.readDraft().text, spoken),
+        );
+        return;
+      }
+      session.queueSubmission(latestRef.current.input.ownerKey, submit);
+    },
+  );
 
   const createTarget = useStableCallback((): VoiceInputTarget => {
     const owner = latestRef.current.input.ownerKey;
@@ -840,6 +848,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     draftHadText: owns && snapshot.draftHadText,
     preparing: groupState.phase === "preparing",
     busyElsewhere,
+    sendPending: voiceInputBlocksSubmission(groupState) && snapshot.sendPending,
     blocksSubmission: voiceInputBlocksSubmission(groupState),
     freezesEditor:
       (voiceInputBlocksSubmission(state) && !input.allowDraftEdits) ||

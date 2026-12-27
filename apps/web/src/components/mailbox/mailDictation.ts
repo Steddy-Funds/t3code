@@ -36,6 +36,36 @@ export const mailAnswerVoiceOwnerKey = ({
   question,
 }: AskedInMail): string => JSON.stringify(["mail-answer", environmentId, mailId, seq, question.id]);
 
+export function parseMailAnswerVoiceOwnerKey(ownerKey: string): {
+  readonly environmentId: EnvironmentId;
+  readonly mailId: MailRef["mailId"];
+  readonly seq: number;
+  readonly questionId: string;
+} | null {
+  try {
+    const parsed: unknown = JSON.parse(ownerKey);
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length !== 5 ||
+      parsed[0] !== "mail-answer" ||
+      typeof parsed[1] !== "string" ||
+      typeof parsed[2] !== "string" ||
+      typeof parsed[3] !== "number" ||
+      typeof parsed[4] !== "string"
+    ) {
+      return null;
+    }
+    return {
+      environmentId: parsed[1] as EnvironmentId,
+      mailId: parsed[2] as MailRef["mailId"],
+      seq: parsed[3],
+      questionId: parsed[4],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function mailReplyVoiceOwnerKey(environmentId: EnvironmentId, mail: MailDetail): string {
   const openBundleId = mail.status.state === "open" ? mail.bundle?.id : undefined;
   return openBundleId === undefined

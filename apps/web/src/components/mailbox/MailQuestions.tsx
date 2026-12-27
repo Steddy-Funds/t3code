@@ -48,6 +48,7 @@ import { MailCardTrigger } from "./cards/MailCardPreview";
 import { MailAnswerField } from "./MailAnswerField";
 import { type AskedInMail, mailAnswerVoiceOwnerKey, useSetSpokenWordsAside } from "./mailDictation";
 import { mailQuestionAnchor } from "./MailQuestionCount";
+import { useMailVoice } from "./MailVoice";
 import type { MailReplyControl } from "./useMailReply";
 
 type SetAnswer = (answer: MailAnswer | null) => void;
@@ -67,6 +68,7 @@ export function MailQuestions({
   message: AgentMailMessage;
 }) {
   const gt = useGT();
+  const sendPending = useMailVoice()?.sendPending === true;
   const { questions = [] } = message;
   const answered = answeredMailQuestions(message, control.messages);
   const shown = questions.filter(
@@ -107,7 +109,7 @@ export function MailQuestions({
             }}
             answer={answer}
             disabled={disabled}
-            isOnlyOne={!disabled && control.answerableQuestions.length === 1}
+            isOnlyOne={!disabled && !sendPending && control.answerableQuestions.length === 1}
             setAnswer={setAnswer}
           />
         ) : (
@@ -139,7 +141,7 @@ export function MailQuestions({
                   question={question}
                   answer={answer}
                   isSaid={said !== undefined}
-                  disabled={isQuestionDisabled(question)}
+                  disabled={isQuestionDisabled(question) || sendPending}
                   setAnswer={(next) => control.setAnswer(question.id, next)}
                 />
               );
@@ -517,12 +519,14 @@ function OpenQuestion({
     mailRef: { environmentId },
   } = asked;
   const setSpokenWordsAside = useSetSpokenWordsAside();
+  const sendPending = useMailVoice()?.sendPending === true;
+  const choiceDisabled = disabled || sendPending;
   const choices = choicesOf(question, answer, gt`None of these`);
   const pickByDigit = (event: globalThis.KeyboardEvent) => {
     const digit = digitPressed(event);
     const choice = digit === null ? undefined : choices[digit - 1];
     const isDictating = hasActiveVoiceInput(mailAnswerVoiceOwnerKey(asked));
-    if (disabled || choice === undefined || isDictating || isPopupOpen()) return;
+    if (choiceDisabled || choice === undefined || isDictating || isPopupOpen()) return;
     event.preventDefault();
     setAnswer(choice.toggled());
   };
@@ -551,7 +555,7 @@ function OpenQuestion({
               <button
                 type="button"
                 aria-pressed={isChosen}
-                disabled={disabled}
+                disabled={choiceDisabled}
                 onClick={() => {
                   setSpokenWordsAside(asked);
                   setAnswer(toggled());
@@ -581,7 +585,7 @@ function OpenQuestion({
                     </span>
                   )}
                 </span>
-                {index < 9 && !disabled ? (
+                {index < 9 && !choiceDisabled ? (
                   <span
                     className={cn(
                       "flex h-5 min-w-6 shrink-0 items-center justify-end pointer-coarse:hidden",

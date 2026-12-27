@@ -32,11 +32,16 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { isVoiceSendPending, type SpokenSubmission } from "~/speech/voiceInputSession";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { toastManager } from "../../ui/toast";
-import { toastUnsavedWords, useToastLeftBeforeSending } from "../mailDictation";
+import {
+  parseMailAnswerVoiceOwnerKey,
+  toastUnsavedWords,
+  useToastLeftBeforeSending,
+} from "../mailDictation";
 import { changeMailDraft, readMailDraft, resumeMailDraft, useLocalMailDrafts } from "../mailDraft";
 import {
   finishMailBatch,
@@ -62,6 +67,7 @@ import {
   type BundleSendSnapshot,
   bundleSnapshotDrift,
   type BundleSnapshotDrift,
+  bundleVoiceOwnerKey,
   bundleYesAllPlan,
   type BundleYesAllPlan,
   captureBundleSendSnapshot,
@@ -273,6 +279,19 @@ export function writeLoadedBundleSharedText({
     );
   }
   return { ok: true, writtenIds: loaded.map(({ mailId }) => mailId) };
+}
+
+export interface CapturedBundleSendSnapshot {
+  readonly drift: BundleSendSnapshot;
+  readonly sharedText: string;
+  readonly rowsById: ReadonlyMap<
+    MailId,
+    {
+      readonly draft: MailReply;
+      readonly action: MailReply["action"] | undefined;
+      readonly note: string;
+    }
+  >;
 }
 
 export type MailBundleControl = ReturnType<typeof useMailBundle>;
@@ -834,7 +853,11 @@ export function useMailBundle(
   };
 
   const setRowAction = (mailId: MailId, action: MailReply["action"] | undefined) => {
-    if (isAnyMailSending(environmentId, mailIds)) return;
+    if (
+      isAnyMailSending(environmentId, mailIds) ||
+      isVoiceSendPending(bundleVoiceOwnerKey(environmentId, bundle.id))
+    )
+      return;
     const row = rows.find(({ summary }) => summary.id === mailId);
     if (action !== undefined && row?.detail == null) return;
     setBundleRowAction(
@@ -854,7 +877,8 @@ export function useMailBundle(
       !hasLoadedOnce ||
       row?.detail == null ||
       !canReply ||
-      isAnyMailSending(environmentId, mailIds)
+      isAnyMailSending(environmentId, mailIds) ||
+      isVoiceSendPending(bundleVoiceOwnerKey(environmentId, bundle.id))
     ) {
       return;
     }
@@ -892,6 +916,7 @@ export function useMailBundle(
   const removeRowComments = (
     entries: ReadonlyArray<{ readonly mailId: MailId; readonly id: string }>,
   ) => {
+    if (isVoiceSendPending(bundleVoiceOwnerKey(environmentId, bundle.id))) return;
     for (const [mailId, items] of groupByMailId(entries)) {
       const ids = new Set(items.map(({ id }) => id));
       changeRowDraft(mailId, (before) => ({
@@ -904,7 +929,11 @@ export function useMailBundle(
   const putBackRowComments = (
     entries: ReadonlyArray<{ readonly mailId: MailId; readonly comment: MailComment }>,
   ): boolean => {
-    if (isAnyMailSending(environmentId, mailIds)) return false;
+    if (
+      isAnyMailSending(environmentId, mailIds) ||
+      isVoiceSendPending(bundleVoiceOwnerKey(environmentId, bundle.id))
+    )
+      return false;
     for (const [mailId, items] of groupByMailId(entries)) {
       const restored = items.map(({ comment }) => comment);
       changeRowDraft(mailId, (before) => {
@@ -920,7 +949,14 @@ export function useMailBundle(
 
   const addRowFiles = (mailId: MailId, picked: ReadonlyArray<File>) => {
     const row = rows.find(({ summary }) => summary.id === mailId);
-    if (!canReply || sending || row?.detail === null || row === undefined) return;
+    if (
+      !canReply ||
+      sending ||
+      isVoiceSendPending(bundleVoiceOwnerKey(environmentId, bundle.id)) ||
+      row?.detail === null ||
+      row === undefined
+    )
+      return;
     attachFiles({
       ref: { environmentId, mailId },
       messages: row.detail.messages,
@@ -930,6 +966,7 @@ export function useMailBundle(
   };
 
   const removeRowFile = (mailId: MailId, fileName: string) => {
+    if (isVoiceSendPending(bundleVoiceOwnerKey(environmentId, bundle.id))) return;
     changeRowDraft(mailId, (before) => ({
       ...before,
       files: before.files.filter(({ name }) => name !== fileName),
@@ -937,6 +974,7 @@ export function useMailBundle(
   };
 
   const stopRowUpload = (mailId: MailId, upload: MailUpload) => {
+    if (isVoiceSendPending(bundleVoiceOwnerKey(environmentId, bundle.id))) return;
     stopMailUpload({ environmentId, mailId }, upload);
   };
 
@@ -1068,7 +1106,41 @@ export function useMailBundle(
     }
   };
 
-  const captureSendSnapshot = (): BundleSendSnapshot => captureBundleSendSnapshot(rows);
+  const captureSendSnapshot = (): CapturedBundleSendSnapshot => {
+    const latestActions = readBundleRowActions(environmentId, bundle.id);
+    const rowsById = new Map<
+      MailId,
+      {
+        readonly draft: MailReply;
+        readonly action: MailReply["action"] | undefined;
+        readonly note: string;
+      }
+    >();
+    for (const row of rows) {
+      const mail = row.detail;
+      if (mail === null) continue;
+      const stored = latestActions[mail.id];
+      const draft = openMailReply(
+        readMailDraft({ environmentId, mailId: mail.id }, mail),
+        row.openQuestions,
+      );
+      rowsById.set(mail.id, {
+        draft,
+        action:
+          stored !== undefined &&
+          !isWaitingUndoReopen(stored, mail, row.summary.revision) &&
+          stored.seq === newestAgentSeq(mail.messages)
+            ? stored.action
+            : undefined,
+        note: stripSharedSuffix(draft.text, composerTextRef.current),
+      });
+    }
+    return {
+      drift: captureBundleSendSnapshot(rows),
+      sharedText: composerTextRef.current,
+      rowsById,
+    };
+  };
 
   const reportSnapshotDrift = (drift: BundleSnapshotDrift) => {
     if (drift.kind === "moved_on") {
@@ -1107,8 +1179,9 @@ export function useMailBundle(
     async (
       text: string,
       mode: "normal" | "yes_all" = "normal",
-      snapshot?: BundleSendSnapshot,
+      snapshot?: CapturedBundleSendSnapshot,
       offscreenSaved: boolean = true,
+      spoken?: SpokenSubmission,
     ) => {
       if (!mountedRef.current) {
         toastLeftBeforeSending({ title: bundle.title, areWordsKept: offscreenSaved });
@@ -1116,7 +1189,7 @@ export function useMailBundle(
       }
       if (!canReply || awayReason !== null || uploads.length > 0) return;
       if (snapshot !== undefined) {
-        const drift = bundleSnapshotDrift(snapshot, rows);
+        const drift = bundleSnapshotDrift(snapshot.drift, rows);
         if (drift !== null) {
           reportSnapshotDrift(drift);
           return;
@@ -1124,31 +1197,66 @@ export function useMailBundle(
       }
       if (!allLoaded || composerLimitRejectedRef.current) return;
       if (!settleRowComments()) return;
+      const voiceGroup = bundleVoiceOwnerKey(environmentId, bundle.id);
+      const spokenAnswer =
+        spoken !== undefined && !spoken.diverted
+          ? parseMailAnswerVoiceOwnerKey(spoken.ownerKey)
+          : null;
+      const spokenShared =
+        spoken !== undefined && !spoken.diverted && spoken.ownerKey === voiceGroup
+          ? spoken.text
+          : null;
       const latestActions = readBundleRowActions(environmentId, bundle.id);
       const latestSources: ReadonlyArray<BundleRowReplySource> = rows.map((row) => {
         const mail = row.detail!;
-        const stored = latestActions[mail.id];
-        return {
-          mail,
-          shownMessages: row.shownMessages,
-          lastSeen: row.seen,
-          draft: openMailReply(
+        const captured = snapshot?.rowsById.get(mail.id);
+        let draft: MailReply;
+        let action: MailReply["action"] | undefined;
+        if (captured !== undefined) {
+          draft = captured.draft;
+          action = captured.action;
+          if (spokenShared !== null) {
+            draft = { ...draft, text: composeBundleRowText(spokenShared, captured.note) };
+          } else if (
+            spokenAnswer !== null &&
+            spokenAnswer.environmentId === environmentId &&
+            spokenAnswer.mailId === mail.id &&
+            spoken !== undefined
+          ) {
+            draft = withMailAnswer(draft, spokenAnswer.questionId, { typed: spoken.text });
+          }
+        } else {
+          const stored = latestActions[mail.id];
+          draft = openMailReply(
             readMailDraft({ environmentId, mailId: mail.id }, mail),
             row.openQuestions,
-          ),
-          action:
+          );
+          action =
             stored !== undefined &&
             !isWaitingUndoReopen(stored, mail, row.summary.revision) &&
             stored.seq === newestAgentSeq(mail.messages)
               ? stored.action
-              : undefined,
+              : undefined;
+        }
+        return {
+          mail,
+          shownMessages: row.shownMessages,
+          lastSeen: row.seen,
+          draft,
+          action,
           openQuestions: row.openQuestions,
         };
       });
       const plan = mode === "yes_all" ? bundleYesAllPlan(latestSources) : null;
       if (mode === "yes_all" && plan === null) return;
 
-      const sharedOnScreen = text !== "" ? text : composerTextRef.current;
+      const sharedOnScreen =
+        spokenShared ??
+        (snapshot !== undefined
+          ? snapshot.sharedText
+          : text !== ""
+            ? text
+            : composerTextRef.current);
       if (sharedOnScreen !== "") {
         const missingShared = latestSources.find(
           ({ draft }) => !draftCarriesSharedText(draft.text, sharedOnScreen),
@@ -1193,7 +1301,7 @@ export function useMailBundle(
       setRawBlocker(null);
       const chipLabel =
         plan === null
-          ? text.trim() || null
+          ? sharedOnScreen.trim() || null
           : plan.mode === "all"
             ? gt`Yes to all ${{ count: plan.count }}`
             : gt`Yes to remaining ${{ count: plan.count }}`;
@@ -1212,10 +1320,10 @@ export function useMailBundle(
     },
   );
 
-  const finish = useStableCallback(async (snapshot?: BundleSendSnapshot) => {
+  const finish = useStableCallback(async (snapshot?: CapturedBundleSendSnapshot) => {
     if (!mountedRef.current || !canReply || awayReason !== null) return;
     if (snapshot !== undefined) {
-      const drift = bundleSnapshotDrift(snapshot, rows);
+      const drift = bundleSnapshotDrift(snapshot.drift, rows);
       if (drift !== null) {
         reportSnapshotDrift(drift);
         return;

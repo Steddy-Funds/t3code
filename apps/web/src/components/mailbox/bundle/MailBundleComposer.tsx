@@ -46,6 +46,7 @@ import { Spinner } from "../../ui/spinner";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { toastUnsavedWords } from "../mailDictation";
 import { MailIcon } from "../MailIcon";
+import { useMailVoice } from "../MailVoice";
 import { bundleVoiceOwnerKey } from "./mailBundle.logic";
 import {
   type BundleCommentEntry,
@@ -194,7 +195,11 @@ export function MailBundleComposer({
     ...(takesDone ? [doneAction] : []),
   ];
 
+  const editLocked = locked || speech.sendPending;
+  const composerFrozen = editorLocked || speech.sendPending;
+
   const handleAction = (action: ComposerAction) => {
+    if (editLocked) return;
     if (action === doneAction) {
       const snapshot = control.captureSendSnapshot();
       speech.submitAfterDictation(() => void control.finish(snapshot));
@@ -204,16 +209,18 @@ export function MailBundleComposer({
       if (!control.settleRowComments()) return;
       const snapshot = control.captureSendSnapshot();
       speech.submitAfterDictation(
-        (said) => void control.send(said, "yes_all", snapshot, lastOffscreenSaveOkRef.current),
+        (said, spoken) =>
+          void control.send(said, "yes_all", snapshot, lastOffscreenSaveOkRef.current, spoken),
       );
     }
   };
 
   const submit = () => {
-    if (!control.settleRowComments()) return;
+    if (editLocked || !control.settleRowComments()) return;
     const snapshot = control.captureSendSnapshot();
     speech.submitAfterDictation(
-      (said) => void control.send(said, "normal", snapshot, lastOffscreenSaveOkRef.current),
+      (said, spoken) =>
+        void control.send(said, "normal", snapshot, lastOffscreenSaveOkRef.current, spoken),
     );
   };
 
@@ -221,7 +228,7 @@ export function MailBundleComposer({
     ? (awayReason ??
       (!allLoaded
         ? gt`Loading`
-        : sending
+        : sending || speech.sendPending
           ? gt`Sending`
           : uploads.length > 0
             ? gt`Files are still uploading`
@@ -283,7 +290,9 @@ export function MailBundleComposer({
                       environmentId={environmentId}
                       entry={entry}
                       onRemove={
-                        locked ? null : () => control.removeRowFile(entry.mailId, entry.file.name)
+                        editLocked
+                          ? null
+                          : () => control.removeRowFile(entry.mailId, entry.file.name)
                       }
                     />
                   ))}
@@ -292,7 +301,9 @@ export function MailBundleComposer({
                       key={`${entry.mailId}:${entry.upload.id}`}
                       name={entry.upload.file.name}
                       agent={entry.agent}
-                      onRemove={() => control.stopRowUpload(entry.mailId, entry.upload)}
+                      onRemove={
+                        editLocked ? null : () => control.stopRowUpload(entry.mailId, entry.upload)
+                      }
                     >
                       <span className="text-2xs tabular-nums text-muted-foreground">
                         {gt`${{ percent: Math.round(entry.upload.part * 100) }}%`}
@@ -317,9 +328,11 @@ export function MailBundleComposer({
                       : gt`This connection can read mail, not answer it`
                   }
                   value={composerText}
-                  disabled={editorLocked}
+                  disabled={composerFrozen}
                   readOnly={speech.freezesEditor}
-                  onChange={(event) => control.setComposerText(event.target.value)}
+                  onChange={(event) => {
+                    if (!composerFrozen) control.setComposerText(event.target.value);
+                  }}
                   onKeyDown={sendOnEnter}
                 />
               </TextFieldDictationCover>
@@ -343,7 +356,7 @@ export function MailBundleComposer({
               />
               <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
                 <span className="mr-auto">
-                  {editorLocked ? null : (
+                  {composerFrozen ? null : (
                     <Menu>
                       <MenuTrigger
                         render={
@@ -384,7 +397,7 @@ export function MailBundleComposer({
                     </Menu>
                   )}
                 </span>
-                <TextFieldSpeechControls speech={speech} disabled={editorLocked} />
+                <TextFieldSpeechControls speech={speech} disabled={composerFrozen} />
                 <button
                   type="submit"
                   className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
@@ -454,10 +467,11 @@ function BundleCommentStrip({
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const { comments, canReply, sending } = control;
+  const sendPending = useMailVoice()?.sendPending === true;
   const count = comments.length;
   if (count === 0) return null;
 
-  const canEdit = canReply && !sending;
+  const canEdit = canReply && !sending && !sendPending;
   const folds = count > SHOWN_COMMENTS_AT_FIRST + 1;
   const shown = folds && !expanded ? comments.slice(0, SHOWN_COMMENTS_AT_FIRST) : comments;
   const hiddenCount = comments.length - shown.length;

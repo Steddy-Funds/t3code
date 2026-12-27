@@ -1,7 +1,6 @@
 import { type EnvironmentId, FireError, type FireInput } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type { FireRecord } from "./database";
-import { markLocallyFiredThread } from "./origin";
 import { type FireEntries, isQueued } from "./store";
 import { isMessageSigningFailedError } from "@t3tools/client-runtime/operations";
 import { type FireTransport, prepareSubmission } from "./submission";
@@ -118,7 +117,6 @@ export async function deliverNext(
     if (row.wire) release(transport, environmentId, row.wire);
     return "stuck";
   }
-  markLocallyFiredThread(row.entry.input.threadId);
   await entries.commit(row, undefined);
   return "sent";
 }

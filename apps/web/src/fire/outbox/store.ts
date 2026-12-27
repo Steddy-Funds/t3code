@@ -12,6 +12,7 @@ import {
   type FireEntryPicture,
   type FireRecord,
 } from "./database";
+import { markLocallyFiredThread } from "./origin";
 
 type Edit = Partial<
   Omit<FireEntry, "id" | "rev" | "environmentId" | "createdAt" | "updatedAt" | "state">
@@ -116,6 +117,7 @@ export function createFireEntries(name = FIRE_DATABASE) {
   }
 
   async function queue(id: string, action: "fire" | "retry" | "unsigned", firedAt?: string) {
+    let fired = false;
     const next = await db.change(
       id,
       (row, order) => {
@@ -126,6 +128,7 @@ export function createFireEntries(name = FIRE_DATABASE) {
         if (!entry.input.text.trim() && !outstanding) return row;
         if (action === "fire" && isQueued(row)) return row;
         const time = new Date().toISOString();
+        fired = action === "fire";
         const draftRetry = action === "retry" && !isQueued(row) && outstanding;
         const next: FireRecord = {
           ...row,
@@ -146,6 +149,7 @@ export function createFireEntries(name = FIRE_DATABASE) {
       },
       true,
     );
+    if (fired && next) markLocallyFiredThread(next.entry.input.threadId, next.entry.input.firedAt);
     return next?.entry;
   }
 
@@ -243,6 +247,7 @@ export function createFireEntries(name = FIRE_DATABASE) {
       grantId: string,
       firedAt?: string,
     ) {
+      const takeId = randomUUID();
       const stored = await db.change(
         id,
         (row, order) => {
@@ -250,7 +255,7 @@ export function createFireEntries(name = FIRE_DATABASE) {
           const next = edited(row, { recording, recordingDurationMs: duration });
           return {
             ...next,
-            recording: { id: randomUUID(), at, grantId },
+            recording: { id: takeId, at, grantId },
             previousRecordings: row.entry.recording
               ? [...(row.previousRecordings ?? []), row.entry.recording]
               : row.previousRecordings,
@@ -264,6 +269,8 @@ export function createFireEntries(name = FIRE_DATABASE) {
         },
         !!firedAt,
       );
+      if (firedAt && stored?.recording?.id === takeId)
+        markLocallyFiredThread(stored.entry.input.threadId, firedAt);
       return stored?.entry;
     },
     transcript(id: string, takeId: string, result: { words: string } | { error: string }) {

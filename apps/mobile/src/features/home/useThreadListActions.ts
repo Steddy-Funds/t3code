@@ -43,6 +43,7 @@ import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
 import { clearComposerDraft } from "../../state/use-composer-drafts";
+import { forgetComposerPanelFill } from "@t3tools/client-runtime/state/composer-panel";
 import {
   environmentThreadShells,
   showLatestThreadRows,
@@ -261,7 +262,13 @@ function useThreadActionExecutor(
       if (action === "archive" || action === "unarchive" || action === "delete") {
         refreshArchivedThreadsForEnvironment(thread.environmentId);
       }
-      if (action === "delete") clearComposerDraft(key);
+      if (action === "delete") {
+        clearComposerDraft(key);
+        forgetComposerPanelFill(appAtomRegistry, {
+          environmentId: thread.environmentId,
+          id: thread.id,
+        });
+      }
       onCompleted?.(action, thread);
       return true;
     })();
@@ -1952,6 +1959,10 @@ export function useThreadListActions(): {
                 }
                 for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
                 clearComposerDraft(key);
+                forgetComposerPanelFill(appAtomRegistry, {
+                  environmentId: thread.environmentId,
+                  id: thread.id,
+                });
                 refreshedEnvironments.add(thread.environmentId);
                 deletedKeys.add(key);
               }),

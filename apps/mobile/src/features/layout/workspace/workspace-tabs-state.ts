@@ -1,15 +1,8 @@
 import { Atom } from "effect/reactivity";
-import {
-  NAVIGATION_TAB_ORDER,
-  navigationCustomizationAvailable,
-  resolveNavigationTabOrder,
-  type NavigationTab,
-} from "./navigation-tab-order";
+import { resolveNavigationTabOrder, type NavigationTab } from "./navigation-tab-order";
 
 export function resolveWorkspaceTabOrder(saved: readonly unknown[] | undefined) {
-  return navigationCustomizationAvailable()
-    ? resolveNavigationTabOrder(saved)
-    : NAVIGATION_TAB_ORDER;
+  return resolveNavigationTabOrder(saved);
 }
 
 export type WorkspaceTab = NavigationTab;
@@ -49,6 +42,7 @@ function emptyTab(): WorkspaceTabState {
 
 /** The list a workspace page belongs to. */
 export function workspaceTabOf(routeName: string | undefined): WorkspaceTab {
+  if (routeName === "Mail") return "mail";
   if (routeName === "Issue") return "issues";
   return routeName === "PullRequest" ? "pullRequests" : "threads";
 }
@@ -60,6 +54,7 @@ export function initialWorkspaceTabsState(
     selectedTab,
     selectionRevision: 0,
     tabs: {
+      mail: emptyTab(),
       threads: emptyTab(),
       pullRequests: emptyTab(),
       issues: emptyTab(),
@@ -91,7 +86,7 @@ export function workspaceTabsReducer(
           selectionRevision: state.selectionRevision + 1,
         };
   const tab = action.tab ?? state.selectedTab;
-  if (tab === "usage" || tab === "workflows") return state;
+  if (tab === "usage" || tab === "workflows" || tab === "mail") return state;
   const current = state.tabs[tab];
   let next: WorkspaceTabState;
   switch (action.type) {

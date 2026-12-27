@@ -72,6 +72,7 @@ const UserRow = Schema.Struct({
   ...messageRow,
   by: Schema.Literal("user"),
   message: Schema.fromJsonString(MailUserMessage),
+  answered: Schema.BooleanFromBit,
   arrival: Schema.NullOr(Schema.fromJsonString(MailArrival)),
   wait: Schema.NullOr(Schema.fromJsonString(MailWait)),
   refusals: NonNegativeInt,
@@ -162,7 +163,7 @@ const decodeWaits = Schema.decodeUnknownEffect(Schema.Array(WaitRow));
 const decodeFiles = Schema.decodeUnknownEffect(Schema.Array(FileRow));
 const decodeTurns = Schema.decodeUnknownEffect(Schema.Array(TurnRow));
 const decodeFromT3 = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ threadId: ThreadId, key: Schema.String })),
+  Schema.Array(Schema.Struct({ threadId: Schema.NullOr(ThreadId), key: Schema.String })),
 );
 const decodeMailboxes = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ mailbox: EnvironmentId })),
@@ -178,6 +179,11 @@ const jsonOf = {
   unknown: Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown)),
 };
 const encodeKey = Schema.encodeEffect(MailKey);
+
+export interface DailySchedule {
+  readonly series: string;
+  readonly day: string;
+}
 
 export interface OutboxRequest {
   readonly id: string;
@@ -197,7 +203,7 @@ const callerKeyOf = (caller: OutboxCaller) => {
     case "external":
       return `session:${caller.sessionId}`;
     case "t3":
-      return `t3:${caller.threadId}`;
+      return caller.threadId === null ? "t3" : `t3:${caller.threadId}`;
   }
 };
 
@@ -207,7 +213,13 @@ export class OutboxStore extends Context.Service<
     readonly changes: Effect.Effect<PubSub.Subscription<void>, never, Scope.Scope>;
     readonly alone: KeyedLock.KeyedLock<MailId>["withLock"];
 
+    readonly scheduled: (slot: DailySchedule) => Rows<OutgoingMail | null>;
+    readonly superseded: (now: IsoDateTime) => Rows<{
+      readonly ready: ReadonlyArray<MailId>;
+      readonly nextAt: IsoDateTime | null;
+    }>;
     readonly addMail: (input: {
+      readonly schedule?: DailySchedule;
       readonly caller: OutboxCaller;
       readonly mailbox: { readonly environmentId: EnvironmentId; readonly name: string };
       readonly envelope: MailEnvelope;
@@ -277,7 +289,11 @@ export class OutboxStore extends Context.Service<
     ) => Rows<ReadonlyArray<MailMessageId>>;
     readonly mailsForThreads: Rows<ReadonlyArray<MailId>>;
     readonly recordArrival: (messageId: MailMessageId, arrival: MailArrival) => Rows<void>;
-    readonly recordWait: (mailId: MailId, wait: MailWait | null) => Rows<void>;
+    readonly recordWait: (
+      mailId: MailId,
+      wait: MailWait | null,
+      messageId?: MailMessageId,
+    ) => Rows<void>;
     readonly claimClick: (
       mailId: MailId,
       messageId: MailMessageId,
@@ -351,6 +367,15 @@ const make = Effect.gen(function* () {
       lost_at TEXT,
       closing_json TEXT,
       summarized INTEGER NOT NULL DEFAULT 0
+    )
+  `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS mailbox_outbox_schedule (
+      series TEXT NOT NULL,
+      day TEXT NOT NULL,
+      mail_id TEXT NOT NULL UNIQUE,
+      deliver_at TEXT NOT NULL,
+      PRIMARY KEY (series, day)
     )
   `;
   const outboxColumns = yield* sql<{ readonly name: string }>`PRAGMA table_info(mailbox_outbox)`;
@@ -480,6 +505,12 @@ const make = Effect.gen(function* () {
     said.author = 'agent' AND said.delivered_at IS NULL AND said.refused_at IS NULL
     AND said.disposition IS NOT 'cancelled'
   `);
+  const lastReplyPosition = (mailId: MailId) => sql`
+    SELECT MAX(position) FROM mailbox_outbox_message
+    WHERE mail_id = ${mailId} AND author = 'agent'
+      AND disposition IS NOT 'cancelled' AND refused_at IS NULL
+      AND (request_id IS NULL OR request_id NOT LIKE 'mail-turn:%')
+  `;
 
   const movedAt = Effect.fn("OutboxStore.movedAt")(function* (mailId: MailId, now: IsoDateTime) {
     yield* sql`UPDATE mailbox_outbox SET moved_at = ${now} WHERE mail_id = ${mailId}`;
@@ -515,7 +546,38 @@ const make = Effect.gen(function* () {
     changes: PubSub.subscribe(changes),
     alone: locks.withLock,
 
+    scheduled: Effect.fn("OutboxStore.scheduled")(function* ({ series, day }) {
+      const rows = yield* sql`
+        SELECT ${mailColumns} FROM mailbox_outbox WHERE mail_id = (
+          SELECT mail_id FROM mailbox_outbox_schedule WHERE series = ${series} AND day = ${day}
+        )
+      `.pipe(Effect.flatMap(decodeMails));
+      return rows[0] ?? null;
+    }),
+    superseded: Effect.fn("OutboxStore.superseded")(function* (now) {
+      const rows = yield* sql<{ readonly id: string; readonly at: string }>`
+        SELECT older.mail_id AS id, MIN(newer.deliver_at) AS "at"
+        FROM mailbox_outbox_schedule older
+        JOIN mailbox_outbox previous ON previous.mail_id = older.mail_id
+        JOIN mailbox_outbox_schedule newer
+          ON newer.series = older.series AND newer.deliver_at > older.deliver_at
+        JOIN mailbox_outbox replacement ON replacement.mail_id = newer.mail_id
+        WHERE previous.caller = 't3' AND previous.closing_json IS NULL AND previous.lost_at IS NULL
+          AND replacement.delivered_at IS NOT NULL AND replacement.lost_at IS NULL
+          AND json_extract(replacement.closing_json, '$.outcome') IS NOT 'withdrawn'
+          AND NOT EXISTS (
+            SELECT 1 FROM mailbox_outbox_message answer
+            WHERE answer.mail_id = older.mail_id AND answer.author = 'user'
+          )
+        GROUP BY older.mail_id ORDER BY "at"
+      `;
+      return {
+        ready: rows.filter(({ at }) => at <= now).map(({ id }) => MailId.make(id)),
+        nextAt: rows.find(({ at }) => at > now)?.at ?? null,
+      };
+    }),
     addMail: Effect.fn("OutboxStore.addMail")(function* ({
+      schedule,
       caller,
       mailbox,
       envelope,
@@ -537,6 +599,12 @@ const make = Effect.gen(function* () {
           ${yield* encodeKey(key)}, ${yield* jsonOf.envelope(envelope)}, ${sentAt}, ${sentAt}
         )
       `;
+      if (schedule && envelope.draft.deliverAt) {
+        yield* sql`
+          INSERT INTO mailbox_outbox_schedule (series, day, mail_id, deliver_at)
+          VALUES (${schedule.series}, ${schedule.day}, ${mailId}, ${envelope.draft.deliverAt})
+        `;
+      }
       const { seq, ...message } = firstMessageOf(envelope);
       yield* addSaid({ caller, mailId, message, seq, paths, request });
     }),
@@ -590,6 +658,7 @@ const make = Effect.gen(function* () {
     said: Effect.fn("OutboxStore.said")(function* (mailId) {
       return yield* sql`
         SELECT ${agentColumns}, said.arrival_json AS "arrival", said.refusals AS "refusals",
+          COALESCE(said.position < (${lastReplyPosition(mailId)}), 0) AS "answered",
           NULLIF(held.wait_json, 'null') AS "wait"
         FROM mailbox_outbox_message said
         LEFT JOIN mailbox_outbox_wait held ON held.message_id = said.message_id
@@ -609,6 +678,11 @@ const make = Effect.gen(function* () {
       return new Map(rows.map(({ messageId, name, path }) => [`${messageId}/${name}`, path]));
     }),
     close: Effect.fn("OutboxStore.close")(function* (mailId, closing) {
+      if (closing.outcome === "withdrawn") {
+        yield* sql`
+          DELETE FROM mailbox_outbox_schedule WHERE mail_id = ${mailId} AND deliver_at > ${closing.closedAt}
+        `;
+      }
       yield* sql`
         UPDATE mailbox_outbox SET closing_json = ${yield* jsonOf.closing(closing)}
         WHERE mail_id = ${mailId}
@@ -676,9 +750,17 @@ const make = Effect.gen(function* () {
       `;
     }),
     lost: Effect.fn("OutboxStore.lost")(function* (mailbox, mailIds, now) {
+      const ids = yield* jsonOf.unknown(mailIds);
       yield* sql`
         UPDATE mailbox_outbox SET lost_at = ${now}
-        WHERE mailbox = ${mailbox} AND mail_id IN (SELECT value FROM json_each(${yield* jsonOf.unknown(mailIds)}))
+        WHERE mailbox = ${mailbox} AND mail_id IN (SELECT value FROM json_each(${ids}))
+      `;
+      yield* sql`
+        DELETE FROM mailbox_outbox_schedule
+        WHERE deliver_at > ${now} AND mail_id IN (
+          SELECT mail_id FROM mailbox_outbox
+          WHERE mailbox = ${mailbox} AND mail_id IN (SELECT value FROM json_each(${ids}))
+        )
       `;
     }),
 
@@ -800,6 +882,9 @@ const make = Effect.gen(function* () {
           JOIN mailbox_outbox_wait held ON held.message_id = earlier.message_id
           JOIN mailbox_outbox_message later ON later.mail_id = earlier.mail_id
           WHERE earlier.mail_id = ${mailId} AND later.author = 'user' AND later.arrival_json IS NULL
+            AND earlier.seq < later.seq
+            AND (json_extract(held.wait_json, '$.reason') IS NOT 'signed_only'
+              OR json_type(later.message_json, '$.signature') IS NULL)
           ON CONFLICT (message_id) DO NOTHING
         `;
       }
@@ -821,11 +906,12 @@ const make = Effect.gen(function* () {
       `;
       yield* sql`DELETE FROM mailbox_outbox_wait WHERE message_id = ${messageId}`;
     }),
-    recordWait: Effect.fn("OutboxStore.recordWait")(function* (mailId, wait) {
+    recordWait: Effect.fn("OutboxStore.recordWait")(function* (mailId, wait, messageId) {
       yield* sql`
         INSERT INTO mailbox_outbox_wait (message_id, wait_json)
         SELECT message_id, ${yield* jsonOf.wait(wait)} FROM mailbox_outbox_message
         WHERE mail_id = ${mailId} AND author = 'user' AND arrival_json IS NULL
+          AND (${messageId ?? null} IS NULL OR message_id = ${messageId ?? null})
         ON CONFLICT (message_id) DO UPDATE
         SET wait_json = excluded.wait_json, reported_at = NULL
       `;
@@ -941,13 +1027,7 @@ const make = Effect.gen(function* () {
     agentRepliedSince: Effect.fn("OutboxStore.agentRepliedSince")(function* (mailId, messageId) {
       const rows = yield* sql`
         SELECT 1 FROM mailbox_outbox_message
-        WHERE mail_id = ${mailId} AND author = 'agent'
-          AND disposition IS NOT 'cancelled' AND refused_at IS NULL
-          AND position > (
-            SELECT position FROM mailbox_outbox_message WHERE message_id = ${messageId}
-          )
-          AND (request_id IS NULL OR request_id NOT LIKE 'mail-turn:%')
-        LIMIT 1
+        WHERE message_id = ${messageId} AND position < (${lastReplyPosition(mailId)})
       `;
       return rows.length > 0;
     }),

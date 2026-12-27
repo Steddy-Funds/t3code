@@ -1,3 +1,4 @@
+import { MailSigningBanner } from "../MailSigningBanner";
 import { useAtomValue } from "@effect/atom-react";
 import { mailCommentPlace } from "@t3tools/client-runtime/mail-pins";
 import type { MailIcons } from "@t3tools/client-runtime/state/mailbox";
@@ -46,8 +47,8 @@ import { Spinner } from "../../ui/spinner";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
 import { toastUnsavedWords } from "../mailDictation";
 import { MailIcon } from "../MailIcon";
+import { bundleVoiceOwnerKey } from "@t3tools/client-runtime/state/mailBundle";
 import { useMailVoice } from "../MailVoice";
-import { bundleVoiceOwnerKey } from "./mailBundle.logic";
 import {
   type BundleCommentEntry,
   type BundleFileEntry,
@@ -289,6 +290,11 @@ export function MailBundleComposer({
       {control.comments.length > 0 ? null : questionCount}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
+          <MailSigningBanner
+            environmentId={control.environmentId}
+            mails={control.rows.flatMap(({ detail }) => (detail ? [detail] : []))}
+            signing={control.signing}
+          />
           <BundleCommentStrip control={control}>{questionCount}</BundleCommentStrip>
           <div className={composerMainSurfaceClassName()}>
             <form

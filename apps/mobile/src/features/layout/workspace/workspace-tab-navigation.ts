@@ -11,6 +11,7 @@ type RouteLike = {
   readonly key?: string;
   readonly params?: object | undefined;
 };
+type MailSelection = NonNullable<WorkspaceSelections["mail"]>;
 type ThreadSelection = NonNullable<WorkspaceSelections["threads"]>;
 type PullRequestSelection = NonNullable<WorkspaceSelections["pullRequests"]>;
 type IssueSelection = NonNullable<WorkspaceSelections["issues"]>;
@@ -85,6 +86,7 @@ export function threadHasPageOpened(routes: readonly RouteLike[], thread: Thread
 
 /** Whether a remembered chat, pull request or issue can still be opened. */
 export interface WorkspaceSelectionCheck {
+  readonly mail?: (selection: MailSelection) => boolean;
   readonly thread: (selection: ThreadSelection) => boolean;
   readonly pullRequest: (selection: PullRequestSelection) => boolean;
   readonly issue: (selection: IssueSelection) => boolean;
@@ -162,6 +164,24 @@ export function workspaceSelectionsIn(
   previous: WorkspaceSelections,
 ): WorkspaceSelections {
   let next = previous;
+  const mailRoute = routes.findLast((route) => route.name === "Mail");
+  const mailId = stringParam(mailRoute?.params, "mailId");
+  const mailEnvironmentId = stringParam(mailRoute?.params, "environmentId");
+  if (
+    mailId &&
+    (next.mail?.mailId !== mailId ||
+      next.mail?.environmentId !== mailEnvironmentId ||
+      next.mail?.key !== mailRoute?.key)
+  ) {
+    next = {
+      ...next,
+      mail: {
+        mailId,
+        ...(mailEnvironmentId ? { environmentId: mailEnvironmentId } : {}),
+        ...(mailRoute?.key ? { key: mailRoute.key } : {}),
+      },
+    };
+  }
   const thread = routes.findLast((route) => route.name === "Thread");
   const environmentId = stringParam(thread?.params, "environmentId");
   const threadId = stringParam(thread?.params, "threadId");
@@ -233,11 +253,30 @@ function keyedPage<Route extends RouteLike>(route: Route): Route & { readonly ke
 
 function detailRoute(
   state: { readonly routes: readonly RouteLike[] },
-  tab: "threads" | "pullRequests" | "issues",
+  tab: "mail" | "threads" | "pullRequests" | "issues",
   selections: WorkspaceSelections,
   check: WorkspaceSelectionCheck,
   seedPullRequest?: (identity: Omit<PullRequestSelection, "key">) => object,
 ): RouteLike | undefined {
+  if (tab === "mail") {
+    const mail = selections.mail;
+    if (!mail || (check.mail !== undefined && !check.mail(mail))) return undefined;
+    return (
+      state.routes.find(
+        (route) =>
+          route.name === "Mail" &&
+          stringParam(route.params, "mailId") === mail.mailId &&
+          stringParam(route.params, "environmentId") === mail.environmentId,
+      ) ?? {
+        key: mail.key,
+        name: "Mail",
+        params: {
+          mailId: mail.mailId,
+          ...(mail.environmentId ? { environmentId: mail.environmentId } : {}),
+        },
+      }
+    );
+  }
   if (tab === "threads") {
     const draft = selections.threadsDraft;
     if (draft) {
@@ -322,7 +361,8 @@ export function workspaceTabNavigationState<
   }
   const home = state.routes.find((route) => route.name === "Home") ?? { name: "Home" };
   const detail =
-    options.columns && (tab === "threads" || tab === "pullRequests" || tab === "issues")
+    options.columns &&
+    (tab === "mail" || tab === "threads" || tab === "pullRequests" || tab === "issues")
       ? detailRoute(state, tab, selections, options.check, options.seedPullRequest)
       : undefined;
   const routes = [keyed(home), ...(detail ? [keyedPage(detail)] : []), ...overlays];

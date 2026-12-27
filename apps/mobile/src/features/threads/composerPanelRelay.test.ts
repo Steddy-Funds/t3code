@@ -1,5 +1,8 @@
 import { applyComposerPanelFill } from "@t3tools/shared/composerPanel";
-import { COMPOSER_FILL_METHOD } from "@t3tools/shared/htmlRender";
+import {
+  COMPOSER_FILL_METHOD,
+  htmlRenderComposerFillLimitMessage,
+} from "@t3tools/shared/htmlRender";
 import { expect, it } from "vite-plus/test";
 
 import {
@@ -156,6 +159,47 @@ it("rejects a direct native post, stale relay, malformed payload and non-text ac
   expect(readComposerPanelRelay(JSON.stringify({ message: null, secret }), secret)).toEqual({
     kind: "error",
   });
+});
+
+it("forwards the initial and updated fill character limits to the panel frame", () => {
+  const document = composerPanelRelayDocument(src, secret, "Schedule", "light", 120);
+  const script = /<script>([\s\S]*)<\/script>/.exec(document)![1]!;
+  const postedToFrame: unknown[] = [];
+  const listeners = new Map<string, (event: unknown) => void>();
+  const frame = {
+    src: "",
+    contentWindow: { postMessage: (data: unknown) => postedToFrame.push(data) },
+    setAttribute: () => {},
+    addEventListener: (key: string, listener: (event: unknown) => void) =>
+      listeners.set(`frame:${key}`, listener),
+    remove: () => {},
+  };
+  const host = {
+    documentElement: { style: { colorScheme: "light" } },
+    createElement: () => frame,
+    activeElement: null,
+    body: { append: () => {} },
+    addEventListener: () => {},
+  };
+  const view: {
+    ReactNativeWebView: { postMessage: (data: string) => void };
+    addEventListener: () => void;
+    t3PostFillLimit?: (message: unknown) => void;
+  } = {
+    ReactNativeWebView: { postMessage: () => {} },
+    addEventListener: () => {},
+  };
+  new Function("window", "document", "navigator", script)(view, host, {
+    userActivation: { isActive: false },
+  });
+  expect(postedToFrame).toHaveLength(0);
+  listeners.get("frame:load")?.({});
+  expect(postedToFrame).toEqual([htmlRenderComposerFillLimitMessage(120)]);
+  view.t3PostFillLimit?.(htmlRenderComposerFillLimitMessage(42));
+  expect(postedToFrame).toEqual([
+    htmlRenderComposerFillLimitMessage(120),
+    htmlRenderComposerFillLimitMessage(42),
+  ]);
 });
 
 it("keeps the panel on its own page", () => {

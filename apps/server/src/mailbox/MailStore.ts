@@ -56,7 +56,7 @@ import {
   StoredStanding,
   wakesAt,
 } from "./mailStanding.ts";
-import { replyForSender } from "./policyAnswer.ts";
+import { replyForSender } from "@t3tools/shared/mailReplySignedText";
 import { makePolicyQuestionRows, type PolicyQuestionRows } from "./policyQuestionRows.ts";
 
 const MailRow = Schema.Struct({
@@ -286,6 +286,7 @@ export class MailStore extends Context.Service<
       readonly answers: (
         asks: ReadonlyArray<MailAsk>,
         now: IsoDateTime,
+        takesSignatures?: boolean,
       ) => Rows<Pick<MailAnswersResponse, "mails" | "notFound">>;
       readonly markHandedOut: (
         messages: ReadonlyArray<MailMessageId>,
@@ -323,6 +324,11 @@ const make = Effect.gen(function* () {
       icon_id TEXT,
       envelope_json TEXT NOT NULL
     )
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS mailbox_mail_series ON mailbox_mail (
+      json_extract(envelope_json, '$.series'), json_extract(envelope_json, '$.draft.deliverAt')
+    ) WHERE json_extract(envelope_json, '$.series') IS NOT NULL
   `;
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_mail_state ON mailbox_mail (state, closed_at)`;
   yield* sql`
@@ -468,7 +474,7 @@ const make = Effect.gen(function* () {
     return record;
   });
 
-  const update = Effect.fn("MailStore.update")(function* (
+  const persist = Effect.fn("MailStore.persist")(function* (
     record: MailRecord,
     change: Partial<Changeable>,
     now: IsoDateTime,
@@ -554,6 +560,50 @@ const make = Effect.gen(function* () {
     }
     return { ...next, stored: standing };
   });
+
+  const retireEarlier = Effect.fn("MailStore.retireEarlier")(function* (
+    series: string,
+    now: IsoDateTime,
+  ) {
+    const earlier = yield* sql<{ readonly id: string }>`
+      SELECT mail_id AS id FROM mailbox_mail
+      WHERE json_extract(envelope_json, '$.series') = ${series}
+        AND state NOT IN ('closed', 'held')
+        AND json_extract(envelope_json, '$.draft.deliverAt') < (
+          SELECT MAX(json_extract(envelope_json, '$.draft.deliverAt')) FROM mailbox_mail
+          WHERE json_extract(envelope_json, '$.series') = ${series}
+            AND json_extract(envelope_json, '$.draft.deliverAt') <= ${now}
+            AND json_extract(standing_json, '$.outcome') IS NOT 'withdrawn'
+        )
+    `;
+    for (const { id } of earlier) {
+      const record = yield* load(MailId.make(id), now).pipe(
+        Effect.catchTags({ MailNotFoundError: () => Effect.succeed(null) }),
+      );
+      if (!record || record.said.some((entry) => entry.by === "user" && entry.undoneAt === null))
+        continue;
+      yield* persist(
+        record,
+        { standing: { state: "closed", outcome: "withdrawn", closedAt: now } },
+        now,
+      );
+      yield* event(record.id, "withdrawn", now);
+    }
+  });
+
+  const update: MailStore["Service"]["update"] = Effect.fn("MailStore.update")(
+    function* (record, change, now, options) {
+      const next = yield* persist(record, change, now, options);
+      if (
+        record.envelope.series &&
+        record.stored.state === "not_due" &&
+        record.standing.state !== "not_due"
+      ) {
+        yield* retireEarlier(record.envelope.series, now);
+      }
+      return next;
+    },
+  );
 
   const insertMessage = Effect.fn("MailStore.insertMessage")(function* (
     mailId: MailId,
@@ -658,6 +708,9 @@ const make = Effect.gen(function* () {
     yield* insertMessage(envelope.id, first, yield* jsonOf.agentMessage(first), null);
     yield* event(envelope.id, "sent", sentAt);
     yield* event(envelope.id, "arrived", now);
+    if (envelope.series && standing.state !== "not_due") {
+      yield* retireEarlier(envelope.series, now);
+    }
   });
 
   const listColumns = sql.literal(`
@@ -777,7 +830,9 @@ const make = Effect.gen(function* () {
       return {
         ...record,
         said: record.said.map((said) =>
-          said.by === "user" && said.message.id === messageId ? { ...said, arrival } : said,
+          said.by === "user" && said.message.id === messageId
+            ? { ...said, arrival, wait: null }
+            : said,
         ),
       };
     }),
@@ -905,7 +960,7 @@ const make = Effect.gen(function* () {
       yield* sql`DELETE FROM mailbox_notice WHERE event_id = ${eventId}`;
     }),
 
-    answers: Effect.fn("MailStore.answers")(function* (asks, now) {
+    answers: Effect.fn("MailStore.answers")(function* (asks, now, takesSignatures) {
       const asked = yield* jsonOf.asks(asks);
       const mails = yield* sql`
         SELECT mail.mail_id AS "id", mail.key_hash AS "keyHash", mail.standing_json AS "standing",
@@ -947,11 +1002,16 @@ const make = Effect.gen(function* () {
         mails: known.flatMap(
           ({ id, standing, summarized, closedAt, settledId, settledSeq, postedAt }) => {
             const news = messages.filter(({ mailId }) => mailId === id);
-            const held = news.findIndex(({ deliverAfter }) => deliverAfter > now);
+            const held = news.findIndex(
+              ({ deliverAfter, message }) =>
+                deliverAfter > now || (takesSignatures !== true && message.signature !== undefined),
+            );
             const ready = (held === -1 ? news : news.slice(0, held)).flatMap(
               ({ message, policyQuestionId }) => {
                 const reply = replyForSender(message.reply, policyQuestionId);
-                return reply === null ? [] : [{ ...message, reply }];
+                if (reply === null) return [];
+                const { policySignature: _, ...forSender } = message;
+                return [{ ...forSender, reply }];
               },
             );
             const closing = closingKnownToSender(settledAt(standing, now));

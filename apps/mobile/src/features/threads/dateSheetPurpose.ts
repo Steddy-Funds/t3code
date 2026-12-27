@@ -3,7 +3,7 @@ import { msg } from "gt-react-native";
 export interface DateSheetProps {
   readonly onClose: () => void;
   readonly onSnooze: (at: string) => void;
-  readonly purpose?: "snooze" | "due";
+  readonly purpose?: "snooze" | "due" | "mail";
   readonly initialDate?: Date;
   readonly onClear?: () => void;
 }
@@ -22,6 +22,13 @@ export const DATE_SHEET_WORDS = {
     date: msg("Due at"),
     cancel: msg("Keep the due date as it is"),
     confirm: msg({ context: "verb, confirm button" })`Save`,
+  },
+  mail: {
+    title: msg("Put off until"),
+    mode: msg("Put off until"),
+    date: msg("Put off until"),
+    cancel: msg("Cancel"),
+    confirm: msg("Put off"),
   },
 } as const;
 

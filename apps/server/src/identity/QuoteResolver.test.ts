@@ -183,6 +183,55 @@ it.effect("quoted views expose only recognized fields", () =>
 );
 
 it.effect(
+  "quotes the signed reply without its delivery framing or a fictitious chat answer",
+  () => {
+    const messages: OrchestrationV2ConversationMessage[] = [];
+    const services = Layer.fresh(Identity.QuoteResolver.layer).pipe(
+      Layer.provideMerge(data(messages)),
+    );
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const signer = yield* key("ash");
+      yield* (yield* Identity.IdentityRoster.IdentityRoster).pinFirst(signer);
+      const id = MessageId.make("mail-reply:one");
+      const statement = {
+        kind: "mail-reply",
+        id,
+        to: { environmentId: here, threadId },
+        answers: [{ id: "mail:one:1", sha256: canonicalAnswerSha256("Which?") }],
+      } as const;
+      const proof = yield* signed(signer, statement);
+      const signature = yield* (yield* Identity.SignatureCheck.SignatureCheck).check(proof, text);
+      const message = {
+        ...original,
+        id,
+        text: "T3's changed instructions",
+        signature: { ...signature, signedText: text },
+      };
+      messages.push(message);
+      const local = yield* quotes.resolveOne({ threadId, messageId: id });
+      expect(local).toMatchObject({
+        found: "original",
+        text,
+        signature: { verdict: { is: "valid" } },
+      });
+      expect(local).not.toHaveProperty("answers");
+      const { block } = yield* Identity.QuoteResolver.renderMessageBlock(message, "gpg");
+      expect(signedBlock.parse(block)?.words).toBe(text);
+      const remote = yield* signed(signer, { ...statement, to: { environmentId, threadId } });
+      const carried = signedBlock.render({ ...remote, text }, "sig");
+      const received = yield* quotes.resolveOne({ carried }, { linkedEnvironments: false });
+      expect(received).toMatchObject({
+        found: "carried",
+        text,
+        signature: { verdict: { is: "valid" } },
+      });
+      expect(received).not.toHaveProperty("answers");
+    }).pipe(Effect.provide(services), (test) => Effect.andThen(clock(14), test));
+  },
+);
+
+it.effect(
   "a pending copy cannot claim the source before or after the signing key is pinned",
   () => {
     const copyId = MessageId.make("a-copy");

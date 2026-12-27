@@ -1,3 +1,6 @@
+import { uploadMailFile } from "./mailUpload";
+import { mailSigningFixture } from "./mailSigning.testkit";
+import { sha256Hex } from "@t3tools/shared/signedText";
 import { RegistryProvider, useAtomInitialValues } from "@effect/atom-react";
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -82,6 +85,7 @@ import { SidebarProvider } from "../ui/sidebar";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { MailboxPage } from "./MailboxPage";
 import { MailQueue } from "./MailQueue";
+import { MailSigningBanner } from "./MailSigningBanner";
 
 const MAILBOX_ENV_ID = EnvironmentId.make("mailbox-connection-test-env");
 const BASE_TIME = "2026-12-25T20:00:00.000Z";
@@ -105,6 +109,8 @@ const DESCRIPTOR_INPUT = {
   capabilities: {
     mailbox: true,
     mailboxDelay: true,
+    mailboxSignedReplies: true,
+    signedMessages: true,
     fileAttachments: { maxUploadBytes: 10_000_000 },
   },
 } as const;
@@ -293,12 +299,14 @@ function createMailboxController() {
   const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
   const pendingUploads = new Map<
     string,
-    { readonly name: string; readonly mimeType: string; bytes: number; uploaded: boolean }
+    { readonly name: string; readonly mimeType: string; bytes: number; body?: Blob }
   >();
   let closedRevision = 0;
   let uploadCounter = 0;
   let saveCounter = 0;
   let generation = 1;
+  let signedOnly = false;
+  let mismatchedHash = false;
   let disconnectBeforeSnapshot = false;
   let nextReplyBehavior: ReplyBehavior = "ok";
   let replyCalls: RecordedReplyCall[] = [];
@@ -410,9 +418,13 @@ function createMailboxController() {
   };
 
   const makeSession = (): RpcSession => {
+    const config = {
+      ...SERVER_CONFIG,
+      settings: { ...SERVER_CONFIG.settings, signedMessagesOnly: signedOnly },
+    };
     const subscribeConfig = () =>
       Stream.concat(
-        Stream.make({ version: 1 as const, type: "snapshot" as const, config: SERVER_CONFIG }),
+        Stream.make({ version: 1 as const, type: "snapshot" as const, config }),
         Stream.never,
       );
 
@@ -547,7 +559,6 @@ function createMailboxController() {
             name: input.name,
             mimeType: input.mimeType,
             bytes: input.sizeBytes,
-            uploaded: false,
           });
           return {
             attachmentId,
@@ -557,10 +568,13 @@ function createMailboxController() {
         }),
       [WS_METHODS.attachmentsDelete]: () => Effect.void,
       [WS_METHODS.mailboxAddFile]: (input: MailAddFileInput) =>
-        Effect.sync(() => {
+        Effect.promise(async () => {
           const pending = pendingUploads.get(input.attachmentId);
-          const index = addFileCalls.length + 1;
-          const hash = MailFileHash.make(index.toString(16).padStart(64, "0"));
+          const hash = MailFileHash.make(
+            mismatchedHash
+              ? "f".repeat(64)
+              : sha256Hex(new Uint8Array(await pending!.body!.arrayBuffer())),
+          );
           const returned: MailFile = {
             sha256: hash,
             name: input.name,
@@ -591,7 +605,7 @@ function createMailboxController() {
 
     return {
       client,
-      initialConfig: Effect.succeed(SERVER_CONFIG),
+      initialConfig: Effect.succeed(config),
       subscribeServerConfig: subscribeConfig,
       ready: Effect.void,
       probe: Effect.void,
@@ -688,7 +702,9 @@ function createMailboxController() {
 
   const sessionsLayer = EnvironmentSessions.layer.pipe(Layer.provide(registryLayer));
 
+  const signing = mailSigningFixture();
   const layer = Layer.mergeAll(
+    signing.layer,
     Runtime.layer,
     AssetUrlMinter.layer,
     ConnectionStorage.layer,
@@ -750,7 +766,7 @@ function createMailboxController() {
         const entry = pendingUploads.get(attachmentId);
         if (entry !== undefined && body instanceof Blob) {
           entry.bytes = body.size;
-          entry.uploaded = true;
+          entry.body = body;
         }
       }
       queueMicrotask(() => {
@@ -781,15 +797,20 @@ function createMailboxController() {
         readonly body?: string;
         readonly actions?: ReadonlyArray<ComposerAction>;
         readonly undoWindowMs?: number;
+        readonly signedOnly?: boolean;
+        readonly mismatchedHash?: boolean;
         readonly disconnectBeforeSnapshot?: boolean;
       },
     ) {
+      signedOnly = options?.signedOnly ?? false;
+      mismatchedHash = options?.mismatchedHash ?? false;
       disconnectBeforeSnapshot = options?.disconnectBeforeSnapshot ?? false;
       window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
       window.localStorage.removeItem("t3code:mail-unclear-sends:v2");
       window.localStorage.removeItem("t3code:mail-drafts:v1");
       mails.clear();
       pendingUploads.clear();
+      signing.reset();
       nextReplyBehavior = "ok";
       replyCalls = [];
       undoCalls = [];
@@ -824,6 +845,7 @@ function createMailboxController() {
           putDraft(mails.get(mailId)!, { text, answers: {}, comments: [], files: [] }),
         disconnect,
         reconnect,
+        signing,
         replyCalls: () => replyCalls,
         undoCalls: () => undoCalls,
         saveDraftCalls: () => saveDraftCalls,
@@ -964,6 +986,7 @@ describe("chat and answers in one mail", () => {
         kind: { is, by: "user" },
         reply: { action: { id: "ship" }, text: "Tell me when it's out." },
       });
+      expect(mailbox.signing.calls[0]?.text).toContain(`Kind: ${is}`);
     },
   );
 
@@ -1191,6 +1214,7 @@ describe("chat and answers in one mail", () => {
     await opened.sendButton().click();
     await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
     expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "t3", is: "answer" });
+    expect(mailbox.signing.calls[0]?.text).not.toContain("Kind:");
   });
 
   it("sends before the verdict and keeps a late answer in view only until leaving", async () => {
@@ -1219,6 +1243,28 @@ describe("chat and answers in one mail", () => {
     }));
     await expect.element(opened.screen.getByText("Go ahead.")).toBeVisible();
     await expect.element(opened.screen.getByText(/The agent is on it ·/)).toBeVisible();
+    await expect.element(row).toBeVisible();
+    const { undoUntil: _, ...sent } = last;
+    mailbox.update((mail) => ({
+      ...mail,
+      messages: [
+        mail.messages[0],
+        {
+          ...sent,
+          kind: { is: "answer", by: "t3" },
+          delivery: {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: { environmentId: MAILBOX_ENV_ID, threadId: AGENT_THREAD_ID },
+            },
+          },
+        },
+      ],
+    }));
+    await expect.element(opened.screen.getByText(/takes only signed messages/)).toBeVisible();
+    await expect.element(opened.screen.getByText(/The agent is on it/)).not.toBeInTheDocument();
+    await expect.element(row.getByText("With agent")).not.toBeInTheDocument();
     await expect.element(row).toBeVisible();
     await act(async () => {
       await opened.router.navigate({ to: "/mailbox" });
@@ -1318,6 +1364,111 @@ describe("chat and answers in one mail", () => {
 });
 
 describe("mailbox reply over a cut or unreachable connection", () => {
+  it("shows a signing failure even when the reply has no recipients left", async () => {
+    const retry = vi.fn();
+    await using screen = await render(
+      <MailSigningBanner
+        environmentId={MAILBOX_ENV_ID}
+        mails={[]}
+        signing={{ error: "Key locked", retry, dismiss: vi.fn() }}
+      />,
+    );
+    await expect.element(screen.getByText(/Key locked/)).toBeVisible();
+    await screen.getByRole("button", { name: "Try again" }).click();
+    expect(retry).toHaveBeenCalledWith(false);
+  });
+
+  it("rejects an upload when the returned hash differs from the bytes chosen for signing", async () => {
+    const mailId = MailId.make("11111111-1111-4111-8111-111111111115");
+    using mailbox = mailboxController.start(mailId, { mismatchedHash: true });
+    await using opened = await openMailPage(mailId);
+    await expect.element(opened.composer()).toBeEnabled();
+    await expect(
+      uploadMailFile({
+        environmentId: MAILBOX_ENV_ID,
+        mailId,
+        file: new File(["selected bytes"], "plan.txt", { type: "text/plain" }),
+      }),
+    ).rejects.toThrow("The file changed before it could be signed.");
+    expect(mailbox.addFileCalls()).toHaveLength(1);
+    expect(mailbox.signing.calls).toHaveLength(0);
+    expect(mailbox.replyCalls()).toHaveLength(0);
+  });
+
+  it("warns a web sender before submitting an unsigned reply to a signed-only recipient", async () => {
+    const id = MailId.make("11111111-1111-4111-8111-111111111117");
+    using mailbox = mailboxController.start(id, { signedOnly: true });
+    mailbox.signing.disable();
+    await using opened = await openMailPage(id);
+    await expect.element(opened.screen.getByText(/Open T3 Code on your Mac to sign/)).toBeVisible();
+    await opened.composer().fill("From my browser");
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    expect(mailbox.replyCalls()[0]!.input.mails[0].signature).toBeUndefined();
+    expect(mailbox.signing.calls).toHaveLength(0);
+  });
+
+  it("offers only a signed retry when the recipient accepts signed messages only", async () => {
+    const id = MailId.make("11111111-1111-4111-8111-111111111116");
+    using mailbox = mailboxController.start(id, { signedOnly: true });
+    mailbox.signing.failOn(1, "Key locked");
+    await using opened = await openMailPage(id);
+    await opened.composer().fill("Private draft");
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.element(opened.screen.getByText(/Key locked/)).toBeVisible();
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Send unsigned" }))
+      .not.toBeInTheDocument();
+    await expect.element(opened.composer()).toHaveValue("Private draft");
+    await opened.screen.getByRole("button", { name: "Try again", exact: true }).click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    expect(mailbox.replyCalls()[0]!.input.mails[0].signature).toBeDefined();
+  });
+
+  it("drops a failed action and unsigned retry when the user edits the reply", async () => {
+    const id = MailId.make("11111111-1111-4111-8111-111111111118");
+    using mailbox = mailboxController.start(id, { actions: [{ id: "ship", label: "Ship it" }] });
+    mailbox.signing.failOn(1, "Key locked");
+    await using opened = await openMailPage(id);
+    await opened.composer().fill("Ready");
+    await opened.screen.getByRole("button", { name: "Ship it", exact: true }).click();
+    await expect.element(opened.screen.getByText(/Key locked/)).toBeVisible();
+    await opened.composer().fill("Please wait");
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Send unsigned" }))
+      .not.toBeInTheDocument();
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    const sent = mailbox.replyCalls()[0]!.input.mails[0];
+    expect(sent.reply.action).toBeUndefined();
+    expect(sent.reply.text).toBe("Please wait");
+    expect(sent.signature).toBeDefined();
+  });
+
+  it.each(["Try again", "Send unsigned"])(
+    "keeps words, clicked action and pin when signing fails, then %s once",
+    async (choice) => {
+      const id = MailId.make("11111111-1111-4111-8111-111111111113");
+      using mailbox = mailboxController.start(id, { actions: [{ id: "ship", label: "Ship it" }] });
+      mailbox.signing.failOn(1, "Key locked");
+      await using opened = await openMailPage(id);
+      await addCartPin(opened.screen, "Keep this");
+      await opened.composer().fill("Ready");
+      await opened.screen.getByRole("button", { name: "Ship it", exact: true }).click();
+      await expect.element(opened.screen.getByText(/Key locked/)).toBeVisible();
+      expect(mailbox.replyCalls()).toHaveLength(0);
+      await expect.element(opened.composer()).toHaveValue("Ready");
+      await opened.screen.getByRole("button", { name: choice, exact: true }).click();
+      await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+      const reply = mailbox.replyCalls()[0]!.input.mails[0];
+      expect(reply.reply.comments).toHaveLength(1);
+      expect(reply.reply.files).toHaveLength(1);
+      expect(reply.reply.action?.id).toBe("ship");
+      expect(reply.reply.text).toBe("Ready");
+      expect(reply.signature !== undefined).toBe(choice === "Try again");
+    },
+  );
+
   it("reuses the same messageId, words, and marked copies when the connection cuts before the reply arrives", async () => {
     const mailId = MailId.make("11111111-1111-4111-8111-111111111111");
     using mailbox = mailboxController.start(mailId, { undoWindowMs: 0 });
@@ -1339,6 +1490,13 @@ describe("mailbox reply over a cut or unreachable connection", () => {
 
     const firstPosted = mailbox.replyCalls()[0]!.input.mails[0];
     const firstCopy = firstPosted.reply.files[0]!;
+    expect(firstPosted.signature?.statement).toMatchObject({
+      kind: "mail-reply",
+      to: { environmentId: MAILBOX_ENV_ID, threadId: AGENT_THREAD_ID },
+      id: `mail-reply:${firstPosted.messageId}`,
+      files: [{ name: firstCopy.name, sha256: firstCopy.sha256 }],
+    });
+    expect(mailbox.signing.calls[0]?.text).toContain("Too narrow");
     expect(firstCopy.name).toBe("cart-pins.png");
     expect(firstPosted.reply.comments[0]?.on).toMatchObject({
       what: "picture",
@@ -1355,6 +1513,8 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     const secondPosted = mailbox.replyCalls()[1]!.input.mails[0];
     expect(secondPosted.messageId).toBe(firstPosted.messageId);
     expect(secondPosted.kind).toEqual(firstPosted.kind);
+    expect(secondPosted.signature).toEqual(firstPosted.signature);
+    expect(mailbox.signing.calls).toHaveLength(1);
     expect(secondPosted.reply.text).toBe("Fix the padding");
     expect(secondPosted.reply.files).toEqual(firstPosted.reply.files);
     expect(secondPosted.reply.comments).toEqual(firstPosted.reply.comments);
@@ -1470,7 +1630,9 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     expect(secondPosted.reply.text).toBe("Looks good");
     expect(mailbox.addFileCalls()).toHaveLength(2);
     expect(mailbox.uploadUrlCalls()).toBe(2);
-    expect(secondCopy.sha256).not.toBe(firstCopy.sha256);
+    expect(secondPosted.signature?.statement.id).toBe(`mail-reply:${secondPosted.messageId}`);
+    expect(secondPosted.signature?.armored).not.toBe(firstPosted.signature?.armored);
+    expect(mailbox.signing.calls).toHaveLength(2);
     expect(secondPosted.reply.comments[0]?.on).toMatchObject({
       what: "picture",
       file: "cart.png",
@@ -1521,7 +1683,10 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     expect(finalMessage.id).not.toBe(firstPosted.messageId);
     expect(finalMessage.reply.text).toBe("Ready after icon fix");
     expect(mailbox.addFileCalls()).toHaveLength(2);
-    expect(finalMessage.reply.files[0]?.sha256).not.toBe(firstCopy.sha256);
+    expect(finalMessage.reply.files[0]?.sha256).toBe(firstCopy.sha256);
+    const secondPosted = mailbox.replyCalls().at(-1)!.input.mails[0];
+    expect(secondPosted.signature?.statement.id).toBe(`mail-reply:${finalMessage.id}`);
+    expect(secondPosted.signature?.armored).not.toBe(firstPosted.signature?.armored);
     expect(finalMessage.reply.action).toBeUndefined();
   });
 

@@ -1,10 +1,28 @@
 import AVFoundation
 import ExpoModulesCore
+import ImageIO
 import Photos
 import Security
 import UIKit
 import UniformTypeIdentifiers
 import WidgetKit
+
+struct MarkedPinRecord: Record {
+  @Field var x: Double = 0
+  @Field var y: Double = 0
+  @Field var number: Int = 0
+}
+
+struct TabBadgeRecord: Record {
+  @Field var tab: String = ""
+  @Field var badge: String = ""
+}
+
+private struct MarkedPin: Sendable {
+  let x: Double
+  let y: Double
+  let number: Int
+}
 
 @ExpoModule("T3NativeControls")
 public final class T3NativeControlsModule: Module {
@@ -42,8 +60,15 @@ public final class T3NativeControlsModule: Module {
       ViewName("SidebarTabBar")
       Events("onSelectionChange", "onCompose")
       Prop("tabs") { (view: T3SidebarTabBarView, value: [String]) in view.tabs = value }
+      Prop("tabBadges") { (view: T3SidebarTabBarView, value: [TabBadgeRecord]) in
+        view.tabBadges = Dictionary(
+          value.map { ($0.tab, $0.badge) },
+          uniquingKeysWith: { _, latest in latest }
+        )
+      }
       Prop("selectedTab") { (view: T3SidebarTabBarView, value: String) in view.selectedTab = value }
       Prop("selectedColor") { (view: T3SidebarTabBarView, value: UIColor) in view.selectedColor = value }
+      Prop("badgeTextColor") { (view: T3SidebarTabBarView, value: UIColor) in view.badgeTextColor = value }
       Prop("showsCompose") { (view: T3SidebarTabBarView, value: Bool) in view.showsCompose = value }
       Prop("composeLabel") { (view: T3SidebarTabBarView, value: String) in view.composeLabel = value }
       Prop("compact") { (view: T3SidebarTabBarView, value: Bool) in view.compact = value }
@@ -161,6 +186,15 @@ public final class T3NativeControlsModule: Module {
     // Photos names the asset itself, so iOS ignores the Android display name.
     AsyncFunction("saveToMediaLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
       Self.saveToMediaLibrary(url: url, mimeType: mimeType, name: name, promise: promise)
+    }
+
+    AsyncFunction("drawMarkedCopy") { (sourceUri: String, pins: [MarkedPinRecord], maxEdge: Double, maxBytes: Int, promise: Promise) in
+      let sendablePins = pins.map { MarkedPin(x: $0.x, y: $0.y, number: $0.number) }
+      DispatchQueue.global(qos: .userInitiated).async {
+        promise.resolve(
+          Self.drawMarkedCopy(sourceUri: sourceUri, pins: sendablePins, maxEdge: CGFloat(maxEdge), maxBytes: maxBytes)
+        )
+      }
     }
 
     AsyncFunction("hasInstalledWidget") { (kind: String, promise: Promise) in
@@ -384,6 +418,82 @@ public final class T3NativeControlsModule: Module {
         }
       })
     }
+  }
+
+  private static func drawMarkedCopy(sourceUri: String, pins: [MarkedPin], maxEdge: CGFloat, maxBytes: Int) -> [String: Any]? {
+    guard let url = URL(string: sourceUri), url.isFileURL,
+      let source = CGImageSourceCreateWithURL(url as CFURL, nil)
+    else { return nil }
+    let thumbnailOptions: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: max(1, Int(maxEdge.rounded())),
+    ]
+    guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary) else {
+      return nil
+    }
+    let width = CGFloat(cgImage.width)
+    let height = CGFloat(cgImage.height)
+    guard width > 0, height > 0 else { return nil }
+    let size = CGSize(width: width, height: height)
+    let image = UIImage(cgImage: cgImage, scale: 1.0, orientation: .up)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1.0
+    let rendered = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+      image.draw(in: CGRect(origin: .zero, size: size))
+      let radius = max(12.0, (min(width, height) * 0.018).rounded())
+      let strokeWidth = max(2.0, radius / 6.0)
+      let fillColor = UIColor(red: 225.0 / 255.0, green: 29.0 / 255.0, blue: 72.0 / 255.0, alpha: 1.0)
+      let font = UIFont.boldSystemFont(ofSize: (radius * 1.1).rounded())
+      let paragraph = NSMutableParagraphStyle()
+      paragraph.alignment = .center
+      let attrs: [NSAttributedString.Key: Any] = [
+        .font: font,
+        .foregroundColor: UIColor.white,
+        .paragraphStyle: paragraph,
+      ]
+      for pin in pins {
+        let cx = CGFloat(pin.x) * width
+        let cy = CGFloat(pin.y) * height
+        let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2.0, height: radius * 2.0)
+        ctx.cgContext.setFillColor(fillColor.cgColor)
+        ctx.cgContext.fillEllipse(in: rect)
+        ctx.cgContext.setStrokeColor(UIColor.white.cgColor)
+        ctx.cgContext.setLineWidth(strokeWidth)
+        ctx.cgContext.strokeEllipse(in: rect)
+        let label = String(pin.number) as NSString
+        let textSize = label.size(withAttributes: attrs)
+        let textRect = CGRect(
+          x: cx - textSize.width / 2.0,
+          y: cy - textSize.height / 2.0,
+          width: textSize.width,
+          height: textSize.height
+        )
+        label.draw(in: textRect, withAttributes: attrs)
+      }
+    }
+    var data = rendered.pngData()
+    var mimeType = "image/png"
+    var ext = "png"
+    if data == nil || (data?.count ?? 0) > maxBytes {
+      data = rendered.jpegData(compressionQuality: 0.85)
+      mimeType = "image/jpeg"
+      ext = "jpg"
+    }
+    guard let finalData = data, finalData.count <= maxBytes else { return nil }
+    let outUrl = FileManager.default.temporaryDirectory
+      .appendingPathComponent("t3-marked-\(UUID().uuidString).\(ext)")
+    do {
+      try finalData.write(to: outUrl, options: .atomic)
+    } catch {
+      return nil
+    }
+    return [
+      "uri": outUrl.absoluteString,
+      "mimeType": mimeType,
+      "bytes": finalData.count,
+    ]
   }
 
   private func shareFile(url: URL, title: String, sourceIdentifier: String, promise: Promise) throws {

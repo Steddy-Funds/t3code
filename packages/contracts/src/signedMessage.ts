@@ -106,6 +106,7 @@ export const SignedMessageSubmission = Schema.Struct({
 export type SignedMessageSubmission = typeof SignedMessageSubmission.Type;
 
 export const MessageSignature = Schema.Struct({
+  signedText: Schema.optionalKey(Schema.String),
   statement: SignedStatement,
   armored: TrimmedNonEmptyString,
   fingerprint: Schema.String,

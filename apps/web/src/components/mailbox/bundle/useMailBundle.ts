@@ -1,6 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailAgentName, mailQueue } from "@t3tools/client-runtime/state/mailbox";
+import { isBundleMailTheirs } from "@t3tools/client-runtime/state/mailDictation";
 import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   EMPTY_MAIL_REPLY,
@@ -95,7 +96,7 @@ import {
   type OpenMailBundleSummary,
   splitBundleDraftTexts,
   stripSharedSuffix,
-} from "./mailBundle.logic";
+} from "@t3tools/client-runtime/state/mailBundle";
 
 export interface BundleRowState {
   readonly index: number;
@@ -193,6 +194,9 @@ export interface BundleRowBridge {
   readonly openCardComment: (comment: MailComment) => boolean;
 }
 
+const signingDrafts = (sources: ReadonlyArray<BundleRowReplySource>) =>
+  sources.map(({ mail, draft, action }) => ({ id: mail.id, draft, action }));
+
 const EMPTY_MAILS_ATOM = Atom.make<
   ReadonlyArray<Atom.Type<ReturnType<typeof mailboxEnvironment.mail>>>
 >([]).pipe(Atom.withLabel("web-mailbox:bundle-mails:empty"));
@@ -219,8 +223,7 @@ function groupByMailId<T extends { readonly mailId: MailId }>(
   return grouped;
 }
 
-export const isBundleMailTheirs = ({ status }: Pick<MailDetail, "status">): boolean =>
-  status.state === "open" || status.state === "delayed";
+export { isBundleMailTheirs };
 
 export function openBundleMailsOf(
   environmentId: EnvironmentId,
@@ -1260,6 +1263,22 @@ export function useMailBundle(
     });
   };
 
+  const [failed, setFailed] = useState<{
+    readonly message: string;
+    readonly mode: "normal" | "yes_all";
+    readonly snapshot: CapturedBundleSendSnapshot;
+    readonly drafts: ReturnType<typeof signingDrafts>;
+    readonly text: string;
+  } | null>(null);
+  if (
+    failed &&
+    (uploads.length > 0 ||
+      failed.text !== composerText ||
+      bundleSnapshotDrift(failed.snapshot.drift, rows) !== null ||
+      !Equal.equals(failed.drafts, signingDrafts(sources)))
+  ) {
+    setFailed(null);
+  }
   const send = useStableCallback(
     async (
       text: string,
@@ -1267,6 +1286,7 @@ export function useMailBundle(
       snapshot?: CapturedBundleSendSnapshot,
       offscreenSaved: boolean = true,
       spoken?: SpokenSubmission,
+      retry?: { drafts: ReturnType<typeof signingDrafts>; unsigned: boolean },
     ) => {
       if (!mountedRef.current) {
         toastLeftBeforeSending({ title: bundle.title, areWordsKept: offscreenSaved });
@@ -1302,7 +1322,7 @@ export function useMailBundle(
       const latestActions = readBundleRowActions(environmentId, bundle.id);
       const latestSources: ReadonlyArray<BundleRowReplySource> = rows.map((row) => {
         const mail = row.detail!;
-        const captured = snapshot?.rowsById.get(mail.id);
+        const captured = retry ? undefined : snapshot?.rowsById.get(mail.id);
         let draft: MailReply;
         let action: MailReply["action"] | undefined;
         if (captured !== undefined) {
@@ -1340,16 +1360,17 @@ export function useMailBundle(
           openQuestions: row.openQuestions,
         };
       });
+      const drafts = signingDrafts(latestSources);
+      if (retry && !Equal.equals(drafts, retry.drafts)) {
+        setFailed(null);
+        return;
+      }
       const plan = mode === "yes_all" ? bundleYesAllPlan(latestSources) : null;
       if (mode === "yes_all" && plan === null) return;
 
       const sharedOnScreen =
         spokenShared ??
-        (snapshot !== undefined
-          ? snapshot.sharedText
-          : text !== ""
-            ? text
-            : composerTextRef.current);
+        (snapshot !== undefined && !retry ? snapshot.sharedText : text || composerTextRef.current);
       if (sharedOnScreen !== "") {
         const missingShared = latestSources.find(
           ({ draft }) => !draftCarriesSharedText(draft.text, sharedOnScreen),
@@ -1401,23 +1422,33 @@ export function useMailBundle(
       const allStayOpen = built.entries.every(({ mail, reply }) =>
         isPolicyOnlyReply(mail.messages, reply),
       );
-      settle(
-        await sendMailBatch({
-          environmentId,
-          bundleId: bundle.id,
-          entries: built.entries.map((entry) => ({
-            ...entry,
-            basedOn: mailDraftBasedOn(
-              { environmentId, mailId: entry.mail.id },
-              snapshot !== undefined
-                ? (readLoadedMail({ environmentId, mailId: entry.mail.id }) ?? entry.mail)
-                : entry.mail,
-            ),
-          })),
-          label: chipLabel,
-        }),
-        allStayOpen,
-      );
+      setFailed(null);
+      const result = await sendMailBatch({
+        environmentId,
+        bundleId: bundle.id,
+        entries: built.entries.map((entry) => ({
+          ...entry,
+          basedOn: mailDraftBasedOn(
+            { environmentId, mailId: entry.mail.id },
+            snapshot !== undefined && !retry
+              ? (readLoadedMail({ environmentId, mailId: entry.mail.id }) ?? entry.mail)
+              : entry.mail,
+          ),
+        })),
+        label: chipLabel,
+        sendUnsigned: retry?.unsigned ?? false,
+      });
+      if (result.state === "signing_failed") {
+        setFailed({
+          message: result.message,
+          mode,
+          snapshot: snapshot ?? captureSendSnapshot(),
+          drafts,
+          text: sharedOnScreen,
+        });
+        return;
+      }
+      settle(result, allStayOpen);
     },
   );
 
@@ -1459,6 +1490,17 @@ export function useMailBundle(
   return {
     environmentId,
     bundle,
+    signing: {
+      error: failed?.message,
+      retry: (unsigned: boolean) => {
+        if (failed)
+          void send(composerText, failed.mode, failed.snapshot, true, undefined, {
+            drafts: failed.drafts,
+            unsigned,
+          });
+      },
+      dismiss: () => setFailed(null),
+    },
     rows,
     allLoaded,
     hasLoadedOnce,

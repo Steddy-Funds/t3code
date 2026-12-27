@@ -24,7 +24,7 @@ import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered
 import { MailIcon } from "./MailIcon";
 import { lateAnswerInView, useChatInView } from "./mailChat";
 import { StuckMailNotice } from "./StuckMailNotice";
-import { mailQueueRows } from "./bundle/mailBundle.logic";
+import { mailQueueRows } from "@t3tools/client-runtime/state/mailBundle";
 import { MailBundleRow } from "./bundle/MailBundleRow";
 
 export function useOpenMailId(): string | null {
@@ -104,9 +104,16 @@ function useQueueWhileReading(
       ((current.status.state === "held" || current.status.state === "closed") &&
         current.status.outcome === "answered"))
   ) {
+    const waitingForSignature =
+      late.delivery.reached === "not_yet" && late.delivery.waits?.reason === "signed_only";
     return mailQueue([
       ...view.mails,
-      { ...(current ?? data), status: { state: "open", waitingOnAgent: late.at } },
+      {
+        ...(current ?? data),
+        status: waitingForSignature
+          ? { state: "open" }
+          : { state: "open", waitingOnAgent: late.at },
+      },
     ]);
   }
   return mailQueue(view.mails);

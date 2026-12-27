@@ -1,3 +1,4 @@
+import { quickActionMessageForClick } from "@t3tools/shared/quickActions";
 import {
   AuthOrchestrationOperateScope,
   CheckpointId,
@@ -6,6 +7,8 @@ import {
   CommandId,
   EnvironmentId,
   GuestMessageId,
+  MailId,
+  MailMessageId,
   MessageId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
@@ -69,6 +72,7 @@ import {
 } from "../connection/model.ts";
 import { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { signMailReplyBatch, type MailReplyToSign } from "./mailSigning.ts";
 import * as MessageSigner from "../platform/messageSigner.ts";
 import { isLostTransportCause, RpcPermissionGuard } from "../rpc/client.ts";
 import * as RpcSession from "../rpc/session.ts";
@@ -93,6 +97,7 @@ import {
   revertThreadCheckpoint,
   resumeThreadQueue,
   signScheduledTaskUpsert,
+  signFireInput,
   startThreadTurn,
   stopThreadSession,
 } from "./commands.ts";
@@ -138,6 +143,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
   readonly quickActions?: OrchestrationV2SendQuickActionInput[];
   readonly advertiseThreadStop?: boolean;
   readonly advertiseSignedMessages?: boolean;
+  readonly advertiseSignedMailReplies?: boolean;
   readonly recordedOverrides?: Array<Record<string, unknown>>;
 }) {
   const client = {
@@ -217,6 +223,7 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
           repositoryIdentity: true,
           ...(input.advertiseThreadStop === true ? { threadStop: true } : {}),
           ...(input.advertiseSignedMessages === true ? { signedMessages: true } : {}),
+          ...(input.advertiseSignedMailReplies ? { mailboxSignedReplies: true } : {}),
         },
       },
     } as never),
@@ -1573,6 +1580,206 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
     }),
   );
 
+  it.effect("leaves external mail unsigned without asking a failing signer for a key", () =>
+    Effect.gen(function* () {
+      const supervisor = yield* makeSupervisor({
+        commands: [],
+        projects: [],
+        advertiseSignedMessages: true,
+        advertiseSignedMailReplies: true,
+      });
+      const resolveCalls: number[] = [];
+      const mailId = MailId.make("11111111-1111-4111-8111-111111111111");
+      const row = {
+        messageId: MailMessageId.make("22222222-2222-4222-8222-222222222222"),
+        lastSeen: 1,
+        reply: { text: "Thanks", answers: {}, comments: [], files: [] },
+      };
+      const result = yield* signMailReplyBatch([
+        {
+          ...row,
+          mail: {
+            id: mailId,
+            originalTitle: "External mail",
+            messages: [
+              {
+                by: "agent",
+                body: "Any thoughts?",
+                at: "2026-01-01T00:00:00.000Z",
+                id: MailMessageId.make("33333333-3333-4333-8333-333333333333"),
+                seq: 1,
+                files: [],
+              },
+            ],
+            origin: {
+              arrivedOver: { via: "this_machine", machine: "Mailbox" },
+              claimed: {
+                origin: "external",
+                environmentId: TARGET.environmentId,
+                machine: "External",
+              },
+            },
+          },
+        },
+      ]).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provide(
+          makeMockSigner({ resolveCalls, resolveResult: { is: "failed", message: "Key locked" } }),
+        ),
+      );
+      expect(resolveCalls).toHaveLength(0);
+      expect(result).toEqual([{ mailId, ...row }]);
+    }),
+  );
+
+  it.effect(
+    "signs only the recipient's share of each mail after the mailbox advertises support",
+    () =>
+      Effect.gen(function* () {
+        const sender = EnvironmentId.make("remote-sender");
+        const policy = ThreadId.make("policy-agent");
+        const question = {
+          id: "rule",
+          header: "Rule",
+          question: "Always allow?",
+          askedBy: "policy_agent" as const,
+          options: [{ label: "Ask next time" }, { label: "Always" }],
+        };
+        const entry: MailReplyToSign = {
+          mail: {
+            id: MailId.make("11111111-1111-4111-8111-111111111111"),
+            originalTitle: "Deploy",
+            origin: {
+              arrivedOver: { via: "this_machine", machine: "Mailbox" },
+              claimed: {
+                origin: "internal",
+                environmentId: sender,
+                machine: "Sender",
+                thread: { threadId: v2ThreadId, title: "Deployment" },
+              },
+            },
+            policyTarget: { questionId: question.id, threadId: policy },
+            messages: [
+              {
+                by: "agent",
+                body: "Ship?",
+                at: "2026-01-01T00:00:00.000Z",
+                id: MailMessageId.make("33333333-3333-4333-8333-333333333333"),
+                seq: 1,
+                questions: [question],
+                files: [],
+              },
+            ],
+          },
+          lastSeen: 1,
+          messageId: MailMessageId.make("22222222-2222-4222-8222-222222222222"),
+          reply: {
+            text: "Deploy now",
+            answers: { rule: { picked: ["Ask next time"] } },
+            comments: [],
+            files: [],
+          },
+        };
+        const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
+          [];
+        const resolveCalls: number[] = [];
+        const requestedKeys: Array<MessageSigner.MessageSignOptions | undefined> = [];
+        const run = Effect.fnUntraced(function* (advertiseSignedMailReplies: boolean) {
+          const supervisor = yield* makeSupervisor({
+            commands: [],
+            projects: [],
+            advertiseSignedMessages: true,
+            advertiseSignedMailReplies,
+          });
+          return yield* signMailReplyBatch([entry]).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            Effect.provide(makeMockSigner({ signedCalls, resolveCalls, requestedKeys })),
+          );
+        });
+        const [legacy] = yield* run(false);
+        expect(legacy).toEqual({
+          mailId: entry.mail.id,
+          messageId: entry.messageId,
+          reply: entry.reply,
+          lastSeen: entry.lastSeen,
+        });
+        expect(resolveCalls).toHaveLength(0);
+        const [signed] = yield* run(true);
+        expect(resolveCalls).toHaveLength(2);
+        expect(
+          requestedKeys.filter((key) => !key?.fingerprint).map((key) => key?.environmentId),
+        ).toEqual([sender, TARGET.environmentId]);
+        expect(signed?.signature?.statement).toMatchObject({
+          id: `mail-reply:${entry.messageId}`,
+          to: { environmentId: sender, threadId: v2ThreadId },
+        });
+        expect(signed?.policySignature?.statement).toMatchObject({
+          id: `mail-reply:policy-agent:${entry.messageId}`,
+          to: { environmentId: TARGET.environmentId, threadId: policy },
+        });
+        expect(signedCalls.map(({ text }) => text)).toEqual([
+          "Deploy now",
+          "Answer (Always allow?): Ask next time",
+        ]);
+        expect(signedCalls[0]?.statement.answers).not.toEqual(signedCalls[1]?.statement.answers);
+      }),
+  );
+
+  it.effect(
+    "signs a fired note for its exact destination and remains compatible without a signer",
+    () =>
+      Effect.gen(function* () {
+        const supervisor = yield* makeSupervisor({
+          commands: [],
+          projects: [],
+          advertiseSignedMessages: true,
+        });
+        const note = {
+          commandId: CommandId.make("fire:one"),
+          messageId: MessageId.make("fire-message"),
+          threadId: v2ThreadId,
+          firedAt: "2026-01-01T01:02:03.456Z",
+          text: "Follow up on the train",
+          context: {
+            version: 1,
+            records: [
+              {
+                version: 1,
+                kind: "view",
+                contextId: ComposerContextId.make("fire-view"),
+                label: "View",
+                payload: { title: "Train" },
+              },
+            ],
+          } as const,
+          attachments: [],
+        };
+        const send = signFireInput(note).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        );
+        expect(yield* send).toBe(note);
+        expect(yield* send.pipe(Effect.provide(MessageSigner.unavailableLayer))).toBe(note);
+        const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
+          [];
+        const signed = yield* send.pipe(Effect.provide(makeMockSigner({ signedCalls })));
+        expect(signed.signature?.statement).toMatchObject({
+          kind: "message",
+          to: { environmentId: TARGET.environmentId, threadId: note.threadId },
+          date: note.firedAt,
+          contextSha256: computeContextSha256(note.context.records),
+          id: note.messageId,
+          files: [],
+        });
+        expect(signedCalls[0]?.text).toBe(note.text);
+        expect(
+          yield* send.pipe(
+            Effect.provide(makeMockSigner({ result: { is: "failed", message: "locked" } })),
+            Effect.flip,
+          ),
+        ).toBeInstanceOf(MessageSigningFailedError);
+      }),
+  );
+
   it("does not change the answer when another reply finishes during upload", () => {
     const messages = [{ id: "seen", role: "assistant", text: "original" }];
     const answers = captureSignedAnswers(messages);
@@ -1807,12 +2014,12 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
               actions: [
                 {
                   id: "qa-1",
-                  label: "Approve",
+                  label: "Approve by noon",
+                  moment: { at: "2026-01-01T12:00:00.000Z", writtenInLabel: "noon" },
                 },
               ],
             },
             typed: "1",
-            readAt: "2026-01-01T00:00:00.000Z",
             timeZone: "UTC",
           },
           modelSelection: v2Projection.thread.modelSelection,
@@ -1826,7 +2033,11 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
 
         expect(quickActions).toHaveLength(1);
         expect(quickActions[0]?.signature?.armored).toBe(FAKE_ARMORED);
-        expect(signedCalls[2]?.text).toBe("Approve\n\n1");
+        expect(quickActions[0]?.readAt).toBe(signedCalls[2]?.statement.date);
+        expect(signedCalls[2]?.text).toContain("12:00");
+        expect(signedCalls[2]?.text).toBe(
+          quickActionMessageForClick(quickActions[0]!, Date.parse("2026-01-01T23:59:59Z"))?.text,
+        );
 
         yield* startThreadTurn({
           commandId: CommandId.make("signed-continuation"),

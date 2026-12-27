@@ -148,7 +148,6 @@ const make = Effect.gen(function* () {
   ) {
     const said = yield* store.said(mailId).pipe(store.read("fromTurn.said"));
     const last = said.findLastIndex((each) => messageIds.has(each.id));
-    const answered = said.findLastIndex((each) => each.by === "agent" && each.seq !== null);
     return {
       mailId,
       title: envelope.draft.title,
@@ -160,7 +159,7 @@ const make = Effect.gen(function* () {
       ),
       replies: said.flatMap((each, index) =>
         each.by === "user" &&
-        (messageIds.has(each.id) || (index > answered && index < last && isMailChat(each.message)))
+        (messageIds.has(each.id) || (!each.answered && index < last && isMailChat(each.message)))
           ? [each.message]
           : [],
       ),

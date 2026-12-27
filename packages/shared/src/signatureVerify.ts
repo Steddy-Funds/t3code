@@ -728,7 +728,7 @@ export async function validateRosterAdmission(
   };
 }
 
-function filesMatch(
+export function signedFilesMatch(
   signedFiles: ReadonlyArray<SignedFileRef>,
   expectedFiles: ReadonlyArray<SignedFileRef>,
 ): boolean {
@@ -983,7 +983,10 @@ export async function verifyMessageSignature(
     }
   }
 
-  if (options?.files !== undefined && !filesMatch(submission.statement.files, options.files)) {
+  if (
+    options?.files !== undefined &&
+    !signedFilesMatch(submission.statement.files, options.files)
+  ) {
     return {
       signatureHash,
       fingerprint: matchedKey.fingerprint,

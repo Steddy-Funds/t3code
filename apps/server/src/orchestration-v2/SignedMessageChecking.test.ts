@@ -3,11 +3,14 @@ import {
   ChatAttachmentId,
   CommandId,
   ComposerContextId,
+  type ComposerContextRecord,
   EnvironmentId,
   IdentityError,
   type OverrideRecord,
   EventId,
   IsoDateTime,
+  MailId,
+  MailMessageId,
   MessageId,
   type MessageSignature,
   NodeId,
@@ -51,6 +54,7 @@ import * as IdentityRoster from "../identity/IdentityRoster.ts";
 import * as SignatureCheck from "../identity/SignatureCheck.ts";
 import { key, signed, text as signedWords } from "../identity/signing.testkit.ts";
 import * as Overrides from "../identity/Overrides.ts";
+import { composeSignedMailReply } from "@t3tools/shared/mailReplySignedText";
 import { buildSignedBytes, computeContextSha256 } from "@t3tools/shared/signedText";
 import { signBytesWithOpenPgp } from "@t3tools/shared/signatureVerify.testkit";
 import { messageTextForProvider } from "./ContextHandoffDelivery.ts";
@@ -276,6 +280,51 @@ const submission = (
       )
     ).trim(),
   }));
+
+it.effect("public dispatch cannot substitute a mail reply or detached signed text", () =>
+  Effect.gen(function* () {
+    const { threadId } = yield* seedRunningParentThread("public-mail");
+    const signer = yield* key("alice");
+    yield* (yield* IdentityRoster.IdentityRoster).pinFirst(signer);
+    for (const kind of ["mail-reply", "message"] as const) {
+      const messageId = MessageId.make(`mail-reply:${kind}`);
+      const signature = yield* signed(signer, {
+        kind,
+        id: messageId,
+        to: { environmentId: testEnvironmentDescriptor.environmentId, threadId },
+      });
+      const decoded = decodePublicCommand({
+        type: "message.dispatch",
+        commandId: CommandId.make(`public:${kind}`),
+        threadId,
+        messageId,
+        createdBy: "user",
+        creationSource: "web",
+        text: kind === "message" ? "Different instructions" : signedWords,
+        dispatchMode: { type: "queue_after_active" },
+        attachments: [],
+        signature: { ...signature, signedText: signedWords },
+        mailReply: { text: signedWords },
+      });
+      assert.isTrue(Result.isSuccess(decoded));
+      if (Result.isFailure(decoded)) return;
+      const refusal = yield* send(decoded.success).pipe(Effect.flip);
+      assert.deepInclude(refusal, {
+        _tag: "SignedOnlyRejectionError",
+        signedOnly: { reason: "bad_signature", problem: "mismatch" },
+      });
+      yield* send(decoded.success).pipe(
+        Effect.provide(ServerSettings.layerTest({ signedMessagesOnly: false })),
+      );
+      const { messages } = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(
+        threadId,
+      );
+      const result = messages.find((message) => message.id === messageId)!.signature;
+      assert.equal(result?.verdict.is, "bad");
+      assert.isUndefined(result?.signedText);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect(
   "pinning an unknown key rechecks only the original revision, never a changed chip or a later edit",
@@ -838,6 +887,134 @@ it.layer(layerTest)("Signed messages", (it) => {
   );
 });
 
+it.effect(
+  "admits signed diff, file, plan, pin, preview and citation comments with their image, rejecting altered context",
+  () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { threadId } = yield* seedRunningParentThread("comments");
+      const signer = yield* key("alice");
+      yield* (yield* IdentityRoster.IdentityRoster).pinFirst(signer);
+      const to = { environmentId: testEnvironmentDescriptor.environmentId, threadId };
+      const bytes = new Uint8Array([1, 2, 3]);
+      const id = ChatAttachmentId.make(createPendingAttachmentId()!);
+      const image = {
+        type: "image" as const,
+        id,
+        name: "pins.png",
+        mimeType: "image/png",
+        sizeBytes: bytes.length,
+      };
+      yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+      yield* fs.writeFile(path.join(config.attachmentsDir, `${id}.png`), bytes);
+      const ctx = (name: string) => ({
+        version: 1 as const,
+        contextId: ComposerContextId.make(name),
+        label: name,
+      });
+      const review = (sectionId: string, filePath: string) => ({
+        ...ctx(sectionId),
+        kind: "review-comment" as const,
+        sectionTitle: "Changes",
+        sectionId,
+        filePath,
+        startIndex: 0,
+        endIndex: 1,
+        rangeLabel: "1–2",
+        text: "Clarify this",
+        diff: "+ line",
+      });
+      const marked = ctx("marked-copy");
+      const records: ComposerContextRecord[] = [
+        review("diff", "file.ts"),
+        review("file", "detail.ts"),
+        review("plan", "plan.md"),
+        {
+          ...review("pin", "screen.png"),
+          image: {
+            image: { source: "file", path: "screen.png" },
+            name: "screen.png",
+            x: 0.2,
+            y: 0.6,
+            pin: 1,
+            markedContextId: marked.contextId,
+          },
+        },
+        {
+          ...marked,
+          kind: "image",
+          attachmentId: id,
+          name: image.name,
+          mimeType: image.mimeType,
+          sizeBytes: bytes.length,
+        },
+        {
+          ...ctx("preview"),
+          kind: "preview-annotation",
+          annotationId: "annotation",
+          pageUrl: "https://example.com",
+          pageTitle: "Checkout",
+          comment: "Wider, please",
+          targetSummary: "button",
+          styleChanges: [],
+          screenshotContextId: marked.contextId,
+        },
+        {
+          ...ctx("reply"),
+          kind: "response",
+          itemId: TurnItemId.make("item"),
+          citation: {
+            ...to,
+            version: 1,
+            messageId: MessageId.make("original"),
+            text: "Explain",
+            start: 0,
+            end: 7,
+            prefix: "",
+            suffix: "",
+          },
+        },
+      ];
+      const messageId = MessageId.make("signed-comments");
+      const signature = yield* signed(signer, {
+        to,
+        id: messageId,
+        files: [{ name: image.name, sha256: sha256Hex(bytes) }],
+        contextSha256: computeContextSha256(records, { [id]: sha256Hex(bytes) })!,
+      });
+      const dispatch = (records: ComposerContextRecord[]) =>
+        send({
+          type: "message.dispatch",
+          commandId: CommandId.make("send:signed-comments"),
+          threadId,
+          messageId,
+          createdBy: "user",
+          creationSource: "web",
+          text: signedWords,
+          context: { version: 1, records },
+          attachments: [image],
+          signature,
+          dispatchMode: { type: "queue_after_active" },
+        });
+      const refused = yield* dispatch(records.slice(1)).pipe(Effect.flip);
+      assert.deepInclude(refused, {
+        signedOnly: { reason: "bad_signature", problem: "context_changed" },
+      });
+      yield* dispatch(records);
+      const { messages } = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(
+        threadId,
+      );
+      const stored = messages.find((message) => message.id === messageId)!;
+      assert.equal(stored.signature?.verdict.is, "valid");
+      assert.deepStrictEqual(
+        stored.context?.records.map(({ kind }) => kind),
+        records.map(({ kind }) => kind),
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("hashes real attachment files with native Digest and rejects tampered file bytes", () =>
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
@@ -1142,6 +1319,81 @@ it.effect(
         "valid",
       );
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("allows the original signer to replace and withdraw a delivered mail reply", () =>
+  Effect.gen(function* () {
+    const { threadId } = yield* seedRunningParentThread("mail-overrides");
+    const signer = yield* key("alice");
+    yield* (yield* IdentityRoster.IdentityRoster).pinFirst(signer);
+    const overrides = yield* Overrides.Overrides;
+    const to = { environmentId: testEnvironmentDescriptor.environmentId, threadId };
+    const id = MessageId.make("mail-reply:11111111-1111-4111-8111-111111111111");
+    const mailReply = composeSignedMailReply({
+      scope: "sender",
+      mailId: MailId.make("22222222-2222-4222-8222-222222222222"),
+      title: "Deploy",
+      lastSeen: 1,
+      messages: [
+        {
+          by: "agent",
+          seq: 1,
+          at: "2026-01-05T12:00:00.000Z",
+          body: "When?",
+          files: [],
+          id: MailMessageId.make("33333333-3333-4333-8333-333333333333"),
+        },
+      ],
+      reply: { text: "Ship Monday", answers: {}, comments: [], files: [] },
+    });
+    const { statement } = yield* signed(signer, {
+      kind: "mail-reply",
+      id,
+      to,
+      answers: mailReply.answers,
+      contextSha256: mailReply.contextSha256,
+    });
+    const signature = yield* submission(signer, statement, mailReply.text);
+    yield* ThreadMessageIntake.dispatchCommand(
+      {
+        type: "message.dispatch",
+        commandId: CommandId.make("send:mail-overrides"),
+        messageId: id,
+        threadId,
+        createdBy: "user",
+        creationSource: "web",
+        text: "Mail context and instructions. Ship Monday",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        signature,
+      },
+      { managesProviders: true, mailReply },
+    );
+    const ref = { ...to, messageId: id };
+    for (const [kind, date, text, expected] of [
+      ["message", "2026-01-05T14:00:00.000Z", "Ship on Tuesday", "replaced"],
+      ["retract", "2026-01-05T15:00:00.000Z", "Cancel", "withdrawn"],
+    ] as const) {
+      const next = yield* signed(signer, {
+        id: MessageId.make(`mail:${kind}`),
+        kind,
+        date,
+        to,
+        overrides: ref,
+      });
+      const decision = yield* overrides.record({
+        ...(yield* submission(signer, next.statement, text)),
+        text,
+      });
+      assert.equal(decision.how, expected);
+      assert.deepStrictEqual(decision.target, ref);
+    }
+    const original = (yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(
+      threadId,
+    )).messages.find((m) => m.id === id)!;
+    assert.equal(original.signature?.signedText, mailReply.text);
+    assert.equal(original.signature?.verdict.is, "valid");
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect(

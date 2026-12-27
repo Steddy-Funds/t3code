@@ -141,7 +141,13 @@ const make = Effect.gen(function* () {
         for (const said of ofMail) {
           const went = yield* sayOne(carrier, said).pipe(
             Effect.as("next_message" as const),
-            Effect.catchTags({ MailRefusedError: (error) => afterRefusal(mailbox, said, error) }),
+            Effect.catchTags({
+              MailRefusedError: (error) => afterRefusal(mailbox, said, error),
+              MailboxAwayError: (error) =>
+                error.reason === "mailbox_too_old" && said.message.deliverAt !== undefined
+                  ? Effect.succeed("too_old" as const)
+                  : Effect.fail(error),
+            }),
             (saying) => store.alone(mailId, saying),
           );
           if (went === "too_old") isTooOld = true;

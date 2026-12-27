@@ -41,6 +41,14 @@ export interface MailDraftSendState {
   readonly deferDiskLoad: boolean;
 }
 
+export type MailDraftSaveOutcome =
+  | {
+      readonly outcome: "saved";
+      readonly basedOn: string | null;
+      readonly savedAt: string | null;
+    }
+  | { readonly outcome: "other" };
+
 export interface MailDraftStoreDeps {
   readonly kept: KeptPerMail<StoredMailDraft>;
   readonly readMail: (ref: MailRef) => MailDetail | null;
@@ -53,6 +61,8 @@ export interface MailDraftStoreDeps {
     },
   ) => Promise<MailDraftSaveResult>;
   readonly saveAfterMs?: number;
+  readonly sendSaveWaitMs?: number;
+  readonly saveTimeoutMs?: number;
   readonly retryAfterMs?: number;
   readonly retryAtMostMs?: number;
 }
@@ -112,8 +122,15 @@ function unseenBeforeSend(draft: MailReply, sentReplies: ReadonlyArray<MailReply
 
 export function createMailDraftStore(deps: MailDraftStoreDeps) {
   const saveAfterMs = deps.saveAfterMs ?? 800;
+  const sendSaveWaitMs = deps.sendSaveWaitMs ?? 2_000;
+  const saveTimeoutMs = deps.saveTimeoutMs ?? 30_000;
   const retryAfterMs = deps.retryAfterMs ?? 5_000;
   const retryAtMostMs = deps.retryAtMostMs ?? 60_000;
+
+  interface ActiveMailDraftSave {
+    readonly promise: Promise<MailDraftSaveOutcome>;
+    readonly abandon: () => void;
+  }
 
   let drafts: Readonly<Record<string, LocalMailDraft>> = {};
   let hydrated = false;
@@ -126,7 +143,7 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
   const listeners = new Set<() => void>();
   const editors = new Map<string, Set<() => void>>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
-  const saving = new Set<string>();
+  const saving = new Map<string, ActiveMailDraftSave>();
   const failures = new Map<string, number>();
 
   const notify = () => {
@@ -192,6 +209,49 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     };
   };
 
+  const runMailDraftSave = async (
+    ref: MailRef,
+    key: string,
+    local: LocalMailDraft,
+    mail: MailDetail | null,
+    isAbandoned: () => boolean,
+  ): Promise<MailDraftSaveOutcome> => {
+    const save = {
+      newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
+      reply: local.reply,
+      basedOn: local.basedOn,
+    };
+    const result = await deps.saveDraft(ref, save);
+    if (isAbandoned()) return { outcome: "other" };
+    if (result._tag === "Failure" && isMailGone(result.error)) {
+      writeLocal(ref, null);
+      return { outcome: "other" };
+    }
+    if (result._tag === "Failure" || result.value?.outcome === "already_sent") {
+      const failed = (failures.get(key) ?? 0) + 1;
+      failures.set(key, failed);
+      if (!sendingDrafts.has(key)) {
+        saveIn(ref, Math.min(retryAfterMs * 2 ** (failed - 1), retryAtMostMs));
+      }
+      return { outcome: "other" };
+    }
+    failures.delete(key);
+    let settled: MailDraftSaveOutcome = { outcome: "other" };
+    if (result.value?.outcome === "saved") {
+      if (result.value.draft !== null) {
+        settled = { outcome: "saved", basedOn: save.basedOn, savedAt: result.value.draft.savedAt };
+      } else if (isMailReplyEmpty(save.reply)) {
+        settled = { outcome: "saved", basedOn: save.basedOn, savedAt: null };
+      }
+    }
+    const current = readLocal(ref);
+    if (!current?.unsaved) return settled;
+    const next = mailDraftAfterSave(current, save, result.value);
+    writeLocal(ref, next);
+    if (next.unsaved && !sendingDrafts.has(key)) saveIn(ref, saveAfterMs);
+    return settled;
+  };
+
   const saveMailDraft = async (ref: MailRef): Promise<void> => {
     flushMailDraftEditors(ref);
     const key = mailKey(ref);
@@ -207,30 +267,73 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     }
     const local = savingMailDraft(unsaved);
     writeLocal(ref, local);
-    saving.add(key);
-    const save = {
-      newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
-      reply: local.reply,
-      basedOn: local.basedOn,
+    let abandoned = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const abandon = () => {
+      if (abandoned) return;
+      abandoned = true;
+      clearTimeout(timeout);
+      if (saving.get(key) === active) saving.delete(key);
     };
-    const result = await deps.saveDraft(ref, save);
-    saving.delete(key);
-    if (result._tag === "Failure" && isMailGone(result.error)) {
-      writeLocal(ref, null);
-      return;
+    const promise = runMailDraftSave(ref, key, local, mail, () => abandoned).finally(() => {
+      clearTimeout(timeout);
+      if (saving.get(key) === active) saving.delete(key);
+    });
+    const active: ActiveMailDraftSave = { promise, abandon };
+    timeout = setTimeout(() => {
+      abandon();
+      const current = readLocal(ref);
+      if (current?.unsaved && !sendingDrafts.has(key) && !timers.has(key)) {
+        if (current.reply !== local.reply) {
+          saveIn(ref, saveAfterMs);
+        } else {
+          const failed = (failures.get(key) ?? 0) + 1;
+          failures.set(key, failed);
+          saveIn(ref, Math.min(retryAfterMs * 2 ** (failed - 1), retryAtMostMs));
+        }
+      }
+    }, saveTimeoutMs);
+    saving.set(key, active);
+    await promise;
+  };
+
+  const awaitInFlightMailDraftSave = async (
+    ref: MailRef,
+    maxWaitMs = sendSaveWaitMs,
+  ): Promise<MailDraftSaveOutcome | null> => {
+    const active = saving.get(mailKey(ref));
+    if (active === undefined) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+    try {
+      const result = await Promise.race([
+        active.promise,
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            resolve(null);
+          }, maxWaitMs);
+        }),
+      ]);
+      if (timedOut) active.abandon();
+      return result;
+    } finally {
+      clearTimeout(timer);
     }
-    if (result._tag === "Failure" || result.value?.outcome === "already_sent") {
-      const failed = (failures.get(key) ?? 0) + 1;
-      failures.set(key, failed);
-      saveIn(ref, Math.min(retryAfterMs * 2 ** (failed - 1), retryAtMostMs));
-      return;
+  };
+
+  const mailDraftBasedOn = (
+    ref: MailRef,
+    mail: MailDetail | null = deps.readMail(ref),
+  ): string | null => {
+    const local = readLocal(ref);
+    const serverSavedAt = mail?.draft?.savedAt ?? null;
+    if (local === undefined || (mail !== null && !localMailDraftStands(local, mail))) {
+      return serverSavedAt;
     }
-    failures.delete(key);
-    const current = readLocal(ref);
-    if (!current?.unsaved) return;
-    const next = mailDraftAfterSave(current, save, result.value);
-    writeLocal(ref, next);
-    if (next.unsaved) saveIn(ref, saveAfterMs);
+    if (serverSavedAt === null) return local.basedOn;
+    if (local.basedOn === null) return serverSavedAt;
+    return serverSavedAt > local.basedOn ? serverSavedAt : local.basedOn;
   };
 
   const changeMailDraft = (ref: MailRef, change: (reply: MailReply) => MailReply): boolean => {
@@ -264,10 +367,18 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     }
   };
 
-  const clearSentMailDraft = (ref: MailRef, mail: MailDetail, sentReply?: MailReply): void => {
+  const clearSentMailDraft = (
+    ref: MailRef,
+    mail: MailDetail,
+    sentReply?: MailReply,
+    basedOn?: string | null,
+  ): void => {
     const key = mailKey(ref);
     clearTimeout(timers.get(key));
     timers.delete(key);
+    saving.get(key)?.abandon();
+    const sentBase = sentMailDraft(mail);
+    const sent = basedOn === undefined ? sentBase : { ...sentBase, basedOn };
     const deferred = deferredLoaded.get(key);
     if (deferred !== undefined) {
       deferredLoaded.delete(key);
@@ -275,7 +386,6 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
       sentBeforeLoad.delete(key);
       const restored = restoredMailDraft(deferred);
       const unseen = unseenBeforeSend(restored.reply, sentReplies);
-      const sentBase = sentMailDraft(mail);
       if (
         !isMailReplyEmpty(unseen) &&
         localMailDraftStands(
@@ -285,25 +395,25 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
       ) {
         writeLocal(ref, {
           reply: unseen,
-          newest: Math.max(sentBase.newest, restored.newest),
+          newest: Math.max(sent.newest, restored.newest),
           unsaved: true,
-          basedOn: sentBase.basedOn,
+          basedOn: sent.basedOn,
           base: EMPTY_MAIL_REPLY,
           saved: [],
           undone: [],
         });
         saveIn(ref, saveAfterMs);
       } else {
-        writeLocal(ref, sentBase);
+        writeLocal(ref, sent);
       }
       return;
     }
     if (!deps.kept.isLoaded()) {
-      const sent = sentBeforeLoad.get(key) ?? [];
-      sent.push(sentReply ?? EMPTY_MAIL_REPLY);
-      sentBeforeLoad.set(key, sent);
+      const previous = sentBeforeLoad.get(key) ?? [];
+      previous.push(sentReply ?? EMPTY_MAIL_REPLY);
+      sentBeforeLoad.set(key, previous);
     }
-    writeLocal(ref, sentMailDraft(mail));
+    writeLocal(ref, sent);
   };
 
   const putBackUndoneMail = (
@@ -374,8 +484,13 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
 
   const setSendState = (ref: MailRef, state: MailDraftSendState): void => {
     const key = mailKey(ref);
-    if (state.sending) sendingDrafts.add(key);
-    else sendingDrafts.delete(key);
+    if (state.sending) {
+      sendingDrafts.add(key);
+      clearTimeout(timers.get(key));
+      timers.delete(key);
+    } else {
+      sendingDrafts.delete(key);
+    }
 
     if (state.deferDiskLoad) {
       deferredDiskLoads.add(key);
@@ -470,6 +585,8 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     unsubscribeLoaded();
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
+    for (const active of saving.values()) active.abandon();
+    saving.clear();
   };
 
   return {
@@ -482,6 +599,8 @@ export function createMailDraftStore(deps: MailDraftStoreDeps) {
     changeMailDraft,
     resumeMailDraft,
     saveMailDraft,
+    awaitInFlightMailDraftSave,
+    mailDraftBasedOn,
     clearSentMailDraft,
     setSendState,
     putBackUndoneMail,

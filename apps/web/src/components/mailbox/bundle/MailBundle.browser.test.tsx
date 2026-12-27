@@ -399,6 +399,11 @@ function createBundleController() {
   let movedOnOnce: { readonly mailId: MailId; readonly newBody: string } | null = null;
   let refusedOnce: { readonly mailId: MailId; readonly problem: string } | null = null;
   let nextReplyGate: Promise<void> | null = null;
+  let nextSaveDraftControl: {
+    readonly gate: Promise<void>;
+    readonly dropAck?: boolean;
+    readonly publishOnSave?: boolean;
+  } | null = null;
   let nextUndoGate: Promise<void> | null = null;
   let undoTooLateOnce: MailId | null = null;
   const failGetIds = new Set<MailId>();
@@ -440,7 +445,13 @@ function createBundleController() {
         ...stored.detail,
         revision: stored.revision,
         status: nextStatus,
-        draft: null,
+        draft:
+          entry.basedOn === undefined ||
+          (stored.detail.draft !== null &&
+            (stored.detail.draft.savedAt === entry.basedOn ||
+              Equal.equals(stored.detail.draft.reply, stripAction(entry.reply))))
+            ? null
+            : stored.detail.draft,
         messages: [
           ...stored.detail.messages,
           {
@@ -698,21 +709,26 @@ function createBundleController() {
           publish();
         }),
       [WS_METHODS.mailboxSaveDraft]: (input: MailSaveDraftInput) =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           const stored = mails.get(input.mailId);
           if (stored === undefined) {
-            return Effect.fail(new MailNotFoundError({ mailId: input.mailId }));
+            return yield* new MailNotFoundError({ mailId: input.mailId });
           }
           saveDraftCalls.push(input);
+          const control = nextSaveDraftControl;
+          if (control !== null) {
+            nextSaveDraftControl = null;
+            yield* Effect.promise(() => control.gate);
+          }
           const lastUserSeq = stored.detail.messages
             .filter((msg) => msg.by === "user")
             .reduce((max, { seq }) => Math.max(max, seq), 0);
           const { draft: current } = stored.detail;
           const answered = (outcome: MailSaveDraftResult["outcome"]) =>
-            Effect.succeed({
+            ({
               outcome,
               draft: stored.detail.draft,
-            } satisfies MailSaveDraftResult);
+            }) satisfies MailSaveDraftResult;
           if (input.newest < lastUserSeq) return answered("already_sent");
           if (
             input.basedOn !== undefined &&
@@ -722,13 +738,28 @@ function createBundleController() {
             return answered("newer_draft");
           }
           saveCounter += 1;
+          const empty =
+            input.reply.text.trim() === "" &&
+            Object.keys(input.reply.answers).length === 0 &&
+            input.reply.comments.length === 0 &&
+            input.reply.files.length === 0;
           stored.detail = {
             ...stored.detail,
-            draft: {
-              reply: stripAction(input.reply),
-              savedAt: `2026-12-26T10:10:${String(saveCounter).padStart(2, "0")}.000Z`,
-            },
+            draft: empty
+              ? null
+              : {
+                  reply: stripAction(input.reply),
+                  savedAt: `2026-12-26T10:10:${String(saveCounter).padStart(2, "0")}.000Z`,
+                },
           };
+          if (control?.publishOnSave) {
+            stored.revision += 1;
+            stored.detail = { ...stored.detail, revision: stored.revision };
+            publish();
+          }
+          if (control?.dropAck) {
+            return yield* lostTransportError();
+          }
           return answered("saved");
         }),
       [WS_METHODS.attachmentsCreateUploadUrl]: (input: AttachmentCreateUploadUrlInput) =>
@@ -1030,6 +1061,7 @@ function createBundleController() {
       movedOnOnce = null;
       refusedOnce = null;
       nextReplyGate = null;
+      nextSaveDraftControl = null;
       nextUndoGate = null;
       undoTooLateOnce = null;
       voiceStreaming = null;
@@ -1115,6 +1147,24 @@ function createBundleController() {
             release = resolve;
           });
           return release;
+        },
+        holdNextSaveDraft: (options?: {
+          readonly dropAck?: boolean;
+          readonly publishOnSave?: boolean;
+        }) => {
+          let release!: () => void;
+          const gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          nextSaveDraftControl = { gate, ...options };
+          return release;
+        },
+        publishMail: (mailId: MailId) => {
+          const stored = mails.get(mailId);
+          if (stored === undefined) return;
+          stored.revision += 1;
+          stored.detail = { ...stored.detail, revision: stored.revision };
+          publish();
         },
         holdNextUndo: () => {
           let release!: () => void;
@@ -7170,5 +7220,445 @@ describe("mailbox bundles", () => {
     await expect.element(first).toHaveValue("");
     await page.getByRole("button", { name: "Copy", exact: true }).click();
     await vi.waitFor(() => expect(copied).toEqual(["Spoken before pressing 1"]));
+  });
+
+  it("sends basedOn with typed and dictated replies so a late remote draft stays on the server and reappears after send", async () => {
+    {
+      const { m1 } = makeCaseIds(83);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Typed late draft",
+          agent: "Release bot",
+          body: "Confirm release.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          draft: {
+            savedAt: "2026-12-26T10:02:00.000Z",
+            reply: { text: "Web typed", answers: {}, comments: [], files: [] },
+          },
+        }),
+      ]);
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        await expect
+          .element(screen.getByRole("textbox", { name: "Reply to Release bot" }))
+          .toHaveValue("Web typed");
+
+        const releaseReply = env.holdNextReply();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+        expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBe("2026-12-26T10:02:00.000Z");
+
+        env.draftElsewhere(m1, {
+          text: "Phone late edit",
+          answers: {},
+          comments: [],
+          files: [],
+        });
+        releaseReply();
+
+        await vi.waitFor(() => expect(env.mail(m1).detail.messages).toHaveLength(2));
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Phone late edit");
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(reopened.screen.getByRole("textbox", { name: "Reply to Release bot" }))
+          .toHaveValue("Phone late edit");
+      }
+    }
+
+    {
+      const { m1 } = makeCaseIds(84);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Dictated late draft",
+          agent: "Release bot",
+          body: "Confirm deploy.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+
+        const releaseReply = env.holdNextReply();
+        finish("Ship now");
+        await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+        expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBeNull();
+
+        env.draftElsewhere(m1, {
+          text: "Phone draft after click",
+          answers: {},
+          comments: [],
+          files: [],
+        });
+        releaseReply();
+
+        await vi.waitFor(() => expect(env.mail(m1).detail.messages).toHaveLength(2));
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Phone draft after click");
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(reopened.screen.getByRole("textbox", { name: "Reply to Release bot" }))
+          .toHaveValue("Phone draft after click");
+      }
+    }
+  });
+
+  it("does not withdraw a dictated Send when an acknowledged local draft clear lands before the transcript commits", async () => {
+    const { m1 } = makeCaseIds(85);
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Cleared locally",
+        agent: "Release bot",
+        body: "Review plan.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        draft: {
+          savedAt: "2026-12-26T10:02:00.000Z",
+          reply: { text: "Old saved draft", answers: {}, comments: [], files: [] },
+        },
+      }),
+    ]);
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const { screen } = opened;
+    const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+    await expect.element(composer).toHaveValue("Old saved draft");
+
+    const releaseClearSave = env.holdNextSaveDraft({ publishOnSave: true });
+    await composer.fill("");
+    await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+
+    const finish = speak(env);
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+
+    releaseClearSave();
+    await vi.waitFor(() => expect(env.mail(m1).detail.draft).toBeNull());
+
+    finish("Fresh spoken reply");
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Fresh spoken reply");
+    expect(
+      page.getByText("Your answer changed on another device, so it wasn't sent.").query(),
+    ).toBeNull();
+  });
+
+  it("reconciles a committed local draft save whose acknowledgement was lost without withdrawing Send", async () => {
+    const { m1 } = makeCaseIds(86);
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Lost save ack",
+        agent: "Release bot",
+        body: "Confirm release.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+      }),
+    ]);
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const { screen } = opened;
+    const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+
+    const releaseLostAck = env.holdNextSaveDraft({ dropAck: true });
+    await composer.fill("Local draft");
+    await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+    releaseLostAck();
+    await vi.waitFor(() => expect(env.mail(m1).detail.draft?.reply.text).toBe("Local draft"));
+    const committedSavedAt = env.mail(m1).detail.draft!.savedAt;
+
+    const finish = speak(env);
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+
+    env.publishMail(m1);
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+
+    finish("and spoken");
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Local draft and spoken");
+    expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBe(committedSavedAt);
+    expect(env.mail(m1).detail.draft).toBeNull();
+    expect(
+      page.getByText("Your answer changed on another device, so it wasn't sent.").query(),
+    ).toBeNull();
+  });
+
+  it("waits for an in-flight local draft save before sending basedOn so the just-sent draft is cleared while keeping a concurrent remote draft", async () => {
+    {
+      const { m1 } = makeCaseIds(87);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "In-flight own autosave",
+          agent: "Release bot",
+          body: "Confirm release.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+
+      const releaseOwnSave = env.holdNextSaveDraft({ publishOnSave: false });
+      await composer.fill("Ready to ship");
+      await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+      releaseOwnSave();
+
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Ready to ship");
+      expect(env.replyCalls()[0]!.mails[0]!.basedOn).not.toBeNull();
+      expect(env.mail(m1).detail.draft).toBeNull();
+    }
+
+    {
+      const { m1 } = makeCaseIds(88);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "In-flight save hitting remote draft",
+          agent: "Deploy bot",
+          body: "Confirm deploy.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const composer = screen.getByRole("textbox", { name: "Reply to Deploy bot" });
+
+      const releaseCompetingSave = env.holdNextSaveDraft({ publishOnSave: false });
+      await composer.fill("Web deploy note");
+      await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+
+      env.draftElsewhere(m1, {
+        text: "Phone deploy note",
+        answers: {},
+        comments: [],
+        files: [],
+      });
+
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+      releaseCompetingSave();
+
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Web deploy note");
+      expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBeNull();
+      expect(env.mail(m1).detail.draft?.reply.text).toBe("Phone deploy note");
+    }
+  });
+
+  it("clears a lost-ack draft without a push before Send, bounds waiting on a hanging save to 2s, and keeps only the newer draft in a bundle", async () => {
+    {
+      const { m1 } = makeCaseIds(89);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Lost ack without push",
+          agent: "Release bot",
+          body: "Confirm release.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+
+      const releaseLostAck = env.holdNextSaveDraft({ dropAck: true, publishOnSave: false });
+      await composer.fill("Lost ack no push");
+      await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+      releaseLostAck();
+      await vi.waitFor(() =>
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Lost ack no push"),
+      );
+
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Lost ack no push");
+      expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBeNull();
+      expect(env.mail(m1).detail.draft).toBeNull();
+    }
+
+    {
+      const { m1 } = makeCaseIds(90);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Hanging draft save",
+          agent: "Release bot",
+          body: "Confirm deploy.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+
+      const releaseStuckSave = env.holdNextSaveDraft({ publishOnSave: false });
+      try {
+        await composer.fill("Save never answers");
+        await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+
+        env.failNextReplyRefused(m1, "Temporary refusal");
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1), { timeout: 5_000 });
+        expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Save never answers");
+        expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBeNull();
+
+        await expect
+          .element(screen.getByRole("button", { name: "Send", exact: true }))
+          .toBeEnabled();
+        await composer.fill("Edited after abandoned save");
+        await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(2));
+        expect(env.saveDraftCalls()[1]!.reply.text).toBe("Edited after abandoned save");
+        await vi.waitFor(() =>
+          expect(env.mail(m1).detail.draft?.reply.text).toBe("Edited after abandoned save"),
+        );
+
+        releaseStuckSave();
+        await expect.element(composer).toHaveValue("Edited after abandoned save");
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Edited after abandoned save");
+      } finally {
+        releaseStuckSave();
+      }
+    }
+
+    {
+      const { m1 } = makeCaseIds(92);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Hanging autosave 30s timeout",
+          agent: "Release bot",
+          body: "Confirm rollout.",
+          queuedAt: "2026-12-26T10:02:30.000Z",
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      await expect
+        .element(screen.getByRole("textbox", { name: "Reply to Release bot" }))
+        .toBeVisible();
+
+      const releaseHangingSave = env.holdNextSaveDraft({ publishOnSave: false });
+      try {
+        using _timers = fakeTimers();
+        changeMailDraft({ environmentId: ENV_ID, mailId: m1 }, (before) => ({
+          ...before,
+          text: "First hanging draft",
+        }));
+        await vi.advanceTimersByTimeAsync(800);
+        expect(env.saveDraftCalls()).toHaveLength(1);
+
+        changeMailDraft({ environmentId: ENV_ID, mailId: m1 }, (before) => ({
+          ...before,
+          text: "Edited after 30s hang",
+        }));
+
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(env.saveDraftCalls()).toHaveLength(1);
+
+        await vi.advanceTimersByTimeAsync(1_500);
+        expect(env.saveDraftCalls()).toHaveLength(2);
+        expect(env.saveDraftCalls()[1]!.reply.text).toBe("Edited after 30s hang");
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Edited after 30s hang");
+
+        releaseHangingSave();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(env.saveDraftCalls()).toHaveLength(2);
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Edited after 30s hang");
+      } finally {
+        releaseHangingSave();
+      }
+    }
+
+    {
+      const { m1, m2, bundle } = makeCaseIds(91);
+      const deployBundle = bundle();
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Bundle one",
+          agent: "Bot A",
+          body: "Confirm A.",
+          bundle: deployBundle,
+          queuedAt: "2026-12-26T10:03:00.000Z",
+          draft: {
+            savedAt: "2026-12-26T10:04:00.000Z",
+            reply: { text: "Shared reply", answers: {}, comments: [], files: [] },
+          },
+        }),
+        makeStoredMail({
+          id: m2,
+          title: "Bundle two",
+          agent: "Bot B",
+          body: "Confirm B.",
+          bundle: deployBundle,
+          queuedAt: "2026-12-26T10:03:01.000Z",
+          draft: {
+            savedAt: "2026-12-26T10:04:05.000Z",
+            reply: { text: "Shared reply", answers: {}, comments: [], files: [] },
+          },
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      await expect
+        .element(screen.getByRole("textbox", { name: "Reply to all 2" }))
+        .toHaveValue("Shared reply");
+
+      const releaseReply = env.holdNextReply();
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(
+        env.replyCalls()[0]!.mails.map(({ mailId, basedOn }) => ({ mailId, basedOn })),
+      ).toEqual([
+        { mailId: m1, basedOn: "2026-12-26T10:04:00.000Z" },
+        { mailId: m2, basedOn: "2026-12-26T10:04:05.000Z" },
+      ]);
+
+      env.draftElsewhere(m2, {
+        text: "Phone edit on B",
+        answers: {},
+        comments: [],
+        files: [],
+      });
+      releaseReply();
+
+      await vi.waitFor(() => expect(env.mail(m1).detail.messages).toHaveLength(2));
+      expect(env.mail(m1).detail.draft).toBeNull();
+      expect(env.mail(m2).detail.draft?.reply.text).toBe("Phone edit on B");
+    }
   });
 });

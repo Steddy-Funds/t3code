@@ -346,7 +346,7 @@ const make = Effect.gen(function* () {
       readonly bundleId: string | null;
     },
   ) {
-    const { mailId, messageId, lastSeen, reply, kind, signature, policySignature } = input;
+    const { mailId, messageId, lastSeen, reply, kind, basedOn, signature, policySignature } = input;
     const record = yield* shown(mailId, now);
     const known = userSaidWith(record, messageId);
     if (known !== undefined && sameSubmittedReply(known, input)) {
@@ -413,7 +413,17 @@ const make = Effect.gen(function* () {
     }
     yield* store.update(said, afterUserReply(record, message, undoUntil, forSender), now);
     const afterSend = yield* replyKinds.forSend(record, message);
-    yield* store.putDraft(mailId, null);
+    const currentDraft = basedOn === undefined ? undefined : yield* store.draft(mailId);
+    const sentDraft = draftWithoutClick(reply, now);
+    if (
+      basedOn === undefined ||
+      (currentDraft !== null &&
+        currentDraft !== undefined &&
+        (currentDraft.savedAt === basedOn ||
+          (sentDraft !== null && Equal.equals(currentDraft.reply, sentDraft.reply))))
+    ) {
+      yield* store.putDraft(mailId, null);
+    }
     yield* store.event(mailId, "replied", now, { surface: sentFrom.surface, messageId });
     return { undoUntil, afterSend };
   });

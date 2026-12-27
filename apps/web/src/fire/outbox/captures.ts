@@ -190,6 +190,7 @@ export function createFireCaptures(
 
   return {
     receive,
+    discard,
     listen: () =>
       bridge.onCapture?.((event) => {
         void receive(event);

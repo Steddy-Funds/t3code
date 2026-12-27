@@ -18,7 +18,9 @@ import { withdrawVoiceSendForGroup } from "../voice-input/VoiceInputProvider";
 import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
 import { mailboxEnvironment } from "./mailboxState";
 import {
+  awaitInFlightMailDraftSave,
   clearSentMailDraft,
+  mailDraftBasedOn,
   putBackUndoneMail,
   readLoadedMail,
   setMailDraftSendState,
@@ -199,6 +201,8 @@ const sender = createMailSender({
     );
   },
   clearSentDraft: clearSentMailDraft,
+  draftBasedOn: mailDraftBasedOn,
+  awaitInFlightDraftSave: awaitInFlightMailDraftSave,
   putBackUndone: putBackUndoneMail,
   onClearBundleRowActions: clearMailBundleRowActions,
   onRestoreBundleRowActions: restoreBundleRowActions,
@@ -295,8 +299,9 @@ export const sendMailReply = (
   typed: MailReply,
   sendUnsigned = false,
   requireSigned = false,
+  basedOn?: string | null,
 ): Promise<MailSendResult> =>
-  sender.sendMailReply(ref, mail, lastSeen, typed, sendUnsigned, requireSigned);
+  sender.sendMailReply(ref, mail, lastSeen, typed, sendUnsigned, requireSigned, basedOn);
 
 export const sendMailBatch = sender.sendMailBatch;
 

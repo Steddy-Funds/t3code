@@ -25,6 +25,10 @@ import { useGT } from "gt-react";
 import { CheckIcon, ImageIcon, ShieldIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 
+import {
+  FireReminderQuestionStatus,
+  isFireReminderQuestion,
+} from "~/fire/drafts/FireReminderMailStatus";
 import { useAssetUrlState, useShownImageAssetUrlState } from "~/assets/assetUrls";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -111,6 +115,12 @@ export function MailQuestions({
             disabled={disabled}
             isOnlyOne={!disabled && !sendPending && control.answerableQuestions.length === 1}
             setAnswer={setAnswer}
+          />
+        ) : isFireReminderQuestion(question.id) ? (
+          <FireReminderQuestionStatus
+            mailId={control.mailRef.mailId}
+            question={question}
+            answer={said}
           />
         ) : (
           <p className="mt-1.5 flex items-start gap-2 text-sm">

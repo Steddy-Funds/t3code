@@ -2,10 +2,12 @@ import {
   CommandId,
   type DesktopSnapShotId,
   type EnvironmentId,
+  type ThreadId,
   type ViewContextRecord,
 } from "@t3tools/contracts";
 import { mSource, msg } from "gt-react";
 import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
+import { DRAFT_RESUME_WINDOW_MS, isDraftWorthKeeping } from "../drafts/model";
 import {
   FIRE_DATABASE,
   fireDatabase,
@@ -14,6 +16,15 @@ import {
   type FireRecord,
 } from "./database";
 import { markLocallyFiredThread } from "./origin";
+
+type DiscardCapture = (captureId: DesktopSnapShotId, pending: boolean) => Promise<void>;
+
+export type FireRevActionResult =
+  | { readonly status: "fired"; readonly threadId: ThreadId }
+  | { readonly status: "kept" }
+  | { readonly status: "deleted" }
+  | { readonly status: "match" }
+  | { readonly status: "edited" | "already_fired" | "deleted" | "gone" | "no_words" };
 
 type Edit = Partial<
   Omit<FireEntry, "id" | "rev" | "environmentId" | "createdAt" | "updatedAt" | "state">
@@ -137,9 +148,11 @@ export function createFireEntries(name = FIRE_DATABASE) {
           wire: undefined,
           unsigned: action === "unsigned",
           editing: draftRetry ? row.editing : false,
+          resumable: draftRetry ? row.resumable : false,
           order: draftRetry ? row.order : (row.order ?? order),
           entry: {
             ...withoutErrors(entry),
+            draft: draftRetry ? true : undefined,
             input: {
               ...entry.input,
               firedAt: action === "fire" ? (firedAt ?? time) : entry.input.firedAt,
@@ -178,14 +191,25 @@ export function createFireEntries(name = FIRE_DATABASE) {
       await Promise.all(captures.map((capture) => window.desktopBridge?.discardCapture?.(capture)));
     },
     current(now: number) {
-      return entries
-        .filter(
-          (entry) =>
-            !entry.deletedAt &&
-            entry.state === "draft" &&
-            now - Date.parse(entry.closedAt ?? entry.updatedAt) < 5 * 60_000,
-        )
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      return rows
+        .filter((row) => {
+          const { entry } = row;
+          if (entry.deletedAt || row.order !== undefined || row.resumable === false) return false;
+          if (
+            entry.state !== "draft" &&
+            entry.state !== "transcribing" &&
+            entry.state !== "untranscribed"
+          ) {
+            return false;
+          }
+          const closedAt = Date.parse(entry.closedAt ?? entry.updatedAt);
+          return Number.isFinite(closedAt) && now - closedAt < DRAFT_RESUME_WINDOW_MS;
+        })
+        .sort((left, right) => {
+          const rightAt = Date.parse(right.entry.closedAt ?? right.entry.updatedAt);
+          const leftAt = Date.parse(left.entry.closedAt ?? left.entry.updatedAt);
+          return rightAt - leftAt || right.entry.updatedAt.localeCompare(left.entry.updatedAt);
+        })[0]?.entry;
     },
     async create(
       environmentId: EnvironmentId,
@@ -200,6 +224,7 @@ export function createFireEntries(name = FIRE_DATABASE) {
         rev: 1,
         createdAt: time,
         updatedAt: time,
+        draft: true,
         state: "draft",
         input: {
           commandId: CommandId.make(randomUUID()),
@@ -213,24 +238,34 @@ export function createFireEntries(name = FIRE_DATABASE) {
         },
         pictures: picture ? [picture] : [],
       };
-      await db.change(id, () => ({ version: 0, entry }));
+      await db.change(id, () => ({ version: 0, resumable: true, entry }), {
+        claimCurrentDraft: true,
+      });
       return entry;
     },
     async open(id: string) {
-      const entry = await revise(id, (row) => {
-        const { closedAt: _closed, sendError: _send, ...entry } = row.entry;
-        return {
-          ...row,
-          editing: true,
-          wire: undefined,
-          unsigned: false,
-          entry: {
-            ...entry,
-            updatedAt: new Date().toISOString(),
-            state: row.recording && row.recording.inserted === undefined ? entry.state : "draft",
-          },
-        };
-      });
+      const saved = await db.change(
+        id,
+        (row) => {
+          if (!row || row.entry.state === "sending" || row.entry.deletedAt) return row;
+          const { closedAt: _closed, sendError: _send, ...entry } = row.entry;
+          return {
+            ...row,
+            editing: true,
+            resumable: true,
+            wire: undefined,
+            unsigned: false,
+            entry: {
+              ...entry,
+              draft: row.order === undefined ? true : undefined,
+              updatedAt: new Date().toISOString(),
+              state: row.recording && row.recording.inserted === undefined ? entry.state : "draft",
+            },
+          };
+        },
+        { claimCurrentDraft: true },
+      );
+      const entry = saved?.entry;
       return entry?.state === "sending" || entry?.deletedAt ? undefined : entry;
     },
     edit(id: string, patch: Edit) {
@@ -274,9 +309,10 @@ export function createFireEntries(name = FIRE_DATABASE) {
             return {
               ...row,
               pendingRecordings,
-              ...(firedAt ? { order: row.order ?? order, editing: false } : {}),
+              ...(firedAt ? { order: row.order ?? order, editing: false, resumable: false } : {}),
               entry: {
                 ...withoutErrors(row.entry),
+                draft: firedAt || row.order !== undefined ? undefined : true,
                 state: "transcribing",
                 updatedAt: new Date().toISOString(),
                 ...(firedAt ? { input: { ...row.entry.input, firedAt } } : {}),
@@ -284,15 +320,19 @@ export function createFireEntries(name = FIRE_DATABASE) {
             };
           }
           const next = edited(row, { recording, recordingDurationMs: duration });
+          const priorWasSilent =
+            row.recording?.inserted !== undefined && row.recording.inserted.trim().length === 0;
           return {
             ...next,
             recording: { id: takeId, at, grantId },
-            previousRecordings: row.entry.recording
-              ? [...(row.previousRecordings ?? []), row.entry.recording]
-              : row.previousRecordings,
-            ...(firedAt ? { order: row.order ?? order, editing: false } : {}),
+            previousRecordings:
+              row.entry.recording && !priorWasSilent
+                ? [...(row.previousRecordings ?? []), row.entry.recording]
+                : row.previousRecordings,
+            ...(firedAt ? { order: row.order ?? order, editing: false, resumable: false } : {}),
             entry: {
               ...withoutErrors(next.entry),
+              draft: firedAt || row.order !== undefined ? undefined : true,
               state: "transcribing",
               ...(firedAt ? { input: { ...next.entry.input, firedAt } } : {}),
             },
@@ -356,7 +396,12 @@ export function createFireEntries(name = FIRE_DATABASE) {
           ...row,
           recording: { ...recording, inserted: result.words },
           order: text.trim() ? row.order : undefined,
-          entry: { ...withoutErrors(entry), rev: entry.rev + 1, input: { ...entry.input, text } },
+          entry: {
+            ...withoutErrors(entry),
+            draft: text.trim() && row.order !== undefined ? undefined : true,
+            rev: entry.rev + 1,
+            input: { ...entry.input, text },
+          },
         };
         return { ...next, entry: { ...next.entry, state: readyState(next) } };
       });
@@ -381,32 +426,87 @@ export function createFireEntries(name = FIRE_DATABASE) {
         source,
       );
     },
+    pause(id: string) {
+      return revise(id, (row) => {
+        const time = new Date().toISOString();
+        const abandoned = row.editing && row.order !== undefined;
+        return {
+          ...row,
+          resumable: true,
+          ...(abandoned ? { editing: false, order: undefined } : {}),
+          entry: {
+            ...row.entry,
+            draft: abandoned || row.order === undefined ? true : row.entry.draft,
+            closedAt: time,
+            updatedAt: time,
+          },
+        };
+      });
+    },
     shelve(id: string) {
       return revise(id, (row) => {
         const time = new Date().toISOString();
         const abandoned = row.editing && row.order !== undefined;
         return {
           ...row,
+          resumable: false,
           ...(abandoned ? { editing: false, order: undefined } : {}),
-          entry: { ...row.entry, closedAt: time, updatedAt: time },
+          entry: {
+            ...row.entry,
+            draft: abandoned || row.order === undefined ? true : row.entry.draft,
+            closedAt: row.entry.closedAt ?? time,
+            updatedAt: time,
+          },
         };
       });
     },
     async remove(id: string) {
       await revise(id, (row) => ({
         ...row,
+        resumable: false,
         entry: { ...row.entry, deletedAt: new Date().toISOString() },
       }));
     },
-    async purge(id: string) {
-      const captures: DesktopSnapShotId[] = [];
+    async discard(
+      id: string,
+      discardCapture: DiscardCapture = (captureId) =>
+        window.desktopBridge?.discardCapture?.(captureId) ?? Promise.resolve(),
+    ) {
+      const captures: Array<{ id: DesktopSnapShotId; pending: boolean }> = [];
       await change(id, (row) => {
-        if (!row.entry.deletedAt || row.entry.state === "sending") return row;
-        for (const picture of row.entry.pictures)
-          if (picture.captureId) captures.push(picture.captureId);
+        if (
+          row.entry.deletedAt ||
+          row.order !== undefined ||
+          row.entry.state === "sending" ||
+          isDraftWorthKeeping(row.entry, row)
+        ) {
+          return row;
+        }
+        for (const picture of row.entry.pictures) {
+          if (picture.captureId) {
+            captures.push({ id: picture.captureId, pending: Boolean(picture.pendingCapture) });
+          }
+        }
         return undefined;
       });
-      await Promise.all(captures.map((capture) => window.desktopBridge?.discardCapture?.(capture)));
+      await Promise.all(captures.map((capture) => discardCapture(capture.id, capture.pending)));
+    },
+    async purge(
+      id: string,
+      discardCapture: DiscardCapture = (captureId) =>
+        window.desktopBridge?.discardCapture?.(captureId) ?? Promise.resolve(),
+    ) {
+      const captures: Array<{ id: DesktopSnapShotId; pending: boolean }> = [];
+      await change(id, (row) => {
+        if (!row.entry.deletedAt || row.entry.state === "sending") return row;
+        for (const picture of row.entry.pictures) {
+          if (picture.captureId) {
+            captures.push({ id: picture.captureId, pending: Boolean(picture.pendingCapture) });
+          }
+        }
+        return undefined;
+      });
+      await Promise.all(captures.map((capture) => discardCapture(capture.id, capture.pending)));
     },
     async restore(id: string) {
       const next = await change(id, (row) => {
@@ -418,6 +518,126 @@ export function createFireEntries(name = FIRE_DATABASE) {
     fire: (id: string, firedAt?: string) => queue(id, "fire", firedAt),
     retry: (id: string) => queue(id, "retry"),
     sendUnsigned: (id: string) => queue(id, "unsigned"),
+    async fireIfRev(id: string, rev: number, firedAt?: string): Promise<FireRevActionResult> {
+      let outcome: FireRevActionResult = { status: "gone" };
+      await db.change(
+        id,
+        (row, order) => {
+          if (!row) {
+            outcome = { status: "gone" };
+            return row;
+          }
+          const { entry } = row;
+          if (entry.deletedAt) {
+            outcome = { status: "deleted" };
+            return row;
+          }
+          if (row.order !== undefined || entry.state === "sending") {
+            outcome = { status: "already_fired" };
+            return row;
+          }
+          if (entry.rev !== rev) {
+            outcome = { status: "edited" };
+            return row;
+          }
+          if (!entry.input.text.trim()) {
+            outcome = { status: "no_words" };
+            return row;
+          }
+          const time = new Date().toISOString();
+          const next: FireRecord = {
+            ...row,
+            wire: undefined,
+            unsigned: false,
+            editing: false,
+            resumable: false,
+            order,
+            entry: {
+              ...withoutErrors(entry),
+              draft: undefined,
+              input: {
+                ...entry.input,
+                firedAt: firedAt ?? time,
+              },
+              updatedAt: time,
+            },
+          };
+          outcome = { status: "fired", threadId: entry.input.threadId };
+          return { ...next, entry: { ...next.entry, state: readyState(next) } };
+        },
+        true,
+        (saved) => {
+          if (outcome.status === "fired" && saved) {
+            markLocallyFiredThread(saved.entry.input.threadId, saved.entry.input.firedAt);
+          }
+        },
+      );
+      return outcome;
+    },
+    async keepIfRev(id: string, rev: number): Promise<FireRevActionResult> {
+      let outcome: FireRevActionResult = { status: "gone" };
+      await db.change(id, (row) => {
+        if (!row) {
+          outcome = { status: "gone" };
+          return row;
+        }
+        const { entry } = row;
+        if (entry.deletedAt) {
+          outcome = { status: "deleted" };
+          return row;
+        }
+        if (row.order !== undefined || entry.state === "sending") {
+          outcome = { status: "already_fired" };
+          return row;
+        }
+        if (entry.rev !== rev) {
+          outcome = { status: "edited" };
+          return row;
+        }
+        outcome = { status: "kept" };
+        if (entry.keptFor === rev) return row;
+        return { ...row, entry: { ...entry, keptFor: rev } };
+      });
+      return outcome;
+    },
+    async deleteIfRev(id: string, rev: number): Promise<FireRevActionResult> {
+      let outcome: FireRevActionResult = { status: "gone" };
+      await db.change(id, (row) => {
+        if (!row) {
+          outcome = { status: "gone" };
+          return row;
+        }
+        const { entry } = row;
+        if (entry.deletedAt) {
+          outcome = { status: "deleted" };
+          return row;
+        }
+        if (row.order !== undefined || entry.state === "sending") {
+          outcome = { status: "already_fired" };
+          return row;
+        }
+        if (entry.rev !== rev) {
+          outcome = { status: "edited" };
+          return row;
+        }
+        outcome = { status: "deleted" };
+        return {
+          ...row,
+          resumable: false,
+          entry: { ...entry, deletedAt: new Date().toISOString() },
+        };
+      });
+      return outcome;
+    },
+    checkDraftRev(id: string, rev: number): FireRevActionResult {
+      const row = record(id);
+      if (!row) return { status: "gone" };
+      const { entry } = row;
+      if (entry.deletedAt) return { status: "deleted" };
+      if (row.order !== undefined || entry.state === "sending") return { status: "already_fired" };
+      if (entry.rev !== rev) return { status: "edited" };
+      return { status: "match" };
+    },
     async commit(expected: FireRecord, next: FireRecord | undefined) {
       let applied = false;
       const result = await change(expected.entry.id, (row) => {

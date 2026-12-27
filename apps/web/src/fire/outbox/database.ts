@@ -30,6 +30,7 @@ export interface FireEntry {
   readonly deletedAt?: string;
   readonly remindedFor?: number;
   readonly keptFor?: number;
+  readonly draft?: boolean | undefined;
   readonly recording?: Blob;
   readonly recordingDurationMs?: number;
   readonly transcriptionError?: string;
@@ -61,6 +62,7 @@ export interface FireRecord {
   readonly version: number;
   readonly order?: number | undefined;
   readonly editing?: boolean | undefined;
+  readonly resumable?: boolean | undefined;
   readonly wire?: FireInput | undefined;
   readonly unsigned?: boolean | undefined;
   readonly needsSignature?: boolean | string | undefined;
@@ -133,23 +135,32 @@ export function fireDatabase(name: string, publish: (rows: readonly FireRecord[]
   async function change(
     id: string,
     mutate: Change,
-    enqueue = false,
+    options: boolean | { readonly enqueue?: boolean; readonly claimCurrentDraft?: boolean } = false,
     beforePublish?: (next: FireRecord | undefined) => void,
   ) {
+    const enqueue = typeof options === "boolean" ? options : Boolean(options.enqueue);
+    const claimCurrentDraft = typeof options === "object" && Boolean(options.claimCurrentDraft);
+    const readAll = enqueue || claimCurrentDraft;
     const db = await connect();
     return new Promise<FireRecord | undefined>((resolve, reject) => {
       const transaction = db.transaction("entries", "readwrite", { durability: "strict" });
       const store = transaction.objectStore("entries");
-      const request = store.getAll(enqueue ? undefined : id);
+      const request = store.getAll(readAll ? undefined : id);
       let next: FireRecord | undefined;
       let changed = false;
+      const alsoChanged: FireRecord[] = [];
       transaction.onabort = () => reject(transaction.error);
       transaction.oncomplete = () => {
-        if (changed) {
+        if (changed || alsoChanged.length > 0) {
           beforePublish?.(next);
-          updateSnapshot(id, next);
+          for (const other of alsoChanged) records.set(other.entry.id, other);
+          if (changed) {
+            if (next) records.set(id, next);
+            else records.delete(id);
+          }
+          publish(Array.from(records.values()));
           // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is scoped to the origin
-          channel?.postMessage(id);
+          channel?.postMessage(alsoChanged.length > 0 ? "" : id);
         }
         resolve(next);
       };
@@ -159,12 +170,32 @@ export function fireDatabase(name: string, publish: (rows: readonly FireRecord[]
           const current = rows.find((row) => row.entry.id === id);
           const order = enqueue ? rows.reduce((n, row) => Math.max(n, row.order ?? 0), 0) + 1 : 0;
           next = mutate(current, order);
-          if (current === next) return;
-          changed = true;
-          if (next) {
-            next = { ...next, version: (current?.version ?? 0) + 1 };
-            store.put(next);
-          } else store.delete(id);
+          if (current !== next) {
+            changed = true;
+            if (next) {
+              next = { ...next, version: (current?.version ?? 0) + 1 };
+              store.put(next);
+            } else store.delete(id);
+          }
+          if (
+            claimCurrentDraft &&
+            next &&
+            !next.entry.deletedAt &&
+            next.entry.state !== "sending"
+          ) {
+            for (const row of rows) {
+              if (row.entry.id === id || row.order !== undefined || row.resumable === false) {
+                continue;
+              }
+              const updated: FireRecord = {
+                ...row,
+                resumable: false,
+                version: row.version + 1,
+              };
+              alsoChanged.push(updated);
+              store.put(updated);
+            }
+          }
         } catch (error) {
           reject(error);
           transaction.abort();
@@ -220,7 +251,8 @@ export function fireDatabase(name: string, publish: (rows: readonly FireRecord[]
       if (typeof BroadcastChannel === "undefined") return () => {};
       const bus = new BroadcastChannel(name);
       channel = bus;
-      bus.onmessage = (event: MessageEvent<string>) => void refresh(event.data).catch(onError);
+      bus.onmessage = (event: MessageEvent<string>) =>
+        void refresh(event.data || undefined).catch(onError);
       return () => {
         bus.close();
         if (channel === bus) channel = undefined;
@@ -229,6 +261,8 @@ export function fireDatabase(name: string, publish: (rows: readonly FireRecord[]
     async close() {
       (await connection)?.close();
       connection = undefined;
+      records.clear();
+      publish([]);
     },
   };
 }

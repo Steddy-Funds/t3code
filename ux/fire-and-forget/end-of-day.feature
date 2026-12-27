@@ -3,6 +3,31 @@ Feature: The mail about drafts that weren't sent
 
   Sources: REQUEST.md, its lines as intent-<line>; DESIGN.md v7
   Approved: 2026-12-26, "Go — start building"
+  Code: apps/web/src/components/mailbox/MailConversation.tsx
+  Code: apps/web/src/components/mailbox/MailQuestions.tsx
+  Code: apps/web/src/fire/FireHost.tsx
+  Code: apps/web/src/fire/drafts/FireReminderMailStatus.tsx
+  Code: apps/web/src/fire/drafts/device.ts
+  Code: apps/web/src/fire/drafts/drafts.browser.test.tsx
+  Code: apps/web/src/fire/drafts/drafts.logic.test.ts
+  Code: apps/web/src/fire/drafts/index.ts
+  Code: apps/web/src/fire/drafts/model.ts
+  Code: apps/web/src/fire/drafts/outcomes.ts
+  Code: apps/web/src/fire/drafts/reminders.ts
+  Code: apps/web/src/fire/drafts/schedule.ts
+  Code: apps/web/src/fire/outbox/client.ts
+  Code: apps/web/src/fire/outbox/store.ts
+  Code: apps/web/src/i18n/translations/de.json
+  Code: apps/web/src/i18n/translations/en.json
+  Code: apps/web/src/i18n/translations/es.json
+  Code: apps/web/src/i18n/translations/fr.json
+  Code: apps/web/src/i18n/translations/ja.json
+  Code: apps/web/src/i18n/translations/ko.json
+  Code: apps/web/src/i18n/translations/pl.json
+  Code: apps/web/src/i18n/translations/pt-BR.json
+  Code: apps/web/src/i18n/translations/ru.json
+  Code: apps/web/src/i18n/translations/sv.json
+  Code: apps/web/src/i18n/translations/zh.json
 
   Background:
     Given the Mac "laptop" holds 3 unsent drafts

@@ -21,6 +21,7 @@ import {
 } from "~/components/ui/dialog";
 import { useServerConfigs } from "~/state/entities";
 import { useEnvironmentIdentities } from "~/state/environments";
+import { DraftsSection, useDraftHistoryItems } from "../drafts";
 import { MoveFire } from "../results/MoveFire";
 import { useFireTarget } from "../results/useFireTarget";
 import { fireAttentionItems, type AttentionItem } from "./attention";
@@ -163,6 +164,7 @@ function FiredMessagesList({ close, drafts }: { close: () => void; drafts?: Reac
   const configs = useServerConfigs();
   const live = useAtomValue(liveFiresAtom);
   const entries = useFireEntries();
+  const draftHistory = useDraftHistoryItems();
   const [deleted, setDeleted] = useState<readonly string[]>([]);
   const onDeleted = (id: string) => setDeleted((previous) => [...previous, id]);
   const scopes = resolveOlderSettledScopes({
@@ -176,10 +178,18 @@ function FiredMessagesList({ close, drafts }: { close: () => void; drafts?: Reac
   const { waiting, stuck } = fireAttentionItems(entries, [...live, ...rows]);
   const attention = new Set([...waiting, ...stuck].map((item) => item.key));
   const recent = rows.filter((item) => !attention.has(item.key));
+  const hasDrafts =
+    drafts !== undefined
+      ? Boolean(drafts)
+      : draftHistory.active.length > 0 || draftHistory.deleted.length > 0;
 
   return (
     <>
-      {drafts}
+      {drafts !== undefined ? (
+        drafts
+      ) : (
+        <DraftsSection active={draftHistory.active} deleted={draftHistory.deleted} close={close} />
+      )}
       {deleted.map((id) => (
         <DeletedFire
           key={id}
@@ -191,7 +201,7 @@ function FiredMessagesList({ close, drafts }: { close: () => void; drafts?: Reac
       <FireSection title={gt`Stuck`} items={stuck} close={close} onDeleted={onDeleted} />
       <FireSection title={gt`Fired`} items={recent} close={close} onDeleted={onDeleted} />
       {more ? <FireMore item={more} showMore={shelf.showMore} /> : null}
-      {!deleted.length && !drafts && !more && !attention.size && !recent.length ? (
+      {!deleted.length && !hasDrafts && !more && !attention.size && !recent.length ? (
         <p className="py-6 text-center text-sm text-muted-foreground">{gt`No fired messages yet`}</p>
       ) : null}
     </>

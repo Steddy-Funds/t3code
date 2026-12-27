@@ -18558,5 +18558,6 @@
   "802c2f17566cc3ae": "Reintentar transcripción",
   "0e4b2d3b2f5a4cd8": "Opción conservada. Reintenta para recuperar tus palabras o cierra para descartar.",
   "bf9d7a6c162c2b33": ["Termina o descarta primero la grabación en «", ["label"], "»"],
-  "c78dc0538d1b2375": "Descartar grabación"
+  "c78dc0538d1b2375": "Descartar grabación",
+  "afd46d966ae7798d": "Se perdió la conexión con el equipo de transcripción. Vuelve a intentarlo cuando se reconecte."
 }

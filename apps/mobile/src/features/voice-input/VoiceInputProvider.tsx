@@ -250,7 +250,7 @@ export const voiceInputAtom = Atom.make((get) => {
     publishAudioLevels: (levels) => audioLevels.set(levels),
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
-  get.subscribe(voiceRouteAtom, () => {
+  get.subscribe(voiceGrantAtom, () => {
     if (!session.getSnapshot().rawAudio) session.controller.cancel();
   });
   get.subscribe(rawAudioChoiceAtom, (enabled) => {
@@ -263,7 +263,8 @@ export const voiceInputAtom = Atom.make((get) => {
     if (
       !available &&
       !session.getSnapshot().rawAudio &&
-      session.controller.currentState.phase === "preparing"
+      session.controller.currentState.phase === "preparing" &&
+      !session.controller.hasRecordingToRetry
     ) {
       session.controller.cancel();
     }

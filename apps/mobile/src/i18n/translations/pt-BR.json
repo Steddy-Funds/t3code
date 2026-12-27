@@ -18518,5 +18518,6 @@
   "802c2f17566cc3ae": "Tentar transcrever novamente",
   "0e4b2d3b2f5a4cd8": "Opção mantida. Tente novamente para obter suas palavras ou feche para descartar.",
   "bf9d7a6c162c2b33": ["Conclua ou descarte primeiro a gravação em \"", ["label"], "\""],
-  "c78dc0538d1b2375": "Descartar gravação"
+  "c78dc0538d1b2375": "Descartar gravação",
+  "afd46d966ae7798d": "Conexão perdida com a máquina de transcrição. Tente novamente quando reconectar."
 }

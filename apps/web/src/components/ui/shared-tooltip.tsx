@@ -346,6 +346,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
         const active = current.current;
         if (!active || active.anchor !== anchor) return;
         if (
+          active.onlyWhenTruncated === content.onlyWhenTruncated &&
           active.contentKey === content.contentKey &&
           active.side === content.side &&
           active.align === content.align &&
@@ -354,6 +355,10 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
           active.variant === content.variant &&
           active.className === content.className
         ) {
+          return;
+        }
+        if (active.open && !shouldShowLabel(anchor, content.onlyWhenTruncated)) {
+          closeNow(anchor);
           return;
         }
         commit({ ...active, ...content });

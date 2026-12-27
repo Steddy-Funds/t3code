@@ -4684,7 +4684,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !element.closest("[inert]") && element.checkVisibility({ visibilityProperty: true }),
         );
         if (!trigger) return;
-        if (trigger.getAttribute("aria-expanded") !== "true") closeOpenPopups();
+        if (
+          trigger.getAttribute("aria-expanded") !== "true" &&
+          !trigger.closest('[data-thread-details-panel="popover"]')
+        )
+          closeOpenPopups();
         trigger.focus({ preventScroll: true });
         if (command === "composer.mode") markOpenToPermissions(trigger);
         if (command === "composer.effort") markOpenToEffort(trigger);

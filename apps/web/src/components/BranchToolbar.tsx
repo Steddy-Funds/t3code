@@ -981,7 +981,11 @@ export const BranchToolbar = memo(function BranchToolbar({
     return (
       <div
         ref={showWorkspaceRow ? controlRef : undefined}
-        className={cn("flex w-full flex-col", showWorkspaceRow && controlHidden && "invisible")}
+        className={cn(
+          "flex w-full flex-col",
+          showWorkspaceRow && controlHidden && "-mb-8 invisible",
+        )}
+        data-hidden-control={(showWorkspaceRow && controlHidden) || undefined}
         data-thread-panel-run-context
         data-workspace-for={
           showWorkspaceRow && isServerThread ? JSON.stringify([environmentId, threadId]) : undefined

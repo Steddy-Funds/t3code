@@ -139,6 +139,7 @@ export function SandboxBlockedNote({ blocked, runtimeMode }: DraftPlace) {
   const label = computePlaceBlockedLabel(blocked, runtimeMode, m);
   return (
     <SharedTooltipTrigger
+      onlyWhenTruncated
       render={
         <span
           role="status"

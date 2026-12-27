@@ -778,12 +778,14 @@ export function BranchToolbarBranchSelector({
     }
   };
 
+  const triggerRef = useRef<HTMLButtonElement>(null);
   useImperativeHandle(
     ref,
     () => ({
       open: () => {
         if (isInitialBranchesLoadPending || isBranchActionPending || isBranchMenuOpen) return;
-        closeOpenPopups();
+        if (!triggerRef.current?.closest('[data-thread-details-panel="popover"]'))
+          closeOpenPopups();
         handleOpenChange(true);
       },
     }),
@@ -1018,7 +1020,8 @@ export function BranchToolbarBranchSelector({
           render={
             <span
               ref={controlRef}
-              className={cn("flex min-w-0", controlHidden && "invisible")}
+              className={cn("flex min-w-0", controlHidden && "-mb-8 invisible")}
+              data-hidden-control={controlHidden || undefined}
               onMouseDownCapture={(event) => {
                 if (event.button !== 0 || event.ctrlKey) {
                   event.stopPropagation();
@@ -1029,6 +1032,7 @@ export function BranchToolbarBranchSelector({
           }
         >
           <ComboboxTrigger
+            ref={triggerRef}
             render={
               displayMode === "panel" ? (
                 <ThreadDetailsControl part="select" />

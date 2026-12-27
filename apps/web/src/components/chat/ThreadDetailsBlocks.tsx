@@ -71,7 +71,7 @@ export function ThreadDetailsBlocks(props: {
   const syncHiddenBlocks = () => {
     const blocks = listRef.current?.querySelectorAll<HTMLElement>("[data-thread-details-block-id]");
     const hidden = [...(blocks ?? [])]
-      .filter((block) => block.getClientRects().length === 0)
+      .filter((block) => block.offsetHeight === 0)
       .map((block) => block.dataset.threadDetailsBlockId!);
     setHiddenWhileDragging((current) =>
       current.size === hidden.length && hidden.every((id) => current.has(id))
@@ -152,14 +152,21 @@ export function ThreadDetailsBlocks(props: {
               <div
                 key={block.id}
                 data-thread-details-block-id={block.id}
-                className="group/block relative has-[>div:last-child:empty]:hidden has-[>button[data-dragging]]:opacity-40"
+                className="group/block relative has-[>div:last-child:empty]:hidden has-[>button[data-dragging]]:opacity-40 has-[[data-hidden-control]:only-child]:invisible"
               >
                 <BlockGrip
                   block={block}
                   inset={group === null ? "section" : "row"}
                   disabled={hiddenWhileDragging.has(block.id)}
                 />
-                <div data-thread-details-block>{props.blocks[block.id]}</div>
+                <div
+                  data-thread-details-block
+                  data-workspace-block={
+                    block.id === "workspace" || block.id === "branch" || undefined
+                  }
+                >
+                  {props.blocks[block.id]}
+                </div>
               </div>
             ));
             return (
@@ -174,6 +181,8 @@ export function ThreadDetailsBlocks(props: {
                 // A unit hides when its blocks render nothing; a divider follows only a unit that shows.
                 className={cn(
                   "not-has-[[data-thread-details-block]:not(:empty)]:hidden",
+                  "has-[[data-hidden-control]:only-child]:not-has-[[data-thread-details-block]:not([data-workspace-block]):not(:empty)]:invisible",
+                  "[[data-thread-details-unit]:has([data-hidden-control])~&_[data-hidden-control]]:translate-y-8",
                   (group !== "versionControl" || props.density === "full") &&
                     "border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&]:border-t",
                 )}

@@ -31,6 +31,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../ui/alert-dialog";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -333,29 +334,30 @@ function SiteName(props: {
   readonly children?: ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          props.url === null ? (
-            <span className="min-w-0 truncate text-sm font-medium leading-4 text-foreground/85" />
-          ) : (
-            <a
-              href={props.url}
-              target="_blank"
-              rel="noreferrer"
-              className="min-w-0 truncate text-sm font-medium leading-4 text-foreground/85 underline-offset-2 hover:underline"
-            />
-          )
-        }
-      >
-        {props.name}
-      </TooltipTrigger>
-      <TooltipPopup side="top">
-        <span className="block font-medium">{props.name}</span>
-        {props.url === null ? null : <span className="block">{props.url}</span>}
-        {props.children}
-      </TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      onlyWhenTruncated={props.url === null && !props.children}
+      label={
+        <>
+          <span className="block font-medium">{props.name}</span>
+          {props.url === null ? null : <span className="block">{props.url}</span>}
+          {props.children}
+        </>
+      }
+      render={
+        props.url === null ? (
+          <span className="min-w-0 truncate text-sm font-medium leading-4 text-foreground/85" />
+        ) : (
+          <a
+            href={props.url}
+            target="_blank"
+            rel="noreferrer"
+            className="min-w-0 truncate text-sm font-medium leading-4 text-foreground/85 underline-offset-2 hover:underline"
+          />
+        )
+      }
+    >
+      {props.name}
+    </SharedTooltipTrigger>
   );
 }
 
@@ -379,16 +381,18 @@ function SiteError(props: { readonly error: string }) {
   const [headline = "", ...rest] = props.error.split("\n");
   const detail = rest.join("\n").trim();
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span className="min-w-0 truncate text-2xs text-destructive" />}>
-        {headline}
-      </TooltipTrigger>
-      <TooltipPopup side="bottom">
+    <SharedTooltipTrigger
+      onlyWhenTruncated={detail === ""}
+      side="bottom"
+      render={<span className="min-w-0 truncate text-2xs text-destructive" />}
+      label={
         <span className="block max-w-96 whitespace-pre-wrap break-words">
           {detail === "" ? headline : detail}
         </span>
-      </TooltipPopup>
-    </Tooltip>
+      }
+    >
+      {headline}
+    </SharedTooltipTrigger>
   );
 }
 

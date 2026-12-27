@@ -619,7 +619,7 @@ export function useMailBundle(
       queueMicrotask(() => clearDeliveredUnclearNotices(environmentId, loadedDetails));
     }
   }
-  if ((allLoaded || hasLoadedOnce) && builtRows.some(({ seqUpdate }) => seqUpdate !== null)) {
+  if (builtRows.some(({ seqUpdate }) => seqUpdate !== null)) {
     const nextSeqs: Record<string, number> = { ...shownSeqByMail };
     for (const { row, seqUpdate } of builtRows) {
       if (seqUpdate !== null) nextSeqs[row.summary.id] = seqUpdate;

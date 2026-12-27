@@ -3417,4 +3417,77 @@ describe("mobile mailbox bundles", () => {
     expect(dom.querySelectorAll('[aria-label="Loading"]')).toHaveLength(0);
     expect(renderCount).toBeLessThanOrEqual(20);
   });
+
+  it("records a loaded row's seen sequence before remaining bundle rows finish loading", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-early-seq", title: "Early answer" };
+    const m1 = harness.add(
+      makeMail({
+        title: "Row 1",
+        agent: "Alpha",
+        body: "Original ask",
+        bundle,
+        questions: [yesNoQuestion("q1", "Proceed 1?")],
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Row 2",
+        agent: "Beta",
+        body: "Second ask",
+        bundle,
+        questions: [yesNoQuestion("q2", "Proceed 2?")],
+      }),
+    );
+    harness.holdGetResolvers.set(m2.detail.id, () => {});
+    installBundleRpc(harness);
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    const group1 = dom.querySelector('[role="radiogroup"][aria-label="Proceed 1?"]')!;
+    await act(async () => {
+      group1.querySelector<HTMLElement>('[role="radio"][aria-label="Yes"]')!.click();
+    });
+    await flush();
+
+    harness.updateMail(m1.detail.id, (detail) => ({
+      ...detail,
+      messages: [
+        ...detail.messages,
+        {
+          id: nextMsgId(),
+          seq: 2,
+          at: AT,
+          by: "agent",
+          body: "Correction: do not proceed",
+          files: [],
+        },
+      ],
+    }));
+    await flush();
+
+    await act(async () => {
+      const release = harness.holdGetResolvers.get(m2.detail.id);
+      harness.holdGetResolvers.delete(m2.detail.id);
+      release?.();
+    });
+    await flush();
+
+    expect(dom.textContent).toContain("New message");
+
+    const group2 = dom.querySelector('[role="radiogroup"][aria-label="Proceed 2?"]')!;
+    await act(async () => {
+      group2.querySelector<HTMLElement>('[role="radio"][aria-label="Yes"]')!.click();
+    });
+    await flush();
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(0);
+    expect(dom.textContent).toContain("View row 1");
+  });
 });

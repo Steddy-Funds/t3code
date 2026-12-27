@@ -402,7 +402,9 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     else onFileContextMenuAction?.(url, actionId);
   };
   const linkContextMenuItems =
-    Platform.OS === "ios" && (fileContextMenu || props.onLinkPress || props.onImagePress)
+    Platform.OS === "ios" &&
+    !props.onLinkLongPress &&
+    (fileContextMenu || props.onLinkPress || props.onImagePress)
       ? Object.fromEntries(
           linkUrls.map((url) => {
             const menu = modelContextMenu(url) ??
@@ -487,8 +489,9 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   };
   const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);
   const renderMarkdown = (openAndroidMenu?: () => void) => {
-    const onLinkLongPress =
-      Platform.OS === "android" && props.fileContextMenu
+    const onLinkLongPress = props.onLinkLongPress
+      ? ({ url }: { url: string }) => props.onLinkLongPress?.(url)
+      : Platform.OS === "android" && props.fileContextMenu
         ? ({ url }: { url: string }) => {
             const menu = modelContextMenu(url) ??
               props.fileContextMenu?.(url) ?? {
@@ -616,7 +619,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     );
   };
 
-  return Platform.OS === "android" && props.fileContextMenu ? (
+  return Platform.OS === "android" && props.fileContextMenu && !props.onLinkLongPress ? (
     <Menu
       shouldOpenOnLongPress
       title={activeMenu?.menu.title}

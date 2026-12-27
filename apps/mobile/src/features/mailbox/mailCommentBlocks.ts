@@ -53,6 +53,21 @@ export interface MailCommentInlineLink {
   readonly href: string;
 }
 
+export type MailCommentInlineRun =
+  | {
+      readonly kind: "text";
+      readonly text: string;
+      readonly bold?: boolean;
+      readonly italic?: boolean;
+      readonly strike?: boolean;
+      readonly code?: boolean;
+    }
+  | {
+      readonly kind: "link";
+      readonly href: string;
+      readonly runs: ReadonlyArray<MailCommentInlineRun>;
+    };
+
 export interface MailCommentProseSegment {
   readonly text: string;
   readonly omitted: boolean;
@@ -68,6 +83,7 @@ export interface MailCommentHeadingBlock {
   readonly hasRichContent: boolean;
   readonly hasImage: boolean;
   readonly links: ReadonlyArray<MailCommentInlineLink>;
+  readonly runs: ReadonlyArray<MailCommentInlineRun>;
   readonly slug: string;
   readonly heading: string;
   readonly plainStart: number;
@@ -84,6 +100,7 @@ export interface MailCommentTableCell {
   readonly hasRichContent: boolean;
   readonly hasImage: boolean;
   readonly links: ReadonlyArray<MailCommentInlineLink>;
+  readonly runs: ReadonlyArray<MailCommentInlineRun>;
 }
 
 export interface MailCommentTableRow {
@@ -582,6 +599,84 @@ function collectBlockPlainChunkSegments(
   }
 }
 
+interface InlineRunMarks {
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+  readonly strike?: boolean;
+}
+
+function collectInlineRuns(
+  children: ReadonlyArray<MarkdownNode>,
+  definitionUrls: ReadonlyMap<string, string>,
+  marks: InlineRunMarks = {},
+): Array<MailCommentInlineRun> {
+  const out: Array<MailCommentInlineRun> = [];
+  for (const node of children) {
+    switch (node.type) {
+      case "text":
+        if (node.value.length > 0) out.push({ kind: "text", text: node.value, ...marks });
+        break;
+      case "break":
+        out.push({ kind: "text", text: "\n", ...marks });
+        break;
+      case "inlineCode":
+        if (node.value.length > 0) {
+          out.push({ kind: "text", text: node.value, ...marks, code: true });
+        }
+        break;
+      case "strong":
+        out.push(
+          ...collectInlineRuns(node.children as ReadonlyArray<MarkdownNode>, definitionUrls, {
+            ...marks,
+            bold: true,
+          }),
+        );
+        break;
+      case "emphasis":
+        out.push(
+          ...collectInlineRuns(node.children as ReadonlyArray<MarkdownNode>, definitionUrls, {
+            ...marks,
+            italic: true,
+          }),
+        );
+        break;
+      case "delete":
+        out.push(
+          ...collectInlineRuns(node.children as ReadonlyArray<MarkdownNode>, definitionUrls, {
+            ...marks,
+            strike: true,
+          }),
+        );
+        break;
+      case "link":
+      case "linkReference": {
+        const href =
+          node.type === "link" ? node.url : definitionUrls.get(node.identifier.toUpperCase());
+        const runs = collectInlineRuns(
+          node.children as ReadonlyArray<MarkdownNode>,
+          definitionUrls,
+          marks,
+        );
+        if (href !== undefined && runs.length > 0) out.push({ kind: "link", href, runs });
+        else out.push(...runs);
+        break;
+      }
+      default:
+        if ("children" in node) {
+          out.push(
+            ...collectInlineRuns(
+              node.children as ReadonlyArray<MarkdownNode>,
+              definitionUrls,
+              marks,
+            ),
+          );
+        }
+        break;
+    }
+  }
+  return out;
+}
+
 interface PendingHeading {
   readonly kind: "heading";
   readonly id: string;
@@ -592,6 +687,7 @@ interface PendingHeading {
   readonly hasRichContent: boolean;
   readonly hasImage: boolean;
   readonly links: ReadonlyArray<MailCommentInlineLink>;
+  readonly runs: ReadonlyArray<MailCommentInlineRun>;
   readonly slug: string;
   readonly plainStart: number;
   readonly plainEnd: number;
@@ -650,9 +746,11 @@ function makeTableCell(
       hasRichContent: false,
       hasImage: false,
       links: [],
+      runs: [],
     };
   }
   const rich = hasLinkOrImage(cell);
+  const image = hasImageNode(cell);
   return {
     key,
     plain: normalizeSpace(inlinePlainText(cell, omitLinkLabel, imageQuoteText, definitionUrls)),
@@ -660,8 +758,12 @@ function makeTableCell(
     markdown: serializeCellPhrasing(cell.children, omitLinkLabel, imageQuoteText, definitionUrls),
     sourceMarkdown: rich ? innerSourceSlice(cell.children, source, definitions) : "",
     hasRichContent: rich,
-    hasImage: hasImageNode(cell),
+    hasImage: image,
     links: rich ? extractInlineLinks(cell, definitionUrls, imageDisplayText) : [],
+    runs:
+      rich && !image
+        ? collectInlineRuns(cell.children as ReadonlyArray<MarkdownNode>, definitionUrls)
+        : [],
   };
 }
 
@@ -884,6 +986,7 @@ export function parseMailCommentDocument(
         inlineDisplayText(child, imageDisplayText, definitionUrls),
       );
       const rich = hasLinkOrImage(child);
+      const image = hasImageNode(child);
       if (text.length > 0 || rich) {
         const span = text.length > 0 ? appendChunk(text) : { start: plainLength, end: plainLength };
         if (text.length > 0) currentHeading = text;
@@ -895,8 +998,12 @@ export function parseMailCommentDocument(
           displayText,
           markdown: rich ? innerSourceSlice(child.children, source, definitions) : "",
           hasRichContent: rich,
-          hasImage: hasImageNode(child),
+          hasImage: image,
           links: rich ? extractInlineLinks(child, definitionUrls, imageDisplayText) : [],
+          runs:
+            rich && !image
+              ? collectInlineRuns(child.children as ReadonlyArray<MarkdownNode>, definitionUrls)
+              : [],
           slug: headingSlug(text || displayText),
           plainStart: span.start,
           plainEnd: span.end,

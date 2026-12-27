@@ -44,6 +44,7 @@ type HostProps = {
   readonly onPress?: (event?: {
     readonly nativeEvent: { readonly locationX: number; readonly locationY: number };
   }) => void;
+  readonly onPressIn?: () => void;
   readonly ref?: Ref<HTMLElement>;
   readonly selectable?: boolean;
 };
@@ -254,7 +255,33 @@ export function MenuView(
 }
 
 export function Text(props: HostProps) {
-  return <span {...hostAttributes(props)}>{content(props)}</span>;
+  const { disabled, onLongPress, onPress, onPressIn, ...rest } = props;
+  const interactive = !disabled && (onPress !== undefined || onLongPress !== undefined);
+  return (
+    <span
+      {...hostAttributes({ ...rest, disabled, onLongPress })}
+      onMouseDown={interactive && onPressIn ? () => onPressIn() : undefined}
+      onClick={
+        disabled || !onPress
+          ? undefined
+          : (event) => {
+              event.stopPropagation();
+              onPress({ nativeEvent: { locationX: event.clientX, locationY: event.clientY } });
+            }
+      }
+      onContextMenu={
+        !interactive
+          ? undefined
+          : (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onLongPress?.();
+            }
+      }
+    >
+      {content(props)}
+    </span>
+  );
 }
 
 export function Pressable(props: HostProps) {
@@ -633,6 +660,7 @@ export function EnrichedMarkdownText(props: {
   readonly markdown: string;
   readonly selectable?: boolean | undefined;
   readonly onLinkPress?: (event: { readonly url: string }) => void;
+  readonly onLinkLongPress?: (event: { readonly url: string }) => void;
   readonly renderers?: {
     readonly image?: (block: {
       readonly id: string;
@@ -705,6 +733,11 @@ export function EnrichedMarkdownText(props: {
                 onClick={(event) => {
                   event.preventDefault();
                   props.onLinkPress?.({ url: segment.href! });
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  props.onLinkLongPress?.({ url: segment.href! });
                 }}
               >
                 {segment.text}

@@ -45,10 +45,12 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Text as RNText,
   TextInput,
   useWindowDimensions,
   View,
   type AccessibilityActionEvent,
+  type TextStyle,
   type ViewInstance,
 } from "react-native";
 import type { RenderedTextChangeEvent } from "react-native-enriched-markdown";
@@ -87,6 +89,7 @@ import {
   type MailCommentEntry,
   type MailCommentHeadingBlock,
   type MailCommentInlineLink,
+  type MailCommentInlineRun,
   type MailCommentProseBlock,
   type MailCommentTableBlock,
   type MailCommentTableCell,
@@ -281,30 +284,6 @@ export function useWaitingTextComment(comment: MailComment) {
 
 function triggerLongPressHaptic() {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-}
-
-function useLongPressGuardedLinkPress(
-  onLinkPress: ((href: string) => void) | undefined,
-  isSheetOpen: boolean,
-) {
-  const longPressedRef = useRef(false);
-  const onPressIn = () => {
-    longPressedRef.current = false;
-  };
-  const markLongPressed = () => {
-    longPressedRef.current = true;
-  };
-  const guardedOnLinkPress =
-    onLinkPress === undefined
-      ? undefined
-      : (href: string) => {
-          if (longPressedRef.current || isSheetOpen) {
-            longPressedRef.current = false;
-            return;
-          }
-          onLinkPress(href);
-        };
-  return { onPressIn, markLongPressed, guardedOnLinkPress };
 }
 
 function findTextCommentById(
@@ -1246,6 +1225,97 @@ export function MailCommentableMarkdown(props: {
   );
 }
 
+function InlineCommentableText(props: {
+  readonly runs: ReadonlyArray<MailCommentInlineRun>;
+  readonly textRole?: "caption" | "footnote";
+  readonly numberOfLines?: number | undefined;
+  readonly className?: string | undefined;
+  readonly style?: TextStyle | undefined;
+  readonly suffix?: string | undefined;
+  readonly onLinkPress?: ((href: string) => void) | undefined;
+  readonly onLongPress?: (() => void) | undefined;
+}) {
+  const styles = useMarkdownPreviewStyles();
+  const isSheetOpen = useOptionalMailTextComments()?.isSheetOpen === true;
+  const longPressedRef = useRef(false);
+  const { runs, textRole, numberOfLines, className, style, suffix, onLinkPress, onLongPress } =
+    props;
+
+  const renderRuns = (
+    items: ReadonlyArray<MailCommentInlineRun>,
+    prefix: string,
+  ): Array<ReactNode> =>
+    items.map((run, index) => {
+      const key = `${prefix}${index}`;
+      if (run.kind === "link") {
+        return (
+          <RNText
+            key={key}
+            accessibilityRole="link"
+            style={{
+              color: styles.nativeTextStyle.linkColor,
+              textDecorationLine: "underline",
+            }}
+            onPressIn={
+              onLongPress
+                ? () => {
+                    longPressedRef.current = false;
+                  }
+                : undefined
+            }
+            onLongPress={
+              onLongPress
+                ? () => {
+                    longPressedRef.current = true;
+                    onLongPress();
+                  }
+                : undefined
+            }
+            onPress={
+              onLinkPress
+                ? () => {
+                    if (longPressedRef.current || isSheetOpen) {
+                      longPressedRef.current = false;
+                      return;
+                    }
+                    onLinkPress(run.href);
+                  }
+                : undefined
+            }
+          >
+            {renderRuns(run.runs, `${key}-`)}
+          </RNText>
+        );
+      }
+      if (!run.bold && !run.italic && !run.strike && !run.code) return run.text;
+      return (
+        <RNText
+          key={key}
+          style={{
+            ...(run.bold ? { fontWeight: "700" } : {}),
+            ...(run.italic ? { fontStyle: "italic" } : {}),
+            ...(run.strike ? { textDecorationLine: "line-through" } : {}),
+            ...(run.code
+              ? {
+                  fontFamily: styles.nativeTextStyle.monoFontFamily,
+                  color: styles.nativeTextStyle.inlineCodeColor,
+                }
+              : {}),
+          }}
+        >
+          {run.text}
+        </RNText>
+      );
+    });
+
+  return (
+    <Text textRole={textRole} numberOfLines={numberOfLines} className={className} style={style}>
+      {renderRuns(runs, "r-")}
+      {suffix}
+    </Text>
+  );
+}
+
 function HeadingBlockView(
   props: TableMarkdownCallbacks & {
     readonly block: MailCommentHeadingBlock;
@@ -1277,10 +1347,12 @@ function HeadingBlockView(
     onEdit,
     onRemove,
   } = props;
-  const { onPressIn, markLongPressed, guardedOnLinkPress } = useLongPressGuardedLinkPress(
-    onLinkPress,
-    isSheetOpen,
-  );
+  const safeOnLinkPress =
+    onLinkPress === undefined
+      ? undefined
+      : (href: string) => {
+          if (!isSheetOpen) onLinkPress(href);
+        };
   const headingSize =
     styles.nativeTextStyle.headingFontSizes?.[block.depth - 1] ??
     styles.nativeTextStyle.fontSize * (1.5 - block.depth * 0.08);
@@ -1303,6 +1375,11 @@ function HeadingBlockView(
   const startComment = () => {
     if (!canComment || !onStartComment) return;
     onStartComment(block.anchor);
+  };
+
+  const handleLongPress = () => {
+    triggerLongPressHaptic();
+    startComment();
   };
 
   const accessibleLinks = onLinkPress ? block.links : [];
@@ -1346,30 +1423,38 @@ function HeadingBlockView(
         onAccessibilityAction={
           accessibilityActions.length > 0 ? handleAccessibilityAction : undefined
         }
-        onPressIn={canComment ? onPressIn : undefined}
-        onLongPress={
-          canComment
-            ? () => {
-                markLongPressed();
-                triggerLongPressHaptic();
-                startComment();
-              }
-            : undefined
-        }
+        onLongPress={canComment ? handleLongPress : undefined}
         className={cn(
           "flex-row flex-wrap items-center justify-between gap-x-2.5 gap-y-1 rounded-lg py-0.5",
           isHighlighted && "bg-primary/12 px-1.5",
           canComment && "active:opacity-75",
         )}
       >
-        {block.hasRichContent && block.markdown.length > 0 ? (
+        {block.hasRichContent && !block.hasImage && block.runs.length > 0 ? (
+          <View className="min-w-0 flex-1">
+            <InlineCommentableText
+              runs={block.runs}
+              className="min-w-0 shrink font-t3-bold"
+              style={{
+                color: styles.nativeTextStyle.strongColor,
+                fontFamily: styles.nativeTextStyle.headingFontFamily,
+                fontSize: headingSize,
+                lineHeight: headingSize * 1.32,
+                ...(direction ? { writingDirection: direction } : {}),
+              }}
+              onLinkPress={onLinkPress}
+              onLongPress={canComment ? handleLongPress : undefined}
+            />
+          </View>
+        ) : block.hasRichContent && block.markdown.length > 0 ? (
           <View className="min-w-0 flex-1">
             <SelectableMarkdownText
               markdown={block.markdown}
               selectable={false}
               textStyle={headingTextStyle}
               writingDirection={direction ?? markdownProseDirection(block.markdown)}
-              onLinkPress={guardedOnLinkPress}
+              onLinkPress={safeOnLinkPress}
+              onLinkLongPress={canComment ? handleLongPress : undefined}
               renderImage={renderImage}
               fileContextMenu={fileContextMenu}
               onFileContextMenuAction={onFileContextMenuAction}
@@ -1536,6 +1621,7 @@ function TableCellContent(
     readonly numberOfLines?: number | undefined;
     readonly bold?: boolean | undefined;
     readonly suffix?: string | undefined;
+    readonly onLongPress?: (() => void) | undefined;
   },
 ) {
   const styles = useMarkdownPreviewStyles();
@@ -1548,6 +1634,7 @@ function TableCellContent(
     bold,
     suffix,
     onLinkPress,
+    onLongPress,
     renderImage,
     fileContextMenu,
     onFileContextMenuAction,
@@ -1564,6 +1651,24 @@ function TableCellContent(
     };
   }, [bold, styles.nativeTextStyle, textRole]);
 
+  if (cell.hasRichContent && !cell.hasImage && cell.runs.length > 0) {
+    return (
+      <InlineCommentableText
+        runs={cell.runs}
+        textRole={textRole}
+        numberOfLines={numberOfLines}
+        suffix={suffix}
+        className={className}
+        style={{
+          ...(textAlign ? { textAlign } : {}),
+          ...(direction ? { writingDirection: direction } : {}),
+        }}
+        onLinkPress={onLinkPress}
+        onLongPress={onLongPress}
+      />
+    );
+  }
+
   if (cell.hasRichContent && cell.sourceMarkdown.length > 0) {
     return (
       <View className={cn("min-w-0", className)}>
@@ -1573,6 +1678,7 @@ function TableCellContent(
           textStyle={cellTextStyle}
           writingDirection={direction ?? markdownProseDirection(cell.sourceMarkdown)}
           onLinkPress={onLinkPress}
+          onLinkLongPress={onLongPress}
           renderImage={renderImage}
           fileContextMenu={fileContextMenu}
           onFileContextMenuAction={onFileContextMenuAction}
@@ -1760,10 +1866,12 @@ function CompactTableGrid(
     onEdit,
     onRemove,
   } = props;
-  const { onPressIn, markLongPressed, guardedOnLinkPress } = useLongPressGuardedLinkPress(
-    onLinkPress,
-    isSheetOpen,
-  );
+  const safeOnLinkPress =
+    onLinkPress === undefined
+      ? undefined
+      : (href: string) => {
+          if (!isSheetOpen) onLinkPress(href);
+        };
 
   return (
     <View className="overflow-hidden rounded-xl border border-border bg-card">
@@ -1810,6 +1918,11 @@ function CompactTableGrid(
           onStartComment(row.anchor);
         };
 
+        const handleRowLongPress = () => {
+          triggerLongPressHaptic();
+          startComment();
+        };
+
         const rowLinks = onLinkPress ? uniqueRowLinks(row.cells) : [];
         const accessibilityActions = [
           ...(canComment ? [{ name: "comment", label: gt`Comment on row` }] : []),
@@ -1849,16 +1962,7 @@ function CompactTableGrid(
                     }
                   : undefined
               }
-              onPressIn={canComment ? onPressIn : undefined}
-              onLongPress={
-                canComment
-                  ? () => {
-                      markLongPressed();
-                      triggerLongPressHaptic();
-                      startComment();
-                    }
-                  : undefined
-              }
+              onLongPress={canComment ? handleRowLongPress : undefined}
               className={cn(
                 "flex-row items-center px-3 py-2.5",
                 isActive
@@ -1888,7 +1992,8 @@ function CompactTableGrid(
                         ? "center"
                         : undefined
                   }
-                  onLinkPress={guardedOnLinkPress}
+                  onLinkPress={safeOnLinkPress}
+                  onLongPress={canComment ? handleRowLongPress : undefined}
                   renderImage={renderImage}
                   fileContextMenu={fileContextMenu}
                   onFileContextMenuAction={onFileContextMenuAction}
@@ -1943,10 +2048,12 @@ function StackedTableRowCard(
     onEdit,
     onRemove,
   } = props;
-  const { onPressIn, markLongPressed, guardedOnLinkPress } = useLongPressGuardedLinkPress(
-    onLinkPress,
-    isSheetOpen,
-  );
+  const safeOnLinkPress =
+    onLinkPress === undefined
+      ? undefined
+      : (href: string) => {
+          if (!isSheetOpen) onLinkPress(href);
+        };
   const firstHeader = headers[0];
   const firstCell = row.cells[0];
   const detailPairs = row.cells.slice(1).map((cell, offset) => ({
@@ -1988,6 +2095,11 @@ function StackedTableRowCard(
     onStartComment(row.anchor);
   };
 
+  const handleRowLongPress = () => {
+    triggerLongPressHaptic();
+    startComment();
+  };
+
   const rowLinks = onLinkPress ? uniqueRowLinks([...headers, ...row.cells]) : [];
   const accessibilityActions = [
     ...(canComment ? [{ name: "comment", label: gt`Comment on row` }] : []),
@@ -2026,16 +2138,7 @@ function StackedTableRowCard(
               }
             : undefined
         }
-        onPressIn={canComment ? onPressIn : undefined}
-        onLongPress={
-          canComment
-            ? () => {
-                markLongPressed();
-                triggerLongPressHaptic();
-                startComment();
-              }
-            : undefined
-        }
+        onLongPress={canComment ? handleRowLongPress : undefined}
         className={cn("gap-1.5 px-3.5 py-3", canComment && "active:bg-subtle/50")}
       >
         <View className="flex-row items-start justify-between gap-2">
@@ -2045,7 +2148,8 @@ function StackedTableRowCard(
                 cell={firstHeader}
                 textRole="caption"
                 className="font-t3-medium text-foreground-muted"
-                onLinkPress={guardedOnLinkPress}
+                onLinkPress={safeOnLinkPress}
+                onLongPress={canComment ? handleRowLongPress : undefined}
                 renderImage={renderImage}
                 fileContextMenu={fileContextMenu}
                 onFileContextMenuAction={onFileContextMenuAction}
@@ -2058,7 +2162,8 @@ function StackedTableRowCard(
                 textRole="footnote"
                 bold
                 className="font-t3-semibold text-foreground"
-                onLinkPress={guardedOnLinkPress}
+                onLinkPress={safeOnLinkPress}
+                onLongPress={canComment ? handleRowLongPress : undefined}
                 renderImage={renderImage}
                 fileContextMenu={fileContextMenu}
                 onFileContextMenuAction={onFileContextMenuAction}
@@ -2118,7 +2223,8 @@ function StackedTableRowCard(
                       textRole="caption"
                       suffix={stackVertically ? undefined : ":"}
                       className="shrink-0 font-t3-medium text-foreground-muted"
-                      onLinkPress={guardedOnLinkPress}
+                      onLinkPress={safeOnLinkPress}
+                      onLongPress={canComment ? handleRowLongPress : undefined}
                       renderImage={renderImage}
                       fileContextMenu={fileContextMenu}
                       onFileContextMenuAction={onFileContextMenuAction}
@@ -2130,7 +2236,8 @@ function StackedTableRowCard(
                       cell={cell}
                       textRole="caption"
                       className="min-w-0 flex-1 text-foreground-secondary"
-                      onLinkPress={guardedOnLinkPress}
+                      onLinkPress={safeOnLinkPress}
+                      onLongPress={canComment ? handleRowLongPress : undefined}
                       renderImage={renderImage}
                       fileContextMenu={fileContextMenu}
                       onFileContextMenuAction={onFileContextMenuAction}

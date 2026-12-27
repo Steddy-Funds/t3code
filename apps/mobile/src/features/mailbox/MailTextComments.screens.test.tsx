@@ -951,12 +951,8 @@ describe("MailTextComments on phone", () => {
     );
     expect(tableRow).not.toBeNull();
     expect(tableRow!.querySelector('[aria-label="Open a.png"]')).not.toBeNull();
-    const fileLink = tableRow!.querySelector<HTMLAnchorElement>(
-      'a[href^="t3-context://v1/mail-file/"]',
-    );
-    expect(fileLink?.textContent).toBe("report");
-    const webLink = tableRow!.querySelector<HTMLAnchorElement>('a[href="https://example.com"]');
-    expect(webLink?.textContent).toBe("docs");
+    const rowLinks = Array.from(tableRow!.querySelectorAll<HTMLElement>('[role="link"]'));
+    expect(rowLinks.map((link) => link.textContent)).toEqual(["report", "docs"]);
 
     await act(async () => {
       tableRow!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
@@ -1797,7 +1793,7 @@ describe("MailTextComments on phone", () => {
       "open-link-0:Open Rollout Plan",
     );
     const rowEl = dom.querySelector<HTMLElement>(
-      '[data-long-pressable="true"]:not([role="header"])',
+      '[data-long-pressable="true"]:not([role="header"]):not([role="link"])',
     )!;
     expect(rowEl.getAttribute("data-accessibility-actions")).toContain(
       "open-link-0:Open Rollout Plan",
@@ -1842,14 +1838,15 @@ describe("MailTextComments on phone", () => {
     );
 
     const heading = dom.querySelector<HTMLElement>('[role="header"]')!;
-    const headingLink = heading.querySelector<HTMLAnchorElement>("a")!;
+    const headingLink = heading.querySelector<HTMLElement>('[role="link"]')!;
+    expect(headingLink.textContent).toBe("the guide");
+    expect(headingLink.getAttribute("data-long-pressable")).toBe("true");
     await act(async () => {
-      heading.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    });
-    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
-    await act(async () => {
+      headingLink.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      headingLink.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
       headingLink.click();
     });
+    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
     expect(openedLinks).toEqual([]);
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
@@ -1857,27 +1854,30 @@ describe("MailTextComments on phone", () => {
     expect(dom.querySelector("[data-form-sheet]")).toBeNull();
 
     await act(async () => {
+      headingLink.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
       headingLink.click();
     });
     expect(openedLinks).toEqual(["https://example.com/guide"]);
 
     const row = dom.querySelector<HTMLElement>(
-      '[data-long-pressable="true"]:not([role="header"])',
+      '[data-long-pressable="true"]:not([role="header"]):not([role="link"])',
     )!;
-    const rowLink = row.querySelector<HTMLAnchorElement>("a")!;
+    const rowLink = row.querySelector<HTMLElement>('[role="link"]')!;
+    expect(rowLink.textContent).toBe("Details");
+    expect(rowLink.getAttribute("data-long-pressable")).toBe("true");
     await act(async () => {
-      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    });
-    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
-    await act(async () => {
+      rowLink.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      rowLink.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
       rowLink.click();
     });
+    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
     expect(openedLinks).toEqual(["https://example.com/guide"]);
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
     });
 
     await act(async () => {
+      rowLink.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
       rowLink.click();
     });
     expect(openedLinks).toEqual(["https://example.com/guide", "https://example.com/details"]);

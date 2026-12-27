@@ -6,9 +6,9 @@ import {
 } from "@t3tools/client-runtime/state/mailBundle";
 import type { EnvironmentId, MailId, MailSummary } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
-import { useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { use, useEffect, useRef, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Platform,
@@ -41,6 +41,7 @@ import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorksp
 import { useIsVoiceSendPendingForGroup } from "../../voice-input/VoiceInputProvider";
 import { MailboxAwayNotice } from "../MailboxAwayNotice";
 import { useMailBundleDelayMenu } from "../MailDelay";
+import { clearDeliveredMailNotifications } from "../mailNotifications";
 import { MailViewportProvider } from "../MailPictures";
 import { isShowingMail } from "../mailRouteParams";
 import { getHeldMailIds } from "../mailSend";
@@ -94,6 +95,14 @@ export function OpenMailBundle(props: {
   const [layoutVersion, setLayoutVersion] = useState(0);
 
   const { environmentId, bundle, routeMailId, icons, queue, returnToList } = props;
+
+  useFocusEffect(
+    useCallback(() => {
+      const ids = bundle.mails.map((mail) => String(mail.id));
+      if (routeMailId !== undefined) ids.push(String(routeMailId));
+      void clearDeliveredMailNotifications(String(environmentId), ids);
+    }, [bundle.mails, environmentId, routeMailId]),
+  );
 
   const isStillShowing = useStableCallback(() => {
     if (tabActivity?.isActive() === false) return false;

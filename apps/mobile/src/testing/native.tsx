@@ -1138,6 +1138,22 @@ export const RecordingPresets = {
   },
 };
 export const requestRecordingPermissionsAsync = async () => ({ granted: true, canAskAgain: true });
+export const getPermissionsAsync = async () => ({
+  granted: false,
+  canAskAgain: true,
+  ios: { allowsSound: true },
+});
+export const requestPermissionsAsync = async () => ({
+  granted: false,
+  canAskAgain: true,
+  ios: { allowsSound: true },
+});
+export const scheduleNotificationAsync = async () => "notification-id";
+export const getPresentedNotificationsAsync = async () => [];
+export const dismissNotificationAsync = async () => undefined;
+export const setBadgeCountAsync = async () => true;
+export const getDevicePushTokenAsync = async () => ({ type: "ios", data: "" });
+export const addPushTokenListener = (_listener: unknown) => ({ remove: () => undefined });
 export const setAudioModeAsync = async () => undefined;
 export const setIsAudioActiveAsync = async () => undefined;
 let clipboardString = "";

@@ -23,7 +23,7 @@ export interface ConnectedMailboxMachine extends MailboxMachine {
   readonly connected: boolean;
 }
 
-const mailboxMachinesAtom = Atom.make((get): ReadonlyArray<ConnectedMailboxMachine> =>
+export const mailboxMachinesAtom = Atom.make((get): ReadonlyArray<ConnectedMailboxMachine> =>
   [...get(environmentPresentations.presentationsAtom)].flatMap(
     ([environmentId, { entry, connection, serverConfig }]) =>
       serverConfig?.environment.capabilities.mailbox === true

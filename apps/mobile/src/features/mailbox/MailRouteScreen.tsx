@@ -48,6 +48,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useContentTopInset } from "../../components/ui/useBarInset";
+import { environmentCatalog } from "../../connection/catalog";
 import { cn } from "../../lib/cn";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { useDeviceType } from "../../native/native-layout-metrics";
@@ -60,6 +61,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Inspector, useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { openSettings } from "../settings/settings-navigation";
 import {
   isVoiceSendPendingForGroup,
   useIsVoiceSendPendingForGroup,
@@ -85,6 +87,7 @@ import { changeMailDraft, registerMailDraftEditor, saveMailDraft } from "./mailD
 import { MailGuidelines } from "./MailGuidelines";
 import { MailHeading } from "./MailHeading";
 import { MailIcon } from "./MailIcon";
+import { clearDeliveredMailNotifications } from "./mailNotifications";
 import { MailViewportProvider } from "./MailPictures";
 import { MailPinsProvider } from "./MailPinsProvider";
 import { MailQuestions } from "./MailQuestions";
@@ -161,16 +164,22 @@ function MailRouteFallbackNotices() {
 
 export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
   const gt = useGT();
+  const navigation = useNavigation();
   const returnToList = useAndroidWorkspaceBack();
+  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const activeMailboxEnv = useMailboxEnvironmentId();
   const mailbox = useMailboxState();
   const environmentId =
     (props.route.params.environmentId as EnvironmentId | undefined) ?? activeMailboxEnv;
   const mailId = props.route.params.mailId as MailId;
+  const hasTargetEnvironment =
+    environmentId !== null &&
+    (catalog.entries.has(environmentId) ||
+      (mailbox.state === "ready" && mailbox.environmentId === environmentId));
+  const environmentMissing = catalog.isReady && environmentId !== null && !hasTargetEnvironment;
   const [rememberedState, setRememberedState] = useState<RememberedRouteBundleState | null>(null);
   const needsOtherMailbox =
-    environmentId !== null &&
-    (mailbox.state !== "ready" || mailbox.environmentId !== environmentId);
+    hasTargetEnvironment && (mailbox.state !== "ready" || mailbox.environmentId !== environmentId);
   const otherMailbox = useAtomValue(
     needsOtherMailbox ? mailboxEnvironment.mailbox(environmentId) : EMPTY_MAILBOX_RESULT,
   );
@@ -215,7 +224,7 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
   const summaryTitle = mails.find(({ id }) => id === targetMailId)?.title;
 
   const { data, error, failure, isPending, refresh } = useEnvironmentQuery(
-    environmentId === null || bundle !== null
+    environmentId === null || bundle !== null || !catalog.isReady || !hasTargetEnvironment
       ? null
       : mailboxEnvironment.mail({ environmentId, input: { mailId: targetMailId } }),
   );
@@ -226,10 +235,15 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
 
   useFocusEffect(
     useCallback(() => {
-      if (gone && environmentId !== null) {
+      if (environmentId === null) return;
+      void clearDeliveredMailNotifications(
+        String(environmentId),
+        targetMailId === mailId ? [String(mailId)] : [String(mailId), String(targetMailId)],
+      );
+      if (gone) {
         forgetComposerPanelFill(appAtomRegistry, { environmentId, id: targetMailId });
       }
-    }, [environmentId, gone, targetMailId]),
+    }, [environmentId, gone, mailId, targetMailId]),
   );
 
   if (environmentId !== null && routeView !== null && bundle !== null) {
@@ -268,7 +282,16 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
         onBackToList={returnToList}
       />
       <ScreenContent>
-        {environmentId === null || error === null ? (
+        {environmentMissing ? (
+          <View className="flex-1 px-4">
+            <MailboxErrorCard
+              title={gt`This mail couldn't be opened`}
+              detail={gt`The mailbox machine isn't connected to this app.`}
+              actionLabel={gt`Open settings`}
+              onAction={() => openSettings(navigation, "SettingsEnvironments")}
+            />
+          </View>
+        ) : environmentId === null || error === null ? (
           <View className="flex-1 items-center justify-center">
             <AppActivityIndicator />
           </View>

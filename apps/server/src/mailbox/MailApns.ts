@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeHttp2 from "node:http2";
 
 import {
+  type IsoDateTime,
   MailApnsKey,
   MailboxStorageError,
   type MailDeviceRegistration,
@@ -33,7 +34,7 @@ const TOKEN_REUSE_SECONDS = 45 * 60;
 
 type Phone = Extract<MailDeviceRegistration, { kind: "iphone" }>;
 export type PhoneNotice = { readonly badge: number } & (
-  | { readonly mailId: MailId; readonly sender: string }
+  | { readonly mailId: MailId; readonly sender: string; readonly queuedAt?: IsoDateTime }
   | { readonly clearedMailIds: ReadonlyArray<MailId> }
 );
 export type Delivery = "sent" | "invalid" | "failed" | "retry" | "cancelled";
@@ -183,6 +184,7 @@ const make = Effect.fn("MailApns.make")(function* (
       ...(alert
         ? {
             mailId: notice.mailId,
+            ...(notice.queuedAt === undefined ? {} : { queuedAt: notice.queuedAt }),
             aps: {
               alert: { title: "New mail", body: notice.sender.slice(0, 256) },
               badge: notice.badge,

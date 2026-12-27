@@ -1,4 +1,9 @@
-import { mailAgentName, type MailDesktopNotice, mailNeedsAttention } from "@t3tools/contracts";
+import {
+  type IsoDateTime,
+  mailAgentName,
+  type MailDesktopNotice,
+  mailNeedsAttention,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -148,6 +153,7 @@ export const announceMail = Effect.gen(function* () {
     revision: number,
     sender: string,
     badge: number,
+    queuedAt: IsoDateTime,
   ) {
     const { mailId, eventId } = notice;
     const stillWanted = Effect.gen(function* () {
@@ -159,7 +165,12 @@ export const announceMail = Effect.gen(function* () {
       );
     });
     const previous = phonePause(delivery, id, revision);
-    const outcome = yield* devices.send(id, { mailId, badge, sender }, stillWanted, !!previous);
+    const outcome = yield* devices.send(
+      id,
+      { mailId, badge, sender, queuedAt },
+      stillWanted,
+      !!previous,
+    );
     if (outcome === "sent") {
       yield* store.noticeReached(eventId, `iphone:${id}`).pipe(store.keep("mailbox.noticeReached"));
     } else if (outcome === "failed" || outcome === "retry") {
@@ -285,7 +296,15 @@ export const announceMail = Effect.gen(function* () {
           yield* launch(
             id,
             eventId,
-            sendPhone(id, notice, delivery, phoneRevision, mailAgentName(mail.origin), mails.size),
+            sendPhone(
+              id,
+              notice,
+              delivery,
+              phoneRevision,
+              mailAgentName(mail.origin),
+              mails.size,
+              mail.queuedAt ?? mail.sentAt,
+            ),
           );
         }
         continue;

@@ -253,6 +253,12 @@ const layerPersistenceTest = Layer.merge(
       }),
       loadRecentThreadShortcuts: unexpectedStorage(),
       saveRecentThreadShortcuts: unexpectedStorage,
+      loadOrCreateMailboxDeviceId: unexpectedStorage(),
+      loadMailboxDeviceRegistrations: unexpectedStorage(),
+      saveMailboxDeviceRegistration: unexpectedStorage,
+      clearMailboxDeviceRegistration: unexpectedStorage,
+      loadMailboxNotificationPrompted: unexpectedStorage(),
+      markMailboxNotificationPrompted: unexpectedStorage(),
     }),
   ),
   Layer.succeed(

@@ -20,6 +20,9 @@ vi.mock("../../scripts/lib/public-config.ts", () => ({
           T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID: process.env.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID,
         }
       : {}),
+    ...(process.env.T3CODE_IOS_APS_ENVIRONMENT !== undefined
+      ? { T3CODE_IOS_APS_ENVIRONMENT: process.env.T3CODE_IOS_APS_ENVIRONMENT }
+      : {}),
     ...(process.env.T3CODE_IOS_WIDGETS !== undefined
       ? { T3CODE_IOS_WIDGETS: process.env.T3CODE_IOS_WIDGETS }
       : {}),
@@ -36,6 +39,7 @@ async function loadConfig(
     readonly updatesUrl?: string | undefined;
     readonly personalTeam?: boolean;
     readonly personalTeamBundleId?: string | undefined;
+    readonly iosApsEnvironment?: string | undefined;
     readonly iosWidgets?: string | undefined;
   },
 ) {
@@ -44,6 +48,7 @@ async function loadConfig(
   vi.stubEnv("T3CODE_MOBILE_UPDATES_URL", options?.updatesUrl);
   vi.stubEnv("T3CODE_IOS_PERSONAL_TEAM", options?.personalTeam ? "1" : undefined);
   vi.stubEnv("T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID", options?.personalTeamBundleId);
+  vi.stubEnv("T3CODE_IOS_APS_ENVIRONMENT", options?.iosApsEnvironment);
   vi.stubEnv("T3CODE_IOS_WIDGETS", options?.iosWidgets);
   return (await import("./app.config.ts")).default;
 }
@@ -102,6 +107,62 @@ it.each([
   );
 });
 
+it("keeps aps-environment and background remote notifications when T3CODE_IOS_APS_ENVIRONMENT is set on personal-team builds", async () => {
+  const withoutPush = await loadConfig("production", {
+    personalTeam: true,
+    personalTeamBundleId: "com.example.personal",
+  });
+  expect(withoutPush.extra?.iosApsEnvironment).toBeNull();
+  expect(withoutPush.plugins).toContainEqual([
+    "./plugins/withoutIosPersonalTeamCapabilities.cjs",
+    { keepPushNotifications: false, keepAppGroups: false },
+  ]);
+  expect(withoutPush.plugins).toContainEqual([
+    "expo-notifications",
+    expect.objectContaining({ enableBackgroundRemoteNotifications: false }),
+  ]);
+
+  const devSignedRelease = await loadConfig("production", {
+    personalTeam: true,
+    personalTeamBundleId: "com.example.personal",
+    iosApsEnvironment: "development",
+  });
+  expect(devSignedRelease.extra?.iosApsEnvironment).toBe("sandbox");
+  expect(devSignedRelease.plugins).toContainEqual([
+    "./plugins/withoutIosPersonalTeamCapabilities.cjs",
+    { keepPushNotifications: true, keepAppGroups: false },
+  ]);
+  expect(devSignedRelease.plugins).toContainEqual([
+    "expo-notifications",
+    expect.objectContaining({
+      mode: "development",
+      enableBackgroundRemoteNotifications: true,
+    }),
+  ]);
+
+  const distSignedRelease = await loadConfig("production", {
+    personalTeam: true,
+    personalTeamBundleId: "com.example.personal",
+    iosApsEnvironment: "production",
+  });
+  expect(distSignedRelease.extra?.iosApsEnvironment).toBe("production");
+  expect(distSignedRelease.plugins).toContainEqual([
+    "expo-notifications",
+    expect.objectContaining({
+      mode: "production",
+      enableBackgroundRemoteNotifications: true,
+    }),
+  ]);
+
+  await expect(
+    loadConfig("production", {
+      personalTeam: true,
+      personalTeamBundleId: "com.example.personal",
+      iosApsEnvironment: "sandbox",
+    }),
+  ).rejects.toThrow("T3CODE_IOS_APS_ENVIRONMENT must be development or production.");
+});
+
 it("unlocks expo-widgets and App Groups on personal-team builds only when T3CODE_IOS_WIDGETS=1", async () => {
   const withoutWidgets = await loadConfig("production", {
     personalTeam: true,
@@ -109,7 +170,7 @@ it("unlocks expo-widgets and App Groups on personal-team builds only when T3CODE
   });
   expect(withoutWidgets.plugins).toContainEqual([
     "./plugins/withoutIosPersonalTeamCapabilities.cjs",
-    { keepAppGroups: false },
+    { keepPushNotifications: false, keepAppGroups: false },
   ]);
   expect(withoutWidgets.plugins).not.toContain("./plugins/withWidgetLogoAsset.cjs");
   expect(
@@ -126,7 +187,7 @@ it("unlocks expo-widgets and App Groups on personal-team builds only when T3CODE
   });
   expect(disabledWidgets.plugins).toContainEqual([
     "./plugins/withoutIosPersonalTeamCapabilities.cjs",
-    { keepAppGroups: false },
+    { keepPushNotifications: false, keepAppGroups: false },
   ]);
   expect(disabledWidgets.plugins).not.toContain("./plugins/withWidgetLogoAsset.cjs");
   expect(
@@ -142,7 +203,7 @@ it("unlocks expo-widgets and App Groups on personal-team builds only when T3CODE
   });
   expect(withWidgets.plugins).toContainEqual([
     "./plugins/withoutIosPersonalTeamCapabilities.cjs",
-    { keepAppGroups: true },
+    { keepPushNotifications: false, keepAppGroups: true },
   ]);
   const logoIndex = withWidgets.plugins?.indexOf("./plugins/withWidgetLogoAsset.cjs") ?? -1;
   const widgetsIndex =
@@ -163,13 +224,13 @@ it("unlocks expo-widgets and App Groups on personal-team builds only when T3CODE
   ]);
 });
 
-it("keeps application-groups entitlement only when withoutIosPersonalTeamCapabilities receives keepAppGroups: true", async () => {
+it("keeps application-groups and aps-environment entitlements only when opted in via withoutIosPersonalTeamCapabilities", async () => {
   const requireFromMobile = NodeModule.createRequire(import.meta.url);
   const withoutIosPersonalTeamCapabilities = requireFromMobile(
     "./plugins/withoutIosPersonalTeamCapabilities.cjs",
   ) as (
     config: { readonly name: string; readonly slug: string },
-    options?: { readonly keepAppGroups?: boolean },
+    options?: { readonly keepPushNotifications?: boolean; readonly keepAppGroups?: boolean },
   ) => {
     readonly mods?: {
       readonly ios?: {
@@ -198,7 +259,7 @@ it("keeps application-groups entitlement only when withoutIosPersonalTeamCapabil
 
   const strippedExplicit = await withoutIosPersonalTeamCapabilities(
     { name: "Akiva Bot", slug: "t3-code" },
-    { keepAppGroups: false },
+    { keepPushNotifications: false, keepAppGroups: false },
   ).mods?.ios?.entitlements?.({ modResults: sampleEntitlements() });
   expect(strippedExplicit?.modResults).toEqual({
     "keychain-access-groups": ["$(AppIdentifierPrefix)com.t3tools.t3code"],
@@ -209,6 +270,16 @@ it("keeps application-groups entitlement only when withoutIosPersonalTeamCapabil
     { keepAppGroups: true },
   ).mods?.ios?.entitlements?.({ modResults: sampleEntitlements() });
   expect(keptAppGroups?.modResults).toEqual({
+    "com.apple.security.application-groups": ["group.com.akivasilver.akivabot"],
+    "keychain-access-groups": ["$(AppIdentifierPrefix)com.t3tools.t3code"],
+  });
+
+  const keptBoth = await withoutIosPersonalTeamCapabilities(
+    { name: "Akiva Bot", slug: "t3-code" },
+    { keepPushNotifications: true, keepAppGroups: true },
+  ).mods?.ios?.entitlements?.({ modResults: sampleEntitlements() });
+  expect(keptBoth?.modResults).toEqual({
+    "aps-environment": "development",
     "com.apple.security.application-groups": ["group.com.akivasilver.akivabot"],
     "keychain-access-groups": ["$(AppIdentifierPrefix)com.t3tools.t3code"],
   });

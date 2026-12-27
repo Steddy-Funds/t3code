@@ -14,6 +14,17 @@ const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
 const iosPersonalTeamWidgetsEnabled = isIosPersonalTeamBuild && repoEnv.T3CODE_IOS_WIDGETS === "1";
 const iosWidgetsEnabled = !isIosPersonalTeamBuild || iosPersonalTeamWidgetsEnabled;
+const requestedIosApsEnvironment = resolveIosApsEnvironment(repoEnv.T3CODE_IOS_APS_ENVIRONMENT);
+const iosPersonalTeamPushEnabled =
+  isIosPersonalTeamBuild && requestedIosApsEnvironment !== undefined;
+const iosPushNotificationsEnabled = !isIosPersonalTeamBuild || iosPersonalTeamPushEnabled;
+const iosNotificationsMode =
+  requestedIosApsEnvironment ?? (APP_VARIANT === "development" ? "development" : "production");
+const iosApsEnvironment = iosPushNotificationsEnabled
+  ? iosNotificationsMode === "development"
+    ? "sandbox"
+    : "production"
+  : null;
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -154,6 +165,15 @@ function resolveAppVariant(value: string | undefined): AppVariant {
     default:
       throw new Error("APP_VARIANT must be development, preview, or production.");
   }
+}
+
+function resolveIosApsEnvironment(
+  value: string | undefined,
+): "development" | "production" | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  if (trimmed === "development" || trimmed === "production") return trimmed;
+  throw new Error("T3CODE_IOS_APS_ENVIRONMENT must be development or production.");
 }
 
 const variant = isIosPersonalTeamBuild
@@ -383,8 +403,11 @@ const config: ExpoConfig = {
       ? [
           [
             "./plugins/withoutIosPersonalTeamCapabilities.cjs",
-            { keepAppGroups: iosPersonalTeamWidgetsEnabled },
-          ] as [string, { keepAppGroups: boolean }],
+            {
+              keepPushNotifications: iosPersonalTeamPushEnabled,
+              keepAppGroups: iosPersonalTeamWidgetsEnabled,
+            },
+          ] as [string, { keepPushNotifications: boolean; keepAppGroups: boolean }],
         ]
       : []),
     "expo-asset",
@@ -441,7 +464,8 @@ const config: ExpoConfig = {
       {
         icon: variant.assets.androidNotificationIcon,
         color: variant.assets.androidNotificationColor,
-        mode: APP_VARIANT === "development" ? "development" : "production",
+        mode: iosNotificationsMode,
+        enableBackgroundRemoteNotifications: iosPushNotificationsEnabled,
       },
     ],
     // Gate Clerk here: withoutIosPersonalTeamCapabilities runs too early to strip its entitlement.
@@ -548,6 +572,7 @@ const config: ExpoConfig = {
   extra: {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
+    iosApsEnvironment,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },

@@ -92,7 +92,7 @@ export function MailComposer(props: {
   const locked = sending || !canReply;
   const sendLocked = locked || awayReason !== null;
   const panel =
-    control.usersTurn && !locked ? mailPanelForReply(control.mail, control.messages) : null;
+    control.usersTurn && canReply ? mailPanelForReply(control.mail, control.messages) : null;
   const panelKey =
     panel === null
       ? null
@@ -236,8 +236,14 @@ export function MailComposer(props: {
               mail={control.mail}
               panel={panel}
               refused={fill.refused}
-              onFill={fill.onFill}
-              onRefused={fill.onRefused}
+              onFill={(rawFill, pick) => {
+                if (locked || isMailSending(mailRef)) return false;
+                return fill.onFill(rawFill, pick);
+              }}
+              onRefused={() => {
+                if (locked || isMailSending(mailRef)) return;
+                fill.onRefused();
+              }}
               maxFillChars={fill.maxFillChars}
             />
           ) : null}

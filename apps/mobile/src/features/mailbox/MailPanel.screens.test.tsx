@@ -175,7 +175,7 @@ interface RpcHandlers {
       readonly lastSeen: number;
       readonly reply: MailReply;
     }>;
-  }) => MailHeldResult;
+  }) => MailHeldResult | Promise<MailHeldResult>;
   readonly saveDraft?: (input: {
     readonly mailId: MailId;
     readonly newest: number;
@@ -237,7 +237,10 @@ async function installAppRpc(options: {
                 Effect.sync(() => activeAppRpc.current!.getMail(input)),
               [WS_METHODS.mailboxReply]: (
                 input: Parameters<NonNullable<RpcHandlers["reply"]>>[0],
-              ) => Effect.sync(() => activeAppRpc.current!.reply?.(input) ?? HELD_RESULT),
+              ) =>
+                Effect.tryPromise(() =>
+                  Promise.resolve(activeAppRpc.current!.reply?.(input) ?? HELD_RESULT),
+                ),
               [WS_METHODS.mailboxSaveDraft]: (
                 input: Parameters<NonNullable<RpcHandlers["saveDraft"]>>[0],
               ) =>
@@ -1405,5 +1408,132 @@ describe("MailRouteScreen agent panel", () => {
           script.includes(`"maxChars":${MAIL_REPLY_MAX_CHARS - 12}`),
       ),
     ).toBe(true);
+  });
+
+  it("keeps the panel mounted without applying fills while sending across a policy-only reply and a failed send", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000509");
+    const panel = panelDef({ title: "Slot picker" });
+    const panelSha = MailFileHash.make("b".repeat(64));
+    const policyQ = policyQuestion();
+    const agentMsg: AgentMailMessage = {
+      id: msgId(1),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "Pick a slot.",
+      panel,
+      files: [panelFileView(panel, panelSha, "here")],
+      questions: [policyQ],
+    };
+    let currentMail = makeMailDetail({
+      id: mailId,
+      panel: { ...panel, seq: 1 },
+      questionCount: 1,
+      questions: [policyQ],
+      messages: [agentMsg],
+    });
+    let pendingReply: {
+      readonly resolve: (value: MailHeldResult) => void;
+      readonly reject: (reason: unknown) => void;
+    } | null = null;
+    const replyPromise = () =>
+      new Promise<MailHeldResult>((resolve, reject) => {
+        pendingReply = { resolve, reject };
+      });
+
+    const { updateMail } = await installAppRpc({
+      mail: currentMail,
+      handlers: {
+        getMail: () => currentMail,
+        reply: () => replyPromise(),
+      },
+      panelAssets: [{ sha256: panelSha, relativeUrl: "/api/assets/signed/keep-mounted.html" }],
+    });
+
+    const dom = await renderMailScreen(mailId);
+    await flushMicrotasks();
+
+    const input = dom.querySelector<TextInputElement>('[aria-label="Reply to Underwriting"]')!;
+    const webViewBefore = dom.querySelector<WebViewElement>(
+      '[data-webview][aria-label="Slot picker"]',
+    )!;
+    const relay = mountPanelRelay(webViewBefore);
+
+    const policyRegion = dom.querySelector('[aria-label="Policy agent"]')!;
+    await act(async () => {
+      policyRegion
+        .querySelector<HTMLElement>('[role="radio"][aria-label="Always allow"]')!
+        .click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flushMicrotasks();
+
+    expect(dom.querySelector('[aria-label="Sending"]')).not.toBeNull();
+    expect(dom.querySelector('[data-webview][aria-label="Slot picker"]')).toBe(webViewBefore);
+
+    await relay.pick("Ignored during policy send");
+    await relay.pick("[notes.md](dir/notes.md)");
+    expect(inputText(input)).toBe("");
+    expect(dom.textContent).not.toContain("That pick couldn't be added to the reply.");
+
+    currentMail = {
+      ...currentMail,
+      messages: [
+        ...currentMail.messages,
+        {
+          id: msgId(2),
+          seq: 2,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "mobile",
+          reply: {
+            text: "",
+            answers: { [policyQ.id]: { picked: ["Always allow"] } },
+            files: [],
+            comments: [],
+          },
+          delivery: { reached: "delivered" },
+          undoUntil: null,
+        },
+      ],
+    };
+    await act(async () => {
+      pendingReply!.resolve(HELD_RESULT);
+    });
+    await flushMicrotasks();
+    await updateMail(currentMail);
+    await flushMicrotasks();
+
+    expect(dom.querySelector('[data-webview][aria-label="Slot picker"]')).toBe(webViewBefore);
+
+    await relay.pick("Slot A");
+    expect(inputText(input)).toBe("Slot A");
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flushMicrotasks();
+
+    expect(dom.querySelector('[aria-label="Sending"]')).not.toBeNull();
+    expect(dom.querySelector('[data-webview][aria-label="Slot picker"]')).toBe(webViewBefore);
+
+    await relay.pick("Ignored during failed send");
+    await relay.pick("[notes.md](dir/notes.md)");
+    expect(inputText(input)).toBe("Slot A");
+    expect(dom.textContent).not.toContain("That pick couldn't be added to the reply.");
+
+    await act(async () => {
+      pendingReply!.reject(new Error("Mailbox rejected send"));
+    });
+    await flushMicrotasks();
+
+    expect(dom.querySelector('[data-webview][aria-label="Slot picker"]')).toBe(webViewBefore);
+    expect(inputText(input)).toBe("Slot A");
+
+    await relay.pick("Slot C");
+    expect(inputText(input)).toBe("Slot C");
   });
 });

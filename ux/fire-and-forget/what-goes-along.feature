@@ -4,6 +4,42 @@ Feature: What goes along
 
   Sources: REQUEST.md, its lines as intent-<line>; the wireframes, groups box, outside and context; DESIGN.md v7
   Approved: 2026-12-26, "Go — start building"
+  Code: apps/web/src/components/CommandPalette.tsx
+  Code: apps/web/src/routes/__root.tsx
+  Code: apps/web/src/speech/useEnvironmentSpeechInput.ts
+  Code: apps/web/src/speech/voiceInputSession.ts
+  Code: apps/web/src/threadPopoutStore.ts
+  Code: apps/web/src/fire/FireHost.tsx
+  Code: apps/web/src/fire/box/FireBox.tsx
+  Code: apps/web/src/fire/box/FireSession.tsx
+  Code: apps/web/src/fire/box/FireSurface.tsx
+  Code: apps/web/src/fire/box/PicturePill.tsx
+  Code: apps/web/src/fire/box/ViewChip.tsx
+  Code: apps/web/src/fire/box/index.ts
+  Code: apps/web/src/fire/box/notices.ts
+  Code: apps/web/src/fire/outbox/captures.ts
+  Code: apps/web/src/fire/outbox/client.ts
+  Code: apps/web/src/fire/outbox/database.ts
+  Code: apps/web/src/fire/outbox/delivery.ts
+  Code: apps/web/src/fire/outbox/index.ts
+  Code: apps/web/src/fire/outbox/origin.ts
+  Code: apps/web/src/fire/outbox/runner.ts
+  Code: apps/web/src/fire/outbox/store.ts
+  Code: apps/web/src/fire/outbox/submission.ts
+  Code: apps/web/src/fire/outbox/transcribe.ts
+  Code: apps/web/src/fire/view/index.ts
+  Code: apps/web/src/fire/view/pieces.ts
+  Code: apps/web/src/i18n/translations/de.json
+  Code: apps/web/src/i18n/translations/en.json
+  Code: apps/web/src/i18n/translations/es.json
+  Code: apps/web/src/i18n/translations/fr.json
+  Code: apps/web/src/i18n/translations/ja.json
+  Code: apps/web/src/i18n/translations/ko.json
+  Code: apps/web/src/i18n/translations/pl.json
+  Code: apps/web/src/i18n/translations/pt-BR.json
+  Code: apps/web/src/i18n/translations/ru.json
+  Code: apps/web/src/i18n/translations/sv.json
+  Code: apps/web/src/i18n/translations/zh.json
 
   Background:
     Given the thread "Release captain" is open, scrolled to "Two things are open for 2.4"

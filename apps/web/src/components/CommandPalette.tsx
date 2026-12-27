@@ -77,6 +77,7 @@ import {
   CpuIcon,
   ImagesIcon,
   InboxIcon,
+  SendIcon,
   ScrollTextIcon,
   FileKeyIcon,
   TextIcon,
@@ -141,6 +142,8 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
+import { openFireBoxFromPalette } from "../fire/box";
+import { SnapShotShortcutKeys } from "./desktop/SnapShotShortcutKeys";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
@@ -606,6 +609,7 @@ function OpenCommandPaletteDialog(props: {
     setHighlightedItemValue(null);
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const fireShortcut = useClientSettings((settings) => settings.snapShotShortcut);
   const boringSidebarEnabled = useClientSettings((settings) =>
     settings.labsWarningAccepted ? settings.boringSidebarEnabled : null,
   );
@@ -2391,6 +2395,16 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:fire-and-forget",
+    searchTerms: ["fire", "fire and forget", "dictate", "screenshot"],
+    title: gt`Fire and forget`,
+    titleTrailingContent: <SnapShotShortcutKeys shortcut={fireShortcut} />,
+    icon: <SendIcon className={ITEM_ICON_CLASS} />,
+    run: openFireBoxFromPalette,
+  });
 
   actionItems.push({
     kind: "action",

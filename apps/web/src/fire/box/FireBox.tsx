@@ -1,0 +1,247 @@
+import { T, useGT } from "gt-react";
+import { ArrowUpIcon, ClockIcon, MicOffIcon, SendIcon, SquareIcon, XIcon } from "lucide-react";
+import { type ReactNode, type RefObject, useEffect, useState } from "react";
+import { Button } from "~/components/ui/button";
+import { Textarea } from "~/components/ui/textarea";
+import { cn } from "~/lib/utils";
+import type { FireEntry, FireEntryPicture } from "../outbox";
+import type { CaptureStatus } from "../outbox/captures";
+import { fireView } from "../view/pieces";
+import { PicturePill } from "./PicturePill";
+import { ViewChip, ViewDetails } from "./ViewChip";
+
+export interface FireBoxProps {
+  readonly entry: FireEntry;
+  readonly text: string;
+  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  readonly microphone?: "idle" | "blocked" | "recording" | "preparing";
+  readonly recordingStartedAt?: number | null;
+  readonly meter?: ReactNode;
+  readonly captureStatus?: CaptureStatus;
+  readonly supportsDesktop?: boolean | undefined;
+  readonly native?: boolean;
+  readonly busy?: boolean;
+  readonly onChange: (text: string) => void;
+  readonly onStop: (at: number) => void;
+  readonly onSpeechSettings: () => void;
+  readonly onPaste: (pictures: readonly File[]) => void;
+  readonly onAllow: () => void;
+  readonly onRemove: (picture: FireEntryPicture) => void;
+  readonly onToggle: (picture: FireEntryPicture) => void;
+  readonly onView: (leftOut: readonly string[]) => void;
+  readonly onSend: () => void;
+  readonly onEscape: () => void;
+  readonly onList: () => void;
+  readonly newAction?: ReactNode;
+}
+
+function RecordingTime({ since }: { since: number }) {
+  const [seconds, setSeconds] = useState(() => Math.floor((Date.now() - since) / 1000));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the recording timer follows wall time even after sleep
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setSeconds(Math.floor((Date.now() - since) / 1000)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [since]);
+  return (
+    <span className="text-xs font-medium tabular-nums">
+      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+    </span>
+  );
+}
+
+export function FireBox(props: FireBoxProps) {
+  const gt = useGT();
+  const { entry, text, microphone, textareaRef, busy } = props;
+  const [expanded, setExpanded] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null);
+  const view = fireView(entry.input);
+  const recording = microphone === "recording";
+  const canSend = !busy && (recording || text.trim().length > 0);
+  const details = view && {
+    record: view,
+    leftOut: entry.viewLeftOut ?? [],
+    expanded,
+    onExpand: setExpanded,
+    onChange: props.onView,
+  };
+  const stop = () => props.onStop(textareaRef.current?.selectionStart ?? text.length);
+
+  return (
+    <section
+      data-fire-box=""
+      className="@container flex min-h-0 flex-col text-foreground"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing)
+          return;
+        event.stopPropagation();
+        event.preventDefault();
+        if (preview) setPreview(null);
+        else props.onEscape();
+      }}
+    >
+      <header className="flex h-12 shrink-0 items-center gap-2 px-3.5">
+        <SendIcon className="size-4 shrink-0" />
+        <h2 className="min-w-0 truncate text-sm font-medium">
+          <T>Fire and forget</T>
+        </h2>
+        <span className="min-w-0 flex-1" />
+        {recording ? (
+          <div className="flex shrink-0 items-center gap-2">
+            {props.recordingStartedAt != null ? (
+              <RecordingTime since={props.recordingStartedAt} />
+            ) : null}
+            <button
+              type="button"
+              aria-label={gt`Stop recording`}
+              onClick={stop}
+              className="grid size-7 cursor-pointer place-items-center rounded-full bg-destructive/10 text-destructive-foreground hover:bg-destructive/20 focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <SquareIcon className="size-3 fill-current" />
+            </button>
+          </div>
+        ) : entry.state === "transcribing" ? (
+          <span role="status" className="text-xs whitespace-nowrap text-muted-foreground">
+            <T>Transcribing…</T>
+          </span>
+        ) : null}
+        <div className="flex shrink-0 items-center gap-0.5">
+          {props.newAction}
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            type="button"
+            aria-label={gt`Fired messages`}
+            onClick={props.onList}
+          >
+            <ClockIcon />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost-muted"
+            type="button"
+            aria-label={gt`Close`}
+            onClick={props.onEscape}
+          >
+            <XIcon />
+          </Button>
+        </div>
+      </header>
+      <div
+        className={cn(
+          "relative min-h-0 overflow-y-auto px-1.5 text-base",
+          recording && !text && "[&_textarea]:placeholder:text-transparent",
+        )}
+      >
+        <Textarea
+          unstyled
+          ref={textareaRef}
+          rows={3}
+          readOnly={busy}
+          aria-label={gt`Message`}
+          placeholder={gt`What’s on your mind?`}
+          value={text}
+          className="block [&_textarea]:block [&_textarea]:resize-none"
+          onBeforeInput={stop}
+          onChange={(event) => props.onChange(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (canSend) props.onSend();
+            } else if (
+              (!event.metaKey && !event.ctrlKey && event.key.length === 1) ||
+              ["Backspace", "Delete", "Enter"].includes(event.key)
+            )
+              stop();
+          }}
+          onPaste={(event) => {
+            const pictures = Array.from(event.clipboardData.files).filter((file) =>
+              file.type.startsWith("image/"),
+            );
+            if (!pictures.length) return;
+            event.preventDefault();
+            props.onPaste(pictures);
+          }}
+          onDrop={(event) => event.preventDefault()}
+        />
+        {recording && !text ? (
+          <div
+            role="status"
+            className="pointer-events-none absolute inset-0 flex items-center gap-3 px-4 text-muted-foreground"
+          >
+            <span className="text-sm">
+              <T>Listening</T>
+            </span>
+            {props.meter}
+          </div>
+        ) : null}
+      </div>
+      <footer className="flex items-end gap-2 px-3.5 pt-2 pb-3.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {details ? <ViewChip {...details} /> : null}
+          {entry.pictures.map((picture) => (
+            <PicturePill
+              key={picture.id}
+              picture={picture}
+              preview={preview === picture.id}
+              onPreview={(open) =>
+                setPreview((current) =>
+                  open ? picture.id : current === picture.id ? null : current,
+                )
+              }
+              onToggle={() => props.onToggle(picture)}
+              onRemove={() => {
+                if (preview === picture.id) setPreview(null);
+                props.onRemove(picture);
+              }}
+            />
+          ))}
+          {props.captureStatus === "permission" ? (
+            <span className="inline-flex h-8 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">
+              <T>No screenshot</T>
+              <Button type="button" size="xs" variant="link" onClick={props.onAllow}>
+                <T>Allow</T>
+              </Button>
+            </span>
+          ) : props.captureStatus === "failed" ? (
+            <span
+              role="status"
+              className="inline-flex h-8 items-center text-xs whitespace-nowrap text-muted-foreground"
+            >
+              <T>Couldn't capture</T>
+            </span>
+          ) : null}
+          {microphone === "blocked" ? (
+            <span className="inline-flex h-8 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+              <MicOffIcon className="size-3.5" />
+              <T>Mic blocked</T>
+              <Button type="button" size="xs" variant="link" onClick={props.onSpeechSettings}>
+                <T>Settings</T>
+              </Button>
+            </span>
+          ) : null}
+          {props.supportsDesktop === false ? (
+            <span role="status" className="basis-full text-xs text-muted-foreground">
+              <T>This server doesn’t support screenshots or view context.</T>
+            </span>
+          ) : null}
+        </div>
+        <Button
+          type="button"
+          size="icon"
+          disabled={!canSend}
+          aria-label={gt`Send`}
+          onClick={props.onSend}
+        >
+          <ArrowUpIcon />
+        </Button>
+      </footer>
+      {details && expanded ? <ViewDetails {...details} /> : null}
+      {props.native && preview ? <div aria-hidden className="h-[22rem] shrink-0" /> : null}
+    </section>
+  );
+}

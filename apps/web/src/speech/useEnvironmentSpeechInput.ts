@@ -104,6 +104,7 @@ type DraftInput = {
 };
 
 export type VoiceInputPersistentDraft = {
+  readonly onRecording?: (recording: Blob) => Promise<void>;
   readonly readStoredText: () => string | null;
   readonly commitStoredText: (text: string) => boolean | void;
   readonly open: () => void;
@@ -501,6 +502,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     };
     return {
       ownerKey: owner,
+      ...(persistent?.onRecording ? { onRecording: persistent.onRecording } : {}),
       attachRecording: rawAudio
         ? async (uri, { signal }) => {
             const response = await fetch(uri, { signal });

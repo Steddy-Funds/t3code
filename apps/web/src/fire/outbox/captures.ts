@@ -1,0 +1,187 @@
+import {
+  type DesktopBridge,
+  type DesktopFireCaptureEvent,
+  type DesktopSnapShot,
+  type DesktopSnapShotId,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+} from "@t3tools/contracts";
+import { readResizeImageAttachments } from "~/hooks/useResizeImageAttachments";
+import { resizeSnapShotSource } from "~/lib/snapShotSource";
+import { randomUUID } from "~/lib/utils";
+import type { FireEntryPicture } from "./database";
+import type { FireEntries } from "./store";
+
+type CaptureBridge = Pick<
+  DesktopBridge,
+  "onCapture" | "readCapture" | "acknowledgeCapture" | "discardCapture" | "listPendingCaptures"
+>;
+
+export type CaptureStatus = "permission" | "failed" | undefined;
+
+export async function pastedPicture(original: File): Promise<FireEntryPicture | undefined> {
+  const { prepareImageForAttachment } = await import("~/lib/imageCompression");
+  const prepared = await prepareImageForAttachment(original, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
+    resize: readResizeImageAttachments(),
+  });
+  if (!prepared.ok) return;
+  const { file, imageSize } = prepared;
+  return {
+    id: randomUUID(),
+    name: file.name.trim().slice(0, 255) || "image.png",
+    mimeType: file.type,
+    blob: file,
+    ...imageSize,
+  };
+}
+
+async function screenshot(capture: DesktopSnapShot) {
+  const { dataUrlToFile } = await import("~/lib/imageCompression");
+  const original = dataUrlToFile(capture.dataUrl, capture.name, capture.mimeType);
+  const picture = await pastedPicture(original);
+  if (!picture) return;
+  const size =
+    picture.width && picture.height ? { width: picture.width, height: picture.height } : undefined;
+  return {
+    ...picture,
+    id: capture.id,
+    captureId: capture.id,
+    source: resizeSnapShotSource(capture.source, size),
+  };
+}
+
+async function identical(picture: FireEntryPicture, other: FireEntryPicture | undefined) {
+  if (!other?.source || picture.blob.size !== other.blob.size) return false;
+  const left = new Uint8Array(await picture.blob.arrayBuffer());
+  const right = new Uint8Array(await other.blob.arrayBuffer());
+  return left.every((byte, i) => byte === right[i]);
+}
+
+export function createFireCaptures(
+  entries: FireEntries,
+  bridge: CaptureBridge,
+  status: (entryId: string, value: CaptureStatus) => void,
+  onError: (error: unknown) => void,
+) {
+  const early = new Map<DesktopSnapShotId, DesktopFireCaptureEvent>();
+  const dropped = new Set<DesktopSnapShotId>();
+  const owner = (id: DesktopSnapShotId) =>
+    entries.all().find((entry) => entry.pictures.some((picture) => picture.captureId === id));
+
+  async function discard(id: DesktopSnapShotId) {
+    early.delete(id);
+    dropped.add(id);
+    await bridge.discardCapture?.(id);
+  }
+
+  async function complete(event: DesktopFireCaptureEvent) {
+    const { id } = event;
+    if (dropped.delete(id)) {
+      await bridge.discardCapture?.(id);
+      return;
+    }
+    const entry = owner(id);
+    if (!entry) {
+      early.set(id, event);
+      return;
+    }
+    if (!entry.pictures.find((picture) => picture.captureId === id)?.pendingCapture) {
+      await bridge.acknowledgeCapture?.(id);
+      return;
+    }
+    const picture =
+      event.state === "ready" && bridge.readCapture
+        ? await bridge
+            .readCapture(id)
+            .then(screenshot)
+            .catch(() => undefined)
+        : undefined;
+    if (!picture) {
+      await entries.updatePictures(entry.id, (pictures) =>
+        pictures.filter((item) => item.captureId !== id),
+      );
+      status(
+        entry.id,
+        event.reason === "disabled"
+          ? undefined
+          : event.reason === "permission"
+            ? "permission"
+            : "failed",
+      );
+      return;
+    }
+    const pictures = owner(id)?.pictures ?? [];
+    const index = pictures.findIndex((item) => item.captureId === id);
+    if (index < 0) return discard(id);
+    const previous = pictures[index - 1];
+    const following = pictures[index + 1];
+    const duplicate = await identical(picture, previous);
+    const repeat = await identical(picture, following);
+    const saved = await entries.updatePictures(entry.id, (latest) => {
+      const position = latest.findIndex((item) => item.captureId === id);
+      if (position < 0) return latest;
+      if (duplicate && latest[position - 1]?.id === previous?.id)
+        return latest.filter((item) => item.captureId !== id);
+      const next = latest.slice();
+      next[position] = picture;
+      if (repeat && next[position + 1]?.id === following?.id) next.splice(position + 1, 1);
+      return next;
+    });
+    if (saved?.pictures.some((item) => item.captureId === id && !item.pendingCapture)) {
+      await bridge.acknowledgeCapture?.(id);
+    } else await discard(id);
+    if (repeat && following?.captureId && !saved?.pictures.some((item) => item.id === following.id))
+      await discard(following.captureId);
+    status(entry.id, undefined);
+  }
+
+  let chain = Promise.resolve();
+  function receive(event: DesktopFireCaptureEvent) {
+    const task = chain.then(() => complete(event));
+    chain = task.catch(onError);
+    return task;
+  }
+
+  return {
+    receive,
+    listen: () =>
+      bridge.onCapture?.((event) => {
+        void receive(event);
+      }) ?? (() => {}),
+    async recover() {
+      for (const capture of (await bridge.listPendingCaptures?.()) ?? []) {
+        await receive({ id: capture.id, state: "ready" });
+      }
+    },
+    async attached(id: DesktopSnapShotId) {
+      const event = early.get(id);
+      if (!event) return;
+      early.delete(id);
+      await receive(event);
+    },
+    async remove(entryId: string, picture: FireEntryPicture) {
+      await entries.updatePictures(entryId, (pictures) =>
+        pictures.filter((item) => item.id !== picture.id),
+      );
+      if (picture.captureId) await discard(picture.captureId);
+    },
+    async expire(entryId: string, now: number) {
+      const row = entries.record(entryId);
+      if (
+        !row ||
+        row.order === undefined ||
+        row.editing ||
+        now < Date.parse(row.entry.input.firedAt) + 4_000
+      )
+        return;
+      const pending = row.entry.pictures.filter((item) => item.pendingCapture);
+      if (!pending.length) return;
+      const pictures = row.entry.pictures.filter((item) => !item.pendingCapture);
+      const state = row.entry.state === "capturing" ? "waiting" : row.entry.state;
+      const saved = await entries.commit(row, { ...row, entry: { ...row.entry, pictures, state } });
+      if (saved)
+        await Promise.all(pending.map((item) => item.captureId && discard(item.captureId)));
+    },
+  };
+}
+
+export type FireCaptures = ReturnType<typeof createFireCaptures>;

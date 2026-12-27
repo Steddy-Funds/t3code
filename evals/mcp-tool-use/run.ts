@@ -221,6 +221,7 @@ const MODELS = {
   "claude-opus-5-5": "Opus 5.5",
   "claude-opus-5-6": "Opus 5.6",
   "claude-haiku-5-5": "Haiku 5.5",
+  "gemini-4-neon": "Gemini 4 Neon",
   "gpt-6.1-sol": "GPT-6.1 Sol",
   "gpt-6.1-terra": "GPT-6.1 Terra",
   "gpt-6.3-astra": "GPT-6.3 Astra",
@@ -245,7 +246,7 @@ type PricedModel = keyof typeof PRICES;
 /** GPT models that can play the shell through CLIProxyAPI, when no Anthropic key is at hand. */
 const PROXY_SHELL_MODELS = ["gpt-6-luna", "gpt-6.1-terra"] as const;
 type ShellModel = PricedModel | (typeof PROXY_SHELL_MODELS)[number];
-const isPricedModel = (model: ShellModel): model is PricedModel => model in PRICES;
+const isPricedModel = (model: Model): model is PricedModel => model in PRICES;
 const T3_PREFIX = "mcp__t3-code__";
 const RUNTIME_MARKER = "<runtime_info>";
 const TOOL_LOADED = "Tool loaded.";
@@ -512,11 +513,17 @@ const UnansweredMail = Schema.Struct({
   wrote: Schema.String,
 });
 
-const ClosedMail = Schema.Struct({
+const AnsweredMail = Schema.Struct({
   mailId: Contracts.MailId,
   title: Schema.String,
   body: Schema.String,
   questions: Schema.Array(Contracts.MailQuestion),
+  answers: Schema.optionalKey(Contracts.MailAnswers),
+  wrote: Schema.String,
+});
+
+const ClosedMail = Schema.Struct({
+  ...AnsweredMail.fields,
   outcome: Schema.Literals(["returned", "withdrawn"]),
   wrote: Schema.optionalKey(Schema.String),
 });
@@ -653,6 +660,7 @@ export const McpToolUseCase = Schema.Struct({
     screens: Schema.optional(ScreenedMail),
     /** Mails the user answered and the agent didn't write back in: T3's reminder is the prompt. */
     unansweredMails: Schema.optional(Schema.Array(UnansweredMail)),
+    answeredMail: Schema.optional(AnsweredMail),
     /** A returned or withdrawn mail. With what the user then `wrote`, T3's message is the prompt. */
     closedMail: Schema.optional(ClosedMail),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
@@ -849,9 +857,9 @@ const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
     },
     { reviewReplies: false },
   );
-const closedMailPrompt = (
-  { mailId, title, body, questions, outcome }: typeof ClosedMail.Type,
-  wrote: string,
+const mailAnswerPrompt = (
+  { mailId, title, body, questions, wrote, answers = {} }: typeof AnsweredMail.Type,
+  outcome: typeof ClosedMail.Type.outcome | null = null,
 ) => {
   const { text, typedLength, records } = mailReplyMessage({
     writtenBy: "agent",
@@ -876,7 +884,7 @@ const closedMailPrompt = (
       at: "2026-10-24T11:05:00.000Z",
       lastSeen: 1,
       surface: "web",
-      reply: { text: wrote, answers: {}, comments: [], files: [] },
+      reply: { text: wrote, answers, comments: [], files: [] },
     },
     originalPath: () => undefined,
     attached: new Map(),
@@ -893,13 +901,14 @@ const closedMailPrompt = (
   );
 };
 const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpToolUseCase => {
-  const { mocks, priorTurns, screens, unansweredMails, closedMail } = testCase.setup;
+  const { mocks, priorTurns, screens, unansweredMails, answeredMail, closedMail } = testCase.setup;
   return {
     ...testCase,
     ...(screens !== undefined && { prompt: screeningPrompt(screens) }),
     ...(unansweredMails !== undefined && { prompt: reminderPrompt(unansweredMails) }),
+    ...(answeredMail !== undefined && { prompt: mailAnswerPrompt(answeredMail) }),
     ...(closedMail?.wrote !== undefined && {
-      prompt: closedMailPrompt(closedMail, closedMail.wrote),
+      prompt: mailAnswerPrompt({ ...closedMail, wrote: closedMail.wrote }, closedMail.outcome),
     }),
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
     setup: {
@@ -4447,7 +4456,11 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
     modelCalls++;
     const response = input
       ? yield* callCodex(config, codexRequest(base, input))
-      : yield* callModel(config.apiKey, requestBody(sample, config.effort, messages));
+      : yield* callModel(
+          config.apiKey,
+          requestBody(sample, config.effort, messages),
+          isPricedModel(config.model) ? undefined : config.proxy,
+        );
     addUsage(usage, response.usage);
     if ("raw" in response) {
       input?.push(...response.raw);
@@ -4634,9 +4647,10 @@ export const summarize = (
   before?: Map<string, number>,
 ) => {
   const codex = isCodex(options.model);
+  const priced = isPricedModel(options.model);
   const agent = spend(
     rows.map((row) => row.usage),
-    codex ? undefined : options.model,
+    priced ? options.model : undefined,
   );
   const shell = spend(
     rows.map((row) => row.shellUsage),
@@ -4674,10 +4688,10 @@ export const summarize = (
     `- ${options.header}`,
     `- Pass: ${percent(passRate(rows))} of ${finished} samples.`,
     ...(errors.length > 0 ? [errorNote] : []),
-    codex
+    !priced
       ? "- Cost: the agent is not priced. The Codex model provider (see README) may use a subscription or bill an API key per token; agent tokens are below."
       : `- Estimated cost $${cost.toFixed(2)}, $${(cost / rows.length).toFixed(3)} per sample.`,
-    `- Agent tokens: ${agent.tokens}${codex ? "." : ` ($${agent.cost.toFixed(2)}).`}`,
+    `- Agent tokens: ${agent.tokens}${priced ? ` ($${agent.cost.toFixed(2)}).` : "."}`,
     `- Shell simulator (${options.shellModel}) tokens: ${shell.tokens} (API-price estimate $${shell.cost.toFixed(2)}).`,
     ...(codex
       ? [
@@ -4968,15 +4982,16 @@ const main = Effect.gen(function* () {
   // oxlint-disable-next-line t3code/prefer-redacted-config -- the runner strips this key from its own output through privateValues
   const apiKey = yield* Config.String("ANTHROPIC_API_KEY").pipe(Config.withDefault(""));
   const out = flags.out;
-  if ((!apiKey && !codex) || out === undefined) {
+  const useProxy = !isPricedModel(flags.model);
+  if ((!apiKey && !useProxy) || out === undefined) {
     const message =
       "Set ANTHROPIC_API_KEY and pass --out <directory>. ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL are never used; set T3CODE_EVAL_ANTHROPIC_URL to use another endpoint.";
     return yield* Effect.die(new Error(message));
   }
   const config: Config = {
-    apiKey,
+    apiKey: flags.model === "gemini-4-neon" ? "" : apiKey,
     model: flags.model,
-    ...(codex || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
+    ...(useProxy || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
     effort,
     maxSteps: flags["max-steps"] ?? (codex ? 10 : 6),
     shellModel: flags["shell-model"],

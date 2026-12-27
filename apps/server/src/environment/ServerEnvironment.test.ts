@@ -125,6 +125,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           linkIdentitySync: true,
           signedMessages: true,
           fire: true,
+          fireDesktop: true,
         });
       }
     }),

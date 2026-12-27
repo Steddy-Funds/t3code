@@ -487,8 +487,8 @@ const chipContentFromRecord = (record: ComposerContextRecord): string | undefine
   }
 };
 
-const chipsFromOriginalMessage = (
-  message: OrchestrationV2ConversationMessage,
+export const chipsFromOriginalMessage = (
+  message: Pick<OrchestrationV2ConversationMessage, "attachments" | "context">,
 ): ReadonlyArray<QuotedChipSummary> => {
   const chips: QuotedChipSummary[] = [];
   const coveredAttachments = new Set<string>();
@@ -1511,12 +1511,16 @@ const make = Effect.gen(function* () {
           const innerKey = quoteSourceKey(inner);
           if (!bare && options.seenSources?.has(innerKey)) continue;
           const children: Quote[] = [];
-          const resolved = yield* reverifyCarriedQuoteRecord(inner, {
+          const checked = yield* reverifyCarriedQuoteRecord(inner, {
             ...options,
             focus: bare ? options.focus : undefined,
             visited: new Set(options.visited),
             nested: children,
           });
+          const resolved =
+            record.fired && checked && checked.found !== "not_found"
+              ? { ...checked, chips: inner.chips }
+              : checked;
           if (bare && resolved !== null) {
             for (const child of children) {
               const childKey = quoteSourceKey(child);

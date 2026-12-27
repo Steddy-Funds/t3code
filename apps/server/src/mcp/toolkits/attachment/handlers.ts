@@ -88,6 +88,7 @@ export const layer = McpToolAccess.toLayer(
             yield* uploadOwners.record(
               result.attachmentId,
               McpInvocationContext.pendingUploadOwner(scope),
+              input.upload,
             );
             const { origin } = scope;
             return origin === undefined

@@ -47,7 +47,7 @@ export const FireResult = Schema.Struct({
 });
 export type FireResult = typeof FireResult.Type;
 
-export const FireDeliveryState = Schema.Literals(["sent", "held", "moved"]);
+export const FireDeliveryState = Schema.Literals(["sent", "held", "moved", "failed"]);
 export type FireDeliveryState = typeof FireDeliveryState.Type;
 
 export const FireDelivery = Schema.Struct({

@@ -644,6 +644,23 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("counts a silence on from before when a sandbox answers only for a moment", () =>
+    Effect.gen(function* () {
+      const { attach, write, folder, before, called, dropPipe } = yield* interrupted();
+      yield* write("stuck", "");
+      const { drivers, route, channel } = yield* attach;
+      yield* called("installed", before);
+      const look = yield* looksAt(drivers, route);
+      yield* Effect.forEach([-4, -2.1, -0.2], look);
+      yield* Effect.promise(() => NodeFSP.rm(NodePath.join(folder, "stuck")));
+      yield* dropPipe;
+      yield* channel;
+      const [row] = yield* drivers.inventory(route);
+      assert.equal(row?.connection, "ready");
+      assert.deepEqual(yield* Effect.forEach([0.8, 1.6], look), ["unreachable", "lost"]);
+    }),
+  );
+
   it.effect("lets go of a call that waits on the open line of one it gives up", () =>
     Effect.gen(function* () {
       const { attach, write, folder, target, calls, called } = yield* interrupted();

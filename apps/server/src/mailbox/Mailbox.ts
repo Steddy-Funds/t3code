@@ -40,7 +40,6 @@ import {
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -255,10 +254,8 @@ const make = Effect.gen(function* () {
       };
     }).pipe(store.read("mailbox.changes"));
     for (const iconId of Object.keys(newIcons)) sentIcons.add(iconId);
-    const [mails, closedWithWaitingReply] = Arr.partition(
-      all,
-      ({ status }) => status.state === "closed",
-    );
+    const mails = all.filter(({ status }) => status.state !== "closed");
+    const closedWithWaitingReply = all.filter(({ status }) => status.state === "closed");
     const counted = (state: MailboxSnapshot["mails"][number]["status"]["state"]) =>
       mails.filter(({ status }) => status.state === state).length;
     return {

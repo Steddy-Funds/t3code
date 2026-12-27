@@ -124,7 +124,7 @@ const make = Effect.gen(function* () {
       lookAt: DateTime.formatIso(DateTime.add(now, LOOKS_AGAIN_AFTER)),
     } as const;
     if (resultRun === undefined) return goesOn;
-    if (resultRun.status !== "completed") return over;
+    if (run.status !== "completed" && resultRun.status !== "completed") return over;
 
     if (isRunning) return goesOn;
     if ((hasQueued || hasOpenTasks) && isSettled(thread)) return over;

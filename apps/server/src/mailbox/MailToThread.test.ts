@@ -3013,6 +3013,30 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
     ),
   );
 
+  it.effect("keeps the question when its own background work wakes a turn that fails", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { settled, turns } = yield* steeredIn(world);
+        const work = yield* world.handsWorkOn;
+        yield* world.endTurn("I look and will report.");
+        yield* TestClock.adjust("1 minute");
+        yield* work.reports;
+        yield* world.endTurnWith(null, {
+          status: "failed",
+          failureItemOrdinal: 1,
+          failure: makeProviderFailure({ message: "No answer." }),
+        });
+        yield* TestClock.adjust("10 minutes");
+        assert.deepStrictEqual(yield* world.reminded, []);
+        assert.strictEqual((yield* turns).length, 1);
+        yield* world.userSays("Try again.");
+        yield* world.endTurn("Navy and sky.");
+        yield* settled();
+        assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
   it.effect("does not count a pre-upgrade copy as the agent answering a later question", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {

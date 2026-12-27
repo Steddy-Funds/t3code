@@ -2235,6 +2235,40 @@ describe("mobile mailbox dictation", () => {
     }
   });
 
+  it("keeps the screen awake while recording a fire voice note and releases on cancel or typing", async () => {
+    const keepAwake = await import("expo-keep-awake");
+    const activateSpy = vi.spyOn(keepAwake, "activateKeepAwakeAsync");
+    const deactivateSpy = vi.spyOn(keepAwake, "deactivateKeepAwake");
+    const audioModule = AudioModule as unknown as {
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+    audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+
+    try {
+      const dom = await renderNode(<FireAndForgetHost onOpen={vi.fn()} />);
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flush();
+
+      expect(activateSpy).toHaveBeenCalledTimes(1);
+      const tag = activateSpy.mock.calls[0]?.[0];
+      expect(tag).toMatch(/^fire-voice-note:/);
+      expect(deactivateSpy).not.toHaveBeenCalled();
+
+      await click(dom.querySelector('[aria-label="Discard and type"], [aria-label="Type"]'));
+      await flush();
+
+      expect(deactivateSpy).toHaveBeenCalledWith(tag);
+    } finally {
+      activateSpy.mockRestore();
+      deactivateSpy.mockRestore();
+      closeFireVoiceRecorder();
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+    }
+  });
+
   it("announces double tap to cancel on Preparing only, and ignores ordinary taps while transcribing or post-processing", async () => {
     const onStart = vi.fn();
     const onStop = vi.fn();

@@ -1002,6 +1002,7 @@ export const MailReplyInput = Schema.Struct({
       lastSeen: MailSeq,
       reply: MailReply,
       kind: Schema.optionalKey(MailReplyKind),
+      basedOn: Schema.optionalKey(Schema.NullOr(MailReplyDraft.fields.savedAt)),
     }),
   ).check(
     Schema.makeFilter((mails: ReadonlyArray<{ readonly mailId: MailId }>) => {

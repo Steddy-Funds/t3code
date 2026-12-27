@@ -116,7 +116,30 @@ function writeLocal(ref: MailRef, local: Draft | null) {
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const saving = new Set<string>();
+const paused = new Set<string>();
 const failures = new Map<string, number>();
+
+export function pauseMailDraftSaves(refs: ReadonlyArray<MailRef>): () => void {
+  const keys = refs.map(mailKey);
+  for (const key of keys) {
+    paused.add(key);
+    clearTimeout(timers.get(key));
+    timers.delete(key);
+  }
+  let resumed = false;
+  return () => {
+    if (resumed) return;
+    resumed = true;
+    for (let index = 0; index < refs.length; index += 1) {
+      const ref = refs[index]!;
+      const key = keys[index]!;
+      paused.delete(key);
+      if (readLocal(ref)?.unsaved && !saving.has(key) && !timers.has(key)) {
+        saveIn(ref, SAVE_AFTER_MS);
+      }
+    }
+  };
+}
 
 const takesKind = (ref: MailRef, mail: MailDetail, reply: MailReply) =>
   mail.supportsReplyKind === true &&
@@ -198,7 +221,7 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   clearTimeout(timers.get(key));
   timers.delete(key);
   const unsaved = readLocal(ref);
-  if (!unsaved?.unsaved || saving.has(key)) return;
+  if (!unsaved?.unsaved || saving.has(key) || paused.has(key)) return;
   const mail = readLoadedMail(ref);
   if (mail !== null && !localMailDraftStands(unsaved, mail)) {
     writeLocal(ref, null);
@@ -312,12 +335,31 @@ export const readMailDraft = (
   mail: MailDetail | null = readLoadedMail(ref),
 ): MailReply => mailDraftReply(readLocal(ref), mail);
 
-export function clearSentMailDraft(ref: MailRef, mail: MailDetail): void {
+export function mailDraftBasedOn(
+  ref: MailRef,
+  mail: MailDetail | null = readLoadedMail(ref),
+): string | null {
+  const local = readLocal(ref);
+  const serverSavedAt = mail?.draft?.savedAt ?? null;
+  if (local === undefined || (mail !== null && !localMailDraftStands(local, mail))) {
+    return serverSavedAt;
+  }
+  if (serverSavedAt === null) return local.basedOn;
+  if (local.basedOn === null) return serverSavedAt;
+  return serverSavedAt > local.basedOn ? serverSavedAt : local.basedOn;
+}
+
+export function clearSentMailDraft(
+  ref: MailRef,
+  mail: MailDetail,
+  basedOn?: string | null,
+): void {
   const key = mailKey(ref);
   clearTimeout(timers.get(key));
   ownSavedAts.delete(key);
   ownClearedDraft.add(key);
-  writeLocal(ref, sentMailDraft(mail));
+  const sent = sentMailDraft(mail);
+  writeLocal(ref, basedOn === undefined ? sent : { ...sent, basedOn });
 }
 
 export interface MailDraftOutsideBaseline {

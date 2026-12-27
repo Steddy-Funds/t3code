@@ -20,6 +20,7 @@ import {
   MailMessageId,
   mailOpenAsks,
   MailReply,
+  MailReplyDraft,
   MailReplyKind,
   mailReplyProblem,
   type MailSurface,
@@ -40,7 +41,13 @@ import { mailboxEnvironment } from "~/state/mailbox";
 import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
 import { bundleVoiceOwnerKey } from "./bundle/mailBundle.logic";
 import { rememberChat } from "./mailChat";
-import { clearSentMailDraft, putBackUndoneMail, readLoadedMail } from "./mailDraft";
+import {
+  clearSentMailDraft,
+  mailDraftBasedOn,
+  pauseMailDraftSaves,
+  putBackUndoneMail,
+  readLoadedMail,
+} from "./mailDraft";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 import { withMarkedCopies } from "./markedMailCopies";
 
@@ -319,6 +326,7 @@ const OneMail = Schema.Struct({
   lastSeen: Schema.Number,
   reply: MailReply,
   kind: Schema.optionalKey(MailReplyKind),
+  basedOn: Schema.optionalKey(Schema.NullOr(MailReplyDraft.fields.savedAt)),
 });
 type OneMail = typeof OneMail.Type;
 
@@ -410,6 +418,7 @@ export interface MailBatchEntry {
   readonly lastSeen: number;
   readonly reply: MailReply;
   readonly kind?: MailReplyKind;
+  readonly basedOn?: string | null | undefined;
 }
 
 export type MailDelayResult =
@@ -523,113 +532,124 @@ export function sendMailBatch({
   const key =
     bundleId === undefined ? mailKey(firstRef) : bundleStorageKey(environmentId, bundleId);
   return oneAtATime<MailSendResult>("answer", refs, { state: "sending" }, async () => {
-    const typed = entries.map(({ mail, lastSeen, reply }) => ({
-      mailId: mail.id,
-      lastSeen,
-      reply,
-    }));
-    const settle = (mails: ReadonlyArray<OneMail>, result: PostResult): MailSendResult => {
-      if (result.state === "unclear") return result;
-      if (result.state === "undecided") {
-        return { state: "refused", mailId: result.mailId, why: result.why };
-      }
-      clearUnclearSend(key, isSingleMail);
-      if (result.state !== "taken") return result;
-      const sentIds = entries.map(({ mail }) => mail.id);
-      for (const { mail } of entries) {
-        clearSentMailDraft({ environmentId, mailId: mail.id }, mail);
-      }
-      clearMailBundleRowActions(environmentId, sentIds);
-      const first = mails[0]!;
-      const firstReply = entries[0]?.reply ?? first.reply;
-      const itemsWithStaysOpen = mails.map((each, index) => {
-        const entry = entries[index]!;
-        const reply = entry.reply;
-        return {
-          mailId: each.mailId,
-          messageId: each.messageId,
-          lastSeen: each.lastSeen,
-          reply,
-          replyKind: each.kind,
-          staysOpen: each.kind?.is === "chat" || isPolicyOnlyReply(entry.mail.messages, reply),
-        };
-      });
-      const allStayOpen = itemsWithStaysOpen.every((item) => item.staysOpen);
-      hold(
-        {
-          environmentId,
-          kind: "reply",
-          mailId: first.mailId,
-          messageId: first.messageId,
-          reply: firstReply,
-          replyKind: first.kind,
-          staysOpen: allStayOpen,
-          ...(mails.length > 1
-            ? {
-                items: itemsWithStaysOpen,
-                ...(label === undefined ? {} : { label }),
-                ...(bundleId === undefined ? {} : { bundleId }),
-              }
-            : {}),
-        },
-        result.held,
-      );
-      return { state: "sent", staysOpen: allStayOpen };
-    };
-
-    const before = readUnclearSend(key, isSingleMail);
-    const isSameAgain =
-      before !== undefined &&
-      before.mails.length === entries.length &&
-      Equal.equals(before.typed, typed) &&
-      entries.every(
-        ({ mail, kind }, index) =>
-          (kind?.by === "t3" || Equal.equals(kind, before.mails[index]?.kind)) &&
-          !mail.messages.some(({ id }) => id === before.mails[index]?.messageId),
-      );
-    if (isSameAgain) {
-      for (const { messageId } of before.mails) sendsHere(messageId);
-      const result = await postBatch(environmentId, before.mails);
-      const undone =
-        result.state === "taken" ? await anyUndoneSince(environmentId, before.mails) : false;
-      if (undone === null) return { state: "unclear", what: "reply" };
-      if (!undone) return settle(before.mails, result);
-    }
-
-    for (const { mail, reply } of entries) {
-      const typedProblem = replyProblem(mail.messages, reply);
-      if (typedProblem !== null) {
-        return { state: "refused", mailId: mail.id, why: typedProblem };
-      }
-    }
-
-    const mails: Array<OneMail> = [];
-    for (const { mail, lastSeen, reply, kind } of entries) {
-      const withCopies = await withMarkedCopies({
-        environmentId,
+    const resumeDraftSaves = pauseMailDraftSaves(refs);
+    try {
+      const typed = entries.map(({ mail, lastSeen, reply }) => ({
         mailId: mail.id,
-        messages: mail.messages,
-        reply,
-      });
-      const problem = replyProblem(mail.messages, withCopies);
-      if (problem !== null) {
-        return { state: "refused", mailId: mail.id, why: problem };
-      }
-      mails.push({
-        mailId: mail.id,
-        messageId: MailMessageId.make(randomUUID()),
         lastSeen,
-        reply: withCopies,
-        ...(isSingleMail && kind !== undefined ? { kind } : {}),
-      });
-    }
+        reply,
+      }));
+      const settle = (mails: ReadonlyArray<OneMail>, result: PostResult): MailSendResult => {
+        if (result.state === "unclear") return result;
+        if (result.state === "undecided") {
+          return { state: "refused", mailId: result.mailId, why: result.why };
+        }
+        clearUnclearSend(key, isSingleMail);
+        if (result.state !== "taken") return result;
+        const sentIds = entries.map(({ mail }) => mail.id);
+        for (let index = 0; index < entries.length; index += 1) {
+          const { mail } = entries[index]!;
+          clearSentMailDraft({ environmentId, mailId: mail.id }, mail, mails[index]?.basedOn);
+        }
+        clearMailBundleRowActions(environmentId, sentIds);
+        const first = mails[0]!;
+        const firstReply = entries[0]?.reply ?? first.reply;
+        const itemsWithStaysOpen = mails.map((each, index) => {
+          const entry = entries[index]!;
+          const reply = entry.reply;
+          return {
+            mailId: each.mailId,
+            messageId: each.messageId,
+            lastSeen: each.lastSeen,
+            reply,
+            replyKind: each.kind,
+            staysOpen: each.kind?.is === "chat" || isPolicyOnlyReply(entry.mail.messages, reply),
+          };
+        });
+        const allStayOpen = itemsWithStaysOpen.every((item) => item.staysOpen);
+        hold(
+          {
+            environmentId,
+            kind: "reply",
+            mailId: first.mailId,
+            messageId: first.messageId,
+            reply: firstReply,
+            replyKind: first.kind,
+            staysOpen: allStayOpen,
+            ...(mails.length > 1
+              ? {
+                  items: itemsWithStaysOpen,
+                  ...(label === undefined ? {} : { label }),
+                  ...(bundleId === undefined ? {} : { bundleId }),
+                }
+              : {}),
+          },
+          result.held,
+        );
+        return { state: "sent", staysOpen: allStayOpen };
+      };
 
-    for (const { messageId } of mails) sendsHere(messageId);
-    unclearSendsV2.write(key, { typed, mails });
-    if (isSingleMail) unclearSendsV1.write(key, null);
-    const result = await postBatch(environmentId, mails);
-    if (result.state === "undecided") clearUnclearSend(key, isSingleMail);
-    return settle(mails, result);
+      const before = readUnclearSend(key, isSingleMail);
+      const isSameAgain =
+        before !== undefined &&
+        before.mails.length === entries.length &&
+        Equal.equals(before.typed, typed) &&
+        entries.every(
+          ({ mail, kind }, index) =>
+            (kind?.by === "t3" || Equal.equals(kind, before.mails[index]?.kind)) &&
+            !mail.messages.some(({ id }) => id === before.mails[index]?.messageId),
+        );
+      if (isSameAgain) {
+        for (const { messageId } of before.mails) sendsHere(messageId);
+        const result = await postBatch(environmentId, before.mails);
+        const undone =
+          result.state === "taken" ? await anyUndoneSince(environmentId, before.mails) : false;
+        if (undone === null) return { state: "unclear", what: "reply" };
+        if (!undone) return settle(before.mails, result);
+      }
+
+      for (const { mail, reply } of entries) {
+        const typedProblem = replyProblem(mail.messages, reply);
+        if (typedProblem !== null) {
+          return { state: "refused", mailId: mail.id, why: typedProblem };
+        }
+      }
+
+      const mails: Array<OneMail> = [];
+      for (const { mail, lastSeen, reply, kind, basedOn } of entries) {
+        const withCopies = await withMarkedCopies({
+          environmentId,
+          mailId: mail.id,
+          messages: mail.messages,
+          reply,
+        });
+        const problem = replyProblem(mail.messages, withCopies);
+        if (problem !== null) {
+          return { state: "refused", mailId: mail.id, why: problem };
+        }
+        const resolvedBasedOn =
+          basedOn === undefined
+            ? mailDraftBasedOn({ environmentId, mailId: mail.id }, mail)
+            : basedOn;
+        mails.push({
+          mailId: mail.id,
+          messageId: MailMessageId.make(randomUUID()),
+          lastSeen,
+          reply: withCopies,
+          basedOn: resolvedBasedOn,
+          ...(isSingleMail && kind !== undefined ? { kind } : {}),
+        });
+      }
+
+      for (const { messageId } of mails) sendsHere(messageId);
+      unclearSendsV2.write(key, { typed, mails });
+      if (isSingleMail) unclearSendsV1.write(key, null);
+      const result = await postBatch(environmentId, mails);
+      if (result.state === "undecided") clearUnclearSend(key, isSingleMail);
+      return settle(mails, result);
+    } finally {
+      resumeDraftSaves();
+    }
   });
 }
 
@@ -639,10 +659,19 @@ export const sendMailReply = (
   lastSeen: number,
   typed: MailReply,
   kind?: MailReplyKind,
+  basedOn?: string | null,
 ): Promise<MailSendResult> =>
   sendMailBatch({
     environmentId: ref.environmentId,
-    entries: [{ mail, lastSeen, reply: typed, ...(kind === undefined ? {} : { kind }) }],
+    entries: [
+      {
+        mail,
+        lastSeen,
+        reply: typed,
+        ...(kind === undefined ? {} : { kind }),
+        ...(basedOn === undefined ? {} : { basedOn }),
+      },
+    ],
   });
 
 export const doneId = (mailId: MailId, lastSeen: number): string => `${mailId}@${lastSeen}`;

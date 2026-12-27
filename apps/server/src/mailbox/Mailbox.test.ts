@@ -918,6 +918,102 @@ describe("what the user sends", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect(
+    "only deletes the draft named by basedOn on reply, keeping a newer draft while still sending",
+    () =>
+      Effect.gen(function* () {
+        const { mailbox, arrivals } = yield* withOpenMail;
+
+        const firstDraft = yield* mailbox.saveDraft({
+          mailId,
+          newest: 1,
+          reply: words("Web draft"),
+        });
+        assert.strictEqual(firstDraft.outcome, "saved");
+        const firstSavedAt = firstDraft.draft!.savedAt;
+
+        yield* TestClock.adjust("1 second");
+        const newerDraft = yield* mailbox.saveDraft({
+          mailId,
+          newest: 1,
+          reply: words("Phone edit"),
+          basedOn: firstSavedAt,
+        });
+        assert.strictEqual(newerDraft.outcome, "saved");
+        const newerSavedAt = newerDraft.draft!.savedAt;
+
+        yield* mailbox.reply({
+          surface: "web",
+          mails: [
+            {
+              mailId,
+              messageId: messageIdOf("stale-based-on"),
+              lastSeen: 1,
+              reply: words("Web draft"),
+              basedOn: firstSavedAt,
+            },
+          ],
+        });
+        const afterStale = yield* mailbox.get({ mailId });
+        assert.strictEqual(afterStale.messages.length, 2);
+        assert.strictEqual(afterStale.draft?.savedAt, newerSavedAt);
+        assert.strictEqual(afterStale.draft?.reply.text, "Phone edit");
+
+        yield* TestClock.adjust("10 seconds");
+        const [delivered] = (yield* arrivals.answers(asked())).mails;
+        assert.strictEqual(delivered?.messages[0]?.reply.text, "Web draft");
+
+        yield* arrivals.writeBack(writesBack("follow-up", { body: "Anything else?" }));
+        yield* untilMailIs(mailbox, "open");
+
+        yield* mailbox.reply({
+          surface: "web",
+          mails: [
+            {
+              mailId,
+              messageId: messageIdOf("null-based-on"),
+              lastSeen: 3,
+              reply: words("Sent without seeing phone draft"),
+              basedOn: null,
+            },
+          ],
+        });
+        const afterNull = yield* mailbox.get({ mailId });
+        assert.strictEqual(afterNull.draft?.savedAt, newerSavedAt);
+        assert.strictEqual(afterNull.draft?.reply.text, "Phone edit");
+
+        yield* TestClock.adjust("10 seconds");
+        yield* arrivals.writeBack(writesBack("second-follow-up", { body: "And now?" }));
+        yield* untilMailIs(mailbox, "open");
+
+        yield* mailbox.reply({
+          surface: "web",
+          mails: [
+            {
+              mailId,
+              messageId: messageIdOf("matching-based-on"),
+              lastSeen: 5,
+              reply: words("Phone edit"),
+              basedOn: newerSavedAt,
+            },
+          ],
+        });
+        assert.isNull((yield* mailbox.get({ mailId })).draft);
+
+        yield* TestClock.adjust("10 seconds");
+        yield* arrivals.writeBack(writesBack("legacy-follow-up", { body: "Legacy check?" }));
+        yield* untilMailIs(mailbox, "open");
+
+        yield* mailbox.saveDraft({
+          mailId,
+          newest: 7,
+          reply: words("Legacy draft"),
+        });
+        yield* mailbox.reply(says("legacy-client", words("Legacy reply"), 7));
+        assert.isNull((yield* mailbox.get({ mailId })).draft);
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("is held over a restart, once however often it is sent", () =>
     Effect.gen(function* () {
       const first = yield* withOpenMail;

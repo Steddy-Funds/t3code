@@ -48,6 +48,7 @@ import {
   captureMailDraftOutsideBaseline,
   changeMailDraft,
   hasOutsideDraftChange,
+  mailDraftBasedOn,
   type MailDraftOutsideBaseline,
   mailKindAtSend,
   readLoadedMail,
@@ -283,7 +284,16 @@ export function useMailReply(
       if (seen < newest) return tellMovedOn(newest);
       const kind =
         mailKindAtSend(ref, mail, merged) ?? (chip ? mailKindAtSend(ref, mail, typed) : undefined);
-      settle(await sendMailReply(ref, mail, seen, typed, kind));
+      settle(
+        await sendMailReply(
+          ref,
+          mail,
+          seen,
+          typed,
+          kind,
+          mailDraftBasedOn(ref, readLoadedMail(ref) ?? mail),
+        ),
+      );
     },
   );
 

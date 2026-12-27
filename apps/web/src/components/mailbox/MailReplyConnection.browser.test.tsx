@@ -371,7 +371,10 @@ function createMailboxController() {
       ...stored.detail,
       revision: stored.revision,
       status: nextStatus,
-      draft: null,
+      draft:
+        entry.basedOn === undefined || stored.detail.draft?.savedAt === entry.basedOn
+          ? null
+          : stored.detail.draft,
       messages: [...stored.detail.messages, userMessage],
     };
     const result: MailHeldResult = { now: BASE_TIME, undoUntil: heldUntil };

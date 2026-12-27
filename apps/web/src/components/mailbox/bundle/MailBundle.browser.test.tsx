@@ -428,7 +428,10 @@ function createBundleController() {
         ...stored.detail,
         revision: stored.revision,
         status: nextStatus,
-        draft: null,
+        draft:
+          entry.basedOn === undefined || stored.detail.draft?.savedAt === entry.basedOn
+            ? null
+            : stored.detail.draft,
         messages: [
           ...stored.detail.messages,
           {
@@ -6950,5 +6953,101 @@ describe("mailbox bundles", () => {
     await expect.element(first).toHaveValue("");
     await page.getByRole("button", { name: "Copy", exact: true }).click();
     await vi.waitFor(() => expect(copied).toEqual(["Spoken before pressing 1"]));
+  });
+
+  it("sends basedOn with typed and dictated replies so a late remote draft stays on the server and reappears after send", async () => {
+    {
+      const { m1 } = makeCaseIds(77);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Typed late draft",
+          agent: "Release bot",
+          body: "Confirm release.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          draft: {
+            savedAt: "2026-12-26T10:02:00.000Z",
+            reply: { text: "Web typed", answers: {}, comments: [], files: [] },
+          },
+        }),
+      ]);
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        await expect
+          .element(screen.getByRole("textbox", { name: "Reply to Release bot" }))
+          .toHaveValue("Web typed");
+
+        const releaseReply = env.holdNextReply();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+        expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBe("2026-12-26T10:02:00.000Z");
+
+        env.draftElsewhere(m1, {
+          text: "Phone late edit",
+          answers: {},
+          comments: [],
+          files: [],
+        });
+        releaseReply();
+
+        await vi.waitFor(() => expect(env.mail(m1).detail.messages).toHaveLength(2));
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Phone late edit");
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(reopened.screen.getByRole("textbox", { name: "Reply to Release bot" }))
+          .toHaveValue("Phone late edit");
+      }
+    }
+
+    {
+      const { m1 } = makeCaseIds(78);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Dictated late draft",
+          agent: "Release bot",
+          body: "Confirm deploy.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+
+        const releaseReply = env.holdNextReply();
+        finish("Ship now");
+        await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+        expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBeNull();
+
+        env.draftElsewhere(m1, {
+          text: "Phone draft after click",
+          answers: {},
+          comments: [],
+          files: [],
+        });
+        releaseReply();
+
+        await vi.waitFor(() => expect(env.mail(m1).detail.messages).toHaveLength(2));
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Phone draft after click");
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(reopened.screen.getByRole("textbox", { name: "Reply to Release bot" }))
+          .toHaveValue("Phone draft after click");
+      }
+    }
   });
 });

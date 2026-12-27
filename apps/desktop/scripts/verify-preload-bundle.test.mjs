@@ -15,6 +15,14 @@ const validPreload = `
     resizeFirePanel: () => undefined,
     hideFirePanel: () => undefined,
     getFireFrontmostState: () => undefined,
+    onFireKey: () => undefined,
+    onCapture: () => undefined,
+    requestFireCapture: () => undefined,
+    listPendingCaptures: () => undefined,
+    readCapture: () => undefined,
+    acknowledgeCapture: () => undefined,
+    discardCapture: () => undefined,
+    onSnapShotShortcutChanged: () => undefined,
     pickFolder: (options) => electron.ipcRenderer.invoke(PICK_FOLDER_CHANNEL, options),
   });
 `;
@@ -22,10 +30,21 @@ const validPreload = `
 describe("desktop preload bundle verifier", () => {
   it("requires all five fire panel methods in the sandbox", () => {
     verifyPreloadBundle(validPreload);
-    const withoutPanel = validPreload.replace(/^    .*Fire.*$/gm, "");
+    const withoutPanel = validPreload.replace(
+      /^    (?:\w+FirePanel|getFireFrontmostState):.*$/gm,
+      "",
+    );
     assert.throws(
       () => verifyPreloadBundle(withoutPanel),
       /missing executable APIs: allowFirePanel, showFirePanel, resizeFirePanel, hideFirePanel, getFireFrontmostState/,
+    );
+  });
+
+  it("requires the Fire and forget capture bridge", () => {
+    verifyPreloadBundle(validPreload);
+    assert.throws(
+      () => verifyPreloadBundle(validPreload.replace("onFireKey: () => undefined,", "")),
+      /missing executable APIs: onFireKey/,
     );
   });
 

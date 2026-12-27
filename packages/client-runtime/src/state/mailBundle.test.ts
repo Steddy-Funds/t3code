@@ -212,9 +212,13 @@ describe("mailBundle", () => {
       },
     });
 
-    const all = [open, moneyByKind, moneyByAmount, closed, fromT3];
+    const chat = makeSummary("66666666-6666-4666-8666-666666666666", {
+      bundle: { id: "mixed", title: "Mixed" },
+      status: { state: "open", waitingOnAgent: open.sentAt },
+    });
+    const all = [open, moneyByKind, moneyByAmount, closed, fromT3, chat];
     const rows = mailQueueRows(all);
-    expect(rows.map(({ kind }) => kind)).toEqual(["mail", "mail", "mail", "mail", "mail"]);
+    expect(rows.map(({ kind }) => kind)).toEqual(all.map(() => "mail"));
     for (const each of all) {
       expect(openBundleForMail(all, each.id)).toBeNull();
     }

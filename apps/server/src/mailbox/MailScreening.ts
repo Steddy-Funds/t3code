@@ -23,8 +23,8 @@ import * as MailCarriers from "./MailCarriers.ts";
 import {
   admitted,
   agentMessagesOf,
-  isMoney,
   type MailRecord,
+  mayShareRow,
   type PolicyQuestion,
   senderKindOf,
 } from "./mailRecord.ts";
@@ -163,9 +163,7 @@ const make = Effect.gen(function* () {
     const others = [...new Set(mailIds)].filter((id) => id !== record.id);
     const named = yield* Effect.forEach(others, loaded);
     if (named.length === 0) return yield* refused("name another mail the user has open");
-    const taken = named.find(
-      (each) => each.standing.state !== "open" || isMoney(each) || senderKindOf(each) === "t3",
-    );
+    const taken = named.find((each) => each.standing.state !== "open" || !mayShareRow(each));
     if (taken !== undefined) {
       return yield* refused(`mail ${taken.id} isn't one of the open mails you were given`);
     }
@@ -181,7 +179,7 @@ const make = Effect.gen(function* () {
       together.filter((id) => !others.includes(id)),
       loaded,
     );
-    const members = [...named, ...rest];
+    const members = [...named, ...rest.filter(mayShareRow)];
     if (members.length >= MAIL_BATCH_MAX) {
       return yield* refused(`a bundle holds ${MAIL_BATCH_MAX} mails at most`);
     }

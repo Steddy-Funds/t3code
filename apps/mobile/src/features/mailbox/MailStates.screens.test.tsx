@@ -2047,4 +2047,89 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
     expect(waitDom.textContent).toContain("·");
     expect(waitDom.textContent).toContain("Your signing key is not pinned on this server.");
   });
+
+  it("renders a mail waiting on its agent without breaking and sends follow-ups without kind", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000399");
+    const waitingMail = makeMailDetail({
+      id: mailId,
+      status: { state: "open", waitingOnAgent: AT },
+      supportsReplyKind: true,
+      messages: [
+        {
+          id: msgId(1),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Ready for approval.",
+          files: [],
+          questions: [],
+        },
+        {
+          id: msgId(2),
+          seq: 2,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          kind: { is: "chat", by: "user" },
+          reply: { text: "Check logs first", answers: {}, comments: [], files: [] },
+          delivery: { reached: "thread", at: AT },
+        },
+      ],
+    });
+    const postedInputs: Array<Parameters<AppRpcHandlers["reply"]>[0]["mails"][number]> = [];
+
+    await installAppRpc({
+      mail: waitingMail,
+      handlers: {
+        getMail: () => waitingMail,
+        reply: (input) => {
+          postedInputs.push(input.mails[0]!);
+          return HELD_RESULT;
+        },
+        undo: () => undefined,
+      },
+    });
+
+    const nav = makeTestNavigation({
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(mailId) } },
+        ],
+      },
+    });
+
+    const dom = await renderNode(
+      <NavigationContext value={nav}>
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-waiting-agent",
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(mailId) },
+            } as never
+          }
+        />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+
+    expect(dom.textContent).toContain("Check logs first");
+    const composer = dom.querySelector<HTMLInputElement>(
+      'input[aria-label="Reply to Underwriting"]',
+    )!;
+    expect(composer).not.toBeNull();
+    await setInputValue(composer, "Also check metrics");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flushMicrotasks(10);
+
+    expect(postedInputs).toHaveLength(1);
+    expect(postedInputs[0]!.reply.text).toBe("Also check metrics");
+    expect("kind" in postedInputs[0]!).toBe(false);
+  });
 });

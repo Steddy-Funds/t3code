@@ -21,6 +21,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 
+import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { keepDelivering } from "../mailbox/deliveryLoop.ts";
 import type { FireRetireInput } from "../mcp/toolkits/fire/tools.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -123,7 +125,8 @@ const make = Effect.gen(function* () {
   ) {
     const { id, environmentId, to, note } = attempt;
     const fired = { by: source.by, deliveryId: id, ...(note && { note }) };
-    if (environmentId === here) return yield* threads.deliver(to, fired, source, focus);
+    if (environmentId === here)
+      return yield* threads.deliver(to, fired, source, focus, attempt.screenshots);
     if (attempt.incarnation !== (yield* peers.incarnation(environmentId))) {
       return yield* refused(
         "This machine is no longer linked as it was when you sent the message.",
@@ -362,4 +365,6 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(Fire, make);
+export const layer = Layer.effect(Fire, make).pipe(
+  Layer.provide([PendingUploadOwners.layer, FetchHttpClient.layer]),
+);

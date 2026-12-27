@@ -37,6 +37,7 @@ import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttac
 import { composerMainSurfaceClassName, ComposerSurface } from "../chat/ComposerSurface";
 import { ComposerPanel, useComposerPanelFill } from "../composer/ComposerPanel";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { useSetSpokenWordsAside, useSpokenReply } from "./mailDictation";
@@ -290,16 +291,26 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
                 />
               </TextFieldDictationCover>
               <ComposerAttachInput ref={pickerRef} onPickFiles={control.addFiles} />
-              <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
-                <span className="mr-auto">
+              <div className="flex items-center gap-2 px-2.5 pb-2.5">
+                <span className="mr-auto flex min-h-11 shrink-0 items-center sm:min-h-8">
                   {editLocked ? null : (
                     <ComposerAttachButton onOpenPicker={() => pickerRef.current?.click()} />
                   )}
                 </span>
                 <TextFieldSpeechControls speech={speech} disabled={editLocked} />
+                {!speech.freezesEditor ? (
+                  <MailKindButton
+                    kind={control.kind}
+                    disabled={editLocked}
+                    flip={() => {
+                      control.flip();
+                      textareaRef.current?.focus({ preventScroll: true });
+                    }}
+                  />
+                ) : null}
                 <button
                   type="submit"
-                  className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
                   disabled={submitDisabled}
                   aria-label={
                     busySending ? gt`Sending` : gt({ context: "verb, sends the reply" })`Send`
@@ -317,6 +328,54 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
         </ComposerSurface.Host>
       </ComposerSurface.Shell>
     </div>
+  );
+}
+
+function MailKindButton({
+  kind,
+  flip,
+  disabled,
+}: {
+  kind: MailReplyControl["kind"];
+  flip: () => void;
+  disabled: boolean;
+}) {
+  const gt = useGT();
+  return (
+    <SharedTooltipTrigger
+      label={
+        kind?.is === "chat"
+          ? gt`Take this mail off the list when you send`
+          : gt`Keep this mail in the list when you send`
+      }
+      render={
+        <Button
+          type="button"
+          variant="ghost-muted"
+          size="sm-touch"
+          className="min-w-0 shrink aria-hidden:invisible"
+          aria-hidden={kind === undefined}
+          disabled={disabled || kind === undefined}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={flip}
+        />
+      }
+    >
+      <span className="grid min-w-0 justify-items-end text-xs font-normal">
+        <span
+          className="col-start-1 row-start-1 max-w-full truncate aria-hidden:invisible"
+          aria-hidden={kind?.is !== "chat"}
+        >
+          {gt`Stays open`}
+        </span>
+        <span
+          className="col-start-1 row-start-1 max-w-full truncate aria-hidden:invisible"
+          aria-hidden={kind?.is !== "answer"}
+        >
+          {gt`Leaves when sent`}
+        </span>
+      </span>
+    </SharedTooltipTrigger>
   );
 }
 

@@ -153,6 +153,24 @@ const pin = (on: object) => ({
 });
 
 describe("the message a thread gets for a reply", () => {
+  it.each([
+    { picked: ["eu"], label: '"Europe"' },
+    { picked: [], label: "none of these" },
+  ])("quotes an earlier chat pick as $label", ({ picked, label }) => {
+    const chat = decodeUserMessage({
+      by: "user",
+      id: "7b0c2f0e-4d5a-4a63-9c0f-0a7d1c1b2e41",
+      seq: 2,
+      at,
+      lastSeen: 1,
+      surface: "web",
+      kind: { is: "chat", by: "user" },
+      reply: { text: "", answers: { region: { picked } }, comments: [], files: [] },
+    });
+    const { text } = intoThread({ text: "Thanks" }, { seq: 3 }, { earlier: [agent, chat] });
+    expect(text).toContain(`  > ${label}\n`);
+  });
+
   it("counts as typed only the clicked label and the user's own words", () => {
     const { typed, text } = intoThread({
       text: "But only this week.\n",

@@ -135,6 +135,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.mailboxDone]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxReply]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxSaveDraft]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxDraftVerdict]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxDelay]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxUndo]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxAddFile]: AuthOrchestrationOperateScope,

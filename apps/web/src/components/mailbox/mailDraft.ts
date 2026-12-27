@@ -6,13 +6,26 @@ import {
   mailDraftAfterSave,
   mailDraftReply,
   newestMailSeq,
+  openMailReply,
   restoredMailDraft,
   savingMailDraft,
   sentMailDraft,
   undoneMailDraft,
 } from "@t3tools/client-runtime/state/mailReply";
+import {
+  answerableMailQuestions,
+  isPolicyOnlyReply,
+} from "@t3tools/client-runtime/state/mailQuestions";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { type MailDetail, type MailMessageId, MailReply } from "@t3tools/contracts";
+import {
+  type MailDetail,
+  type MailMessageId,
+  mailNeedsAttention,
+  mailOpenAsks,
+  MailReply,
+  mailReplyHasWords,
+  type MailReplyKind,
+} from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -22,11 +35,13 @@ import { create } from "zustand";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 
+import { stillReadingAnswer } from "./mailChat";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 
 export type { MailRef };
 
-type LocalDrafts = Readonly<Record<string, LocalMailDraft>>;
+type Draft = LocalMailDraft & { readonly kind?: MailReplyKind };
+type LocalDrafts = Readonly<Record<string, Draft>>;
 
 const SAVE_AFTER_MS = 800;
 const RETRY_AFTER_MS = 5_000;
@@ -78,7 +93,7 @@ function bumpExternalChange(key: string): void {
 const serverDraftReply = (draft: NonNullable<MailDetail["draft"]>): MailReply =>
   mailDraftReply(undefined, { draft, messages: [] });
 
-const readLocal = (ref: MailRef): LocalMailDraft | undefined =>
+const readLocal = (ref: MailRef): Draft | undefined =>
   useLocalDrafts.getState().drafts[mailKey(ref)];
 
 export const readLoadedMail = ({ environmentId, mailId }: MailRef): MailDetail | null =>
@@ -92,7 +107,7 @@ function keptOf({ unsaved, reply, newest, basedOn, base }: LocalMailDraft) {
   return unsaved ? { reply, newest, basedOn, base } : null;
 }
 
-function writeLocal(ref: MailRef, local: LocalMailDraft | null) {
+function writeLocal(ref: MailRef, local: Draft | null) {
   const key = mailKey(ref);
   const { [key]: _, ...others } = useLocalDrafts.getState().drafts;
   useLocalDrafts.setState({ drafts: local === null ? others : { ...others, [key]: local } });
@@ -102,6 +117,88 @@ function writeLocal(ref: MailRef, local: LocalMailDraft | null) {
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const saving = new Set<string>();
 const failures = new Map<string, number>();
+
+const takesKind = (ref: MailRef, mail: MailDetail, reply: MailReply) =>
+  mail.supportsReplyKind === true &&
+  (mail.origin.claimed.origin !== "t3" || mail.origin.arrivedOver.via === "link") &&
+  (mail.status.state === "open" ||
+    mail.status.state === "delayed" ||
+    stillReadingAnswer(ref, mail)) &&
+  !isPolicyOnlyReply(mail.messages, reply);
+
+function inBundle({ environmentId }: MailRef, mail: MailDetail) {
+  const id = mail.bundle?.id;
+  if (id === undefined || !mailNeedsAttention(mail)) return false;
+  const view = Option.getOrNull(
+    AsyncResult.value(appAtomRegistry.get(mailboxEnvironment.mailbox(environmentId))),
+  );
+  return (
+    view?.mails.some(
+      (other) => other.id !== mail.id && other.bundle?.id === id && mailNeedsAttention(other),
+    ) === true
+  );
+}
+
+function kindOf(
+  ref: MailRef,
+  local: Draft | undefined,
+  mail: MailDetail,
+  reply: MailReply,
+  sending: boolean,
+  shown?: MailReplyKind,
+): MailReplyKind | undefined {
+  if (!takesKind(ref, mail, reply) || isMailReplyEmpty(reply)) return undefined;
+  if (shown !== undefined) return shown;
+  if (
+    local?.kind !== undefined &&
+    local.newest === newestMailSeq(mail.messages) &&
+    localMailDraftStands(local, mail) &&
+    Equal.equals(
+      openMailReply(
+        local.reply,
+        answerableMailQuestions(mail, mailOpenAsks(mail.messages).questions),
+      ),
+      reply,
+    )
+  )
+    return local.kind;
+  if (!mailReplyHasWords(reply)) return { is: "answer", by: "t3" };
+  return sending ? { is: "chat", by: "t3" } : undefined;
+}
+
+export const mailKindAtSend = (
+  ref: MailRef,
+  mail: MailDetail,
+  reply: MailReply,
+  shown?: MailReplyKind,
+) => kindOf(ref, readLocal(ref), mail, reply, true, shown);
+
+export function restoreMailDraftKind(ref: MailRef, kind: MailReplyKind) {
+  const mail = readLoadedMail(ref);
+  if (mail === null) return;
+  const local = readLocal(ref);
+  const draft = editedMailDraft(local, mail, (reply) => reply);
+  if (isMailReplyEmpty(draft.reply) || !takesKind(ref, mail, draft.reply)) return;
+  const unsaved = local?.unsaved === true && localMailDraftStands(local, mail);
+  writeLocal(ref, { ...draft, unsaved, kind });
+}
+
+export function useMailDraftKind(ref: MailRef, mail: MailDetail, reply: MailReply) {
+  const local = useLocalDrafts(({ drafts }) => drafts[mailKey(ref)]);
+  const kind = kindOf(ref, local, mail, reply, false);
+  const flip = () => {
+    if (kind === undefined) return;
+    const draft =
+      local && localMailDraftStands(local, mail)
+        ? local
+        : { ...editedMailDraft(undefined, mail, () => reply), unsaved: false };
+    writeLocal(ref, {
+      ...draft,
+      kind: { is: kind.is === "answer" ? "chat" : "answer", by: "user" },
+    });
+  };
+  return { kind, flip };
+}
 
 function saveIn(ref: MailRef, wait: number) {
   const key = mailKey(ref);
@@ -131,6 +228,13 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
     newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
     reply: local.reply,
     basedOn: local.basedOn,
+    ...(mail !== null &&
+    takesKind(ref, mail, local.reply) &&
+    unsaved.kind?.by !== "user" &&
+    mailReplyHasWords(local.reply) &&
+    !inBundle(ref, mail)
+      ? { predictKind: true as const }
+      : {}),
   };
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -174,9 +278,30 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   ) {
     bumpExternalChange(key);
   }
-  const next = mailDraftAfterSave(current, save, result.value);
-  writeLocal(ref, next);
-  if (next.unsaved) saveIn(ref, SAVE_AFTER_MS);
+  const { kind, ...draft } = current;
+  const next = mailDraftAfterSave(draft, save, result.value);
+  if (kind?.by === "user" && next.reply === current.reply) {
+    writeLocal(ref, { ...next, kind });
+  } else {
+    writeLocal(ref, next);
+    const savedAt = result.value?.outcome === "saved" ? result.value.draft?.savedAt : undefined;
+    if (save.predictKind && savedAt !== undefined && next.reply === save.reply) {
+      void showVerdict(ref, next, savedAt);
+    }
+  }
+  if (next.unsaved && !timers.has(key)) saveIn(ref, 0);
+}
+
+async function showVerdict(ref: MailRef, draft: LocalMailDraft, savedAt: string) {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    mailboxEnvironment.draftVerdict,
+    { environmentId: ref.environmentId, input: { mailId: ref.mailId, savedAt } },
+    { reportFailure: false, reportDefect: false },
+  );
+  if (result._tag === "Success" && result.value !== null && readLocal(ref) === draft) {
+    writeLocal(ref, { ...draft, kind: { is: result.value, by: "t3" } });
+  }
 }
 
 const isMailGone = (error: unknown) =>
@@ -264,12 +389,23 @@ export const useExternalMailDraftVersions = (): Readonly<Record<string, number>>
 
 export function putBackUndoneMail(
   ref: MailRef,
-  undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
+  undone: {
+    readonly messageId: MailMessageId;
+    readonly reply: MailReply;
+    readonly replyKind?: MailReplyKind | undefined;
+  },
 ): void {
   const mail = readLoadedMail(ref);
   const local = readLocal(ref);
   if (mail === null && (local === undefined || isMailReplyEmpty(local.reply))) return;
-  writeLocal(ref, undoneMailDraft(local, mail, undone));
+  const restored = undoneMailDraft(local, mail, undone);
+  const { action: _, ...reply } = undone.reply;
+  writeLocal(
+    ref,
+    undone.replyKind?.by === "user" && Equal.equals(restored.reply, reply)
+      ? { ...restored, kind: undone.replyKind }
+      : restored,
+  );
   saveIn(ref, SAVE_AFTER_MS);
 }
 

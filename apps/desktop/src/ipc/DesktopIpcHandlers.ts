@@ -87,17 +87,17 @@ import {
   showContextMenu,
 } from "./methods/window.ts";
 import {
-  acknowledgeSnapShot,
+  acknowledgeCapture,
   checkSnapShotShortcut,
-  dismissSnapShotAnimation,
+  discardCapture,
   getSnapShotState,
   setupSnapShot,
   previewSnapShotConfig,
   applySnapShotConfig,
-  listPendingSnapShots,
-  readSnapShot,
+  listPendingCaptures,
+  readCapture,
   requestSnapShotPermissions,
-  setSnapShotAnimationDestination,
+  requestFireCapture,
   setSnapShotShortcutSuppressed,
 } from "./methods/snapShot.ts";
 import * as PreviewIpc from "./methods/preview.ts";
@@ -155,11 +155,11 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(requestSnapShotPermissions);
   yield* ipc.handle(checkSnapShotShortcut);
   yield* ipc.handle(setSnapShotShortcutSuppressed);
-  yield* ipc.handle(listPendingSnapShots);
-  yield* ipc.handle(readSnapShot);
-  yield* ipc.handle(setSnapShotAnimationDestination);
-  yield* ipc.handle(dismissSnapShotAnimation);
-  yield* ipc.handle(acknowledgeSnapShot);
+  yield* ipc.handle(listPendingCaptures);
+  yield* ipc.handle(readCapture);
+  yield* ipc.handle(requestFireCapture);
+  yield* ipc.handle(discardCapture);
+  yield* ipc.handle(acknowledgeCapture);
   yield* ipc.handle(setConnectionCatalog);
 
   yield* ipc.handle(discoverSshHosts);

@@ -10,6 +10,7 @@ import * as MailFiles from "./MailFiles.ts";
 import * as MailFromTurn from "./MailFromTurn.ts";
 import * as MailOutbox from "./MailOutbox.ts";
 import * as MailPush from "./MailPush.ts";
+import * as MailReplyClassifier from "./MailReplyClassifier.ts";
 import * as MailScreener from "./MailScreener.ts";
 import * as MailScreening from "./MailScreening.ts";
 import * as MailStore from "./MailStore.ts";
@@ -39,5 +40,5 @@ export const layerWithoutHtmlRender = Layer.mergeAll(
 );
 
 export const layer = layerWithoutHtmlRender.pipe(
-  Layer.provide(Layer.mergeAll(HtmlRender.layer, StillCopies.layer)),
+  Layer.provide(Layer.mergeAll(HtmlRender.layer, StillCopies.layer, MailReplyClassifier.layer)),
 );

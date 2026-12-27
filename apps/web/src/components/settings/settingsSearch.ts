@@ -26,7 +26,7 @@ export type SettingsPath =
   | "/settings/chat"
   | "/settings/diffs"
   | "/settings/keybindings"
-  | "/settings/snap-shot"
+  | "/settings/fire-and-forget"
   | "/settings/providers"
   | "/settings/compute"
   | "/settings/tools"
@@ -125,7 +125,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
-  "/settings/snap-shot": msg("SnapShots"),
+  "/settings/fire-and-forget": msg("Fire and forget"),
   "/settings/providers": msg("Providers"),
   "/settings/compute": msg("Compute"),
   "/settings/threads": msg("Threads"),
@@ -173,7 +173,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/diffs",
       "/settings/keybindings",
       "/settings/voice",
-      "/settings/snap-shot",
+      "/settings/fire-and-forget",
     ],
   },
   {
@@ -1430,43 +1430,47 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   ...KEYBINDING_SEARCH_ITEMS,
   {
-    id: "snap-shot-enabled",
-    title: msg("SnapShots"),
-    searchTerms: [msg("window capture screenshot")],
-    to: "/settings/snap-shot",
+    id: "fire-shortcut",
+    title: msg("Shortcut"),
+    to: "/settings/fire-and-forget",
+    searchTerms: ["SnapShots", msg("both Shift keys")],
   },
   {
-    id: "snap-shot-accessibility",
+    id: "fire-from-other-apps",
+    title: msg("From any app"),
+    to: "/settings/fire-and-forget",
+    desktopOnly: true,
+  },
+  {
+    id: "fire-screenshot",
+    title: msg("Screenshot"),
+    to: "/settings/fire-and-forget",
+    searchTerms: [msg("window capture screenshot")],
+    desktopOnly: true,
+  },
+  {
+    id: "fire-app-text",
     title: msg("Include app text"),
-    to: "/settings/snap-shot",
-    targetId: "snap-shot-enabled",
+    to: "/settings/fire-and-forget",
     searchTerms: [
       msg("capture accessibility data text UI structure elements privacy omit agent context"),
     ],
+    desktopOnly: true,
   },
   {
-    id: "snap-shot-shortcut",
-    title: msg("Capture shortcut"),
-    to: "/settings/snap-shot",
-    targetId: "snap-shot-enabled",
+    id: "fire-reminder",
+    title: msg("Daily mail about unsent drafts"),
+    to: "/settings/fire-and-forget",
   },
   {
-    id: "snap-shot-sound",
-    title: msg("Capture sound"),
-    to: "/settings/snap-shot",
-    targetId: "snap-shot-enabled",
+    id: "fire-machine",
+    title: msg("Machine"),
+    to: "/settings/fire-and-forget",
   },
   {
-    id: "snap-shot-flash",
-    title: msg("Capture flash"),
-    to: "/settings/snap-shot",
-    targetId: "snap-shot-enabled",
-  },
-  {
-    id: "snap-shot-animations",
-    title: msg("Capture animations"),
-    to: "/settings/snap-shot",
-    targetId: "snap-shot-enabled",
+    id: "fire-model",
+    title: msg("Model"),
+    to: "/settings/fire-and-forget",
   },
   {
     id: "providers",
@@ -2129,7 +2133,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/appearance": null,
   "/settings/chat": null,
   "/settings/diffs": null,
-  "/settings/snap-shot": null,
+  "/settings/fire-and-forget": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/compute": null,
@@ -2156,6 +2160,7 @@ const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([
   ["/settings/integrations", "/settings/browser"],
   ["/settings/storage", "/settings/maintenance"],
   ["/settings/beta", "/settings/labs"],
+  ["/settings/snap-shot", "/settings/fire-and-forget"],
 ]);
 const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
@@ -2173,6 +2178,12 @@ const MOVED_SECTION_ANCHORS: ReadonlyMap<string, SettingsPath> = new Map([
 
 /** Where an old settings link now lives. Its anchor finds the page its row moved to. */
 export function movedSettingsPath(pathname: string, hash: string): SettingsPath | null {
+  if (
+    pathname !== "/settings/fire-and-forget" &&
+    (hash === "snap-shot" || hash.startsWith("snap-shot-"))
+  ) {
+    return "/settings/fire-and-forget";
+  }
   if (!SPLIT_SETTINGS_PATHS.has(pathname)) return null;
   const items: readonly SettingsSearchItem[] = SETTINGS_SEARCH_ITEMS;
   const anchored = hash

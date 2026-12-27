@@ -24,7 +24,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as UserClock from "../userClock/UserClock.ts";
 import { growingPause, keepDelivering } from "./deliveryLoop.ts";
 import { mailReminderMessage } from "./mailReminderMessage.ts";
-import { MAIL_REPLY_ID } from "./mailReplyMessage.ts";
+import { isMailChat, MAIL_REPLY_ID } from "./mailReplyMessage.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 import { makeThreadReception } from "./threadReception.ts";
 
@@ -147,6 +147,7 @@ const make = Effect.gen(function* () {
     messageIds: ReadonlySet<MailMessageId>,
   ) {
     const said = yield* store.said(mailId).pipe(store.read("fromTurn.said"));
+    const last = said.findLastIndex((each) => messageIds.has(each.id));
     return {
       mailId,
       title: envelope.draft.title,
@@ -156,8 +157,11 @@ const make = Effect.gen(function* () {
           ? (each.message.questions ?? [])
           : [],
       ),
-      replies: said.flatMap((each) =>
-        each.by === "user" && messageIds.has(each.id) ? [each.message.reply] : [],
+      replies: said.flatMap((each, index) =>
+        each.by === "user" &&
+        (messageIds.has(each.id) || (!each.answered && index < last && isMailChat(each.message)))
+          ? [each.message]
+          : [],
       ),
     };
   });

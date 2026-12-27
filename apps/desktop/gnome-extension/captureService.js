@@ -25,11 +25,11 @@ export class CaptureService {
 
   _checkSession() {
     if (!this._enabled || !this._isAvailable()) {
-      throw new Error("SnapShots are unavailable in this session.");
+      throw new Error("Screenshots are unavailable in this session.");
     }
   }
 
-  async capture(sender, options) {
+  async capture(sender, activate = false) {
     this._checkSession();
     if (this._busy) throw new Error("A snapshot is already in progress.");
     this._busy = true;
@@ -43,17 +43,12 @@ export class CaptureService {
         }
       }
       if (!allowed) throw new Error("Only T3 Code may request a snapshot.");
-      const pid = options ? await this._getProcessId(sender) : undefined;
+      const pid = activate ? await this._getProcessId(sender) : undefined;
       this._checkSession();
-      const snapshot = await this._takeSnapshot(options?.animate ?? false);
+      const snapshot = await this._takeSnapshot();
       // Never deliver pixels after locking the session or disabling the extension.
       this._checkSession();
-      if (options) {
-        return {
-          ...snapshot,
-          animationStarted: this._beginFeedback(sender, pid, snapshot, options),
-        };
-      }
+      if (activate) this._beginFeedback(sender, pid);
       return snapshot;
     } finally {
       this._busy = false;

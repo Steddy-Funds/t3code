@@ -37,6 +37,7 @@ export function useSnapShotShortcutRecorder({
   shortcut,
   shortcutLabel,
   disabled = false,
+  invalid = false,
   allowModifierPairs = true,
   onRecord,
   onStart,
@@ -45,6 +46,7 @@ export function useSnapShotShortcutRecorder({
   shortcut: SnapShotShortcut;
   shortcutLabel?: string | undefined;
   disabled?: boolean;
+  invalid?: boolean;
   allowModifierPairs?: boolean;
   onRecord: (shortcut: SnapShotShortcut) => void;
   onStart?: () => void;
@@ -66,7 +68,7 @@ export function useSnapShotShortcutRecorder({
     void bridge?.setSnapShotShortcutSuppressed(false).catch(() => undefined);
   };
   const startRecording = async () => {
-    if (!bridge || disabled) return;
+    if (disabled) return;
     if (recording || requests.isActive()) {
       stopRecording();
       return;
@@ -77,7 +79,7 @@ export function useSnapShotShortcutRecorder({
     setHint(null);
     onStart?.();
     try {
-      await bridge.setSnapShotShortcutSuppressed(true);
+      await bridge?.setSnapShotShortcutSuppressed(true);
       if (requests.owns(request)) setRecording(true);
     } catch (error) {
       if (!requests.owns(request)) return;
@@ -147,10 +149,11 @@ export function useSnapShotShortcutRecorder({
         disabled={disabled}
         aria-label={
           displayShortcut
-            ? gt`Record snapshot shortcut, currently ${{ shortcut: formatSnapShotShortcutLabel(displayShortcut) }}`
-            : gt`Change snapshot shortcut`
+            ? gt`Record shortcut, currently ${{ shortcut: formatSnapShotShortcutLabel(displayShortcut) }}`
+            : gt`Change shortcut`
         }
         aria-pressed={recording}
+        aria-invalid={(invalid && !recording) || undefined}
         data-keybinding-capture={recording ? "" : undefined}
         onClick={() => void startRecording()}
         onKeyDown={recordShortcut}

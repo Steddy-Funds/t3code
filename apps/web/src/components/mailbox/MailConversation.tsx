@@ -19,7 +19,7 @@ import type {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { signedOnlyRejectionMessage } from "@t3tools/client-runtime/signed-message-ui";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon, FileIcon, ShieldIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -29,9 +29,11 @@ import { useEnvironment } from "~/state/environments";
 import { markdownProseDirection } from "~/textDirection";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 
+import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
 import type { MailRef } from "./mailDraft";
 import { AnswerWords, MailQuestions } from "./MailQuestions";
+import { lateAnswerInView, useChatInView } from "./mailChat";
 import { MailText } from "./MailText";
 import { MailThreadLink, useMailThread } from "./MailThreadLink";
 import type { MailReplyControl } from "./useMailReply";
@@ -53,9 +55,22 @@ export function MailConversation({
   machine: string;
 }) {
   const gt = useGT();
+  const { mail, mailRef } = control;
+  const chat = useChatInView(mailRef.environmentId, mailRef.mailId);
   const [, ...later] = control.messages;
   if (later.length === 0) return null;
   const newestOfUser = later.findLast(({ by }) => by === "user");
+  const waitingSince =
+    mail.status.state === "open" ? mail.status.waitingOnAgent : lateAnswerInView(mail, chat)?.at;
+  const waiting =
+    waitingSince === undefined
+      ? undefined
+      : later.findLast(
+          (message) =>
+            message.by === "user" &&
+            message.at === waitingSince &&
+            !isPolicyOnlyReply(control.messages, message.reply),
+        );
   return (
     <ol aria-label={gt`Conversation`} className="flex flex-col gap-5">
       {later.map((message, index) => (
@@ -75,6 +90,7 @@ export function MailConversation({
               message={message}
               machine={machine}
               canUndo={message === newestOfUser}
+              waitingOnAgent={message === waiting}
             />
           )}
         </li>
@@ -111,6 +127,7 @@ export function MailUserMessage({
   message,
   machine,
   canUndo,
+  waitingOnAgent = false,
 }: {
   readonly mailRef: MailRef;
   readonly messages: MailMessages;
@@ -119,6 +136,7 @@ export function MailUserMessage({
   readonly message: UserMailMessage;
   readonly machine: string;
   readonly canUndo: boolean;
+  readonly waitingOnAgent?: boolean;
 }) {
   const gt = useGT();
   const { undoing, undo } = useUndoMail();
@@ -130,6 +148,11 @@ export function MailUserMessage({
     question: askedMailQuestion(messages, id),
   }));
   const policyAgentLabel = gt`Policy agent`;
+  const progress = waitingOnAgent ? (
+    <DeliveryLine>
+      <T>The agent is on it</T> · <RelativeTimeLabel timestamp={message.at} />
+    </DeliveryLine>
+  ) : null;
   const questionLabel = (question: OpenMailQuestion | undefined) => {
     const header = question?.header;
     if (!isPolicyAgentQuestion(question)) return header ?? gt`Question`;
@@ -187,26 +210,36 @@ export function MailUserMessage({
         ) : null}
       </div>
       {message.undoUntil !== undefined && canUndo && canReply ? (
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={undoing}
-          onClick={() =>
-            void undo({
-              ...mailRef,
-              kind: "reply",
-              messageId: message.id,
-              reply: withoutMarkedCopies(
-                messages.filter(({ id }) => id !== message.id),
-                message.reply,
-              ),
-            })
-          }
-        >
-          {gt`Undo`}
-        </Button>
+        <div className="flex items-center gap-1">
+          {progress}
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={undoing}
+            onClick={() =>
+              void undo({
+                ...mailRef,
+                kind: "reply",
+                messageId: message.id,
+                replyKind: message.kind,
+                reply: withoutMarkedCopies(
+                  messages.filter(({ id }) => id !== message.id),
+                  message.reply,
+                ),
+              })
+            }
+          >
+            {gt`Undo`}
+          </Button>
+        </div>
       ) : (
-        <WhereItWent message={message} messages={messages} machine={machine} agent={agent} />
+        <WhereItWent
+          message={message}
+          messages={messages}
+          machine={machine}
+          agent={agent}
+          progress={progress}
+        />
       )}
     </div>
   );
@@ -289,11 +322,13 @@ function WhereItWent({
   messages,
   machine,
   agent,
+  progress,
 }: {
   message: UserMailMessage;
   messages: MailMessages;
   machine: string;
   agent: string;
+  progress: ReactNode;
 }) {
   if (isPolicyOnlyReply(messages, message.reply)) {
     return <PolicyDeliveryLine at={message.at} delivery={policyDeliveryOf(message)} />;
@@ -305,6 +340,7 @@ function WhereItWent({
         delivery={message.delivery}
         machine={machine}
         agent={agent}
+        progress={progress}
       />
       {message.policyAnswer === undefined ? null : (
         <PolicyDeliveryLine at={message.at} delivery={message.policyAnswer} quietWhileWaiting />
@@ -394,22 +430,26 @@ function AgentDeliveryLine({
   delivery,
   machine,
   agent,
+  progress,
 }: {
   at: string;
   delivery: MailDelivery;
   machine: string;
   agent: string;
+  progress: ReactNode;
 }) {
   const gt = useGT();
   const now = useNowMinuteMs();
   switch (delivery.reached) {
     case "thread":
-      return null;
+      return progress;
     case "not_yet":
       if (delivery.waits !== undefined) {
         return <DeliveryWaitLine wait={delivery.waits} />;
       }
-      return now - Date.parse(at) < ON_ITS_WAY_MS ? null : (
+      return now - Date.parse(at) < ON_ITS_WAY_MS ? (
+        progress
+      ) : (
         <DeliveryLine>{gt`Goes to ${{ machine }} when it's back`}</DeliveryLine>
       );
     case "moved_thread":

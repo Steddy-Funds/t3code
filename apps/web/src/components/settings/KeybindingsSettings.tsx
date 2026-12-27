@@ -13,7 +13,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   type KeyboardEvent,
   memo,
@@ -52,7 +52,7 @@ import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
-import { snapShotUsesShiftPair } from "../code/pickers/doubleShift";
+import { fireUsesShiftPair } from "../code/pickers/doubleShift";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
@@ -1560,6 +1560,7 @@ export function KeybindingsSettingsPanel() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [savingCommand, setSavingCommand] = useState<KeybindingCommand | null>(null);
   const [isAddingBinding, setIsAddingBinding] = useState(false);
+  const navigate = useNavigate();
   const searchTargetId = useLocation({ select: (location) => location.hash.replace(/^#/, "") });
   const [handledSearchTargetId, setHandledSearchTargetId] = useState(searchTargetId);
 
@@ -1573,7 +1574,7 @@ export function KeybindingsSettingsPanel() {
   const doubleShiftSearchEnabled = useScopedSettings(
     (settings) => settings.doubleShiftSearchEnabled,
   );
-  const snapShotTakesShift = useScopedSettings(snapShotUsesShiftPair);
+  const fireTakesShift = useScopedSettings(fireUsesShiftPair);
   const updateSettings = useUpdateScopedSettings();
   const whenVariables = buildWhenVariableOptions();
   const { commandOptions, allRows } = useKeybindingCatalog();
@@ -1786,10 +1787,10 @@ export function KeybindingsSettingsPanel() {
         />
         <SettingsRow
           {...searchableSetting("double-shift-search")}
-          descriptionInline={snapShotTakesShift}
+          descriptionInline={fireTakesShift}
           description={
-            snapShotTakesShift
-              ? gt`Off while SnapShot captures with both Shift keys.`
+            fireTakesShift
+              ? gt`Off while fire and forget uses both Shift keys.`
               : gt`Tap Shift twice, outside a text field, to search everything.`
           }
           resetAction={
@@ -1805,14 +1806,27 @@ export function KeybindingsSettingsPanel() {
             ) : null
           }
           control={
-            <Switch
-              checked={doubleShiftSearchEnabled && !snapShotTakesShift}
-              disabled={snapShotTakesShift}
-              onCheckedChange={(checked) =>
-                updateSettings({ doubleShiftSearchEnabled: Boolean(checked) })
-              }
-              aria-label={searchableSetting("double-shift-search").title}
-            />
+            <>
+              {fireTakesShift ? (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() =>
+                    void navigate({ to: "/settings/fire-and-forget", hash: "fire-shortcut" })
+                  }
+                >
+                  {gt`Change shortcut`}
+                </Button>
+              ) : null}
+              <Switch
+                checked={doubleShiftSearchEnabled && !fireTakesShift}
+                disabled={fireTakesShift}
+                onCheckedChange={(checked) =>
+                  updateSettings({ doubleShiftSearchEnabled: Boolean(checked) })
+                }
+                aria-label={searchableSetting("double-shift-search").title}
+              />
+            </>
           }
         />
       </SettingsSection>

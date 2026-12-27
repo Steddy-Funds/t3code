@@ -56,6 +56,7 @@ export interface Request<S extends Schema.Top> {
       }
     | undefined;
   readonly isAvailabilityCheck?: boolean | undefined;
+  readonly fallback?: boolean | undefined;
   readonly gatewayKey?: Redacted.Redacted<string> | undefined;
 }
 
@@ -311,6 +312,7 @@ export function fromRunner(
           : `${input.prompt}\n\n${TRANSCRIPTION_JSON_REPLY_INSTRUCTION}`,
         outputSchema: TranscriptionPostProcessingOutput,
         modelSelection: input.modelSelection,
+        fallback: input.requiredDriver === undefined,
       });
     });
 

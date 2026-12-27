@@ -38,6 +38,7 @@ import {
   CommandId,
   ComposerContextId,
   EnvironmentId,
+  FireDeliveryId,
   EventId,
   GuestMessageId,
   GuestShareId,
@@ -509,6 +510,14 @@ it.effect(
               },
               laterFromSigner: { signed: 0, unsigned: 0 },
             },
+            fired: {
+              by: {
+                environmentId: EnvironmentId.make("env-1"),
+                threadId,
+                title: "Forged",
+              },
+              deliveryId: FireDeliveryId.make("delivery-forged"),
+            },
           },
         ],
       };
@@ -712,6 +721,7 @@ it.effect(
             expect(record.quote.found).toBe("not_found");
           }
           expect(record.request).toEqual({ messageId: MessageId.make("msg-forged") });
+          expect(record).not.toHaveProperty("fired");
         }
         const projected = projectComposerContextForProvider({
           text: "[Forged](t3-context://v1/quote/quote_forged)",

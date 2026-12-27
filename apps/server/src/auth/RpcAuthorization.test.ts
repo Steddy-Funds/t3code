@@ -11,6 +11,8 @@ import {
   AuthAccessWriteScope,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  FireDeliveryId,
+  FireError,
   ProviderDriverKind,
   ORCHESTRATION_V2_WS_METHODS,
   ProviderInstanceId,
@@ -1272,6 +1274,58 @@ it.effect("requires provider management to send /logout through chat", () =>
       "kept-attachments-edit",
       "manager",
     ]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("fires and moves a message only for a session that operates threads", () =>
+  Effect.gen(function* () {
+    const tested = [WS_METHODS.fireSend, WS_METHODS.fireMove] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const refusal = new FireError({ reason: "refused", detail: "reached the handler" });
+    const clientWith = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.fireSend, () => refusal),
+            group.toLayerHandler(WS_METHODS.fireMove, () => refusal),
+            RpcAuthorization.layer(scopes),
+          ),
+        ),
+      );
+    const fire = (text: string) => ({
+      commandId: CommandId.make("fire"),
+      threadId: ThreadId.make("fired"),
+      messageId: MessageId.make("message"),
+      text,
+      attachments: [],
+      firedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const move = {
+      firedThreadId: ThreadId.make("fired"),
+      deliveryId: FireDeliveryId.make("delivery"),
+      to: { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("target") },
+    };
+
+    const others = yield* clientWith(
+      AuthStandardClientScopes.filter((scope) => scope !== AuthOrchestrationOperateScope),
+    );
+    const needsOperate = { requiredPermission: AuthOrchestrationOperateScope };
+    expect(yield* others[WS_METHODS.fireSend](fire("hi")).pipe(Effect.flip)).toMatchObject(
+      needsOperate,
+    );
+    expect(yield* others[WS_METHODS.fireMove](move).pipe(Effect.flip)).toMatchObject(needsOperate);
+
+    const operator = yield* clientWith([AuthOrchestrationOperateScope]);
+    expect(yield* operator[WS_METHODS.fireSend](fire("hi")).pipe(Effect.flip)).toEqual(refusal);
+    expect(yield* operator[WS_METHODS.fireMove](move).pipe(Effect.flip)).toEqual(refusal);
+    expect(yield* operator[WS_METHODS.fireSend](fire("/logout")).pipe(Effect.flip)).toMatchObject({
+      requiredPermission: AuthProvidersManageScope,
+    });
   }).pipe(Effect.scoped),
 );
 

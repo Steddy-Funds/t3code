@@ -1,7 +1,7 @@
 import type { MailId, MailQuestion, MailReply } from "@t3tools/contracts";
 import { truncate } from "@t3tools/shared/String";
 
-import { inert, named, quoted } from "./mailReplyMessage.ts";
+import { inert, named, quoted, whenToReply } from "./mailReplyMessage.ts";
 
 const WORDS_MAX_CHARS = 2_000;
 const ALL_WORDS_MAX_CHARS = 10_000;
@@ -48,6 +48,6 @@ export const mailReminderMessage = (mails: ReadonlyArray<UnansweredMail>) => {
         ...said.map(({ from, words }) => `${from}\n${quoted(inert(truncate(words, maxChars)))}`),
       ].join("\n"),
     ),
-    "Did they ask something, decide something you have since carried out or can't, or do they have to know or decide something new? Then write it there, with `t3_mail`, action `reply`: they read the mail, not this thread. Only a thanks or an ok to what the mail already says needs no answer: then do nothing. T3 Code won't remind you of this again.",
+    `${whenToReply} T3 Code won't remind you of this again.`,
   ].join("\n\n");
 };

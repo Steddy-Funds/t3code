@@ -3,14 +3,11 @@ import {
   type IsoDateTime,
   type MailMessageId,
   MessageId,
-  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { truncate } from "@t3tools/shared/String";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -23,13 +20,11 @@ import * as Stream from "effect/Stream";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { growingPause, keepDelivering } from "./deliveryLoop.ts";
-import * as MailOutbox from "./MailOutbox.ts";
 import { mailReminderMessage } from "./mailReminderMessage.ts";
 import { MAIL_REPLY_ID } from "./mailReplyMessage.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 import { makeThreadReception } from "./threadReception.ts";
 
-const ANSWER_MAX_CHARS = 90_000;
 const MAIL_REMINDER_ID = "mail-reminder:";
 const LOOKS_AGAIN_AFTER = { minutes: 10 };
 const HOLDS_AT_MOST = { hours: 1 };
@@ -42,12 +37,9 @@ const ENDED_BADLY: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
 
 const { isTerminalRunStatus } = ThreadManagementService;
 
-type Message = OrchestrationV2ConversationMessage;
-
 type TurnEnd =
   | { readonly is: "over" }
   | { readonly is: "going_on"; readonly lookAt: IsoDateTime | null }
-  | { readonly is: "answer"; readonly message: Message }
   | { readonly is: "unanswered"; readonly mail: OutboxStore.OutgoingMail };
 
 const over: TurnEnd = { is: "over" };
@@ -65,15 +57,8 @@ const mayBeReminded = (thread: OrchestrationV2ThreadShell) =>
   thread.settledAt === null &&
   thread.settledOverride !== "settled";
 
-const isAnswer = (message: Message) =>
-  message.role === "assistant" &&
-  message.notification === undefined &&
-  message.workflowScript !== true &&
-  message.text.trim() !== "";
-
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;
-  const outbox = yield* MailOutbox.MailOutbox;
   const threads = yield* ThreadManagementService.ThreadManagementService;
 
   const reception = yield* makeThreadReception;
@@ -81,37 +66,6 @@ const make = Effect.gen(function* () {
 
   const settle = (turns: ReadonlyArray<OutboxStore.AwaitedTurn>) =>
     store.turnsSettled(turns).pipe(store.change("fromTurn.turnsSettled"));
-
-  const lastWordsIn = Effect.fn("MailFromTurn.lastWordsIn")(function* (
-    run: OrchestrationV2Run,
-    askedId: MessageId,
-  ) {
-    const { messages, turnItems } = yield* threads.getThreadRecords(
-      run.threadId,
-      ["messages", "turnItems"],
-      {
-        messageRunIds: [run.id],
-        messageRoles: ["assistant"],
-        turnItemRunIds: [run.id],
-        turnItemTypes: ["user_message", "notification", "assistant_message"],
-      },
-    );
-    const readMore = turnItems.some(
-      (item) =>
-        item.type === "notification" ||
-        (item.type === "user_message" && item.messageId !== askedId),
-    );
-    if (readMore) return null;
-    const answers = new Map(messages.filter(isAnswer).map((message) => [message.id, message]));
-    return (
-      turnItems
-        .toSorted((a, b) => a.ordinal - b.ordinal)
-        .flatMap((item) =>
-          item.type === "assistant_message" ? (answers.get(item.messageId) ?? []) : [],
-        )
-        .at(-1) ?? null
-    );
-  });
 
   const workOf = Effect.fn("MailFromTurn.workOf")(function* (
     thread: OrchestrationV2ThreadShell,
@@ -139,7 +93,6 @@ const make = Effect.gen(function* () {
     }).filter(({ runId }) => runId === undefined || since.some(({ id }) => id === runId));
     return {
       run,
-      leftOpen: openTasks.some(({ runId }) => runId === undefined || runId === run.id),
       hasQueued: since.some(({ status }) => status === "queued"),
       isRunning: since.some(({ status }) => status !== "queued" && !isTerminalRunStatus(status)),
       hasOpenTasks: openTasks.length > 0,
@@ -148,7 +101,7 @@ const make = Effect.gen(function* () {
 
   const endOf = Effect.fn("MailFromTurn.endOf")(function* (
     thread: OrchestrationV2ThreadShell,
-    { mailId, messageId, lookAt }: OutboxStore.AwaitedTurn,
+    { mailId, messageId }: OutboxStore.AwaitedTurn,
   ) {
     const { mail, hasReplied } = yield* Effect.all({
       mail: store.mail(mailId),
@@ -159,7 +112,7 @@ const make = Effect.gen(function* () {
     const askedId = MessageId.make(`${MAIL_REPLY_ID}${messageId}`);
     const work = yield* workOf(thread, askedId);
     if (work === null) return over;
-    const { run, leftOpen, hasQueued, isRunning, hasOpenTasks } = work;
+    const { run, hasQueued, isRunning, hasOpenTasks } = work;
     if (!isTerminalRunStatus(run.status)) return { is: "going_on", lookAt: null } as const;
 
     const now = yield* DateTime.now;
@@ -177,11 +130,6 @@ const make = Effect.gen(function* () {
     if (resultRun === undefined) return goesOn;
     if (resultRun.status !== "completed") return over;
 
-    const hadAllItsWords =
-      run.userMessageId === askedId && resultRun.id === run.id && !leftOpen && lookAt === null;
-    const message = hadAllItsWords ? yield* lastWordsIn(run, askedId) : null;
-    if (message !== null) return { is: "answer", message } as const;
-
     if (isRunning) return goesOn;
     const holdsUntil = DateTime.min(
       DateTime.add(resultRun.completedAt ?? now, LOOKS_AGAIN_AFTER),
@@ -190,25 +138,6 @@ const make = Effect.gen(function* () {
     return (hasQueued || hasOpenTasks) && DateTime.isLessThan(now, holdsUntil)
       ? ({ is: "going_on", lookAt: DateTime.formatIso(holdsUntil) } as const)
       : ({ is: "unanswered", mail } as const);
-  });
-
-  const carry = Effect.fn("MailFromTurn.carry")(function* (
-    { mailId }: OutboxStore.AwaitedTurn,
-    { id, threadId, text }: Message,
-  ) {
-    yield* outbox
-      .reply({
-        caller: { origin: "internal", threadId },
-        mailId,
-        said: { body: truncate(text, ANSWER_MAX_CHARS) },
-        clientRequestId: OutboxStore.turnAnswerIdOf(mailId, id),
-      })
-      .pipe(
-        Effect.catchTags({
-          MailAlreadyClosedError: () => Effect.void,
-          MailRequestReusedError: () => Effect.void,
-        }),
-      );
   });
 
   const wordsIn = Effect.fn("MailFromTurn.wordsIn")(function* (
@@ -279,10 +208,6 @@ const make = Effect.gen(function* () {
         return [{ turn, mail: end.mail }];
       case "going_on":
         yield* store.turnGoesOn(turn, end.lookAt).pipe(store.change("fromTurn.turnGoesOn"));
-        return [];
-      case "answer":
-        yield* carry(turn, end.message);
-        yield* settle([turn]);
         return [];
       case "over":
         yield* settle([turn]);

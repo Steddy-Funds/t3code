@@ -377,6 +377,9 @@ export const clickedAction = (
   action &&
   mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
 
+export const whenToReply =
+  "They read the mail. Always answer their questions there with `t3_mail`, action `reply`, even if you answered in this thread. Reply once with a result they asked for, when they must act or decide (including a question that blocks you), or with news they need now. Otherwise send nothing. No receipt, start or progress update, or report that you carried out a decision unless requested. Keep to this topic. Send other topics in their own mail when the user can act on them.";
+
 const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReplyMessageInput) => {
   const mail = `${named(title)} (${mailId})`;
   switch (writtenBy) {
@@ -390,7 +393,7 @@ const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReply
       }
       return [
         `The user answered your mail ${mail}.`,
-        "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",
+        `Do what they asked first. ${whenToReply}`,
       ];
     case "t3":
       return [

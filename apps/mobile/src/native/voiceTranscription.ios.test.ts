@@ -203,4 +203,34 @@ describe("getLocalVoiceTranscriber", () => {
     expect(dictation.commits).toEqual(["Hej igen."]);
     expect(dictation.deleted).toEqual(["file:///voice.m4a"]);
   });
+
+  it("releases the voice session on cancel even when Apple transcription hangs", async () => {
+    const hung = Promise.withResolvers<string>();
+    const entered = Promise.withResolvers<void>();
+    mocks.transcribe.mockImplementationOnce(() => {
+      entered.resolve();
+      return hung.promise;
+    });
+    const first = createDictation({ retryFailedRecording: true });
+
+    await first.controller.start();
+    const stopping = first.controller.stop();
+    await entered.promise;
+
+    first.controller.cancel();
+    await stopping;
+    expect(first.controller.currentState.phase).toBe("idle");
+    expect(first.deleted).toEqual(["file:///voice.m4a"]);
+
+    mocks.transcribe.mockResolvedValueOnce("Ny inspelning.");
+    const next = createDictation({ retryFailedRecording: true });
+    await next.controller.start();
+    expect(next.controller.currentState.phase).toBe("recording");
+    await next.controller.stop();
+    expect(next.commits).toEqual(["Ny inspelning."]);
+
+    hung.resolve("late hung text");
+    await hung.promise;
+    expect(first.commits).toEqual([]);
+  });
 });

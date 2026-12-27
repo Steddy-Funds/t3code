@@ -186,10 +186,25 @@ function writeLocal(ref: MailRef, local: Draft | null) {
   keptDrafts.write(key, local === null ? null : keptOf(local));
 }
 
+export type MailDraftSaveOutcome =
+  | {
+      readonly outcome: "saved";
+      readonly basedOn: string | null;
+      readonly savedAt: string | null;
+    }
+  | { readonly outcome: "other" };
+
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
-const saving = new Set<string>();
+const saving = new Map<string, Promise<MailDraftSaveOutcome>>();
 const paused = new Set<string>();
 const failures = new Map<string, number>();
+
+export async function awaitInFlightMailDraftSave(
+  ref: MailRef,
+): Promise<MailDraftSaveOutcome | null> {
+  const inFlight = saving.get(mailKey(ref));
+  return inFlight === undefined ? null : await inFlight;
+}
 
 export function pauseMailDraftSaves(refs: ReadonlyArray<MailRef>): () => void {
   const keys = refs.map(mailKey);
@@ -288,27 +303,20 @@ function saveIn(ref: MailRef, wait: number) {
   );
 }
 
-async function saveMailDraft(ref: MailRef): Promise<void> {
-  const key = mailKey(ref);
-  clearTimeout(timers.get(key));
-  timers.delete(key);
-  const unsaved = readLocal(ref);
-  if (!unsaved?.unsaved || saving.has(key) || paused.has(key)) return;
-  const mail = readLoadedMail(ref);
-  if (mail !== null && !localMailDraftStands(unsaved, mail)) {
-    writeLocal(ref, null);
-    return;
-  }
-  const local = savingMailDraft(unsaved);
-  writeLocal(ref, local);
-  saving.add(key);
+async function runMailDraftSave(
+  ref: MailRef,
+  key: string,
+  local: LocalMailDraft,
+  unsavedKindBy: MailReplyKind["by"] | undefined,
+  mail: MailDetail | null,
+): Promise<MailDraftSaveOutcome> {
   const save = {
     newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
     reply: local.reply,
     basedOn: local.basedOn,
     ...(mail !== null &&
     takesKind(ref, mail, local.reply) &&
-    unsaved.kind?.by !== "user" &&
+    unsavedKindBy !== "user" &&
     mailReplyHasWords(local.reply) &&
     !inBundle(ref, mail)
       ? { predictKind: true as const }
@@ -325,25 +333,30 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
     },
     { reportFailure: false, reportDefect: false },
   );
-  saving.delete(key);
   if (result._tag === "Failure" && isMailGone(squashAtomCommandFailure(result))) {
     ownDraftSaves.delete(key);
-    return writeLocal(ref, null);
+    writeLocal(ref, null);
+    return { outcome: "other" };
   }
   if (result._tag === "Failure" || result.value?.outcome === "already_sent") {
     if (result._tag === "Success") removeUnacknowledgedSave(key, attempt);
     const failed = (failures.get(key) ?? 0) + 1;
     failures.set(key, failed);
-    saveIn(ref, Math.min(RETRY_AFTER_MS * 2 ** (failed - 1), RETRY_AT_MOST_MS));
-    return;
+    if (!paused.has(key)) {
+      saveIn(ref, Math.min(RETRY_AFTER_MS * 2 ** (failed - 1), RETRY_AT_MOST_MS));
+    }
+    return { outcome: "other" };
   }
   removeUnacknowledgedSave(key, attempt);
   failures.delete(key);
+  let settled: MailDraftSaveOutcome = { outcome: "other" };
   if (result.value?.outcome === "saved") {
     if (result.value.draft !== null) {
       recordOwnSavedAt(key, result.value.draft.savedAt, true);
+      settled = { outcome: "saved", basedOn: save.basedOn, savedAt: result.value.draft.savedAt };
     } else if (isMailReplyEmpty(save.reply)) {
       recordOwnClearedFrom(key, save.basedOn, true);
+      settled = { outcome: "saved", basedOn: save.basedOn, savedAt: null };
     } else {
       const latestDraft = readLoadedMail(ref)?.draft;
       if (latestDraft != null && Equal.equals(save.reply, serverDraftReply(latestDraft))) {
@@ -366,7 +379,7 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
       bumpExternalChange(key);
     }
   }
-  if (!current?.unsaved) return;
+  if (!current?.unsaved) return settled;
   const { kind, ...draft } = current;
   const next = mailDraftAfterSave(draft, save, result.value);
   if (kind?.by === "user" && next.reply === current.reply) {
@@ -378,7 +391,28 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
       void showVerdict(ref, next, savedAt);
     }
   }
-  if (next.unsaved && !timers.has(key)) saveIn(ref, 0);
+  if (next.unsaved && !timers.has(key) && !paused.has(key)) saveIn(ref, 0);
+  return settled;
+}
+
+async function saveMailDraft(ref: MailRef): Promise<void> {
+  const key = mailKey(ref);
+  clearTimeout(timers.get(key));
+  timers.delete(key);
+  const unsaved = readLocal(ref);
+  if (!unsaved?.unsaved || saving.has(key) || paused.has(key)) return;
+  const mail = readLoadedMail(ref);
+  if (mail !== null && !localMailDraftStands(unsaved, mail)) {
+    writeLocal(ref, null);
+    return;
+  }
+  const local = savingMailDraft(unsaved);
+  writeLocal(ref, local);
+  const promise = runMailDraftSave(ref, key, local, unsaved.kind?.by, mail).finally(() => {
+    if (saving.get(key) === promise) saving.delete(key);
+  });
+  saving.set(key, promise);
+  await promise;
 }
 
 async function showVerdict(ref: MailRef, draft: LocalMailDraft, savedAt: string) {

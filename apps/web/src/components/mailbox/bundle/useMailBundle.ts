@@ -1409,7 +1409,9 @@ export function useMailBundle(
             ...entry,
             basedOn: mailDraftBasedOn(
               { environmentId, mailId: entry.mail.id },
-              readLoadedMail({ environmentId, mailId: entry.mail.id }) ?? entry.mail,
+              snapshot !== undefined
+                ? (readLoadedMail({ environmentId, mailId: entry.mail.id }) ?? entry.mail)
+                : entry.mail,
             ),
           })),
           label: chipLabel,

@@ -243,9 +243,10 @@ export function useMailReply(
         toastLeftBeforeSending({ title: mail.title, areWordsKept: true });
         return;
       }
+      const liveMail = readLoadedMail(ref);
       if (
         snapshot !== undefined &&
-        hasOutsideDraftChange(ref, snapshot.outsideBaseline, readLoadedMail(ref))
+        hasOutsideDraftChange(ref, snapshot.outsideBaseline, liveMail)
       ) {
         if (waitingSendBaselineRef.current === snapshot.outsideBaseline) {
           waitingSendBaselineRef.current = null;
@@ -291,7 +292,7 @@ export function useMailReply(
           seen,
           typed,
           kind,
-          mailDraftBasedOn(ref, readLoadedMail(ref) ?? mail),
+          mailDraftBasedOn(ref, snapshot !== undefined ? (liveMail ?? mail) : mail),
         ),
       );
     },

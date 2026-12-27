@@ -7190,4 +7190,69 @@ describe("mailbox bundles", () => {
       page.getByText("Your answer changed on another device, so it wasn't sent.").query(),
     ).toBeNull();
   });
+
+  it("waits for an in-flight local draft save before sending basedOn so the just-sent draft is cleared while keeping a concurrent remote draft", async () => {
+    {
+      const { m1 } = makeCaseIds(81);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "In-flight own autosave",
+          agent: "Release bot",
+          body: "Confirm release.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+
+      const releaseOwnSave = env.holdNextSaveDraft({ publishOnSave: false });
+      await composer.fill("Ready to ship");
+      await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+      releaseOwnSave();
+
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Ready to ship");
+      expect(env.replyCalls()[0]!.mails[0]!.basedOn).not.toBeNull();
+      expect(env.mail(m1).detail.draft).toBeNull();
+    }
+
+    {
+      const { m1 } = makeCaseIds(82);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "In-flight save hitting remote draft",
+          agent: "Deploy bot",
+          body: "Confirm deploy.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const composer = screen.getByRole("textbox", { name: "Reply to Deploy bot" });
+
+      const releaseCompetingSave = env.holdNextSaveDraft({ publishOnSave: false });
+      await composer.fill("Web deploy note");
+      await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+
+      env.draftElsewhere(m1, {
+        text: "Phone deploy note",
+        answers: {},
+        comments: [],
+        files: [],
+      });
+
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+      releaseCompetingSave();
+
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Web deploy note");
+      expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBeNull();
+      expect(env.mail(m1).detail.draft?.reply.text).toBe("Phone deploy note");
+    }
+  });
 });

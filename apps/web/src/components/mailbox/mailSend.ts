@@ -42,6 +42,7 @@ import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bun
 import { bundleVoiceOwnerKey } from "./bundle/mailBundle.logic";
 import { rememberChat } from "./mailChat";
 import {
+  awaitInFlightMailDraftSave,
   clearSentMailDraft,
   mailDraftBasedOn,
   pauseMailDraftSaves,
@@ -615,8 +616,16 @@ export function sendMailBatch({
         }
       }
 
+      const initialBasedOns = entries.map(({ mail, basedOn }) =>
+        basedOn === undefined
+          ? mailDraftBasedOn({ environmentId, mailId: mail.id }, mail)
+          : basedOn,
+      );
+      const settledSaves = await Promise.all(refs.map((ref) => awaitInFlightMailDraftSave(ref)));
+
       const mails: Array<OneMail> = [];
-      for (const { mail, lastSeen, reply, kind, basedOn } of entries) {
+      for (let index = 0; index < entries.length; index += 1) {
+        const { mail, lastSeen, reply, kind } = entries[index]!;
         const withCopies = await withMarkedCopies({
           environmentId,
           mailId: mail.id,
@@ -627,10 +636,12 @@ export function sendMailBatch({
         if (problem !== null) {
           return { state: "refused", mailId: mail.id, why: problem };
         }
+        const initialBasedOn = initialBasedOns[index] ?? null;
+        const settledSave = settledSaves[index];
         const resolvedBasedOn =
-          basedOn === undefined
-            ? mailDraftBasedOn({ environmentId, mailId: mail.id }, mail)
-            : basedOn;
+          settledSave?.outcome === "saved" && settledSave.basedOn === initialBasedOn
+            ? settledSave.savedAt
+            : initialBasedOn;
         mails.push({
           mailId: mail.id,
           messageId: MailMessageId.make(randomUUID()),

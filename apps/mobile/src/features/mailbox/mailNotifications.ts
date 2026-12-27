@@ -30,7 +30,7 @@ import {
 export type { MailArrivalNotice };
 export const mailArrivalTracker = createMailArrivalTracker();
 
-const ARRIVAL_TOAST_MS = 6_000;
+const ARRIVAL_TOAST_MS = 4_500;
 
 let activeNotice: MailArrivalNotice | null = null;
 let dismissTimer: ReturnType<typeof setTimeout> | undefined;
@@ -58,7 +58,8 @@ export function useMailArrivalNotice(): MailArrivalNotice | null {
   );
 }
 
-export function dismissMailArrivalNotice(): void {
+export function dismissMailArrivalNotice(expectedId?: string): void {
+  if (expectedId !== undefined && activeNotice?.id !== expectedId) return;
   clearTimeout(dismissTimer);
   dismissTimer = undefined;
   if (activeNotice === null) return;

@@ -115,6 +115,7 @@ function pullRequestRowStatus(entry: EnvironmentPullRequestEntry, resolve: Messa
   if (conflict) {
     return (
       <SharedTooltipTrigger
+        onlyWhenTruncated
         render={<span className="flex min-w-0 items-center gap-1" />}
         label={conflict.label}
       >
@@ -303,6 +304,7 @@ function PullRequestRowImpl({
             <>
               {matchedElsewhere ? (
                 <SharedTooltipTrigger
+                  onlyWhenTruncated
                   render={
                     <span className="flex min-w-6 items-center gap-1 overflow-hidden rounded-full border border-border/60 px-1 text-3xs" />
                   }

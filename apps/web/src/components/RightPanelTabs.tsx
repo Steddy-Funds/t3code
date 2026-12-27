@@ -1264,6 +1264,7 @@ function RightPanelTab(
               </span>
             </button>
           }
+          onlyWhenTruncated={surface.kind !== "device" || !surface.target}
           label={
             surface.kind === "device" ? (
               <DeviceTabTooltip

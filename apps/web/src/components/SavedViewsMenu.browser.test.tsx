@@ -1,3 +1,4 @@
+import "~/index.css";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -124,7 +125,7 @@ describe("SavedViewsMenu", () => {
   it("lays a right-to-left view name out right to left in the trigger and item tooltips", async () => {
     using fixture = setup();
     const { menu } = fixture;
-    const name = "مراجعات الفريق المفتوحة (الأسبوع 2)";
+    const name = "مراجعات الفريق المفتوحة (الأسبوع 2) ".repeat(2).trim();
     localStorage.setItem(
       PULL_REQUEST_SAVED_VIEWS_KEY,
       JSON.stringify([{ id: "team", name, preferences: reviewing }]),

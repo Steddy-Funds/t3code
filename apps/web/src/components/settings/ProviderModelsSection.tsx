@@ -608,6 +608,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
           render={
             <span tabIndex={0} className="flex min-w-0 items-baseline gap-2 overflow-hidden" />
           }
+          onlyWhenTruncated
           label={
             <>
               <div dir="auto">{model.name}</div>

@@ -203,6 +203,7 @@ export function ThreadAutomationsPanel(props: {
               />
             </span>
             <SharedTooltipTrigger
+              onlyWhenTruncated
               render={<div className="min-w-0 flex-1" />}
               label={
                 <>

@@ -4,6 +4,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 export function StartTruncatedPath({ path, className }: { path: string; className?: string }) {
   return (
     <SharedTooltipTrigger
+      onlyWhenTruncated
       render={
         <span
           className={cn(

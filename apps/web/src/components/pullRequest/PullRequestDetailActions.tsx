@@ -196,6 +196,7 @@ export function PullRequestResolveConflictsButton({
   const gt = useGT();
   return (
     <SharedTooltipTrigger
+      onlyWhenTruncated
       render={
         <span className="inline-flex shrink-0">
           <Button
@@ -266,6 +267,7 @@ export function PullRequestPrimaryAction({
         resolveConflicts
       ) : primaryAction === "ready" ? (
         <SharedTooltipTrigger
+          onlyWhenTruncated
           render={
             <span className="inline-flex shrink-0">
               <Button
@@ -290,6 +292,12 @@ export function PullRequestPrimaryAction({
         />
       ) : primaryAction === "enable-auto-merge" ? (
         <SharedTooltipTrigger
+          onlyWhenTruncated={
+            !mergeBlockedReason &&
+            (pendingAction === "enable-auto-merge" ||
+              inlineConfirm.isArmed("enable-auto-merge") ||
+              pendingAutoMergeLabel === autoMergeButtonLabel)
+          }
           render={
             <span className="inline-flex shrink-0">
               <Button
@@ -355,6 +363,7 @@ export function PullRequestPrimaryAction({
         />
       ) : primaryAction === "merge" ? (
         <SharedTooltipTrigger
+          onlyWhenTruncated={!mergeBlockedReason}
           render={
             <span className="inline-flex shrink-0">
               <Button
@@ -432,6 +441,7 @@ export function PullRequestApproveWorkflowsButton({
   const actionPending = pendingAction !== null;
   return (
     <SharedTooltipTrigger
+      onlyWhenTruncated
       render={
         <span className="ml-auto inline-flex shrink-0">
           <Button
@@ -545,6 +555,7 @@ export function PullRequestApproveAction({
   if (pendingComments.length > 0 || summaryStarted) {
     return (
       <SharedTooltipTrigger
+        onlyWhenTruncated
         render={
           <span className="inline-flex shrink-0">
             <Button size="xs" variant={variant} onClick={onFinishReview}>
@@ -568,6 +579,7 @@ export function PullRequestApproveAction({
     const approvedLabel = gt`You approved`;
     return (
       <SharedTooltipTrigger
+        onlyWhenTruncated={!approvalAdvisory}
         key="approved"
         render={
           <Badge
@@ -624,6 +636,7 @@ export function PullRequestApproveAction({
   const label = pending ? gt`Approving...` : armed ? gt`Confirm approve?` : approveLabel;
   return (
     <SharedTooltipTrigger
+      onlyWhenTruncated={!approvalAdvisory}
       render={
         <span className="inline-flex shrink-0">
           <Button

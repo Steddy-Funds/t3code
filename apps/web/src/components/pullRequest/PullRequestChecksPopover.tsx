@@ -98,6 +98,7 @@ function ChecksBody({
               >
                 <PullRequestCheckStatusIcon status={check.status} />
                 <SharedTooltipTrigger
+                  onlyWhenTruncated={check.description == null || check.description === check.name}
                   render={<span className="min-w-0 truncate">{check.name}</span>}
                   label={check.description ?? check.name}
                 />

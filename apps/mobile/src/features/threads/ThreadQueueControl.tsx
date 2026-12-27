@@ -296,6 +296,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                 }
                 return;
               }
+              if (threadShell?.source.fired) return;
               armAgentAwarenessLiveActivityForLocalWork({
                 environmentId: target.environmentId,
                 threadTitle: threadShell?.title ?? "",

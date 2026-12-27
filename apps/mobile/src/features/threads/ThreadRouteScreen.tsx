@@ -606,19 +606,22 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     error: detailError,
     errorBeforeConnected,
   });
-  const reopened = reopenedUnproven
-    ? reopenedThreadOutcome({
-        // A subagent opened beside the chat lives in this route's params, not on a route above.
-        alone: focused && params.inspector === undefined,
-        removed: removedByShell,
-        isLoadingConnections: !connectionsReady,
-        environmentRegistered: routeEnvironmentRuntime !== null,
-        connectionState: routeConnectionState,
-        detailStatus,
-        detailHasError,
-        thread: routeThreadShown ? selectedThread : null,
-      })
-    : "keep";
+  const fired = routeThreadShown && selectedThread.source.fired !== undefined;
+  const reopened =
+    reopening !== null && (reopenedUnproven || fired)
+      ? reopenedThreadOutcome({
+          // A subagent opened beside the chat lives in this route's params, not on a route above.
+          alone: focused && params.inspector === undefined,
+          fired,
+          removed: removedByShell,
+          isLoadingConnections: !connectionsReady,
+          environmentRegistered: routeEnvironmentRuntime !== null,
+          connectionState: routeConnectionState,
+          detailStatus,
+          detailHasError,
+          thread: routeThreadShown ? selectedThread : null,
+        })
+      : "keep";
   if (reopened === "close") {
     return (
       <ReopenedThreadClose environmentId={environmentId} threadId={ThreadId.make(threadIdRaw)} />
@@ -1191,6 +1194,7 @@ function ThreadRouteContent(
       }
       return;
     }
+    if (selectedThread.source.fired) return;
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: selectedThread.environmentId,
       threadTitle: selectedThread.title,

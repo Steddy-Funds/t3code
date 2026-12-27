@@ -867,6 +867,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       });
     }
     // Arm after send so preference reads and native Activity startup do not delay tap-frame feedback.
+    if (props.selectedThread.source.fired) return;
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: props.environmentId,
       threadTitle: props.selectedThread.title,

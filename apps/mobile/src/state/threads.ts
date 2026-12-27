@@ -1,3 +1,5 @@
+import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -129,9 +131,22 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
-export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigationThreadShellsAtom;
+function listedThreadShells(source: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>) {
+  return Atom.map(source, (threads) => threads.filter((thread) => !thread.source.fired)).pipe(
+    Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
+  );
+}
+
+export const steadyNavigationThreadShellsAtom = listedThreadShells(
+  steadyNavigationShells.navigationThreadShellsAtom,
+);
+export const navigationThreadShellsAtom = listedThreadShells(
+  environmentThreadShells.navigationThreadShellsAtom,
+);
 /** Search lists read the live rows, so a match that arrives while searching shows. */
-export const searchThreadShellsAtom = environmentThreadShells.liveNavigationThreadShellsAtom;
+export const searchThreadShellsAtom = listedThreadShells(
+  environmentThreadShells.liveNavigationThreadShellsAtom,
+);
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

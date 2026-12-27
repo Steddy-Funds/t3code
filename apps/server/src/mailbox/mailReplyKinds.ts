@@ -25,6 +25,7 @@ import {
   newestAgentSeq,
   senderKindOf,
   standsStill,
+  type UserSaid,
   userSaidWith,
 } from "./mailRecord.ts";
 import type { HeldStanding } from "./mailStanding.ts";
@@ -33,7 +34,14 @@ import { replyForSender } from "./policyAnswer.ts";
 
 export const UNDO_TIME = Duration.seconds(10);
 
-export const answered = (
+export const sameSubmittedReply = (
+  known: UserSaid,
+  { reply, kind }: Pick<MailUserMessage, "reply" | "kind">,
+) =>
+  Equal.equals(known.message.reply, reply) &&
+  Equal.equals(known.submittedKind ?? known.message.kind, kind);
+
+const answered = (
   record: MailRecord,
   message: MailUserMessage,
   undoUntil: IsoDateTime,
@@ -47,14 +55,27 @@ export const answered = (
   before: record.standing,
 });
 
-const classifyInput = (record: MailRecord, reply: MailReply) => {
-  const { standing } = record;
+const terminal = ({ standing }: MailRecord) =>
+  standing.state === "closed" &&
+  (standing.outcome === "withdrawn" || standing.outcome === "returned");
+
+export const afterUserReply = (
+  record: MailRecord,
+  message: MailUserMessage,
+  undoUntil: IsoDateTime,
+  forSender: MailReply | null,
+) => {
   if (
-    senderKindOf(record) === "t3" ||
-    (standing.state === "closed" &&
-      (standing.outcome === "withdrawn" || standing.outcome === "returned"))
+    forSender === null ||
+    terminal(record) ||
+    (message.bundle === undefined && message.kind?.is === "chat" && senderKindOf(record) !== "t3")
   )
-    return null;
+    return {};
+  return { standing: answered(record, message, undoUntil) };
+};
+
+const classifyInput = (record: MailRecord, reply: MailReply) => {
+  if (terminal(record) || senderKindOf(record) === "t3") return null;
   const user = replyForSender(reply, record.policyQuestion?.question.id ?? null);
   if (user === null || !mailReplyHasWords(user)) return null;
   const parts = [user.text, ...user.comments.map(({ text }) => text)];

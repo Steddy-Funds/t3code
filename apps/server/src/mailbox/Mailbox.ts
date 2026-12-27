@@ -86,7 +86,7 @@ import {
   userSaidWith,
   waitingOnAgent,
 } from "./mailRecord.ts";
-import { answered, makeReplyKinds, UNDO_TIME } from "./mailReplyKinds.ts";
+import { afterUserReply, makeReplyKinds, sameSubmittedReply, UNDO_TIME } from "./mailReplyKinds.ts";
 import * as MailScreener from "./MailScreener.ts";
 import { screenerChatOf } from "./mailScreenerChat.ts";
 import { incomingOf, isUsersTurn, type StoredStanding, withIncoming } from "./mailStanding.ts";
@@ -322,7 +322,7 @@ const make = Effect.gen(function* () {
   }, store.read("mailbox.closed"));
 
   const takeReply = Effect.fn("Mailbox.takeReply")(function* (
-    { mailId, messageId, lastSeen, reply, kind }: MailReplyInput["mails"][number],
+    input: MailReplyInput["mails"][number],
     {
       now,
       bundleId,
@@ -332,13 +332,10 @@ const make = Effect.gen(function* () {
       readonly bundleId: string | null;
     },
   ) {
+    const { mailId, messageId, lastSeen, reply, kind } = input;
     const record = yield* shown(mailId, now);
     const known = userSaidWith(record, messageId);
-    if (
-      known !== undefined &&
-      Equal.equals(known.message.reply, reply) &&
-      Equal.equals(known.submittedKind ?? known.message.kind, kind)
-    ) {
+    if (known !== undefined && sameSubmittedReply(known, input)) {
       return { undoUntil: known.deliverAfter, afterSend: Effect.void };
     }
     if (known !== undefined || (yield* store.mailOfMessage(messageId)) !== null) {
@@ -398,17 +395,7 @@ const make = Effect.gen(function* () {
     if (policyQuestionId !== null && replyForPolicyAgent(reply, policyQuestionId) !== null) {
       yield* store.holdForPolicyAgent(mailId, messageId, undoUntil);
     }
-    const { standing } = record;
-    const staysAsItIs =
-      forSender === null ||
-      (standing.state === "closed" &&
-        (standing.outcome === "withdrawn" || standing.outcome === "returned"));
-    const chat = !goesToSeveral && kind?.is === "chat" && senderKindOf(record) !== "t3";
-    yield* store.update(
-      said,
-      staysAsItIs || chat ? {} : { standing: answered(record, message, undoUntil) },
-      now,
-    );
+    yield* store.update(said, afterUserReply(record, message, undoUntil, forSender), now);
     const afterSend = yield* replyKinds.forSend(record, message);
     yield* store.putDraft(mailId, null);
     yield* store.event(mailId, "replied", now, { surface: sentFrom.surface, messageId });

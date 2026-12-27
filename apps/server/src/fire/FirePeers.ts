@@ -109,10 +109,17 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
       source.message.signature === undefined
         ? undefined
         : (yield* renderMessageBlock(source.message, "sig").pipe(Effect.mapError(failed))).block;
+    const fireSurface =
+      source.message.clientSurface === "desktop" ||
+      source.message.clientSurface === "web" ||
+      source.message.clientSurface === "mobile"
+        ? source.message.clientSurface
+        : undefined;
     const unsigned: PeerAttestedQuote = {
       source: quote.source,
       text: quote.text,
       author: quote.author,
+      ...(quote.clientSurface !== undefined && { clientSurface: quote.clientSurface }),
       sentAt: quote.sentAt,
       ...(focus && { focus }),
     };
@@ -197,6 +204,7 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
             to: target,
             fired: selected.fired,
             firedAt: source.fired.firedAt,
+            ...(fireSurface !== undefined && { clientSurface: fireSurface }),
             chips: capabilities.fireDesktop ? selected.chips : [],
             pictures,
             ...(records.length && { records }),

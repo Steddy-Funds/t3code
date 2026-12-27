@@ -93,6 +93,7 @@ it("recovers a legacy Siri entry and replays a lost reply only on its original s
       threadId: siri.threadId,
       messageId: siri.messageId,
       firedAt: siri.firedAt,
+      clientSurface: "mobile",
       text: siri.text,
       attachments: [],
     }),

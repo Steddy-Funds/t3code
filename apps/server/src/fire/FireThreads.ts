@@ -524,7 +524,13 @@ export const make = Effect.gen(function* () {
         });
       }
       const [record] = yield* resolver.fromPeerAttested(by.environmentId, [
-        { ...unsigned, sentAt: input.firedAt ?? unsigned.sentAt },
+        {
+          ...unsigned,
+          sentAt: input.firedAt ?? unsigned.sentAt,
+          ...(unsigned.clientSurface === undefined && input.clientSurface !== undefined
+            ? { clientSurface: input.clientSurface }
+            : {}),
+        },
       ]);
       if (
         !record ||
@@ -582,19 +588,36 @@ export const make = Effect.gen(function* () {
     ) {
       return yield* refused("The signed quote belongs to another message.");
     }
+    const clientSurface = quote.clientSurface ?? input.clientSurface;
     if (
       quote.author.createdBy !== "user" ||
       quote.signature?.verdict.is !== "valid" ||
       quote.signer?.role !== "person"
     )
-      return { record: { ...record, quote: { ...quote, chips } }, pictures, records };
+      return {
+        record: {
+          ...record,
+          quote: {
+            ...quote,
+            chips,
+            ...(clientSurface !== undefined && { clientSurface }),
+          },
+        },
+        pictures,
+        records,
+      };
     return {
       pictures,
       records,
       record: {
         ...record,
         fired: input.fired,
-        quote: { ...quote, chips, sentAt: input.firedAt ?? quote.sentAt },
+        quote: {
+          ...quote,
+          chips,
+          sentAt: input.firedAt ?? quote.sentAt,
+          ...(clientSurface !== undefined && { clientSurface }),
+        },
       },
     };
   }, Effect.mapError(failed));

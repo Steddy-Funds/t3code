@@ -123,6 +123,7 @@ export function fireSubmission(item: FireQueueItem, target: FireQueueTarget, tex
     threadId: ThreadId.make(item.threadId),
     messageId: MessageId.make(item.messageId),
     firedAt: item.firedAt,
+    clientSurface: "mobile",
     text,
     attachments: [],
   };

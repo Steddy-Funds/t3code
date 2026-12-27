@@ -134,7 +134,11 @@ it.effect.each([true, false])(
               to: { environmentId: here, threadId: input.threadId },
               id: input.messageId,
             });
-            yield* fire.send({ ...input, ...(signed && { signature }) });
+            yield* fire.send({
+              ...input,
+              clientSurface: "desktop",
+              ...(signed && { signature }),
+            });
             const request = {
               to: { environmentId: office.environmentId, title: "Export change" },
               focus: "this change",
@@ -152,7 +156,11 @@ it.effect.each([true, false])(
               text: input.text,
               focus: request.focus,
               sentAt: input.firedAt,
+              clientSurface: "desktop",
             });
+            expect(
+              messageTextForProvider(original.messages[0]!, { reviewReplies: false }),
+            ).toContain("sentFrom: desktop");
             if (signed) {
               expect(record.fired?.deliveryId).toBe(delivery.id);
               expect(record).not.toHaveProperty("forwardedFire");

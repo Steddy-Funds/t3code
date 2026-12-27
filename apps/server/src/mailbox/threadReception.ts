@@ -196,6 +196,7 @@ export const makeThreadReception = Effect.gen(function* () {
         threadId: thread.id,
         createdBy: "user",
         creationSource: surface === "mobile" ? "mobile" : "web",
+        clientSurface: surface,
         text,
         context: { version: 1, typedLength, records },
         attachments: [...attachments],

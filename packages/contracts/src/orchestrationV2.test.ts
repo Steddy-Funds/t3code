@@ -1356,6 +1356,44 @@ describe("withMessageSenderNote", () => {
       feed,
     );
     expect(ordinaryPrompt).toBe("Actually staging");
+
+    expect(
+      withMessageSenderNote(
+        { createdBy: "user", creationSource: "mobile", clientSurface: "mobile", fired: true },
+        "Check deploy",
+      ),
+    ).toContain("[T3 Code: The user fired this message from mobile.");
+    expect(
+      withMessageSenderNote(
+        {
+          createdBy: "user",
+          creationSource: "mobile",
+          clientSurface: "mobile",
+          attachments: [{ type: "file", mimeType: "audio/wav", name: "Voice.wav", sizeBytes: 100 }],
+        },
+        "",
+      ),
+    ).toBe("[T3 Code: voice note sent from mobile.]");
+    expect(
+      withMessageSenderNote(
+        { createdBy: "user", creationSource: "web", clientSurface: "desktop" },
+        "Hi",
+        {
+          keys: [
+            {
+              fingerprint: "A".repeat(40),
+              person: "Alice",
+              github: ["alice"],
+              role: "person",
+              publicKey: "pub",
+              pinnedAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+              manuallyPinned: true,
+            },
+          ],
+          overrides: [],
+        },
+      ),
+    ).toBe("[T3 Code: unsigned, from a signed-in desktop client of this environment.]\n\nHi");
   });
 });
 

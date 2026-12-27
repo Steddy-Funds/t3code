@@ -1,14 +1,18 @@
 import * as Schema from "effect/Schema";
 
 export interface MailReplyWords {
-  readonly answers: ReadonlyArray<{ readonly question: string; readonly answer: string }>;
+  readonly answers: ReadonlyArray<{
+    readonly question: string;
+    readonly answer: string;
+    readonly isNoneOfThese: boolean;
+  }>;
   readonly strayComments: ReadonlyArray<{ readonly about: string; readonly text: string }>;
   readonly typed: string;
 }
 
 const NAMED = /"(?:[^"\\]|\\.)*"/u.source;
 const PICKED = new RegExp(
-  `^- (?<question>${NAMED}): (?<answer>none of these|${NAMED}(?:, ${NAMED})*)$`,
+  `^- (?<question>${NAMED}): (?<answer>(?<none>none of these)|${NAMED}(?:, ${NAMED})*)$`,
   "u",
 );
 const TYPED = new RegExp(`^- (?<question>${NAMED}), in their own words:$`, "u");
@@ -34,19 +38,25 @@ const quotedAfter = (lines: ReadonlyArray<string>, index: number) => {
 };
 
 export const mailReplyWords = (text: string, typedLength: number): MailReplyWords => {
-  const fromT3 = text.slice(0, text.length - typedLength);
+  const typedFrom = typedLength > text.length ? text.length : text.length - typedLength;
+  const fromT3 = text.slice(0, typedFrom);
   const answers = sectionOf(fromT3, "Their answers:");
   const comments = sectionOf(fromT3, "Their comments:");
   return {
     answers: answers.flatMap((line, index) => {
-      const { question, answer = quotedAfter(answers, index) } =
-        (PICKED.exec(line) ?? TYPED.exec(line))?.groups ?? {};
-      return question === undefined ? [] : [{ question: unquoted(question), answer }];
+      const {
+        question,
+        none,
+        answer = quotedAfter(answers, index),
+      } = (PICKED.exec(line) ?? TYPED.exec(line))?.groups ?? {};
+      return question === undefined
+        ? []
+        : [{ question: unquoted(question), answer, isNoneOfThese: none !== undefined }];
     }),
     strayComments: comments.flatMap((line, index) => {
       const about = STRAY_COMMENT.exec(line)?.groups?.about;
       return about === undefined ? [] : [{ about, text: quotedAfter(comments, index) }];
     }),
-    typed: text.slice(text.length - typedLength),
+    typed: text.slice(typedFrom),
   };
 };

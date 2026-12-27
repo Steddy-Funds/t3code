@@ -78,9 +78,55 @@ describe("a mail draft", () => {
       'The document "Plan" names the file "plan.md"',
     ],
     [
+      "a document that isn't a Markdown file",
+      {
+        files: [{ path: "/a/report.pdf" }],
+        documents: [{ title: "Report", file: "report.pdf" }],
+      },
+      'The document "Report" names "report.pdf", which isn\'t a Markdown file',
+    ],
+    [
+      "an HTML page listed as a document",
+      {
+        files: [{ html: "<p>Hi</p>", name: "page.md", title: "Page", height: 200 }],
+        documents: [{ title: "Page", file: "page.md" }],
+      },
+      'The document "Page" names "page.md", which is an HTML page',
+    ],
+    [
+      "the same file listed twice in documents",
+      {
+        files: [{ path: "/a/plan.md" }],
+        documents: [
+          { title: "First", file: "plan.md" },
+          { title: "Second", file: "plan.md" },
+        ],
+      },
+      'The file "plan.md" is listed more than once in `documents`',
+    ],
+    [
       "a card without its file",
       { cards: { shots: card({ preset: "gallery", pictures: ["one.png"] }) } },
       'The card "shots" names the file "one.png"',
+    ],
+    [
+      "a card that names a picture by its path",
+      { cards: { shots: card({ preset: "gallery", pictures: ["/work/shots/one.png"] }) } },
+      '"/work/shots/one.png" is a path. Put the path of every file into `files`, such as {"path":"/work/shots/one.png"}, and only its name here: "one.png".',
+    ],
+    [
+      "a document that names a folder",
+      { documents: [{ title: "Plans", file: "docs/" }] },
+      "without a folder",
+    ],
+    [
+      "several files it doesn't have, all named at once",
+      {
+        files: [{ path: "/a/one.png" }],
+        documents: [{ title: "Plan", file: "plan.md" }],
+        cards: { shots: card({ preset: "gallery", pictures: ["one.png", "two.png"] }) },
+      },
+      'Add these to `files`, each with its `path`: "plan.md", "two.png".',
     ],
     [
       "a question on a card that isn't there",
@@ -112,6 +158,54 @@ describe("a mail draft", () => {
       { cards: { checks: card({ preset: "results", rows: [row, row] }) } },
       'Two rows of the card "checks"',
     ],
+    [
+      "a card that nothing links",
+      { cards: { checks: card({ preset: "results", rows: [row] }) } },
+      'The card "checks" isn\'t linked',
+    ],
+    [
+      "a card mentioned only in code or as an image",
+      {
+        body: "See `[Checks](card:checks)` and ![Checks](card:checks)",
+        cards: { checks: card({ preset: "results", rows: [row] }) },
+      },
+      'The card "checks" isn\'t linked',
+    ],
+    [
+      "a preview listing the same picture twice",
+      {
+        body: "See [Shots](card:shots)",
+        files: [{ path: "/a/one.png" }],
+        cards: {
+          shots: {
+            title: "Shots",
+            preview: { show: "pictures", pictures: ["one.png", "one.png"] },
+            full: { preset: "gallery", pictures: ["one.png"] },
+          },
+        },
+      },
+      'The card "shots" lists the picture "one.png" twice in its preview',
+    ],
+    [
+      "a gallery card listing the same picture twice",
+      {
+        body: "See [Shots](card:shots)",
+        files: [{ path: "/a/one.png" }],
+        cards: { shots: card({ preset: "gallery", pictures: ["one.png", "one.png"] }) },
+      },
+      'The card "shots" lists the picture "one.png" twice',
+    ],
+    [
+      "a before_after pair comparing a file with itself",
+      {
+        body: "See [Diff](card:diff)",
+        files: [{ path: "/a/one.png" }],
+        cards: {
+          diff: card({ preset: "before_after", pairs: [{ before: "one.png", after: "one.png" }] }),
+        },
+      },
+      'The card "diff" compares "one.png" with itself',
+    ],
     ["a day that doesn't exist", { deliverAt: "2026-02-30T08:00:00Z" }, "offset"],
     [
       "a file name with a folder",
@@ -120,6 +214,20 @@ describe("a mail draft", () => {
     ],
   ])("is refused with %s", (_name, fields, message) => {
     expect(() => decode({ ...draft, ...fields })).toThrow(message);
+  });
+
+  it("accepts a card linked from the body or named by a question", () => {
+    const checks = card({ preset: "results", rows: [row] });
+    expect(
+      decode({ ...draft, body: "See [Checks](card:checks).", cards: { checks } }).cards,
+    ).toBeDefined();
+    expect(
+      decode({
+        ...draft,
+        questions: [question({ card: "checks" })],
+        cards: { checks },
+      }).cards,
+    ).toBeDefined();
   });
 
   it.each([
@@ -157,14 +265,45 @@ describe("a mail draft", () => {
     const open = question({ options: [], allowCustomAnswer: true });
     expect(decode({ ...draft, questions: [open] }).questions).toEqual([open]);
   });
+
+  it("accepts .md and .markdown documents case-insensitively", () => {
+    const documents = [
+      { title: "Plan", file: "plan.MD" },
+      { title: "Notes", file: "notes.markdown" },
+    ];
+    expect(
+      decode({
+        ...draft,
+        files: [{ path: "/a/plan.MD" }, { path: "/a/notes.markdown" }],
+        documents,
+      }).documents,
+    ).toEqual(documents);
+  });
 });
 
-it("holds what the agent writes back to the same rules for questions", () => {
+it("holds what the agent writes back to the same rules for questions and documents", () => {
   const decode = Schema.decodeUnknownSync(MailSaidDraft);
   expect(decode({ body: "As you said." })).toEqual({ body: "As you said." });
   expect(() => decode({ body: "", questions: [question({ options: [] })] })).toThrow(
     "allowCustomAnswer: true",
   );
+  expect(() =>
+    decode({
+      body: "",
+      files: [{ path: "/a/shot.png" }],
+      documents: [{ title: "Shot", file: "shot.png" }],
+    }),
+  ).toThrow("isn't a Markdown file");
+  expect(() =>
+    decode({
+      body: "",
+      files: [{ path: "/a/plan.md" }],
+      documents: [
+        { title: "One", file: "plan.md" },
+        { title: "Two", file: "plan.md" },
+      ],
+    }),
+  ).toThrow("listed more than once");
 });
 
 describe("what the agent writes back", () => {

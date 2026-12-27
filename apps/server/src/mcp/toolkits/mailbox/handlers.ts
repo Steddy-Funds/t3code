@@ -1,8 +1,8 @@
 import {
   AuthSessionId,
-  MailDraft,
+  type MailDraft,
+  type MailDraftFile,
   type MailId,
-  MailSaidDraft,
   type MailThreadRef,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
@@ -10,12 +10,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Predicate from "effect/Predicate";
-import * as Record from "effect/Record";
-import * as SchemaIssue from "effect/SchemaIssue";
 
 import * as ServerConfig from "../../../config.ts";
+import { isHtmlFile } from "../../../htmlRender/HtmlRender.ts";
 import * as MailOutbox from "../../../mailbox/MailOutbox.ts";
+import { mailScreenedIn } from "../../../mailbox/mailScreenerChat.ts";
+import * as MailScreening from "../../../mailbox/MailScreening.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -27,9 +27,11 @@ import {
   unavailable,
 } from "../../threadAccess.ts";
 import { mailFilePath } from "./mailFilePath.ts";
+import { attachedPage, attachedPath, checkedDraft, checkedSaid, given } from "./mailToSend.ts";
 import { makeSandboxMailFiles } from "./sandboxMailFile.ts";
 import {
   MAIL_READ_ACTIONS,
+  type MailScreenParameters,
   type MailSendParameters,
   type MailThread,
   MailboxToolkit,
@@ -63,6 +65,59 @@ const toFailure = (error: OutboxError) => {
   }
 };
 
+const toScreeningFailure = (
+  error: Effect.Error<ReturnType<MailScreening.MailScreening["Service"]["decide"]>>,
+) => {
+  switch (error._tag) {
+    case "MailNotYoursToScreenError":
+      return new OrchestratorMcpFailure({ code: "capability_denied", message: error.message });
+    case "MailScreenedAlreadyError":
+    case "MailNotToBundleError":
+    case "MailQuestionRefusedError":
+    case "MailNotToReturnError":
+      return invalid(error.message);
+    default:
+      return new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
+  }
+};
+
+const verdictOf = (
+  { environmentId }: McpInvocationContext.McpInvocationScope,
+  {
+    action,
+    question,
+    userWords,
+    saidIn,
+    note,
+    with: mailIds,
+    title,
+    message,
+  }: MailScreenParameters,
+): Effect.Effect<MailScreening.MailVerdict, OrchestratorMcpFailure> => {
+  if (action === "admit") {
+    return Effect.succeed({ action, ...(question === undefined ? {} : { question }) });
+  }
+  if (question !== undefined) {
+    return Effect.fail(invalid("A `question` goes with `admit` only."));
+  }
+  if (action === "bundle") {
+    return mailIds === undefined || title === undefined
+      ? Effect.fail(invalid("Pass `with` and `title` to bundle a mail, or admit it."))
+      : Effect.succeed({ action, mailIds, title, ...(message === undefined ? {} : { message }) });
+  }
+  if (userWords === undefined || saidIn === undefined) {
+    return Effect.fail(
+      invalid("Pass `userWords` and `saidIn` to return a mail. You have no such words: admit it."),
+    );
+  }
+  return Effect.succeed({
+    action,
+    userWords,
+    saidIn: { ...saidIn, environmentId: saidIn.environmentId ?? environmentId },
+    ...(note === undefined ? {} : { note }),
+  });
+};
+
 const NO_SECOND_MAIL =
   "If an earlier try with this `clientRequestId` got through, `t3_mail` list shows it: don't send it again.";
 
@@ -87,7 +142,7 @@ const toWriteFailure = (
   const at = passed?.findIndex((file) => "path" in file && file.path === error.path) ?? -1;
   const named = asked?.[at];
   return invalid(
-    named === undefined
+    named === undefined || !("path" in named)
       ? "Nothing was sent: one of the files couldn't be read."
       : `Nothing was sent: the file \`${named.path}\` couldn't be read.`,
   );
@@ -137,15 +192,6 @@ const threadRef = Effect.fnUntraced(function* (
   return { environmentId, threadId };
 });
 
-const issueText = SchemaIssue.makeFormatterDefault();
-
-const refusal = (issue: SchemaIssue.Issue) => invalid(`Nothing was sent. ${issueText(issue)}`);
-
-type Given<Fields> = { [Key in keyof Fields]?: Exclude<Fields[Key], undefined> };
-
-const given = <Fields extends object>(fields: Fields) =>
-  Record.filter({ ...fields }, Predicate.isNotUndefined) as Given<Fields>;
-
 const summary = ({ id, title, kind, sentAt, status }: MailOutbox.SentMail) => ({
   mailId: id,
   title,
@@ -156,22 +202,29 @@ const summary = ({ id, title, kind, sentAt, status }: MailOutbox.SentMail) => ({
 
 const messageOf = (message: MailOutbox.SentMailMessage) => {
   if (message.by === "user") {
-    const { by, at, reply, delivery } = message;
-    return { by, at, reply: { ...reply, files: reply.files.map(({ name }) => name) }, delivery };
+    const { by, at, reply, delivery, bundle } = message;
+    return {
+      by,
+      at,
+      reply: { ...reply, files: reply.files.map(({ name }) => name) },
+      delivery,
+      ...given({ bundle }),
+    };
   }
-  const { by, seq, at, body, questions, combined, actions, files } = message;
+  const { by, seq, at, body, questions, combined, actions, documents, cards, files } = message;
   return {
     by,
     seq,
     at,
     body,
-    ...given({ questions, combined, actions }),
+    ...given({ questions, combined, actions, documents, cards }),
     files: files.map(({ name, caption }) => ({ name, ...given({ caption }) })),
   };
 };
 
 const make = Effect.gen(function* () {
   const outbox = yield* MailOutbox.MailOutbox;
+  const screening = yield* MailScreening.MailScreening;
   const projects = yield* ProjectService.ProjectService;
   const sandboxFiles = yield* makeSandboxMailFiles;
   const context = yield* Effect.context<
@@ -195,10 +248,12 @@ const make = Effect.gen(function* () {
 
   const partsOf = Effect.fnUntraced(function* (
     caller: Caller,
-    { questions, combined, actions, files }: SaidParameters,
+    { questions, combined, actions, documents, cards, panel, files }: SaidParameters,
   ) {
     const sandbox = sandboxOf(caller.scope);
-    const checkout = files === undefined ? null : yield* checkoutOf(caller);
+    const needsCheckout =
+      (files?.some((file) => "path" in file) ?? false) || (panel != null && "path" in panel);
+    const checkout = needsCheckout ? yield* checkoutOf(caller) : null;
     const here = (path: string) =>
       sandbox === undefined
         ? mailFilePath({
@@ -207,13 +262,26 @@ const make = Effect.gen(function* () {
             anywhere: caller.limits.runtimeMode === "full-access",
           }).pipe(Effect.provideContext(context))
         : sandboxFiles.copyHere(sandbox, path);
-    const attached = yield* Effect.forEach(files ?? [], ({ path, name, caption, group, mobile }) =>
-      Effect.map(here(path), (file) => ({
-        path: file.path,
-        ...given({ name: name ?? file.name, caption, group, mobile }),
-      })),
-    );
-    return given({ questions, combined, actions, files: files && attached });
+    const attachFile = Effect.fnUntraced(function* (
+      file: NonNullable<SaidParameters["files"]>[number],
+    ): Effect.fn.Return<MailDraftFile, OrchestratorMcpFailure> {
+      return "html" in file ? attachedPage(file) : attachedPath(file, yield* here(file.path));
+    });
+    const attached = yield* Effect.forEach(files ?? [], attachFile);
+    const parts = given({
+      questions,
+      combined,
+      actions,
+      documents,
+      cards,
+      files: files && attached,
+    });
+    if (!panel || "html" in panel) return { ...parts, ...given({ panel }) };
+    const file = yield* here(panel.path);
+    if (!isHtmlFile(sandbox === undefined ? file.path : panel.path)) {
+      return yield* invalid("Pass a .html file for the panel, or pass its HTML.");
+    }
+    return { ...parts, panel: { ...panel, path: file.path } };
   });
 
   const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {
@@ -224,21 +292,21 @@ const make = Effect.gen(function* () {
       askedIn: userAskedIn === undefined ? Effect.undefined : threadRef(caller, userAskedIn),
       parts: partsOf(caller, input),
     }).pipe(mindfulOfRetries(clientRequestId));
-    return yield* MailDraft.makeEffect({
+    return yield* checkedDraft({
       title,
       body,
       kind,
       questions: [],
       ...given({ risk, amount, deliverAt, about: about && refs, userAskedIn: askedIn }),
       ...parts,
-    }).pipe(Effect.mapError(refusal));
+    });
   });
 
   const saidOf = Effect.fnUntraced(function* (caller: Caller, body: string, parts: SaidParameters) {
-    return yield* MailSaidDraft.makeEffect({
+    return yield* checkedSaid({
       body,
       ...(yield* partsOf(caller, parts).pipe(mindfulOfRetries(parts.clientRequestId))),
-    }).pipe(Effect.mapError(refusal));
+    });
   });
 
   const requireMailId = (mailId: MailId | undefined) =>
@@ -294,7 +362,7 @@ const make = Effect.gen(function* () {
             const mailId = yield* requireMailId(input.mailId);
             if (input.action === "withdraw") {
               const mail = yield* outbox
-                .withdraw({ caller, mailId })
+                .withdraw({ caller, mailId, ...given({ reason: input.reason }) })
                 .pipe(Effect.mapError(toFailure));
               return { mail: summary(mail) };
             }
@@ -317,6 +385,24 @@ const make = Effect.gen(function* () {
           }),
         { linkedCallers: "allowed" },
       ),
+    ),
+    t3_mail_screen: McpToolAccess.actsAsCaller((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const { thread } = scope;
+        const mailId = thread === undefined ? null : mailScreenedIn(thread.threadId);
+        if (thread === undefined || mailId === null) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only the side chat that was given a mail to screen may use this tool.",
+          });
+        }
+        const verdict = yield* verdictOf(scope, input);
+        yield* screening
+          .decide({ by: thread.threadId, mailId, verdict })
+          .pipe(Effect.mapError(toScreeningFailure));
+        return { next: "Done. End your turn." };
+      }),
     ),
   } satisfies McpToolAccess.Handlers<typeof MailboxToolkit.tools>;
 });

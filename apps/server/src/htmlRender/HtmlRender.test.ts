@@ -7,10 +7,12 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import { HttpServerResponse } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 import { TestClock } from "effect/testing";
@@ -101,6 +103,36 @@ describe("HtmlRender", () => {
       for (const html of [`<img src="${png}">`, `<p title="<head>">"${png}"</p>`]) {
         const error = yield* htmlRender.prepare(html, false).pipe(Effect.flip);
         expect(error._tag, html).toBe("HtmlRenderLocalImagesDeniedError");
+      }
+      for (const html of [
+        `<img src="${png}">`,
+        `<p title="<head>"><img src="${png}"></p>`,
+        `<html title="<head>"><img src="${png}"></html>`,
+        `<script>const path = "${png}"</script>`,
+      ]) {
+        const error = yield* htmlRender
+          .prepare(html, false, { composerPanel: true })
+          .pipe(Effect.flip);
+        expect(error._tag, `panel: ${html}`).toBe("HtmlRenderLocalImagesDeniedError");
+      }
+      // Panel bootstrap lands in a real <head> ahead of attribute-trapped <head> tags, so a
+      // quoted path in text content stays literal text and is never read or inlined.
+      for (const html of [
+        `<p title="<head>">"${png}"</p>`,
+        `<html title="<head>">"${png}"</html>`,
+      ]) {
+        for (const localImages of [false, true]) {
+          const prepared = yield* htmlRender.prepare(html, localImages, { composerPanel: true });
+          const headEnd = prepared.indexOf("</head>");
+          expect(headEnd, `panel(${localImages}): ${html}`).toBeGreaterThan(-1);
+          const body = prepared.slice(headEnd + "</head>".length);
+          expect(body, `panel(${localImages}): ${html}`).toContain(`"${png}"`);
+          expect(body, `panel(${localImages}): ${html}`).not.toContain("data:");
+          expect(prepared, `panel(${localImages}): ${html}`).not.toContain("data:image/");
+          expect(prepared, `panel(${localImages}): ${html}`).not.toContain(
+            Base64.encode(PNG_BYTES),
+          );
+        }
       }
       yield* htmlRender.prepare(`<div title="Saved to '/t3-missing/a.png'"></div>`, false);
     }).pipe(Effect.provide(layerTest)),
@@ -380,6 +412,49 @@ describe("HtmlRender", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("publishes a composer panel page without recording it in the timeline", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const config = yield* ServerConfig.ServerConfig;
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const threadId = ThreadId.make("thread-composer-panel");
+      yield* mcpSessions.set({
+        environmentId: EnvironmentId.make("composer-panel-environment"),
+        threadId,
+        providerSessionId: "panel-credential",
+        providerInstanceId: ProviderInstanceId.make("claude"),
+        endpoint: "http://localhost:8311/mcp",
+        authorizationHeader: "Bearer panel-token",
+        browserToolsAvailable: false,
+      });
+
+      const page = { html: "<p>Pick an option</p>", title: "  Options  ", height: 900 };
+      const reference = yield* htmlRender.publish({
+        localImages: true,
+        threadId,
+        ...page,
+        recordInTimeline: false,
+      });
+
+      expect(reference).toEqual({
+        attachmentId: expect.stringMatching(/^pending-/),
+        title: "Options",
+        height: 384,
+      });
+      const stored = resolveAttachmentPathById({
+        attachmentsDir: config.attachmentsDir,
+        attachmentId: reference.attachmentId,
+      });
+      expect(stored?.endsWith(".html")).toBe(true);
+      const html = yield* fileSystem.readFileString(stored ?? "");
+      expect(html).toContain('<style id="t3-theme">');
+      expect(html).toContain('http-equiv="Content-Security-Policy"');
+      expect(html).toContain("<p>Pick an option</p>");
+      expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("publishes a page from an .html file as a snapshot that path calls recover", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -591,18 +666,82 @@ describe("HtmlRender", () => {
     }).pipe(Effect.scoped, Effect.provide(layerHtmlRender("/t3-missing/browser"))),
   );
 
-  it.effect("does not try a drawing again that ended in a defect", () =>
+  it.effect("draws a mail's page, and a panel while a thread holds it", () =>
     Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const config = yield* ServerConfig.ServerConfig;
+      const sql = yield* SqlClient.SqlClient;
+      const stillCopies = yield* StillCopies.StillCopies;
+      const panel = path.join(config.attachmentsDir, `thread-1-${PAGE_ID}-html.html`);
+      const mailFile = path.join(config.stateDir, "a".repeat(64));
+      for (const file of [panel, mailFile]) yield* fileSystem.writeFileString(file, "<p>Red</p>");
+
+      yield* recordPage("thread-1", "thread-1-another-html");
+      expect(yield* stillCopies.layouts(panel)).toBe("never");
+      yield* sql`
+        UPDATE orchestration_v2_projection_threads SET payload_json = ${JSON.stringify({
+          composerPanel: { panel: { page: { attachmentId: path.basename(panel, ".html") } } },
+        })}
+      `;
+      expect(yield* stillCopies.layouts(panel)).toBe("later");
+
+      expect(yield* stillCopies.layouts(mailFile)).toBe("never");
+      expect(yield* stillCopies.layouts(mailFile, "mail")).toBe("later");
+      yield* TestClock.adjust("30 seconds");
+      yield* fileSystem.truncate(mailFile, 33 * 1024 * 1024);
+      expect(yield* stillCopies.layouts(mailFile, "mail")).toBe("never");
+    }).pipe(Effect.scoped, Effect.provide(layerHtmlRender("/t3-missing/browser"))),
+  );
+
+  it.effect("does not try a drawing again that ended in a defect", () => {
+    let tries = 0;
+    return Effect.gen(function* () {
       const path = yield* Path.Path;
       const config = yield* ServerConfig.ServerConfig;
       const stillCopies = yield* StillCopies.StillCopies;
       const page = path.join(config.attachmentsDir, `thread-1-${PAGE_ID}-html.html`);
       yield* stillCopies.draw(page);
       expect(yield* stillCopies.layouts(page)).toBe("never");
+      yield* stillCopies.draw(page);
+      yield* Effect.yieldNow;
+      expect(tries).toBe(1);
     }).pipe(
       Effect.scoped,
-      Effect.provide(layerHtmlRender(undefined, Effect.die("The drawing broke."))),
-    ),
+      Effect.provide(
+        layerHtmlRender(
+          undefined,
+          Effect.suspend(() => {
+            tries += 1;
+            return Effect.die("The drawing broke.");
+          }),
+        ),
+      ),
+    );
+  });
+
+  it.effect("draws the page that someone looks at before the others that wait", () =>
+    Effect.gen(function* () {
+      const turns = yield* Queue.unbounded<void>();
+      yield* Effect.gen(function* () {
+        const stillCopies = yield* StillCopies.StillCopies;
+        for (const page of ["first", "second", "third"]) yield* stillCopies.draw(page, "mail");
+        const answered: Array<string> = [];
+        const looks = yield* Effect.forEach(["third", "second"], (page) =>
+          stillCopies.layouts(page, "mail").pipe(
+            Effect.tap(() => Effect.sync(() => answered.push(page))),
+            Effect.forkScoped,
+          ),
+        );
+        yield* Effect.yieldNow;
+        yield* Queue.offerAll(turns, [undefined, undefined, undefined]);
+        yield* Fiber.joinAll(looks);
+        expect(answered).toEqual(["third", "second"]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerHtmlRender(undefined, Effect.as(Queue.take(turns), Option.none()))),
+      );
+    }),
   );
 
   it.live("draws a page's still copy without its scripts, frames and links", (ctx) =>
@@ -638,6 +777,38 @@ describe("HtmlRender", () => {
           expect(markup).not.toMatch(/<script|<iframe|example\.com/);
         }
         return undefined;
+      }).pipe(Effect.scoped, Effect.provide(layerHtmlRender(executable)));
+      return undefined;
+    }),
+  );
+
+  it.live("draws a mail's panel under the policy it has when open", (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+      yield* Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const stillCopies = yield* StillCopies.StillCopies;
+        const html = `<!doctype html><p>Pick a day</p><i id="refused"></i><script>
+          document.addEventListener("securitypolicyviolation", (event) => {
+            document.getElementById("refused").textContent += event.effectiveDirective + " ";
+          });
+          fetch("https://t3-missing.invalid/").catch(() => {});
+        </script><img alt="" src="https://t3-missing.invalid/a.png">`;
+        const refusedAs = Effect.fnUntraced(function* (origin: "mail" | "mail-panel") {
+          const page = path.join(stateDir, origin);
+          yield* fileSystem.writeFileString(page, html);
+          yield* stillCopies.layouts(page, origin);
+          const { copies } = Option.getOrThrow(yield* stillCopies.copies(page, origin));
+          return copies.map((copy) => {
+            const written = /<i id="refused">([^<]*)<\/i>/.exec(copy.join(""))?.[1];
+            return written?.trim().split(" ").toSorted();
+          });
+        });
+        expect(yield* refusedAs("mail-panel")).toEqual([["connect-src", "img-src"]]);
+        expect(yield* refusedAs("mail")).toEqual([[""]]);
       }).pipe(Effect.scoped, Effect.provide(layerHtmlRender(executable)));
       return undefined;
     }),

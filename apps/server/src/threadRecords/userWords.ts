@@ -1,4 +1,4 @@
-import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts";
+import type { OrchestrationV2ConversationMessage, OrchestrationV2Run } from "@t3tools/contracts";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import {
   replaceComposerContextReferences,
@@ -13,6 +13,18 @@ import { mailReplyWords } from "../mailbox/mailReplyWords.ts";
  * they attached, the title of a page they pointed at. Two marks keep those apart, so that none of
  * it can pass as something the user said: a line starting with ">", and ⟦a label⟧.
  */
+
+export const ASYNC_ANSWER = "async-answer:";
+
+export const isUserMessage = (message: OrchestrationV2ConversationMessage) =>
+  message.role === "user" &&
+  message.createdBy === "user" &&
+  message.context?.guest === undefined &&
+  message.scheduledTaskId === undefined;
+
+/** Queued, or taken out of the queue: its message can still change, or was never sent. */
+export const isUnsent = (run: OrchestrationV2Run) =>
+  run.status === "queued" || (run.status === "cancelled" && run.startedAt === null);
 
 const TYPED_CHARS = 12_000;
 const COMMENT_CHARS = 4_000;

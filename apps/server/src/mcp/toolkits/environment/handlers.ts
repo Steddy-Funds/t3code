@@ -30,6 +30,7 @@ import * as HostProcesses from "../../../resourceTelemetry/HostProcesses.ts";
 import * as ProcessOwnership from "../../../resourceTelemetry/ProcessOwnership.ts";
 import * as ThreadResources from "../../../resourceTelemetry/ThreadResources.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
+import { isScreeningChatOfOther } from "../../../mailbox/mailScreenerChat.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
@@ -395,7 +396,9 @@ export const layer = McpToolAccess.toLayer(
         ([threadId, totals]) =>
           caller.threads.getThreadShell(threadId).pipe(
             Effect.map((shell) =>
-              shell === null || shell.deletedAt !== null
+              shell === null ||
+              shell.deletedAt !== null ||
+              isScreeningChatOfOther(caller.caller?.id, threadId)
                 ? []
                 : [{ threadId, title: shell.title, usage: totals }],
             ),

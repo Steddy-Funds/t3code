@@ -30,6 +30,7 @@ import {
   t3SystemAppend,
   withDevices,
 } from "./run.ts";
+import { MailId } from "@t3tools/contracts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
@@ -165,6 +166,49 @@ const failed = (expect: Parameters<typeof gradeSample>[0], run: SampleRun) =>
   gradeSample(expect, run)
     .filter((check) => !check.pass)
     .map((check) => check.check);
+
+it("accepts any name for a phone picture that the file itself goes by", () => {
+  const pairs = {
+    calls: [
+      {
+        tool: "t3_mail_send",
+        args: { files: [{ path: "~cart-desktop.png", mobile: { $nameOf: "~cart-mobile.png" } }] },
+      },
+    ],
+  };
+  const sent = (mobile: string, name?: string): SampleRun => ({
+    calls: [
+      {
+        step: 0,
+        tool: "t3_mail_send",
+        input: {
+          files: [
+            { path: "shots/cart-desktop.png", mobile },
+            { path: "shots/cart-mobile.png", ...(name !== undefined && { name }) },
+          ],
+        },
+      },
+    ],
+    text: "",
+    stopReason: "end_turn",
+  });
+  assert.deepEqual(failed(pairs, sent("cart-mobile.png")), []);
+  assert.deepEqual(failed(pairs, sent("Cart on a phone", "Cart on a phone")), []);
+  assert.lengthOf(failed(pairs, sent("cart-mobile")), 1);
+  assert.lengthOf(failed(pairs, sent("cart-mobile.png", "Cart on a phone")), 1);
+  assert.lengthOf(failed(pairs, sent("cart-desktop.png")), 1);
+});
+
+it("fails a sample that ran out of steps when the case only forbids things", () => {
+  const forbids = { notCalls: ["t3_mail"], maxCalls: { Bash: 2 } };
+  const run = { calls: [{ step: 0, tool: "Bash", input: { command: "ls" } }], text: "" };
+  const cutOff = { ...run, stopReason: "max_steps" };
+  assert.deepEqual(failed(forbids, cutOff), ["ended within its steps"]);
+  assert.deepEqual(failed({ anyOf: [forbids] }, cutOff), ["anyOf"]);
+  assert.deepEqual(failed(forbids, { ...run, stopReason: "end_turn" }), []);
+  assert.deepEqual(failed({ ...forbids, calls: [{ tool: "Bash" }] }, cutOff), []);
+  assert.isFalse(failedEarly(forbids, cutOff));
+});
 
 it("passes a good run and names every rule a bad run breaks", () => {
   const expect = {
@@ -319,6 +363,7 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
     child.t3.map((tool) => tool.name),
     "mcp__t3-code__unwatch_pull_request",
   );
+  assert.notInclude(deferred, "mcp__t3-code__t3_mail_screen");
   const reminders = buildMessages(makeSample(childCase, base))[0]?.content.map((b) => b.text);
   assert.equal(reminders?.[0], "<system-reminder>\n# currentDate\n</system-reminder>");
   assert.include(reminders?.[1], "Current branch: fix/date-format");
@@ -516,6 +561,104 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
     const mocked = yield* call("e", "ci_rerun", { number: 7 });
     assert.isTrue(mocked.is_error);
     assert.include(String(mocked.content), "rate limit");
+  }).pipe(Effect.provide(FetchHttpClient.layer)),
+);
+
+it.effect("a mail is refused for the files it names as T3 refuses it", () =>
+  Effect.gen(function* () {
+    const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+    const mocks = { t3_mail_send: { next: "Go on." }, t3_mail: { next: "Go on." } };
+    const setup = { ...childCase.setup, role: "top" as const, priorTurns: [], mocks };
+    const sample = makeSample({ ...childCase, setup }, base);
+    sample.tools.push({ name: "mcp__t3-code__t3_mail_send" }, { name: "mcp__t3-code__t3_mail" });
+    const config = {
+      apiKey: "",
+      model: "claude-sonnet-5-5",
+      effort: "high",
+      maxSteps: 6,
+      shellModel: "claude-haiku-5-5",
+    } as const;
+    const call = (name: string, input: Record<string, unknown>) =>
+      answerToolCall(sample, config, {
+        type: "tool_use",
+        id: name,
+        name: `mcp__t3-code__${name}`,
+        input: normalizeToolInput(`mcp__t3-code__${name}`, input),
+      });
+    const shots = (picture: string) => ({
+      body: "See [Checkout](card:checkout).",
+      cards: {
+        checkout: {
+          title: "Checkout",
+          preview: { show: "pictures", pictures: [picture] },
+          full: { preset: "gallery" },
+        },
+      },
+    });
+    const mail = { title: "Ship it?", kind: "decision", about: [{ threadId: "t-1" }] };
+    const files = [{ path: "/work/shots/after.png", mobile: null }];
+
+    const byPath = yield* call("t3_mail_send", { ...mail, ...shots("/work/shots/after.png") });
+    assert.isTrue(byPath.is_error);
+    assert.include(String(byPath.content), "Invalid parameters for tool 't3_mail_send'");
+    assert.include(String(byPath.content), '"/work/shots/after.png" is a path.');
+
+    const withoutFile = yield* call("t3_mail_send", { ...mail, ...shots("after.png") });
+    assert.isTrue(withoutFile.is_error);
+    assert.include(String(withoutFile.content), 'Nothing was sent. The card "checkout" names');
+
+    const reply = { action: "reply", mailId: "3f0b7c1e-5d2a-4a86-9f0e-8b1c2d3e4f50" };
+    assert.isTrue((yield* call("t3_mail", { ...reply, ...shots("after.png") })).is_error);
+
+    const panel = { title: "Picker", height: 140, html: "<button>Pick</button>" };
+    assert.isNotTrue(
+      (yield* call("t3_mail_send", { ...mail, ...shots("after.png"), files, panel })).is_error,
+    );
+    assert.isNotTrue(
+      (yield* call("t3_mail", { ...reply, ...shots("after.png"), files, panel })).is_error,
+    );
+    assert.isNotTrue((yield* call("t3_mail", { ...reply, body: "Clear.", panel: null })).is_error);
+    assert.isNotTrue((yield* call("t3_mail", { action: "list" })).is_error);
+  }).pipe(Effect.provide(FetchHttpClient.layer)),
+);
+
+it.effect("a returned or withdrawn mail takes no reply, as in T3", () =>
+  Effect.gen(function* () {
+    const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+    const mailId = MailId.make("3f0b7c1e-5d2a-4a86-9f0e-8b1c2d3e4f50");
+    const callIn = (outcome: "returned" | "withdrawn", input: Record<string, unknown>) => {
+      const closedMail = { mailId, title: "Ship it?", body: "", questions: [], outcome, wrote: "" };
+      const mocks = { t3_mail: { next: "Go on." } };
+      const setup = { role: "top" as const, mocks, closedMail };
+      const sample = makeSample({ ...childCase, setup }, base);
+      sample.tools.push({ name: "mcp__t3-code__t3_mail" });
+      return answerToolCall(
+        sample,
+        {
+          apiKey: "",
+          model: "claude-sonnet-5-5",
+          effort: "high",
+          maxSteps: 6,
+          shellModel: "claude-haiku-5-5",
+        },
+        { type: "tool_use", id: "m", name: "mcp__t3-code__t3_mail", input },
+      );
+    };
+    const reply = { action: "reply", mailId, body: "Will do." };
+
+    const returned = yield* callIn("returned", reply);
+    assert.isTrue(returned.is_error);
+    assert.equal(returned.content, "This mail is already closed (returned).");
+    assert.isTrue((yield* callIn("returned", { action: "withdraw", mailId })).is_error);
+
+    const withdrawn = yield* callIn("withdrawn", reply);
+    assert.isTrue(withdrawn.is_error);
+    assert.equal(withdrawn.content, "This mail is already closed (withdrawn).");
+    assert.isNotTrue((yield* callIn("withdrawn", { action: "withdraw", mailId })).is_error);
+
+    const another = "9b2e6d40-1c7f-4e35-8a90-6f1d2c3b4a59";
+    assert.isNotTrue((yield* callIn("returned", { ...reply, mailId: another })).is_error);
+    assert.isNotTrue((yield* callIn("returned", { action: "read", mailId })).is_error);
   }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
 

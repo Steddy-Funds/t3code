@@ -1479,6 +1479,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Granskade mejl",
+  "085f0e8f5963f035": "Försökte granska mejl",
   "f3bc0766ea1bd8df": "Listade mejl",
   "3c16b46f6baa45a2": "Försökte lista mejl",
   "1e6e81e23532c670": [
@@ -1541,6 +1543,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Erbjöd en svarspanel",
+  "1423a7fb06d9a3aa": "Försökte erbjuda en svarspanel",
   "e4a7f1518d581cbb": "Erbjöd snabbåtgärder",
   "bc2470c18eff3d91": "Försökte erbjuda snabbåtgärder",
   "2fdb19ea67ff5c1b": [
@@ -6185,6 +6189,7 @@
   "465f0a0a3fb6f95c": "Skicka bilagor",
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
+  "252a970cda78155f": "Erbjud en svarspanel",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
   "852432dcf5037edc": "Skicka ett mejl",
   "10501b2cd3dcfe70": "Kontrollera mejl",
@@ -10852,7 +10857,6 @@
   "0db22157fa1b6642": ["Kunde inte signera: ", ["detail"]],
   "9c0782995b0d8fff": "Den här servern tar bara emot signerade meddelanden. Öppna T3 Code på din Mac för att signera.",
   "bb08ca42d9d727c3": "Den här servern tar bara emot signerade meddelanden. Konfigurera en signeringsnyckel för att skicka.",
-  "a2275bcd62ba9730": "Skicka osignerat",
   "e5a18038a282eb1c": "Identitetsinställningar",
   "40e1974e273b1144": ["Färdighet ", ["label"]],
   "0b63f56d3b1ca80b": "Ingen beskrivning finns för den här färdigheten.",
@@ -13402,11 +13406,23 @@
   "e3ab2e2511c53475": "Skickar",
   "fa0a5b9eecf63d72": "Filer laddas fortfarande upp",
   "f31917b6fa995267": "Skicka",
+  "a0d2096ba137d22e": "Policyagent",
   "cd510d9826cff631": "Fråga",
+  "49702871e455a897": [
+    "Ditt svar till policyagenten väntar: ",
+    ["machine"],
+    " tar bara emot signerade meddelanden"
+  ],
+  "c54dc0fa767cb72e": "Ditt svar till policyagenten väntar: en annan dator tar bara emot signerade meddelanden",
+  "423827d3744cf016": ["Väntar: ", ["machine"], " tar bara emot signerade meddelanden"],
+  "5d3d4b252aab7ce2": "Väntar: en annan dator tar bara emot signerade meddelanden",
   "cd3b0a50129211f8": ["Går till ", ["machine"], " när den är tillbaka"],
   "ae71490018d87d78": "Gick till trådens nya plats",
   "b71e29e3014e6d88": "Det nådde ingen: tråden är borttagen",
   "0635f8341438f70c": ["Väntar här tills ", ["agent"], " tittar"],
+  "78c914f97bf4e27a": "Väntar på policytråden",
+  "c82ef99a8f6971aa": "Ditt svar till policyagenten gick till trådens nya plats",
+  "ab95500267090c4c": "Ditt svar till policyagenten nådde ingen: dess tråd är borttagen",
   "b54f1f020eab0cbe": "Detaljer om förfrågan",
   "7f8c6929439f7ed5": "Extern",
   "98c079c44da88468": ["kallar sig ", ["name"]],
@@ -13448,6 +13464,7 @@
       }
     ]
   ],
+  "6d92cdcdc5fbbfdf": ["Går till din policytråd, inte till ", ["agent"]],
   "d81bca7296f8b278": "Inget av dessa",
   "b5f87080ee35357e": ["Välj minst ", ["count"]],
   "65ad422d24f5314e": "Välj alla som passar",
@@ -13482,6 +13499,26 @@
     ]
   },
   "d3cefa3c951eb2b9": "Skrivs…",
+  "dce884789b47e43e": "Besvarat av din policyagent",
+  "2158db48a0c156f1": "Visa mindre",
+  "125c28af399d3808": "Visa mer",
+  "b0a5a385a1dced6b": "Öppna meddelandet",
+  "741d82c66cd14736": [
+    "Besvarat av din policyagent, med dina ord: \"",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "\""
+  ],
+  "fd916ff47fbf57a4": [
+    "Policyagentens anteckning: \"",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "\""
+  ],
   "2d975d1454c5c380": "Skickat",
   "a698bedbffaa97c1": ["”", ["label"], "” skickat"],
   "d81f4ac87ffbe784": "Brevlådan är offline",
@@ -18585,7 +18622,7 @@
       "c": "Mer info"
     }
   ],
-  "b98758fde5f1896b": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan T3 Code är öppen.",
+  "688506ecf5d05c39": "Systemaviseringar när en tråd blir klar, misslyckas, behöver indata eller godkännande eller när ny post kommer. Gäller den här enheten medan T3 Code är öppen.",
   "8f3543ce0f2efc8f": "Aviseringar kräver en webbläsare som stöds via HTTPS, eller skrivbordsappen. Endast ljud är fortfarande tillgängligt.",
   "ef17f1556922239b": "Aviseringar är inte tillgängliga i den här webbläsaren. Endast ljud är fortfarande tillgängligt.",
   "9ee6f063bf6f5ed6": "Tillåt aviseringar i webbläsarens eller systemets inställningar och välj sedan det här alternativet igen. Endast ljud är fortfarande tillgängligt.",
@@ -20197,7 +20234,7 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Senaste",
-  "cbf6a6bbc17e75e1": "Visa ett popup-meddelande när en annan tråd blir klar, misslyckas eller behöver indata eller godkännande medan appen har fokus.",
+  "60485bced4071bcf": "Visa ett popup-meddelande när en annan tråd blir klar, misslyckas, behöver indata eller godkännande eller när ny post kommer medan appen har fokus.",
   "83ca942c7163904f": "Slå ihop matchande repon från olika miljöer.",
   "609da998ca13521e": "Ordningen på projekt i sidofältets projektväljare och kommandopaletten.",
   "b4c541137a76b351": "Fäll in arbetande och övervakande trådar i avsnittet Arbetar. De återvänder överst i inkorgen när de behöver dig. Det enkla sidofältet i Labs har inget avsnitt Arbetar.",
@@ -22268,8 +22305,8 @@
   "3792d438dd71b999": "pull request merge stängd automatiskt sidofält",
   "6481013eafb34fdb": "pull request inaktivitet markera som klar automatiskt merge stäng sidofält",
   "f1c5283ef348ebb4": "tråd tidsgräns aktivitet sidofält",
-  "06fc34ffaa476b64": "avisering ljud varning slutförd indata godkännande skrivbord",
-  "e53926e46882fb86": "avisering toast popup slutförd indata godkännande fel",
+  "77267df83ff67671": "avisering ljud varning slutförd indata godkännande skrivbord post mejl",
+  "67f31bc2878ca4b5": "avisering toast popup slutförd indata godkännande fel post mejl",
   "5ac8ffe5a0115823": "språk lokal översättning svenska swedish english engelska deutsch tyska español spanska français franska português portugisiska brasil brasiliansk kinesiska 中文 japanska 日本語 koreanska 한국어 ryska русский sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "tidsstämpel klocka språk system webbläsare os 12 timmar 24 timmar",
   "91e5a5c66217e7d0": "utdata token stycke buffrad vänta omgång äldre",
@@ -24066,6 +24103,68 @@
   "8a87fc86137536a5": "Blad",
   "397d7cee615a9376": [["count"], "+ sidor"],
   "36e79f10e316305e": "Förhandsvisningen är begränsad till 1 000 sidor.",
+  "cb3c370029f3b349": "Kunde inte spara dikterat svar: för långt för ett meddelande",
+  "7b4549a40d8164d1": "Kunde inte spara dikterat svar",
+  "3cc486f46aa4c995": "Föregående par",
+  "87f7df408602b76f": "Nästa par",
+  "76849f77dcd74b79": "Före",
+  "8f34004b1bd34932": "Efter",
+  "f71fd99b0e06812a": "Filen saknas",
+  "c5e13446e748dc4f": "Före",
+  "2e17b58cd5d1a3c0": "Efter",
+  "87e747fea9651743": "Kortet finns inte i det här meddelandet",
+  "8e9e93a555140b85": "Tillbaka till meddelandet",
+  "c9f869e37d393b07": [
+    "Öppnat från ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "Sidan är fortfarande på väg.",
+  "39d374ee18932b01": "Sidan kom inte fram.",
+  "e4849d5de7664d78": ["Finns kvar på ", ["machine"], ": inget utrymme här."],
+  "dde724e8a7e3b4fd": "Kommentera den här vyn…",
+  "80de6f99898c13d5": "Kommentera den här delen…",
+  "3b708be5e41a8172": "Det gick inte att läsa in sidan.",
+  "b5239536b138880e": "Kommentera den här vyn",
+  "bc210a35d42bf760": [["count"], " godkända"],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " varning"],
+        "other": [["count"], " varningar"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": [["count"], " notiser"],
+  "dd6d779438f6debc": "Godkända",
+  "e7eb18d98f6569b0": "Misslyckade",
+  "1ba53d1617fc977a": "Varning",
+  "93aa2e9e7d100505": "Info",
+  "d0ce484f794ecea0": ["Alla ", ["count"]],
+  "b50b8da87d02a041": "Filtrera efter grupp",
+  "30ff4bdce0b555f6": "Alla grupper",
+  "6a85643bbf8085e6": "Kommentera den här raden…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kommentar i svaret"],
+        "other": [["count"], " kommentarer i svaret"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "Inga matchande rader.",
+  "32ad6b9868508897": "Kommentera",
   "54be3592ceac7c09": [
     [
       "total",
@@ -25688,6 +25787,22 @@
   "3f225cccb28ff1cd": "pausad",
   "f26673643fcdec9c": "Försök nu",
   "166d7e9f9693261d": "Labs-inställningar",
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · agentpanel"
+  ],
+  "c9169a905a42948d": "fyller i svaret",
+  "73df6722218dbeb4": "Det valet kunde inte läggas till i svaret.",
+  "a31ffa43b01c6830": [
+    "Ersatte: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "19a7b6f8762a68e7": "Lämna sandlådan…",
   "d931c768e122a656": "Kör ett kommando i en sandlåda",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
@@ -28487,5 +28602,201 @@
   "a77a0bb59800869a": "En i taget",
   "f69f2ecee1f8801b": "Sida vid sida",
   "3b5027192f9a223a": "Dator",
-  "8d9ff8d11ae284b7": "Mobil"
+  "8d9ff8d11ae284b7": "Mobil",
+  "9e801c5f82e44a35": "Det gick inte att aktivera aviseringar.",
+  "825fdb2eb6a54a4b": "Det gick inte att stänga av aviseringar.",
+  "e0dc36d8a28d0ef3": "Den här anslutningen kan inte ändra aviseringar på den här datorn.",
+  "0c59ed9d7549eefc": "Meddela mig",
+  "264d9717048d29e1": "Öppna T3 Code via HTTPS för att aktivera aviseringar.",
+  "ada4511cb935fa89": "Lägg till T3 Code på hemskärmen och öppna den därifrån.",
+  "07ee43e174cda6dd": "Aviseringar är blockerade. Tillåt dem i webbläsarens eller systemets inställningar.",
+  "59e0af057f2849c8": "Den här webbläsaren stöder inte push-aviseringar.",
+  "359ff224b44b0637": ["Rad: ", ["row"]],
+  "b1e5351adc95a635": ["Kommentera ", ["label"]],
+  "d5d93ddde8c5c21a": "Markeringen är för lång för att kommentera",
+  "153421f623c848b2": "Kommentera",
+  "eaf015ff5fdf4932": "Kommentera tabellrad",
+  "8f836df9bf16df0b": "Kommentera avsnitt",
+  "75c60f9bec8d5b56": "Kommentera ett avsnitt eller en tabellrad",
+  "9deafbf3c01aebeb": [
+    "Rad ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Avsnitt ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "f44703237d1a452d": [
+    "Tabellrad (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "4484f44ea2e44d9d": [
+    "Avsnitt (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "5b24a3932518c9e9": ["Ta bort kommentar på ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Du kan bifoga upp till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kommentarer per svar."
+  ],
+  "7cc4f7bad77f0a3f": "Innehåll",
+  "c6861240108ac6e2": "Läser in dokument",
+  "0308991226fe08fa": "Innehåll",
+  "4e6c567c255f6701": "Det här dokumentet kom inte fram.",
+  "3eaf38d94535fd6d": "Det här dokumentet är fortfarande på väg.",
+  "0b22ae1a228f0ad3": "Det här dokumentet kunde inte läsas in.",
+  "956528642a762444": "Visar den första delen av ett långt dokument.",
+  "405bccce26475b79": "Visa resten",
+  "22c3f74b661aa973": ["Av ", ["writer"]],
+  "13b82c9c44fd37c4": "Visa sammanfattat meddelande",
+  "c5cef962664c63f1": "Ursprungligt meddelande",
+  "31e588b657f61760": "Visar ursprungligt meddelande",
+  "9f8c8420d7fd325b": "Visa sammanfattat meddelande",
+  "6b0c6d6f0bccbec9": "Det finns inga bilder i det här kortet.",
+  "f28a6dd2e5c4e2e7": "Välj återkomstdatum",
+  "10525b9d5f72e872": "Redigera tidsalternativ",
+  "34892cdfe4c4c129": "Anslutningen bröts",
+  "d1d759e4c7a6cd4a": [
+    "”",
+    ["mail"],
+    "” kan redan ha skjutits upp. Listan uppdateras när du är online igen."
+  ],
+  "6bae053f82e9c606": "Det här kan redan ha ångrats. Listan uppdateras när du är online igen.",
+  "b49cc3f8407c84b9": "Datorn med brevlådan behöver en nyare version av T3 Code för det.",
+  "7fe9ec3a4f14bc23": "De här mejlen ingår inte längre i samma bunt.",
+  "b97075b3ecb96d7c": "Det här mejlet kan bara besvaras enskilt.",
+  "0d1eb605c7deb39b": "Ett av de här mejlen är inte längre öppet.",
+  "a32eae7d0c61c82d": "Skjut upp till",
+  "7fa8f0b7ebc57296": "Skjut upp till",
+  "7a1b563637e91f13": "Skjut upp i",
+  "0199b556ba125874": "Skjut upp",
+  "1656d4d1c5ec967b": "Skjut upp",
+  "841005f07ce84d4d": ["”", ["mail"], "”: inte uppskjutet"],
+  "9af34eeec7d2d597": "Kunde inte skjuta upp brevet",
+  "6899b043726cca2a": "Den tiden har passerat. Välj en annan tid.",
+  "2fb0add55a14ceb7": ["”", ["mail"], "”: inte tillbakahämtat"],
+  "2f88b1fcd84a0c17": ["Uppskjutet till ", ["when"]],
+  "195b10b09743fc6c": [
+    "”",
+    ["mail"],
+    "” kan redan vara tillbaka. Listan uppdateras när du är online igen."
+  ],
+  "83f9e0d063c6d52d": "Hämta tillbaka nu",
+  "189bc5dc87d208c7": "Uppskjutna mejl",
+  "c9ee04b0f7713b87": "Uppskjutna",
+  "dd02fa6f15d1ff8c": "Granskas av",
+  "c7ef6e2f465cc849": "Kontrollerar ny post mot dina regler innan den når dig.",
+  "5aab6ca9e6fb8c2e": "Det gick inte att ändra vem som granskar post",
+  "fac64c9c5fd171df": "post brevlåda policyagent granskare tråd regler",
+  "57290c1c3d7b91ee": "post brevlåda push aviseringar iphone hemskärm notis",
+  "8e3e28d6ce0e1d95": ["Agentens anteckning: \"", ["reason"], "\""],
+  "4d8d489c65a0bca6": [
+    "Ditt svar till policyagenten väntar: länken till ",
+    ["machine"],
+    " nekade det"
+  ],
+  "240310f26ae3b334": "Ditt svar till policyagenten väntar: en annan dators länk nekade det",
+  "13ff0625bd8c7b27": ["Väntar: länken till ", ["machine"], " nekade svaret"],
+  "431f1273698d7f82": "Väntar: en annan dators länk nekade svaret",
+  "e92274de681ad470": ["Skickat till ", ["count"], " mejl"],
+  "7e6e85e13f997080": "Det finns inget att stänga.",
+  "c93d0d3e62e8c65b": "De här mejlen kan redan vara stängda.",
+  "e8c9c9f038be43dd": ["Ja till alla ", ["count"]],
+  "1e137a964ea9bd7c": ["Ja till återstående ", ["count"]],
+  "48fd91bb6621c569": ["Svara alla ", ["count"]],
+  "b5f6af8e0db8df4b": ["Svara alla ", ["count"], "…"],
+  "439b117b48c9e252": "Bifoga fil till en rad",
+  "4f23f4d11636af64": "Bifoga fil till…",
+  "5264b97ad2fb2d09": ["Rad ", ["row"]],
+  "31d0692c3f4fe587": ["Ta bort ", ["name"], " för ", ["agent"]],
+  "44919307857ab89d": ["Bifoga fil för ", ["agent"]],
+  "3aa68d84d4fdcf91": ["Kommentar för ", ["agent"]],
+  "753f9c0caac3e1cf": ["Anteckning för ", ["agent"]],
+  "cb2b8b04f965f101": ["Anteckning endast för ", ["agent"], "…"],
+  "f30e8c0126e0f701": ["Ta bort anteckning för ", ["agent"]],
+  "bc975d9ae412d9e4": "Nytt meddelande",
+  "1f8f9f8881e49dfb": "Kunde inte läsas in",
+  "5da611e4cc8a97a8": "Ursprungligt meddelande",
+  "b73ae6607294e30c": ["Visa rad ", ["row"]],
+  "e3f0ce00e70cd833": ["\"", ["action"], "\" behölls inte"],
+  "5e1682bc422e336e": "Det finns bara ett meddelande kvar i den här gruppen. Klicka på knappen i meddelandet för att skicka det.",
+  "63c0feebe79f2c3f": "Kunde inte behålla det gemensamma svaret",
+  "dc0b5eb975b1bfa8": [
+    "För långt för ett meddelande. Korta ner det gemensamma svaret eller anteckningen på rad ",
+    ["row"],
+    "."
+  ],
+  "ce13e1b07d63acaf": "För långt för ett meddelande. Korta ner den här anteckningen eller det gemensamma svaret.",
+  "03e8b946c7e923b6": "Inget skickades: ett mejl i den här bunten har ett nytt meddelande",
+  "1d30b6c28e685cd4": [["agent"], " skrev i ”", ["mail"], "”"],
+  "7d3aa0897f5e9268": [
+    "Inget skickades. Läs det nya meddelandet på rad ",
+    ["row"],
+    " och skicka igen."
+  ],
+  "458f8639851350ea": ["”", ["mail"], "” har inget att skicka"],
+  "9048022a56d6109e": "Inget skickades",
+  "6fb41fba6be79b8f": ["Inget skickades: ”", ["mail"], "”"],
+  "d28bd29bddc7af15": "Kontrollera ditt svar och försök igen.",
+  "e8e21136517f34fe": ["Inget skickades: \"", ["mail"], "\" lades till i den här bunten"],
+  "0e829824968cbade": "Granska den nya raden innan du skickar.",
+  "f224eda84598f4eb": "Inget skickades: den här bunten ändrades",
+  "98a064e1084afe47": "Ett mejl lämnade den här bunten innan det skickades. Granska de kvarvarande raderna och skicka igen.",
+  "ab405c12a2e8d091": ["Inget skickades: \"", ["mail"], "\" ändrades"],
+  "5df476d5d291cc2a": "Granska den uppdaterade raden och skicka igen.",
+  "a7f35d2f24cb7601": [
+    "Du lämnade \"",
+    ["bundle"],
+    "\" innan dikteringen var klar. Dina ord sparades i utkastet."
+  ],
+  "aea3f3237504fc05": ["Du lämnade \"", ["bundle"], "\" innan dikteringen var klar."],
+  "f4d0727fc3f4e9ae": ["Rad ", ["row"], " (”", ["mail"], "”) har inget att skicka"],
+  "a380f41a89c32b6a": "Svara på den här raden eller lägg till en anteckning i svarsfältet och skicka igen.",
+  "1d09e159cbfe5117": ["Kontrollera ditt svar på rad ", ["row"], " och försök igen."],
+  "38da6794d46999e8": "Den här raden har inte det gemensamma svaret. Kontrollera dess utkast innan du skickar igen.",
+  "37c384cb95ff4c71": [
+    "Rad ",
+    ["row"],
+    " har inte det gemensamma svaret. Kontrollera dess utkast innan du skickar igen."
+  ],
+  "b58e8320e37edeb6": ["Kunde inte återställa ”", ["action"], "” på ”", ["mail"], "”"],
+  "697380d76660a1e0": "Den här raden ändrades efter att du skickade den. Kontrollera det senaste meddelandet innan du skickar igen.",
+  "b0eb4248b02f25c8": [
+    "Rad ",
+    ["row"],
+    " ändrades efter att du skickade den. Kontrollera det senaste meddelandet innan du skickar igen."
+  ],
+  "440c5a411de1221f": ["\"", ["action"], "\" i \"", ["mail"], "\""],
+  "5263587877cd9d44": [
+    "Kunde inte återställa ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vald åtgärd"],
+        "other": [["count"], " valda åtgärder"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [
+    ["items"],
+    ". Välj andra alternativ eller redigera ditt svar innan du skickar."
+  ],
+  "e64d0e82ac82a7db": ["Klar (", ["count"], ")"]
 }

@@ -1687,6 +1687,8 @@
       }
     ]
   ],
+  "0f833e5dd2eb89b2": "Sprawdzono mail",
+  "085f0e8f5963f035": "Próbowano sprawdzić mail",
   "f3bc0766ea1bd8df": "Wylistowano maile",
   "3c16b46f6baa45a2": "Próbowano wylistować maile",
   "1e6e81e23532c670": [
@@ -1761,6 +1763,8 @@
       }
     ]
   ],
+  "f4f4285dd8548b8f": "Zaproponowano panel odpowiedzi",
+  "1423a7fb06d9a3aa": "Próbowano zaproponować panel odpowiedzi",
   "e4a7f1518d581cbb": "Zaproponowano szybkie działania",
   "bc2470c18eff3d91": "Próbowano zaproponować szybkie działania",
   "2fdb19ea67ff5c1b": [
@@ -6981,6 +6985,7 @@
   "465f0a0a3fb6f95c": "Wyślij załączniki",
   "80aef62df7099103": "Wyświetl podgląd strony HTML",
   "adc1435d48c7bf60": "Wyrenderuj stronę HTML",
+  "252a970cda78155f": "Zaproponuj panel odpowiedzi",
   "badd5d18a9ce67c5": "Wyślij wiadomość",
   "852432dcf5037edc": "Wyślij mail",
   "10501b2cd3dcfe70": "Sprawdź maile",
@@ -11973,7 +11978,6 @@
   "0db22157fa1b6642": ["Nie udało się podpisać: ", ["detail"]],
   "9c0782995b0d8fff": "Ten serwer przyjmuje tylko podpisane wiadomości. Otwórz T3 Code na Macu, aby podpisać.",
   "bb08ca42d9d727c3": "Ten serwer przyjmuje tylko podpisane wiadomości. Skonfiguruj klucz podpisujący, aby wysyłać.",
-  "a2275bcd62ba9730": "Wyślij bez podpisu",
   "e5a18038a282eb1c": "Ustawienia tożsamości",
   "40e1974e273b1144": ["Umiejętność ", ["label"]],
   "0b63f56d3b1ca80b": "Brak opisu dla tej umiejętności.",
@@ -14635,11 +14639,23 @@
   "e3ab2e2511c53475": "Wysyłanie",
   "fa0a5b9eecf63d72": "Pliki są jeszcze przesyłane",
   "f31917b6fa995267": "Wyślij",
+  "a0d2096ba137d22e": "Agent zasad",
   "cd510d9826cff631": "Pytanie",
+  "49702871e455a897": [
+    "Twoja odpowiedź dla agenta zasad czeka: ",
+    ["machine"],
+    " przyjmuje tylko podpisane wiadomości"
+  ],
+  "c54dc0fa767cb72e": "Twoja odpowiedź dla agenta zasad czeka: inna maszyna przyjmuje tylko podpisane wiadomości",
+  "423827d3744cf016": ["Oczekuje: ", ["machine"], " przyjmuje tylko podpisane wiadomości"],
+  "5d3d4b252aab7ce2": "Oczekuje: inna maszyna przyjmuje tylko podpisane wiadomości",
   "cd3b0a50129211f8": ["Trafi do ", ["machine"], ", gdy znów będzie dostępny"],
   "ae71490018d87d78": "Trafiło w nowe miejsce wątku",
   "b71e29e3014e6d88": "Nikt tego nie otrzymał: wątek usunięto",
   "0635f8341438f70c": ["Czeka tu, aż ", ["agent"], " zajrzy"],
+  "78c914f97bf4e27a": "Oczekiwanie na wątek zasad",
+  "c82ef99a8f6971aa": "Twoja odpowiedź dla agenta zasad trafiła w nowe miejsce jego wątku",
+  "ab95500267090c4c": "Nikt nie otrzymał Twojej odpowiedzi dla agenta zasad: jego wątek usunięto",
   "b54f1f020eab0cbe": "Szczegóły prośby",
   "7f8c6929439f7ed5": "Zewnętrzny",
   "98c079c44da88468": ["przedstawia się jako ", ["name"]],
@@ -14687,6 +14703,7 @@
       }
     ]
   ],
+  "6d92cdcdc5fbbfdf": ["Trafia do Twojego wątku zasad, a nie do ", ["agent"]],
   "d81bca7296f8b278": "Żadne z tych",
   "b5f87080ee35357e": ["Wybierz co najmniej ", ["count"]],
   "65ad422d24f5314e": "Wybierz wszystkie pasujące",
@@ -14723,6 +14740,26 @@
     ]
   },
   "d3cefa3c951eb2b9": "Trwa pisanie…",
+  "dce884789b47e43e": "Odpowiedział Twój agent zasad",
+  "2158db48a0c156f1": "Pokaż mniej",
+  "125c28af399d3808": "Pokaż więcej",
+  "b0a5a385a1dced6b": "Otwórz wiadomość",
+  "741d82c66cd14736": [
+    "Odpowiedział Twój agent zasad, Twoimi słowami: „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”"
+  ],
+  "fd916ff47fbf57a4": [
+    "Notatka agenta zasad: „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”"
+  ],
   "2d975d1454c5c380": "Wysłano",
   "a698bedbffaa97c1": ["Wysłano „", ["label"], "”"],
   "d81f4ac87ffbe784": "Skrzynka jest offline",
@@ -20252,7 +20289,7 @@
       "c": "Więcej informacji"
     }
   ],
-  "b98758fde5f1896b": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem albo wymaga danych lub zatwierdzenia. Dotyczy tego urządzenia, gdy T3 Code jest otwarty.",
+  "688506ecf5d05c39": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem, wymaga danych lub zatwierdzenia albo gdy przyjdzie nowa poczta. Dotyczy tego urządzenia, gdy T3 Code jest otwarty.",
   "8f3543ce0f2efc8f": "Powiadomienia wymagają obsługiwanej przeglądarki przez HTTPS lub aplikacji pulpitowej. Sam dźwięk nadal jest dostępny.",
   "ef17f1556922239b": "Powiadomienia są niedostępne w tej przeglądarce. Sam dźwięk nadal jest dostępny.",
   "9ee6f063bf6f5ed6": "Zezwól na powiadomienia w ustawieniach przeglądarki lub systemu, a potem wybierz tę opcję ponownie. Sam dźwięk nadal jest dostępny.",
@@ -21893,7 +21930,7 @@
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
   "0dde92a0e2d0258a": "Najnowsza",
-  "cbf6a6bbc17e75e1": "Pokazuj powiadomienie, gdy inny wątek kończy się, kończy się niepowodzeniem lub wymaga danych wejściowych lub zatwierdzenia, gdy ta aplikacja ma fokus.",
+  "60485bced4071bcf": "Pokazuj powiadomienie, gdy inny wątek kończy się, kończy się niepowodzeniem, wymaga danych wejściowych lub zatwierdzenia albo gdy przyjdzie nowa poczta, gdy ta aplikacja ma fokus.",
   "83ca942c7163904f": "Łącz pasujące repozytoria między środowiskami.",
   "609da998ca13521e": "Kolejność projektów w selektorze projektów na pasku bocznym i palecie poleceń.",
   "b4c541137a76b351": "Zwiń wątki robocze i monitorowane do sekcji roboczej. Wracają na górę skrzynki odbiorczej, gdy potrzebują Cię. Nudny pasek boczny w Laboratorium nie ma sekcji roboczej.",
@@ -24031,8 +24068,8 @@
   "3792d438dd71b999": "pull request scalenie zamknięty automatycznie panel boczny",
   "6481013eafb34fdb": "pull request bezczynność automatyczne dokończenie scal zamknij panel boczny",
   "f1c5283ef348ebb4": "wątek limit czasu aktywność panel boczny",
-  "06fc34ffaa476b64": "powiadomienie dźwięk alert zakończenie wejście zatwierdzenie pulpit",
-  "e53926e46882fb86": "powiadomienie toast wyskakujące zakończenie wejście zatwierdzenie niepowodzenie",
+  "77267df83ff67671": "powiadomienie dźwięk alert zakończenie wejście zatwierdzenie pulpit poczta mail",
+  "67f31bc2878ca4b5": "powiadomienie toast wyskakujące zakończenie wejście zatwierdzenie niepowodzenie poczta mail",
   "5ac8ffe5a0115823": "locale translation english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 japanese 日本語 korean 한국어 russian русский swedish svenska sprache idioma langue 语言 言語 언어 язык",
   "c07429ef849c64c3": "znacznik czasu zegar ustawienia regionalne system przeglądarka system operacyjny 12 godzinny 24 godzinny",
   "91e5a5c66217e7d0": "wyjście token akapit buforowany czekaj tura starszy tryb",
@@ -26016,6 +26053,72 @@
   "8a87fc86137536a5": "Arkusze",
   "397d7cee615a9376": [["count"], "+ stron"],
   "36e79f10e316305e": "Podgląd ograniczony do 1000 stron.",
+  "cb3c370029f3b349": "Nie udało się zapisać podyktowanej odpowiedzi: za długa jak na jedną wiadomość",
+  "7b4549a40d8164d1": "Nie udało się zapisać podyktowanej odpowiedzi",
+  "3cc486f46aa4c995": "Poprzednia para",
+  "87f7df408602b76f": "Następna para",
+  "76849f77dcd74b79": "Przed",
+  "8f34004b1bd34932": "Po",
+  "f71fd99b0e06812a": "Brak pliku",
+  "c5e13446e748dc4f": "Przed",
+  "2e17b58cd5d1a3c0": "Po",
+  "87e747fea9651743": "Tej karty nie ma w tej wiadomości",
+  "8e9e93a555140b85": "Wróć do wiadomości",
+  "c9f869e37d393b07": [
+    "Otwarto z wiadomości ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "906e4a78f9614648": "Ta strona jest jeszcze przesyłana.",
+  "39d374ee18932b01": "Ta strona nie dotarła.",
+  "e4849d5de7664d78": ["Nadal na ", ["machine"], ": tutaj brakuje miejsca."],
+  "dde724e8a7e3b4fd": "Skomentuj ten widok…",
+  "80de6f99898c13d5": "Skomentuj ten fragment…",
+  "3b708be5e41a8172": "Nie udało się wczytać tej strony.",
+  "b5239536b138880e": "Skomentuj ten widok",
+  "bc210a35d42bf760": ["Zaliczone: ", ["count"]],
+  "5e7ec250242695cc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ostrzeżenie"],
+        "few": [["count"], " ostrzeżenia"],
+        "many": [["count"], " ostrzeżeń"],
+        "other": [["count"], " ostrzeżenia"]
+      }
+    ]
+  ],
+  "79e75f83251481e5": ["Informacje: ", ["count"]],
+  "dd6d779438f6debc": "Zaliczone",
+  "e7eb18d98f6569b0": "Niezaliczone",
+  "1ba53d1617fc977a": "Ostrzeżenie",
+  "93aa2e9e7d100505": "Informacja",
+  "d0ce484f794ecea0": ["Wszystkie (", ["count"], ")"],
+  "b50b8da87d02a041": "Filtruj według grupy",
+  "30ff4bdce0b555f6": "Wszystkie grupy",
+  "6a85643bbf8085e6": "Skomentuj ten wiersz…",
+  "a4af78cf8b23a43a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " komentarz w odpowiedzi"],
+        "few": [["count"], " komentarze w odpowiedzi"],
+        "many": [["count"], " komentarzy w odpowiedzi"],
+        "other": [["count"], " komentarza w odpowiedzi"]
+      }
+    ]
+  ],
+  "0e09f269f86b64cd": "Brak pasujących wierszy.",
+  "32ad6b9868508897": "Skomentuj",
   "54be3592ceac7c09": [
     [
       "total",
@@ -27709,6 +27812,22 @@
   "3f225cccb28ff1cd": "wstrzymano",
   "f26673643fcdec9c": "Spróbuj teraz",
   "166d7e9f9693261d": "Ustawienia eksperymentalne",
+  "663efab2f175b17e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · panel agenta"
+  ],
+  "c9169a905a42948d": "wypełnia odpowiedź",
+  "73df6722218dbeb4": "Nie udało się dodać tego wyboru do odpowiedzi.",
+  "a31ffa43b01c6830": [
+    "Zastąpiono: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "19a7b6f8762a68e7": "Opuść piaskownicę…",
   "d931c768e122a656": "Uruchom polecenie w piaskownicy",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
@@ -30747,5 +30866,200 @@
   "a77a0bb59800869a": "Pojedynczo",
   "f69f2ecee1f8801b": "Obok siebie",
   "3b5027192f9a223a": "Komputer",
-  "8d9ff8d11ae284b7": "Telefon"
+  "8d9ff8d11ae284b7": "Telefon",
+  "9e801c5f82e44a35": "Nie udało się włączyć powiadomień.",
+  "825fdb2eb6a54a4b": "Nie udało się wyłączyć powiadomień.",
+  "e0dc36d8a28d0ef3": "To połączenie nie może zmieniać powiadomień na tej maszynie.",
+  "0c59ed9d7549eefc": "Powiadamiaj mnie",
+  "264d9717048d29e1": "Otwórz T3 Code przez HTTPS, aby włączyć powiadomienia.",
+  "ada4511cb935fa89": "Dodaj T3 Code do ekranu głównego, a następnie otwórz go stamtąd.",
+  "07ee43e174cda6dd": "Powiadomienia są zablokowane. Zezwól na nie w ustawieniach przeglądarki lub systemu.",
+  "59e0af057f2849c8": "Ta przeglądarka nie obsługuje powiadomień push.",
+  "359ff224b44b0637": ["Wiersz: ", ["row"]],
+  "b1e5351adc95a635": ["Skomentuj ", ["label"]],
+  "d5d93ddde8c5c21a": "Zaznaczenie jest za długie, aby dodać komentarz",
+  "153421f623c848b2": "Skomentuj",
+  "eaf015ff5fdf4932": "Skomentuj wiersz tabeli",
+  "8f836df9bf16df0b": "Skomentuj sekcję",
+  "75c60f9bec8d5b56": "Skomentuj sekcję lub wiersz tabeli",
+  "9deafbf3c01aebeb": [
+    "Wiersz ",
+    ["current"],
+    " z ",
+    ["total"],
+    ": strzałki, aby przejść, Enter, aby skomentować"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Sekcja ",
+    ["current"],
+    " z ",
+    ["total"],
+    ": strzałki, aby przejść, Enter, aby skomentować"
+  ],
+  "f44703237d1a452d": [
+    "Wiersz tabeli (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"
+  ],
+  "4484f44ea2e44d9d": [
+    "Sekcja (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"
+  ],
+  "5b24a3932518c9e9": ["Usuń komentarz do ", ["label"]],
+  "b7beed1b816a67ee": [
+    "Możesz dołączyć maksymalnie ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " komentarzy na odpowiedź."
+  ],
+  "7cc4f7bad77f0a3f": "Spis treści",
+  "c6861240108ac6e2": "Wczytywanie dokumentu",
+  "0308991226fe08fa": "Spis treści",
+  "4e6c567c255f6701": "Ten dokument nie dotarł.",
+  "3eaf38d94535fd6d": "Ten dokument jest jeszcze w drodze.",
+  "0b22ae1a228f0ad3": "Nie udało się wczytać tego dokumentu.",
+  "956528642a762444": "Wyświetlono początek długiego dokumentu.",
+  "405bccce26475b79": "Pokaż resztę",
+  "22c3f74b661aa973": ["Autor: ", ["writer"]],
+  "13b82c9c44fd37c4": "Pokaż streszczoną wiadomość",
+  "c5cef962664c63f1": "Oryginalna wiadomość",
+  "31e588b657f61760": "Wyświetlanie oryginalnej wiadomości",
+  "9f8c8420d7fd325b": "Pokaż streszczoną wiadomość",
+  "6b0c6d6f0bccbec9": "Brak obrazów na tej karcie.",
+  "f28a6dd2e5c4e2e7": "Wybierz datę powrotu",
+  "10525b9d5f72e872": "Edytuj opcje czasu",
+  "34892cdfe4c4c129": "Utracono połączenie",
+  "d1d759e4c7a6cd4a": [
+    "„",
+    ["mail"],
+    "” mogło już zostać odłożone. Lista zaktualizuje się po powrocie do sieci."
+  ],
+  "6bae053f82e9c606": "Ta akcja mogła już zostać cofnięta. Lista zaktualizuje się po powrocie do sieci.",
+  "b49cc3f8407c84b9": "Komputer ze skrzynką wymaga do tego nowszej wersji T3 Code.",
+  "7fe9ec3a4f14bc23": "Te wiadomości nie należą już do tego samego pakietu.",
+  "b97075b3ecb96d7c": "Na tę wiadomość można odpowiedzieć tylko osobno.",
+  "0d1eb605c7deb39b": "Jedna z tych wiadomości nie jest już otwarta.",
+  "a32eae7d0c61c82d": "Odłóż do",
+  "7fa8f0b7ebc57296": "Odłóż do",
+  "7a1b563637e91f13": "Odłóż na",
+  "0199b556ba125874": "Odłóż",
+  "1656d4d1c5ec967b": "Odłóż",
+  "841005f07ce84d4d": ["„", ["mail"], "”: nie odłożono"],
+  "9af34eeec7d2d597": "Nie udało się odłożyć wiadomości",
+  "6899b043726cca2a": "Ten czas już minął. Wybierz inny.",
+  "2fb0add55a14ceb7": ["„", ["mail"], "”: nie przywrócono"],
+  "2f88b1fcd84a0c17": ["Odłożono do ", ["when"]],
+  "195b10b09743fc6c": [
+    "„",
+    ["mail"],
+    "” mogło już wrócić. Lista zaktualizuje się po powrocie do sieci."
+  ],
+  "83f9e0d063c6d52d": "Przywróć teraz",
+  "189bc5dc87d208c7": "Odłożone wiadomości",
+  "c9ee04b0f7713b87": "Odłożone",
+  "dd02fa6f15d1ff8c": "Wstępnie sprawdza",
+  "c7ef6e2f465cc849": "Sprawdza nową pocztę według Twoich zasad, zanim do Ciebie trafi.",
+  "5aab6ca9e6fb8c2e": "Nie udało się zmienić, kto wstępnie sprawdza pocztę",
+  "fac64c9c5fd171df": "poczta skrzynka agent zasad przesiewanie wątek zasady reguły",
+  "57290c1c3d7b91ee": "poczta skrzynka push powiadomienia iphone ekran główny alert",
+  "8e3e28d6ce0e1d95": ["Notatka agenta: „", ["reason"], "”"],
+  "4d8d489c65a0bca6": [
+    "Twoja odpowiedź dla agenta zasad czeka: połączenie z ",
+    ["machine"],
+    " ją odrzuciło"
+  ],
+  "240310f26ae3b334": "Twoja odpowiedź dla agenta zasad czeka: połączenie innej maszyny ją odrzuciło",
+  "13ff0625bd8c7b27": ["Oczekuje: połączenie z ", ["machine"], " odrzuciło tę odpowiedź"],
+  "431f1273698d7f82": "Oczekuje: połączenie innej maszyny odrzuciło tę odpowiedź",
+  "e92274de681ad470": ["Wysłano do ", ["count"], " wiadomości"],
+  "7e6e85e13f997080": "Nie ma nic do zamknięcia.",
+  "c93d0d3e62e8c65b": "Te wiadomości mogą być już zamknięte.",
+  "e8c9c9f038be43dd": ["Tak na wszystkie ", ["count"]],
+  "1e137a964ea9bd7c": ["Tak na pozostałe ", ["count"]],
+  "48fd91bb6621c569": ["Odpowiedz wszystkim ", ["count"]],
+  "b5f6af8e0db8df4b": ["Odpowiedz wszystkim ", ["count"], "…"],
+  "439b117b48c9e252": "Załącz plik do wiersza",
+  "4f23f4d11636af64": "Załącz plik do…",
+  "5264b97ad2fb2d09": ["Wiersz ", ["row"]],
+  "31d0692c3f4fe587": ["Usuń ", ["name"], " dla ", ["agent"]],
+  "44919307857ab89d": ["Załącz plik dla ", ["agent"]],
+  "3aa68d84d4fdcf91": ["Komentarz dla ", ["agent"]],
+  "753f9c0caac3e1cf": ["Notatka dla ", ["agent"]],
+  "cb2b8b04f965f101": ["Notatka tylko dla ", ["agent"], "…"],
+  "f30e8c0126e0f701": ["Usuń notatkę dla ", ["agent"]],
+  "bc975d9ae412d9e4": "Nowa wiadomość",
+  "1f8f9f8881e49dfb": "Nie udało się wczytać",
+  "5da611e4cc8a97a8": "Oryginalna wiadomość",
+  "b73ae6607294e30c": ["Pokaż wiersz ", ["row"]],
+  "e3f0ce00e70cd833": ["Nie zachowano akcji „", ["action"], "”"],
+  "5e1682bc422e336e": "W tej paczce została już tylko jedna wiadomość. Kliknij przycisk w tej wiadomości, aby ją wysłać.",
+  "63c0feebe79f2c3f": "Nie udało się zachować wspólnej odpowiedzi",
+  "dc0b5eb975b1bfa8": [
+    "Za długie na jedną wiadomość. Skróć wspólną odpowiedź lub notatkę w wierszu ",
+    ["row"],
+    "."
+  ],
+  "ce13e1b07d63acaf": "Za długie na jedną wiadomość. Skróć tę notatkę lub wspólną odpowiedź.",
+  "03e8b946c7e923b6": "Nic nie wysłano: wiadomość w tym pakiecie ma nową odpowiedź",
+  "1d30b6c28e685cd4": [["agent"], ": nowa wiadomość w „", ["mail"], "”"],
+  "7d3aa0897f5e9268": [
+    "Nic nie wysłano. Przeczytaj nową wiadomość w wierszu ",
+    ["row"],
+    " i wyślij ponownie."
+  ],
+  "458f8639851350ea": ["„", ["mail"], "” nie ma nic do wysłania"],
+  "9048022a56d6109e": "Nic nie wysłano",
+  "6fb41fba6be79b8f": ["Nic nie wysłano: „", ["mail"], "”"],
+  "d28bd29bddc7af15": "Sprawdź odpowiedź i spróbuj ponownie.",
+  "e8e21136517f34fe": ["Nic nie wysłano: „", ["mail"], "” dołączyła do tego pakietu"],
+  "0e829824968cbade": "Sprawdź nowy wiersz przed wysłaniem.",
+  "f224eda84598f4eb": "Nic nie wysłano: ten pakiet się zmienił",
+  "98a064e1084afe47": "Wiadomość opuściła ten pakiet przed wysłaniem. Sprawdź pozostałe wiersze i wyślij ponownie.",
+  "ab405c12a2e8d091": ["Nic nie wysłano: „", ["mail"], "” się zmieniła"],
+  "5df476d5d291cc2a": "Sprawdź zaktualizowany wiersz i wyślij ponownie.",
+  "a7f35d2f24cb7601": [
+    "Opuszczono „",
+    ["bundle"],
+    "” przed zakończeniem dyktowania. Twoje słowa zostały zachowane w wersji roboczej."
+  ],
+  "aea3f3237504fc05": ["Opuszczono „", ["bundle"], "” przed zakończeniem dyktowania."],
+  "f4d0727fc3f4e9ae": ["Wiersz ", ["row"], " („", ["mail"], "”) nie ma nic do wysłania"],
+  "a380f41a89c32b6a": "Odpowiedz w tym wierszu lub dodaj notatkę w polu odpowiedzi, a potem wyślij ponownie.",
+  "1d09e159cbfe5117": ["Sprawdź odpowiedź w wierszu ", ["row"], " i spróbuj ponownie."],
+  "38da6794d46999e8": "Ten wiersz nie zawiera wspólnej odpowiedzi. Sprawdź jego wersję roboczą przed ponownym wysłaniem.",
+  "37c384cb95ff4c71": [
+    "Wiersz ",
+    ["row"],
+    " nie zawiera wspólnej odpowiedzi. Sprawdź jego wersję roboczą przed ponownym wysłaniem."
+  ],
+  "b58e8320e37edeb6": ["Nie udało się przywrócić „", ["action"], "” w „", ["mail"], "”"],
+  "697380d76660a1e0": "Ten wiersz zmienił się po wysłaniu. Sprawdź najnowszą wiadomość przed ponownym wysłaniem.",
+  "b0eb4248b02f25c8": [
+    "Wiersz ",
+    ["row"],
+    " zmienił się po wysłaniu. Sprawdź najnowszą wiadomość przed ponownym wysłaniem."
+  ],
+  "440c5a411de1221f": ["„", ["action"], "” w „", ["mail"], "”"],
+  "5263587877cd9d44": [
+    "Nie udało się przywrócić ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wybranej akcji"],
+        "few": [["count"], " wybranych akcji"],
+        "many": [["count"], " wybranych akcji"],
+        "other": [["count"], " wybranej akcji"]
+      }
+    ]
+  ],
+  "e9b217ab43753d0e": [["items"], ". Wybierz inne opcje lub edytuj odpowiedź przed wysłaniem."],
+  "e64d0e82ac82a7db": ["Gotowe (", ["count"], ")"]
 }

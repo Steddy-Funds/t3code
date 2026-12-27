@@ -341,6 +341,27 @@ function nextSnoozeOccurrence(wake: Date, now: Date): Date {
   return later.getTimezoneOffset() === laterOffset ? later : wake;
 }
 
+export function snoozeDayTimeLabel(
+  wake: Date,
+  now: Date,
+  formatTime: (date: Date) => string,
+  locale?: string,
+): string {
+  const time = formatTime(wake);
+  if (wake.toDateString() === now.toDateString()) return time;
+  // A weekday alone is ambiguous a week or more out ("Thu" on a Thursday), so name the date.
+  const weekOut = snoozeDateAt(now, 7, 0, 0);
+  const day: Intl.DateTimeFormatOptions =
+    wake < weekOut
+      ? { weekday: "short" }
+      : {
+          month: "short",
+          day: "numeric",
+          year: wake.getFullYear() === now.getFullYear() ? undefined : "numeric",
+        };
+  return `${wake.toLocaleDateString(locale, day)} ${time}`;
+}
+
 export function resolveSnoozePreset(
   setting: SnoozePresetSetting,
   now: Date,
@@ -367,24 +388,10 @@ export function resolveSnoozePreset(
   const label = snoozePresetLabel(setting, daysAhead, resolve);
   // Durations and "Next week" don't name the wake day, so a wake on another day shows it.
   const labelNamesDay = setting.kind === "at" && !(daysAhead > 1 && setting.day === "monday");
-  const time = formatTime(wake);
-  // A weekday alone is ambiguous a week or more out ("Thu" on a Thursday), so name the date.
-  const weekOut = snoozeDateAt(now, 7, 0, 0);
-  const day: Intl.DateTimeFormatOptions =
-    wake < weekOut
-      ? { weekday: "short" }
-      : {
-          month: "short",
-          day: "numeric",
-          year: wake.getFullYear() === now.getFullYear() ? undefined : "numeric",
-        };
   return {
     id: snoozePresetId(setting),
     label,
-    whenLabel:
-      labelNamesDay || wake.toDateString() === now.toDateString()
-        ? time
-        : `${wake.toLocaleDateString(locale, day)} ${time}`,
+    whenLabel: labelNamesDay ? formatTime(wake) : snoozeDayTimeLabel(wake, now, formatTime, locale),
     snoozedUntil: wake.toISOString(),
   };
 }

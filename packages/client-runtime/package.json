@@ -657,6 +657,10 @@
       "types": "./src/state/threadWorkflows.ts",
       "default": "./src/state/threadWorkflows.ts"
     },
+    "./state/composer-panel": {
+      "types": "./src/state/composerPanel.ts",
+      "default": "./src/state/composerPanel.ts"
+    },
     "./state/quick-actions": {
       "types": "./src/state/quickActions.ts",
       "default": "./src/state/quickActions.ts"
@@ -1076,6 +1080,10 @@
     "./state/mailFiles": {
       "types": "./src/state/mailFiles.ts",
       "default": "./src/state/mailFiles.ts"
+    },
+    "./state/mailNotifications": {
+      "types": "./src/state/mailNotifications.ts",
+      "default": "./src/state/mailNotifications.ts"
     },
     "./state/mailQuestions": {
       "types": "./src/state/mailQuestions.ts",

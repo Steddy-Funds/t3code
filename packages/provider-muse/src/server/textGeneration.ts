@@ -26,6 +26,7 @@ import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textG
 import {
   generatedThreadTitle,
   investigationUnsupported,
+  normalizeMailMessageResult,
   timeoutResponse,
   TranscriptionPostProcessingOutput,
 } from "@t3tools/provider-core/server/textGenerationOperations";
@@ -33,6 +34,7 @@ import {
   buildBranchNamePrompt,
   buildThreadRecordPrompt,
   buildCommitMessagePrompt,
+  buildMailMessagePrompt,
   buildPrContentPrompt,
   buildThreadTitlePrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
@@ -407,8 +409,25 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
       modelSelection: input.modelSelection,
     });
   });
+  const generateMailMessage: ProviderTextGeneration["generateMailMessage"] = Effect.fn(
+    "MuseTextGeneration.generateMailMessage",
+  )(function* (input) {
+    const generated = yield* runMuseJson({
+      operation: "generateMailMessage",
+      ...buildMailMessagePrompt({
+        kind: input.kind,
+        title: input.title,
+        body: input.body,
+        questions: input.questions,
+        cardPreviews: input.cardPreviews,
+      }),
+      modelSelection: input.modelSelection,
+    });
+    return yield* normalizeMailMessageResult(generated, input);
+  });
   return {
     generateThreadRecord,
+    generateMailMessage,
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

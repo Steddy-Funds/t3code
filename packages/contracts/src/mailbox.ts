@@ -11,6 +11,7 @@ import {
   MailFileHash,
   MailId,
   MailMessageId,
+  MessageId,
   NonNegativeInt,
   PositiveInt,
   ThreadId,
@@ -20,8 +21,22 @@ import { ChatAttachmentId } from "./chatAttachment.ts";
 import { ComposerAction } from "./composerAction.ts";
 import { ComposerPanel, ComposerPanelInput } from "./composerPanel.ts";
 import { ScopedThreadRef } from "./environment.ts";
-import { MailCardId, mailCardFiles, mailCardOf, MailCards, MailDocument } from "./mailCard.ts";
-import { MailDraftFile, mailDraftFileName, MailFile, MailFileName } from "./mailFile.ts";
+import {
+  linkedMailCardIds,
+  MailCardId,
+  mailCardFiles,
+  mailCardOf,
+  MailCards,
+  MailDocument,
+} from "./mailCard.ts";
+import {
+  isMarkdownDocumentName,
+  MailDraftFile,
+  mailDraftFileName,
+  MailFile,
+  MailFileName,
+  MailFileReference,
+} from "./mailFile.ts";
 import {
   type MailAnswer,
   MAIL_COMMENT_MAX_CHARS,
@@ -42,7 +57,7 @@ export const MAIL_ANSWERS_WAIT_MAX_SECONDS = 25;
 const MAIL_TITLE_MAX_CHARS = 300;
 const MAIL_ACTION_LABEL_MAX_CHARS = 120;
 const MAIL_ACTION_SAYS_MAX_CHARS = 2_000;
-const MAIL_BATCH_MAX = 100;
+export const MAIL_BATCH_MAX = 100;
 const MAIL_ANSWERS_ASK_MAX = 500;
 
 const ShortText = TrimmedNonEmptyString.check(Schema.isMaxLength(MAIL_TITLE_MAX_CHARS));
@@ -67,16 +82,17 @@ const MailChoice = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
 const { description: optionDescription, ...optionFields } =
   OrchestrationV2UserInputQuestion.fields.options.value.fields;
 
-const MailQuestionIcon = Schema.Union([
-  Schema.Struct({
-    logo: Schema.String.check(
-      Schema.isMaxLength(253),
-      Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i, {
-        expected: "a domain, such as example.com",
-      }),
-    ),
+export const MailQuestionLogoDomain = Schema.String.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/i, {
+    expected: "a domain, such as example.com",
   }),
-  Schema.Struct({ picture: MailFileName }),
+);
+export type MailQuestionLogoDomain = typeof MailQuestionLogoDomain.Type;
+
+const MailQuestionIcon = Schema.Union([
+  Schema.Struct({ logo: MailQuestionLogoDomain }),
+  Schema.Struct({ picture: MailFileReference }),
 ]);
 
 const mailQuestionFields = {
@@ -185,6 +201,9 @@ const mailContentFields = {
 
 const MailContentFields = Schema.Struct({ ...mailContentFields, ...offered, ...attached });
 export type MailContent = typeof MailContentFields.Type;
+
+export const mailIsMoney = ({ kind, amount }: Pick<MailContent, "kind" | "amount">) =>
+  kind === "money" || amount !== undefined;
 
 const repeated = (values: ReadonlyArray<string>) =>
   values.find((value, index) => values.indexOf(value) !== index);
@@ -303,13 +322,14 @@ const namedFiles = ({
 ];
 
 const draftPartsProblem = (draft: {
+  readonly body: string;
   readonly files?: ReadonlyArray<MailDraftFile>;
   readonly documents?: ReadonlyArray<MailDocument>;
   readonly cards?: MailCards;
   readonly questions?: ReadonlyArray<MailQuestion>;
   readonly actions?: ReadonlyArray<ComposerAction>;
 }): string | null => {
-  const { files = [], cards = {}, questions = [], actions = [] } = draft;
+  const { body, files = [], documents = [], cards = {}, questions = [], actions = [] } = draft;
   const names = files.map(mailDraftFileName);
   const sameName = repeated(names.filter((name) => name !== undefined));
   if (sameName !== undefined) {
@@ -322,9 +342,24 @@ const draftPartsProblem = (draft: {
   if (ownVersion !== undefined) {
     return `The file "${mailDraftFileName(ownVersion)}" names itself as its phone version.`;
   }
-  const missing = namedFiles(draft).find(({ file }) => !names.includes(file));
-  if (missing !== undefined) {
-    return `${missing.by} names the file "${missing.file}", which this message doesn't have.`;
+  const sameDocumentFile = repeated(documents.map(({ file }) => file));
+  if (sameDocumentFile !== undefined) {
+    return `The file "${sameDocumentFile}" is listed more than once in \`documents\`.`;
+  }
+  const missing = namedFiles(draft).filter(({ file }) => !names.includes(file));
+  const [firstMissing] = missing;
+  if (firstMissing !== undefined) {
+    const toAdd = [...new Set(missing.map(({ file }) => `"${file}"`))].join(", ");
+    return `${firstMissing.by} names the file "${firstMissing.file}", which this message doesn't have. Add these to \`files\`, each with its \`path\`: ${toAdd}.`;
+  }
+  for (const document of documents) {
+    if (!isMarkdownDocumentName(document.file)) {
+      return `The document "${document.title}" names "${document.file}", which isn't a Markdown file (.md or .markdown).`;
+    }
+    const listed = files.find((file) => mailDraftFileName(file) === document.file);
+    if (listed !== undefined && "html" in listed) {
+      return `The document "${document.title}" names "${document.file}", which is an HTML page rather than a Markdown file.`;
+    }
   }
   const lost = questions.find(({ card }) => card !== undefined && !mailCardOf(cards, card));
   if (lost !== undefined) {
@@ -332,10 +367,35 @@ const draftPartsProblem = (draft: {
   }
   const sameAction = repeated(actions.map(({ id }) => id));
   if (sameAction !== undefined) return `Two actions share the id "${sameAction}".`;
-  for (const [id, { full }] of Object.entries(cards)) {
+  for (const [id, { preview, full }] of Object.entries(cards)) {
+    const samePreviewPicture = preview.show === "pictures" ? repeated(preview.pictures) : undefined;
+    if (samePreviewPicture !== undefined) {
+      return `The card "${id}" lists the picture "${samePreviewPicture}" twice in its preview.`;
+    }
+    const sameGalleryPicture =
+      full.preset === "gallery" && full.pictures !== undefined
+        ? repeated(full.pictures)
+        : undefined;
+    if (sameGalleryPicture !== undefined) {
+      return `The card "${id}" lists the picture "${sameGalleryPicture}" twice.`;
+    }
     const sameRow =
       full.preset === "results" ? repeated(full.rows.map((row) => row.id)) : undefined;
     if (sameRow !== undefined) return `Two rows of the card "${id}" share the id "${sameRow}".`;
+    if (full.preset === "before_after") {
+      const samePair = full.pairs.find(({ before, after }) => before === after);
+      if (samePair !== undefined) {
+        return `The card "${id}" compares "${samePair.before}" with itself.`;
+      }
+    }
+  }
+  const linkedCards = linkedMailCardIds(body);
+  const questionCards = new Set(
+    questions.flatMap(({ card }) => (card === undefined ? [] : [card])),
+  );
+  const unlinked = Object.keys(cards).find((id) => !linkedCards.has(id) && !questionCards.has(id));
+  if (unlinked !== undefined) {
+    return `The card "${unlinked}" isn't linked in the body or named by a question: link it as [label](card:${unlinked}), name it on a question, or leave it out.`;
   }
   return null;
 };
@@ -490,13 +550,19 @@ export type MailEnvelope = typeof MailEnvelope.Type;
 export const MailOutcome = Schema.Literals(["answered", "done", "withdrawn", "returned"]);
 export type MailOutcome = typeof MailOutcome.Type;
 
+export const MailWithdrawReason = ShortText;
+
 export const MailClosing = Schema.Union([
   Schema.Struct({
     outcome: Schema.Literal("done"),
     closedAt: IsoDateTime,
     surface: MailSurface,
   }),
-  Schema.Struct({ outcome: Schema.Literal("withdrawn"), closedAt: IsoDateTime }),
+  Schema.Struct({
+    outcome: Schema.Literal("withdrawn"),
+    closedAt: IsoDateTime,
+    reason: Schema.optionalKey(MailWithdrawReason),
+  }),
   Schema.Struct({
     outcome: Schema.Literal("returned"),
     closedAt: IsoDateTime,
@@ -505,26 +571,32 @@ export const MailClosing = Schema.Union([
 ]);
 export type MailClosing = typeof MailClosing.Type;
 
-const mailArrivals = [
-  Schema.Struct({ reached: Schema.Literal("thread"), at: IsoDateTime }),
-  Schema.Struct({
-    reached: Schema.Literal("moved_thread"),
-    at: IsoDateTime,
-    thread: ScopedThreadRef,
-  }),
-  Schema.Struct({
-    reached: Schema.Literal("nobody"),
-    at: IsoDateTime,
-    reason: Schema.Literals(["thread_deleted", "outside_client"]),
-  }),
-] as const;
+const mailArrivals = <Time extends Schema.Top>(at: Time) =>
+  [
+    Schema.Struct({ reached: Schema.Literal("thread"), at }),
+    Schema.Struct({ reached: Schema.Literal("moved_thread"), at, thread: ScopedThreadRef }),
+    Schema.Struct({
+      reached: Schema.Literal("nobody"),
+      at,
+      reason: Schema.Literals(["thread_deleted", "outside_client"]),
+    }),
+  ] as const;
 
-export const MailArrival = Schema.Union(mailArrivals);
+export const MailArrival = Schema.Union(mailArrivals(IsoDateTime));
 export type MailArrival = typeof MailArrival.Type;
 
+export const MailWait = Schema.Struct({
+  reason: Schema.Literals(["link_access", "signed_only"]),
+  thread: ScopedThreadRef,
+});
+export type MailWait = typeof MailWait.Type;
+
 export const MailDelivery = Schema.Union([
-  Schema.Struct({ reached: Schema.Literal("not_yet") }),
-  ...mailArrivals,
+  Schema.Struct({
+    reached: Schema.Literal("not_yet"),
+    waits: Schema.optionalKey(MailWait),
+  }),
+  ...mailArrivals(IsoDateTime),
 ]);
 export type MailDelivery = typeof MailDelivery.Type;
 
@@ -778,9 +850,25 @@ export const MailMessageView = Schema.Union([
     ...userMessageFields,
     undoUntil: Schema.optionalKey(IsoDateTime),
     delivery: MailDelivery,
+    policyAnswer: Schema.optionalKey(MailDelivery),
   }),
 ]);
 export type MailMessageView = typeof MailMessageView.Type;
+
+export const MailReturnedWith = Schema.Struct({
+  userWords: Schema.NonEmptyString,
+  message: Schema.String,
+  at: IsoDateTime,
+  saidIn: Schema.Struct({
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    messageId: MessageId,
+  }),
+  threadTitle: Schema.String,
+  machine: Schema.String,
+  note: Schema.optionalKey(Schema.String),
+});
+export type MailReturnedWith = typeof MailReturnedWith.Type;
 
 export const MailDetail = Schema.Struct({
   ...mailSummaryFields,
@@ -797,6 +885,7 @@ export const MailDetail = Schema.Struct({
   about: Schema.Array(MailThreadRef),
   userAskedIn: Schema.optionalKey(MailThreadRef),
   closing: Schema.NullOr(MailClosing),
+  returnedWith: ForwardCompatibleOptional(MailReturnedWith),
 });
 export type MailDetail = typeof MailDetail.Type;
 
@@ -899,8 +988,15 @@ export const MailSaveDraftInput = Schema.Struct({
   mailId: MailId,
   newest: MailSeq,
   reply: MailReply,
+  basedOn: Schema.optionalKey(Schema.NullOr(MailReplyDraft.fields.savedAt)),
 });
 export type MailSaveDraftInput = typeof MailSaveDraftInput.Type;
+
+export const MailSaveDraftResult = Schema.Struct({
+  outcome: Schema.Literals(["saved", "newer_draft", "already_sent"]),
+  draft: Schema.NullOr(MailReplyDraft),
+});
+export type MailSaveDraftResult = typeof MailSaveDraftResult.Type;
 
 export const MailDelayInput = Schema.Struct({
   mailIds: oneBatch(MailId),
@@ -934,8 +1030,26 @@ const MailPushEndpoint = TrimmedNonEmptyString.check(
   Schema.isPattern(/^https:\/\//),
 );
 
+const isMailPushOrigin = Schema.makeFilter(
+  (value: string) => {
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" &&
+      url.username === "" &&
+      url.password === "" &&
+      url.origin !== "null" &&
+      (value === url.origin || (url.port === "" && value === `${url.origin}:443`))
+    );
+  },
+  { expected: "an https origin without a path, query, hash, or user info" },
+);
+
+const MailPushOrigin = TrimmedNonEmptyString.check(Schema.isMaxLength(512), isMailPushOrigin);
+
 export const MailPushSubscription = Schema.Struct({
   endpoint: MailPushEndpoint,
+  origin: MailPushOrigin,
   keys: Schema.Struct({
     p256dh: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
     auth: Schema.RedactedFromValue(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
@@ -1079,6 +1193,7 @@ export const PEER_LINK_MAIL_FILE_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/files/:
 export const PEER_LINK_MAIL_MESSAGES_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/messages`;
 export const PEER_LINK_MAIL_ANSWERS_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/answers`;
 export const PEER_LINK_MAIL_WITHDRAW_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/withdraw`;
+export const PEER_LINK_MAIL_USER_WORDS_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/user-words`;
 export const PEER_LINK_MAIL_KEY_HEADER = "x-t3-mail-key";
 
 export const MailKey = Schema.RedactedFromValue(
@@ -1094,7 +1209,10 @@ export type MailKeyHash = typeof MailKeyHash.Type;
 
 const MailAndKey = Schema.Struct({ mailId: MailId, key: MailKey });
 
-export const MailDeliverRequest = Schema.Struct({ envelope: MailEnvelope, key: MailKey });
+export const MailDeliverRequest = Schema.Struct({
+  envelope: Schema.Struct({ ...MailEnvelope.fields, sentAt: MailInstant }),
+  key: MailKey,
+});
 export type MailDeliverRequest = typeof MailDeliverRequest.Type;
 
 export const MailFileProgress = Schema.Struct({
@@ -1109,7 +1227,7 @@ export type MailDeliverResponse = typeof MailDeliverResponse.Type;
 
 export const MailWriteBackRequest = Schema.Struct({
   ...MailAndKey.fields,
-  message: Schema.Struct({ id: MailMessageId, at: IsoDateTime, ...saidOnTheWire }).check(
+  message: Schema.Struct({ id: MailMessageId, at: MailInstant, ...saidOnTheWire }).check(
     isAnswerable,
   ),
   files: Schema.Array(MailFile),
@@ -1136,12 +1254,25 @@ export const MailAnswersRequest = Schema.Struct({
     Schema.Struct({
       ...MailAndKey.fields,
       after: NonNegativeInt,
-      closedAt: Schema.NullOr(IsoDateTime),
+      closedAt: Schema.NullOr(MailInstant),
     }),
   ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
   arrivals: Schema.Array(
-    Schema.Struct({ ...MailAndKey.fields, messageId: MailMessageId, arrival: MailArrival }),
+    Schema.Struct({
+      ...MailAndKey.fields,
+      messageId: MailMessageId,
+      arrival: Schema.Union(mailArrivals(MailInstant)),
+    }),
   ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
+  waits: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        ...MailAndKey.fields,
+        messageId: MailMessageId,
+        wait: Schema.NullOr(MailWait),
+      }),
+    ).check(Schema.isMaxLength(MAIL_ANSWERS_ASK_MAX)),
+  ),
   waitSeconds: Schema.Int.check(
     Schema.isBetween({ minimum: 0, maximum: MAIL_ANSWERS_WAIT_MAX_SECONDS }),
   ),
@@ -1154,17 +1285,46 @@ export const MailAnswersResponse = Schema.Struct({
       mailId: MailId,
       messages: Schema.Array(MailUserMessage),
       closing: Schema.NullOr(MailClosing),
+      summarized: Schema.optionalKey(Schema.Boolean),
     }),
   ),
   notFound: Schema.Array(MailId),
+  tookWaits: Schema.optionalKey(Schema.Boolean),
 });
 export type MailAnswersResponse = typeof MailAnswersResponse.Type;
 
-export const MailWithdrawRequest = MailAndKey;
+export const MailWithdrawRequest = Schema.Struct({
+  ...MailAndKey.fields,
+  reason: Schema.optionalKey(MailWithdrawReason),
+});
 export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 
 export const MailWithdrawResponse = Schema.Struct({ outcome: MailOutcome });
 export type MailWithdrawResponse = typeof MailWithdrawResponse.Type;
+
+export const MAIL_USER_WORDS_MAX_CHARS = 4_000;
+export const MAIL_USER_WORDS_TITLE_MAX_CHARS = 300;
+const THREAD_OR_MESSAGE_ID_MAX_CHARS = 1_000;
+
+export const MailUserWordsRequest = Schema.Struct({
+  threadId: ThreadId.check(Schema.isMaxLength(THREAD_OR_MESSAGE_ID_MAX_CHARS)),
+  messageId: MessageId.check(Schema.isMaxLength(THREAD_OR_MESSAGE_ID_MAX_CHARS)),
+  words: TrimmedNonEmptyString.check(Schema.isMaxLength(MAIL_USER_WORDS_MAX_CHARS)),
+});
+export type MailUserWordsRequest = typeof MailUserWordsRequest.Type;
+
+export const MailUserWordsResponse = Schema.Union([
+  Schema.Struct({
+    found: Schema.Literal("words"),
+    message: Schema.String.check(Schema.isMaxLength(MAIL_USER_WORDS_MAX_CHARS)),
+    threadTitle: Schema.String.check(Schema.isMaxLength(MAIL_USER_WORDS_TITLE_MAX_CHARS)),
+    at: MailInstant,
+  }),
+  Schema.Struct({
+    found: Schema.Literals(["no_message", "not_the_users", "other_words", "too_long"]),
+  }),
+]);
+export type MailUserWordsResponse = typeof MailUserWordsResponse.Type;
 
 export const MailRouteRefusal = Schema.Struct({
   refused: Schema.Literals([
@@ -1182,3 +1342,14 @@ export const MailRouteRefusal = Schema.Struct({
   file: Schema.optionalKey(MailFileProgress),
 });
 export type MailRouteRefusal = typeof MailRouteRefusal.Type;
+
+export const MailboxLogoInput = Schema.Struct({
+  mailId: MailId,
+  domain: MailQuestionLogoDomain,
+});
+export type MailboxLogoInput = typeof MailboxLogoInput.Type;
+
+export const MailboxLogoResult = Schema.Struct({
+  icon: Schema.NullOr(Schema.String),
+});
+export type MailboxLogoResult = typeof MailboxLogoResult.Type;

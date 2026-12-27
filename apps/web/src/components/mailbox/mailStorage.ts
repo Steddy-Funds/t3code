@@ -26,6 +26,10 @@ export function keptPerMail<Kept, Encoded>(name: string, kept: Schema.Codec<Kept
       const { [key]: before, ...others } = read();
       if (value === null && before === undefined) return;
       const next = value === null ? others : { ...others, [key]: value };
+      if (Object.keys(next).length === 0) {
+        storage.removeItem(name);
+        return;
+      }
       Option.map(encode(next), (text) => storage.setItem(name, text));
     },
   };

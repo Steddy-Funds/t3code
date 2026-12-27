@@ -1,0 +1,373 @@
+import type { MailboxView } from "@t3tools/client-runtime/state/mailbox";
+import { EnvironmentId, MailId, type MailSummary } from "@t3tools/contracts";
+import { type ClientSettingsPatch, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type { AnyRouter } from "@tanstack/react-router";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import { mSource } from "gt-react";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+  persistClientSettingsPatch,
+} from "~/hooks/useSettings";
+import type { MailboxState } from "~/state/mailbox";
+
+import { stubGlobal } from "../../../test/render";
+import { toastManager } from "../ui/toast";
+import { startMailNotifications } from "./MailNotificationCoordinator";
+
+const ONE = EnvironmentId.make("environment:mail-one");
+const TWO = EnvironmentId.make("environment:mail-two");
+const MAIL_A = MailId.make("00000000-0000-4000-8000-000000000001");
+const MAIL_B = MailId.make("00000000-0000-4000-8000-000000000002");
+
+function mail(
+  id: MailId,
+  title: string,
+  status: MailSummary["status"],
+  overrides: Partial<MailSummary> = {},
+): MailSummary {
+  return {
+    id,
+    revision: 1,
+    kind: "decision",
+    title,
+    origin: {
+      arrivedOver: { via: "this_machine", machine: "Desk" },
+      claimed: {
+        environmentId: ONE,
+        machine: "Desk",
+        origin: "internal",
+        thread: { threadId: "thread:1" as never, title: "release-bot" },
+      },
+    },
+    sentAt: "2026-12-25T10:00:00.000Z",
+    queuedAt: "2026-12-25T11:00:00.000Z",
+    status,
+    opened: false,
+    questionCount: 1,
+    fileCount: 0,
+    ...overrides,
+  };
+}
+
+function ready(
+  mails: ReadonlyArray<MailSummary>,
+  environmentId: EnvironmentId = ONE,
+): MailboxState {
+  const view: MailboxView = {
+    now: "2026-12-25T12:00:00.000Z",
+    mails,
+    icons: {},
+    counts: { open: mails.filter((item) => item.status.state === "open").length, incoming: 0 },
+    closedRevision: 0,
+    stuck: [],
+  };
+  return { state: "ready", environmentId, name: "Desk", away: null, view };
+}
+
+class TestNotification extends EventTarget {
+  static permission = "granted";
+  static sent: Array<TestNotification> = [];
+  close = vi.fn();
+  constructor(
+    readonly title: string,
+    readonly options: NotificationOptions,
+  ) {
+    super();
+    TestNotification.sent.push(this);
+  }
+}
+
+function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notifications" }) {
+  const stack = new DisposableStack();
+  const registry = AtomRegistry.make();
+  const mailboxAtom = Atom.make<MailboxState>({ state: "loading" }).pipe(Atom.keepAlive);
+  const routeListeners = new Set<() => void>();
+  const navigate = vi.fn(() => Promise.resolve());
+  const playSound = vi.fn(async () => true);
+  let toastSeq = 0;
+  let openMailId: MailId | undefined;
+  let focused = false;
+  TestNotification.sent = [];
+
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, ...initialSettings });
+  stack.defer(() => __resetClientSettingsPersistenceForTests());
+  stack.use(stubGlobal("Notification", TestNotification));
+  stack.use(vi.spyOn(document, "hasFocus").mockImplementation(() => focused));
+  stack.use(vi.spyOn(document, "visibilityState", "get").mockImplementation(() => "visible"));
+  const toastAdd = vi
+    .spyOn(toastManager, "add")
+    .mockImplementation(() => `toast-${(toastSeq += 1)}`);
+  const toastClose = vi.spyOn(toastManager, "close").mockImplementation(() => undefined);
+  stack.use(toastAdd);
+  stack.use(toastClose);
+
+  const router = {
+    navigate,
+    get state() {
+      return {
+        matches: openMailId === undefined ? [] : [{ params: { mailId: openMailId } }],
+      };
+    },
+    subscribe: (_event: string, listener: () => void) => {
+      routeListeners.add(listener);
+      return () => routeListeners.delete(listener);
+    },
+  } as unknown as AnyRouter;
+
+  return {
+    navigate,
+    playSound,
+    toastAdd,
+    toastClose,
+    setFocused: (next: boolean) => {
+      focused = next;
+    },
+    start: () => {
+      stack.defer(startMailNotifications(registry, router, mSource, { mailboxAtom, playSound }));
+    },
+    push: (next: MailboxState) => {
+      registry.set(mailboxAtom, next);
+    },
+    openMail: (mailId: MailId | undefined) => {
+      openMailId = mailId;
+      for (const listener of routeListeners) listener();
+    },
+    patchSettings: async (patch: ClientSettingsPatch) => {
+      await persistClientSettingsPatch(patch, async () => undefined);
+    },
+    [Symbol.dispose]: () => {
+      stack.dispose();
+      registry.dispose();
+    },
+  };
+}
+
+describe("startMailNotifications", () => {
+  it("skips mail already waiting at startup, notifies on new mail, and opens it on click", () => {
+    using app = setup();
+    const existing = mail(MAIL_A, "Already waiting", { state: "open" });
+    app.push(ready([existing]));
+    app.start();
+    expect(TestNotification.sent).toHaveLength(0);
+    expect(app.toastAdd).not.toHaveBeenCalled();
+
+    const arrived = mail(MAIL_B, "Staging cutover", { state: "open" });
+    app.push(ready([existing, arrived]));
+    expect(TestNotification.sent).toHaveLength(1);
+    expect(TestNotification.sent[0]?.title).toBe("Staging cutover");
+    expect(TestNotification.sent[0]?.options.body).toBe("release-bot");
+    expect(TestNotification.sent[0]?.options.silent).toBe(true);
+
+    TestNotification.sent[0]?.dispatchEvent(new Event("click"));
+    expect(app.navigate).toHaveBeenCalledWith({
+      to: "/mailbox/$mailId",
+      params: { mailId: MAIL_B },
+    });
+  });
+
+  it("notifies on an agent reply or scheduled return, and stays quiet on Undo or Bring back now", () => {
+    using app = setup();
+    const until = "2026-12-25T14:00:00.000Z";
+    const heldReply = mail(MAIL_A, "Deployment", {
+      state: "held",
+      outcome: "answered",
+      undoUntil: "2026-12-25T12:00:10.000Z",
+    });
+    const delayed = mail(MAIL_B, "Release notes", { state: "delayed", until }, { opened: true });
+    app.push(ready([heldReply, delayed]));
+    app.start();
+
+    app.push(
+      ready([
+        mail(MAIL_A, "Deployment", { state: "open" }),
+        mail(MAIL_B, "Release notes", { state: "open" }, { opened: true }),
+      ]),
+    );
+    expect(TestNotification.sent).toHaveLength(0);
+
+    app.push(
+      ready([
+        mail(MAIL_A, "Deployment", {
+          state: "closed",
+          outcome: "answered",
+          closedAt: "2026-12-25T12:05:00.000Z",
+        }),
+        mail(MAIL_B, "Release notes", { state: "delayed", until }, { opened: true }),
+      ]),
+    );
+    app.push(
+      ready([
+        mail(MAIL_A, "Deployment", { state: "open" }, { queuedAt: "2026-12-25T13:00:00.000Z" }),
+        mail(MAIL_B, "Release notes", { state: "open" }, { queuedAt: until, opened: true }),
+      ]),
+    );
+    expect(TestNotification.sent.map((entry) => entry.title)).toEqual([
+      "Deployment",
+      "Release notes",
+    ]);
+
+    // A previously opened mail waking on schedule keeps its notice across unrelated updates.
+    app.push(
+      ready([
+        mail(MAIL_A, "Deployment", { state: "open" }, { queuedAt: "2026-12-25T13:00:00.000Z" }),
+        mail(MAIL_B, "Release notes", { state: "open" }, { queuedAt: until, opened: true }),
+      ]),
+    );
+    expect(TestNotification.sent[1]?.close).not.toHaveBeenCalled();
+  });
+
+  it("stays silent for the mail open in the focused window and closes toasts when opened", () => {
+    using app = setup({
+      notificationMode: "notifications-and-sound",
+      inAppNotificationsEnabled: true,
+    });
+    app.setFocused(true);
+    app.openMail(MAIL_A);
+    app.push(
+      ready([
+        mail(MAIL_A, "Open right here", {
+          state: "closed",
+          outcome: "answered",
+          closedAt: "2026-12-25T12:05:00.000Z",
+        }),
+      ]),
+    );
+    app.start();
+
+    app.push(ready([mail(MAIL_A, "Open right here", { state: "open" })]));
+    expect(app.toastAdd).not.toHaveBeenCalled();
+    expect(app.playSound).not.toHaveBeenCalled();
+    expect(TestNotification.sent).toHaveLength(0);
+
+    app.push(
+      ready([
+        mail(MAIL_A, "Open right here", { state: "open" }),
+        mail(MAIL_B, "Needs approval", { state: "open" }),
+      ]),
+    );
+    expect(app.playSound).toHaveBeenCalledWith("input", expect.any(Function));
+    expect(app.toastAdd).toHaveBeenCalledTimes(1);
+    const toast = app.toastAdd.mock.calls[0]?.[0] as {
+      title: string;
+      description: string;
+      actionProps: { children: string; onClick: () => void };
+    };
+    expect(toast.title).toBe("Needs approval");
+    expect(toast.description).toBe("release-bot");
+    expect(toast.actionProps.children).toBe("Open mail");
+
+    app.openMail(MAIL_B);
+    expect(app.toastClose).toHaveBeenCalledWith("toast-1");
+    toast.actionProps.onClick();
+    expect(app.navigate).toHaveBeenCalledWith({
+      to: "/mailbox/$mailId",
+      params: { mailId: MAIL_B },
+    });
+  });
+
+  it("respects settings, tracks while muted, and resets cleanly when the mailbox changes", async () => {
+    using app = setup({ notificationMode: "off", inAppNotificationsEnabled: false });
+    app.setFocused(true);
+    app.push(ready([]));
+    app.start();
+
+    app.push(ready([mail(MAIL_A, "Quiet mail", { state: "open" })]));
+    expect(app.toastAdd).not.toHaveBeenCalled();
+    expect(app.playSound).not.toHaveBeenCalled();
+    expect(TestNotification.sent).toHaveLength(0);
+
+    await app.patchSettings({
+      notificationMode: "notifications-and-sound",
+      inAppNotificationsEnabled: true,
+    });
+    expect(app.toastAdd).not.toHaveBeenCalled();
+    expect(app.playSound).not.toHaveBeenCalled();
+
+    app.push(ready([mail(MAIL_B, "Other machine mail", { state: "open" })], TWO));
+    expect(app.toastAdd).not.toHaveBeenCalled();
+    expect(app.playSound).not.toHaveBeenCalled();
+
+    app.push(
+      ready(
+        [
+          mail(MAIL_B, "Other machine mail", { state: "open" }),
+          mail(MAIL_A, "Fresh on two", { state: "open" }),
+        ],
+        TWO,
+      ),
+    );
+    expect(app.toastAdd).toHaveBeenCalledTimes(1);
+    await app.patchSettings({ inAppNotificationsEnabled: false });
+    expect(app.toastClose).toHaveBeenCalledWith("toast-1");
+  });
+
+  it("closes a pending desktop notification when opened elsewhere, disabled, or focused", async () => {
+    using app = setup();
+    app.push(ready([]));
+    app.start();
+
+    app.push(ready([mail(MAIL_A, "Read on phone", { state: "open" })]));
+    const first = TestNotification.sent[0];
+    expect(first).toBeDefined();
+
+    app.push(ready([mail(MAIL_A, "Read on phone", { state: "open" }, { opened: true })]));
+    expect(first?.close).toHaveBeenCalledTimes(1);
+
+    app.push(
+      ready([
+        mail(MAIL_A, "Read on phone", { state: "open" }, { opened: true }),
+        mail(MAIL_B, "Focus clears me", { state: "open" }),
+      ]),
+    );
+    const second = TestNotification.sent[1];
+    expect(second).toBeDefined();
+    window.dispatchEvent(new Event("focus"));
+    expect(second?.close).toHaveBeenCalledTimes(1);
+
+    app.push(
+      ready([
+        mail(MAIL_A, "Read on phone", { state: "open" }, { opened: true }),
+        mail(MAIL_B, "Focus clears me", {
+          state: "closed",
+          outcome: "answered",
+          closedAt: "2026-12-25T12:10:00.000Z",
+        }),
+      ]),
+    );
+    app.push(
+      ready([
+        mail(MAIL_A, "Read on phone", { state: "open" }, { opened: true }),
+        mail(MAIL_B, "Focus clears me", { state: "open" }),
+      ]),
+    );
+    const third = TestNotification.sent[2];
+    expect(third).toBeDefined();
+    await app.patchSettings({ notificationMode: "sound" });
+    expect(third?.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("sequences desktop tags on Windows so replacement notices are not dropped", () => {
+    using app = setup();
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    app.push(ready([]));
+    app.start();
+
+    app.push(ready([mail(MAIL_A, "First ping", { state: "open" })]));
+    app.push(
+      ready([
+        mail(MAIL_A, "First ping", {
+          state: "closed",
+          outcome: "answered",
+          closedAt: "2026-12-25T12:05:00.000Z",
+        }),
+      ]),
+    );
+    app.push(ready([mail(MAIL_A, "Second ping", { state: "open" })]));
+    expect(TestNotification.sent).toHaveLength(2);
+    expect(TestNotification.sent[0]?.options.tag).toMatch(/^m-[0-9a-f]{16}-1$/);
+    expect(TestNotification.sent[1]?.options.tag).toMatch(/^m-[0-9a-f]{16}-2$/);
+  });
+});

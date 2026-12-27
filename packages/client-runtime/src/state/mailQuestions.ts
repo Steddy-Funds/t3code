@@ -1,6 +1,32 @@
-import type { MailAnswer, OpenMailQuestion } from "@t3tools/contracts";
+import type { MailAnswer, MailDetail, MailReply, OpenMailQuestion } from "@t3tools/contracts";
 
-import type { AgentMailMessage, MailMessages } from "./mailReply.ts";
+import {
+  type AgentMailMessage,
+  isUsersTurn,
+  type MailMessages,
+  newestMailSeq,
+} from "./mailReply.ts";
+
+export const isPolicyAgentQuestion = (
+  question: Pick<OpenMailQuestion, "askedBy"> | undefined,
+): boolean => question?.askedBy === "policy_agent";
+
+export function canAnswerMailQuestion(
+  mail: Pick<MailDetail, "status">,
+  question: Pick<OpenMailQuestion, "id" | "askedBy">,
+): boolean {
+  if (isUsersTurn(mail)) return true;
+  if (!isPolicyAgentQuestion(question)) return false;
+  return (
+    (mail.status.state === "held" || mail.status.state === "closed") &&
+    mail.status.outcome === "answered"
+  );
+}
+
+export const answerableMailQuestions = <Question extends Pick<OpenMailQuestion, "id" | "askedBy">>(
+  mail: Pick<MailDetail, "status">,
+  questions: ReadonlyArray<Question>,
+): ReadonlyArray<Question> => questions.filter((question) => canAnswerMailQuestion(mail, question));
 
 type MailOption = OpenMailQuestion["options"][number];
 
@@ -14,7 +40,8 @@ const ROW_OPTION_MAX_CHARS = 14;
 export const mailQuestionsAreRows = (questions: ReadonlyArray<OpenMailQuestion>): boolean =>
   questions.length > 1 &&
   questions.every(
-    ({ options, multiSelect, allowCustomAnswer }) =>
+    ({ askedBy, options, multiSelect, allowCustomAnswer }) =>
+      askedBy !== "policy_agent" &&
       options.length === 2 &&
       multiSelect !== true &&
       allowCustomAnswer !== true &&
@@ -77,13 +104,21 @@ export function answeredMailQuestions(
   { seq, questions = [] }: Pick<AgentMailMessage, "seq" | "questions">,
   messages: MailMessages,
 ): ReadonlyArray<AnsweredMailQuestion> {
-  const replies = messages.flatMap((message) =>
-    message.by === "user" && message.seq > seq ? [message.reply] : [],
+  const userReplies = messages.flatMap((message) =>
+    message.by === "user" && message.seq > seq ? [message] : [],
   );
   return questions.flatMap((question) => {
-    const answer = replies.find(({ answers }) => Object.hasOwn(answers, question.id))?.answers[
-      question.id
-    ];
+    const answeredBy = userReplies.find(({ reply }) => Object.hasOwn(reply.answers, question.id));
+    if (answeredBy === undefined) return [];
+    const askedAgainBeforeAnswer = messages.some(
+      (later) =>
+        later.by === "agent" &&
+        later.seq > seq &&
+        later.seq < answeredBy.seq &&
+        later.questions?.some(({ id }) => id === question.id) === true,
+    );
+    if (askedAgainBeforeAnswer) return [];
+    const answer = answeredBy.reply.answers[question.id];
     return answer === undefined ? [] : [{ question, answer }];
   });
 }
@@ -95,3 +130,24 @@ export const askedMailQuestion = (
   messages
     .flatMap((message) => (message.by === "agent" ? (message.questions ?? []) : []))
     .findLast(({ id }) => id === questionId);
+
+export function isPolicyOnlyReply(messages: MailMessages, reply: MailReply): boolean {
+  if (reply.action !== undefined || reply.text.trim() !== "" || reply.files.length > 0) {
+    return false;
+  }
+  const answerIds = Object.keys(reply.answers);
+  const isPolicyAnswer = (id: string) => isPolicyAgentQuestion(askedMailQuestion(messages, id));
+  const isPolicyComment = ({ on }: MailReply["comments"][number]) =>
+    on.what === "question" && isPolicyAgentQuestion(askedMailQuestion(messages, on.question));
+  const hasPolicyContent = answerIds.some(isPolicyAnswer) || reply.comments.some(isPolicyComment);
+  return (
+    hasPolicyContent && answerIds.every(isPolicyAnswer) && reply.comments.every(isPolicyComment)
+  );
+}
+
+export const newestReplySeq = (messages: MailMessages): number =>
+  newestMailSeq(
+    messages.filter(
+      (message) => message.by === "user" && !isPolicyOnlyReply(messages, message.reply),
+    ),
+  );

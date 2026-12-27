@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ChatAttachmentId,
   CheckpointId,
   CheckpointRef,
   EventId,
@@ -38,6 +39,7 @@ import { resolveCodexRollbackTurnCount } from "./Adapters/CodexAdapter.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import type * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -335,6 +337,7 @@ const makeRollbackHistory = (
     const deletedRefs: CheckpointId[] = [];
     const discardedRepositoryOrdinals: number[] = [];
     const committed: OrchestrationV2DomainEvent[] = [];
+    const committedEffects: EffectOutbox.PendingOrchestrationEffectV2[] = [];
     const serviceLayer = layerCheckpointRollbackService.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -362,6 +365,21 @@ const makeRollbackHistory = (
               Effect.gen(function* () {
                 for (const event of events) yield* store.apply(event);
                 committed.push(...events);
+                return [];
+              }).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new EventSink.EventSinkWriteError({
+                      eventCount: events.length,
+                      cause,
+                    }),
+                ),
+              ),
+            writeWithEffects: ({ events, effects }) =>
+              Effect.gen(function* () {
+                for (const event of events) yield* store.apply(event);
+                committed.push(...events);
+                committedEffects.push(...effects);
                 return [];
               }).pipe(
                 Effect.mapError(
@@ -423,6 +441,7 @@ const makeRollbackHistory = (
       discardedRepositoryOrdinals,
       repositoryScopeId,
       committed,
+      committedEffects,
     };
   });
 
@@ -617,6 +636,50 @@ it.layer(
       );
       assert.isNotEmpty(secondRollbackIds);
       assert.isTrue(secondRollbackIds.every((nativeId) => nativeId?.startsWith("forked-")));
+    }),
+  );
+
+  it.effect("clears a composer panel and enqueues cleanup when its offering run rolls back", () =>
+    Effect.gen(function* () {
+      const history = yield* makeRollbackHistory();
+      const thread = yield* history.store.getThread(history.threadId);
+      const panelAttachmentId = ChatAttachmentId.make("rollback-panel-html");
+      yield* history.store.apply({
+        id: EventId.make("rollback-history-panel-set"),
+        type: "thread.metadata-updated",
+        threadId: history.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: history.now,
+        payload: {
+          ...thread,
+          composerPanel: {
+            runId: history.runId(4),
+            panel: {
+              title: "Picker",
+              height: 180,
+              page: { attachmentId: panelAttachmentId },
+            },
+          },
+          updatedAt: history.now,
+        },
+      });
+
+      yield* history.rollback(4);
+      assert.isNotNull((yield* history.store.getThread(history.threadId)).composerPanel);
+      assert.deepEqual(history.committedEffects, []);
+
+      yield* history.rollback(2);
+      assert.isNull((yield* history.store.getThread(history.threadId)).composerPanel);
+      assert.deepEqual(
+        history.committedEffects.map((effect) => effect.request),
+        [
+          {
+            type: "attachment.cleanup",
+            attachmentIds: [panelAttachmentId],
+            skipReferenced: true,
+          },
+        ],
+      );
     }),
   );
 });

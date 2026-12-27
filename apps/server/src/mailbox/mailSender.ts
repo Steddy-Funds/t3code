@@ -14,7 +14,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { iconTypeOf } from "./mailIcon.ts";
-import type { MailCaller } from "./MailOutbox.ts";
+import type { OutboxCaller } from "./MailOutbox.ts";
 
 const imageOf = Effect.fn("mailSender.imageOf")(function* (project: Project) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -43,7 +43,7 @@ const iconOf = (project: Project) =>
     ? Effect.succeed(project.projectIcon)
     : imageOf(project).pipe(Effect.orElseSucceed(() => null));
 
-export const mailSenderOf = Effect.fn("mailSenderOf")(function* (caller: MailCaller) {
+export const mailSenderOf = Effect.fn("mailSenderOf")(function* (caller: OutboxCaller) {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const { environmentId, label } = yield* environment.getDescriptor;
   const here = { environmentId, machine: label };
@@ -52,16 +52,16 @@ export const mailSenderOf = Effect.fn("mailSenderOf")(function* (caller: MailCal
   }
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
-  const { threadId } = caller;
+  const { origin, threadId } = caller;
   const shell = yield* threads.getThreadShell(threadId);
   const project =
     shell === null ? null : Option.getOrNull(yield* projects.getById(shell.projectId));
   const icon = project === null ? null : yield* iconOf(project);
   return {
     ...here,
-    origin: "internal",
+    origin,
     thread: { threadId, ...(shell === null ? {} : { title: shell.title }) },
-    ...(shell === null ? {} : { model: shell.modelSelection.model }),
+    ...(shell === null || origin === "t3" ? {} : { model: shell.modelSelection.model }),
     ...(project === null
       ? {}
       : { project: { title: project.title, ...(icon === null ? {} : { icon }) } }),

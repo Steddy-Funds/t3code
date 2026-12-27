@@ -58,6 +58,25 @@ export function sanitizePrTitle(raw: string): string {
 }
 
 const MAX_THREAD_TITLE_CHARS = 120;
+const MAX_MAIL_TITLE_CHARS = 300;
+
+export function sanitizeMailTitle(raw: string): string {
+  const firstLine =
+    raw
+      .trim()
+      .split(/\r?\n/g)
+      .find((line) => line.trim().length > 0) ?? "";
+  const normalized = firstLine
+    .trim()
+    .replace(/^#+\s+/u, "")
+    .replace(/^(['"`])((?:(?!\1).)*)\1$/, "$2")
+    .trim()
+    .replace(/\s+/gu, " ");
+  if (normalized.length <= MAX_MAIL_TITLE_CHARS) {
+    return normalized;
+  }
+  return sliceWholeGraphemes(normalized, MAX_MAIL_TITLE_CHARS).trimEnd();
+}
 
 export function sanitizeThreadTitle(raw: string): string {
   // Unwrap a JSON-formatted title before truncation can cut off the closing brace.

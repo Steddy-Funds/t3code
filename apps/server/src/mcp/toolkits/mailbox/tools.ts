@@ -3,9 +3,15 @@ import {
   EnvironmentId,
   IsoDateTime,
   MailAgentMessage,
+  MailBundle,
+  MailBundlePlace,
+  MailCard,
+  MailCardId,
+  MailCards,
   MailClosing,
   MailCombinedAnswer,
   MailDelivery,
+  MailDocument,
   MailDraft,
   MailFile,
   MailId,
@@ -13,13 +19,15 @@ import {
   MailQuestion,
   MailReply,
   MailStuck,
+  MailUserWordsRequest,
+  MailWithdrawReason,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpFailure,
   ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -36,8 +44,7 @@ const shared = {
 const questionFields = MailQuestion.fields;
 const optionFields = questionFields.options.value.fields;
 
-const AskedQuestion = Schema.Struct({
-  id: questionFields.id,
+const askedFields = {
   header: questionFields.header,
   question: questionFields.question,
   options: Schema.Array(
@@ -49,9 +56,16 @@ const AskedQuestion = Schema.Struct({
   allowCustomAnswer: questionFields.allowCustomAnswer.annotate({
     description: "Adds a text field. With `options: []` it must be true.",
   }),
+};
+
+const AskedQuestion = Schema.Struct({
+  id: questionFields.id,
+  ...askedFields,
   predicted: questionFields.predicted.annotate({
     description: "Your guess, by label. The user never sees it before they answer.",
   }),
+  card: questionFields.card,
+  icon: questionFields.icon,
 });
 
 const MailThread = Schema.Struct({
@@ -62,13 +76,20 @@ export type MailThread = typeof MailThread.Type;
 
 const draftFields = MailDraft.fields;
 const actionFields = draftFields.actions.schema.value.fields;
+const pageFields = MailFile.fields.page.schema.fields;
 
 const body = draftFields.body.annotate({
   description:
     "Markdown. The questions and options show below it. What an option means goes in its `description`, not here.",
 });
 
+const cards = Schema.Record(Schema.String, MailCard).check(Schema.isPropertyNames(MailCardId));
+
 const saidParameters = {
+  panel: Schema.optional(draftFields.panel.schema).annotate({
+    description:
+      "Self-contained HTML above this mail's reply. On click window.t3Fill(text) fills plain text, never sends; composer chip links return false and clear its last fill. It starts anew each time the user comes back: with several picks, call t3Fill(text, state) (small JSON) and start from window.t3State. Omit to keep, null to clear.",
+  }),
   questions: Schema.optional(Schema.Array(AskedQuestion)),
   combined: Schema.optional(Schema.Array(MailCombinedAnswer)).annotate({
     description: "One click for several questions, such as `Yes to all`: labels by question id.",
@@ -81,21 +102,40 @@ const saidParameters = {
       }),
     ),
   ).annotate({ description: "One-click replies beside the questions, such as `Ship it`." }),
+  documents: Schema.optional(Schema.Array(MailDocument)).annotate({
+    description: "Contents list, Markdown.",
+  }),
+  cards: Schema.optional(cards).annotate({
+    description:
+      "`[text](card:id)` or `questions[].card`. Preview required. For exact comments use a preset, not HTML.",
+  }),
   files: Schema.optional(
     Schema.Array(
-      Schema.Struct({
-        path: TrimmedNonEmptyString,
-        name: Schema.optional(MailFile.fields.name),
-        caption: MailFile.fields.caption,
-        group: Schema.optional(MailFile.fields.group.schema).annotate({
-          description: "Its heading.",
+      Schema.Union([
+        Schema.Struct({
+          path: TrimmedNonEmptyString,
+          name: Schema.optional(MailFile.fields.name),
+          caption: MailFile.fields.caption,
+          group: Schema.optional(MailFile.fields.group.schema).annotate({
+            description: "Its heading.",
+          }),
+          mobile: Schema.optional(MailFile.fields.mobile.schema).annotate({
+            description: "The `name` of the same screen's phone picture.",
+          }),
         }),
-        mobile: Schema.optional(MailFile.fields.mobile.schema).annotate({
-          description: "Its phone version's `name`, also in `files`.",
+        Schema.Struct({
+          html: Schema.NonEmptyString,
+          name: Schema.optional(MailFile.fields.name),
+          title: pageFields.title,
+          height: pageFields.height,
+          group: Schema.optional(MailFile.fields.group.schema),
         }),
-      }),
+      ]),
     ),
-  ).annotate({ description: "Pictures too, of any size." }),
+  ).annotate({
+    description:
+      'A screen shown on desktop and phone is one picture: put both in `files` and set `mobile` on the desktop one. Mark HTML parts with `data-comment="<name>"`.',
+  }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 };
 export type SaidParameters = Schema.Struct.Type<typeof saidParameters>;
@@ -152,6 +192,8 @@ const SentMailMessage = Schema.Union([
     questions: Schema.optionalKey(Schema.Array(MailQuestion)),
     combined: Schema.optionalKey(Schema.Array(MailCombinedAnswer)),
     actions: Schema.optionalKey(Schema.Array(ComposerAction)),
+    documents: Schema.optionalKey(Schema.Array(MailDocument)),
+    cards: Schema.optionalKey(MailCards),
     files: Schema.Array(
       Schema.Struct({ name: MailFile.fields.name, caption: MailFile.fields.caption }),
     ),
@@ -164,13 +206,14 @@ const SentMailMessage = Schema.Union([
       files: Schema.Array(MailFile.fields.name),
     }),
     delivery: MailDelivery,
+    bundle: Schema.optionalKey(MailBundlePlace),
   }),
 ]);
 
 const MailSendTool = Tool.make("t3_mail_send", {
   ...shared,
   description:
-    "Mail the user what needs them: a decision, money, pictures to review, something that broke, a reminder they asked for. They don't see this thread, so the mail must stand on its own. Ask for much at once: every open question, a whole gallery, small asks bundled. Something broke: first do the safe part, find the cause, propose the lasting fix. Prefer options to typing. Retry with the same `clientRequestId`.",
+    "Mail the user what needs them: a decision, money, pictures to review, something that broke, a reminder they asked for. They don't see this thread, so the mail must stand on its own. Ask for much at once: every open question, a whole gallery, small asks bundled. Something broke: first do the safe part, find the cause, propose the lasting fix. Prefer options to typing. A mail that was wrong or is no longer needed: take it back with `t3_mail`, action `withdraw`. Saying so only here leaves it open. Retry with the same `clientRequestId`.",
   parameters: MailSendParameters,
   success: Schema.Struct({ mail: SentMail, next: Schema.String }),
 })
@@ -184,12 +227,18 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. `questions`, `combined` and `actions` replace the earlier ones, `[]` removes them, omitted they stay. A new question needs an `id` this mail never had. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: it no longer needs the user.",
+    "The mail this thread sent the user. reply: answer the user in it, not only in this thread, which they don't see. `questions`, `combined` and `actions` replace the earlier ones, `[]` removes them, omitted they stay. A new question needs an `id` this mail never had. list: newest first. read: with the user's answers. `picked: []` is none of the options, no entry is left blank. withdraw: take back a mail that was wrong or is no longer needed.",
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(NamedMailId),
     body: Schema.optional(body),
     ...saidParameters,
+    reason: Schema.optional(MailWithdrawReason).annotate({
+      description: "For `withdraw`: a few words that tell the user why.",
+    }),
+    cards: Schema.optional(
+      Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.decodeTo(cards)),
+    ).annotate({ description: "As in `t3_mail_send`." }),
   }),
   success: Schema.Union([
     Schema.Struct({ mails: Schema.Array(SentMail) }),
@@ -200,4 +249,50 @@ const MailTool = Tool.make("t3_mail", {
   .annotate(Tool.Title, "Answer and manage mail")
   .annotate(Tool.Destructive, true);
 
-export const MailboxToolkit = Toolkit.make(MailSendTool, MailTool);
+const userWordsFields = MailUserWordsRequest.fields;
+
+const MailScreenParameters = Schema.Struct({
+  action: Schema.Literals(["admit", "bundle", "return"]),
+  question: Schema.optional(Schema.Struct(askedFields)).annotate({
+    description: "For `admit`: your own question, for a rule. Its answer reaches only you.",
+  }),
+  with: Schema.optional(Schema.Array(NamedMailId)).annotate({
+    description: "For `bundle`: ids of mails the user has open.",
+  }),
+  title: Schema.optional(MailBundle.fields.title).annotate({
+    description: "For `bundle`: the row's title.",
+  }),
+  message: Schema.optional(MailBundle.fields.title).annotate({
+    description: "For `bundle`: one line under it.",
+  }),
+  userWords: Schema.optional(userWordsFields.words).annotate({
+    description: "For `return`: what the user wrote, word for word.",
+  }),
+  saidIn: Schema.optional(
+    Schema.Struct({
+      threadId: userWordsFields.threadId,
+      messageId: userWordsFields.messageId,
+      environmentId: Schema.optional(EnvironmentId),
+    }),
+  ).annotate({
+    description:
+      "For `return`: their message, by `t3_thread_read`'s `sourceThreadId` and `messageId`.",
+  }),
+  note: Schema.optional(MailBundle.fields.title).annotate({
+    description: "For `return`: how those words answer the mail.",
+  }),
+});
+export type MailScreenParameters = typeof MailScreenParameters.Type;
+
+const MailScreenTool = Tool.make("t3_mail_screen", {
+  ...shared,
+  description:
+    "Decide on the mail this side chat was given, once. admit: the user gets it. bundle: they get it in one row with open mails, for small asks on one subject. return: only when the user's own words answer everything it asks. They never see it, and its sender goes on by those words.",
+  parameters: MailScreenParameters,
+  success: Schema.Struct({ next: Schema.String }),
+})
+  .annotate(Tool.Title, "Screen a mail")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyWhereMailIsScreened);
+
+export const MailboxToolkit = Toolkit.make(MailSendTool, MailTool, MailScreenTool);

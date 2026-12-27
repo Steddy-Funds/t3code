@@ -109,6 +109,7 @@ export type T3McpToolSummaryAction =
   | "html-preview"
   | "html-render"
   | "send-to-user"
+  | "composer-panel"
   | "quick-actions"
   | "talkto-register"
   | "talkto-send"
@@ -119,6 +120,7 @@ export type T3McpToolSummaryAction =
   | "mail-read"
   | "mail-reply"
   | "mail-withdraw"
+  | "mail-screen"
   | "feedback"
   | "tool-search";
 
@@ -536,6 +538,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
+  t3_composer_panel: tool(["Offer", "Offering", "Offered", "a composer panel"], "composer-panel"),
   t3_quick_actions: tool(["Offer", "Offering", "Offered", "quick actions"], "quick-actions"),
   t3_talkto_register: tool(
     ["Register", "Registering", "Registered", "on TalkTo"],
@@ -550,6 +553,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_mail_read: tool(["Read", "Reading", "Read", "a mail"], "mail-read"),
   t3_mail_reply: tool(["Reply", "Replying", "Replied", "to a mail"], "mail-reply"),
   t3_mail_withdraw: tool(["Withdraw", "Withdrawing", "Withdrew", "a mail"], "mail-withdraw"),
+  t3_mail_screen: tool(["Screen", "Screening", "Screened", "a mail"], "mail-screen"),
   t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),
   tool_search: tool(["Search", "Searching", "Searched", "T3 tools"], "tool-search"),
 } satisfies Record<string, T3McpToolDefinition>;

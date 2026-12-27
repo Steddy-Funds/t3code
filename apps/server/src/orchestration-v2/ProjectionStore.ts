@@ -9751,6 +9751,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE thread.thread_id = ${threadId}
             AND json_extract(message.value, '$.status') = 'pending'
         `;
+        const composerPanelFiles = yield* sql<{ id: string }>`
+          SELECT json_extract(thread.payload_json, '$.composerPanel.panel.page.attachmentId') AS id
+          FROM orchestration_v2_projection_threads AS thread
+          WHERE thread.thread_id = ${threadId}
+            AND json_extract(thread.payload_json, '$.composerPanel.panel.page.attachmentId') IS NOT NULL
+        `;
         return [
           ...new Set([
             ...(yield* unshownRunAttachmentIds(
@@ -9759,6 +9765,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               Number.MAX_SAFE_INTEGER,
             )),
             ...guestFiles.map((row) => row.id),
+            ...composerPanelFiles.map((row) => row.id),
             ...released.flat(),
           ]),
         ];

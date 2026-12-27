@@ -12,13 +12,16 @@ import * as Option from "effect/Option";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { environmentPresentations } from "./presentation";
+import { canShowMailPushSetting } from "../mailboxPush";
+import { environmentPresentations, useEnvironmentPresentation } from "./presentation";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 
 export const mailboxEnvironment = createMailboxEnvironmentAtoms(connectionAtomRuntime);
 
 export interface ConnectedMailboxMachine extends MailboxMachine {
   readonly connected: boolean;
+  readonly canScreen: boolean;
+  readonly canPush: boolean;
 }
 
 const mailboxMachinesAtom = Atom.make((get): ReadonlyArray<ConnectedMailboxMachine> =>
@@ -31,13 +34,15 @@ const mailboxMachinesAtom = Atom.make((get): ReadonlyArray<ConnectedMailboxMachi
               label: entry.target.label,
               settings: serverConfig.settings.mailbox,
               connected: connection.phase === "connected",
+              canScreen: serverConfig.environment.capabilities.mailboxScreening === true,
+              canPush: serverConfig.environment.capabilities.mailboxPush === true,
             },
           ]
         : [],
   ),
 ).pipe(Atom.withLabel("web-mailbox:machines"));
 
-const mailboxEnvironmentIdAtom = Atom.make((get) =>
+export const mailboxEnvironmentIdAtom = Atom.make((get) =>
   chosenMailbox(get(mailboxMachinesAtom), get(primaryEnvironmentIdAtom)),
 ).pipe(Atom.withLabel("web-mailbox:environment-id"));
 
@@ -68,7 +73,7 @@ export type MailboxState =
       readonly view: MailboxView;
     };
 
-const mailboxStateAtom = Atom.make((get): MailboxState => {
+export const mailboxStateAtom = Atom.make((get): MailboxState => {
   if (!get(environmentCatalog.catalogValueAtom).isReady) return { state: "loading" };
   const presentations = get(environmentPresentations.presentationsAtom);
   const environmentId = get(mailboxEnvironmentIdAtom);
@@ -134,6 +139,41 @@ const canChooseMailboxAtom = Atom.make((get) => {
 
 export const useCanChooseMailbox = () => useAtomValue(canChooseMailboxAtom);
 
+const canScreenMailboxAtom = Atom.make((get) => {
+  const chosen = get(mailboxEnvironmentIdAtom);
+  return (
+    chosen !== null &&
+    get(mailboxMachinesAtom).some(
+      ({ environmentId, canScreen }) => environmentId === chosen && canScreen,
+    )
+  );
+}).pipe(Atom.withLabel("web-mailbox:can-screen"));
+
+export const useCanScreenMailbox = () => useAtomValue(canScreenMailboxAtom);
+
+const canPushMailboxAtom = Atom.make((get) => {
+  const chosen = get(mailboxEnvironmentIdAtom);
+  return (
+    chosen !== null &&
+    get(mailboxMachinesAtom).some(
+      ({ environmentId, canPush }) => environmentId === chosen && canPush,
+    )
+  );
+}).pipe(Atom.withLabel("web-mailbox:can-push"));
+
+export const useCanNotifyMailbox = () =>
+  useAtomValue(canPushMailboxAtom) && canShowMailPushSetting();
+
 export const useMailboxEnvironmentId = () => useAtomValue(mailboxEnvironmentIdAtom);
 
 export const useStuckMail = () => useAtomValue(stuckMailAtom);
+
+export const useMailboxSupportsDelay = (environmentId: EnvironmentId | null): boolean =>
+  useEnvironmentPresentation(environmentId).presentation?.serverConfig?.environment.capabilities
+    .mailboxDelay === true;
+
+export const useCanDelayMail = (environmentId: EnvironmentId): boolean => {
+  const supportsDelay = useMailboxSupportsDelay(environmentId);
+  const hasPermission = useAtomValue(mailboxEnvironment.delay.permissionAtom(environmentId));
+  return supportsDelay && hasPermission;
+};

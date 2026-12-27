@@ -6,23 +6,32 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  MAIL_DOCUMENT_MAX_BYTES,
+  type MailDelivery,
   type MailFile,
   MailFileHash,
   MailFileName,
+  MessageId,
   PEER_LINK_MAIL_ANSWERS_ROUTE,
   PEER_LINK_MAIL_KEY_HEADER,
+  PEER_LINK_MAIL_ROUTE,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import { HtmlRenderViewportHeightError } from "../htmlRender/HtmlRender.ts";
 import { linkTo } from "../peer/PeerLinks.testkit.ts";
 import {
   agent,
@@ -47,6 +56,8 @@ import {
 } from "./Mailbox.testkit.ts";
 import { mailFileRouteOf } from "./mailLinkCarrier.ts";
 import type { SentMailState } from "./MailOutbox.ts";
+import { screenerChatOf } from "./mailScreenerChat.ts";
+import { findMailIn } from "./mailSentFromHere.ts";
 
 const picksAColour = {
   title: "Pick a colour",
@@ -132,6 +143,84 @@ describe("mail over a link", () => {
             Effect.map(Option.getOrThrow),
           );
           assert.deepStrictEqual(saidIn(arrived.messages), ["1 agent"]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "carries a panel in its own message, keeps it until replaced and clears it on null",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const { desk, laptop } = yield* linkedMachines;
+          const { outbox, until } = yield* laptop.start;
+          const panel = { title: "Pick a colour", height: 140, html: "<button>Blue</button>" };
+          const files = [{ path: yield* laptop.file("page.html", "notes") }];
+          const { id } = yield* outbox.send({
+            caller: agent,
+            draft: { ...picksAColour, files, panel },
+          });
+          const read = outbox.read({ caller: agent, mailId: id });
+          const detail = desk.mailbox.get({ mailId: id });
+          yield* until(read, isState("open"));
+          const first = yield* detail;
+          const offered = {
+            title: panel.title,
+            height: 140,
+            seq: 1,
+            page: { file: "page-2.html" },
+          };
+          assert.deepStrictEqual(first.panel, offered);
+          assert.strictEqual(first.fileCount, 1);
+          const message = first.messages[0];
+          assert.isTrue(message.by === "agent");
+          if (message.by !== "agent") return;
+          assert.deepStrictEqual(
+            message.files.map(({ name }) => name),
+            ["page.html", "page-2.html"],
+          );
+          assert.deepStrictEqual(message.files[1]?.page, { title: panel.title, height: 140 });
+          yield* desk.mailbox.changes.pipe(
+            Stream.mapEffect(() => detail),
+            Stream.filter(({ messages: [head] }) =>
+              head.by === "agent" ? head.files.every(({ state }) => state === "here") : false,
+            ),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          const panelStored = yield* desk.mailbox.file({
+            mailId: id,
+            sha256: message.files[1]!.sha256,
+          });
+          assert.isTrue(panelStored.composerPanel);
+          const plainStored = yield* desk.mailbox.file({
+            mailId: id,
+            sha256: message.files[0]!.sha256,
+          });
+          assert.isUndefined(plainStored.composerPanel);
+          yield* outbox.reply({ caller: agent, mailId: id, said: { body: "For the front door." } });
+          yield* until(read, isState("open"));
+          assert.deepStrictEqual((yield* detail).panel, offered);
+          const path = yield* laptop.file("new.html", "<!doctype html><button>Red</button>");
+          yield* outbox.reply({
+            caller: agent,
+            mailId: id,
+            said: { body: "Or red?", files, panel: { path, title: "Red", height: 999 } },
+          });
+          yield* until(read, isState("open"));
+          assert.deepStrictEqual((yield* detail).panel, {
+            ...offered,
+            seq: 3,
+            title: "Red",
+            height: 384,
+          });
+          yield* outbox.reply({
+            caller: agent,
+            mailId: id,
+            said: { body: "No need to pick.", panel: null },
+          });
+          yield* until(read, isState("open"));
+          assert.isNull((yield* detail).panel);
         }),
       ),
   );
@@ -311,6 +400,283 @@ describe("mail over a link", () => {
   );
 });
 
+describe("why the user's answer waits", () => {
+  const forASignature = {
+    reason: "signed_only",
+    thread: {
+      environmentId: EnvironmentId.make("environment-laptop"),
+      threadId: agent.threadId,
+    },
+  } as const;
+
+  it.effect("reaches an older mailbox once that is updated", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        laptop.thread.hasQuestion = true;
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: true });
+        const { outbox, store, until } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        yield* desk.mailbox.reply(says("answer", blue, 1, id));
+        yield* TestClock.adjust("10 seconds");
+        yield* until(store.said(id).pipe(store.read("test")), (said) => said.length === 2);
+
+        desk.older.knowsNoWaits = true;
+        yield* store.recordWait(id, forASignature).pipe(store.change("test.recordWait"));
+        yield* Queue.take(desk.older.asked);
+        desk.older.knowsNoWaits = false;
+        yield* store.mail(id).pipe(store.change("test.somethingElse"));
+        const delivery = yield* desk.mailbox.changes.pipe(
+          Stream.mapEffect(() => desk.mailbox.get({ mailId: id })),
+          Stream.map(({ messages }) => messages.at(-1)),
+          Stream.filter((said) => said?.by === "user" && "waits" in said.delivery),
+          Stream.runHead,
+        );
+        assert.isTrue(Option.isSome(delivery));
+      }),
+    ),
+  );
+
+  it.effect("goes when it is over while the mailbox is still being told of it", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        laptop.thread.hasQuestion = true;
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: true });
+        const { outbox, store, until } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        yield* desk.mailbox.reply(says("answer", blue, 1, id));
+        yield* TestClock.adjust("10 seconds");
+        yield* until(store.said(id).pipe(store.read("test")), (said) => said.length === 2);
+
+        const isOver = yield* Deferred.make<void>();
+        desk.whileTold.run = Effect.suspend(() => {
+          desk.whileTold.run = Effect.void;
+          return store
+            .recordWait(id, null)
+            .pipe(store.change("test.waitIsOver"), Effect.orDie, Deferred.into(isOver));
+        });
+        yield* store.recordWait(id, forASignature).pipe(store.change("test.recordWait"));
+        yield* Deferred.await(isOver);
+        const delivery = yield* desk.mailbox.changes.pipe(
+          Stream.mapEffect(() => desk.mailbox.get({ mailId: id })),
+          Stream.map(({ messages }) => messages.at(-1)),
+          Stream.filter((said) => said?.by === "user" && !("waits" in said.delivery)),
+          Stream.runHead,
+        );
+        assert.isTrue(Option.isSome(delivery));
+      }),
+    ),
+  );
+});
+
+describe("an answer that waits on another machine for a signature", () => {
+  type Machines = Effect.Success<typeof linkedMachines>;
+  type Running = Effect.Success<Machines["laptop"]["start"]>;
+  const goOn = { id: "go-on:125", label: "Let it go on, to $125" };
+
+  const sendsPlain = ({ outbox }: Running) =>
+    Effect.map(outbox.send({ caller: agent, draft: picksAColour }), ({ id }) => [id]);
+  const sendsTwo = (running: Running) =>
+    Effect.map(Effect.all([sendsPlain(running), sendsPlain(running)]), (ids) => ids.flat());
+  const sendsFromT3 = ({ fromT3 }: Running) => {
+    const draft = { ...picksAColour, questions: [], actions: [goOn] };
+    return Effect.map(
+      fromT3.send({ threadId: agent.threadId, key: "budget-1:stop:1", draft }),
+      ({ id }) => [id],
+    );
+  };
+
+  it.effect.each<
+    [string, typeof sendsPlain | typeof sendsTwo | typeof sendsFromT3, ReturnType<typeof words>]
+  >([
+    ["a plain mail", sendsPlain, blue],
+    ["each mail of a bundle", sendsTwo, blue],
+    ["a click in T3's own mail", sendsFromT3, words("", { action: goOn })],
+  ])("says so in the mailbox and goes in once, over a restart: %s", ([, sends, said]) =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const first = yield* laptop.start;
+        const ids = yield* sends(first);
+        for (const id of ids) yield* untilMailIs(desk.mailbox, "open", id);
+        if (ids.length > 1) {
+          yield* Context.get(desk.machine, SqlClient.SqlClient)`
+            UPDATE mailbox_mail SET summary_json =
+              json_set(summary_json, '$.bundle', json('{"id":"doors","title":"Doors"}'))
+          `;
+        }
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: true });
+        const [mail, ...more] = ids.map((id) => says(`answer ${id}`, said, 1, id).mails[0]);
+        yield* desk.mailbox.reply({ surface: "web", mails: [mail!, ...more] });
+        yield* TestClock.adjust("10 seconds");
+        const deliveryOf = (id: (typeof ids)[number], isIt: (delivery: MailDelivery) => boolean) =>
+          desk.mailbox.changes.pipe(
+            Stream.mapEffect(() => desk.mailbox.get({ mailId: id })),
+            Stream.map(({ messages }) => messages.at(-1)),
+            Stream.filter((message) => message?.by === "user" && isIt(message.delivery)),
+            Stream.runHead,
+            Effect.map((found) => {
+              const message = Option.getOrThrow(found);
+              return message?.by === "user" ? message.delivery : null;
+            }),
+          );
+        for (const id of ids) {
+          assert.deepStrictEqual(yield* deliveryOf(id, (delivery) => "waits" in delivery), {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: {
+                environmentId: EnvironmentId.make("environment-laptop"),
+                threadId: agent.threadId,
+              },
+            },
+          });
+        }
+        yield* first.stop;
+        assert.deepStrictEqual(laptop.received, []);
+
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: false });
+        yield* laptop.start;
+        for (const id of ids) yield* deliveryOf(id, ({ reached }) => reached === "thread");
+        yield* TestClock.adjust("5 minutes");
+        assert.strictEqual(
+          laptop.received.filter(({ type }) => type === "message.dispatch").length,
+          ids.length,
+        );
+        assert.deepStrictEqual(
+          yield* Context.get(desk.machine, SqlClient.SqlClient)`
+            SELECT message_id FROM mailbox_message_wait
+          `,
+          [],
+        );
+      }),
+    ),
+  );
+});
+
+describe("two answers in one mail that wait for a signature", () => {
+  it.effect("both say so, until a question of the thread is what they wait for", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        const deliveries = (are: (delivery: MailDelivery) => boolean, count: number) =>
+          desk.mailbox.changes.pipe(
+            Stream.mapEffect(() => desk.mailbox.get({ mailId: id })),
+            Stream.map(({ messages }) =>
+              messages.flatMap((said) => (said.by === "user" ? [said.delivery] : [])),
+            ),
+            Stream.filter((all) => all.length === count && all.every(are)),
+            Stream.runHead,
+          );
+        const saysSo = (delivery: MailDelivery) =>
+          delivery.reached === "not_yet" && delivery.waits?.reason === "signed_only";
+        const waitsPlainly = (delivery: MailDelivery) =>
+          delivery.reached === "not_yet" && delivery.waits === undefined;
+
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: true });
+        yield* desk.mailbox.reply(says("first", blue, 1, id));
+        yield* TestClock.adjust("10 seconds");
+        yield* deliveries(saysSo, 1);
+        yield* desk.mailbox.reply(says("second", words("And the frame."), 2, id));
+        yield* TestClock.adjust("10 seconds");
+        yield* deliveries(saysSo, 2);
+
+        laptop.thread.hasQuestion = true;
+        yield* laptop.settings.updateSettings({ signedMessagesOnly: false });
+        yield* TestClock.adjust("5 minutes");
+        yield* deliveries(waitsPlainly, 2);
+        assert.deepStrictEqual(laptop.received, []);
+
+        laptop.thread.hasQuestion = false;
+        yield* TestClock.adjust("5 seconds");
+        yield* deliveries(({ reached }) => reached === "thread", 2);
+        assert.strictEqual(
+          laptop.received.filter(({ type }) => type === "message.dispatch").length,
+          2,
+        );
+      }),
+    ),
+  );
+});
+
+describe("the user's words on a linked machine", () => {
+  it.effect("are looked up there, and a mail gets in when that machine doesn't answer", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const asked: Array<unknown> = [];
+        const desk = yield* serveMailbox(undefined, (input) =>
+          Effect.sync(() => {
+            asked.push(input);
+            return {
+              found: "words",
+              message: "Every door is blue.",
+              threadTitle: "Doors",
+              at: at("08:00:00"),
+            };
+          }),
+        );
+        const { environmentId } = yield* Ref.get(desk.peer.descriptor);
+        const laptop = yield* senderMachine();
+        yield* linkTo(laptop.links, desk.peer);
+        yield* laptop.settings.updateSettings({
+          mailbox: { screenerThreadId: ThreadId.make("thread-policy") },
+        });
+        const { outbox, screening, mailbox, until, store } = yield* laptop.start;
+        const saidIn = {
+          threadId: ThreadId.make("thread-doors"),
+          messageId: MessageId.make("message-doors"),
+        };
+        const verdict = {
+          action: "return",
+          userWords: "door is blue",
+          saidIn: { ...saidIn, environmentId },
+        } as const;
+        const sent = Effect.gen(function* () {
+          const draft = { ...picksAColour, kind: "decision" } as const;
+          const { id } = yield* outbox.send({ caller: agent, draft });
+          const by = screenerChatOf(id);
+          yield* Queue.take(laptop.dispatches).pipe(
+            Effect.repeat({
+              until: (command) => command.type === "message.dispatch" && command.threadId === by,
+            }),
+          );
+          return { mailId: id, by };
+        });
+
+        const first = yield* sent;
+        yield* screening.decide({ ...first, verdict });
+        const returned = yield* until(
+          store.mail(first.mailId).pipe(store.read("test")),
+          (mail) => mail?.closing?.outcome === "returned",
+        );
+        const closing = returned?.closing;
+        const policyAgentWords = closing?.outcome === "returned" ? closing.policyAgentWords : "";
+        assert.include(policyAgentWords, "> Every door is blue.");
+        const { returnedWith } = yield* mailbox.get({ mailId: first.mailId });
+        assert.deepInclude(returnedWith?.saidIn, { environmentId });
+        assert.include(
+          policyAgentWords,
+          `"environment-desk"), says the linked machine "${returnedWith?.machine}":`,
+        );
+        assert.deepStrictEqual(asked, [{ ...saidIn, words: "door is blue" }]);
+
+        laptop.wire.state = "down";
+        const second = yield* sent;
+        const refused = yield* screening.decide({ ...second, verdict }).pipe(Effect.flip);
+        assert.include(refused.message, "can't look it up now");
+        yield* screening.decide({ ...second, verdict: { action: "admit" } });
+        yield* untilMailIs(mailbox, "open", second.mailId);
+      }),
+    ),
+  );
+});
+
 describe("who may bring mail and ask for answers", () => {
   it.effect("a link with the mail's own key, and no browser", () =>
     onTwoMachines(
@@ -358,6 +724,14 @@ describe("who may bring mail and ask for answers", () => {
         assert.include((yield* ask(linked, "x")).text, `"notFound":["${mailId}"]`);
         assert.notInclude((yield* ask(linked)).text, mailId);
 
+        const envelope = { ...envelopeOf(), sentAt: "soon" };
+        const timeless = yield* call(PEER_LINK_MAIL_ROUTE, linked, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({ envelope, key: "k".repeat(43) }),
+        });
+        assert.include(timeless.text, "invalid_mail");
+
         assert.include((yield* putAt(0, "notes", "x")).text, "mail_not_found");
         assert.include((yield* putAt(0, "no")).text, `"receivedBytes":2`);
         assert.include((yield* putAt(0, "notes")).text, `"receivedBytes":2`);
@@ -379,6 +753,40 @@ describe("who may bring mail and ask for answers", () => {
 });
 
 describe("what an agent sends", () => {
+  it.effect("is taken back with the reason, which the user reads in the mail", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        const reason = "The door was painted\n\n  already.";
+        const { status } = yield* outbox.withdraw({ caller: agent, mailId: id, reason });
+        const { closing } = yield* desk.mailbox.get({ mailId: id });
+        const onOneLine = "The door was painted already.";
+        assert.deepInclude(closing, { outcome: "withdrawn", reason: onOneLine });
+        assert.deepStrictEqual(status, { state: "closed", closing: closing! });
+      }),
+    ),
+  );
+
+  it.effect.each([
+    ["is empty", " \n "],
+    ["is longer than a mail can hold", "x".repeat(10_000)],
+  ] as const)("stays with the user when the reason to take it back %s", ([, reason]) =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox } = yield* laptop.start;
+        const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", id);
+        const refused = yield* Effect.flip(outbox.withdraw({ caller: agent, mailId: id, reason }));
+        assert.strictEqual(refused._tag, "MailDraftRefusedError");
+        assert.isNull((yield* desk.mailbox.get({ mailId: id })).closing);
+      }),
+    ),
+  );
+
   it.effect("goes once for one request id, stays with its caller and can be taken back", () =>
     onTwoMachines(
       Effect.gen(function* () {
@@ -466,6 +874,47 @@ describe("what an agent sends", () => {
     ),
   );
 
+  it.effect("refuses a document over 2 MB, leaves nothing queued, and accepts one at 2 MB", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const here = yield* senderMachine();
+        const { outbox, until } = yield* here.start;
+        const huge = yield* here.file("huge.md", "a".repeat(MAIL_DOCUMENT_MAX_BYTES + 1));
+        const refused = yield* outbox
+          .send({
+            caller: agent,
+            draft: {
+              ...picksAColour,
+              files: [{ path: huge }],
+              documents: [{ title: "Huge spec", file: "huge.md" }],
+            },
+          })
+          .pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "MailDraftRefusedError");
+        assert.include(refused.message, "Huge spec");
+        assert.include(refused.message, "huge.md");
+        assert.include(refused.message, "2 MB");
+        assert.deepStrictEqual(yield* outbox.list({ caller: agent }), []);
+        const copies = `${here.stateDir}/mailbox/outbox-files`;
+        assert.deepStrictEqual(
+          yield* here.fileSystem.readDirectory(copies).pipe(Effect.orElseSucceed(() => [])),
+          [],
+        );
+
+        const atLimit = yield* here.file("spec.markdown", "b".repeat(MAIL_DOCUMENT_MAX_BYTES));
+        const { id } = yield* outbox.send({
+          caller: agent,
+          draft: {
+            ...picksAColour,
+            files: [{ path: atLimit }],
+            documents: [{ title: "Exact spec", file: "spec.markdown" }],
+          },
+        });
+        yield* until(outbox.read({ caller: agent, mailId: id }), isState("open"));
+      }),
+    ),
+  );
+
   it.effect("reaches this machine's own mailbox with its file, and no link at all", () =>
     onTwoMachines(
       Effect.gen(function* () {
@@ -485,6 +934,367 @@ describe("what an agent sends", () => {
         );
         assert.deepStrictEqual(saidIn(messages), ["1 agent", "2 user"]);
         assert.deepStrictEqual(here.wire.calls, []);
+      }),
+    ),
+  );
+
+  it.effect(
+    "prepares HTML files attached by path when a card names them and drops raw copies",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const preparedInputs: Array<string> = [];
+          const here = yield* senderMachine({
+            prepareHtml: (html, localImages) => {
+              assert.isFalse(localImages);
+              preparedInputs.push(html);
+              if (html.includes("100vh")) {
+                return Effect.fail(new HtmlRenderViewportHeightError({ found: "100vh" }));
+              }
+              return Effect.succeed(`<!-- prepared -->\n${html}`);
+            },
+          });
+          const { outbox, store } = yield* here.start;
+          const page = yield* here.file(
+            "flow.html",
+            "<!doctype html><html><body>Flow</body></html>",
+          );
+          const drawing = yield* here.file(
+            "thumb.html",
+            "<!doctype html><html><body>Thumb</body></html>",
+          );
+          const plainDownload = yield* here.file(
+            "raw.html",
+            "<!doctype html><html><body>Plain download</body></html>",
+          );
+          const bad = yield* here.file(
+            "bad.html",
+            "<!doctype html><html><body style='height:100vh'>Bad</body></html>",
+          );
+
+          const refused = yield* outbox
+            .send({
+              caller: agent,
+              draft: {
+                ...picksAColour,
+                body: "See [Bad](card:bad).",
+                cards: {
+                  bad: {
+                    title: "Bad",
+                    preview: { show: "bullets", bullets: ["One"] },
+                    full: { preset: "html", file: "bad.html" },
+                  },
+                },
+                files: [{ path: bad }],
+              },
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(refused._tag, "MailDraftRefusedError");
+          assert.include(refused.message, "100vh");
+          preparedInputs.length = 0;
+
+          const { id } = yield* outbox.send({
+            caller: agent,
+            draft: {
+              ...picksAColour,
+              body: "See [Flow](card:flow).",
+              cards: {
+                flow: {
+                  title: "Flow",
+                  preview: { show: "drawing", html: "thumb.html" },
+                  full: { preset: "html", file: "flow.html" },
+                },
+              },
+              files: [{ path: page }, { path: drawing }, { path: plainDownload }],
+            },
+          });
+          assert.deepStrictEqual(preparedInputs, [
+            "<!doctype html><html><body>Flow</body></html>",
+            "<!doctype html><html><body>Thumb</body></html>",
+          ]);
+          const sent = yield* store.mail(id);
+          const storedFiles = sent?.envelope.files ?? [];
+          const flowFile = storedFiles.find(({ name }) => name === "flow.html")!;
+          const rawFlow = yield* fileOf("<!doctype html><html><body>Flow</body></html>");
+          const rawThumb = yield* fileOf("<!doctype html><html><body>Thumb</body></html>");
+          const storedDir = `${here.stateDir}/mailbox/outbox-files/${id}`;
+          const onDisk = yield* here.fileSystem.readDirectory(storedDir);
+          const storedHashes = onDisk.filter((entry) => /^[a-f0-9]{64}$/.test(entry));
+          assert.deepStrictEqual(
+            storedHashes.toSorted(),
+            storedFiles.map((file) => file.sha256).toSorted(),
+          );
+          assert.isFalse(yield* here.fileSystem.exists(`${storedDir}/${rawFlow.sha256}`));
+          assert.isFalse(yield* here.fileSystem.exists(`${storedDir}/${rawThumb.sha256}`));
+          const flowContent = yield* here.fileSystem.readFileString(
+            `${storedDir}/${flowFile.sha256}`,
+          );
+          assert.isTrue(flowContent.startsWith("<!-- prepared -->"));
+        }),
+      ),
+  );
+
+  it.effect("refuses cards and question icons whose files cannot render in that slot", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const here = yield* senderMachine();
+        const { outbox } = yield* here.start;
+        const pngHeader = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+        const pdfHeader = new TextEncoder().encode("%PDF-1.7\n1 0 obj\n");
+        const pngPath = yield* here.file("pic.png", pngHeader);
+        const pdfAsHtml = yield* here.file("fake.html", pdfHeader);
+        const pdfAsMd = yield* here.file("fake.md", pdfHeader);
+        const videoPath = yield* here.file("demo.mp4", "mp4-bytes");
+        const mdPath = yield* here.file("spec.md", "# Spec\n");
+
+        const cases: ReadonlyArray<{
+          readonly name: string;
+          readonly draft: Parameters<typeof outbox.send>[0]["draft"];
+          readonly mentions: ReadonlyArray<string>;
+        }> = [
+          {
+            name: "video in picture preview",
+            draft: {
+              ...picksAColour,
+              body: "See [Demo](card:demo).",
+              cards: {
+                demo: {
+                  title: "Demo",
+                  preview: { show: "pictures", pictures: ["demo.mp4"] },
+                  full: { preset: "gallery", pictures: ["demo.mp4"] },
+                },
+              },
+              files: [{ path: videoPath }],
+            },
+            mentions: ['"demo"', '"demo.mp4"'],
+          },
+          {
+            name: "non-HTML in drawing preview",
+            draft: {
+              ...picksAColour,
+              body: "See [Spec](card:spec).",
+              cards: {
+                spec: {
+                  title: "Spec",
+                  preview: { show: "drawing", html: "spec.md" },
+                  full: { preset: "document", file: "spec.md" },
+                },
+              },
+              files: [{ path: mdPath }],
+            },
+            mentions: ['"spec"', '"spec.md"'],
+          },
+          {
+            name: "PDF disguised as HTML card",
+            draft: {
+              ...picksAColour,
+              body: "See [Fake](card:fake).",
+              cards: {
+                fake: {
+                  title: "Fake",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: { preset: "html", file: "fake.html" },
+                },
+              },
+              files: [{ path: pdfAsHtml }],
+            },
+            mentions: ['"fake"', '"fake.html"'],
+          },
+          {
+            name: "PDF disguised as document card",
+            draft: {
+              ...picksAColour,
+              body: "See [Doc](card:doc).",
+              cards: {
+                doc: {
+                  title: "Doc",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: { preset: "document", file: "fake.md" },
+                },
+              },
+              files: [{ path: pdfAsMd }],
+            },
+            mentions: ['"doc"', '"fake.md"'],
+          },
+          {
+            name: "PNG in document card",
+            draft: {
+              ...picksAColour,
+              body: "See [Doc](card:doc).",
+              cards: {
+                doc: {
+                  title: "Doc",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: { preset: "document", file: "pic.png" },
+                },
+              },
+              files: [{ path: pngPath }],
+            },
+            mentions: ['"doc"', '"pic.png"'],
+          },
+          {
+            name: "mismatched before_after pair",
+            draft: {
+              ...picksAColour,
+              body: "See [Mix](card:mix).",
+              cards: {
+                mix: {
+                  title: "Mix",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: {
+                    preset: "before_after",
+                    pairs: [{ before: "pic.png", after: "spec.md" }],
+                  },
+                },
+              },
+              files: [{ path: pngPath }, { path: mdPath }],
+            },
+            mentions: ['"mix"', '"pic.png"', '"spec.md"'],
+          },
+          {
+            name: "gallery card with no pictures in message",
+            draft: {
+              ...picksAColour,
+              body: "See [Shots](card:shots).",
+              cards: {
+                shots: {
+                  title: "Shots",
+                  preview: { show: "bullets", bullets: ["One"] },
+                  full: { preset: "gallery" },
+                },
+              },
+              files: [{ path: mdPath }],
+            },
+            mentions: ['"shots"'],
+          },
+          {
+            name: "non-picture in question icon",
+            draft: {
+              ...picksAColour,
+              questions: [{ ...colour, icon: { picture: "spec.md" } }],
+              files: [{ path: mdPath }],
+            },
+            mentions: ['"colour"', '"spec.md"'],
+          },
+        ];
+
+        for (const testCase of cases) {
+          const error = yield* outbox
+            .send({ caller: agent, draft: testCase.draft })
+            .pipe(Effect.flip);
+          assert.strictEqual(error._tag, "MailDraftRefusedError", testCase.name);
+          for (const fragment of testCase.mentions) {
+            assert.include(error.message, fragment, testCase.name);
+          }
+        }
+        assert.deepStrictEqual(yield* outbox.list({ caller: agent }), []);
+      }),
+    ),
+  );
+});
+
+describe("mail from T3 itself", () => {
+  const stopped = {
+    title: "Stopped at $100",
+    body: "The thread used what it had.",
+    kind: "today",
+    questions: [],
+    actions: [{ id: "go-on:125", label: "Let it go on, to $125" }],
+  } as const;
+  const { threadId } = agent;
+  const stop = { threadId, key: "budget-1:stop:1" };
+
+  it.effect(
+    "is one mail a key, T3's by its own machine's word, with the link's name beside it",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const { desk, laptop } = yield* linkedMachines;
+          const { fromT3, store } = yield* laptop.start;
+          const { id } = yield* fromT3.send({ ...stop, draft: stopped });
+          const again = yield* fromT3.send({
+            ...stop,
+            draft: { ...stopped, title: "Later words" },
+          });
+          assert.strictEqual(again.id, id);
+          const others = yield* Effect.all([
+            fromT3.send({ ...stop, key: "budget-1:stop:2", draft: stopped }),
+            fromT3.send({ ...stop, threadId: otherAgent.threadId, draft: stopped }),
+          ]);
+          assert.strictEqual(new Set([id, ...others.map((mail) => mail.id)]).size, 3);
+
+          const { mails } = yield* snapshotWhere(desk.mailbox, (shown) => shown.mails.length === 3);
+          const { claimed, arrivedOver } = mails.find((mail) => mail.id === id)!.origin;
+          assert.deepInclude(claimed, {
+            origin: "t3",
+            thread: { threadId, title: "Paint the door" },
+          });
+          assert.isUndefined(claimed.model);
+          assert.strictEqual(arrivedOver.via, "link");
+
+          const sent = yield* findMailIn(store)(id);
+          assert.deepInclude(sent, { origin: "t3", threadId, actions: stopped.actions });
+        }),
+      ),
+  );
+
+  it.effect("is out of reach for the thread's own agent", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { start } = yield* senderMachine();
+        const { fromT3, outbox } = yield* start;
+        const { id: mailId } = yield* fromT3.send({ ...stop, draft: stopped });
+        assert.deepStrictEqual(yield* outbox.list({ caller: agent }), []);
+        const refusals = yield* Effect.all([
+          Effect.flip(outbox.read({ caller: agent, mailId })),
+          Effect.flip(outbox.reply({ caller: agent, mailId, said: { body: "Mine now." } })),
+          Effect.flip(outbox.withdraw({ caller: agent, mailId })),
+        ]);
+        assert.deepStrictEqual(
+          refusals.map(({ _tag }) => _tag),
+          ["MailNotFoundError", "MailNotFoundError", "MailNotFoundError"],
+        );
+        const own = yield* outbox.send({
+          caller: agent,
+          draft: stopped,
+          clientRequestId: stop.key,
+        });
+        assert.notStrictEqual(own.id, mailId);
+      }),
+    ),
+  );
+
+  it.effect("is withdrawn while it waits for the user, and stays once they answered", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { start } = yield* senderMachine();
+        const { fromT3, mailbox, until } = yield* start;
+        const late = { threadId, key: "budget-1:late:1" };
+        const over = { threadId, key: "budget-1:over:1" };
+        const first = yield* fromT3.send({ ...stop, draft: stopped });
+        const answered = yield* fromT3.send({ ...late, draft: { ...stopped, actions: [] } });
+        yield* TestClock.adjust("1 second");
+        yield* fromT3.send({ ...over, draft: { ...stopped, actions: [] } });
+        assert.sameDeepMembers([...(yield* fromT3.open)], [stop, late, over]);
+
+        yield* untilMailIs(mailbox, "open", answered.id);
+        yield* mailbox.reply(says("answer", words("Fine."), 1, answered.id));
+        yield* TestClock.adjust("10 seconds");
+        yield* until(fromT3.open, (open) => open.length === 2);
+        yield* fromT3.withdraw(stop);
+        yield* fromT3.withdraw(stop);
+        yield* fromT3.withdraw(late);
+        yield* fromT3.withdraw({ threadId, key: "never sent" });
+
+        assert.deepStrictEqual(yield* fromT3.open, [over]);
+        const { mails } = yield* mailbox.closed({});
+        assert.deepStrictEqual(
+          mails.map(({ id, status }) => [id, status.state === "closed" && status.outcome]),
+          [
+            [first.id, "withdrawn"],
+            [answered.id, "answered"],
+          ],
+        );
       }),
     ),
   );

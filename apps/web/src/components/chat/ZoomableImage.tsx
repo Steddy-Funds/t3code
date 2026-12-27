@@ -67,6 +67,7 @@ export function ZoomableImage({
   children,
   overlay,
   widthShare = 1,
+  maxWidth,
   ref,
 }: {
   src: string;
@@ -80,6 +81,7 @@ export function ZoomableImage({
   /** Covers the image at its fitted size; zoom and pan are off while it is shown. */
   overlay?: ReactNode;
   widthShare?: number;
+  maxWidth?: number | undefined;
   ref?: Ref<ZoomableImageHandle>;
 }) {
   const gt = useGT();
@@ -116,10 +118,13 @@ export function ZoomableImage({
   const fittedHeight = Math.min(viewerSize.height * 0.86, availableHeight + toolbarOffset);
   const maxHeight = Math.max(1, fittedHeight);
   // A vector scales without loss, and an SVG without width and height reports a tiny default size.
+  const fitWidth =
+    maxWidth !== undefined
+      ? Math.max(1, maxWidth)
+      : (viewerSize.width * 0.92 - (viewerSize.width >= 640 ? 96 : 0)) * widthShare;
   const fit = Math.min(
     mimeType === "image/svg+xml" ? Infinity : 1,
-    ((viewerSize.width * 0.92 - (viewerSize.width >= 640 ? 96 : 0)) * widthShare) /
-      (naturalSize.width || 1),
+    fitWidth / (naturalSize.width || 1),
     maxHeight / (naturalSize.height || 1),
   );
   const width = naturalSize.width * fit * zoom;

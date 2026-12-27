@@ -320,6 +320,7 @@ function createTextGeneration(
     generateReviewGuide: () => Effect.succeed({ stops: [] }),
     generateThreadRecord: () =>
       Effect.succeed({ goal: "", asks: [], decisions: [], remarks: [], questions: [] }),
+    generateMailMessage: () => Effect.succeed({ title: "Mail summary", message: "Short summary." }),
     generateTranscriptionPostProcessing: () =>
       Effect.succeed({ transcription: "processed transcript" }),
     ...overrides,
@@ -371,6 +372,7 @@ function createTextGeneration(
         ),
       ),
     generateThreadRecord: (input) => implementation.generateThreadRecord(input),
+    generateMailMessage: (input) => implementation.generateMailMessage(input),
     generateReviewGuide: (input) => implementation.generateReviewGuide(input),
     generateTranscriptionPostProcessing: (input) =>
       implementation.generateTranscriptionPostProcessing(input),

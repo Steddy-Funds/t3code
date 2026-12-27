@@ -33,14 +33,18 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import type * as Stream from "effect/Stream";
 
+import * as StillCopies from "../htmlRender/StillCopies.ts";
 import type { StoredMailFile } from "./Mailbox.ts";
 import * as MailFiles from "./MailFiles.ts";
 import { withoutFalseIcon } from "./mailIcon.ts";
 import { mailKeyHashOf, sameMailKey } from "./mailKey.ts";
 import {
   agentMessagesOf,
+  agentPagesOf,
+  agentPanelsOf,
   type MailRecord,
   nextSeq,
+  senderKindOf,
   standsStill,
   userSaidWith,
 } from "./mailRecord.ts";
@@ -97,6 +101,7 @@ const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const make = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const files = yield* MailFiles.MailFiles;
+  const stillCopies = yield* StillCopies.StillCopies;
   const digest = yield* Digest.Digest;
   const hashOf = (key: MailKey) =>
     mailKeyHashOf(key).pipe(Effect.provideService(Digest.Digest, digest));
@@ -201,6 +206,17 @@ const make = Effect.gen(function* () {
     yield* store.event(mailId, "delivered", now, { messageId });
   });
 
+  const takeWait = Effect.fn("MailArrivals.takeWait")(function* (
+    { mailId, messageId, wait }: NonNullable<MailAnswersRequest["waits"]>[number],
+    keyHash: string,
+    now: IsoDateTime,
+  ) {
+    const record = yield* loadWithKey(mailId, keyHash, now);
+    if (userSaidWith(record, messageId)?.arrival !== null) return;
+    yield* store.recordWait(messageId, wait);
+    yield* store.update(record, {}, now);
+  });
+
   const handOut = Effect.fn("MailArrivals.handOut")(function* (
     asks: ReadonlyArray<MailStore.MailAsk>,
   ) {
@@ -227,6 +243,7 @@ const make = Effect.gen(function* () {
   const answers: MailArrivals["Service"]["answers"] = Effect.fn("MailArrivals.answers")(function* ({
     asks,
     arrivals,
+    waits = [],
     waitSeconds,
   }) {
     const hashed = yield* Effect.forEach(asks, ({ key, ...ask }) =>
@@ -235,17 +252,21 @@ const make = Effect.gen(function* () {
     const reported = yield* Effect.forEach(arrivals, ({ key, ...arrived }) =>
       Effect.map(hashOf(key), (keyHash) => ({ ...arrived, key, keyHash })),
     );
-    if (reported.length > 0) {
+    const waiting = yield* Effect.forEach(waits, ({ key, ...held }) =>
+      Effect.map(hashOf(key), (keyHash) => ({ ...held, key, keyHash })),
+    );
+    if (reported.length > 0 || waiting.length > 0) {
       const now = yield* nowIso;
       yield* Effect.forEach(
-        reported,
-        (arrived) =>
-          takeArrival(arrived, arrived.keyHash, now).pipe(
-            Effect.catchTags({ MailNotFoundError: () => Effect.void }),
-          ),
+        [
+          ...waiting.map((held) => takeWait(held, held.keyHash, now)),
+          ...reported.map((arrived) => takeArrival(arrived, arrived.keyHash, now)),
+        ],
+        Effect.catchTags({ MailNotFoundError: () => Effect.void }),
         { discard: true },
       ).pipe(store.change("mailbox.arrivals"));
     }
+    const tookWaits = waiting.length > 0 ? { tookWaits: true } : {};
     const waitUntil = DateTime.addDuration(yield* DateTime.now, Duration.seconds(waitSeconds));
     const subscription = yield* store.changes;
     while (true) {
@@ -255,9 +276,9 @@ const make = Effect.gen(function* () {
         news: store.answers(hashed, at),
         next: store.nextDelivery(at),
       }).pipe(store.read("mailbox.answers"));
-      if (news.mails.length > 0) return yield* handOut(hashed);
+      if (news.mails.length > 0) return { ...(yield* handOut(hashed)), ...tookWaits };
       const left = DateTime.toEpochMillis(waitUntil) - DateTime.toEpochMillis(now);
-      if (news.notFound.length > 0 || left <= 0) return news;
+      if (news.notFound.length > 0 || left <= 0) return { ...news, ...tookWaits };
       const untilNext = next === null ? left : Date.parse(next) - DateTime.toEpochMillis(now);
       yield* Effect.raceFirst(
         PubSub.take(subscription),
@@ -267,7 +288,7 @@ const make = Effect.gen(function* () {
   }, Effect.scoped);
 
   const withdraw: MailArrivals["Service"]["withdraw"] = Effect.fn("MailArrivals.withdraw")(
-    function* ({ mailId, key }) {
+    function* ({ mailId, key, ...why }) {
       const keyHash = yield* hashOf(key);
       const now = yield* nowIso;
       return yield* Effect.gen(function* () {
@@ -276,7 +297,7 @@ const make = Effect.gen(function* () {
         if (standing.state === "held" || standing.state === "closed") return standing.outcome;
         yield* store.update(
           record,
-          { standing: { state: "closed", outcome: "withdrawn", closedAt: now } },
+          { standing: { state: "closed", outcome: "withdrawn", closedAt: now, ...why } },
           now,
         );
         yield* store.event(mailId, "withdrawn", now);
@@ -302,12 +323,32 @@ const make = Effect.gen(function* () {
       .find((file) => file.sha256 === sha256);
   });
 
+  const drawPagesOnceWhole = Effect.fn("MailArrivals.drawPagesOnceWhole")(function* (
+    record: MailRecord,
+  ) {
+    if (senderKindOf(record) === "external") return;
+    const messages = agentMessagesOf(record);
+    const pages = messages.flatMap(agentPagesOf);
+    if (pages.length === 0) return;
+    const attached = messages.flatMap((said) => said.files);
+    const here = yield* Effect.forEach(attached, ({ sha256 }) => files.isHere(sha256));
+    if (!here.every(Boolean)) return;
+    const panels = new Set(messages.flatMap(agentPanelsOf).map(({ sha256 }) => sha256));
+    yield* Effect.forEach(
+      pages,
+      ({ sha256 }) =>
+        stillCopies.draw(files.pathOf(sha256), panels.has(sha256) ? "mail-panel" : "mail"),
+      { discard: true },
+    );
+  });
+
   const fileArrived = Effect.fn("MailArrivals.fileArrived")(function* (mailId: MailId) {
     const now = yield* nowIso;
-    yield* store.load(mailId, now).pipe(
-      Effect.flatMap((record) => store.update(record, {}, now)),
+    const record = yield* store.load(mailId, now).pipe(
+      Effect.tap((record) => store.update(record, {}, now)),
       store.change("mailbox.fileArrived"),
     );
+    yield* drawPagesOnceWhole(record);
   });
 
   const receiveFile: MailArrivals["Service"]["receiveFile"] = Effect.fn("MailArrivals.receiveFile")(

@@ -25,39 +25,89 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as StillCopies from "../htmlRender/StillCopies.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as MailArrivals from "./MailArrivals.ts";
+import type { MailCarrier } from "./mailCarrier.ts";
+import * as MailCarriers from "./MailCarriers.ts";
 import * as Mailbox from "./Mailbox.ts";
 import * as MailFiles from "./MailFiles.ts";
 import * as MailPush from "./MailPush.ts";
 import * as MailScreener from "./MailScreener.ts";
+import * as MailScreening from "./MailScreening.ts";
 import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
-const layerMailbox = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
-  Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
-  Layer.provide(Layer.mergeAll(MailWriter.layer, MailScreener.layer, MailPush.layer)),
-);
+interface Helpers {
+  readonly wake?: MailScreener.MailScreener["Service"]["wake"];
+  readonly write?: MailWriter.MailWriter["Service"]["write"];
+  readonly userWords?: MailCarrier["userWords"];
+  readonly notify?: MailPush.MailPush["Service"]["notify"];
+  readonly draw?: StillCopies.StillCopies["Service"]["draw"];
+}
 
-/** What outlives a restart: the database, the T3 home and the clock. */
+const layerMailbox = ({
+  wake = () => Effect.succeed(false),
+  write = () => Effect.succeed(null),
+  userWords = () => Effect.succeed({ found: "no_message" }),
+  notify = () => Effect.succeed({ reached: 0 }),
+  draw = () => Effect.void,
+}: Helpers) =>
+  Layer.mergeAll(Mailbox.layer, MailArrivals.layer, MailScreening.layer).pipe(
+    Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(MailWriter.MailWriter, MailWriter.MailWriter.of({ write })),
+        Layer.succeed(MailScreener.MailScreener, MailScreener.MailScreener.of({ wake })),
+        Layer.succeed(MailCarriers.MailCarriers, {
+          here: EnvironmentId.make("environment-desk"),
+          to: () => ({ userWords }) as MailCarrier,
+          nameOf: Effect.succeed,
+        }),
+        Layer.succeed(MailPush.MailPush, {
+          notify,
+          key: Effect.succeed({ publicKey: "test-key" }),
+          subscribe: () => Effect.void,
+          unsubscribe: () => Effect.void,
+        }),
+        Layer.succeed(StillCopies.StillCopies, {
+          draw,
+          layouts: () => Effect.succeed("never"),
+          copies: () => Effect.succeedNone,
+        }),
+      ),
+    ),
+  );
+
+export const layerNoScreener = Layer.succeed(MailScreener.MailScreener, {
+  wake: () => Effect.succeed(false),
+});
+
 export const layerMachine = Layer.mergeAll(
   SqlitePersistence.layerMemory,
   ServerSettings.layerTest(),
-  ServerConfig.layerTest(process.cwd(), { prefix: "t3-mailbox-test-" }),
-).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+  ServerSecretStore.layer,
+).pipe(
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mailbox-test-" })),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
 
-export const startMailbox = Effect.gen(function* () {
+export const startMailboxWith = Effect.fnUntraced(function* (helpers: Helpers) {
   const scope = yield* Scope.fork(yield* Effect.scope);
-  const services = yield* Layer.buildWithScope(Layer.fresh(layerMailbox), scope);
+  const services = yield* Layer.buildWithScope(Layer.fresh(layerMailbox(helpers)), scope);
   return {
     mailbox: Context.get(services, Mailbox.Mailbox),
     arrivals: Context.get(services, MailArrivals.MailArrivals),
+    screening: Context.get(services, MailScreening.MailScreening),
     stop: Scope.close(scope, Exit.void),
   };
 });
+
+export const startMailbox = startMailboxWith({});
 
 export const at = (time: string) => `2026-12-26T${time}.000Z`;
 export const setTime = (time: string) => TestClock.setTime(Date.parse(at(time)));

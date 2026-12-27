@@ -306,6 +306,7 @@ it.effect(
             Effect.fail(new TextGenerationError({ operation, detail: "unused" }));
           return {
             generateThreadRecord: () => unsupported("generateThreadRecord"),
+            generateMailMessage: () => unsupported("generateMailMessage"),
             generateCommitMessage: () => unsupported("generateCommitMessage"),
             generatePrContent: () => unsupported("generatePrContent"),
             generateBranchName: () => unsupported("generateBranchName"),

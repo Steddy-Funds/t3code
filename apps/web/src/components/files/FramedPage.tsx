@@ -1,13 +1,18 @@
+import { type ComposerPanelOpeningClick, pagePress } from "@t3tools/shared/htmlRender";
 import { useGT } from "gt-react";
 import { AppWindowIcon } from "lucide-react";
 import {
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import type { FramedPageControl } from "~/hooks/useFramedPage";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -27,6 +32,31 @@ export interface StillFrame {
   };
 }
 
+function placeOnCopy(copy: Document, x: number, y: number) {
+  try {
+    const { elementAt, pressedPlace } = pagePress();
+    const pressed = elementAt(copy, x, y);
+    return pressed === null ? undefined : pressedPlace(copy, pressed);
+  } catch {
+    return undefined;
+  }
+}
+
+function clickOnStill(
+  event: MouseEvent<HTMLButtonElement>,
+  copyOnScreen: HTMLIFrameElement | null,
+): ComposerPanelOpeningClick | undefined {
+  if (!event.isTrusted || event.detail === 0) return undefined;
+  const cover = event.currentTarget.getBoundingClientRect();
+  const x = event.clientX - cover.left;
+  const y = event.clientY - cover.top;
+  const copy = copyOnScreen?.contentDocument;
+  const place = copy ? placeOnCopy(copy, x, y) : undefined;
+  if (place === undefined) return undefined;
+  const scrollTop = event.currentTarget.parentElement?.parentElement?.scrollTop ?? 0;
+  return { x, y, scrollTop, at: Date.now(), ...place };
+}
+
 export function useOpenRequestNotice() {
   const gt = useGT();
   return () => toastManager.add({ type: "info", title: gt`Answer the open request first` });
@@ -39,22 +69,28 @@ export function FramedPage(props: {
   readonly children: ReactNode;
   readonly className?: string;
   readonly prepare?: () => Promise<boolean> | undefined;
+  readonly onOpening?: (click: ComposerPanelOpeningClick | undefined) => void;
 }) {
   const gt = useGT();
-  const { page, still, title } = props;
+  const { onOpening, page, still, title } = props;
   const { live } = page;
+  const copyOnScreen = useRef<HTMLIFrameElement>(null);
+  const newestClick = useRef<ComposerPanelOpeningClick>(undefined);
   const showOpenRequestNotice = useOpenRequestNotice();
-  const open = async (cover: HTMLButtonElement) => {
+  const open = async (cover: HTMLButtonElement, click?: ComposerPanelOpeningClick) => {
+    newestClick.current = click;
     const { ownerDocument } = cover;
     const asked = ownerDocument.activeElement;
     const preparing = live ? undefined : props.prepare?.();
     if (preparing !== undefined) {
       if (!(await preparing) || ownerDocument.activeElement !== asked) return true;
     }
+    if (onOpening && !live) flushSync(() => onOpening(newestClick.current));
     return page.enter() || !page.isHeld();
   };
-  const openFromClick = async (cover: HTMLButtonElement) => {
-    if (await open(cover)) return;
+  const openFromClick = async (event: MouseEvent<HTMLButtonElement>) => {
+    const click = onOpening && !live ? clickOnStill(event, copyOnScreen.current) : undefined;
+    if (await open(event.currentTarget, click)) return;
     showOpenRequestNotice();
   };
   const dropKeysMeantElsewhere = (event: KeyboardEvent) => {
@@ -70,7 +106,7 @@ export function FramedPage(props: {
         "absolute inset-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         !live && still?.scrolls && "pointer-events-none",
       )}
-      onClick={(event) => void openFromClick(event.currentTarget)}
+      onClick={(event) => void openFromClick(event)}
       onFocus={(event) => {
         if (page.coverFocused(event.currentTarget).byTab) void open(event.currentTarget);
       }}
@@ -83,7 +119,13 @@ export function FramedPage(props: {
       <div className={cn("absolute inset-0 overflow-y-auto", page.loaded && "invisible")}>
         <div className="relative min-h-full" style={{ height: still?.height }}>
           {still ? (
-            <StillCopies page={page} still={still} title={title} />
+            <StillCopies
+              page={page}
+              still={still}
+              title={title}
+              onScreenRef={copyOnScreen}
+              readable={onOpening !== undefined}
+            />
           ) : (
             <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg border border-border bg-muted/30 px-4 text-sm text-muted-foreground transition-opacity delay-300 starting:opacity-0">
               <AppWindowIcon aria-hidden className="size-4 shrink-0" />
@@ -107,8 +149,10 @@ function StillCopies(props: {
   readonly page: FramedPageControl;
   readonly still: StillFrame;
   readonly title: string;
+  readonly onScreenRef: RefObject<HTMLIFrameElement | null>;
+  readonly readable: boolean;
 }) {
-  const { page, still, title } = props;
+  const { onScreenRef, page, readable, still, title } = props;
   const { stillRef } = page;
   const view = useOwnerWindow();
   const [shown, setShown] = useState(still);
@@ -128,13 +172,18 @@ function StillCopies(props: {
         if (frame.isConnected) setShown(still);
       }),
     );
+  const onScreen = isSwapping ? shown : still;
+  const attach = (copy: StillFrame) => (frame: HTMLIFrameElement | null) => {
+    if (copy === still) stillRef(frame);
+    if (copy === onScreen) onScreenRef.current = frame;
+  };
   return (isSwapping ? [shown, still] : [still]).map((copy) => (
     <iframe
       key={`${copy.src} ${copy.scrolls?.frameKey ?? 0}`}
-      ref={copy === still ? stillRef : undefined}
+      ref={attach(copy)}
       src={copy.src}
       title={title}
-      sandbox={copy.scrolls ? "allow-scripts" : ""}
+      sandbox={copy.scrolls ? "allow-scripts" : readable ? "allow-same-origin" : ""}
       tabIndex={-1}
       aria-hidden={copy !== still || undefined}
       className={cn(

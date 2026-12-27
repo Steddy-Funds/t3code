@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import { mailPanelForReply } from "@t3tools/client-runtime/state/composer-panel";
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
+import { newestReplySeq } from "@t3tools/client-runtime/state/mailQuestions";
 import { type ComposerAction, MAIL_REPLY_MAX_CHARS, type MailFile } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, FileIcon, XIcon } from "lucide-react";
@@ -27,11 +29,14 @@ import {
 } from "../chat/composerAttachmentFiles";
 import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
 import { composerMainSurfaceClassName, ComposerSurface } from "../chat/ComposerSurface";
+import { ComposerPanel, useComposerPanelFill } from "../composer/ComposerPanel";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { MailCommentStrip } from "./MailCommentStrip";
-import type { MailRef } from "./mailDraft";
+import { bundleVoiceOwnerKey } from "./bundle/mailBundle.logic";
+import { readMailDraft, type MailRef } from "./mailDraft";
 import { MailQuestionCount } from "./MailQuestionCount";
+import { useMailTextCommentsSettlement } from "./MailTextComments";
 import type { MailReplyControl } from "./useMailReply";
 
 export function MailComposer({ control }: { control: MailReplyControl }) {
@@ -47,25 +52,61 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const { text } = reply;
   const files = filesWithoutMarkedCopies(reply);
   const { seen, send, awayReason } = control;
+  const textComments = useMailTextCommentsSettlement();
   const locked = sending || !canReply;
   const questionCount = <MailQuestionCount control={control} />;
+  const openBundleId = control.mail.status.state === "open" ? control.mail.bundle?.id : undefined;
   const speech = useTextFieldSpeech({
     environmentId: mailRef.environmentId,
-    ownerKey: JSON.stringify(["mail-reply", mailRef.environmentId, mailRef.mailId]),
+    ownerKey:
+      openBundleId === undefined
+        ? JSON.stringify(["mail-reply", mailRef.environmentId, mailRef.mailId])
+        : bundleVoiceOwnerKey(mailRef.environmentId, openBundleId),
     text,
     textareaRef,
     onTextChange: control.setText,
     disabled: locked,
   });
 
+  const panel =
+    control.usersTurn && !locked && !speech.freezesEditor
+      ? mailPanelForReply(control.mail, control.messages)
+      : null;
+  const panelKey = panel && {
+    owner: { environmentId: mailRef.environmentId, id: mailRef.mailId },
+    panel: `${newestReplySeq(control.messages)}:${panel.seq}:${panel.page.file}`,
+  };
+  const fill = useComposerPanelFill(
+    panelKey,
+    {
+      read: () => readMailDraft(mailRef).text,
+      write: (next) => {
+        if (next.length > MAIL_REPLY_MAX_CHARS) return false;
+        control.setText(next);
+        (textareaRef.current?.ownerDocument.defaultView ?? window).requestAnimationFrame(() => {
+          const box = textareaRef.current;
+          if (box) box.scrollTop = box.scrollHeight;
+        });
+        return true;
+      },
+    },
+    { draft: text, maxChars: MAIL_REPLY_MAX_CHARS },
+  );
+
   const done: ComposerAction = { id: "t3-done", label: gt({ context: "closes a mail" })`Done` };
   const takesDone = control.takesDone && !speech.blocksSubmission;
   const act = (action: ComposerAction) => {
     if (action === done) return void control.finish();
     const chip = chips.find((each) => each.action === action);
-    if (chip) speech.submitAfterDictation((said) => void send(said, seen, chip));
+    if (chip) {
+      if (!textComments.settleBeforeSend()) return;
+      speech.submitAfterDictation((said) => void send(said, seen, chip));
+    }
   };
-  const submit = () => speech.submitAfterDictation((said) => void send(said, seen));
+  const submit = () => {
+    if (!textComments.settleBeforeSend()) return;
+    speech.submitAfterDictation((said) => void send(said, seen));
+  };
   const actionsDisabledReason = canReply
     ? (awayReason ??
       (sending ? gt`Sending` : uploads.length > 0 ? gt`Files are still uploading` : null))
@@ -75,7 +116,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     awayReason !== null ||
     speech.preparing ||
     uploads.length > 0 ||
-    (control.isEmpty && !speech.blocksSubmission);
+    (control.isEmpty && !speech.blocksSubmission && !textComments.hasPendingComment);
 
   const sendOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const intent = composerSubmissionIntentForKey({
@@ -122,6 +163,22 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
         disabledReason={actionsDisabledReason}
       />
       {reply.comments.length > 0 ? null : questionCount}
+      {panel ? (
+        <div className="has-data-[composer-panel=attached]:-mb-2">
+          <ComposerPanel
+            key={JSON.stringify(panelKey)}
+            environmentId={mailRef.environmentId}
+            mail={control.mail}
+            panel={panel}
+            onFill={fill.onFill}
+            onRefused={fill.onRefused}
+            refused={fill.refused}
+            maxFillChars={fill.maxFillChars}
+            state={fill.state}
+            replaced={fill.replaced}
+          />
+        </div>
+      ) : null}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
           <MailCommentStrip>{questionCount}</MailCommentStrip>

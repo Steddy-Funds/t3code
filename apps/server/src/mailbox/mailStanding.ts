@@ -1,9 +1,12 @@
 import {
+  ForwardCompatibleOptional,
   IsoDateTime,
   type MailClosing,
   MailMessageId,
+  MailReturnedWith,
   type MailStatus,
   MailSurface,
+  MailWithdrawReason,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -36,15 +39,21 @@ const Incoming = Schema.Struct({
   until: Schema.NullOr(IsoDateTime),
 });
 const Open = Schema.Struct({ state: Schema.Literal("open") });
+const Delayed = Schema.Struct({ state: Schema.Literal("delayed"), until: IsoDateTime });
 const closedAs = { state: Schema.Literal("closed"), closedAt: IsoDateTime };
 const Closed = Schema.Union([
   Schema.Struct({ ...closedAs, outcome: Schema.Literal("answered") }),
   Schema.Struct({ ...closedAs, outcome: Schema.Literal("done"), surface: MailSurface }),
-  Schema.Struct({ ...closedAs, outcome: Schema.Literal("withdrawn") }),
+  Schema.Struct({
+    ...closedAs,
+    outcome: Schema.Literal("withdrawn"),
+    reason: Schema.optionalKey(MailWithdrawReason),
+  }),
   Schema.Struct({
     ...closedAs,
     outcome: Schema.Literal("returned"),
     policyAgentWords: Schema.NonEmptyString,
+    returnedWith: ForwardCompatibleOptional(MailReturnedWith),
   }),
 ]);
 
@@ -62,6 +71,7 @@ export type StoredStanding =
   | typeof NotDue.Type
   | typeof Incoming.Type
   | typeof Open.Type
+  | typeof Delayed.Type
   | typeof Closed.Type
   | HeldStanding;
 
@@ -69,6 +79,7 @@ export const StoredStanding: Schema.Codec<StoredStanding, unknown> = Schema.Unio
   NotDue,
   Incoming,
   Open,
+  Delayed,
   Closed,
   Schema.Struct({
     state: Schema.Literal("held"),
@@ -92,8 +103,11 @@ export const settledAt = (standing: StoredStanding, now: IsoDateTime): StoredSta
       return standing.deliverAt <= now
         ? { state: "incoming", waitsFor: "writer", until: null }
         : standing;
+    case "delayed":
+      return standing.until <= now ? { state: "open" } : standing;
     case "held": {
       if (standing.undoUntil <= now) return heldNoMore(standing);
+      if (standing.before.state === "delayed") return standing;
       const before = settledAt(standing.before, now);
       return before === standing.before ? standing : { ...standing, before };
     }
@@ -109,6 +123,7 @@ export const wakesAt = (standing: StoredStanding): IsoDateTime | null => {
     case "not_due":
       return standing.deliverAt;
     case "incoming":
+    case "delayed":
       return standing.until;
     case "held":
       return standing.undoUntil;
@@ -133,7 +148,11 @@ export const withIncoming = (
   return standing.state === "incoming" ? next : standing;
 };
 
-export const isUsersTurn = ({ state }: StoredStanding) => state === "incoming" || state === "open";
+export const isUsersTurn = ({ state }: StoredStanding) =>
+  state === "incoming" || state === "open" || state === "delayed";
+
+export const backSince = (stored: StoredStanding, standing: StoredStanding): IsoDateTime | null =>
+  stored.state === "delayed" && standing.state === "open" ? stored.until : null;
 
 export const mailStatusOf = (standing: StoredStanding): MailStatus | null => {
   switch (standing.state) {
@@ -142,6 +161,7 @@ export const mailStatusOf = (standing: StoredStanding): MailStatus | null => {
     case "incoming":
       return { state: "incoming", waitsFor: standing.waitsFor };
     case "open":
+    case "delayed":
       return standing;
     case "held":
       return { state: "held", outcome: standing.outcome, undoUntil: standing.undoUntil };
@@ -152,9 +172,18 @@ export const mailStatusOf = (standing: StoredStanding): MailStatus | null => {
 
 export const mailClosingOf = (standing: StoredStanding): MailClosing | null => {
   if (standing.state !== "closed" || standing.outcome === "answered") return null;
+  if (standing.outcome === "returned") {
+    const { outcome, closedAt, policyAgentWords } = standing;
+    return { outcome, closedAt, policyAgentWords };
+  }
   const { state: _, ...closing } = standing;
   return closing;
 };
+
+export const returnedWithOf = (standing: StoredStanding): MailReturnedWith | undefined =>
+  standing.state === "closed" && standing.outcome === "returned"
+    ? standing.returnedWith
+    : undefined;
 
 export const closingKnownToSender = (standing: StoredStanding): MailClosing | null =>
   standing.state === "held" ? closingKnownToSender(standing.before) : mailClosingOf(standing);

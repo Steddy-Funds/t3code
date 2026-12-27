@@ -1335,6 +1335,9 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "mail-screen":
+      label = done ? resolve(msg`Screened mail`) : resolve(msg`Tried to screen mail`);
+      break;
     case "mail-list":
       label = done ? resolve(msg`Listed mail`) : resolve(msg`Tried to list mail`);
       break;
@@ -1407,6 +1410,11 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "composer-panel":
+      label = done
+        ? resolve(msg`Offered a composer panel`)
+        : resolve(msg`Tried to offer a composer panel`);
+      break;
     case "quick-actions":
       label = done
         ? resolve(msg`Offered quick actions`)

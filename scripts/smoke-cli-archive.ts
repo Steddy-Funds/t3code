@@ -37,6 +37,109 @@ const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
     ),
   );
 
+const SMOKE_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAABgAAAAQCAIAAACDRijCAAAAHElEQVR4nGM0qrjDQA3ARBVTRg0aNWjUoBFsEAA9owGmYkd5nwAAAABJRU5ErkJggg==";
+
+const isWebpHeader = (bytes: Uint8Array): boolean =>
+  bytes.byteLength >= 12 &&
+  bytes[0] === 0x52 &&
+  bytes[1] === 0x49 &&
+  bytes[2] === 0x46 &&
+  bytes[3] === 0x46 &&
+  bytes[8] === 0x57 &&
+  bytes[9] === 0x45 &&
+  bytes[10] === 0x42 &&
+  bytes[11] === 0x50;
+
+const parseMailThumbnailReplyOk = (stdout: string, id: number): boolean =>
+  stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .some((line) => {
+      try {
+        const parsed = JSON.parse(line) as { readonly id?: unknown; readonly status?: unknown };
+        return parsed.id === id && parsed.status === "ok";
+      } catch {
+        return false;
+      }
+    });
+
+const encodeMailThumbnailRequest = Schema.encodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.Number,
+      inputPath: Schema.String,
+      outputPath: Schema.String,
+      maxResidentBytes: Schema.Number,
+    }),
+  ),
+);
+
+const runMailThumbnailSmoke = Effect.fn("runMailThumbnailSmoke")(function* (
+  executable: string,
+  contentDir: string,
+  scratch: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const inputPath = path.join(scratch, "smoke-thumb.png");
+  const outputPath = path.join(scratch, "smoke-thumb.webp");
+  yield* fs.writeFile(
+    inputPath,
+    Uint8Array.from(atob(SMOKE_PNG_BASE64), (character) => character.charCodeAt(0)),
+  );
+  const requestLine = `${encodeMailThumbnailRequest({
+    id: 1,
+    inputPath,
+    outputPath,
+    maxResidentBytes: 512 * 1024 * 1024,
+  })}\n`;
+  const run = Effect.scoped(
+    Effect.gen(function* () {
+      const child = yield* spawner.spawn(
+        ChildProcess.make(executable, ["__mail-thumbnail"], {
+          cwd: contentDir,
+          env: { PATH: "", HOME: scratch, USERPROFILE: scratch, TMPDIR: scratch, TEMP: scratch },
+          extendEnv: false,
+        }),
+      );
+      const [, stdout, stderr, exitCode] = yield* Effect.all(
+        [
+          Stream.run(Stream.encodeText(Stream.make(requestLine)), child.stdin).pipe(Effect.ignore),
+          collect(child.stdout),
+          collect(child.stderr),
+          child.exitCode.pipe(Effect.map(Number)),
+        ],
+        { concurrency: "unbounded" },
+      );
+      return { stdout, stderr, exitCode };
+    }),
+  );
+  const result = yield* run.pipe(Effect.timeoutOption(Duration.seconds(30)));
+  if (result._tag === "None") {
+    return yield* new CliArchiveSmokeError({
+      step: "running __mail-thumbnail",
+      detail: "worker timed out after 30s",
+    });
+  }
+  const { stdout, stderr, exitCode } = result.value;
+  if (exitCode !== 0 || !parseMailThumbnailReplyOk(stdout, 1)) {
+    return yield* new CliArchiveSmokeError({
+      step: "running __mail-thumbnail",
+      detail: `exit ${String(exitCode)}\n${stdout}${stderr}`,
+    });
+  }
+  const output = yield* fs.readFile(outputPath).pipe(Effect.orElseSucceed(() => new Uint8Array()));
+  if (!isWebpHeader(output)) {
+    return yield* new CliArchiveSmokeError({
+      step: "running __mail-thumbnail",
+      detail: `expected a WebP file at ${outputPath} (got ${String(output.byteLength)} bytes)`,
+    });
+  }
+});
+
 const runExecutable = Effect.fn("runExecutable")(function* (
   executable: string,
   args: ReadonlyArray<string>,
@@ -145,6 +248,8 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
 
+  yield* runMailThumbnailSmoke(executable, contentDir, scratch);
+
   const net = yield* NetService.NetService;
   const port = yield* net.findAvailablePort(47700);
   const home = path.join(scratch, "home");
@@ -202,7 +307,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
   yield* Effect.log(
-    `[cli-smoke] ${root}: --version and __service-launcher passed, and serve answered on ${String(port)}.`,
+    `[cli-smoke] ${root}: --version, __service-launcher, and __mail-thumbnail passed, and serve answered on ${String(port)}.`,
   );
 });
 

@@ -433,11 +433,13 @@ export class VoiceInputSession {
     this.controller.dispose();
     this.listeners.clear();
     this.activityListeners.clear();
+    notifyVoiceActivity();
   }
 
   private publish(snapshot: VoiceInputSessionSnapshot): void {
     this.snapshot = snapshot;
     for (const listener of this.listeners) listener();
+    notifyVoiceActivity();
   }
 
   private publishActivity(activity: VoiceInputSessionActivity): void {
@@ -454,12 +456,29 @@ export class VoiceInputSession {
 
 const sessions = new Map<VoiceInputSession, number>();
 const registryListeners = new Set<() => void>();
+const voiceActivityListeners = new Set<() => void>();
+
+function notifyVoiceActivity(): void {
+  for (const listener of voiceActivityListeners) listener();
+}
+
+function subscribeVoiceActivity(listener: () => void): () => void {
+  voiceActivityListeners.add(listener);
+  return () => voiceActivityListeners.delete(listener);
+}
 
 export function hasActiveVoiceInput(ownerKey: string): boolean {
   for (const session of sessions.keys()) {
     if (session.ownerKey === ownerKey && voiceInputBlocksSubmission(session.state)) return true;
   }
   return false;
+}
+
+export function useHasActiveVoiceInput(ownerKey: string | null): boolean {
+  return useSyncExternalStore(
+    subscribeVoiceActivity,
+    () => ownerKey !== null && hasActiveVoiceInput(ownerKey),
+  );
 }
 
 export function hasActiveVoiceInputMatching(predicate: (ownerKey: string) => boolean): boolean {
@@ -494,6 +513,7 @@ function retainVoiceInputSession(key: SessionKey): () => void {
   const session = findSession(key) ?? new VoiceInputSession(key);
   sessions.set(session, (sessions.get(session) ?? 0) + 1);
   for (const listener of registryListeners) listener();
+  notifyVoiceActivity();
   let released = false;
   return () => {
     if (released) return;
@@ -506,6 +526,7 @@ function retainVoiceInputSession(key: SessionKey): () => void {
     sessions.delete(session);
     session.dispose();
     for (const listener of registryListeners) listener();
+    notifyVoiceActivity();
   };
 }
 

@@ -8,6 +8,8 @@ import {
   type MailKey,
   MailRouteRefusal,
   type MailStuck,
+  MailUserWordsRequest,
+  MailUserWordsResponse,
   MailWithdrawRequest,
   MailWithdrawResponse,
   MailWriteBackRequest,
@@ -17,6 +19,7 @@ import {
   PEER_LINK_MAIL_KEY_HEADER,
   PEER_LINK_MAIL_MESSAGES_ROUTE,
   PEER_LINK_MAIL_ROUTE,
+  PEER_LINK_MAIL_USER_WORDS_ROUTE,
   PEER_LINK_MAIL_WITHDRAW_ROUTE,
   type PeerLinkError,
 } from "@t3tools/contracts";
@@ -172,6 +175,11 @@ export const linkCarriers = Effect.gen(function* () {
         PEER_LINK_MAIL_WITHDRAW_ROUTE,
         MailWithdrawRequest,
         Schema.decodeUnknownEffect(MailWithdrawResponse),
+      ),
+      userWords: post(
+        PEER_LINK_MAIL_USER_WORDS_ROUTE,
+        MailUserWordsRequest,
+        Schema.decodeUnknownEffect(MailUserWordsResponse),
       ),
       sendFile: Effect.fn("mailLinkCarrier.sendFile")(function* ({
         mailId,

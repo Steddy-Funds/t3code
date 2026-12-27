@@ -48,6 +48,23 @@ it("drops JSON noise, merges tagged unions, and keeps null where it is required"
   });
 });
 
+it("spells out the items of a list that can't be empty once", () => {
+  const tool = Tool.make("example", {
+    parameters: Schema.Struct({
+      pictures: Schema.NonEmptyArray(Schema.String),
+      range: Schema.Tuple([Schema.String, Schema.Boolean]),
+    }),
+  });
+
+  expect(advertisedJsonSchema(tool)).toMatchObject({
+    properties: {
+      pictures: { type: "array", items: { type: "string" }, minItems: 1 },
+      range: { prefixItems: [{ type: "string" }, { type: "boolean" }] },
+    },
+  });
+  expect(advertisedJsonSchema(tool)).not.toHaveProperty("properties.pictures.prefixItems");
+});
+
 it("advertises only string enum values, which Gemini requires", () => {
   const enumValues: Array<unknown> = [];
   const collect = (node: unknown): void => {

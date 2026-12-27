@@ -240,6 +240,10 @@ export const makeLazyProviderTextGeneration = Effect.fn("ProviderTextGeneration.
         Effect.flatMap(resolve("generateThreadRecord"), (service) =>
           service.generateThreadRecord(input),
         ),
+      generateMailMessage: (input) =>
+        Effect.flatMap(resolve("generateMailMessage"), (service) =>
+          service.generateMailMessage(input),
+        ),
       generateTranscriptionPostProcessing: (input) =>
         Effect.flatMap(resolve("generateTranscriptionPostProcessing"), (service) =>
           service.generateTranscriptionPostProcessing(input),

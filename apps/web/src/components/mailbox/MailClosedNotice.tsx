@@ -1,5 +1,10 @@
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
-import { askedMailQuestion, saidAnswer } from "@t3tools/client-runtime/state/mailQuestions";
+import {
+  askedMailQuestion,
+  isPolicyAgentQuestion,
+  isPolicyOnlyReply,
+  saidAnswer,
+} from "@t3tools/client-runtime/state/mailQuestions";
 import {
   isUsersTurn,
   newestAgentSeq,
@@ -11,19 +16,29 @@ import { CircleAlertIcon, GlobeIcon, MonitorIcon, SmartphoneIcon } from "lucide-
 import { useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { textDirection } from "~/textDirection";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 
-import { Alert, AlertAction, AlertDescription } from "../ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
+import { MailReturnedNotice } from "./MailReturnedNotice";
 import { doneId, useWasSentHere } from "./mailSend";
 
 type ClosedMeanwhile =
-  | { readonly how: "withdrawn"; readonly at: string }
+  | { readonly how: "withdrawn"; readonly at: string; readonly reason?: string }
+  | { readonly how: "returned"; readonly at: string }
   | { readonly how: "done"; readonly at: string; readonly surface: MailSurface }
   | { readonly how: "answered"; readonly message: UserMailMessage };
 
 const closedBy = (closing: MailClosing | null): ClosedMeanwhile | null => {
-  if (closing?.outcome === "withdrawn") return { how: "withdrawn", at: closing.closedAt };
+  if (closing?.outcome === "withdrawn") {
+    return {
+      how: "withdrawn",
+      at: closing.closedAt,
+      ...(closing.reason === undefined ? {} : { reason: closing.reason }),
+    };
+  }
+  if (closing?.outcome === "returned") return { how: "returned", at: closing.closedAt };
   if (closing?.outcome === "done") {
     return { how: "done", at: closing.closedAt, surface: closing.surface };
   }
@@ -33,15 +48,21 @@ const closedBy = (closing: MailClosing | null): ClosedMeanwhile | null => {
 export function useMailClosedMeanwhile(mail: MailDetail): ClosedMeanwhile | null {
   const [wasWaiting, setWasWaiting] = useState(() => isUsersTurn(mail));
   if (!wasWaiting && isUsersTurn(mail)) setWasWaiting(true);
-  const newest = mail.messages.at(-1);
-  const answer = newest?.by === "user" ? newest : null;
+  const latestAgentSeq = newestAgentSeq(mail.messages);
+  const answer =
+    mail.messages.findLast(
+      (message): message is UserMailMessage =>
+        message.by === "user" &&
+        message.seq > latestAgentSeq &&
+        !isPolicyOnlyReply(mail.messages, message.reply),
+    ) ?? null;
   const isAnsweredHere = useWasSentHere(answer?.id ?? null);
   const isDoneHere = useWasSentHere(
-    mail.closing?.outcome === "done" ? doneId(mail.id, newestAgentSeq(mail.messages)) : null,
+    mail.closing?.outcome === "done" ? doneId(mail.id, latestAgentSeq) : null,
   );
   if (isUsersTurn(mail)) return null;
   const closed = closedBy(mail.closing);
-  if (closed?.how === "withdrawn") return closed;
+  if (closed?.how === "withdrawn" || closed?.how === "returned") return closed;
   if (!wasWaiting) return null;
   if (closed !== null) return isDoneHere ? null : closed;
   return answer === null || isAnsweredHere ? null : { how: "answered", message: answer };
@@ -69,15 +90,38 @@ export function MailClosedNotice({
     </AlertAction>
   );
   if (closed.how === "withdrawn") {
+    const summary = `${gt`Withdrawn by ${{ agent: mailAgentName(mail.origin) }}`} · ${formatRelativeTimeLabel(closed.at, now, m)}`;
+    const reason = closed.reason?.trim() || null;
     return (
       <div className="mb-4">
-        <Alert variant="warning" size="compact">
+        <Alert
+          variant="warning"
+          size="compact"
+          controlAlignment={reason === null ? "center" : "first-line"}
+        >
           <CircleAlertIcon />
+          {reason === null ? null : <AlertTitle>{summary}</AlertTitle>}
           <AlertDescription>
-            {`${gt`Withdrawn by ${{ agent: mailAgentName(mail.origin) }}`} · ${formatRelativeTimeLabel(closed.at, now, m)}`}
+            {reason === null ? (
+              summary
+            ) : (
+              <p
+                className="border-s-2 border-warning/40 ps-2 wrap-anywhere"
+                dir={textDirection(reason)}
+              >
+                {gt`Agent's note: "${{ reason }}"`}
+              </p>
+            )}
           </AlertDescription>
           {dismiss}
         </Alert>
+      </div>
+    );
+  }
+  if (closed.how === "returned") {
+    return (
+      <div className="mb-4">
+        <MailReturnedNotice mail={mail} at={closed.at} dismiss={dismiss} />
       </div>
     );
   }
@@ -109,7 +153,9 @@ export function MailClosedNotice({
 
 function shortAnswer(mail: MailDetail, { reply }: UserMailMessage): string | null {
   if (reply.action !== undefined) return reply.action.label;
-  const [first, ...others] = Object.entries(reply.answers);
+  const [first, ...others] = Object.entries(reply.answers).filter(
+    ([questionId]) => !isPolicyAgentQuestion(askedMailQuestion(mail.messages, questionId)),
+  );
   if (first === undefined || others.length > 0) return null;
   const said = saidAnswer(askedMailQuestion(mail.messages, first[0]), first[1]);
   return said.said === "picked" && said.labels.length > 0 ? said.labels.join(", ") : null;

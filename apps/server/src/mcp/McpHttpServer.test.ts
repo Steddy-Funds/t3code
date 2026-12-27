@@ -6,6 +6,7 @@ import {
   DeviceId,
   EnvironmentId,
   EventId,
+  MailId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   PreviewTabId,
@@ -47,6 +48,7 @@ import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as ServerHttp from "../http.ts";
+import { screenerChatOf } from "../mailbox/mailScreenerChat.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -72,13 +74,18 @@ import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
+import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
+import { PullRequestsToolkit } from "./toolkits/pullRequests/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+import { ThreadRecordToolkit } from "./toolkits/threadRecord/tools.ts";
+import { ThreadUsageToolkit } from "./toolkits/threadUsage/tools.ts";
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
 const environmentDescriptor = descriptorOf(environmentId, "MCP HTTP server test");
@@ -291,6 +298,17 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     ThreadToolkit.tools.t3_queue,
     PreviewControlsToolkit.tools.t3_preview_list,
     ProjectToolkit.tools.t3_thread_launch,
+    OrchestratorToolkit.tools.t3_thread_update,
+    OrchestratorToolkit.tools.t3_thread_send,
+    OrchestratorToolkit.tools.t3_thread_interrupt,
+    ThreadToolkit.tools.t3_thread_transfer,
+    ThreadToolkit.tools.t3_thread_organize,
+    ThreadToolkit.tools.t3_thread_configure,
+    ThreadToolkit.tools.t3_pending_request,
+    ThreadRecordToolkit.tools.t3_record_read,
+    ThreadUsageToolkit.tools.t3_thread_usage,
+    AttachmentToolkit.tools.t3_thread_send_attachments,
+    PullRequestsToolkit.tools.link_pull_requests,
   );
   const record = McpToolAccess.reads((params: unknown) =>
     Effect.sync(() => calls.push(params)).pipe(
@@ -312,10 +330,26 @@ const layerRecordingTools = (calls: Array<unknown>) => {
       t3_queue: record,
       t3_preview_list: record,
       t3_thread_launch: record,
+      t3_thread_update: record,
+      t3_thread_send: record,
+      t3_thread_interrupt: record,
+      t3_thread_transfer: record,
+      t3_thread_organize: record,
+      t3_thread_configure: record,
+      t3_pending_request: record,
+      t3_record_read: record,
+      t3_thread_usage: record,
+      t3_thread_send_attachments: record,
+      link_pull_requests: record,
     }),
   ).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerLiveThreadShell),
+    Layer.provide(
+      Layer.succeed(ThreadMetadataMcpService.ThreadMetadataMcpService, {
+        update: () => Effect.die("The recording handlers answer every call."),
+      }),
+    ),
     Layer.provide(makeLayerMcpSupport("t3-mcp-http-server-test-")),
     Layer.provideMerge(NodeServices.layer),
   );
@@ -602,6 +636,53 @@ it.effect("decodes a JSON-stringified delegate target as the same object", () =>
       },
     });
     expect(calls[1]).toEqual(calls[0]);
+  }).pipe(Effect.provide(layerRecordingTools(calls)));
+});
+
+const closedChat = screenerChatOf(MailId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e11"));
+it.effect.each<[string, Record<string, unknown>]>([
+  ["t3_thread_read", { threadId: closedChat }],
+  ["t3_thread_wait", { threadId: closedChat }],
+  ["t3_thread_send", { threadId: closedChat, message: "Admit it." }],
+  ["t3_thread_interrupt", { threadId: closedChat }],
+  ["t3_thread_update", { action: "rename", threadId: closedChat, title: "Mine" }],
+  ["t3_thread_organize", { action: "archive", threadId: closedChat }],
+  [
+    "t3_thread_configure",
+    { threadId: closedChat, modelSelection: { instanceId: "codex", model: "gpt-6.2-sol" } },
+  ],
+  ["t3_thread_transfer", { action: "fork", threadId: closedChat }],
+  ["t3_thread_transfer", { action: "merge_back", threadId, targetThreadId: closedChat }],
+  ["t3_queue", { action: "list", threadId: closedChat }],
+  ["t3_pending_request", { action: "list", threadId: closedChat }],
+  [
+    "t3_thread_send_attachments",
+    {
+      threadId: closedChat,
+      attachments: [
+        { type: "file", id: "log-1", name: "log.txt", mimeType: "text/plain", sizeBytes: 1 },
+      ],
+    },
+  ],
+  ["t3_record_read", { threadId: closedChat }],
+  ["t3_thread_usage", { threadIds: [closedChat] }],
+  ["link_pull_requests", { threadId: closedChat, urls: ["https://github.com/acme/shop/pull/1"] }],
+  [
+    "t3_thread_launch",
+    {
+      title: "Again",
+      workspaceStrategy: { type: "worktree", fromRun: { threadId: closedChat, runId: "run-6" } },
+    },
+  ],
+])("no other agent gets at a chat that screens a mail: %s with %j", ([name, args]) => {
+  const calls: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const refused = yield* callTool(name, args);
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toMatchObject([
+      { text: expect.stringContaining("closed to other agents") },
+    ]);
+    expect(calls).toEqual([]);
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });
 

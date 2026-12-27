@@ -119,6 +119,7 @@ export function MailPinCount({ seq, file }: { readonly seq: number; readonly fil
   return (
     <span
       role="img"
+      data-citation-exclude="true"
       data-mail-pins={waiting > 0 ? "waiting" : "sent"}
       aria-label={gt`${plural({ count }, { one: part`${{ count }} comment`, other: part`${{ count }} comments` })}`}
       className={cn(

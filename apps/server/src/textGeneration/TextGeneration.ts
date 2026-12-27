@@ -27,6 +27,10 @@ export type {
   BranchNameGenerationResult,
   CommitMessageGenerationInput,
   CommitMessageGenerationResult,
+  MailCardPreviewInput,
+  MailMessageGenerationInput,
+  MailMessageGenerationResult,
+  MailQuestionSummaryInput,
   PrContentGenerationInput,
   PrContentGenerationResult,
   ReviewGuideGenerationInput,
@@ -48,6 +52,7 @@ type TextGenerationOp =
   | "generateThreadTitle"
   | "generateReviewGuide"
   | "generateThreadRecord"
+  | "generateMailMessage"
   | "generateTranscriptionPostProcessing";
 
 const resolveInstance = (
@@ -83,10 +88,28 @@ export const make = Effect.gen(function* () {
       service: ProviderTextGeneration,
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
+    options?: {
+      readonly fallback?: boolean | undefined;
+      readonly excludedModelSelections?:
+        | ReadonlyArray<Pick<ModelSelection, "instanceId" | "model">>
+        | undefined;
+    },
   ) {
+    const isExcluded = (candidate: Pick<ModelSelection, "instanceId" | "model">) =>
+      (options?.excludedModelSelections ?? []).some(
+        (excluded) =>
+          excluded.instanceId === candidate.instanceId && excluded.model === candidate.model,
+      );
+    const allowFallback = operation !== "generateThreadRecord" && options?.fallback !== false;
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {
+      if (isExcluded(selection)) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: `${selection.model} on ${selection.instanceId} cannot write now.`,
+        });
+      }
       return yield* invoke(
         TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
         selection,
@@ -117,14 +140,19 @@ export const make = Effect.gen(function* () {
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
     const exhausted = exhaustedUsageWindow(selected, now, selection.model);
-    // The record writer has its own order of models, so its caller picks the next one.
-    if (operation === "generateThreadRecord" && (selected === undefined || unusable || exhausted)) {
+    const excluded = isExcluded(selection);
+    if (!allowFallback && (selected === undefined || unusable || exhausted || excluded)) {
       return yield* new TextGenerationError({
         operation,
         detail: `${selection.model} on ${selection.instanceId} cannot write now.`,
       });
     }
-    if (unusable || exhausted) {
+    if (
+      unusable ||
+      exhausted ||
+      excluded ||
+      (operation === "generateMailMessage" && selected === undefined)
+    ) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
@@ -140,6 +168,7 @@ export const make = Effect.gen(function* () {
         fallbackTextGenerationModelSelection(
           settings.providerInstances,
           (instanceId, _driver, model) => {
+            if (isExcluded({ instanceId, model })) return false;
             const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
             return (
               (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
@@ -160,6 +189,12 @@ export const make = Effect.gen(function* () {
         );
       // Another instance first; the rejected instance's other models only when none qualifies.
       selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
+    }
+    if (isExcluded(selection)) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: `${selection.model} on ${selection.instanceId} already failed and no fallback is available.`,
+      });
     }
     if (cannotInvestigate && selection.instanceId === rejectedId) {
       return yield* new TextGenerationError({
@@ -221,6 +256,18 @@ export const make = Effect.gen(function* () {
         input.modelSelection,
         null,
         (service, modelSelection) => service.generateThreadRecord({ ...input, modelSelection }),
+      );
+    }),
+    generateMailMessage: Effect.fn("TextGeneration.generateMailMessage")(function (input) {
+      return generate(
+        "generateMailMessage",
+        input.modelSelection,
+        null,
+        (service, modelSelection) => service.generateMailMessage({ ...input, modelSelection }),
+        {
+          fallback: input.fallback,
+          excludedModelSelections: input.excludedModelSelections,
+        },
       );
     }),
     generateTranscriptionPostProcessing: Effect.fn(

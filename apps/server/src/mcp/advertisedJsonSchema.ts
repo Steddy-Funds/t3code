@@ -35,6 +35,9 @@ const SAFE_INTEGER_BOUNDS: Record<string, number> = {
 const isNonStringEnum = (key: string, value: Json) =>
   key === "enum" && Array.isArray(value) && value.some((item) => typeof item !== "string");
 
+const isAnyString = (value: Json) =>
+  Predicate.isObject(value) && value.type === "string" && Object.keys(value).length === 1;
+
 const tagOf = (branch: JsonObject, key: string): Json => {
   const property = Predicate.isObject(branch.properties) ? branch.properties[key] : undefined;
   return Predicate.isObject(property) && Array.isArray(property.enum) && property.enum.length === 1
@@ -101,6 +104,10 @@ const preferObjectMapOverItemArray = (branches: ReadonlyArray<Json>): JsonObject
   return objectMap && itemArray ? objectMap : undefined;
 };
 
+const repeatsItems = ({ prefixItems, items }: JsonObject) =>
+  Array.isArray(prefixItems) &&
+  prefixItems.every((item) => JSON.stringify(item) === JSON.stringify(items));
+
 const compact = (
   schema: Json,
   optional: boolean,
@@ -114,6 +121,7 @@ const compact = (
     if (key === "additionalProperties" && value === true) continue;
     if (SAFE_INTEGER_BOUNDS[key] === value) continue;
     if (isNonStringEnum(key, value)) continue;
+    if (key === "propertyNames" && isAnyString(value)) continue;
     result[key] =
       key === "properties" && Predicate.isObject(value)
         ? Object.fromEntries(
@@ -124,6 +132,7 @@ const compact = (
           )
         : compact(value, false);
   }
+  if (repeatsItems(result)) delete result.prefixItems;
   if (Array.isArray(result.anyOf)) {
     const branches = result.anyOf
       .flatMap((branch) => (isBareAnyOf(branch) ? branch.anyOf : [branch]))

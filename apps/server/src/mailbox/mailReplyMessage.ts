@@ -29,10 +29,47 @@ const CHIP_MAX_CHARS = 60;
 const QUOTE_MAX_CHARS = 2_000;
 const ALL_QUOTES_MAX_CHARS = 10_000;
 const OPEN_QUESTIONS_SHOWN = 10;
+const TABLE_SEPARATOR_LINE = /^\|(?:\s*:?-+:?\s*\|)+$/;
+const TRUNCATED_HEADER_MIN_CHARS = 8;
+
+const parseTableRowQuote = (quote: string): readonly [string, string, string] | null => {
+  const lines = quote
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.length === 3 &&
+    TABLE_SEPARATOR_LINE.test(lines[1]!) &&
+    lines.every((line) => line.startsWith("|") && line.endsWith("|"))
+    ? [lines[0]!, lines[1]!, lines[2]!]
+    : null;
+};
+
+const truncateQuote = (quote: string, maxChars: number): string => {
+  const trimmed = quote.trim();
+  if (trimmed.length <= maxChars || maxChars <= 0) return truncate(trimmed, maxChars);
+  const tableRow = parseTableRowQuote(trimmed);
+  if (tableRow !== null) {
+    const [header, separator, row] = tableRow;
+    if (row.length >= maxChars) return truncate(row, maxChars);
+    const tail = `\n${separator}\n${row}`;
+    if (tail.length + TRUNCATED_HEADER_MIN_CHARS + 3 <= maxChars) {
+      return `${truncate(header, maxChars - tail.length - 3)}${tail}`;
+    }
+    if (row.length + 1 + TRUNCATED_HEADER_MIN_CHARS + 3 <= maxChars) {
+      return `${truncate(header, maxChars - row.length - 4)}\n${row}`;
+    }
+    return row;
+  }
+  return truncate(trimmed, maxChars);
+};
 
 export interface MailReplyMessageInput {
+  readonly writtenBy: "agent" | "t3" | "policy_agent";
   readonly mailId: MailId;
   readonly title: string;
+  readonly takesNoAnswer?: "returned" | "withdrawn" | null;
+  readonly firstMessageSummarized?: boolean;
   readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
   readonly message: MailUserMessage;
   readonly originalPath: (seq: number, file: string) => string | undefined;
@@ -52,20 +89,24 @@ interface Remark {
 
 const T3_MARK = /t3-(?:context|citation)(?=:)|<(?=\/?(?:t3_context|assistant_citations)\b)/gi;
 
-const inert = (text: string) => breakMentions(text).replace(T3_MARK, "$&\u2060");
+export const inert = (text: string) => breakMentions(text).replace(T3_MARK, "$&\u2060");
 
-const onOneLine = (text: string) => inert(text.replace(/\s+/g, " ").trim());
+export const onOneLine = (text: string) => inert(text.replace(/[\s\u0085]+/g, " ").trim());
 
-const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
+export const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
   JSON.stringify(truncate(onOneLine(text), maxChars));
 
 const briefly = (text: string) => named(text, CHIP_MAX_CHARS);
 
-const quoted = (words: string) =>
+const LINE_BREAK = /\r\n?|[\n\v\f\u0085\u2028\u2029]/;
+
+export const everyLineAfter = (mark: string, words: string) =>
   words
-    .split(/\r\n?|\n/)
-    .map((line) => `  > ${line}`.trimEnd())
+    .split(LINE_BREAK)
+    .map((line) => `${mark}${line}`.trimEnd())
     .join("\n");
+
+export const quoted = (words: string) => everyLineAfter("  > ", words);
 
 const agentMessages = (messages: MailReplyMessageInput["earlier"]) =>
   messages.filter((said) => said.by === "agent");
@@ -115,8 +156,57 @@ const documentTitle = (said: MailAgentMessage, file: string) =>
 const rowOf = (card: MailCard | undefined, id: string) =>
   card?.full.preset === "results" ? card.full.rows.find((row) => row.id === id) : undefined;
 
+const plainTextOf = (text: string) =>
+  text
+    .replace(/!?\[([^\]\n]+)\]\([^)\n]+\)/gu, "$1")
+    .replace(/(\*\*|__|~~|`)/gu, "")
+    .replace(/(?<!\w)[*_]+|[*_]+(?!\w)/gu, "")
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+|>[ \t]*|[-*+][ \t]+|\d+\.[ \t]+)/gmu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+const tableRowCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||\|$/gu, "")
+    .split("|")
+    .map(plainTextOf)
+    .join(" | ");
+
+const isQuoteInBody = (body: string, quote: string): boolean => {
+  const trimmed = quote.trim();
+  if (trimmed.length === 0) return true;
+  if (body.includes(trimmed)) return true;
+  if (body.replace(/\s+/gu, " ").includes(trimmed.replace(/\s+/gu, " "))) return true;
+  if (plainTextOf(body).includes(plainTextOf(trimmed))) return true;
+  const tableRow = parseTableRowQuote(trimmed);
+  if (tableRow !== null) {
+    const [header, , row] = tableRow;
+    const headerCells = tableRowCells(header);
+    const rowCells = tableRowCells(row);
+    let sawHeader = false;
+    for (const line of body.split(/\r?\n/)) {
+      if (!line.includes("|")) continue;
+      const cells = tableRowCells(line);
+      if (!sawHeader) {
+        if (cells === headerCells) sawHeader = true;
+      } else if (cells === rowCells) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 const remarkOf = (
-  { mailId, earlier, message, originalPath, attached }: MailReplyMessageInput,
+  {
+    mailId,
+    firstMessageSummarized,
+    earlier,
+    message,
+    originalPath,
+    attached,
+  }: MailReplyMessageInput,
   comment: MailComment,
   quoteChars: number,
 ): Remark | null => {
@@ -145,7 +235,7 @@ const remarkOf = (
       endIndex: 0,
       rangeLabel: truncate(onOneLine(place.range), CHIP_MAX_CHARS),
       text: comment.text,
-      diff: truncate(place.quote ?? "", quoteChars),
+      diff: truncateQuote(place.quote ?? "", quoteChars),
       fenceLanguage: "text",
       ...rest,
     },
@@ -188,16 +278,28 @@ const remarkOf = (
       );
     }
     case "text": {
-      const title = on.file === null ? "your message" : documentTitle(said, on.file);
+      const fromSummary =
+        on.file === null &&
+        seq === 1 &&
+        firstMessageSummarized === true &&
+        !isQuoteInBody(said.body, on.quote);
+      const title =
+        on.file === null
+          ? fromSummary
+            ? "T3's summary of your message"
+            : "your message"
+          : documentTitle(said, on.file);
       const heading = on.heading?.trim();
       return remark(
         [
-          `a passage of ${on.file === null ? title : briefly(title)}`,
+          fromSummary
+            ? "a passage from T3's summary of your message"
+            : `a passage of ${on.file === null ? title : briefly(title)}`,
           ...(on.file === null ? [] : sidesOfPairs(said, on.file)),
           ...(heading ? [`under ${briefly(heading)}`] : []),
         ].join(", "),
         {
-          label: `passage of ${title}`,
+          label: fromSummary ? "passage from T3's summary of your message" : `passage of ${title}`,
           file: on.file === null ? mail : pathOf(on.file),
           range: heading || "passage",
           quote: on.quote,
@@ -268,15 +370,47 @@ const attachmentRecord = ({
 const section = (title: string, lines: ReadonlyArray<string>) =>
   lines.length === 0 ? [] : [[title, ...lines].join("\n")];
 
+export const clickedAction = (
+  earlier: MailReplyMessageInput["earlier"],
+  { action }: MailUserMessage["reply"],
+) =>
+  action &&
+  mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
+
+const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReplyMessageInput) => {
+  const mail = `${named(title)} (${mailId})`;
+  switch (writtenBy) {
+    case "agent":
+      if (takesNoAnswer !== null) {
+        const isReturned = takesNoAnswer === "returned";
+        return [
+          `The user wrote to you in your mail ${mail}, which ${isReturned ? "the policy agent had returned" : "had been withdrawn"}.`,
+          `Go on by the user's words here${isReturned ? ": they come before the ones the policy agent quoted" : ""}. That mail takes no answer, and what you say in this thread doesn't reach it. Only if their words leave something open, send a new mail with \`t3_mail_send\` that asks for that. Otherwise send none, not even to say that it's done.`,
+        ];
+      }
+      return [
+        `The user answered your mail ${mail}.`,
+        "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",
+      ];
+    case "t3":
+      return [
+        `The user answered a mail from T3 Code about this thread, ${mail}.`,
+        "T3 Code wrote that mail, not you, so don't answer it with `t3_mail`.",
+      ];
+    case "policy_agent":
+      return [
+        `The user answered the question you put to them in the mail ${mail}.`,
+        "Another thread sent that mail and doesn't get this answer. It can't be answered with `t3_mail`.",
+      ];
+  }
+};
+
 export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage => {
-  const { mailId, title, earlier, message, attached } = input;
+  const { earlier, message, attached, takesNoAnswer = null } = input;
   const { bundle, reply } = message;
-  const before = mailOpenAsks(earlier);
   const stillOpen = mailOpenAsks([...earlier, message]).questions;
   const questions = agentMessages(earlier).flatMap((said) => said.questions ?? []);
-  const clicked =
-    reply.action &&
-    before.actions.find(({ id, label }) => id === reply.action?.id && label === reply.action.label);
+  const clicked = clickedAction(earlier, reply);
 
   const quoteChars = Math.min(
     QUOTE_MAX_CHARS,
@@ -307,10 +441,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
   );
 
   const fromT3 = [
-    [
-      `The user answered your mail ${named(title)} (${mailId}).`,
-      "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",
-    ].join("\n"),
+    openingOf(input).join("\n"),
     ...(bundle === undefined
       ? []
       : [`This reply went to ${bundle.mails} mails at once. Yours is row ${bundle.row}.`]),
@@ -321,7 +452,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
       ? [`They clicked ${named(reply.action.label)}, which the mail doesn't offer any more.`]
       : []),
     ...section("Their answers:", answers),
-    ...section("Not answered yet:", [
+    ...section(takesNoAnswer === null ? "Not answered yet:" : "That mail had asked:", [
       ...open,
       ...(stillOpen.length > open.length ? [`- and ${stillOpen.length - open.length} more`] : []),
     ]),

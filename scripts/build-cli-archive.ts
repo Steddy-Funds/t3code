@@ -26,8 +26,11 @@ import {
   createStagePatchedDependencies,
   createStageWorkspaceConfig,
   pruneOnnxBindings,
+  readSharpOptionalDependencies,
   resolveFffNativeDependencies,
+  resolveSharpNativeDependencies,
   STAGE_INSTALL_ARGS,
+  verifySharpNativePackages,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
@@ -160,9 +163,13 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
       hint: "The archive stages fff's platform binary from this version.",
     });
   }
+  const sharpOptionalDependencies = yield* readSharpOptionalDependencies(input.repoRoot);
   const dependencies = {
     ...selectCliRuntimeExternalDependencies(serverDependencies),
     ...resolveFffNativeDependencies(input.platform, input.arch, fffNodeVersion),
+    ...(serverDependencies.sharp !== undefined
+      ? resolveSharpNativeDependencies(input.platform, input.arch, sharpOptionalDependencies)
+      : {}),
   };
   const patchedDependencies = createStagePatchedDependencies(
     workspace.patchedDependencies ?? {},
@@ -208,6 +215,9 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
   );
 
   yield* pruneOnnxBindings(input.stageDir, input.platform, input.arch);
+  if (serverDependencies.sharp !== undefined) {
+    yield* verifySharpNativePackages(input.stageDir, input.platform, input.arch);
+  }
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");
   const foreignPrebuilds = (yield* fs

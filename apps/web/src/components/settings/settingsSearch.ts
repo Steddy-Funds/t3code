@@ -82,6 +82,8 @@ export interface SettingsSearchItem {
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
   readonly mailboxOnly?: boolean;
+  readonly mailboxScreeningOnly?: boolean;
+  readonly mailboxNotifyOnly?: boolean;
   readonly sandboxesOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
@@ -102,6 +104,8 @@ export interface SettingsSearchAvailability {
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
   readonly canChooseMailbox?: boolean;
+  readonly canScreenMailbox?: boolean;
+  readonly canNotifyMailbox?: boolean;
   readonly hasSandboxSettings?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
@@ -1037,13 +1041,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "thread-notifications",
     title: msg("Thread notifications"),
     to: "/settings/general",
-    searchTerms: [msg("notification sound alert completion input approval desktop")],
+    searchTerms: [msg("notification sound alert completion input approval desktop mail")],
   },
   {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",
-    searchTerms: [msg("notification toast popup completion input approval failure")],
+    searchTerms: [msg("notification toast popup completion input approval failure mail")],
   },
   {
     id: "language",
@@ -1993,6 +1997,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("mailbox mail inbox agents ask questions answer machine that holds mail")],
   },
   {
+    id: "mailbox-screener",
+    mailboxScreeningOnly: true,
+    title: msg("Screened by"),
+    to: "/settings/connections",
+    searchTerms: [msg("mail mailbox policy agent screener thread rules")],
+  },
+  {
+    id: "mailbox-notify",
+    mailboxNotifyOnly: true,
+    title: msg("Notify me"),
+    to: "/settings/connections",
+    searchTerms: [msg("mail mailbox push notifications iphone home screen alert")],
+  },
+  {
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
@@ -2266,7 +2284,12 @@ export function filterAvailableSettingsSearchItems(
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
-      (!item.mailboxOnly || availability.canChooseMailbox === true) &&
+      (!item.mailboxOnly ||
+        availability.canChooseMailbox === true ||
+        availability.canScreenMailbox === true ||
+        availability.canNotifyMailbox === true) &&
+      (!item.mailboxScreeningOnly || availability.canScreenMailbox === true) &&
+      (!item.mailboxNotifyOnly || availability.canNotifyMailbox === true) &&
       (!item.sandboxesOnly || availability.hasSandboxSettings === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&

@@ -14,6 +14,7 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
+import { forgetComposerPanelFill } from "@t3tools/client-runtime/state/composer-panel";
 import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
@@ -342,6 +343,10 @@ function expireThreadUndos(target: ScopedThreadRef, kinds: readonly string[]) {
   for (const kind of kinds) ThreadUndo.invalidate(kind, scopedThreadKey(target));
 }
 
+function forgetThreadPanelFill({ environmentId, threadId }: ScopedThreadRef) {
+  forgetComposerPanelFill(appAtomRegistry, { environmentId, id: threadId });
+}
+
 function clearDeletedThreadPanelState(ref: ScopedThreadRef) {
   clearThreadPreviewState(ref);
   useRightPanelStore.getState().removeThread(ref);
@@ -616,6 +621,7 @@ export function useThreadActions() {
             .map((entry) => scopeThreadRef(target.environmentId, entry.id)),
         ]) {
           releaseComposerDraftUploads(ref);
+          forgetThreadPanelFill(ref);
           clearComposerDraftForThread(ref);
           removeThreadDetailsExpanded(ref);
         }
@@ -817,6 +823,7 @@ export function useThreadActions() {
     expireThreadUndos(threadRef, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     releaseComposerDraftUploads(threadRef);
+    forgetThreadPanelFill(threadRef);
     clearComposerDraftForThread(threadRef);
     // The server deletes the thread's side chats with it.
     const cleanedSideChats = new Set<ThreadId>();
@@ -831,6 +838,7 @@ export function useThreadActions() {
       cleanedSideChats.add(entry.id);
       const sideChatRef = scopeThreadRef(threadRef.environmentId, entry.id);
       releaseComposerDraftUploads(sideChatRef);
+      forgetThreadPanelFill(sideChatRef);
       clearComposerDraftForThread(sideChatRef);
       removeThreadDetailsExpanded(sideChatRef);
     }

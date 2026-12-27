@@ -38,8 +38,15 @@ export const makeSandboxMailFiles = Effect.gen(function* () {
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const threads = yield* KeyedLock.make<ThreadId>();
-  const folderOf = (threadId: ThreadId) =>
-    path.join(stateDir, "mail-from-sandbox", fingerprint(threadId));
+  const copies = path.join(stateDir, "mail-from-sandbox");
+  const folderOf = (threadId: ThreadId) => path.join(copies, fingerprint(threadId));
+  yield* fs
+    .remove(copies, { recursive: true, force: true })
+    .pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("copies of a sandbox's mail files were not cleared", { cause }),
+      ),
+    );
 
   return {
     copyHere: Effect.fn("mcp.sandboxMailFile")(function* (threadId: ThreadId, file: string) {
@@ -52,8 +59,9 @@ export const makeSandboxMailFiles = Effect.gen(function* () {
       const name = file.slice(file.lastIndexOf("/") + 1);
       const folder = path.join(folderOf(threadId), fingerprint(file));
       const copy = path.join(folder, "file");
-      yield* fs.makeDirectory(folder, { recursive: true }).pipe(
+      const realPath = yield* fs.makeDirectory(folder, { recursive: true }).pipe(
         Effect.andThen(fs.writeFile(copy, bytes, { mode: 0o600 })),
+        Effect.andThen(fs.realPath(copy)),
         Effect.tapError((cause) =>
           Effect.logWarning("a sandbox's mail file was not copied", { threadId, cause }),
         ),
@@ -65,7 +73,7 @@ export const makeSandboxMailFiles = Effect.gen(function* () {
             }),
         ),
       );
-      return { path: copy, name };
+      return { path: realPath, name };
     }),
     whileCopied: <A, E, R>(threadId: ThreadId, send: Effect.Effect<A, E, R>) =>
       threads.withLock(

@@ -6,69 +6,22 @@
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Base64 from "effect/encoding/Base64";
 import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
 import { McpClient, McpProtocol } from "effect/ai";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { parse } from "tldts";
+import { HttpClient } from "effect/http";
 
+import {
+  FOUND_TTL_MS,
+  LOOKUP_TIMEOUT,
+  MAX_ICON_BYTES,
+  MISSING_TTL_MS,
+  faviconCandidates,
+  fetchIconImage,
+  redirectAllowed,
+} from "../LogoIcons.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 
-/** Kept small: every icon travels with each listing. */
-const MAX_ICON_BYTES = 24 * 1024;
-const MAX_REDIRECTS = 2;
-const LOOKUP_TIMEOUT = "4 seconds";
-const FOUND_TTL_MS = 6 * 60 * 60_000;
-const MISSING_TTL_MS = 10 * 60_000;
-
-/** Reads at most `limit` bytes; undefined past it. */
-const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>
-  Effect.suspend(() => {
-    const chunks: Array<Uint8Array> = [];
-    let size = 0;
-    return body.pipe(
-      Stream.takeWhile((chunk) => {
-        size += chunk.byteLength;
-        if (size <= limit) chunks.push(chunk);
-        return size <= limit;
-      }),
-      Stream.runDrain,
-      Effect.map(() => {
-        if (size > limit) return undefined;
-        const bytes = new Uint8Array(size);
-        let offset = 0;
-        for (const chunk of chunks) {
-          bytes.set(chunk, offset);
-          offset += chunk.byteLength;
-        }
-        return bytes;
-      }),
-    );
-  });
-
-/**
- * The server's own address, port included, then its registrable domain on the default port
- * (for `example.com:8443` too): `mcp.axiom.co` falls back to `axiom.co`, never a suffix such as
- * `co.uk` or `vercel.app`, and a name under no listed suffix, like `app.localhost`, has none.
- */
-export function faviconCandidates(url: URL): ReadonlyArray<string> {
-  const own = `${url.protocol}//${url.host}/favicon.ico`;
-  const { domain, isIcann, isPrivate } = parse(url.hostname, { allowPrivateDomains: true });
-  const fallback =
-    domain === null || !(isIcann || isPrivate)
-      ? undefined
-      : `${url.protocol}//${domain}/favicon.ico`;
-  return fallback === undefined || fallback === own ? [own] : [own, fallback];
-}
-
-/**
- * Where a redirect may go: only within the origin it came from. Another site's name can resolve to
- * a private address, so an icon behind a cross-site redirect is simply not shown.
- */
-export function redirectAllowed(from: URL, to: URL): boolean {
-  return to.origin === from.origin;
-}
+export { faviconCandidates, redirectAllowed };
 
 export class McpServerIcons extends Context.Service<
   McpServerIcons,
@@ -88,50 +41,6 @@ export class McpServerIcons extends Context.Service<
 const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const cache = new Map<string, { readonly at: number; readonly icon: string | undefined }>();
-
-  const get = (url: string, headers?: Readonly<Record<string, string>>) =>
-    http.execute(HttpClientRequest.get(url, headers === undefined ? {} : { headers })).pipe(
-      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-    );
-
-  /** An image at this address as a data URL; anything else, or too large, is none. */
-  /** `headers` go only with requests to the address's own origin, which redirects keep to. */
-  const image = Effect.fn("McpServerIcons.image")(function* (
-    address: string,
-    headers?: Readonly<Record<string, string>>,
-  ) {
-    let url = new URL(address);
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-      const response = yield* get(url.toString(), headers);
-      // A response not read for its icon is cancelled, so its connection doesn't stay open.
-      const discard = readCapped(response.stream, 0).pipe(Effect.ignore);
-      const location = response.headers.location;
-      if (response.status >= 300 && response.status < 400 && location !== undefined) {
-        yield* discard;
-        const next = URL.canParse(location, url.href) ? new URL(location, url.href) : undefined;
-        if (next === undefined || !redirectAllowed(url, next)) return undefined;
-        url = next;
-        continue;
-      }
-      // Media types are case-insensitive: `Image/PNG` is an image too.
-      const type =
-        (response.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
-      // The `.ico` name stands in for a type only when the server names none of its own.
-      const untypedIco =
-        url.pathname.endsWith(".ico") && (type === "" || type === "application/octet-stream");
-      if (response.status !== 200 || !(type.startsWith("image/") || untypedIco)) {
-        yield* discard;
-        return undefined;
-      }
-      const bytes = yield* readCapped(response.stream, MAX_ICON_BYTES);
-      if (bytes === undefined || bytes.byteLength === 0) return undefined;
-      const mime = type.startsWith("image/") ? type : "image/x-icon";
-      return `data:${mime};base64,${Base64.encode(bytes)}`;
-    }
-    return undefined;
-  });
 
   /** The first icon `initialize` advertises, from a session that closes as soon as it's read. */
   const advertised = Effect.fn("McpServerIcons.advertised")(
@@ -166,7 +75,7 @@ const make = Effect.gen(function* () {
     }
     const address = URL.canParse(source, server.href) ? new URL(source, server.href) : undefined;
     return address !== undefined && address.origin === server.origin
-      ? image(address.href, headers).pipe(Effect.orElseSucceed(() => undefined))
+      ? fetchIconImage(http, address.href, headers).pipe(Effect.orElseSucceed(() => undefined))
       : Effect.undefined;
   };
 
@@ -179,7 +88,9 @@ const make = Effect.gen(function* () {
         if (icon !== undefined) return icon;
       }
       for (const candidate of faviconCandidates(destination)) {
-        const icon = yield* image(candidate).pipe(Effect.orElseSucceed(() => undefined));
+        const icon = yield* fetchIconImage(http, candidate).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
         if (icon !== undefined) return icon;
       }
       return undefined;

@@ -509,6 +509,65 @@ describe("serializeRenderedMarkdownBlock", () => {
       () => pick(pick(pick(new FakeElement("UL").append(nested()), 0), 0), 1),
       "- child b",
     ],
+    [
+      "quotes one table row with its header and alignment",
+      () => {
+        const table = new FakeElement("TABLE").append(
+          new FakeElement("THEAD").append(
+            new FakeElement("TR").append(
+              new FakeElement("TH").append(new FakeText("Strategy")),
+              new FakeElement("TH", [], { align: "right" }).append(new FakeText("P99")),
+            ),
+          ),
+          new FakeElement("TBODY").append(
+            new FakeElement("TR").append(
+              new FakeElement("TD").append(new FakeText("Hash")),
+              new FakeElement("TD").append(new FakeText("11 ms")),
+            ),
+            new FakeElement("TR").append(
+              new FakeElement("TD").append(new FakeElement("STRONG").append(new FakeText("Range"))),
+              new FakeElement("TD").append(new FakeText("14 ms")),
+            ),
+          ),
+        );
+        return pick(pick(table, 1), 1);
+      },
+      "| Strategy | P99 |\n| --- | ---: |\n| **Range** | 14 ms |",
+    ],
+    [
+      "keeps a rowspan value when quoting the spanned table row",
+      () => {
+        const table = new FakeElement("TABLE").append(
+          new FakeElement("THEAD").append(
+            new FakeElement("TR").append(
+              new FakeElement("TH").append(new FakeText("Region")),
+              new FakeElement("TH").append(new FakeText("Shard")),
+            ),
+          ),
+          new FakeElement("TBODY").append(
+            new FakeElement("TR").append(
+              new FakeElement("TD", [], { rowspan: "2" }).append(new FakeText("US")),
+              new FakeElement("TD").append(new FakeText("east")),
+            ),
+            new FakeElement("TR").append(new FakeElement("TD").append(new FakeText("west"))),
+          ),
+        );
+        return pick(pick(table, 1), 1);
+      },
+      "| Region | Shard |\n| --- | --- |\n| US | west |",
+    ],
+    [
+      "quotes a whole table container with every row",
+      () =>
+        new FakeElement("DIV", ["chat-markdown-table-container"]).append(
+          renderedTable(
+            [new FakeText("A"), new FakeText("B")],
+            [new FakeText("1"), new FakeText("2")],
+            [new FakeText("3"), new FakeText("4")],
+          ),
+        ),
+      "| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |",
+    ],
   ])("%s", (_name, block, expected) => {
     expect(serializeRenderedMarkdownBlock(block() as unknown as Element)).toBe(expected);
   });

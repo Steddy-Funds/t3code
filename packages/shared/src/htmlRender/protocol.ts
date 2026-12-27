@@ -7,6 +7,13 @@ export const KEY_DOWN_METHOD = "t3/notifications/keydown";
 export const OPEN_IMAGE_METHOD = "t3/notifications/open-image";
 export const FILE_WINDOW_METHOD = "t3/file-window";
 export const PAGE_ENTERED_METHOD = "t3/page-entered";
+export const COMPOSER_FILL_METHOD = "t3/notifications/composer-fill";
+export const COMPOSER_PANEL_OPENING_CLICK_METHOD = "t3/composer-panel/opening-click";
+export const COMMENT_PART_METHOD = "t3/notifications/comment-part";
+
+export const COMMENT_PART_FRAGMENT_KEY = "t3-comment-parts";
+export const COMMENT_PART_LIMIT = 200;
+export const COMMENT_QUOTE_LIMIT = 1_000;
 
 export const THEME_FRAGMENT_KEY = "t3-theme";
 

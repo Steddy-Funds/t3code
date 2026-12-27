@@ -16,6 +16,7 @@ import {
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
 import {
+  COMPOSER_PANEL_POLICY,
   FILE_PREVIEW_SCROLL_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
@@ -118,9 +119,9 @@ const inlineAssetMimeType = (filePath: string, claimed: string | undefined): str
   );
 };
 
-export function downloadContentDisposition(fileName?: string): string {
+function formatContentDisposition(disposition: "attachment" | "inline", fileName?: string): string {
   if (fileName === undefined) {
-    return "attachment";
+    return disposition;
   }
   // toWellFormed: encodeURIComponent throws URIError on unpaired surrogates.
   const sanitized = fileName.toWellFormed().replace(/[\p{Cc}"\\]/gu, "_");
@@ -131,9 +132,13 @@ export function downloadContentDisposition(fileName?: string): string {
     /['()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `attachment; filename="${asciiFallback}"${
+  return `${disposition}; filename="${asciiFallback}"${
     needsExtended ? `; filename*=UTF-8''${extendedName}` : ""
   }`;
+}
+
+export function downloadContentDisposition(fileName?: string): string {
+  return formatContentDisposition("attachment", fileName);
 }
 
 export function assetResponseHeaders(
@@ -142,9 +147,15 @@ export function assetResponseHeaders(
     readonly download?: boolean;
     readonly fileName?: string;
     readonly mimeType?: string;
+    readonly cacheControl?: "no-store";
+    readonly inlineFileName?: boolean;
+    readonly renderIntent?: "mcp-app" | "file-preview" | "composer-panel";
   },
 ): Record<string, string> {
-  const base = { "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" };
+  const base = {
+    "Cache-Control": options?.cacheControl === "no-store" ? "no-store" : "private, max-age=3600",
+    "X-Content-Type-Options": "nosniff",
+  };
   if (options?.download) {
     return {
       ...base,
@@ -161,12 +172,18 @@ export function assetResponseHeaders(
     return {
       ...base,
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY,
+      "Content-Security-Policy":
+        options?.renderIntent === "composer-panel"
+          ? COMPOSER_PANEL_POLICY
+          : HTML_CONTENT_SECURITY_POLICY,
     };
   }
   return {
     ...base,
     "Content-Type": mimeType,
+    ...(options?.inlineFileName && options.fileName !== undefined
+      ? { "Content-Disposition": formatContentDisposition("inline", options.fileName) }
+      : {}),
     // XML types render as documents, so they get the same policy as SVG.
     ...(XML_DOCUMENT_MIME_TYPE_PATTERN.test(mimeType)
       ? { "Content-Security-Policy": SVG_CONTENT_SECURITY_POLICY }
@@ -280,8 +297,10 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly download?: boolean;
     readonly fileName?: string;
     readonly mimeType?: string;
+    readonly cacheControl?: "no-store";
+    readonly inlineFileName?: boolean;
     readonly file?: OpenMediaFile;
-    readonly renderIntent?: "mcp-app" | "file-preview";
+    readonly renderIntent?: "mcp-app" | "file-preview" | "composer-panel";
     readonly mcpAppDocumentProof?: string;
     readonly forwardHtmlEscape?: boolean;
   },
@@ -389,7 +408,8 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     }
   }
   let fileInfo: FileSystem.File.Info | undefined;
-  if (!isMedia && !isFilePreview) {
+  const skipFileValidators = isMedia || isFilePreview || asset.cacheControl === "no-store";
+  if (!skipFileValidators) {
     if (mediaInfo) {
       headers["Last-Modified"] = mediaInfo.mtime.toUTCString();
       headers.ETag = weakFileEtag(mediaInfo.size, mediaInfo.mtimeMs);
@@ -455,7 +475,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     bytesToRead,
     headers,
   });
-  if (isMedia || headers.ETag === undefined) {
+  if (skipFileValidators || headers.ETag === undefined) {
     return response.pipe(
       HttpServerResponse.removeHeader("etag"),
       HttpServerResponse.removeHeader("last-modified"),
@@ -903,9 +923,20 @@ export const layerAssetRoute = HttpRouter.add(
         ),
       );
     }
-    const isPage = !("renderIntent" in asset) && !("download" in asset);
-    if (isPage && url.value.searchParams.has(HTML_RENDER_STILL_PARAM)) {
-      return yield* StillCopies.stillResponse(asset.path, url.value.searchParams);
+    const isThreadPage =
+      !("download" in asset) &&
+      (!("renderIntent" in asset) || asset.renderIntent === "composer-panel");
+    const isMailFile = "isMailPage" in asset;
+    if ((isThreadPage || isMailFile) && url.value.searchParams.has(HTML_RENDER_STILL_PARAM)) {
+      return yield* StillCopies.stillResponse(
+        asset.path,
+        url.value.searchParams,
+        isMailFile && asset.isMailPage
+          ? asset.renderIntent === "composer-panel"
+            ? "mail-panel"
+            : "mail"
+          : "thread",
+      );
     }
     return yield* assetFileResponse(
       { ...asset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },

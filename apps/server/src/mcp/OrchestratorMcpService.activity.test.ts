@@ -3,6 +3,7 @@ import {
   ComposerContextId,
   EnvironmentId,
   IsoDateTime,
+  MailId,
   MessageId,
   NodeId,
   type MessageSignature,
@@ -49,6 +50,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { screenerChatOf } from "../mailbox/mailScreenerChat.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
@@ -1726,6 +1728,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
       const ownNativeId = ThreadId.make("thread-mcp-own-native");
       const otherNativeId = ThreadId.make("thread-mcp-other-native");
       const delegatedChildId = ThreadId.make("thread-mcp-delegated-child");
+      const closedChatId = screenerChatOf(MailId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e11"));
       const makeEntry = (
         threadId: ThreadId,
         parent?: ThreadId,
@@ -1750,6 +1753,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           makeEntry(ownNativeId, parentThreadId, "provider"),
           makeEntry(otherNativeId, otherParentId, "provider"),
           makeEntry(delegatedChildId, parentThreadId, "mcp"),
+          makeEntry(closedChatId, parentThreadId, "server"),
         ].map((entry) => [entry.id, entry]),
       );
       const projection = (threadId: ThreadId) =>

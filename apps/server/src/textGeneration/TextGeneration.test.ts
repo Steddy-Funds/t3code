@@ -353,3 +353,99 @@ it.effect.each(["openrouter", "opencode"] as const)(
       );
     }),
 );
+
+it.effect(
+  "generateMailMessage skips disabled providers without falling back when fallback is false, and avoids excluded selections when fallback is true",
+  () =>
+    Effect.gen(function* () {
+      const antigravity = ProviderInstanceId.make("antigravity");
+      const cursor = ProviderInstanceId.make("cursor");
+      const claude = ProviderInstanceId.make("claudeAgent");
+      const calls: ModelSelection[] = [];
+      const makeProvider = (
+        instanceId: ProviderInstanceId,
+        driver: ProviderDriverKind,
+        enabled: boolean,
+      ): ProviderInstance => ({
+        instanceId,
+        driverKind: driver,
+        continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+        displayName: undefined,
+        enabled,
+        snapshot: makeStaticSnapshot({
+          instanceId,
+          driver,
+          enabled,
+          installed: true,
+          status: enabled ? "ready" : "disabled",
+          auth: { status: "authenticated" },
+          version: null,
+          checkedAt: "1970-01-01T00:00:00Z",
+          models: [],
+          slashCommands: [],
+          skills: [],
+        }),
+        orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
+        textGeneration: makeRecordingTextGeneration(
+          calls,
+          JSON.stringify({ title: "Clear title", message: "Short summary." }),
+        ),
+      });
+      const instances = [
+        makeProvider(antigravity, ProviderDriverKind.make("antigravity"), false),
+        makeProvider(cursor, ProviderDriverKind.make("cursor"), true),
+        makeProvider(claude, ProviderDriverKind.make("claudeAgent"), true),
+      ];
+      const service = yield* TextGeneration.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerProviderInstanceRegistry(instances),
+            TextGenerators.layer.pipe(
+              Layer.provide(
+                Layer.succeed(
+                  HttpClient.HttpClient,
+                  HttpClient.make(() => Effect.die("unexpected http request")),
+                ),
+              ),
+              Layer.provide(NodeServices.layer),
+              Layer.provide(NodeCrypto.layer),
+            ),
+            layerEmptySourceControlRegistry,
+            ProviderInstallationGate.layer,
+          ).pipe(Layer.provideMerge(ServerSettings.layerTest())),
+        ),
+      );
+      const baseInput = {
+        cwd: "/tmp",
+        kind: "decision" as const,
+        title: "Original",
+        body: "Original body.",
+        questions: [],
+      };
+
+      const noFallbackExit = yield* service
+        .generateMailMessage({
+          ...baseInput,
+          modelSelection: { instanceId: antigravity, model: "gemini-4-neon" },
+          fallback: false,
+        })
+        .pipe(Effect.exit);
+      expect(Exit.isFailure(noFallbackExit)).toBe(true);
+      expect(calls).toEqual([]);
+
+      const fallbackResult = yield* service.generateMailMessage({
+        ...baseInput,
+        modelSelection: { instanceId: cursor, model: "gemini-4-neon" },
+        fallback: true,
+        excludedModelSelections: [{ instanceId: cursor, model: "gemini-4-neon" }],
+      });
+      expect(fallbackResult.title).toBe("Clear title");
+      expect(fallbackResult.modelSelection?.instanceId).toBe(claude);
+      expect(calls).toEqual([
+        {
+          instanceId: claude,
+          model: DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")],
+        },
+      ]);
+    }),
+);

@@ -31,7 +31,10 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "utf-8-validate",
   // The platform packages that hold the TypeScript language server binary.
   "@typescript/typescript-",
+  "@img/",
 ] as const;
+
+const SHARP_RUNTIME_DEPENDENCIES = ["sharp", "detect-libc", "semver"] as const;
 
 // Its getExePath.js finds the platform binary beside the package on disk. An exact name, so
 // typescript-legacy and the other typescript-* packages stay bundled.
@@ -53,9 +56,11 @@ const CURSOR_RUNTIME_DEPENDENCIES = [
 export function isRuntimeExternalCliDependency(id: string): boolean {
   return (
     CLI_RUNTIME_EXTERNAL_PREFIXES.some((prefix) => id.startsWith(prefix)) ||
-    [TYPESCRIPT_RUNTIME_PACKAGE, ...CURSOR_RUNTIME_DEPENDENCIES].some(
-      (name) => id === name || id.startsWith(`${name}/`),
-    )
+    [
+      TYPESCRIPT_RUNTIME_PACKAGE,
+      ...SHARP_RUNTIME_DEPENDENCIES,
+      ...CURSOR_RUNTIME_DEPENDENCIES,
+    ].some((name) => id === name || id.startsWith(`${name}/`))
   );
 }
 

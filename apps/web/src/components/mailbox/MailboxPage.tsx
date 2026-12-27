@@ -1,11 +1,14 @@
 import { useAtomRefresh } from "@effect/atom-react";
-import { mailQueue } from "@t3tools/client-runtime/state/mailbox";
-import type { MailId } from "@t3tools/contracts";
-import { Navigate } from "@tanstack/react-router";
+import { mailQueue, type MailboxView } from "@t3tools/client-runtime/state/mailbox";
+import type { EnvironmentId, MailId } from "@t3tools/contracts";
+import { Navigate, useRouter } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { CircleCheckIcon, CircleFadingArrowUpIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { environmentCatalog } from "~/connection/catalog";
+import { useVoiceTranscriptionDestination } from "~/speech/useEnvironmentSpeechInput";
+import { useRetainedVoiceInputSession } from "~/speech/voiceInputSession";
 import { mailboxEnvironment, type MailboxState, useMailboxState } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -18,20 +21,79 @@ import {
   EmptyTitle,
 } from "../ui/empty";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
-import { AnsweredEmptyAction, useShowingAnsweredMail } from "./MailAnswered";
+import { MailListLinks, useEffectiveMailList } from "./MailAnswered";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailQueue } from "./MailQueue";
 import { useHeldMailIds } from "./mailSend";
 import { MailUndoNotice } from "./MailUndoNotice";
-import { OpenMail } from "./OpenMail";
+import { OpenMail, type WorkspaceMailCardTarget } from "./OpenMail";
+import {
+  leadMailIdForOpenMail,
+  type RememberedMailBundle,
+  resolveMailRouteTarget,
+} from "./bundle/mailBundle.logic";
+import { OpenMailBundle } from "./bundle/OpenMailBundle";
 
-export function MailboxPage({ mailId }: { mailId?: MailId }) {
+export function MailboxPage({
+  mailId,
+  workspaceCard,
+}: {
+  mailId?: MailId;
+  workspaceCard?: WorkspaceMailCardTarget;
+}) {
+  useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
+  const router = useRouter();
   const mailbox = useMailboxState();
   const { isMobile } = useSidebarMobile();
   const isSidebarVisible = useSidebarVisibility();
-  const showingAnswered = useShowingAnsweredMail();
+  const list = useEffectiveMailList(mailbox);
   const held = useHeldMailIds();
+  const [rememberedState, setRememberedState] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly remembered: RememberedMailBundle;
+  } | null>(null);
+
+  const queue = mailbox.state === "ready" ? mailQueue(mailbox.view.mails) : [];
+  const activeRemembered =
+    mailbox.state === "ready" && rememberedState?.environmentId === mailbox.environmentId
+      ? rememberedState.remembered
+      : null;
+  const resolved =
+    mailbox.state === "ready" && mailId !== undefined && workspaceCard === undefined
+      ? resolveMailRouteTarget(queue, mailId, activeRemembered)
+      : null;
+
+  if (mailbox.state === "ready") {
+    const nextRememberedState =
+      resolved?.nextRemembered == null
+        ? null
+        : { environmentId: mailbox.environmentId, remembered: resolved.nextRemembered };
+    if (
+      rememberedState?.environmentId !== nextRememberedState?.environmentId ||
+      rememberedState?.remembered.routeMailId !== nextRememberedState?.remembered.routeMailId ||
+      rememberedState?.remembered.targetMailId !== nextRememberedState?.remembered.targetMailId ||
+      rememberedState?.remembered.bundleId !== nextRememberedState?.remembered.bundleId
+    ) {
+      setRememberedState(nextRememberedState);
+    }
+  }
+
+  const replaceToMailId =
+    resolved !== null && mailId !== undefined && resolved.target.mailId !== mailId
+      ? resolved.target.mailId
+      : null;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates the browser address to the new bundle lead or last open mail without pushing a history entry
+  useEffect(() => {
+    if (replaceToMailId === null) return;
+    void router.navigate({
+      to: "/mailbox/$mailId",
+      params: { mailId: replaceToMailId },
+      replace: true,
+    });
+  }, [replaceToMailId, router]);
+
   if (mailbox.state !== "ready") {
     return (
       <MailboxShell isLoading={mailbox.state === "loading"}>
@@ -39,20 +101,41 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
       </MailboxShell>
     );
   }
-  const queue = mailQueue(mailbox.view.mails);
   if (mailId !== undefined) {
+    if (resolved?.target.kind === "bundle") {
+      return (
+        <OpenMailBundle
+          key={resolved.target.bundle.id}
+          environmentId={mailbox.environmentId}
+          bundle={resolved.target.bundle}
+          icons={mailbox.view.icons}
+          queue={queue}
+        />
+      );
+    }
+    const targetMailId = resolved?.target.mailId ?? mailId;
     return (
-      <OpenMail key={mailId} environmentId={mailbox.environmentId} mailId={mailId} queue={queue} />
+      <OpenMail
+        key={targetMailId}
+        environmentId={mailbox.environmentId}
+        mailId={targetMailId}
+        queue={queue}
+        workspaceCard={workspaceCard}
+      />
     );
   }
   const newest = queue.find(({ id }) => !held.has(id));
   if (newest !== undefined && !isMobile) {
-    return <Navigate to="/mailbox/$mailId" params={{ mailId: newest.id }} replace />;
+    const leadId = (leadMailIdForOpenMail(queue, newest.id) ?? newest.id) as MailId;
+    return <Navigate to="/mailbox/$mailId" params={{ mailId: leadId }} replace />;
   }
   return (
     <MailboxShell>
-      {newest === undefined && (isSidebarVisible || !showingAnswered) ? (
-        <NoMail showAnswered={!isSidebarVisible} />
+      {newest === undefined && (isSidebarVisible || list === "queue") ? (
+        <NoMail
+          environmentId={mailbox.environmentId}
+          view={isSidebarVisible ? null : mailbox.view}
+        />
       ) : (
         <MailQueue />
       )}
@@ -64,7 +147,13 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   );
 }
 
-function NoMail({ showAnswered }: { showAnswered: boolean }) {
+function NoMail({
+  environmentId,
+  view,
+}: {
+  environmentId: EnvironmentId;
+  view: MailboxView | null;
+}) {
   return (
     <Empty size="compact">
       <EmptyHeader>
@@ -75,9 +164,9 @@ function NoMail({ showAnswered }: { showAnswered: boolean }) {
           <T>Mailbox empty</T>
         </EmptyTitle>
       </EmptyHeader>
-      {showAnswered ? (
+      {view ? (
         <EmptyContent>
-          <AnsweredEmptyAction />
+          <MailListLinks environmentId={environmentId} view={view} />
         </EmptyContent>
       ) : null}
     </Empty>

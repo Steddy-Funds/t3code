@@ -39,6 +39,7 @@ import {
   type MailReply,
   type MailReplyInput,
   type MailSaveDraftInput,
+  type MailSaveDraftResult,
   type MailSummary,
   type MailUndoInput,
   type MailboxSnapshot,
@@ -72,7 +73,7 @@ import * as ConnectionStorage from "~/connection/storage";
 import * as Runtime from "~/lib/runtime";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 
-import { fakeTimers, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
 import { SidebarProvider } from "../ui/sidebar";
 import { MailboxPage } from "./MailboxPage";
@@ -200,6 +201,7 @@ const makeInitialMail = (
   mailId: MailId,
   options?: {
     readonly title?: string;
+    readonly body?: string;
     readonly actions?: ReadonlyArray<ComposerAction>;
     readonly undoWindowMs?: number;
   },
@@ -219,7 +221,7 @@ const makeInitialMail = (
     seq: 1,
     at: BASE_TIME,
     by: "agent",
-    body: "Check the cart picture before we ship.",
+    body: options?.body ?? "Check the cart picture before we ship.",
     ...(actions.length > 0 ? { actions: [...actions] } : {}),
     files: [
       {
@@ -366,6 +368,17 @@ function createMailboxController() {
     return result;
   };
 
+  const putDraft = (stored: StoredTestMail, reply: MailReply) => {
+    saveCounter += 1;
+    stored.detail = {
+      ...stored.detail,
+      draft: {
+        reply: stripAction(reply),
+        savedAt: `2026-12-25T20:00:${String(saveCounter).padStart(2, "0")}.000Z`,
+      },
+    };
+  };
+
   const disconnect = (phase: "backoff" | "offline") => {
     online = false;
     initialOnline = false;
@@ -493,16 +506,22 @@ function createMailboxController() {
           const lastUserSeq = stored.detail.messages
             .filter((msg) => msg.by === "user")
             .reduce((max, { seq }) => Math.max(max, seq), 0);
-          if (input.newest < lastUserSeq) return Effect.void;
-          saveCounter += 1;
-          stored.detail = {
-            ...stored.detail,
-            draft: {
-              reply: stripAction(input.reply),
-              savedAt: `2026-12-25T20:00:${String(saveCounter).padStart(2, "0")}.000Z`,
-            },
-          };
-          return Effect.void;
+          const { draft: current } = stored.detail;
+          const answered = (outcome: MailSaveDraftResult["outcome"]) =>
+            Effect.succeed({
+              outcome,
+              draft: stored.detail.draft,
+            } satisfies MailSaveDraftResult);
+          if (input.newest < lastUserSeq) return answered("already_sent");
+          if (
+            input.basedOn !== undefined &&
+            current !== null &&
+            current.savedAt !== input.basedOn
+          ) {
+            return answered("newer_draft");
+          }
+          putDraft(stored, input.reply);
+          return answered("saved");
         }),
       [WS_METHODS.attachmentsCreateUploadUrl]: (input: AttachmentCreateUploadUrlInput) =>
         Effect.sync(() => {
@@ -744,6 +763,7 @@ function createMailboxController() {
       mailId: MailId,
       options?: {
         readonly title?: string;
+        readonly body?: string;
         readonly actions?: ReadonlyArray<ComposerAction>;
         readonly undoWindowMs?: number;
         readonly disconnectBeforeSnapshot?: boolean;
@@ -751,6 +771,7 @@ function createMailboxController() {
     ) {
       disconnectBeforeSnapshot = options?.disconnectBeforeSnapshot ?? false;
       window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
+      window.localStorage.removeItem("t3code:mail-unclear-sends:v2");
       window.localStorage.removeItem("t3code:mail-drafts:v1");
       mails.clear();
       pendingUploads.clear();
@@ -774,6 +795,8 @@ function createMailboxController() {
         setUndoWindowMs: (ms: number) => {
           mails.get(mailId)!.undoWindowMs = ms;
         },
+        draftElsewhere: (text: string) =>
+          putDraft(mails.get(mailId)!, { text, answers: {}, comments: [], files: [] }),
         disconnect,
         reconnect,
         replyCalls: () => replyCalls,
@@ -785,6 +808,7 @@ function createMailboxController() {
         [Symbol.dispose]: () => {
           http[Symbol.dispose]();
           window.localStorage.removeItem("t3code:mail-unclear-sends:v1");
+          window.localStorage.removeItem("t3code:mail-unclear-sends:v2");
           window.localStorage.removeItem("t3code:mail-drafts:v1");
         },
       };
@@ -962,6 +986,24 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     expect(mailbox.mail().detail.draft).toBeNull();
   });
 
+  it("shows the newer draft of another device with what is being typed, and saves both", async () => {
+    const mailId = MailId.make("99999999-9999-4999-8999-999999999999");
+    using mailbox = mailboxController.start(mailId);
+    await using opened = await openMailPage(mailId);
+
+    mailbox.draftElsewhere("From the phone");
+    await opened.composer().fill("From here");
+
+    await expect.element(opened.composer()).toHaveValue("From the phone\n\nFrom here");
+    await vi.waitFor(() =>
+      expect(mailbox.mail().detail.draft?.reply.text).toBe("From the phone\n\nFrom here"),
+    );
+    expect(mailbox.saveDraftCalls().map(({ reply }) => reply.text)).toEqual([
+      "From here",
+      "From the phone\n\nFrom here",
+    ]);
+  });
+
   it("uses a new messageId, new marked copies, and drops the old action when undone and sent again", async () => {
     const mailId = MailId.make("33333333-3333-4333-8333-333333333333");
     using mailbox = mailboxController.start(mailId, {
@@ -1120,5 +1162,91 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await expect
       .element(screen.getByRole("textbox", { name: "Reply to Release check" }))
       .toBeEnabled();
+  });
+
+  it("keeps an unsaved row comment on Send, restores it on Undo, and keeps its row label after Send", async () => {
+    const mailId = MailId.make("66666666-6666-4666-8666-666666666666");
+    const body = [
+      "## 2. Benchmark Comparison",
+      "",
+      "| Strategy | P99 enqueue | Rebalance |",
+      "| --- | ---: | --- |",
+      "| **Range by region** | 14 ms | Manual split |",
+    ].join("\n");
+    using mailbox = mailboxController.start(mailId, { body, undoWindowMs: 10_000 });
+    await using opened = await openMailPage(mailId);
+
+    const row = opened.screen.getByRole("row", { name: /Range by region/ });
+    await expect.element(row).toBeVisible();
+    const rowRect = row.element().getBoundingClientRect();
+    await act(() => {
+      row.element().dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "mouse",
+          clientX: rowRect.left + 20,
+          clientY: rowRect.top + 8,
+        }),
+      );
+    });
+    await page.getByRole("button", { name: "Comment on table row" }).click();
+    const commentBox = page.getByPlaceholder("Add a comment…");
+    await expect.element(commentBox).toBeVisible();
+    await commentBox.fill("Keep region routing out of Q1.");
+
+    await expect.element(opened.sendButton()).toBeEnabled();
+    await opened.sendButton().click();
+
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    const firstPosted = mailbox.replyCalls()[0]!.input.mails[0];
+    expect(firstPosted.reply.comments).toHaveLength(1);
+    expect(firstPosted.reply.comments[0]).toMatchObject({
+      seq: 1,
+      text: "Keep region routing out of Q1.",
+      on: {
+        what: "text",
+        file: null,
+        heading: "2. Benchmark Comparison",
+        quote:
+          "| Strategy | P99 enqueue | Rebalance |\n| --- | ---: | --- |\n| **Range by region** | 14 ms | Manual split |",
+      },
+    });
+
+    await opened.screen.getByRole("button", { name: "Undo", exact: true }).click();
+    await vi.waitFor(() => expect(mailbox.undoCalls()).toHaveLength(1));
+    await expect
+      .element(opened.screen.getByText("Keep region routing out of Q1.").first())
+      .toBeVisible();
+    await expect
+      .element(
+        opened.screen.getByRole("button", {
+          name: "Row: Range by region Keep region routing out of Q1.",
+        }),
+      )
+      .toBeVisible();
+    await vi.waitFor(() => {
+      const restoredRow = opened.screen.getByRole("row", { name: /Range by region/ }).element();
+      expect(restoredRow.hasAttribute("data-mail-commented-row")).toBe(true);
+    });
+
+    await opened.screen
+      .getByRole("button", { name: "Row: Range by region Keep region routing out of Q1." })
+      .click();
+    await expect.element(commentBox).toHaveValue("Keep region routing out of Q1.");
+    await commentBox.fill("Drop region routing from Q1.");
+    mailbox.setNextReplyBehavior("cut_after");
+    await opened.sendButton().click();
+
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
+    expect(mailbox.replyCalls()[1]!.input.mails[0].reply.comments[0]?.text).toBe(
+      "Drop region routing from Q1.",
+    );
+
+    mailbox.reconnect();
+    const conversation = opened.screen.getByRole("list", { name: "Conversation" });
+    await expect.element(conversation).toBeVisible();
+    await expect.element(conversation.getByText("Row: Range by region")).toBeVisible();
+    await expect.element(conversation.getByText("Drop region routing from Q1.")).toBeVisible();
+    expect(conversation.getByText(/\| Strategy \|/).query()).toBeNull();
   });
 });

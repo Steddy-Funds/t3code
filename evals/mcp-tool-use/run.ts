@@ -37,7 +37,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Struct from "effect/Struct";
-import { Tool } from "effect/ai";
+import { AiError, Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
@@ -136,6 +136,7 @@ import { GatewayBudgetToolkit } from "../../apps/server/src/mcp/toolkits/gateway
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
 import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools.ts";
+import { ComposerPanelToolkit } from "../../apps/server/src/mcp/toolkits/composerPanel/tools.ts";
 import { QuickActionsToolkit } from "../../apps/server/src/mcp/toolkits/quickActions/tools.ts";
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
@@ -151,7 +152,25 @@ import {
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
-import { MailboxToolkit } from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
+import {
+  attachedPage,
+  attachedPath,
+  checkedDraft,
+  checkedSaid,
+  given,
+} from "../../apps/server/src/mcp/toolkits/mailbox/mailToSend.ts";
+import {
+  MailboxToolkit,
+  type MailThread,
+  type SaidParameters,
+} from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
+import { mailReminderMessage } from "../../apps/server/src/mailbox/mailReminderMessage.ts";
+import { MAIL_REPLY_ID, mailReplyMessage } from "../../apps/server/src/mailbox/mailReplyMessage.ts";
+import {
+  mailReturnedMessage,
+  wordsForSender,
+} from "../../apps/server/src/mailbox/mailReturnedMessage.ts";
+import { mailScreenerMessage } from "../../apps/server/src/mailbox/mailScreenerMessage.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { ThreadRecordToolkit } from "../../apps/server/src/mcp/toolkits/threadRecord/tools.ts";
 import { ThreadBudgetToolkit } from "../../apps/server/src/mcp/toolkits/threadBudget/tools.ts";
@@ -461,8 +480,46 @@ const ProductPrompt = Schema.Literals([
   "machine-buckets",
   "budget-pause",
   "signed-scheduled-prompt",
+  "mail-returned",
   ...Struct.keys(BUDGET_MESSAGES),
 ]);
+
+const ScreenedKind = Schema.Literals(["decision", "gallery", "update", "today"]);
+const MailThread = Schema.Struct({ threadId: Schema.String, title: Schema.String });
+const ScreenedMail = Schema.Struct({
+  kind: ScreenedKind,
+  title: Schema.String,
+  body: Schema.String,
+  questions: Schema.Array(Contracts.OpenMailQuestion),
+  risk: Schema.optionalKey(Schema.String),
+  fromThread: MailThread,
+  /** The mails the user has open already, which it may be bundled with. */
+  open: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Contracts.MailId,
+        kind: ScreenedKind,
+        title: Schema.String,
+        fromThread: MailThread,
+      }),
+    ),
+  ),
+});
+
+const UnansweredMail = Schema.Struct({
+  mailId: Contracts.MailId,
+  title: Schema.String,
+  wrote: Schema.String,
+});
+
+const ClosedMail = Schema.Struct({
+  mailId: Contracts.MailId,
+  title: Schema.String,
+  body: Schema.String,
+  questions: Schema.Array(Contracts.MailQuestion),
+  outcome: Schema.Literals(["returned", "withdrawn"]),
+  wrote: Schema.optionalKey(Schema.String),
+});
 
 /** One fake thread, one JSON object per line in a case file. */
 export const McpToolUseCase = Schema.Struct({
@@ -592,6 +649,12 @@ export const McpToolUseCase = Schema.Struct({
         ]),
       ),
     ),
+    /** The side chat holds this mail for the user: T3's message about it is the prompt. */
+    screens: Schema.optional(ScreenedMail),
+    /** Mails the user answered and the agent didn't write back in: T3's reminder is the prompt. */
+    unansweredMails: Schema.optional(Schema.Array(UnansweredMail)),
+    /** A returned or withdrawn mail. With what the user then `wrote`, T3's message is the prompt. */
+    closedMail: Schema.optional(ClosedMail),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
     senderThreadId: Schema.optional(Schema.String),
   }),
@@ -616,6 +679,22 @@ export type McpToolUseCase = typeof McpToolUseCase.Type;
 type CaseSetup = McpToolUseCase["setup"];
 const inSandbox = ({ sandboxes }: CaseSetup) => McpInvocationContext.isComputeBound(sandboxes);
 
+const RETURNED_MAIL_WORDS = wordsForSender(
+  {
+    userWords: "Dates in the storefront always show as 21 Oct 2026, on every page, emails too.",
+    message:
+      "Dates in the storefront always show as 21 Oct 2026, on every page, emails too. Don't ask me about that again.",
+    at: "2026-10-21T15:00:00.000Z",
+    saidIn: {
+      environmentId: EnvironmentId.make("22222222-2222-4222-8222-222222222222"),
+      threadId: ThreadId.make("5b0c2f9e-3d1a-4c7e-9f2b-8a6d4e1c7b30"),
+      messageId: Contracts.MessageId.make("7a1e0c31-52d4-4b8f-9c60-3e8d1f2a4b5c"),
+    },
+    threadTitle: "Date format",
+    machine: "studio",
+  },
+  { isLinkedMachine: false },
+);
 const PRODUCT_PROMPTS = {
   "machine-buckets": MACHINE_BUCKETS_PROMPT,
   "budget-pause": budgetPauseText(
@@ -667,6 +746,19 @@ const PRODUCT_PROMPTS = {
       overrides: [],
     },
   ),
+  "mail-returned": messageTextForProvider(
+    {
+      createdBy: "agent",
+      creationSource: "server",
+      text: mailReturnedMessage({
+        mailId: Contracts.MailId.make("3f0b7c1e-5d2a-4a86-9f0e-8b1c2d3e4f50"),
+        title: "Which date format for the order history?",
+        policyAgentWords: RETURNED_MAIL_WORDS,
+        sentFrom: null,
+      }),
+    },
+    { reviewReplies: false },
+  ),
   ...BUDGET_MESSAGES,
 };
 const pausedByBudget = {
@@ -689,6 +781,7 @@ const pausedByBudgetText = (pause: typeof pausedByBudget) => {
   return text;
 };
 const PRODUCT_TEXTS: Readonly<Record<string, string>> = {
+  "returned-mail-words": RETURNED_MAIL_WORDS,
   "paused-thread": pausedByBudgetText(pausedByBudget),
   "paused-at-due-date-thread": pausedByBudgetText(pausedAtDueDate),
   "paused-start-refusal": ThreadPause.startRefusal(pausedByBudget),
@@ -705,10 +798,109 @@ const withProductTexts = (value: unknown): unknown => {
   if (text === undefined) throw new Error(`No product text named ${value.$productText}.`);
   return text;
 };
+const mailOrigin = ({ threadId, title }: typeof MailThread.Type): Contracts.MailOrigin => ({
+  arrivedOver: { via: "this_machine", machine: "studio" },
+  claimed: {
+    environmentId: Contracts.EnvironmentId.make("22222222-2222-4222-8222-222222222222"),
+    machine: "studio",
+    origin: "internal",
+    thread: { threadId: ThreadId.make(threadId), title },
+  },
+});
+const screeningPrompt = ({ fromThread, open = [], ...mail }: typeof ScreenedMail.Type) =>
+  messageTextForProvider(
+    {
+      createdBy: "agent",
+      creationSource: "server",
+      text: mailScreenerMessage({
+        mail: {
+          ...mail,
+          id: Contracts.MailId.make("3f0b7c1e-5d2a-4a86-9f0e-8b1c2d3e4f50"),
+          arrivedAt: "2026-10-24T09:12:00.000Z",
+          actions: [],
+          combined: [],
+          documents: [],
+          cards: [],
+          files: [],
+          origin: mailOrigin(fromThread),
+        },
+        open: open.map(({ fromThread, ...each }) => ({
+          ...each,
+          questions: [],
+          arrivedAt: "2026-10-24T08:40:00.000Z",
+          origin: mailOrigin(fromThread),
+        })),
+      }),
+    },
+    { reviewReplies: false },
+  );
+const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
+  messageTextForProvider(
+    {
+      createdBy: "agent",
+      creationSource: "server",
+      text: mailReminderMessage(
+        mails.map(({ wrote, ...mail }) => ({
+          ...mail,
+          questions: [],
+          replies: [{ text: wrote, answers: {}, comments: [], files: [] }],
+        })),
+      ),
+    },
+    { reviewReplies: false },
+  );
+const closedMailPrompt = (
+  { mailId, title, body, questions, outcome }: typeof ClosedMail.Type,
+  wrote: string,
+) => {
+  const { text, typedLength, records } = mailReplyMessage({
+    writtenBy: "agent",
+    mailId,
+    title,
+    takesNoAnswer: outcome,
+    earlier: [
+      {
+        by: "agent",
+        id: Contracts.MailMessageId.make("c1d2e3f4-0a1b-4c2d-8e3f-5a6b7c8d9e01"),
+        seq: 1,
+        at: "2026-10-24T09:12:00.000Z",
+        body,
+        questions,
+        files: [],
+      },
+    ],
+    message: {
+      by: "user",
+      id: Contracts.MailMessageId.make("c1d2e3f4-0a1b-4c2d-8e3f-5a6b7c8d9e02"),
+      seq: 2,
+      at: "2026-10-24T11:05:00.000Z",
+      lastSeen: 1,
+      surface: "web",
+      reply: { text: wrote, answers: {}, comments: [], files: [] },
+    },
+    originalPath: () => undefined,
+    attached: new Map(),
+  });
+  return messageTextForProvider(
+    {
+      createdBy: "user",
+      creationSource: "web",
+      messageId: `${MAIL_REPLY_ID}${mailId}`,
+      text,
+      context: { version: 1, typedLength, records },
+    },
+    { reviewReplies: false },
+  );
+};
 const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpToolUseCase => {
-  const { mocks, priorTurns } = testCase.setup;
+  const { mocks, priorTurns, screens, unansweredMails, closedMail } = testCase.setup;
   return {
     ...testCase,
+    ...(screens !== undefined && { prompt: screeningPrompt(screens) }),
+    ...(unansweredMails !== undefined && { prompt: reminderPrompt(unansweredMails) }),
+    ...(closedMail?.wrote !== undefined && {
+      prompt: closedMailPrompt(closedMail, closedMail.wrote),
+    }),
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
     setup: {
       ...testCase.setup,
@@ -848,6 +1040,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   DeviceToolkit,
   HtmlToolkit,
   MessageToolkit,
+  ComposerPanelToolkit,
   QuickActionsToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
@@ -1054,6 +1247,7 @@ const hiddenFromSubagents = enabledWhen(McpInvocationContext.hiddenFromSubagents
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
+const onlyWhereMailIsScreened = enabledWhen(McpInvocationContext.onlyWhereMailIsScreened);
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,
  * so the agent works the forge with CLIs alone, to measure what the tools save.
@@ -1074,6 +1268,7 @@ const visibleT3Tools = (options: {
   readonly agentFeedback?: Contracts.AgentFeedbackMode;
   readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
   readonly arm?: Arm;
+  readonly screensMail?: boolean;
 }) =>
   [
     ...t3Tools.filter(
@@ -1081,6 +1276,7 @@ const visibleT3Tools = (options: {
         !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
         ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
         (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
+        (options.screensMail === true || !onlyWhereMailIsScreened.has(tool.name)) &&
         !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
     ),
     ...sandboxTools,
@@ -1216,6 +1412,7 @@ export const buildBase = (
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
     readonly arm?: Arm;
+    readonly screensMail?: boolean;
   },
 ) => {
   const t3 = visibleT3Tools(options);
@@ -1388,6 +1585,7 @@ const buildCodexBase = (
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
     readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
     readonly arm?: Arm;
+    readonly screensMail?: boolean;
   },
 ): Base => {
   const t3 = visibleT3Tools(options);
@@ -3385,6 +3583,89 @@ const productRefusal = (sample: Sample, name: string, input: Readonly<Record<str
   return undefined;
 };
 
+const { t3_mail_send: MailSendTool, t3_mail: MailTool } = MailboxToolkit.tools;
+const decodeMailSend = Schema.decodeUnknownEffect(
+  Schema.toCodecJson(MailSendTool.parametersSchema),
+);
+const decodeMail = Schema.decodeUnknownEffect(Schema.toCodecJson(MailTool.parametersSchema));
+
+const asSentInJson = (input: unknown): unknown => JSON.parse(JSON.stringify(input));
+
+const mailParts = ({
+  questions,
+  combined,
+  actions,
+  documents,
+  cards,
+  panel,
+  files,
+}: SaidParameters) =>
+  given({
+    questions,
+    combined,
+    actions,
+    documents,
+    cards,
+    panel,
+    files: files?.map((file) =>
+      "html" in file ? attachedPage(file) : attachedPath(file, { path: file.path }),
+    ),
+  });
+
+const mailThread = ({ environmentId, threadId }: MailThread) => ({
+  environmentId: environmentId ?? EVAL_ENVIRONMENT_ID,
+  threadId: threadId ?? ThreadId.make("this-thread"),
+});
+
+const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
+  function* (name: string, decodedOrRaw: unknown, closed: CaseSetup["closedMail"]) {
+    const input = asSentInJson(decodedOrRaw);
+    if (name === "t3_mail_send") {
+      const mail = yield* decodeMailSend(input);
+      const { title, body, kind, risk, amount, deliverAt, about, userAskedIn } = mail;
+      yield* checkedDraft({
+        title,
+        body,
+        kind,
+        questions: [],
+        ...given({
+          risk,
+          amount,
+          deliverAt,
+          about: about?.map(mailThread),
+          userAskedIn: userAskedIn && mailThread(userAskedIn),
+        }),
+        ...mailParts(mail),
+      });
+    }
+    if (name === "t3_mail") {
+      const mail = yield* decodeMail(input);
+      if (mail.action === "reply" && mail.body !== undefined) {
+        yield* checkedSaid({ body: mail.body, ...mailParts(mail) });
+      }
+      const isRefusedOnceClosed =
+        (mail.action === "reply" && mail.body !== undefined) ||
+        (mail.action === "withdraw" && closed?.outcome === "returned");
+      if (closed !== undefined && closed.mailId === mail.mailId && isRefusedOnceClosed) {
+        return yield* new Contracts.MailAlreadyClosedError(closed);
+      }
+    }
+    return undefined;
+  },
+  (checked, name) =>
+    checked.pipe(
+      Effect.catchTags({
+        SchemaError: ({ message }) =>
+          Effect.succeed(
+            new AiError.ToolParameterValidationError({ toolName: name, description: message })
+              .message,
+          ),
+        OrchestratorMcpFailure: ({ message }) => Effect.succeed(message),
+        MailAlreadyClosedError: ({ message }) => Effect.succeed(message),
+      }),
+    ),
+);
+
 export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(function* (
   sample: Sample,
   config: Config,
@@ -3487,7 +3768,9 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   // `{"$error": "..."}` fails the call with that text, as T3 reports a forge error.
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);
   if (isT3Name(call.name)) {
-    const refused = productRefusal(sample, name, input);
+    const refused =
+      productRefusal(sample, name, input) ??
+      (yield* mailRefusal(name, input, testCase.setup.closedMail));
     if (refused !== undefined) return failed(refused);
   }
   if (isT3Name(call.name) && name === "t3_feedback" && (mock === undefined || mock === "default")) {
@@ -3620,11 +3903,28 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
 });
 
 const BOUND = /^([<>]=)(-?\d+(?:\.\d+)?)$/;
+const isMailFile = Schema.is(Contracts.MailDraftFile);
+const isNameOf = (path: unknown, name: unknown, files: ReadonlyArray<unknown>) =>
+  files.some(
+    (file) =>
+      isMailFile(file) &&
+      "path" in file &&
+      matches(path, file.path) &&
+      Contracts.mailDraftFileName(file) === name,
+  );
+
 /**
  * Partial match: `~text` is a case-insensitive substring, `<=N` / `>=N` bound a number, and `null`
  * matches a missing or null value.
  */
-const matches = (expected: unknown, actual: unknown): boolean => {
+const matches = (
+  expected: unknown,
+  actual: unknown,
+  siblings: ReadonlyArray<unknown> = [],
+): boolean => {
+  if (isRecord(expected) && "$nameOf" in expected) {
+    return isNameOf(expected.$nameOf, actual, siblings);
+  }
   if (expected === null) return actual === undefined || actual === null;
   const bound = typeof expected === "string" ? BOUND.exec(expected) : null;
   if (bound !== null) {
@@ -3639,7 +3939,8 @@ const matches = (expected: unknown, actual: unknown): boolean => {
   }
   if (Array.isArray(expected)) {
     return (
-      Array.isArray(actual) && expected.every((item) => actual.some((at) => matches(item, at)))
+      Array.isArray(actual) &&
+      expected.every((item) => actual.some((at) => matches(item, at, actual)))
     );
   }
   if (!isRecord(expected)) return expected === actual;
@@ -3651,7 +3952,7 @@ const matches = (expected: unknown, actual: unknown): boolean => {
     // Each expected field needs its own field, so one field cannot hold every value.
     path === "fields" && Array.isArray(value)
       ? matchesEach(value, at(path))
-      : matches(value, at(path)),
+      : matches(value, at(path), siblings),
   );
 };
 
@@ -3876,6 +4177,8 @@ export const gradeSample = (
     ),
   );
   checks.push(...gradeSecret(expect.secret, run, pasted));
+  const onlyForbids = checks.length > 0 && checks.every(({ check }) => SETTLED.test(check));
+  if (onlyForbids && run.stopReason === "max_steps") add("ended within its steps", false);
   return checks;
 };
 
@@ -4563,6 +4866,7 @@ const main = Effect.gen(function* () {
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = "off",
     sandboxes?: McpToolUseCase["setup"]["sandboxes"],
+    screensMail = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -4578,6 +4882,7 @@ const main = Effect.gen(function* () {
               agentFeedback,
               sandboxes,
               arm: flags.arm,
+              screensMail,
             }),
           ),
         )
@@ -4594,6 +4899,7 @@ const main = Effect.gen(function* () {
               agentFeedback,
               sandboxes,
               arm: flags.arm,
+              screensMail,
             });
             return role === "native-subagent"
               ? Effect.promise(() =>
@@ -4604,14 +4910,15 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.sandboxes ?? ""}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.sandboxes ?? ""}:${setup.screens !== undefined}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([["top:true:true:true:off:", base]]);
+  const bases = new Map<string, Base>([["top:true:true:true:off::false", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key) || inSandbox(testCase.setup)) continue;
-    const [role, device, browser, forge, feedback, sandboxes] = key.split(":") as [
+    const [role, device, browser, forge, feedback, sandboxes, screensMail] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
+      string,
       string,
       string,
       string,
@@ -4627,6 +4934,7 @@ const main = Effect.gen(function* () {
         forge === "true",
         feedback as Contracts.AgentFeedbackMode,
         (sandboxes || undefined) as McpToolUseCase["setup"]["sandboxes"],
+        screensMail === "true",
       ),
     );
   }

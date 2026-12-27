@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { ComposerPanelProps } from "@t3tools/client-runtime/state/composer-panel";
 import {
   type KeybindingCommand,
   type KeybindingShortcut,
@@ -8,18 +9,26 @@ import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import {
+  type ComposerPanelOpeningClick,
+  composerPanelRelayDocument,
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,
   isFilePreviewScrollRestored,
+  isHtmlRenderComposerPanelError,
   readFilePreviewScroll,
   HTML_RENDER_COLUMN_WIDTH,
   type HtmlRenderShortcut,
+  htmlRenderComposerFillLimitMessage,
   htmlRenderShortcutsMessage,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   htmlRenderHeightFollower,
   htmlRenderResult,
+  readHtmlRenderComposerFillResult,
+  type HtmlRenderCommentPart,
+  HTML_RENDER_COMMENT_PART_FRAGMENT,
+  readHtmlRenderCommentPart,
   readHtmlRenderContentHeight,
   readHtmlRenderImageRequest,
   readHtmlRenderKeyDown,
@@ -470,6 +479,14 @@ function FramedHtmlRender(props: {
 }
 
 /** Keep the initial URL while mounted; re-signing must not reload the page. */
+function resolveComposerPanelUrl(base: string, baseHref: string): string {
+  try {
+    return new URL(base, baseHref).href;
+  } catch {
+    return base;
+  }
+}
+
 export function HtmlRenderDocument(props: {
   readonly src: string;
   readonly title: string;
@@ -478,24 +495,63 @@ export function HtmlRenderDocument(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
+  readonly onComposerFill?: ComposerPanelProps["onFill"] | undefined;
+  readonly onComposerFillRefused?: (() => void) | undefined;
+  readonly maxComposerFillChars?: number | undefined;
+  readonly openingClick?: ComposerPanelOpeningClick | undefined;
+  readonly composerPanelState?: string | undefined;
+  readonly onCommentPart?: ((context: HtmlRenderCommentPart) => void) | undefined;
+  readonly onLoadError?: (() => void) | undefined;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
   readonly onExpandImages?: (images: ExpandedImagePreview) => void;
 }) {
   const theme = useHtmlRenderTheme();
+  const ownerWindow = useOwnerWindow();
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? internalFrameRef;
-  const [src] = useState(
-    () =>
-      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
-  );
+  const isComposerPanel = props.onComposerFill !== undefined;
+  const [frameSource] = useState<{ readonly src?: string; readonly srcDoc?: string }>(() => {
+    const base = props.src.split("#", 1)[0] ?? "";
+    const fragments = `${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}${props.onCommentPart ? HTML_RENDER_COMMENT_PART_FRAGMENT : ""}`;
+    if (!isComposerPanel) return { src: `${base}${fragments}` };
+    const resolved = resolveComposerPanelUrl(base, ownerWindow.location.href);
+    return {
+      srcDoc: composerPanelRelayDocument(`${resolved}${fragments}`, {
+        title: props.title,
+        appearance: theme.appearance,
+        ...(props.maxComposerFillChars !== undefined
+          ? { maxFillChars: props.maxComposerFillChars }
+          : {}),
+        ...(props.openingClick !== undefined ? { openingClick: props.openingClick } : {}),
+        ...(props.composerPanelState !== undefined ? { state: props.composerPanelState } : {}),
+      }),
+    };
+  });
   const [loaded, setLoaded] = useState(false);
   const [followHeight] = useState(htmlRenderHeightFollower);
   const postTheme = () => {
-    frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
+    const frame = frameRef.current;
+    const page = frame?.contentWindow;
+    if (!frame || !page) return;
+    postMessageFrom(frame.ownerDocument.defaultView ?? window, page, htmlRenderThemeMessage(theme));
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme to the sandboxed iframe's window
   useEffect(postTheme, [theme]);
+  const { maxComposerFillChars } = props;
+  const postMaxFillChars = () => {
+    if (!isComposerPanel || maxComposerFillChars === undefined) return;
+    const frame = frameRef.current;
+    const page = frame?.contentWindow;
+    if (!frame || !page) return;
+    postMessageFrom(
+      frame.ownerDocument.defaultView ?? window,
+      page,
+      htmlRenderComposerFillLimitMessage(maxComposerFillChars),
+    );
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the remaining reply character budget to the sandboxed composer panel
+  useEffect(postMaxFillChars, [isComposerPanel, maxComposerFillChars]);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const environmentKeybindings = useAtomValue(
     serverEnvironment.configValueAtom(props.threadRef?.environmentId ?? null),
@@ -529,6 +585,7 @@ export function HtmlRenderDocument(props: {
   }
   const shortcuts = [...shortcutsByKey.values()];
   const postShortcuts = () => {
+    if (isComposerPanel) return;
     const frame = frameRef.current;
     const page = frame?.contentWindow;
     if (!frame || !page) return;
@@ -539,7 +596,7 @@ export function HtmlRenderDocument(props: {
     );
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts allowed and blocked shortcuts to the sandboxed iframe's window
-  useEffect(postShortcuts, [blocked, shortcuts]);
+  useEffect(postShortcuts, [blocked, isComposerPanel, shortcuts]);
   // Pages can forge key/code pairs; reject pairs matching other bindings and require named keys to match the
   // shortcut.
   const isShortcut = useEffectEvent(
@@ -580,23 +637,48 @@ export function HtmlRenderDocument(props: {
     }
     void openLink(url, { event: modifiers }).catch((cause: unknown) => console.error(cause));
   });
+  const loadedOnceRef = useRef(false);
+  const navigatedRef = useRef(false);
+  const hasPickedRef = useRef(false);
   // Links, keys and images require frame focus and recent reader activity, which includes the
   // click that opened the page.
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
+    if (isComposerPanel && navigatedRef.current) return;
+    if (isComposerPanel && isHtmlRenderComposerPanelError(event.data)) {
+      navigatedRef.current = true;
+      props.onLoadError?.();
+      return;
+    }
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
       props.onContentHeight?.(followHeight(height, event.timeStamp));
       return;
     }
     if (frame.ownerDocument.activeElement !== frame) return;
+    const view = frame.ownerDocument.defaultView ?? window;
+    if (props.onComposerFill !== undefined) {
+      if (!view.navigator.userActivation?.isActive) return;
+      const fill = readHtmlRenderComposerFillResult(event.data);
+      if (fill?.status === "accepted") {
+        const pick = { state: fill.state, isFirstOfPage: !hasPickedRef.current };
+        if (props.onComposerFill(fill.text, pick) !== false) hasPickedRef.current = true;
+      } else if (fill?.status === "refused") props.onComposerFillRefused?.();
+      return;
+    }
     const key = readHtmlRenderKeyDown(event.data);
     // Escape does not grant transient user activation.
     if (key?.key === "Escape") {
       props.onUnhandledEscape?.();
       return;
     }
-    const view = frame.ownerDocument.defaultView ?? window;
     if (view.navigator.userActivation?.isActive === false) return;
+    if (props.onCommentPart !== undefined) {
+      const context = readHtmlRenderCommentPart(event.data);
+      if (context !== undefined) {
+        props.onCommentPart(context);
+        return;
+      }
+    }
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
       open(linkRequest.url, linkRequest);
@@ -632,13 +714,25 @@ export function HtmlRenderDocument(props: {
   return (
     <iframe
       ref={frameRef}
-      src={src}
+      src={frameSource.src}
+      srcDoc={frameSource.srcDoc}
       title={props.title}
       // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
-      sandbox="allow-scripts allow-forms"
+      sandbox={isComposerPanel ? "allow-scripts" : "allow-scripts allow-forms"}
+      referrerPolicy={isComposerPanel ? "no-referrer" : undefined}
       // Lets a page's video or image viewer take the screen.
-      allow="fullscreen"
+      allow={isComposerPanel ? undefined : "fullscreen"}
+      loading={props.onUnhandledEscape !== undefined || isComposerPanel ? "eager" : "lazy"}
+      onError={props.onLoadError}
       onLoad={(event) => {
+        if (isComposerPanel) {
+          if (loadedOnceRef.current) {
+            navigatedRef.current = true;
+            props.onLoadError?.();
+            return;
+          }
+          loadedOnceRef.current = true;
+        }
         setLoaded(true);
         const frame = event.currentTarget;
         // A navigation can leave the frame element focused while keys still go to the old document.
@@ -647,11 +741,12 @@ export function HtmlRenderDocument(props: {
         }
         // Covers a theme change that landed while the page was loading.
         postTheme();
+        postMaxFillChars();
         postShortcuts();
       }}
       // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-      className={cn("border-0 scheme-light", props.className)}
-      style={loaded ? { colorScheme: theme.appearance } : undefined}
+      className={cn("border-0", !isComposerPanel && "scheme-light", props.className)}
+      style={loaded || isComposerPanel ? { colorScheme: theme.appearance } : undefined}
     />
   );
 }

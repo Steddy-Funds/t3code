@@ -12,6 +12,12 @@ import {
   SHORTCUTS_METHOD,
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
+  COMPOSER_FILL_METHOD,
+  COMPOSER_PANEL_OPENING_CLICK_METHOD,
+  COMMENT_PART_METHOD,
+  COMMENT_PART_FRAGMENT_KEY,
+  COMMENT_PART_LIMIT,
+  COMMENT_QUOTE_LIMIT,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   FILE_PREVIEW_SCROLL_METHOD,
@@ -25,6 +31,7 @@ import {
 import {
   base as baseCss,
   bootstrap,
+  composerPanel,
   escape,
   nativeOpenImage,
   filePreviewScroll,
@@ -32,7 +39,21 @@ import {
   stillClean,
   stillHooks,
 } from "./htmlRender/assets.generated.ts";
+import { collectAssistantCitations } from "./assistantCitations.ts";
+import { collectComposerContextReferences } from "./composerContextReferences.ts";
+import { collectComposerInlineTokens } from "./composerInlineTokens.ts";
+import {
+  COMPOSER_FILL_LIMIT_METHOD,
+  COMPOSER_PANEL_ERROR_METHOD,
+  HTML_RENDER_MAX_COMPOSER_FILL_CHARS,
+  HTML_RENDER_MAX_COMPOSER_PANEL_STATE_CHARS,
+  normalizeComposerFillText,
+} from "./htmlRender/composerFill.ts";
 import { graphemeCutIndex } from "./String.ts";
+
+export { pagePress } from "./htmlRender/pagePress.ts";
+export { stillCleaner } from "./htmlRender/stillCleaner.ts";
+export { COMPOSER_FILL_METHOD, COMPOSER_PANEL_ERROR_METHOD, HTML_RENDER_MAX_COMPOSER_FILL_CHARS };
 
 export const HTML_RENDER_TOOL_NAME = "html_render";
 export const HTML_RENDER_MIN_HEIGHT = 80;
@@ -41,6 +62,10 @@ export const HTML_RENDER_MAX_HEIGHT = 2000;
 // page that grows with its frame, since vh units are rejected at publish.
 export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000;
 export const HTML_RENDER_MAX_TITLE_LENGTH = 200;
+export const COMPOSER_PANEL_META_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; webrtc 'block'";
+export const COMPOSER_PANEL_POLICY = `${COMPOSER_PANEL_META_CSP}; sandbox allow-scripts`;
+export const HTML_RENDER_COMMENT_PART_FRAGMENT = `&${COMMENT_PART_FRAGMENT_KEY}`;
 
 export interface HtmlRenderReference {
   readonly attachmentId: string;
@@ -506,13 +531,7 @@ function readHtmlRenderImage(src: unknown, name: unknown): HtmlRenderImage | und
   if (typeof src !== "string" || !isHtmlRenderImageSource(src)) return undefined;
   const trimmed = typeof name === "string" ? name.trim() : "";
   // The page sends any alt text; never end the label inside a grapheme cluster.
-  const characters = Array.from(trimmed);
-  let end = 0;
-  for (let units = 0; end < characters.length; end++) {
-    units += characters[end]!.length;
-    if (units > HTML_RENDER_MAX_TITLE_LENGTH) break;
-  }
-  const label = characters.slice(0, graphemeCutIndex(characters, end)).join("");
+  const label = cutGraphemeText(trimmed, HTML_RENDER_MAX_TITLE_LENGTH);
   return { src, name: label || "Image" };
 }
 
@@ -547,6 +566,71 @@ export function readHtmlRenderImageRequest(
   return at >= 0 && gallery[at]?.src === clicked.src
     ? { images: gallery, index: at }
     : { images: [clicked], index: 0 };
+}
+
+export type HtmlRenderComposerFillResult =
+  | { readonly status: "accepted"; readonly text: string; readonly state?: string }
+  | { readonly status: "refused" };
+
+export function readHtmlRenderComposerFillResult(
+  data: unknown,
+): HtmlRenderComposerFillResult | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== COMPOSER_FILL_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  const { text, state } = params as Record<string, unknown>;
+  if (typeof text !== "string") return undefined;
+  const normalized = normalizeComposerFillText(text);
+  if (normalized.status === "refused") return normalized;
+  const defused = normalized.text;
+  if (
+    collectAssistantCitations(defused).length > 0 ||
+    collectComposerContextReferences(defused).length > 0 ||
+    collectComposerInlineTokens(`${defused} `).length > 0
+  ) {
+    return { status: "refused" };
+  }
+  return typeof state === "string" && state.length <= HTML_RENDER_MAX_COMPOSER_PANEL_STATE_CHARS
+    ? { status: "accepted", text: defused, state }
+    : { status: "accepted", text: defused };
+}
+
+export function readHtmlRenderComposerFill(data: unknown): string | undefined {
+  const result = readHtmlRenderComposerFillResult(data);
+  return result?.status === "accepted" ? result.text : undefined;
+}
+
+export interface HtmlRenderCommentPart {
+  readonly part: string;
+  readonly quote?: string | undefined;
+}
+
+function cutGraphemeText(text: string, maxUnits: number): string {
+  const characters = Array.from(text);
+  let end = 0;
+  for (let units = 0; end < characters.length; end++) {
+    units += characters[end]!.length;
+    if (units > maxUnits) break;
+  }
+  return characters.slice(0, graphemeCutIndex(characters, end)).join("");
+}
+
+export function readHtmlRenderCommentPart(data: unknown): HtmlRenderCommentPart | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== COMMENT_PART_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  const { part, quote } = params as Record<string, unknown>;
+  if (typeof part !== "string" || part.length > 2 * COMMENT_PART_LIMIT || part.includes("\0"))
+    return undefined;
+  const name = cutGraphemeText(part.replace(/\s+/g, " ").trim(), COMMENT_PART_LIMIT).trimEnd();
+  if (name.length === 0) return undefined;
+  if (quote === undefined) return { part: name };
+  if (typeof quote !== "string" || quote.length > 2 * COMMENT_QUOTE_LIMIT || quote.includes("\0"))
+    return undefined;
+  const excerpt = cutGraphemeText(quote.replace(/\s+/g, " ").trim(), COMMENT_QUOTE_LIMIT).trimEnd();
+  return excerpt.length > 0 ? { part: name, quote: excerpt } : { part: name };
 }
 
 export function readHtmlRenderKeyDown(data: unknown):
@@ -603,6 +687,189 @@ export function htmlRenderThemeFragment(theme: HtmlRenderTheme): string {
   return `#${THEME_FRAGMENT_KEY}=${encodeURIComponent(JSON.stringify(theme))}`;
 }
 
+export function isHtmlRenderComposerPanelError(data: unknown): boolean {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    (data as Record<string, unknown>).jsonrpc === "2.0" &&
+    (data as Record<string, unknown>).method === COMPOSER_PANEL_ERROR_METHOD
+  );
+}
+
+function composerPanelRelayFrameSource(src: string): string {
+  let url: URL;
+  try {
+    url = new URL(src);
+  } catch {
+    return "'none'";
+  }
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.pathname === "" ||
+    url.pathname.endsWith("/")
+  ) {
+    return "'none'";
+  }
+  const path = url.pathname.replaceAll(";", "%3B").replaceAll(",", "%2C").replaceAll("'", "%27");
+  if (/[\s'"<>]/.test(path)) return "'none'";
+  const pathComparedUndecodedByFirefox = path.replaceAll("%", "%25");
+  return [...new Set([path, pathComparedUndecodedByFirefox])]
+    .map((each) => `${url.origin}${each}`)
+    .join(" ");
+}
+
+export function composerPanelRelayCsp(src: string): string {
+  const frameSrc = composerPanelRelayFrameSource(src);
+  return `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ${frameSrc}; child-src ${frameSrc}; form-action 'none'; object-src 'none'; base-uri 'none'; webrtc 'block'`;
+}
+
+export function htmlRenderComposerFillLimitMessage(maxChars: number) {
+  return {
+    jsonrpc: "2.0",
+    method: COMPOSER_FILL_LIMIT_METHOD,
+    params: { maxChars },
+  } as const;
+}
+
+export interface ComposerPanelOpeningClick {
+  readonly x: number;
+  readonly y: number;
+  readonly scrollTop: number;
+  readonly at: number;
+  readonly place: string;
+  readonly placeApartFromPicks: string;
+}
+
+const OPENING_CLICK_LASTS_MS = 3_000;
+const OPENING_FILL_LASTS_MS = 1_500;
+const POINTER_WAITS_AT_MOST_MS = 250;
+
+export function composerPanelRelayDocument(
+  src: string,
+  options?: {
+    readonly secret?: string;
+    readonly title?: string;
+    readonly appearance?: ThemeAppearance;
+    readonly maxFillChars?: number;
+    readonly openingClick?: ComposerPanelOpeningClick;
+    readonly state?: string;
+  },
+): string {
+  const scriptValue = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
+  const cspAttr = composerPanelRelayCsp(src).replaceAll("&", "&amp;");
+  const secret = options?.secret ?? null;
+  const title = options?.title ?? "";
+  const state = options?.state ?? "";
+  const initialFillLimit =
+    options?.maxFillChars !== undefined
+      ? htmlRenderComposerFillLimitMessage(options.maxFillChars)
+      : null;
+  const openingClick =
+    options?.openingClick === undefined
+      ? null
+      : {
+          jsonrpc: "2.0",
+          method: COMPOSER_PANEL_OPENING_CLICK_METHOD,
+          params: options.openingClick,
+        };
+  const scheme =
+    options?.appearance === "light"
+      ? "light"
+      : options?.appearance === "dark"
+        ? "dark"
+        : "light dark";
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${cspAttr}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="${scheme}">
+<style>:root{color-scheme:${scheme}}html,body,iframe{margin:0;border:0;display:block;width:100%;height:100%;overflow:hidden;background:transparent}</style></head>
+<body><script>(function(){
+const frame=document.createElement("iframe"),secret=${scriptValue(secret)};
+const openingClick=${scriptValue(openingClick)};
+let ready=false,loaded=false,live=true,theme=null,openingFill=false,fillLimit=${scriptValue(initialFillLimit)};
+function takeOpeningFill(){const allowed=openingFill;openingFill=false;return allowed}
+function takeThePointer(){frame.style.pointerEvents=""}
+if(openingClick){
+frame.style.pointerEvents="none";
+setTimeout(takeThePointer,openingClick.params.at+${OPENING_CLICK_LASTS_MS}-Date.now());
+}
+function passOpeningClickOn(){
+if(!openingClick)return;
+if(!live||!frame.contentWindow||Date.now()-openingClick.params.at>${OPENING_CLICK_LASTS_MS}){takeThePointer();return}
+if(!document.hasFocus()){setTimeout(passOpeningClickOn,16);return}
+frame.focus();
+openingFill=true;
+setTimeout(()=>{openingFill=false},${OPENING_FILL_LASTS_MS});
+frame.contentWindow.postMessage(openingClick,"*");
+}
+function setScheme(m){const s=m?.params?.theme;if((s==="light"||s==="dark")&&document.documentElement?.style)document.documentElement.style.colorScheme=s}
+function send(message){
+if(secret!==null){window.ReactNativeWebView.postMessage(JSON.stringify({secret,message}));return}
+if(message!==null&&window.parent&&window.parent!==window)window.parent.postMessage(message,"*");
+}
+function fail(){
+if(!live)return;
+live=false;
+frame.remove&&frame.remove();
+send(secret!==null?null:{jsonrpc:"2.0",method:${scriptValue(COMPOSER_PANEL_ERROR_METHOD)}});
+}
+window.t3PostTheme=function(m){theme=m;setScheme(m);if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(m,"*")};
+document.addEventListener&&document.addEventListener("securitypolicyviolation",fail);
+frame.addEventListener("error",fail);
+frame.addEventListener("load",()=>{
+  if(loaded){fail();return}
+  loaded=true;
+  if(theme&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
+  if(fillLimit&&frame.contentWindow)frame.contentWindow.postMessage(fillLimit,"*");
+  if(openingClick)setTimeout(takeThePointer,${POINTER_WAITS_AT_MOST_MS});
+  passOpeningClickOn();
+  if(!ready)setTimeout(()=>{if(!ready)fail()},1500);
+});
+window.addEventListener("message",e=>{
+  if(secret===null&&e.source===window.parent&&e.data?.jsonrpc==="2.0"){
+    if(e.data.method===${scriptValue(HOST_CONTEXT_CHANGED_METHOD)}){
+      theme=e.data;
+      setScheme(theme);
+      if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(theme,"*");
+      return;
+    }
+    if(e.data.method===${scriptValue(PAGE_ENTERED_METHOD)}){
+      if(!live||!frame.contentWindow)return;
+      if(document.activeElement!==frame)frame.focus();
+      frame.contentWindow.postMessage(e.data,"*");
+      return;
+    }
+    if(e.data.method===${scriptValue(COMPOSER_FILL_LIMIT_METHOD)}){
+      fillLimit=e.data;
+      if(loaded&&live&&frame.contentWindow)frame.contentWindow.postMessage(fillLimit,"*");
+      return;
+    }
+  }
+  if(!live||e.source!==frame.contentWindow||e.data?.jsonrpc!=="2.0")return;
+  if(e.data.method===${scriptValue(SIZE_CHANGED_METHOD)}){
+    ready=true;
+    if(secret===null&&typeof e.data.params?.height==="number"&&Number.isFinite(e.data.params.height)&&e.data.params.height>0){
+      send({jsonrpc:"2.0",method:${scriptValue(SIZE_CHANGED_METHOD)},params:{height:e.data.params.height}});
+    }
+    return;
+  }
+  if(e.data.method===${scriptValue(COMPOSER_PANEL_OPENING_CLICK_METHOD)}){takeThePointer();return}
+  if(e.data.method===${scriptValue(FILE_WINDOW_METHOD)}){
+    if(secret===null)window.parent.postMessage({jsonrpc:"2.0",method:e.data.method},"*",[...e.ports]);
+    else e.ports[0]?.postMessage(null);
+    return;
+  }
+  if(e.data.method!==${scriptValue(COMPOSER_FILL_METHOD)}||!(document.activeElement===frame&&navigator.userActivation?.isActive||takeOpeningFill()))return;
+  if(typeof e.data.params?.text==="string")send({jsonrpc:"2.0",method:e.data.method,params:{text:e.data.params.text,state:e.data.params.state}});
+});
+frame.setAttribute("sandbox","allow-scripts");
+frame.setAttribute("referrerpolicy","no-referrer");
+if(${scriptValue(title)})frame.setAttribute("title",${scriptValue(title)});
+frame.name=${scriptValue(state)};
+frame.src=${scriptValue(src)};
+document.body.append(frame);
+})();</script></body></html>`;
+}
+
 /** Appended after the theme fragment for a frame whose page must not scroll the host. */
 export const HTML_RENDER_CONTAIN_SCROLL_FRAGMENT = `&${CONTAIN_SCROLL_FRAGMENT_KEY}`;
 
@@ -644,20 +911,33 @@ function hasViewportMeta(markup: string): boolean {
   return false;
 }
 
-function bootstrapMarkup(markup: string): string {
+function bootstrapMarkup(markup: string, options?: { readonly composerPanel?: boolean }): string {
   const dark = htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark");
   const light = htmlRenderTheme(T3_CODE_LIGHT_THEME_COLORS, "light");
   const defaultCss = `${rootRule(dark)}@media (prefers-color-scheme: light){${rootRule(light)}}`;
   return [
     /<meta\s[^<>]*charset/i.test(markup.slice(0, 4096)) ? "" : '<meta charset="utf-8">',
+    options?.composerPanel
+      ? `<meta http-equiv="Content-Security-Policy" content="${COMPOSER_PANEL_META_CSP}">`
+      : "",
     hasViewportMeta(markup)
       ? ""
       : '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style id="t3-theme">${defaultCss}</style>`,
     `<style>${baseCss}</style>`,
     `<script>${bootstrap}</script>`,
+    options?.composerPanel ? `<script>${composerPanel}</script>` : "",
   ].join("");
 }
+
+const blankStartTagAttributes = (scan: string) =>
+  scan.replace(/<[a-z](?:[^"'<>]|"[^"]*(?:"|$)|'[^']*(?:'|$))*(?:>|$)/gi, (tag) =>
+    tag.replace(/"[^"]*(?:"|$)|'[^']*(?:'|$)/g, (quoted) =>
+      quoted.length >= 2 && quoted.endsWith(quoted[0]!)
+        ? quoted[0] + " ".repeat(quoted.length - 2) + quoted[0]
+        : quoted[0] + " ".repeat(quoted.length - 1),
+    ),
+  );
 
 // Blank inert content without shifting offsets so it cannot receive the bootstrap.
 const blankNonMarkup = (html: string) => {
@@ -686,16 +966,25 @@ const blankNonMarkup = (html: string) => {
   return parts.join("");
 };
 
-export function injectHtmlRenderBootstrap(html: string): string {
+export function injectHtmlRenderBootstrap(
+  html: string,
+  options?: { readonly composerPanel?: boolean },
+): string {
   const scan = blankNonMarkup(html);
-  const markup = bootstrapMarkup(scan);
-  const headOpen = /<head(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
-  if (headOpen) {
+  const markup = bootstrapMarkup(scan, options);
+  const headScan = options?.composerPanel ? blankStartTagAttributes(scan) : scan;
+  const headOpen = /<head(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(headScan);
+  const firstContent = options?.composerPanel
+    ? /<(?!html(?=[\s/>])|head(?=[\s/>]))[a-z]/i.exec(
+        html.replace(/<!--(?:-?>|[\s\S]*?(?:--!?>|$))/g, (match) => " ".repeat(match.length)),
+      )
+    : null;
+  if (headOpen && (firstContent === null || headOpen.index < firstContent.index)) {
     const at = headOpen.index + headOpen[0].length;
     return html.slice(0, at) + markup + html.slice(at);
   }
-  const htmlOpen = /<html(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
-  if (htmlOpen) {
+  const htmlOpen = /<html(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>/i.exec(headScan);
+  if (htmlOpen && (firstContent === null || htmlOpen.index < firstContent.index)) {
     const at = htmlOpen.index + htmlOpen[0].length;
     return `${html.slice(0, at)}<head>${markup}</head>${html.slice(at)}`;
   }

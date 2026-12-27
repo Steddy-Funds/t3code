@@ -9,6 +9,8 @@ import {
   MailKey,
   MailReplyFileQuery,
   type MailRouteRefusal,
+  MailUserWordsRequest,
+  MailUserWordsResponse,
   MailWithdrawRequest,
   MailWithdrawResponse,
   MailWriteBackRequest,
@@ -18,6 +20,7 @@ import {
   PEER_LINK_MAIL_KEY_HEADER,
   PEER_LINK_MAIL_MESSAGES_ROUTE,
   PEER_LINK_MAIL_ROUTE,
+  PEER_LINK_MAIL_USER_WORDS_ROUTE,
   PEER_LINK_MAIL_WITHDRAW_ROUTE,
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
@@ -45,6 +48,7 @@ import {
   REFUSAL_STATUS,
   refusalOf,
 } from "./mailRefusal.ts";
+import * as UserWords from "./UserWords.ts";
 
 const MAIL_MAX_BODY_BYTES = 16 * 1024 * 1024;
 const NO_STORE = { "cache-control": "no-store" };
@@ -121,15 +125,15 @@ const refused = <A, E extends MailArrivalError, R>(arriving: Effect.Effect<A, E,
 const postRoute = <
   Request extends Schema.Codec<unknown, unknown>,
   Response extends Schema.Codec<unknown, unknown>,
+  Services,
 >(
   route: `/${string}`,
   request: Request,
   response: Response,
   answer: (
-    arrivals: MailArrivals.MailArrivals["Service"],
     input: Request["Type"],
     session: EnvironmentAuth.McpClientSession,
-  ) => Effect.Effect<Response["Type"], MailArrivalError>,
+  ) => Effect.Effect<Response["Type"], MailArrivalError, Services>,
 ) => {
   const decode = Schema.decodeUnknownEffect(request);
   const encode = Schema.encodeEffect(response);
@@ -139,7 +143,6 @@ const postRoute = <
     admitted((session) =>
       Effect.gen(function* () {
         const { json } = yield* HttpServerRequest.HttpServerRequest;
-        const arrivals = yield* MailArrivals.MailArrivals;
         const input = yield* json.pipe(
           Effect.provideService(
             HttpIncomingMessage.MaxBodySize,
@@ -148,7 +151,7 @@ const postRoute = <
           Effect.flatMap(decode),
           Effect.mapError(invalid),
         );
-        const output = yield* refused(answer(arrivals, input, session));
+        const output = yield* refused(answer(input, session));
         return HttpServerResponse.jsonUnsafe(yield* encode(output), { headers: NO_STORE });
       }),
     ),
@@ -222,30 +225,24 @@ const linkNameOf = ({ label }: EnvironmentAuth.McpClientSession) =>
   label.startsWith(LINK_CLIENT_NAME_PREFIX) ? label.slice(LINK_CLIENT_NAME_PREFIX.length) : label;
 
 export const layer = Layer.mergeAll(
-  postRoute(
-    PEER_LINK_MAIL_ROUTE,
-    MailDeliverRequest,
-    MailDeliverResponse,
-    (arrivals, mail, session) =>
+  postRoute(PEER_LINK_MAIL_ROUTE, MailDeliverRequest, MailDeliverResponse, (mail, session) =>
+    MailArrivals.MailArrivals.use((arrivals) =>
       arrivals.deliver({ ...mail, arrivedOver: { via: "link", linkName: linkNameOf(session) } }),
+    ),
   ),
-  postRoute(
-    PEER_LINK_MAIL_MESSAGES_ROUTE,
-    MailWriteBackRequest,
-    MailWriteBackResponse,
-    (arrivals, message) => arrivals.writeBack(message),
+  postRoute(PEER_LINK_MAIL_MESSAGES_ROUTE, MailWriteBackRequest, MailWriteBackResponse, (message) =>
+    MailArrivals.MailArrivals.use((arrivals) => arrivals.writeBack(message)),
   ),
-  postRoute(
-    PEER_LINK_MAIL_ANSWERS_ROUTE,
-    MailAnswersRequest,
-    MailAnswersResponse,
-    (arrivals, asked) => arrivals.answers(asked),
+  postRoute(PEER_LINK_MAIL_ANSWERS_ROUTE, MailAnswersRequest, MailAnswersResponse, (asked) =>
+    MailArrivals.MailArrivals.use((arrivals) => arrivals.answers(asked)),
   ),
-  postRoute(
-    PEER_LINK_MAIL_WITHDRAW_ROUTE,
-    MailWithdrawRequest,
-    MailWithdrawResponse,
-    (arrivals, mail) => Effect.map(arrivals.withdraw(mail), (outcome) => ({ outcome })),
+  postRoute(PEER_LINK_MAIL_WITHDRAW_ROUTE, MailWithdrawRequest, MailWithdrawResponse, (mail) =>
+    MailArrivals.MailArrivals.use((arrivals) => arrivals.withdraw(mail)).pipe(
+      Effect.map((outcome) => ({ outcome })),
+    ),
+  ),
+  postRoute(PEER_LINK_MAIL_USER_WORDS_ROUTE, MailUserWordsRequest, MailUserWordsResponse, (asked) =>
+    UserWords.UserWords.use((userWords) => userWords.find(asked)),
   ),
   receiveFileRoute,
   userFileRoute,

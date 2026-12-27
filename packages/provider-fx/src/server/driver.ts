@@ -57,6 +57,7 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
     );
   return {
     generateThreadRecord: () => unsupported("generateThreadRecord"),
+    generateMailMessage: () => unsupported("generateMailMessage"),
     generateCommitMessage: () => unsupported("generateCommitMessage"),
     generatePrContent: () => unsupported("generatePrContent"),
     generateBranchName: () => unsupported("generateBranchName"),

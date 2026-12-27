@@ -12,8 +12,9 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { Command, Flag } from "effect/cli";
 
-import { makeMachine } from "./machine.ts";
+import { type Machine, makeMachine } from "./machine.ts";
 import { link } from "./mail.ts";
+import { sendRichMails } from "./richMails.ts";
 import { scenes } from "./scenes.ts";
 import { sendWaitingMails } from "./waitingMails.ts";
 
@@ -31,20 +32,24 @@ const gate = Effect.fn("mailboxGate.gate")(function* (flags: {
   const parent = Option.getOrElse(flags.directory, () => path.join(checkout, ".t3/mailbox-gate"));
   yield* fs.makeDirectory(parent, { recursive: true });
   const directory = yield* fs.makeTempDirectoryScoped({ directory: parent, prefix: "run-" });
-  const [desk, laptop] = yield* Effect.all(
-    [
-      makeMachine({ name: "desk", checkout, directory }),
-      makeMachine({ name: "laptop", checkout, directory }),
-    ],
-    { concurrency: "unbounded" },
-  );
-  yield* link(laptop, desk);
-  yield* laptop.updateSettings({ mailbox: { environmentId: desk.environmentId } });
-  yield* Console.log(`linked ${laptop.name} to ${desk.name}, whose mailbox takes its mail`);
+  const machine = (name: string, label: string) =>
+    makeMachine({ name, label, checkout, directory });
+  const linked = Effect.fnUntraced(function* (from: Machine, desk: Machine) {
+    yield* link(from, desk);
+    yield* from.updateSettings({ mailbox: { environmentId: desk.environmentId } });
+    yield* Console.log(`linked ${from.name} to ${desk.name}, whose mailbox takes its mail`);
+  });
+  const [desk, laptop] = yield* Effect.all([machine("desk", "Desk"), machine("laptop", "Laptop")], {
+    concurrency: "unbounded",
+  });
+  yield* linked(laptop, desk);
   const pair = { desk, laptop };
 
   if (flags.show) {
+    const tablet = yield* machine("tablet", "Tablet");
+    yield* linked(tablet, desk);
     yield* sendWaitingMails(pair);
+    yield* sendRichMails({ ...pair, tablet });
     yield* Console.log(yield* desk.cli(["pair"]));
     yield* Console.log("The servers run until you stop this command.");
     return yield* Effect.never;

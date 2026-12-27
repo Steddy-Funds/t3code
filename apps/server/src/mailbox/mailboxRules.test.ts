@@ -1,21 +1,29 @@
-import { MAIL_ICON_MAX_BYTES, MailKind } from "@t3tools/contracts";
+import { MAIL_ICON_MAX_BYTES, type MailContent, MailKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { iconTypeOf } from "./mailIcon.ts";
 import { mailLinkRefusal } from "./mailLinkHttp.ts";
-import { screenedKind } from "./MailScreener.ts";
+import { isScreened } from "./MailScreener.ts";
 import { afterAgentMessage, type MailStanding } from "./mailStanding.ts";
 
 const at = "2026-12-27T13:00:00.000Z";
 
 describe("which mail the policy agent screens", () => {
   const screened = (origin: "internal" | "external" | "t3") =>
-    MailKind.literals.filter((kind) => screenedKind({ kind, origin }) !== null);
+    MailKind.literals.filter((kind) => isScreened({ kind }, origin));
 
   it("is decisions and galleries, and from outside everything but money", () => {
     expect(screened("internal")).toEqual(["decision", "gallery"]);
     expect(screened("external")).toEqual(MailKind.literals.filter((kind) => kind !== "money"));
     expect(screened("t3")).toEqual([]);
+  });
+
+  it.each<[MailContent["kind"], "internal" | "external"]>([
+    ["decision", "internal"],
+    ["gallery", "internal"],
+    ["today", "external"],
+  ])("is none that names an amount, whatever it is sent as: %s, %s", (kind, origin) => {
+    expect(isScreened({ kind, amount: "$400" }, origin)).toBe(false);
   });
 });
 

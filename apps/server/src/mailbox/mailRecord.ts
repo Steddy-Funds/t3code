@@ -5,11 +5,14 @@ import {
   type MailArrival,
   mailAsks,
   MailBundle,
+  type MailCards,
+  type MailDelivery,
   type MailDetail,
   type MailEnvelope,
   type MailFile,
   type MailFileState,
   type MailId,
+  mailIsMoney,
   MailKind,
   MailMessageId,
   type MailMessageView,
@@ -19,14 +22,22 @@ import {
   type MailReplyDraft,
   type MailSummary,
   type MailUserMessage,
+  type MailWait,
   type MailWritten,
   NonNegativeInt,
+  type OpenMailQuestion,
   type ThreadId,
   withoutPrediction,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { mailClosingOf, mailStatusOf, type StoredStanding } from "./mailStanding.ts";
+import {
+  mailClosingOf,
+  mailStatusOf,
+  returnedWithOf,
+  type StoredStanding,
+  withIncoming,
+} from "./mailStanding.ts";
 
 export interface AgentSaid {
   readonly by: "agent";
@@ -40,9 +51,19 @@ export interface UserSaid {
   readonly handedOutAt: IsoDateTime | null;
   readonly undoneAt: IsoDateTime | null;
   readonly arrival: MailArrival | null;
+  readonly policyAnswer: MailDelivery | null;
+  readonly wait: MailWait | null;
 }
 
+export const deliveryOf = ({ arrival, wait }: Pick<UserSaid, "arrival" | "wait">): MailDelivery =>
+  arrival ?? { reached: "not_yet", ...(wait === null ? {} : { waits: wait }) };
+
 export type Said = AgentSaid | UserSaid;
+
+export interface PolicyQuestion {
+  readonly question: OpenMailQuestion;
+  readonly askedBy: ThreadId;
+}
 
 export interface MailRecord {
   readonly id: MailId;
@@ -60,8 +81,26 @@ export interface MailRecord {
   readonly bundle: MailBundle | null;
   readonly written: MailWritten | null;
   readonly screenerThreadId: ThreadId | null;
+  readonly policyQuestion: PolicyQuestion | null;
   readonly said: ReadonlyArray<Said>;
 }
+
+export const isMoney = ({ envelope }: Pick<MailRecord, "envelope">) => mailIsMoney(envelope.draft);
+
+export const senderKindOf = ({ envelope, origin }: MailRecord) => {
+  const claimed = envelope.from.origin;
+  return claimed === "t3" && origin.arrivedOver.via === "link" ? "internal" : claimed;
+};
+
+const queueTimeOf = ({ arrivedAt, envelope }: MailRecord, now: IsoDateTime) => {
+  const { deliverAt } = envelope.draft;
+  return deliverAt !== undefined && deliverAt > arrivedAt ? deliverAt : now;
+};
+
+export const admitted = (record: MailRecord, now: IsoDateTime) => ({
+  standing: withIncoming(record.standing, { state: "open" }),
+  queuedAt: record.queuedAt ?? queueTimeOf(record, now),
+});
 
 export const MailRowSummary = Schema.Struct({
   kind: MailKind,
@@ -100,6 +139,50 @@ export const messagesOf = ({ said }: Pick<MailRecord, "said">) =>
 export const agentMessagesOf = ({ said }: Pick<MailRecord, "said">) =>
   said.flatMap((each) => (each.by === "agent" ? [each.message] : []));
 
+export const cardPageNames = (cards: MailCards | undefined): ReadonlySet<string> =>
+  new Set(
+    Object.values(cards ?? {}).flatMap(({ preview, full }) => [
+      ...(preview.show === "drawing" ? [preview.html] : []),
+      ...(full.preset === "html" ? [full.file] : []),
+    ]),
+  );
+
+export const agentPagesOf = ({
+  files,
+  cards,
+}: Pick<MailAgentMessage, "files" | "cards">): ReadonlyArray<MailFile> => {
+  const shownByCards = cardPageNames(cards);
+  return files.filter(
+    ({ name, page, mimeType }) =>
+      mimeType === "text/html" && (page !== undefined || shownByCards.has(name)),
+  );
+};
+
+export const agentPanelsOf = (
+  message: Pick<MailAgentMessage, "files" | "cards" | "panel">,
+): ReadonlyArray<MailFile> =>
+  agentPagesOf(message).filter(({ name }) => name === message.panel?.page.file);
+
+export const asTheUserSeesIt = <Mail extends Pick<MailRecord, "said" | "policyQuestion">>(
+  mail: Mail,
+): Mail => {
+  if (mail.policyQuestion === null) return mail;
+  const { question } = mail.policyQuestion;
+  const answered = mail.said.findIndex(
+    (each) =>
+      each.by === "user" &&
+      standsStill(each) &&
+      Object.hasOwn(each.message.reply.answers, question.id),
+  );
+  const said = mail.said.map((each, index) => {
+    if (each.by === "user" || (answered !== -1 && index > answered)) return each;
+    const { questions } = each.message;
+    if (index > 0 && questions === undefined) return each;
+    return { ...each, message: { ...each.message, questions: [...(questions ?? []), question] } };
+  });
+  return { ...mail, said };
+};
+
 export const newestAgentSeq = (record: Pick<MailRecord, "said">) =>
   Math.max(...agentMessagesOf(record).map(({ seq }) => seq));
 
@@ -112,29 +195,40 @@ export const userSaidWith = ({ said }: Pick<MailRecord, "said">, id: MailMessage
 export const isPastUndo = (said: UserSaid, now: IsoDateTime) =>
   said.handedOutAt !== null || said.deliverAfter <= now;
 
+export const saysNothing = ({ text, answers, comments, files }: MailReply) =>
+  text.trim() === "" &&
+  Object.keys(answers).length === 0 &&
+  comments.length === 0 &&
+  files.length === 0;
+
 export const draftWithoutClick = (
-  { text, answers, comments, files }: MailReply,
+  reply: MailReply,
   savedAt: IsoDateTime,
 ): MailReplyDraft | null => {
-  const hasSomething =
-    text.trim() !== "" ||
-    Object.keys(answers).length > 0 ||
-    comments.length > 0 ||
-    files.length > 0;
-  return hasSomething ? { reply: { text, answers, comments, files }, savedAt } : null;
+  const { text, answers, comments, files } = reply;
+  return saysNothing(reply) ? null : { reply: { text, answers, comments, files }, savedAt };
 };
 
 export const rowSummaryOf = (
-  record: Pick<MailRecord, "envelope" | "written" | "bundle" | "iconId" | "said">,
+  record: Pick<
+    MailRecord,
+    "envelope" | "written" | "bundle" | "iconId" | "said" | "policyQuestion"
+  >,
 ): typeof MailRowSummary.Type => {
   const { kind, title, risk, amount } = record.envelope.draft;
   return {
     kind,
     title: record.written?.title ?? title,
-    questionCount: mailOpenAsks(messagesOf(record)).questions.length,
-    fileCount: agentMessagesOf(record).reduce((count, { files }) => {
+    questionCount: mailOpenAsks(messagesOf(asTheUserSeesIt(record))).questions.length,
+    fileCount: agentMessagesOf(record).reduce((count, { files, panel }) => {
       const phoneVersions = new Set(files.map(({ mobile }) => mobile));
-      return count + files.filter(({ name }) => !phoneVersions.has(name)).length;
+      return (
+        count +
+        files.filter(
+          ({ name, page }) =>
+            !(name === panel?.page.file && page !== undefined) && !phoneVersions.has(name),
+        ).length
+      );
     }, 0),
     ...(risk === undefined ? {} : { risk }),
     ...(amount === undefined ? {} : { amount }),
@@ -184,7 +278,8 @@ const messageViewOf =
     return {
       ...said.message,
       ...(isPastUndo(said, now) ? {} : { undoUntil: said.deliverAfter }),
-      delivery: said.arrival ?? { reached: "not_yet" },
+      delivery: deliveryOf(said),
+      ...(said.policyAnswer === null ? {} : { policyAnswer: said.policyAnswer }),
     };
   };
 
@@ -203,7 +298,7 @@ const predictionsOf = (record: MailRecord, now: IsoDateTime): MailDetail["predic
 };
 
 export const mailDetailOf = (
-  record: MailRecord,
+  stored: MailRecord,
   {
     now,
     draft,
@@ -214,11 +309,12 @@ export const mailDetailOf = (
     readonly stateOf: (file: MailFile) => MailFileState;
   },
 ): MailDetail | null => {
+  const record = asTheUserSeesIt(stored);
   const { envelope, written, standing } = record;
   const summary = mailSummaryOf({
     ...record,
     sentAt: envelope.sentAt,
-    summary: rowSummaryOf(record),
+    summary: rowSummaryOf(stored),
   });
   const [first, ...later] = record.said.filter(standsStill).map(messageViewOf(now, stateOf));
   if (summary === null || first === undefined) return null;
@@ -227,6 +323,7 @@ export const mailDetailOf = (
   const asks = mailAsks(agentMessagesOf(record));
   const panel = agentMessagesOf(record).findLast((said) => said.panel !== undefined);
   const icon = envelope.from.project?.icon;
+  const returnedWith = returnedWithOf(standing);
   return {
     ...shown,
     ...(icon === undefined ? {} : { icon }),
@@ -242,5 +339,6 @@ export const mailDetailOf = (
     about,
     ...(userAskedIn === undefined ? {} : { userAskedIn }),
     closing: mailClosingOf(standing),
+    ...(returnedWith === undefined ? {} : { returnedWith }),
   };
 };

@@ -1,9 +1,12 @@
 import { mailAgentName, mailMachine, mailThreads } from "@t3tools/client-runtime/state/mailbox";
-import type { MailDetail, MailThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, MailDetail, MailThreadRef, ServerProvider } from "@t3tools/contracts";
+import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
 import { useGT } from "gt-react";
 import {
   BotIcon,
+  ChevronRightIcon,
   ExternalLinkIcon,
+  FileTextIcon,
   FolderIcon,
   GlobeIcon,
   type LucideIcon,
@@ -12,10 +15,13 @@ import {
   ServerIcon,
   ShieldIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
 
+import { getDisplayModelName } from "../chat/providerIconUtils";
+import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
@@ -27,10 +33,21 @@ import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { MailThreadLink, useMailThread } from "./MailThreadLink";
 
-export function MailDetailsButton({ mail }: { mail: MailDetail }) {
+export function MailDetailsButton({
+  environmentId,
+  mail,
+  showOriginal,
+  onToggleOriginal,
+}: {
+  environmentId: EnvironmentId;
+  mail: MailDetail;
+  showOriginal: boolean;
+  onToggleOriginal: () => void;
+}) {
   const gt = useGT();
+  const [open, setOpen] = useState(false);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
           <Button
@@ -44,18 +61,60 @@ export function MailDetailsButton({ mail }: { mail: MailDetail }) {
         <PanelRightIcon />
       </PopoverTrigger>
       <PopoverPopup align="end" width="md" padding="none">
-        <MailDetails mail={mail} />
+        <MailDetails
+          environmentId={environmentId}
+          mail={mail}
+          showOriginal={showOriginal}
+          onToggleOriginal={() => {
+            onToggleOriginal();
+            setOpen(false);
+          }}
+        />
       </PopoverPopup>
     </Popover>
   );
 }
 
-function MailDetails({ mail }: { mail: MailDetail }) {
+function mailWriterLabel(
+  writtenBy: string,
+  providers: ReadonlyArray<ServerProvider> | undefined,
+): string | null {
+  const trimmed = writtenBy.trim();
+  if (trimmed.length === 0) return null;
+  const slash = trimmed.indexOf("/");
+  const instanceId = slash === -1 ? null : trimmed.slice(0, slash);
+  const model = (slash === -1 ? trimmed : trimmed.slice(slash + 1)).trim();
+  if (model.length === 0) return trimmed;
+  const provider =
+    instanceId === null
+      ? undefined
+      : providers?.find((candidate) => candidate.instanceId === instanceId);
+  const slug = provider ? resolveSelectableModel(provider.driver, model, provider.models) : model;
+  const catalogModel = provider?.models.find((candidate) => candidate.slug === slug);
+  if (catalogModel !== undefined) {
+    return getDisplayModelName(catalogModel, { preferShortName: true });
+  }
+  return formatModelSlugName(model);
+}
+
+function MailDetails({
+  environmentId,
+  mail,
+  showOriginal,
+  onToggleOriginal,
+}: {
+  environmentId: EnvironmentId;
+  mail: MailDetail;
+  showOriginal: boolean;
+  onToggleOriginal: () => void;
+}) {
   const gt = useGT();
+  const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId);
   const { claimed } = mail.origin;
   const machine = mailMachine(mail.origin);
   const threads = mailThreads(mail);
   const isExternal = claimed.origin === "external";
+  const writerLabel = mail.written ? mailWriterLabel(mail.written.writtenBy, providers) : null;
   return (
     <>
       <ThreadDetailsSection headingId="mail-details" title={gt`Request details`}>
@@ -95,6 +154,29 @@ function MailDetails({ mail }: { mail: MailDetail }) {
             {threads.map((thread) => (
               <ThreadRow key={`${thread.environmentId}:${thread.threadId}`} thread={thread} />
             ))}
+          </div>
+        </ThreadDetailsSection>
+      ) : null}
+      {mail.written !== null ? (
+        <ThreadDetailsSection
+          headingId="mail-message"
+          title={gt`Message`}
+          actions={
+            writerLabel === null ? undefined : (
+              <span className="truncate text-2xs font-medium text-muted-foreground select-none">
+                {gt({ context: "model that summarized the mail" })`By ${{ writer: writerLabel }}`}
+              </span>
+            )
+          }
+        >
+          <div className="flex flex-col">
+            <ThreadDetailsControl part="row" onClick={onToggleOriginal}>
+              <FileTextIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+              <span className="min-w-0 flex-1 truncate">
+                {showOriginal ? gt`View summarized message` : gt`Original message`}
+              </span>
+              <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            </ThreadDetailsControl>
           </div>
         </ThreadDetailsSection>
       ) : null}

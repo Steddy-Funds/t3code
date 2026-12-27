@@ -54,9 +54,12 @@ it("scrolls freely on one line at full size and reveals each chip on Tab", async
     }
   }
 
-  for (const [index, chip] of chips.entries()) {
+  await userEvent.tab();
+  for (let arrow = 0; arrow < 2 && document.activeElement === scroller; arrow++) {
     await userEvent.tab();
-    if (index === 0 && document.activeElement !== chip) await userEvent.tab();
+  }
+  for (const [index, chip] of chips.entries()) {
+    if (index > 0) await userEvent.tab();
     await expect.element(page.elementLocator(chip)).toHaveFocus();
     await vi.waitFor(() => {
       expect(boxOf(chip).left).toBeGreaterThanOrEqual(boxOf(row.element()).left - 1);

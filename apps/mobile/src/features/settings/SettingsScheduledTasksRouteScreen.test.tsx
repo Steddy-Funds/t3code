@@ -1,12 +1,15 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
   EnvironmentId,
+  MessageId,
+  ThreadId,
   ProjectId,
   ProviderInstanceId,
   ScheduledTaskId,
   type ScheduledTask,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import * as Cause from "effect/Cause";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -155,6 +158,7 @@ import { editDraft } from "./scheduledTaskDraft";
 import {
   scheduledTaskEditorSessionAtom,
   startScheduledTaskEditor,
+  updateScheduledTaskEditor,
 } from "./scheduled-task-editor-state";
 import { SettingsScheduledTaskEditRouteScreen } from "./SettingsScheduledTasksRouteScreen";
 
@@ -172,6 +176,21 @@ beforeEach(() => {
     id: ScheduledTaskId.make("task"),
     title: "Task",
     prompt: "Prompt",
+    signature: {
+      verdict: { is: "valid" },
+      checkedAt: "2026-10-22T00:00:00.000Z",
+      armored: "signature",
+      fingerprint: "A".repeat(40),
+      statement: {
+        version: 1,
+        signers: ["github:person"],
+        to: { environmentId: EnvironmentId.make("environment"), threadId: ThreadId.make("task") },
+        id: MessageId.make("task"),
+        date: "2026-10-22T00:00:00.000Z",
+        kind: "schedule",
+        files: [],
+      },
+    },
     enabled: true,
     schedule: { type: "fixed_time", timeOfDay: "05:00" },
     projectId: ProjectId.make("project"),
@@ -232,10 +251,62 @@ describe("scheduled task batched edits", () => {
       input: expect.objectContaining({
         id: "task",
         requireExisting: true,
+        keepExistingSignature: true,
         schedule: { type: "interval", everyMs: 3_600_000 },
       }),
     });
   });
+  it("requests a new signature when creating a task from the same prompt", async () => {
+    act(() =>
+      updateScheduledTaskEditor(
+        (editor) => editor && { ...editor, draft: { ...editor.draft, task: null } },
+        null,
+      ),
+    );
+    await act(async () => button("Create task").click());
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    const input = mocks.upsert.mock.calls[0]![0].input;
+    expect(input).not.toHaveProperty("keepExistingSignature");
+    expect(input).not.toHaveProperty("sendUnsigned");
+    expect(input).not.toHaveProperty("id");
+  });
+
+  it("signs the updated prompt and keeps the edit open on signing failure", async () => {
+    mocks.upsert.mockResolvedValueOnce(
+      AsyncResult.failure(Cause.fail(new Error("Key unavailable"))),
+    );
+    await act(async () => {
+      updateScheduledTaskEditor(
+        (editor) =>
+          editor && {
+            ...editor,
+            draft: { ...editor.draft, prompt: " Updated " },
+          },
+        null,
+      );
+      button("Save changes").click();
+    });
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    const input = mocks.upsert.mock.calls[0]![0].input;
+    expect(input.prompt).toBe("Updated");
+    expect(input).not.toHaveProperty("keepExistingSignature");
+    expect(input).not.toHaveProperty("sendUnsigned");
+    expect(mocks.alert).toHaveBeenCalledWith("Could not save task", "Key unavailable");
+    expect(appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current?.draft.prompt).toBe(
+      " Updated ",
+    );
+  });
+
+  it.each([
+    { threadId: ThreadId.make("other-thread") },
+    { projectId: ProjectId.make("other-project") },
+  ])("requests a fresh signature when the live destination changes: %o", async (change) => {
+    mocks.tasks[0] = { ...mocks.tasks[0]!, ...change };
+    await act(async () => button("Save changes").click());
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    expect(mocks.upsert.mock.calls[0]![0].input).not.toHaveProperty("keepExistingSignature");
+  });
+
   it("keeps a fixed time on a DST spring-forward day in the phone's zone", () => {
     const editor = appAtomRegistry.get(scheduledTaskEditorSessionAtom)?.current;
     if (!editor) throw new Error("Missing editor");

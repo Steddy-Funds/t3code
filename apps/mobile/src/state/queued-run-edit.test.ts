@@ -124,7 +124,9 @@ describe("beginQueuedRunEdit", () => {
     const runs = Atom.make<ReadonlyArray<{ readonly id: RunId; readonly status: string }> | null>([
       { id: runId, status: "queued" },
     ]);
-    beginQueuedRunEdit(threadKey, edit([]), runs);
+    const previousSignedDate = "2026-12-25T12:34:00.000Z";
+    beginQueuedRunEdit(threadKey, { ...edit([]), previousSignedDate }, runs);
+    expect(getQueuedRunEdit(threadKey)?.previousSignedDate).toBe(previousSignedDate);
 
     appAtomRegistry.set(runs, [{ id: runId, status: "running" }]);
 

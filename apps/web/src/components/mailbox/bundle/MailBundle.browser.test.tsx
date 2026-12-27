@@ -446,7 +446,10 @@ function createBundleController() {
         revision: stored.revision,
         status: nextStatus,
         draft:
-          entry.basedOn === undefined || stored.detail.draft?.savedAt === entry.basedOn
+          entry.basedOn === undefined ||
+          (stored.detail.draft !== null &&
+            (stored.detail.draft.savedAt === entry.basedOn ||
+              Equal.equals(stored.detail.draft.reply, stripAction(entry.reply))))
             ? null
             : stored.detail.draft,
         messages: [
@@ -7473,6 +7476,125 @@ describe("mailbox bundles", () => {
       expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Web deploy note");
       expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBeNull();
       expect(env.mail(m1).detail.draft?.reply.text).toBe("Phone deploy note");
+    }
+  });
+
+  it("clears a lost-ack draft without a push before Send, bounds waiting on a hanging save to 2s, and keeps only the newer draft in a bundle", async () => {
+    {
+      const { m1 } = makeCaseIds(89);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Lost ack without push",
+          agent: "Release bot",
+          body: "Confirm release.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+
+      const releaseLostAck = env.holdNextSaveDraft({ dropAck: true, publishOnSave: false });
+      await composer.fill("Lost ack no push");
+      await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+      releaseLostAck();
+      await vi.waitFor(() =>
+        expect(env.mail(m1).detail.draft?.reply.text).toBe("Lost ack no push"),
+      );
+
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Lost ack no push");
+      expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBeNull();
+      expect(env.mail(m1).detail.draft).toBeNull();
+    }
+
+    {
+      const { m1 } = makeCaseIds(90);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Hanging draft save",
+          agent: "Release bot",
+          body: "Confirm deploy.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+
+      const releaseStuckSave = env.holdNextSaveDraft({ publishOnSave: false });
+      try {
+        await composer.fill("Save never answers");
+        await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1), { timeout: 5_000 });
+        expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Save never answers");
+        expect(env.replyCalls()[0]!.mails[0]!.basedOn).toBeNull();
+      } finally {
+        releaseStuckSave();
+      }
+    }
+
+    {
+      const { m1, m2, bundle } = makeCaseIds(91);
+      const deployBundle = bundle();
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Bundle one",
+          agent: "Bot A",
+          body: "Confirm A.",
+          bundle: deployBundle,
+          queuedAt: "2026-12-26T10:03:00.000Z",
+          draft: {
+            savedAt: "2026-12-26T10:04:00.000Z",
+            reply: { text: "Shared reply", answers: {}, comments: [], files: [] },
+          },
+        }),
+        makeStoredMail({
+          id: m2,
+          title: "Bundle two",
+          agent: "Bot B",
+          body: "Confirm B.",
+          bundle: deployBundle,
+          queuedAt: "2026-12-26T10:03:01.000Z",
+          draft: {
+            savedAt: "2026-12-26T10:04:05.000Z",
+            reply: { text: "Shared reply", answers: {}, comments: [], files: [] },
+          },
+        }),
+      ]);
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      await expect
+        .element(screen.getByRole("textbox", { name: "Reply to all 2" }))
+        .toHaveValue("Shared reply");
+
+      const releaseReply = env.holdNextReply();
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(
+        env.replyCalls()[0]!.mails.map(({ mailId, basedOn }) => ({ mailId, basedOn })),
+      ).toEqual([
+        { mailId: m1, basedOn: "2026-12-26T10:04:00.000Z" },
+        { mailId: m2, basedOn: "2026-12-26T10:04:05.000Z" },
+      ]);
+
+      env.draftElsewhere(m2, {
+        text: "Phone edit on B",
+        answers: {},
+        comments: [],
+        files: [],
+      });
+      releaseReply();
+
+      await vi.waitFor(() => expect(env.mail(m1).detail.messages).toHaveLength(2));
+      expect(env.mail(m1).detail.draft).toBeNull();
+      expect(env.mail(m2).detail.draft?.reply.text).toBe("Phone edit on B");
     }
   });
 });

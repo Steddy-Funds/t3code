@@ -1380,4 +1380,95 @@ describe("batch send, delay, done, undo, and unclear batch persistence", () => {
     });
     expect(result).toMatchObject({ state: "refused", mailId: mailIdB });
   });
+
+  it("sends basedOn for a single mail and a bundle, waits for an in-flight save, and passes basedOn to clearSentDraft", async () => {
+    const t1 = IsoDateTime.make("2026-12-25T20:01:00.000Z");
+    const t2 = IsoDateTime.make("2026-12-25T20:02:00.000Z");
+    const t3 = IsoDateTime.make("2026-12-25T20:03:00.000Z");
+    const postedBatches: Array<ReadonlyArray<OneMail>> = [];
+    const cleared: Array<{ readonly mailId: MailId; readonly basedOn: string | null | undefined }> =
+      [];
+    let releaseSave!: () => void;
+    const inFlightSave = new Promise<{
+      readonly outcome: "saved";
+      readonly basedOn: string | null;
+      readonly savedAt: string | null;
+    }>((resolve) => {
+      releaseSave = () => resolve({ outcome: "saved", basedOn: t1, savedAt: t2 });
+    });
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(memoryBacking(), UnclearBatchSendSchema),
+      newId: () => uuidOf(750),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        postedBatches.push(mails);
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => detailOf(target.mailId),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      draftBasedOn: (_target, mail) => mail.draft?.savedAt ?? null,
+      awaitInFlightDraftSave: async (target) =>
+        target.mailId === mailIdA ? await inFlightSave : null,
+      clearSentDraft: (target, _mail, _reply, basedOn) => {
+        cleared.push({ mailId: target.mailId, basedOn });
+      },
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mailWithDraftA: MailDetail = {
+      ...detailOf(mailIdA),
+      draft: { savedAt: t1, reply: { ...baseReply, text: "Draft A" } },
+    };
+    const mailWithDraftB: MailDetail = {
+      ...detailOf(mailIdB),
+      draft: { savedAt: t3, reply: { ...baseReply, text: "Draft B" } },
+    };
+
+    const sendingOne = sender.sendMailReply(
+      { environmentId: ref.environmentId, mailId: mailIdA },
+      mailWithDraftA,
+      1,
+      { ...baseReply, text: "Draft A" },
+    );
+    await Promise.resolve();
+    expect(postedBatches).toHaveLength(0);
+    releaseSave();
+    expect(await sendingOne).toEqual({ state: "sent" });
+    expect(postedBatches[0]).toHaveLength(1);
+    expect(postedBatches[0]![0]!.basedOn).toBe(t2);
+    expect(cleared).toEqual([{ mailId: mailIdA, basedOn: t2 }]);
+
+    expect(
+      await sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-based-on",
+        entries: [
+          {
+            mail: detailOf(mailIdA),
+            lastSeen: 1,
+            reply: { ...baseReply, text: "Reply A" },
+          },
+          {
+            mail: mailWithDraftB,
+            lastSeen: 1,
+            reply: { ...baseReply, text: "Reply B" },
+          },
+        ],
+      }),
+    ).toEqual({ state: "sent" });
+    expect(postedBatches[1]!.map(({ mailId, basedOn }) => ({ mailId, basedOn }))).toEqual([
+      { mailId: mailIdA, basedOn: null },
+      { mailId: mailIdB, basedOn: t3 },
+    ]);
+    expect(cleared.slice(1)).toEqual([
+      { mailId: mailIdA, basedOn: null },
+      { mailId: mailIdB, basedOn: t3 },
+    ]);
+  });
 });

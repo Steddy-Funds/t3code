@@ -58,6 +58,11 @@ export function installMailDraftPersistence(): () => void {
 
 export const saveMailDraft = (ref: MailRef): Promise<void> => store.saveMailDraft(ref);
 
+export const awaitInFlightMailDraftSave = (ref: MailRef) => store.awaitInFlightMailDraftSave(ref);
+
+export const mailDraftBasedOn = (ref: MailRef, mail?: MailDetail | null): string | null =>
+  store.mailDraftBasedOn(ref, mail);
+
 export const registerMailDraftEditor = (ref: MailRef, flush: () => void): (() => void) =>
   store.registerMailDraftEditor(ref, flush);
 
@@ -71,8 +76,12 @@ export const resumeMailDraft = (ref: MailRef): void => store.resumeMailDraft(ref
 export const readMailDraft = (ref: MailRef, mail?: MailDetail | null): MailReply =>
   store.readMailDraft(ref, mail);
 
-export const clearSentMailDraft = (ref: MailRef, mail: MailDetail, sentReply?: MailReply): void =>
-  store.clearSentMailDraft(ref, mail, sentReply);
+export const clearSentMailDraft = (
+  ref: MailRef,
+  mail: MailDetail,
+  sentReply?: MailReply,
+  basedOn?: string | null,
+): void => store.clearSentMailDraft(ref, mail, sentReply, basedOn);
 
 export const setMailDraftSendState = (ref: MailRef, state: MailDraftSendState): void =>
   store.setSendState(ref, state);

@@ -7,11 +7,13 @@ import {
   MailId,
   MailMessageId,
   MailReply,
+  MailReplyDraft,
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
+import type { MailDraftSaveOutcome } from "./mailDraftCore";
 import { replyProblem } from "./mailReplyProblem";
 import { isSelectedMailKey } from "./mailRouteParams";
 import { type KeptPerMail, mailKey, type MailRef } from "./mailStorage";
@@ -21,6 +23,7 @@ export const OneMailSchema = Schema.Struct({
   messageId: MailMessageId,
   lastSeen: Schema.Number,
   reply: MailReply,
+  basedOn: Schema.optionalKey(Schema.NullOr(MailReplyDraft.fields.savedAt)),
 });
 export type OneMail = typeof OneMailSchema.Type;
 
@@ -92,6 +95,7 @@ export interface MailBatchEntry {
   readonly mail: MailDetail;
   readonly lastSeen: number;
   readonly reply: MailReply;
+  readonly basedOn?: string | null | undefined;
 }
 
 export function heldItemsOf(held: UndoableMail): ReadonlyArray<HeldMailItem> {
@@ -202,7 +206,14 @@ export interface MailSenderDeps {
     environmentId: EnvironmentId,
     mails: ReadonlyArray<{ readonly mailId: MailId; readonly messageId: MailMessageId | null }>,
   ) => Promise<MailCommandOutcome<unknown>>;
-  readonly clearSentDraft: (ref: MailRef, mail: MailDetail, sentReply: MailReply) => void;
+  readonly clearSentDraft: (
+    ref: MailRef,
+    mail: MailDetail,
+    sentReply: MailReply,
+    basedOn?: string | null,
+  ) => void;
+  readonly draftBasedOn?: (ref: MailRef, mail: MailDetail) => string | null;
+  readonly awaitInFlightDraftSave?: (ref: MailRef) => Promise<MailDraftSaveOutcome | null>;
   readonly putBackUndone: (
     ref: MailRef,
     undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
@@ -483,11 +494,12 @@ export function createMailSender(deps: MailSenderDeps) {
     mail: MailDetail,
     lastSeen: number,
     typed: MailReply,
+    basedOn?: string | null,
   ): Promise<MailSendResult> => {
     if (deps.unclearBatchSends !== undefined) {
       return sendMailBatch({
         environmentId: ref.environmentId,
-        entries: [{ mail, lastSeen, reply: typed }],
+        entries: [{ mail, lastSeen, reply: typed, ...(basedOn === undefined ? {} : { basedOn }) }],
       });
     }
     return allAtATime<MailSendResult>([ref], "answer", async () => {
@@ -504,7 +516,7 @@ export function createMailSender(deps: MailSenderDeps) {
           }
           deps.unclearSends.write(key, null);
           if (result.state !== "taken") return result;
-          deps.clearSentDraft(ref, mail, typed);
+          deps.clearSentDraft(ref, mail, typed, message.basedOn);
           deps.onClearBundleRowActions?.(ref.environmentId, [ref.mailId]);
           hold(
             {
@@ -538,6 +550,18 @@ export function createMailSender(deps: MailSenderDeps) {
 
         const typedProblem = replyProblem(mail.messages, typed);
         if (typedProblem !== null) return { state: "refused", why: typedProblem };
+        const initialBasedOn =
+          basedOn !== undefined
+            ? basedOn
+            : deps.draftBasedOn !== undefined
+              ? deps.draftBasedOn(ref, mail)
+              : (mail.draft?.savedAt ?? null);
+        const settledSave =
+          deps.awaitInFlightDraftSave !== undefined ? await deps.awaitInFlightDraftSave(ref) : null;
+        const resolvedBasedOn =
+          settledSave?.outcome === "saved" && settledSave.basedOn === initialBasedOn
+            ? settledSave.savedAt
+            : initialBasedOn;
         const message: OneMail = {
           mailId: ref.mailId,
           messageId: MailMessageId.make(deps.newId()),
@@ -548,6 +572,7 @@ export function createMailSender(deps: MailSenderDeps) {
             messages: mail.messages,
             reply: typed,
           }),
+          basedOn: resolvedBasedOn,
         };
         const problem = replyProblem(mail.messages, message.reply);
         if (problem !== null) return { state: "refused", why: problem };
@@ -624,8 +649,14 @@ export function createMailSender(deps: MailSenderDeps) {
           }
           writeUnclear(null);
           if (result.state !== "taken") return result;
-          for (const entry of entries) {
-            deps.clearSentDraft({ environmentId, mailId: entry.mail.id }, entry.mail, entry.reply);
+          for (let index = 0; index < entries.length; index += 1) {
+            const entry = entries[index]!;
+            deps.clearSentDraft(
+              { environmentId, mailId: entry.mail.id },
+              entry.mail,
+              entry.reply,
+              mails[index]?.basedOn,
+            );
           }
           deps.onClearBundleRowActions?.(
             environmentId,
@@ -692,8 +723,26 @@ export function createMailSender(deps: MailSenderDeps) {
             return { state: "refused", mailId: entry.mail.id, why: problem };
           }
         }
+        const initialBasedOns = entries.map((entry) =>
+          entry.basedOn !== undefined
+            ? entry.basedOn
+            : deps.draftBasedOn !== undefined
+              ? deps.draftBasedOn({ environmentId, mailId: entry.mail.id }, entry.mail)
+              : (entry.mail.draft?.savedAt ?? null),
+        );
+        const settledSaves =
+          deps.awaitInFlightDraftSave !== undefined
+            ? await Promise.all(refs.map((ref) => deps.awaitInFlightDraftSave!(ref)))
+            : [];
         const mails: Array<OneMail> = [];
-        for (const entry of entries) {
+        for (let index = 0; index < entries.length; index += 1) {
+          const entry = entries[index]!;
+          const initialBasedOn = initialBasedOns[index] ?? null;
+          const settledSave = settledSaves[index];
+          const resolvedBasedOn =
+            settledSave?.outcome === "saved" && settledSave.basedOn === initialBasedOn
+              ? settledSave.savedAt
+              : initialBasedOn;
           const message: OneMail = {
             mailId: entry.mail.id,
             messageId: MailMessageId.make(deps.newId()),
@@ -704,6 +753,7 @@ export function createMailSender(deps: MailSenderDeps) {
               messages: entry.mail.messages,
               reply: entry.reply,
             }),
+            basedOn: resolvedBasedOn,
           };
           const problem = replyProblem(entry.mail.messages, message.reply);
           if (problem !== null) {

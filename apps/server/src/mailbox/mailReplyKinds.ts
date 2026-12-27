@@ -41,16 +41,13 @@ export const UNDO_TIME = Duration.seconds(10);
 
 export const sameSubmittedReply = (
   known: UserSaid,
-  { lastSeen, reply, kind, basedOn, signature, policySignature }: MailReplyInput["mails"][number],
+  { lastSeen, reply, kind, signature, policySignature }: MailReplyInput["mails"][number],
 ) =>
   known.message.lastSeen === lastSeen &&
   Equal.equals(known.message.reply, reply) &&
   Equal.equals(known.message.signature, signature) &&
   Equal.equals(known.message.policySignature, policySignature) &&
-  Equal.equals(known.submittedKind ?? known.message.kind, kind) &&
-  (known.submittedBasedOn == null
-    ? basedOn === undefined
-    : basedOn !== undefined && known.submittedBasedOn.value === basedOn);
+  Equal.equals(known.submittedKind ?? known.message.kind, kind);
 
 const answered = (
   record: MailRecord,

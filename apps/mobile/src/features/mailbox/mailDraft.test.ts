@@ -13,7 +13,12 @@ import {
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createMailDraftStore, StoredMailDraftSchema } from "./mailDraftCore";
-import { createMailSender, type OneMail, UnclearSendSchema } from "./mailSendCore";
+import {
+  createMailSender,
+  type OneMail,
+  UnclearBatchSendSchema,
+  UnclearSendSchema,
+} from "./mailSendCore";
 import { createKeptPerMail, mailKey, type MailRef, type MailStorageBacking } from "./mailStorage";
 
 const AT = IsoDateTime.make("2026-12-25T20:00:00.000Z");
@@ -1644,5 +1649,78 @@ describe("mobile mail drafts", () => {
     expect(retryDrafts.readMailDraft(ref).text).toBe("Earlier offline note");
 
     retryDrafts.dispose();
+  });
+
+  it("caps waiting on a hanging draft save at 2 seconds and keeps a newer web draft visible after phone send", async () => {
+    vi.useFakeTimers();
+    const t1 = IsoDateTime.make("2026-12-25T20:01:00.000Z");
+    const t2 = IsoDateTime.make("2026-12-25T20:02:00.000Z");
+    let currentMail: MailDetail = makeMail("Initial draft", t1);
+    const posted: Array<OneMail> = [];
+    let releaseHangingSave!: () => void;
+    const hangingSave = new Promise<void>((resolve) => {
+      releaseHangingSave = resolve;
+    });
+
+    const drafts = createMailDraftStore({
+      kept: createKeptPerMail(memoryBacking(), StoredMailDraftSchema),
+      readMail: () => currentMail,
+      saveDraft: async () => {
+        await hangingSave;
+        return { _tag: "Success", value: { outcome: "saved", draft: null } };
+      },
+      saveAfterMs: 400,
+    });
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(memoryBacking(), UnclearBatchSendSchema),
+      newId: () => uuidOf(910),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        posted.push(...mails);
+        currentMail = {
+          ...currentMail,
+          draft: { savedAt: t2, reply: { ...EMPTY_MAIL_REPLY, text: "Web edit during send" } },
+        };
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async () => currentMail,
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      draftBasedOn: (mailRef, mail) => drafts.mailDraftBasedOn(mailRef, mail),
+      awaitInFlightDraftSave: (mailRef) => drafts.awaitInFlightMailDraftSave(mailRef),
+      clearSentDraft: (mailRef, mail, sentReply, basedOn) =>
+        drafts.clearSentMailDraft(mailRef, mail, sentReply, basedOn),
+      putBackUndone: (mailRef, undone) => drafts.putBackUndoneMail(mailRef, undone),
+      onSendStateChange: (mailRef, state) => drafts.setSendState(mailRef, state),
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    await drafts.hydrate();
+    drafts.changeMailDraft(ref, (reply) => ({ ...reply, text: "Phone edit" }));
+    await vi.advanceTimersByTimeAsync(400);
+
+    let finished = false;
+    const sending = sender
+      .sendMailReply(ref, currentMail, 1, drafts.readMailDraft(ref))
+      .then((result) => {
+        finished = true;
+        return result;
+      });
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(finished).toBe(false);
+    expect(posted).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await sending).toEqual({ state: "sent" });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.basedOn).toBe(t1);
+    expect(drafts.readMailDraft(ref, currentMail).text).toBe("Web edit during send");
+
+    releaseHangingSave();
+    drafts.dispose();
   });
 });

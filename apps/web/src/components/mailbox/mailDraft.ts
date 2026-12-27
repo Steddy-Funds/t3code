@@ -44,6 +44,7 @@ type Draft = LocalMailDraft & { readonly kind?: MailReplyKind };
 type LocalDrafts = Readonly<Record<string, Draft>>;
 
 const SAVE_AFTER_MS = 800;
+const SEND_SAVE_WAIT_MS = 2_000;
 const RETRY_AFTER_MS = 5_000;
 const RETRY_AT_MOST_MS = 60_000;
 
@@ -201,9 +202,21 @@ const failures = new Map<string, number>();
 
 export async function awaitInFlightMailDraftSave(
   ref: MailRef,
+  maxWaitMs = SEND_SAVE_WAIT_MS,
 ): Promise<MailDraftSaveOutcome | null> {
   const inFlight = saving.get(mailKey(ref));
-  return inFlight === undefined ? null : await inFlight;
+  if (inFlight === undefined) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      inFlight,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), maxWaitMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function pauseMailDraftSaves(refs: ReadonlyArray<MailRef>): () => void {

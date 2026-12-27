@@ -402,14 +402,21 @@ const make = Effect.gen(function* () {
       reply,
       ...(kind === undefined ? {} : { kind }),
     };
-    const said = yield* store.addUserMessage(record, message, undoUntil, basedOn);
+    const said = yield* store.addUserMessage(record, message, undoUntil);
     if (policyQuestionId !== null && replyForPolicyAgent(reply, policyQuestionId) !== null) {
       yield* store.holdForPolicyAgent(mailId, messageId, undoUntil);
     }
     yield* store.update(said, afterUserReply(record, message, undoUntil, forSender), now);
     const afterSend = yield* replyKinds.forSend(record, message);
     const currentDraft = basedOn === undefined ? undefined : yield* store.draft(mailId);
-    if (basedOn === undefined || (currentDraft !== null && currentDraft?.savedAt === basedOn)) {
+    const sentDraft = draftWithoutClick(reply, now);
+    if (
+      basedOn === undefined ||
+      (currentDraft !== null &&
+        currentDraft !== undefined &&
+        (currentDraft.savedAt === basedOn ||
+          (sentDraft !== null && Equal.equals(currentDraft.reply, sentDraft.reply))))
+    ) {
       yield* store.putDraft(mailId, null);
     }
     yield* store.event(mailId, "replied", now, { surface: sentFrom.surface, messageId });

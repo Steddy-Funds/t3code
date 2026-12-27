@@ -380,7 +380,10 @@ function createMailboxController() {
       revision: stored.revision,
       status: nextStatus,
       draft:
-        entry.basedOn === undefined || stored.detail.draft?.savedAt === entry.basedOn
+        entry.basedOn === undefined ||
+        (stored.detail.draft !== null &&
+          (stored.detail.draft.savedAt === entry.basedOn ||
+            Equal.equals(stored.detail.draft.reply, stripAction(entry.reply))))
           ? null
           : stored.detail.draft,
       messages: [...stored.detail.messages, userMessage],

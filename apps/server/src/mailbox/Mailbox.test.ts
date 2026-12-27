@@ -1036,7 +1036,7 @@ describe("what the user sends", () => {
   );
 
   it.effect(
-    "only deletes the draft named by basedOn on reply, keeping a newer draft while still sending",
+    "only deletes the draft named by basedOn or matching what was sent, keeping a newer draft while still sending",
     () =>
       Effect.gen(function* () {
         const { mailbox, arrivals } = yield* withOpenMail;
@@ -1072,8 +1072,8 @@ describe("what the user sends", () => {
           ],
         } as const;
         const staleReceipt = yield* mailbox.reply(staleRequest);
-        assert.deepStrictEqual(yield* mailbox.reply(staleRequest), staleReceipt);
-        for (const changed of [
+        for (const repeated of [
+          staleRequest.mails[0],
           { ...staleRequest.mails[0], basedOn: newerSavedAt },
           { ...staleRequest.mails[0], basedOn: null },
           {
@@ -1083,11 +1083,20 @@ describe("what the user sends", () => {
             reply: words("Web draft"),
           },
         ]) {
-          assert.strictEqual(
-            (yield* mailbox.reply({ surface: "web", mails: [changed] }).pipe(Effect.flip))._tag,
-            "MailMessageIdReusedError",
+          assert.deepStrictEqual(
+            yield* mailbox.reply({ surface: "web", mails: [repeated] }),
+            staleReceipt,
           );
         }
+        assert.strictEqual(
+          (yield* mailbox
+            .reply({
+              surface: "web",
+              mails: [{ ...staleRequest.mails[0], reply: words("Different words") }],
+            })
+            .pipe(Effect.flip))._tag,
+          "MailMessageIdReusedError",
+        );
         const afterStale = yield* mailbox.get({ mailId });
         assert.strictEqual(afterStale.messages.length, 2);
         assert.strictEqual(afterStale.draft?.savedAt, newerSavedAt);
@@ -1096,7 +1105,6 @@ describe("what the user sends", () => {
         yield* TestClock.adjust("10 seconds");
         const [delivered] = (yield* arrivals.answers(asked())).mails;
         assert.strictEqual(delivered?.messages[0]?.reply.text, "Web draft");
-        assert.notProperty(delivered!.messages[0]!, "submittedBasedOn");
 
         yield* arrivals.writeBack(writesBack("follow-up", { body: "Anything else?" }));
         yield* untilMailIs(mailbox, "open");
@@ -1115,26 +1123,12 @@ describe("what the user sends", () => {
         } as const;
         const nullReceipt = yield* mailbox.reply(nullRequest);
         assert.deepStrictEqual(yield* mailbox.reply(nullRequest), nullReceipt);
-        for (const changed of [
-          { ...nullRequest.mails[0], basedOn: newerSavedAt },
-          {
-            mailId,
-            messageId: messageIdOf("null-based-on"),
-            lastSeen: 3,
-            reply: words("Sent without seeing phone draft"),
-          },
-        ]) {
-          assert.strictEqual(
-            (yield* mailbox.reply({ surface: "web", mails: [changed] }).pipe(Effect.flip))._tag,
-            "MailMessageIdReusedError",
-          );
-        }
         const afterNull = yield* mailbox.get({ mailId });
         assert.strictEqual(afterNull.draft?.savedAt, newerSavedAt);
         assert.strictEqual(afterNull.draft?.reply.text, "Phone edit");
 
         yield* TestClock.adjust("10 seconds");
-        yield* arrivals.writeBack(writesBack("second-follow-up", { body: "And now?" }));
+        yield* arrivals.writeBack(writesBack("exact-match-follow-up", { body: "Still same?" }));
         yield* untilMailIs(mailbox, "open");
 
         yield* mailbox.reply({
@@ -1142,10 +1136,34 @@ describe("what the user sends", () => {
           mails: [
             {
               mailId,
-              messageId: messageIdOf("matching-based-on"),
+              messageId: messageIdOf("lost-ack-exact-match"),
               lastSeen: 5,
               reply: words("Phone edit"),
-              basedOn: newerSavedAt,
+              basedOn: null,
+            },
+          ],
+        });
+        assert.isNull((yield* mailbox.get({ mailId })).draft);
+
+        yield* TestClock.adjust("10 seconds");
+        yield* arrivals.writeBack(writesBack("second-follow-up", { body: "And now?" }));
+        yield* untilMailIs(mailbox, "open");
+
+        const savedThird = yield* mailbox.saveDraft({
+          mailId,
+          newest: 7,
+          reply: words("Matched basis"),
+        });
+        assert.strictEqual(savedThird.outcome, "saved");
+        yield* mailbox.reply({
+          surface: "web",
+          mails: [
+            {
+              mailId,
+              messageId: messageIdOf("matching-based-on"),
+              lastSeen: 7,
+              reply: words("Edited before send"),
+              basedOn: savedThird.draft!.savedAt,
             },
           ],
         });
@@ -1157,29 +1175,18 @@ describe("what the user sends", () => {
 
         yield* mailbox.saveDraft({
           mailId,
-          newest: 7,
+          newest: 9,
           reply: words("Legacy draft"),
         });
-        const legacyRequest = says("legacy-client", words("Legacy reply"), 7);
+        const legacyRequest = says("legacy-client", words("Legacy reply"), 9);
         const legacyReceipt = yield* mailbox.reply(legacyRequest);
         assert.deepStrictEqual(yield* mailbox.reply(legacyRequest), legacyReceipt);
-        for (const basedOn of [null, newerSavedAt]) {
-          assert.strictEqual(
-            (yield* mailbox
-              .reply({
-                surface: "web",
-                mails: [{ ...legacyRequest.mails[0], basedOn }],
-              })
-              .pipe(Effect.flip))._tag,
-            "MailMessageIdReusedError",
-          );
-        }
         assert.isNull((yield* mailbox.get({ mailId })).draft);
       }).pipe(Effect.provide(layerMachine)),
   );
 
   it.effect(
-    "keeps a signed reply valid with basedOn, excludes basedOn from the signature, and checks basedOn on retry across restarts",
+    "accepts a basedOn retry across a server update or restart without touching a newer draft and keeps signed replies valid",
     () =>
       Effect.gen(function* () {
         const first = yield* withOpenMail;
@@ -1191,16 +1198,6 @@ describe("what the user sends", () => {
         assert.strictEqual(firstDraft.outcome, "saved");
         const firstSavedAt = firstDraft.draft!.savedAt;
 
-        yield* TestClock.adjust("1 second");
-        const newerDraft = yield* first.mailbox.saveDraft({
-          mailId,
-          newest: 1,
-          reply: words("Phone follow-up"),
-          basedOn: firstSavedAt,
-        });
-        assert.strictEqual(newerDraft.outcome, "saved");
-        const newerSavedAt = newerDraft.draft!.savedAt;
-
         const detail = yield* first.mailbox.get({ mailId });
         const signer = yield* testSigningKey("jordan");
         const row = yield* signedReply(
@@ -1209,25 +1206,44 @@ describe("what the user sends", () => {
           words("Signed web draft"),
           "signed-based-on",
         );
-        const request = { surface: "web", mails: [{ ...row, basedOn: firstSavedAt }] } as const;
-        const receipt = yield* first.mailbox.reply(request);
-        assert.strictEqual((yield* first.mailbox.get({ mailId })).draft?.savedAt, newerSavedAt);
+        const receipt = yield* first.mailbox.reply({ surface: "web", mails: [row] });
+
+        yield* TestClock.adjust("1 second");
+        const newerDraft = yield* first.mailbox.saveDraft({
+          mailId,
+          newest: 2,
+          reply: words("Phone follow-up"),
+        });
+        assert.strictEqual(newerDraft.outcome, "saved");
+        const newerSavedAt = newerDraft.draft!.savedAt;
 
         yield* first.stop;
         const { mailbox, arrivals } = yield* startMailbox;
-        assert.strictEqual((yield* mailbox.reply(request)).undoUntil, receipt.undoUntil);
-        assert.strictEqual((yield* mailbox.get({ mailId })).draft?.savedAt, newerSavedAt);
-        for (const changed of [row, { ...row, basedOn: null }, { ...row, basedOn: newerSavedAt }]) {
+        for (const repeated of [
+          { ...row, basedOn: firstSavedAt },
+          { ...row, basedOn: null },
+          { ...row, basedOn: newerSavedAt },
+          row,
+        ]) {
           assert.strictEqual(
-            (yield* mailbox.reply({ surface: "web", mails: [changed] }).pipe(Effect.flip))._tag,
-            "MailMessageIdReusedError",
+            (yield* mailbox.reply({ surface: "web", mails: [repeated] })).undoUntil,
+            receipt.undoUntil,
           );
+          assert.strictEqual((yield* mailbox.get({ mailId })).draft?.savedAt, newerSavedAt);
         }
+        assert.strictEqual(
+          (yield* mailbox
+            .reply({
+              surface: "web",
+              mails: [{ ...row, basedOn: firstSavedAt, reply: words("Changed") }],
+            })
+            .pipe(Effect.flip))._tag,
+          "MailMessageIdReusedError",
+        );
 
         yield* TestClock.adjust("10 seconds");
         const news = yield* arrivals.answers({ ...asked(), takesSignatures: true });
         const message = news.mails[0]!.messages[0]!;
-        assert.notProperty(message, "submittedBasedOn");
         assert.deepStrictEqual(message.signature, row.signature);
         const signature = message.signature!;
         const { signers, to, date } = signature.statement;
@@ -1261,6 +1277,81 @@ describe("what the user sends", () => {
           return verifyMessageSignature(signature, text, roster.snapshot);
         });
         assert.strictEqual(verified.verdict.is, "valid");
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect(
+    "deletes only the matching draft in a bundle of two when one mail has a newer draft",
+    () =>
+      Effect.gen(function* () {
+        const { mailbox, arrivals } = yield* started;
+        const sql = yield* SqlClient.SqlClient;
+        const mailA = mailIdOf("bundle-based-on-a");
+        const mailB = mailIdOf("bundle-based-on-b");
+        yield* arrivals.deliver({
+          envelope: envelopeOf(mailA, { title: "Bundle A" }),
+          key: keyOf("a"),
+          arrivedOver: overLink,
+        });
+        yield* arrivals.deliver({
+          envelope: envelopeOf(mailB, { title: "Bundle B" }),
+          key: keyOf("b"),
+          arrivedOver: overLink,
+        });
+        yield* untilMailIs(mailbox, "open", mailA);
+        yield* untilMailIs(mailbox, "open", mailB);
+        yield* sql`
+          UPDATE mailbox_mail SET summary_json =
+            json_set(summary_json, '$.bundle', json('{"id":"bundle-draft-check","title":"Bundle"}'))
+          WHERE mail_id IN (${mailA}, ${mailB})
+        `;
+
+        const draftA = yield* mailbox.saveDraft({
+          mailId: mailA,
+          newest: 1,
+          reply: words("Reply A"),
+        });
+        const draftB = yield* mailbox.saveDraft({
+          mailId: mailB,
+          newest: 1,
+          reply: words("Reply B"),
+        });
+        assert.strictEqual(draftA.outcome, "saved");
+        assert.strictEqual(draftB.outcome, "saved");
+
+        yield* TestClock.adjust("1 second");
+        const newerB = yield* mailbox.saveDraft({
+          mailId: mailB,
+          newest: 1,
+          reply: words("Phone edit on B"),
+          basedOn: draftB.draft!.savedAt,
+        });
+        assert.strictEqual(newerB.outcome, "saved");
+
+        yield* mailbox.reply({
+          surface: "web",
+          mails: [
+            {
+              mailId: mailA,
+              messageId: messageIdOf("bundle-a-reply"),
+              lastSeen: 1,
+              reply: words("Reply A"),
+              basedOn: draftA.draft!.savedAt,
+            },
+            {
+              mailId: mailB,
+              messageId: messageIdOf("bundle-b-reply"),
+              lastSeen: 1,
+              reply: words("Reply B"),
+              basedOn: draftB.draft!.savedAt,
+            },
+          ],
+        });
+
+        assert.isNull((yield* mailbox.get({ mailId: mailA })).draft);
+        const afterB = yield* mailbox.get({ mailId: mailB });
+        assert.strictEqual(afterB.draft?.savedAt, newerB.draft!.savedAt);
+        assert.strictEqual(afterB.draft?.reply.text, "Phone edit on B");
       }).pipe(Effect.provide(layerMachine)),
   );
 

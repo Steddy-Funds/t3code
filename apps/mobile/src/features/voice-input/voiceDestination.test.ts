@@ -34,12 +34,13 @@ const mocks = vi.hoisted(() => ({
   markerRead: vi.fn<() => string>(),
   markerWrite: vi.fn<(id: string) => void>(),
   probe: vi.fn(),
+  decode: vi.fn<(uri: string) => Promise<Uint8Array>>(async () => new Uint8Array([0, 0])),
   fetch: vi.fn<typeof fetch>(),
   presentationAtoms: new Map<string, Atom.Writable<MockPresentation>>(),
   preparedAtoms: new Map<string, Atom.Writable<MockPrepared>>(),
 }));
 vi.mock("expo", () => ({
-  requireOptionalNativeModule: () => ({ decodeRecording: async () => new Uint8Array([0, 0]) }),
+  requireOptionalNativeModule: () => ({ decodeRecording: (uri: string) => mocks.decode(uri) }),
 }));
 vi.mock("expo/fetch", () => ({ fetch: mocks.fetch }));
 vi.mock("expo-file-system", () => ({
@@ -476,6 +477,28 @@ it("keeps a recording waiting on disconnect and retries on its own machine once 
     mocks.probe.mockClear();
     mocks.presentationAtoms.clear();
     mocks.preparedAtoms.clear();
+    appAtomRegistry.reset();
+  }
+});
+
+it("turns a native audio decode failure into a readable error and stops trying remote machines", async () => {
+  mocks.decode.mockRejectedValueOnce(
+    new Error("The operation couldn’t be completed. (OSStatus error 1685348671.)"),
+  );
+  mocks.fetch.mockReset().mockResolvedValue(Response.json({ openai: true, xai: true }));
+  try {
+    await expect(
+      transcribeFireAudio("file:///corrupt.m4a", EnvironmentId.make("fallback")),
+    ).rejects.toMatchObject({
+      code: "transcription-failed",
+      message: "This recording couldn’t be read. Try recording again.",
+    });
+    expect(mocks.decode).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    mocks.decode.mockReset().mockImplementation(async () => new Uint8Array([0, 0]));
+    mocks.fetch.mockReset();
+    mocks.probe.mockClear();
     appAtomRegistry.reset();
   }
 });

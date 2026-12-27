@@ -130,7 +130,14 @@ export const FireDeliverInput = Schema.Struct({
       description: "Your own words, shown as yours beside the user's message.",
     }),
   ),
-});
+}).check(
+  Schema.makeFilter(
+    ({ to, candidates }) =>
+      candidates === undefined ||
+      !("threadId" in to) ||
+      "Pass `candidates` only when `to` starts a new thread.",
+  ),
+);
 export type FireDeliverInput = typeof FireDeliverInput.Type;
 
 export const FireDeliverResult = Schema.Struct({
@@ -153,6 +160,10 @@ export const FireReceiveInput = Schema.Struct({
     ({ carried, unsigned }) =>
       (carried === undefined) !== (unsigned === undefined) ||
       "Pass either `carried` or `unsigned`, not both.",
+  ),
+  Schema.makeFilter(
+    ({ deliveryId, fired }) =>
+      deliveryId === fired.deliveryId || "`deliveryId` and `fired.deliveryId` must match.",
   ),
 );
 export type FireReceiveInput = typeof FireReceiveInput.Type;

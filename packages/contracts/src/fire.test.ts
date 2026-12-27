@@ -3,7 +3,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { OrchestrationMessageContext } from "./composerContext.ts";
-import { FireDelivery, FireReceiveInput, ThreadFired } from "./fire.ts";
+import { FireDeliverInput, FireDelivery, FireReceiveInput, ThreadFired } from "./fire.ts";
 
 const place = { environmentId: "environment-1", threadId: "thread-1", title: "Fix login flow" };
 const at = "2026-01-01T00:00:00.000Z";
@@ -26,6 +26,7 @@ const quote = {
 const decodeFired = Schema.decodeUnknownSync(Schema.toCodecJson(ThreadFired));
 const decodeContext = Schema.decodeUnknownSync(Schema.toCodecJson(OrchestrationMessageContext));
 const decodeReceiveInput = Schema.decodeUnknownOption(FireReceiveInput);
+const decodeDeliverInput = Schema.decodeUnknownOption(FireDeliverInput);
 
 describe("fire and forget records from a newer version", () => {
   it("decode without the fields this version doesn't know", () => {
@@ -72,11 +73,26 @@ describe("FireReceiveInput", () => {
     sentAt: at,
   };
 
+  const accepts = (value: unknown) => Option.isSome(decodeReceiveInput(value));
+
   it("takes the signed block or the unsigned message, never both or neither", () => {
-    const accepts = (value: unknown) => Option.isSome(decodeReceiveInput(value));
     expect(accepts({ ...input, carried: "signed block", focus: "Ship it" })).toBe(true);
     expect(accepts({ ...input, unsigned })).toBe(true);
     expect(accepts(input)).toBe(false);
     expect(accepts({ ...input, carried: "signed block", unsigned })).toBe(false);
+  });
+
+  it("refuses a quote marked with another delivery's id", () => {
+    expect(accepts({ ...input, unsigned, deliveryId: "delivery-2" })).toBe(false);
+  });
+});
+
+describe("FireDeliverInput", () => {
+  it("takes candidates only with a new thread", () => {
+    const accepts = (value: unknown) => Option.isSome(decodeDeliverInput(value));
+    const candidates = [{ threadId: "thread-2" }];
+    expect(accepts({ to: { title: "Fix login flow" }, candidates })).toBe(true);
+    expect(accepts({ to: { threadId: "thread-1" } })).toBe(true);
+    expect(accepts({ to: { threadId: "thread-1" }, candidates })).toBe(false);
   });
 });

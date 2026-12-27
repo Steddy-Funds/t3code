@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerContextId, GuestMessageId } from "@t3tools/contracts";
+import {
+  ComposerContextId,
+  EnvironmentId,
+  FireDeliveryId,
+  GuestMessageId,
+  MessageId,
+  type QuoteContextRecord,
+  ThreadId,
+} from "@t3tools/contracts";
 
 import { resolveUserMessageFileCards, resolveUserMessagePresentation } from "./userMessage.ts";
 
@@ -89,5 +97,64 @@ describe("resolveUserMessagePresentation", () => {
         },
       }),
     ).toEqual({ text: "Why?", attribution: "guest", scheduledTaskId: undefined, guestName: "Sam" });
+  });
+
+  const environmentId = EnvironmentId.make("environment-1");
+  const threadId = ThreadId.make("thread-fired");
+  const quote = {
+    found: "original" as const,
+    source: { environmentId, threadId, messageId: MessageId.make("message-1") },
+    text: "The login page is slow again",
+    author: { createdBy: "user" as const },
+    sentAt: "2026-01-01T00:00:00.000Z",
+    laterFromSigner: { signed: 0, unsigned: 0 },
+  };
+  const fired = {
+    by: { environmentId, threadId, title: "Fired from the phone" },
+    deliveryId: FireDeliveryId.make("delivery-1"),
+    note: "This looks like your login thread.",
+  };
+  const delivered = (record: Partial<QuoteContextRecord>) => ({
+    role: "user",
+    createdBy: "agent" as const,
+    text: "[Fired message](t3-context://v1/quote/ctx_1)",
+    context: {
+      records: [
+        {
+          version: 1 as const,
+          contextId: ComposerContextId.make("ctx_1"),
+          kind: "quote" as const,
+          label: "Fired message",
+          request: { messageId: MessageId.make("message-1") },
+          ...record,
+        },
+      ],
+    },
+  });
+  const plain = resolveUserMessagePresentation(delivered({ quote }));
+
+  it("adds a fired message's own words and origin, and leaves the rest as an ordinary quote", () => {
+    expect(plain).not.toHaveProperty("fired");
+    expect(resolveUserMessagePresentation(delivered({ quote, fired }))).toEqual({
+      ...plain,
+      fired: {
+        text: quote.text,
+        focus: undefined,
+        firedAt: quote.sentAt,
+        from: fired.by,
+        note: fired.note,
+        deliveryId: fired.deliveryId,
+        quote,
+      },
+    });
+  });
+
+  it("never shows an agent's or a missing message as fired by the user", () => {
+    for (const other of [
+      { ...quote, author: { createdBy: "agent" as const } },
+      { found: "not_found" as const, text: "gone" },
+    ]) {
+      expect(resolveUserMessagePresentation(delivered({ quote: other, fired }))).toEqual(plain);
+    }
   });
 });

@@ -8,6 +8,8 @@ import {
   type OrchestrationV2CreationSource,
   type OrchestrationV2IdleCompaction,
   type OrchestrationV2UserMessageInputIntent,
+  type Quote,
+  type QuoteFired,
   type ReviewCommentContextRecord,
   ScheduledTaskId,
 } from "@t3tools/contracts";
@@ -135,6 +137,37 @@ export function resolveUserMessageFileCards(message: {
   return remaining.trim() === "" ? files : null;
 }
 
+interface FiredMessage {
+  readonly text: string;
+  readonly focus: string | undefined;
+  readonly firedAt: string;
+  readonly from: QuoteFired["by"];
+  readonly note: string | undefined;
+  readonly deliveryId: QuoteFired["deliveryId"];
+  readonly quote: Exclude<Quote, { readonly found: "not_found" }>;
+}
+
+function firedMessageOf(
+  records: ReadonlyArray<ComposerContextRecord> | undefined,
+): FiredMessage | undefined {
+  for (const record of records ?? []) {
+    if (record.kind !== "quote" || !("request" in record)) continue;
+    const { fired, quote } = record;
+    if (!fired || !quote || quote.found === "not_found") continue;
+    if (quote.author.createdBy !== "user") continue;
+    return {
+      text: quote.text,
+      focus: quote.focus,
+      firedAt: quote.sentAt,
+      from: fired.by,
+      note: fired.note,
+      deliveryId: fired.deliveryId,
+      quote,
+    };
+  }
+  return undefined;
+}
+
 export function resolveUserMessagePresentation(message: {
   readonly id?: string;
   readonly role: string;
@@ -142,13 +175,19 @@ export function resolveUserMessagePresentation(message: {
   readonly createdBy?: OrchestrationV2Actor;
   readonly creationSource?: OrchestrationV2CreationSource;
   readonly scheduledTaskId?: ScheduledTaskId | undefined;
-  readonly context?: { readonly guest?: GuestMessageAttribution | undefined } | undefined;
+  readonly context?:
+    | {
+        readonly guest?: GuestMessageAttribution | undefined;
+        readonly records?: ReadonlyArray<ComposerContextRecord> | undefined;
+      }
+    | undefined;
 }): {
   readonly text: string;
   readonly attribution: "automation" | "agent" | "t3code" | "guest" | null;
   readonly scheduledTaskId: ScheduledTaskId | undefined;
   /** Set when `attribution` is "guest". */
   readonly guestName?: string;
+  readonly fired?: FiredMessage;
 } {
   if (message.role !== "user") {
     return { text: message.text, attribution: null, scheduledTaskId: undefined };
@@ -181,6 +220,8 @@ export function resolveUserMessagePresentation(message: {
       scheduledTaskId: legacyTaskId === undefined ? undefined : ScheduledTaskId.make(legacyTaskId),
     };
   }
+  const fired =
+    message.createdBy === "agent" ? firedMessageOf(message.context?.records) : undefined;
   return {
     // The agent needs words to start a turn; people sent only the attachments.
     text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
@@ -191,6 +232,7 @@ export function resolveUserMessagePresentation(message: {
           ? "t3code"
           : "agent",
     scheduledTaskId: undefined,
+    ...(fired && { fired }),
   };
 }
 

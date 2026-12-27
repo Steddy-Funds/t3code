@@ -127,9 +127,9 @@ export function MailBundleComposer(props: {
       existingCount: row.draft.files.length + row.uploads.length,
       maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
     });
-    if (picked.error) control.setNoticeError(picked.error);
     const ready = toUploadFiles(picked.attachments);
-    if (ready.length > 0) control.addRowFiles(mailId, ready);
+    if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
+    else if (picked.error) control.setNoticeError(picked.error);
   };
 
   const handleAttachFiles = async (mailId: MailId) => {
@@ -139,9 +139,9 @@ export function MailBundleComposer(props: {
       existingCount: row.draft.files.length + row.uploads.length,
       maxBytes: maxUploadBytes,
     });
-    if (picked.error) control.setNoticeError(picked.error);
     const ready = toUploadFiles(picked.files);
-    if (ready.length > 0) control.addRowFiles(mailId, ready);
+    if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
+    else if (picked.error) control.setNoticeError(picked.error);
   };
 
   const handleAttachMenuAction = (eventId: string) => {

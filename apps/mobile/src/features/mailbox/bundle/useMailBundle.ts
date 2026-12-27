@@ -991,17 +991,25 @@ export function useMailBundle(
     }));
   };
 
-  const addRowFiles = (mailId: MailId, filesToAdd: ReadonlyArray<LocalMailUploadFile>) => {
+  const addRowFiles = (
+    mailId: MailId,
+    filesToAdd: ReadonlyArray<LocalMailUploadFile>,
+    pickerError?: string | null,
+  ) => {
     if (
       !canReply ||
       sending ||
       isAnyMailSending(environmentId, mailIds) ||
       filesToAdd.length === 0
     ) {
+      if (pickerError) setNotice({ tone: "danger", message: pickerError });
       return;
     }
     const row = rows.find(({ summary }) => summary.id === mailId);
-    if (row?.detail == null || !row.usersTurn) return;
+    if (row?.detail == null || !row.usersTurn) {
+      if (pickerError) setNotice({ tone: "danger", message: pickerError });
+      return;
+    }
     const latestFiles = readMailDraft({ environmentId, mailId }, row.detail).files;
     if (latestFiles.length + row.uploads.length + filesToAdd.length > MAIL_REPLY_MAX_FILES) {
       setNotice({
@@ -1010,7 +1018,7 @@ export function useMailBundle(
       });
       return;
     }
-    setNotice(null);
+    setNotice(pickerError ? { tone: "danger", message: pickerError } : null);
     clearBlockerForMail(mailId);
     addMailFiles({ environmentId, mailId }, row.detail.messages, filesToAdd, (file, error) => {
       const detail = errorDisplayMessage(error, m);

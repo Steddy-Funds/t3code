@@ -212,8 +212,11 @@ export function useMailReply(
         ...before,
         files: before.files.filter((file) => file.name !== name),
       })),
-    addFiles: (files: ReadonlyArray<LocalMailUploadFile>) => {
-      if (!canReply || sending || isMailSending(ref) || files.length === 0) return;
+    addFiles: (files: ReadonlyArray<LocalMailUploadFile>, pickerError?: string | null) => {
+      if (!canReply || sending || isMailSending(ref) || files.length === 0) {
+        if (pickerError) setNotice({ tone: "danger", message: pickerError });
+        return;
+      }
       if (reply.files.length + uploads.length + files.length > MAIL_REPLY_MAX_FILES) {
         setNotice({
           tone: "danger",
@@ -221,6 +224,7 @@ export function useMailReply(
         });
         return;
       }
+      setNotice(pickerError ? { tone: "danger", message: pickerError } : null);
       addMailFiles(ref, mail.messages, files, (file, error) => {
         const detail = errorDisplayMessage(error, m);
         setNotice({

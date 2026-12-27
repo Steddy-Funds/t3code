@@ -2118,6 +2118,93 @@ describe("mobile mailbox bundles", () => {
     expect(limitDom.textContent).toContain(String(MAIL_REPLY_MAX_FILES));
   });
 
+  it("keeps the picker error visible when a valid file and an oversized file are picked together", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-mixed-pick", title: "Mixed pick" };
+    const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "One", bundle }));
+    const m2 = harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Two", bundle }));
+    installBundleRpc(harness);
+
+    vi.spyOn(FileSystem.File.prototype, "upload").mockResolvedValue({
+      status: 200,
+      body: "",
+      headers: {},
+    });
+    const docPicker = vi.spyOn(DocumentPicker, "getDocumentAsync").mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000010.pdf",
+          name: "small.pdf",
+          mimeType: "application/pdf",
+          size: 256,
+          lastModified: Date.parse(AT),
+        },
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000011.bin",
+          name: "huge.bin",
+          mimeType: "application/octet-stream",
+          size: 64 * 1024 * 1024,
+          lastModified: Date.parse(AT),
+        },
+      ],
+    });
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    await act(async () => {
+      dom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Attach file for Beta"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+
+    expect(dom.textContent).toContain("huge.bin");
+    expect(
+      readMailDraft({ environmentId: ENV, mailId: m2.detail.id }, m2.detail).files.map(
+        ({ name }) => name,
+      ),
+    ).toEqual(["small.pdf"]);
+
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000012.pdf",
+          name: "small-2.pdf",
+          mimeType: "application/pdf",
+          size: 256,
+          lastModified: Date.parse(AT),
+        },
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000013.bin",
+          name: "huge-2.bin",
+          mimeType: "application/octet-stream",
+          size: 64 * 1024 * 1024,
+          lastModified: Date.parse(AT),
+        },
+      ],
+    });
+    await act(async () => {
+      dom
+        .querySelector<HTMLButtonElement>(
+          `[aria-label="Attach file to a row"] [data-menu-action="files:${m2.detail.id}"]`,
+        )!
+        .click();
+    });
+    await flush();
+
+    expect(dom.textContent).toContain("huge-2.bin");
+    expect(
+      readMailDraft({ environmentId: ENV, mailId: m2.detail.id }, m2.detail).files.map(
+        ({ name }) => name,
+      ),
+    ).toEqual(["small.pdf", "small-2.pdf"]);
+  });
+
   it("keeps the bundle open when the lead mail leaves with 2+ open, falls back to the 1 remaining mail, offers unsaved shared words for any unloaded open row, and switches cleanly to another mail", async () => {
     const harness = createHarness();
     const bundle: MailBundle = { id: "b-lead-leave", title: "Three-row batch" };

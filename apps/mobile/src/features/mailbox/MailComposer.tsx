@@ -145,9 +145,9 @@ export function MailComposer(props: {
       existingCount: files.length + uploads.length,
       maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
     });
-    if (picked.error) control.setNoticeError(picked.error);
     const ready = toUploadFiles(picked.attachments);
-    if (ready.length > 0) control.addFiles(ready);
+    if (ready.length > 0) control.addFiles(ready, picked.error);
+    else if (picked.error) control.setNoticeError(picked.error);
   };
 
   const handlePickFiles = async () => {
@@ -155,9 +155,9 @@ export function MailComposer(props: {
       existingCount: files.length + uploads.length,
       maxBytes: maxUploadBytes,
     });
-    if (picked.error) control.setNoticeError(picked.error);
     const ready = toUploadFiles(picked.files);
-    if (ready.length > 0) control.addFiles(ready);
+    if (ready.length > 0) control.addFiles(ready, picked.error);
+    else if (picked.error) control.setNoticeError(picked.error);
   };
 
   const textDir = markdownProseDirection(text);

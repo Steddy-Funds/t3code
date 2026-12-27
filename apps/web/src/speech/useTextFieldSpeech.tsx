@@ -10,6 +10,7 @@ import {
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isEditableFocused } from "~/lib/editableFocus";
+import { typingPlace } from "~/lib/typingPlace";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useDictationShortcut } from "./useDictationShortcut";
@@ -74,9 +75,10 @@ export function useTextFieldSpeech(input: {
         const field = latest.current.textareaRef.current;
         if (!field || !field.isConnected) return;
         const isUserElsewhere =
-          group !== undefined &&
-          ((document.activeElement !== field && isEditableFocused()) ||
-            hasActiveVoiceInputMatching((other) => other !== ownerKey));
+          typingPlace(field.ownerDocument.defaultView ?? window).isInFrame() ||
+          (group !== undefined &&
+            ((document.activeElement !== field && isEditableFocused()) ||
+              hasActiveVoiceInputMatching((other) => other !== ownerKey)));
         if (isUserElsewhere) return;
         field.focus({ preventScroll: true });
         field.setSelectionRange(selection.start, selection.end);

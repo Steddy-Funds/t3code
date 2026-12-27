@@ -410,33 +410,36 @@ const captureOne = DesktopSnapShotId.make("11111111-1111-4111-8111-111111111111"
 const captureTwo = DesktopSnapShotId.make("22222222-2222-4222-8222-222222222222");
 
 describe("DesktopWindow", () => {
-  it.effect("sends the initial mail presence when the main renderer finishes loading", () =>
-    Effect.gen(function* () {
-      const fake = makeFakeBrowserWindow();
-      const layer = layerTest({
-        window: fake.window,
-        createCount: yield* Ref.make(0),
-        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
-        createdWindowOptions: [],
-      });
-      yield* Effect.gen(function* () {
-        const windows = yield* DesktopWindow.DesktopWindow;
-        yield* windows.ensureMain;
-        assert.isEmpty(fake.send.mock.calls);
-        fake.webContentsListeners.get("did-finish-load")!();
-        yield* TestClock.adjust(1);
-        const sent = fake.send.mock.calls.filter(([name]) => name === "desktop:mail-presence");
-        assert.lengthOf(sent, 1);
-        assert.isTrue(sent[0]![1].active);
-        assert.isNotEmpty(sent[0]![1].name);
-        fake.windowListeners.get("closed")!();
-        yield* TestClock.adjust("1 minute");
-        assert.lengthOf(
-          fake.send.mock.calls.filter(([name]) => name === "desktop:mail-presence"),
-          1,
-        );
-      }).pipe(Effect.provide(layer));
-    }),
+  it.effect(
+    "sends initial mail presence even if Electron still reports loading at did-finish-load",
+    () =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        vi.mocked(fake.window.webContents.isLoadingMainFrame).mockReturnValue(true);
+        const layer = layerTest({
+          window: fake.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+          createdWindowOptions: [],
+        });
+        yield* Effect.gen(function* () {
+          const windows = yield* DesktopWindow.DesktopWindow;
+          yield* windows.ensureMain;
+          assert.isEmpty(fake.send.mock.calls);
+          fake.webContentsListeners.get("did-finish-load")!();
+          yield* TestClock.adjust(1);
+          const sent = fake.send.mock.calls.filter(([name]) => name === "desktop:mail-presence");
+          assert.lengthOf(sent, 1);
+          assert.isTrue(sent[0]![1].active);
+          assert.isNotEmpty(sent[0]![1].name);
+          fake.windowListeners.get("closed")!();
+          yield* TestClock.adjust("1 minute");
+          assert.lengthOf(
+            fake.send.mock.calls.filter(([name]) => name === "desktop:mail-presence"),
+            1,
+          );
+        }).pipe(Effect.provide(layer));
+      }),
   );
 
   it.effect("queues reloads during publication and survives a failed presence sample", () =>

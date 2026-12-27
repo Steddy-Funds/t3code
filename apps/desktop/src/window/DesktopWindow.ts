@@ -1443,7 +1443,7 @@ export const make = Effect.gen(function* () {
     const dispatch = reveal
       ? send.pipe(Effect.andThen(revealMain(targetWindow).pipe(Effect.ignoreCause)))
       : send;
-    if (targetWindow.webContents.isLoadingMainFrame()) {
+    if (channel !== MAIL_PRESENCE_CHANNEL && targetWindow.webContents.isLoadingMainFrame()) {
       targetWindow.webContents.once("did-finish-load", () => void runPromise(dispatch));
       return;
     }

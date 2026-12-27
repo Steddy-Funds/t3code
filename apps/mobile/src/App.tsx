@@ -47,6 +47,9 @@ import {
   republishAppShortcuts,
   recordAppShortcutNavigationState,
 } from "./features/shortcuts/appShortcutsRuntime";
+import { installLaunchInbox } from "./features/shortcuts/launchInbox";
+import { installFireAndForgetRuntime } from "./features/fire-and-forget/fireAndForgetRuntime";
+import { FireAndForgetHost } from "./features/fire-and-forget/FireAndForgetHost";
 import {
   AppearancePreferencesProvider,
   installAppearanceRuntime,
@@ -262,6 +265,8 @@ const appServiceDisposers = [
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),
   installAppShortcuts(linkToAppPath),
+  installLaunchInbox(linkToAppPath),
+  installFireAndForgetRuntime(),
   installAppUpdateChecks(),
   machineIndicator.startMachineStatus(appAtomRegistry),
   installPinSounds(),
@@ -423,6 +428,7 @@ function AppContent() {
                 />
                 <Dialog.Host />
                 <MailArrivalToast onOpen={linkToAppPath} />
+                <FireAndForgetHost onOpen={linkToAppPath} />
                 <ThreadArrangementHost />
                 <AccountSheetHost />
                 <ProjectChipIconRasterizer />

@@ -364,4 +364,18 @@ describe("mobile attachment signing", () => {
     const prepared = preparedWav(Uint8Array.of(97, 98, 99));
     await expect(mobileAttachmentHashes({ ...prepared, draftAttachments: [] })()).rejects.toThrow();
   });
+
+  it("hashes small and large local files directly and rejects missing or resized files", async () => {
+    const small = Uint8Array.of(10, 20, 30, 40);
+    const large = new Uint8Array(1024 * 1024 + 5).fill(77);
+    const smallUri = "file:///cache/mail-small.bin";
+    const largeUri = "file:///cache/mail-large.bin";
+    native.files.set(smallUri, small);
+    native.files.set(largeUri, large);
+
+    expect(await hasher.hashLocalAttachmentFile(smallUri, small.byteLength)).toBe(digest(small));
+    expect(await hasher.hashLocalAttachmentFile(largeUri, large.byteLength)).toBe(digest(large));
+    await expect(hasher.hashLocalAttachmentFile(smallUri, small.byteLength + 1)).rejects.toThrow();
+    await expect(hasher.hashLocalAttachmentFile("file:///cache/missing.bin", 4)).rejects.toThrow();
+  });
 });

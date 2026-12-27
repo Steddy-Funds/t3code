@@ -52,7 +52,8 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { assetEnvironment } from "../../state/assets";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
-import { serverEnvironment } from "../../state/server";
+import { identityEnvironment, serverEnvironment } from "../../state/server";
+import * as signedMessages from "../../state/signedMessages";
 import { environmentSession } from "../../state/session";
 import { environmentThreadShells } from "../../state/threads";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
@@ -61,6 +62,7 @@ import { mailboxEnvironment, mailboxStateAtom, type MailboxState } from "./mailb
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
 import { MailConversation } from "./MailConversation";
+import { MailSigningBanner } from "./MailSigningBanner";
 import { readMailDraft } from "./mailDraft";
 import { MailPinsProvider } from "./MailPinsProvider";
 import { MailQuestions } from "./MailQuestions";
@@ -1773,5 +1775,195 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
         .querySelector<HTMLElement>('[role="radio"][aria-label="Always"]')!
         .getAttribute("aria-selected"),
     ).toBe("true");
+  });
+
+  it("renders signing failure retry actions, hides Send unsigned on strict hosts, warns on untrusted keys, and shows signedOnly wait detail", async () => {
+    const recipientEnv = EnvironmentId.make("env-mail-strict");
+    const mail = makeMailDetail({
+      origin: {
+        arrivedOver: { via: "this_machine", machine: "desk" },
+        claimed: {
+          environmentId: recipientEnv,
+          machine: "office",
+          origin: "internal",
+          thread: { threadId: ThreadId.make("thread-strict"), title: "Strict thread" },
+        },
+      },
+      messages: [
+        {
+          id: msgId(1),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Confirm?",
+          files: [],
+        },
+        {
+          id: msgId(2),
+          seq: 2,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "mobile",
+          reply: { ...EMPTY_MAIL_REPLY, text: "Yes" },
+          delivery: {
+            reached: "not_yet",
+            waits: {
+              reason: "signed_only",
+              thread: { environmentId: recipientEnv, threadId: ThreadId.make("thread-strict") },
+              signedOnly: { reason: "unknown_key" },
+            },
+          },
+        },
+      ],
+    });
+
+    vi.spyOn(signedMessages, "useMobileSigningKeysLoadState").mockReturnValue({
+      status: "ready",
+      state: {
+        supported: true,
+        biometricAvailable: false,
+        keys: [
+          {
+            fingerprint: "1111222233334444555566667777888899990000",
+            keyId: "6666777788889999",
+            person: "Akiva",
+            github: "sircoolness",
+            createdAt: AT,
+            publicKey: "-----BEGIN PGP PUBLIC KEY BLOCK-----",
+            requireAuthentication: false,
+          },
+        ],
+        defaultFingerprint: "1111222233334444555566667777888899990000",
+        projectKeyOverrides: {},
+        pendingProofs: [],
+      },
+    });
+    const makeSigningRegistry = (signedMessagesOnly: boolean) => {
+      const reg = makeRegistry({
+        knownEnvironments: [{ environmentId: recipientEnv, label: "Office" }],
+      });
+      const config = {
+        cwd: "/tmp",
+        keybindingsConfigPath: "/tmp/kb.json",
+        keybindings: [],
+        issues: [],
+        providers: [],
+        availableEditors: [],
+        settings: { ...DEFAULT_SERVER_SETTINGS, signedMessagesOnly },
+        environment: {
+          environmentId: recipientEnv,
+          label: "Office",
+          platform: { os: "linux", arch: "x64" },
+          serverVersion: "1.0.0",
+          capabilities: {
+            repositoryIdentity: true,
+            signedMessages: true,
+            mailboxSignedReplies: true,
+          },
+        },
+      } as unknown as ServerConfig;
+      const configAtom = serverEnvironment.configValueAtom(recipientEnv);
+      reg.ensureNode(configAtom).setInitialValue(config);
+      reg.mount(configAtom);
+      const rosterAtom = identityEnvironment.rosterValue(recipientEnv);
+      reg.ensureNode(rosterAtom).setInitialValue({ people: [], keys: [], loadedAt: AT } as never);
+      reg.mount(rosterAtom);
+      return reg;
+    };
+    let registry = makeSigningRegistry(false);
+
+    // 1. Permissive host with signing failure: shows Retry, Send unsigned, and Dismiss.
+    const retry = vi.fn();
+    const dismiss = vi.fn();
+    const dispatch = vi.fn();
+    const mockNav = makeTestNavigation({ navigate: vi.fn(), dispatch });
+    const dom = await renderNode(
+      <NavigationContext value={mockNav}>
+        <MailSigningBanner
+          environmentId={ENV}
+          mails={[mail]}
+          signing={{ error: "Touch ID canceled", retry, dismiss }}
+        />
+      </NavigationContext>,
+      registry,
+    );
+    expect(dom.textContent).toContain("Couldn't sign: Touch ID canceled");
+    const tryAgain = dom.querySelector<HTMLElement>('[role="button"][aria-label="Try again"]');
+    const sendUnsigned = dom.querySelector<HTMLElement>(
+      '[role="button"][aria-label="Send unsigned"]',
+    );
+    const dismissBtn = dom.querySelector<HTMLElement>('[role="button"][aria-label="Dismiss"]');
+    expect(tryAgain).not.toBeNull();
+    expect(sendUnsigned).not.toBeNull();
+    expect(dismissBtn).not.toBeNull();
+    await act(async () => {
+      tryAgain!.click();
+      sendUnsigned!.click();
+      dismissBtn!.click();
+    });
+    expect(retry).toHaveBeenNthCalledWith(1, false);
+    expect(retry).toHaveBeenNthCalledWith(2, true);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+
+    // 2. Permissive host with untrusted key and no error: shows untrusted warning.
+    const untrustedDom = await renderNode(
+      <NavigationContext value={mockNav}>
+        <MailSigningBanner
+          environmentId={ENV}
+          mails={[mail]}
+          signing={{ error: undefined, retry, dismiss }}
+        />
+      </NavigationContext>,
+      registry,
+    );
+    await flushMicrotasks(5);
+    expect(untrustedDom.textContent).toContain("Signing with an untrusted key");
+
+    // 3. Strict host with signing failure: hides Send unsigned.
+    registry = makeSigningRegistry(true);
+    const strictFailDom = await renderNode(
+      <NavigationContext value={mockNav}>
+        <MailSigningBanner
+          environmentId={ENV}
+          mails={[mail]}
+          signing={{ error: "Touch ID canceled", retry, dismiss }}
+        />
+      </NavigationContext>,
+      registry,
+    );
+    expect(strictFailDom.querySelector('[role="button"][aria-label="Send unsigned"]')).toBeNull();
+    expect(strictFailDom.querySelector('[role="button"][aria-label="Try again"]')).not.toBeNull();
+
+    // 4. Strict host with untrusted key and no error: shows blocked alert + Identity button.
+    const strictBlockedDom = await renderNode(
+      <NavigationContext value={mockNav}>
+        <MailSigningBanner
+          environmentId={ENV}
+          mails={[mail]}
+          signing={{ error: undefined, retry, dismiss }}
+        />
+      </NavigationContext>,
+      registry,
+    );
+    await flushMicrotasks(5);
+    const identityBtn = strictBlockedDom.querySelector<HTMLElement>(
+      '[role="button"][aria-label="Identity"]',
+    );
+    expect(identityBtn).not.toBeNull();
+    await act(async () => {
+      identityBtn!.click();
+    });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+
+    // 5. DeliveryWaitLine appends mobile signedOnly rejection detail when reason !== "unsigned".
+    const waitDom = await renderNode(
+      <NavigationContext value={mockNav}>
+        <MailConversation control={makeControl(mail)} machine="desk" />
+      </NavigationContext>,
+      registry,
+    );
+    expect(waitDom.textContent).toContain("·");
+    expect(waitDom.textContent).toContain("Your signing key is not pinned on this server.");
   });
 });

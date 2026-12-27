@@ -7,16 +7,21 @@ import {
   fileAttachmentTooLargeMessage,
   runAttachmentUploadCycle,
 } from "@t3tools/client-runtime/state/attachments";
+import { MessageSigner } from "@t3tools/client-runtime/platform";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   type MailFile,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-react-native";
 
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { hashLocalAttachmentFile } from "../../lib/attachmentHashes";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { attachmentEnvironment } from "../../state/attachments";
 import { environmentPresentations } from "../../state/presentation";
@@ -112,7 +117,25 @@ export async function uploadMailFile({
     },
     { reportFailure: false, ...(signal === undefined ? {} : { signal }) },
   );
-  if (added._tag === "Success") return added.value;
+  if (added._tag === "Success") {
+    if (serverConfig.environment.capabilities.mailboxSignedReplies === true) {
+      const context = await Effect.runPromise(
+        AtomRegistry.getResult(appAtomRegistry, connectionAtomRuntime),
+      );
+      const signer = Context.getOrElse(
+        context,
+        MessageSigner.MessageSigner,
+        () => MessageSigner.unavailable,
+      );
+      if (signer !== MessageSigner.unavailable) {
+        const sha256 = await hashLocalAttachmentFile(file.uri, file.sizeBytes).catch(() => null);
+        if (sha256 !== added.value.sha256) {
+          throw translatableError(msg("The file changed before it could be signed."));
+        }
+      }
+    }
+    return added.value;
+  }
   deletePendingAttachmentUpload({
     registry: appAtomRegistry,
     remove: attachmentEnvironment.remove,

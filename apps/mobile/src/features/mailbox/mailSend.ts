@@ -1,4 +1,5 @@
-import type { Marked } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage, type Marked } from "@t3tools/client-runtime/errors";
+import { isMessageSigningFailedError } from "@t3tools/client-runtime/signed-message-ui";
 import { bundleVoiceOwnerKey } from "@t3tools/client-runtime/state/mailBundle";
 import { mailReplyVoiceOwnerKey } from "@t3tools/client-runtime/state/mailDictation";
 import {
@@ -8,6 +9,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, MailDetail, MailId, MailReply, MailSurface } from "@t3tools/contracts";
+import { getMessages } from "gt-react-native";
 import { useSyncExternalStore } from "react";
 
 import { uuidv4 } from "../../lib/uuid";
@@ -69,6 +71,23 @@ const sender = createMailSender({
   ),
   newId: uuidv4,
   withMarkedCopies: withMobileMarkedCopies,
+  signReplies: async (environmentId, entries) => {
+    const signed = await runAtomCommand(
+      appAtomRegistry,
+      mailboxEnvironment.signReplies,
+      { environmentId, input: entries },
+      { reportFailure: false },
+    );
+    if (signed._tag === "Success") return { _tag: "Success", value: signed.value };
+    const error = squashAtomCommandFailure(signed);
+    if (isMessageSigningFailedError(error)) {
+      return {
+        _tag: "SigningFailed",
+        message: errorDisplayMessage(error, await getMessages()) ?? error.message,
+      };
+    }
+    return { _tag: "Failure", error };
+  },
   postReply: async (ref, message) =>
     toOutcome(
       await runAtomCommand(
@@ -274,7 +293,8 @@ export const sendMailReply = (
   mail: MailDetail,
   lastSeen: number,
   typed: MailReply,
-): Promise<MailSendResult> => sender.sendMailReply(ref, mail, lastSeen, typed);
+  sendUnsigned = false,
+): Promise<MailSendResult> => sender.sendMailReply(ref, mail, lastSeen, typed, sendUnsigned);
 
 export const sendMailBatch = sender.sendMailBatch;
 

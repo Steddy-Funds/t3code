@@ -62,6 +62,7 @@ import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPr
 import { whenVoiceOwnerIdle } from "../../voice-input/VoiceInputProvider";
 import { mailboxEnvironment } from "../mailboxState";
 import { toUploadFiles } from "../MailComposer";
+import { MailSigningBanner } from "../MailSigningBanner";
 import {
   notifyUnsavedSpokenWords,
   openMailForVoice,
@@ -420,6 +421,12 @@ export function MailBundleComposer(props: {
             onDismiss={control.dismissNotice}
           />
         ) : null}
+
+        <MailSigningBanner
+          environmentId={environmentId}
+          mails={rows.flatMap((row) => (row.detail === null ? [] : [row.detail]))}
+          signing={control.signing}
+        />
 
         <BundleCommentStrip control={control} trailing={questionCount} />
         {control.comments.length > 0 ? null : questionCount}

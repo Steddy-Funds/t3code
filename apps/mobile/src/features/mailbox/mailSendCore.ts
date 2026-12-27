@@ -1,4 +1,5 @@
 import { errorI18nMessage, type Marked } from "@t3tools/client-runtime/errors";
+import type { MailReplyToSign } from "@t3tools/client-runtime/operations";
 import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   type EnvironmentId,
@@ -7,6 +8,7 @@ import {
   MailId,
   MailMessageId,
   MailReply,
+  MailReplyInput,
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
@@ -16,12 +18,7 @@ import { replyProblem } from "./mailReplyProblem";
 import { isSelectedMailKey } from "./mailRouteParams";
 import { type KeptPerMail, mailKey, type MailRef } from "./mailStorage";
 
-export const OneMailSchema = Schema.Struct({
-  mailId: MailId,
-  messageId: MailMessageId,
-  lastSeen: Schema.Number,
-  reply: MailReply,
-});
+export const OneMailSchema = MailReplyInput.fields.mails.value;
 export type OneMail = typeof OneMailSchema.Type;
 
 export const UnclearSendSchema = Schema.Struct({
@@ -146,10 +143,16 @@ export type MailDelayResult =
 
 export type MailSendResult =
   | { readonly state: "sent" }
+  | { readonly state: "signing_failed"; readonly message: string }
   | { readonly state: "sending" }
   | { readonly state: "moved_on"; readonly newest: number; readonly mailId?: MailId | null }
   | { readonly state: "unclear"; readonly what: "reply" | "done" }
   | { readonly state: "refused"; readonly why: Marked; readonly mailId?: MailId | null };
+
+export type MailSignOutcome =
+  | { readonly _tag: "Success"; readonly value: ReadonlyArray<OneMail> }
+  | { readonly _tag: "SigningFailed"; readonly message: string }
+  | { readonly _tag: "Failure"; readonly error: unknown };
 
 export type MailCommandOutcome<Value> =
   | { readonly _tag: "Success"; readonly value: Value }
@@ -166,6 +169,10 @@ export interface MailSenderDeps {
     readonly messages: MailDetail["messages"];
     readonly reply: MailReply;
   }) => Promise<MailReply>;
+  readonly signReplies?: (
+    environmentId: EnvironmentId,
+    entries: ReadonlyArray<MailReplyToSign>,
+  ) => Promise<MailSignOutcome>;
   readonly postReply: (
     ref: MailRef,
     message: OneMail,
@@ -316,7 +323,7 @@ function refusal(error: unknown): Extract<MailSendResult, { state: "moved_on" | 
 }
 
 type PostResult =
-  | Exclude<MailSendResult, { state: "sent" | "sending" }>
+  | Exclude<MailSendResult, { state: "sent" | "sending" | "signing_failed" }>
   | { readonly state: "taken"; readonly held: MailHeldResult }
   | { readonly state: "undecided"; readonly mailId: MailId | null; readonly why: Marked };
 
@@ -478,16 +485,40 @@ export function createMailSender(deps: MailSenderDeps) {
     return false;
   };
 
+  const signPrepared = async (
+    environmentId: EnvironmentId,
+    prepared: ReadonlyArray<MailReplyToSign>,
+    sendUnsigned: boolean,
+  ): Promise<
+    | { readonly ok: true; readonly mails: ReadonlyArray<OneMail> }
+    | { readonly ok: false; readonly result: MailSendResult }
+  > => {
+    if (sendUnsigned || deps.signReplies === undefined) {
+      return {
+        ok: true,
+        mails: prepared.map(({ mail, ...entry }) => ({ ...entry, mailId: mail.id })),
+      };
+    }
+    const signed = await deps.signReplies(environmentId, prepared);
+    if (signed._tag === "Success") return { ok: true, mails: signed.value };
+    if (signed._tag === "SigningFailed") {
+      return { ok: false, result: { state: "signing_failed", message: signed.message } };
+    }
+    return { ok: false, result: refusal(signed.error) };
+  };
+
   const sendMailReply = (
     ref: MailRef,
     mail: MailDetail,
     lastSeen: number,
     typed: MailReply,
+    sendUnsigned = false,
   ): Promise<MailSendResult> => {
     if (deps.unclearBatchSends !== undefined) {
       return sendMailBatch({
         environmentId: ref.environmentId,
         entries: [{ mail, lastSeen, reply: typed }],
+        sendUnsigned,
       });
     }
     return allAtATime<MailSendResult>([ref], "answer", async () => {
@@ -538,19 +569,29 @@ export function createMailSender(deps: MailSenderDeps) {
 
         const typedProblem = replyProblem(mail.messages, typed);
         if (typedProblem !== null) return { state: "refused", why: typedProblem };
-        const message: OneMail = {
+        const withCopies = await deps.withMarkedCopies({
+          environmentId: ref.environmentId,
           mailId: ref.mailId,
-          messageId: MailMessageId.make(deps.newId()),
-          lastSeen,
-          reply: await deps.withMarkedCopies({
-            environmentId: ref.environmentId,
-            mailId: ref.mailId,
-            messages: mail.messages,
-            reply: typed,
-          }),
-        };
-        const problem = replyProblem(mail.messages, message.reply);
+          messages: mail.messages,
+          reply: typed,
+        });
+        const problem = replyProblem(mail.messages, withCopies);
         if (problem !== null) return { state: "refused", why: problem };
+        const signed = await signPrepared(
+          ref.environmentId,
+          [
+            {
+              mail,
+              messageId: MailMessageId.make(deps.newId()),
+              lastSeen,
+              reply: withCopies,
+            },
+          ],
+          sendUnsigned,
+        );
+        if (!signed.ok) return signed.result;
+        const [message] = signed.mails;
+        if (message === undefined) return { state: "refused", why: mailProblem(null) };
         sendsHere([message.messageId]);
         deps.unclearSends.write(key, { typed, message });
         await deps.unclearSends.flush();
@@ -571,11 +612,13 @@ export function createMailSender(deps: MailSenderDeps) {
     bundleId,
     entries,
     label = null,
+    sendUnsigned = false,
   }: {
     readonly environmentId: EnvironmentId;
     readonly bundleId?: string;
     readonly entries: ReadonlyArray<MailBatchEntry>;
     readonly label?: string | null;
+    readonly sendUnsigned?: boolean;
   }): Promise<MailSendResult> => {
     const first = entries[0];
     if (first === undefined) return Promise.resolve({ state: "sent" });
@@ -692,25 +735,28 @@ export function createMailSender(deps: MailSenderDeps) {
             return { state: "refused", mailId: entry.mail.id, why: problem };
           }
         }
-        const mails: Array<OneMail> = [];
+        const prepared: Array<MailReplyToSign> = [];
         for (const entry of entries) {
-          const message: OneMail = {
+          const withCopies = await deps.withMarkedCopies({
+            environmentId,
             mailId: entry.mail.id,
-            messageId: MailMessageId.make(deps.newId()),
-            lastSeen: entry.lastSeen,
-            reply: await deps.withMarkedCopies({
-              environmentId,
-              mailId: entry.mail.id,
-              messages: entry.mail.messages,
-              reply: entry.reply,
-            }),
-          };
-          const problem = replyProblem(entry.mail.messages, message.reply);
+            messages: entry.mail.messages,
+            reply: entry.reply,
+          });
+          const problem = replyProblem(entry.mail.messages, withCopies);
           if (problem !== null) {
             return { state: "refused", mailId: entry.mail.id, why: problem };
           }
-          mails.push(message);
+          prepared.push({
+            mail: entry.mail,
+            messageId: MailMessageId.make(deps.newId()),
+            lastSeen: entry.lastSeen,
+            reply: withCopies,
+          });
         }
+        const signed = await signPrepared(environmentId, prepared, sendUnsigned);
+        if (!signed.ok) return signed.result;
+        const { mails } = signed;
         sendsHere(mails.map(({ messageId }) => messageId));
         writeUnclear({ typed: typedBatch, mails });
         await batchStore?.flush();

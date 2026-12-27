@@ -193,6 +193,9 @@ type RawBundleBlocker =
       readonly description: string;
     };
 
+const signingDrafts = (sources: ReadonlyArray<BundleRowReplySource>) =>
+  sources.map(({ mail, draft, action }) => ({ id: mail.id, draft, action }));
+
 export interface BundleRowBridge {
   readonly settleBeforeSend: () => boolean;
   readonly hasPendingComment: () => boolean;
@@ -1339,8 +1342,30 @@ export function useMailBundle(
     });
   };
 
+  const [failed, setFailed] = useState<{
+    readonly message: string;
+    readonly mode: "normal" | "yes_all";
+    readonly snapshot: BundleSendSnapshot;
+    readonly drafts: ReturnType<typeof signingDrafts>;
+    readonly text: string;
+  } | null>(null);
+  if (
+    failed &&
+    (uploading ||
+      failed.text !== composerText ||
+      bundleSnapshotDrift(failed.snapshot, rows) !== null ||
+      !Equal.equals(failed.drafts, signingDrafts(sources)))
+  ) {
+    setFailed(null);
+  }
+
   const send = useStableCallback(
-    async (text?: string, mode: "normal" | "yes_all" = "normal", snapshot?: BundleSendSnapshot) => {
+    async (
+      text?: string,
+      mode: "normal" | "yes_all" = "normal",
+      snapshot?: BundleSendSnapshot,
+      retry?: { readonly drafts: ReturnType<typeof signingDrafts>; readonly unsigned: boolean },
+    ) => {
       const effectiveText = text ?? composerTextRef.current;
       if (
         !mountedRef.current ||
@@ -1380,6 +1405,11 @@ export function useMailBundle(
           openQuestions: row.openQuestions,
         };
       });
+      const drafts = signingDrafts(latestSources);
+      if (retry && !Equal.equals(drafts, retry.drafts)) {
+        setFailed(null);
+        return;
+      }
       const plan = mode === "yes_all" ? bundleYesAllPlan(latestSources) : null;
       if (mode === "yes_all" && plan === null) return;
 
@@ -1435,15 +1465,25 @@ export function useMailBundle(
       const allStayOpen = built.entries.every(({ mail, reply }) =>
         isPolicyOnlyReply(mail.messages, reply),
       );
-      settle(
-        await sendMailBatch({
-          environmentId,
-          bundleId: bundle.id,
-          entries: built.entries,
-          label: chipLabel,
-        }),
-        allStayOpen,
-      );
+      setFailed(null);
+      const result = await sendMailBatch({
+        environmentId,
+        bundleId: bundle.id,
+        entries: built.entries,
+        label: chipLabel,
+        sendUnsigned: retry?.unsigned ?? false,
+      });
+      if (result.state === "signing_failed") {
+        setFailed({
+          message: result.message,
+          mode,
+          snapshot: snapshot ?? captureSendSnapshot(),
+          drafts,
+          text: sharedOnScreen,
+        });
+        return;
+      }
+      settle(result, allStayOpen);
     },
   );
 
@@ -1536,6 +1576,18 @@ export function useMailBundle(
   return {
     environmentId,
     bundle,
+    signing: {
+      error: failed?.message,
+      retry: (unsigned: boolean) => {
+        if (failed) {
+          void send(composerText, failed.mode, failed.snapshot, {
+            drafts: failed.drafts,
+            unsigned,
+          });
+        }
+      },
+      dismiss: () => setFailed(null),
+    },
     rows,
     rowActions,
     allLoaded,

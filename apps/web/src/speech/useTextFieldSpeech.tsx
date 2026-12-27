@@ -8,6 +8,7 @@ import {
   ComposerSpeechControls,
 } from "~/components/chat/ComposerSpeechButton";
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
+import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useDictationShortcut } from "./useDictationShortcut";
@@ -15,17 +16,19 @@ import {
   useEnvironmentSpeechInput,
   type VoiceInputPersistentDraft,
 } from "./useEnvironmentSpeechInput";
+import { hasActiveVoiceInputMatching } from "./voiceInputSession";
 
 /** Binds dictation to a plain textarea draft; the shortcut targets it only while it has focus. */
 export function useTextFieldSpeech(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId?: ProjectId | null | undefined;
   readonly ownerKey: string;
+  readonly group?: string | undefined;
   readonly label?: string | null | undefined;
   readonly persistentDraft?: VoiceInputPersistentDraft | undefined;
   readonly text: string;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
-  readonly onTextChange: (text: string) => void;
+  readonly onTextChange: (text: string) => boolean | void;
   readonly disabled?: boolean | undefined;
 }) {
   const latest = useRef(input);
@@ -38,6 +41,7 @@ export function useTextFieldSpeech(input: {
     environmentId: input.environmentId,
     projectId: input.projectId,
     ownerKey: input.ownerKey,
+    group: input.group,
     label: input.label,
     persistentDraft: input.persistentDraft,
     disabled: input.disabled,
@@ -52,19 +56,27 @@ export function useTextFieldSpeech(input: {
       };
     },
     commitDraft: (text, selection) => {
-      latest.current.onTextChange(text);
+      const { ownerKey, group } = latest.current;
+      const kept = latest.current.onTextChange(text);
       window.requestAnimationFrame(() => {
         const field = latest.current.textareaRef.current;
         if (!field || !field.isConnected) return;
+        const isUserElsewhere =
+          group !== undefined &&
+          ((document.activeElement !== field && isEditableFocused()) ||
+            hasActiveVoiceInputMatching((other) => other !== ownerKey));
+        if (isUserElsewhere) return;
         field.focus({ preventScroll: true });
         field.setSelectionRange(selection.start, selection.end);
       });
+      return kept;
     },
   });
   const shortcutLabel = useDictationShortcut({
     keybindings,
     speech,
     disabled: input.disabled ?? false,
+    group: input.group,
     terminalOpen: false,
     modelPickerOpen: false,
     targetRef: input.textareaRef,
@@ -96,22 +108,28 @@ export function TextFieldSpeechControls({
           onSkipPostProcessing={speech.skipPostProcessing}
         />
       ) : null}
-      <VoiceInputSetup
-        environmentId={speech.transcriptionEnvironmentId}
-        open={speech.setup.open}
-        step={speech.setup.step}
-        status={speech.status}
-        model={speech.setup.model}
-        language={speech.setup.language}
-        downloading={speech.setup.downloading}
-        error={speech.setup.error}
-        onOpenChange={speech.setup.setOpen}
-        onRetryCatalog={speech.setup.retryCatalog}
-        onDownload={() => void speech.setup.download()}
-        onCancelDownload={() => void speech.setup.cancelDownload()}
-        onStartRecording={() => void speech.setup.startRecording()}
-      />
+      <TextFieldSpeechSetup speech={speech} />
     </>
+  );
+}
+
+export function TextFieldSpeechSetup({ speech }: { speech: TextFieldSpeech }) {
+  return (
+    <VoiceInputSetup
+      environmentId={speech.transcriptionEnvironmentId}
+      open={speech.setup.open}
+      step={speech.setup.step}
+      status={speech.status}
+      model={speech.setup.model}
+      language={speech.setup.language}
+      downloading={speech.setup.downloading}
+      error={speech.setup.error}
+      onOpenChange={speech.setup.setOpen}
+      onRetryCatalog={speech.setup.retryCatalog}
+      onDownload={() => void speech.setup.download()}
+      onCancelDownload={() => void speech.setup.cancelDownload()}
+      onStartRecording={() => void speech.setup.startRecording()}
+    />
   );
 }
 
@@ -125,9 +143,9 @@ export function TextFieldDictationCover({
   inset = "field",
   children,
 }: {
-  speech: TextFieldSpeech | undefined;
+  speech: Pick<TextFieldSpeech, "state" | "draftHadText" | "ownerKey"> | undefined;
   /** `field` lines the bars up with a Textarea's text; `flush` with a bare, unpadded textarea. */
-  inset?: "field" | "flush";
+  inset?: "field" | "field-with-end" | "flush";
   children: ReactNode;
 }) {
   const phase = speech?.state.phase;
@@ -135,7 +153,7 @@ export function TextFieldDictationCover({
   const covers =
     !hadText && (phase === "recording" || phase === "transcribing" || phase === "post-processing");
   const levelFloats =
-    inset === "field" && hadText && (phase === "recording" || phase === "transcribing");
+    inset !== "flush" && hadText && (phase === "recording" || phase === "transcribing");
   return (
     <div
       className={cn(
@@ -149,7 +167,8 @@ export function TextFieldDictationCover({
         <div
           className={cn(
             "pointer-events-none absolute inset-0 flex items-center",
-            inset === "field" ? "px-3" : "px-1",
+            inset === "flush" ? "px-1" : "px-3",
+            inset === "field-with-end" && (phase === "post-processing" ? "pe-24" : "pe-9"),
           )}
         >
           <ComposerDictationLevel ownerKey={speech.ownerKey} live={phase === "recording"} />

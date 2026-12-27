@@ -44,6 +44,7 @@ import {
 } from "../../ui/menu";
 import { Spinner } from "../../ui/spinner";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
+import { toastUnsavedWords } from "../mailDictation";
 import { MailIcon } from "../MailIcon";
 import { bundleVoiceOwnerKey } from "./mailBundle.logic";
 import {
@@ -51,7 +52,6 @@ import {
   type BundleFileEntry,
   type MailBundleControl,
   openBundleMailsOf,
-  toastUnsavedBundleWords,
   writeLoadedBundleSharedText,
 } from "./useMailBundle";
 
@@ -126,6 +126,7 @@ export function MailBundleComposer({
   const speech = useTextFieldSpeech({
     environmentId,
     ownerKey: hasLoadedOnce ? bundleOwnerKey : `${bundleOwnerKey}:loading`,
+    group: bundleOwnerKey,
     label: bundle.title,
     text: composerText,
     textareaRef,
@@ -147,7 +148,7 @@ export function MailBundleComposer({
           dictationSnapshotRef.current = { loadedMailIds, sharedText: text };
           const writtenIds = new Set(written.writtenIds);
           if (text !== "" && openMails.some(({ id }) => !writtenIds.has(id))) {
-            toastUnsavedBundleWords({
+            toastUnsavedWords({
               title: gt`Couldn't keep shared reply`,
               text,
               copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
@@ -155,7 +156,7 @@ export function MailBundleComposer({
           }
           return;
         }
-        toastUnsavedBundleWords({
+        toastUnsavedWords({
           title:
             written.reason === "too_long"
               ? gt`Couldn't save dictated reply: too long for one message`

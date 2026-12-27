@@ -12,7 +12,6 @@ import {
 } from "@t3tools/client-runtime/state/mailQuestions";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
-  MAIL_COMMENT_MAX_CHARS,
   MAIL_REPLY_MAX_CHARS,
   type MailAnswer,
   mailCardOf,
@@ -57,6 +56,8 @@ import {
   useOptionalMailCards,
 } from "../cards/MailCardsContext";
 import { DeliveryWaitLine, mailDeliveryWaits, MailUserMessage } from "../MailConversation";
+import { MailAnswerField } from "../MailAnswerField";
+import type { MailRef } from "../mailDraft";
 import { MailIcon } from "../MailIcon";
 import { MailPinsProvider, useMailPins } from "../MailPins";
 import { mailQuestionAnchor } from "../MailQuestionCount";
@@ -361,7 +362,8 @@ export function MailBundleItemRow({
           {complexAgentQuestions.map((question, index) => (
             <BundleComplexQuestion
               key={question.id}
-              environmentId={control.environmentId}
+              mailRef={{ environmentId: control.environmentId, mailId }}
+              mailTitle={row.summary.title}
               message={messageForQuestion(question.id)}
               question={question}
               place={
@@ -394,7 +396,8 @@ export function MailBundleItemRow({
           {policyQuestions.map((question, index) => (
             <BundleComplexQuestion
               key={question.id}
-              environmentId={control.environmentId}
+              mailRef={{ environmentId: control.environmentId, mailId }}
+              mailTitle={row.summary.title}
               message={messageForQuestion(question.id)}
               question={question}
               place={policyQuestions.length > 1 ? `${index + 1}/${policyQuestions.length}` : null}
@@ -730,7 +733,8 @@ function BundleRowNoteField({
 }
 
 function BundleComplexQuestion({
-  environmentId,
+  mailRef,
+  mailTitle,
   message,
   question,
   place,
@@ -739,7 +743,8 @@ function BundleComplexQuestion({
   disabled,
   setAnswer,
 }: {
-  readonly environmentId: MailBundleControl["environmentId"];
+  readonly mailRef: MailRef;
+  readonly mailTitle: string;
   readonly message: AgentMailMessage | undefined;
   readonly question: OpenMailQuestion;
   readonly place: string | null;
@@ -861,7 +866,7 @@ function BundleComplexQuestion({
                 <ChatMarkdown
                   text={preview}
                   cwd={undefined}
-                  environmentId={environmentId}
+                  environmentId={mailRef.environmentId}
                   lineBreaks
                   className="ps-8.5 pe-2 pb-1.5 text-xs text-foreground/70"
                 />
@@ -876,17 +881,12 @@ function BundleComplexQuestion({
         </p>
       ) : null}
       {question.allowCustomAnswer === true ? (
-        <div className="mt-2">
-          <Textarea
-            rows={1}
-            maxLength={MAIL_COMMENT_MAX_CHARS}
-            disabled={disabled}
-            aria-label={gt`Your answer to "${{ question: question.question }}"`}
-            placeholder={choices.length > 0 ? gt`Or type an answer…` : gt`Type an answer…`}
-            value={answer !== undefined && "typed" in answer ? answer.typed : ""}
-            onChange={({ target: { value } }) => setAnswer(value === "" ? null : { typed: value })}
-          />
-        </div>
+        <MailAnswerField
+          asked={{ mailRef, mailTitle, seq: message?.seq ?? 0, question }}
+          answer={answer}
+          disabled={disabled}
+          setAnswer={setAnswer}
+        />
       ) : null}
     </section>
   );

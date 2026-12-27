@@ -35,7 +35,8 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { stackedThreadToast, toastManager } from "../../ui/toast";
+import { toastManager } from "../../ui/toast";
+import { toastUnsavedWords, useToastLeftBeforeSending } from "../mailDictation";
 import { changeMailDraft, readMailDraft, resumeMailDraft, useLocalMailDrafts } from "../mailDraft";
 import {
   finishMailBatch,
@@ -264,35 +265,6 @@ export function writeLoadedBundleSharedText({
   return { ok: true, writtenIds: loaded.map(({ mailId }) => mailId) };
 }
 
-export function toastUnsavedBundleWords({
-  title,
-  text,
-  copyLabel,
-}: {
-  readonly title: string;
-  readonly text: string;
-  readonly copyLabel: string;
-}): void {
-  const toastId = toastManager.add(
-    stackedThreadToast({
-      type: "warning",
-      title,
-      description: text,
-      timeout: 0,
-      actionProps: {
-        children: copyLabel,
-        onClick: () => {
-          void navigator.clipboard
-            ?.writeText(text)
-            .then(() => toastManager.close(toastId))
-            .catch(() => undefined);
-        },
-      },
-      data: { fullDescription: true },
-    }),
-  );
-}
-
 export type MailBundleControl = ReturnType<typeof useMailBundle>;
 
 export function useMailBundle(
@@ -304,6 +276,7 @@ export function useMailBundle(
   const m = useMessages();
   const attachFiles = useAttachMailFiles();
   const toastUnclear = useToastUnclearMailSend(true);
+  const toastLeftBeforeSending = useToastLeftBeforeSending();
   const registry = useContext(RegistryContext);
   const mailIds = bundle.mails.map(({ id }) => id);
   const mailIdsKey = JSON.stringify([environmentId, mailIds]);
@@ -363,7 +336,7 @@ export function useMailBundle(
       remaining.some(({ id }) => !syncedMailIdsRef.current.has(id)) &&
       !isAnyMailSending(environmentId, mailIds)
     ) {
-      toastUnsavedBundleWords({
+      toastUnsavedWords({
         title: gt`Couldn't keep shared reply`,
         text: unsaved,
         copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
@@ -1125,16 +1098,10 @@ export function useMailBundle(
       text: string,
       mode: "normal" | "yes_all" = "normal",
       snapshot?: BundleSendSnapshot,
-      offscreenSaved = true,
+      offscreenSaved: boolean = true,
     ) => {
       if (!mountedRef.current) {
-        toastManager.add({
-          type: "info",
-          title: gt`Nothing was sent`,
-          description: offscreenSaved
-            ? gt`You left "${{ bundle: bundle.title }}" before dictation finished. Your words were kept in the draft.`
-            : gt`You left "${{ bundle: bundle.title }}" before dictation finished.`,
-        });
+        toastLeftBeforeSending({ title: bundle.title, areWordsKept: offscreenSaved });
         return;
       }
       if (!canReply || awayReason !== null || uploads.length > 0) return;

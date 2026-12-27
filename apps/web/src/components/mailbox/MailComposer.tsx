@@ -33,7 +33,7 @@ import { ComposerPanel, useComposerPanelFill } from "../composer/ComposerPanel";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { MailCommentStrip } from "./MailCommentStrip";
-import { bundleVoiceOwnerKey } from "./bundle/mailBundle.logic";
+import { useSpokenReply } from "./mailDictation";
 import { readMailDraft, type MailRef } from "./mailDraft";
 import { MailQuestionCount } from "./MailQuestionCount";
 import { useMailTextCommentsSettlement } from "./MailTextComments";
@@ -55,13 +55,17 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const textComments = useMailTextCommentsSettlement();
   const locked = sending || !canReply;
   const questionCount = <MailQuestionCount control={control} />;
-  const openBundleId = control.mail.status.state === "open" ? control.mail.bundle?.id : undefined;
+  const { ownerKey, persistentDraft } = useSpokenReply({
+    mailRef,
+    mail: control.mail,
+    isTheirs: control.usersTurn,
+  });
   const speech = useTextFieldSpeech({
     environmentId: mailRef.environmentId,
-    ownerKey:
-      openBundleId === undefined
-        ? JSON.stringify(["mail-reply", mailRef.environmentId, mailRef.mailId])
-        : bundleVoiceOwnerKey(mailRef.environmentId, openBundleId),
+    ownerKey,
+    group: ownerKey,
+    label: control.mail.title,
+    persistentDraft,
     text,
     textareaRef,
     onTextChange: control.setText,

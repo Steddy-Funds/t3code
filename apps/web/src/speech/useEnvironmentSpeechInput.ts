@@ -56,10 +56,12 @@ import {
   IDLE_VOICE_STATE,
   presentVoiceOwner,
   useRetainedVoiceInputSession,
+  useVoiceInputBusyOutside,
   useVoiceInputSessionActivity,
   useVoiceInputSessionSnapshot,
   type VoiceInputSessionActivity,
   type VoiceInputTarget,
+  voiceStateOf,
 } from "./voiceInputSession";
 
 /** A product name, shown untranslated. */
@@ -102,8 +104,9 @@ type DraftInput = {
 
 export type VoiceInputPersistentDraft = {
   readonly readStoredText: () => string | null;
-  readonly commitStoredText: (text: string) => void;
+  readonly commitStoredText: (text: string) => boolean | void;
   readonly open: () => void;
+  readonly endsOnLeave?: boolean;
 };
 
 type HookInput = {
@@ -116,6 +119,7 @@ type HookInput = {
   readonly projectId?: ProjectId | null | undefined;
   readonly projectName?: string | null | undefined;
   readonly ownerKey: string;
+  readonly group?: string | null | undefined;
   readonly disabled?: boolean | undefined;
   /**
    * Until a destination is chosen, voice input is offered and its first gesture opens Voice
@@ -217,6 +221,49 @@ export function useVoiceTranscriptionDestination() {
   };
 }
 
+function useSpeechStatusProbe(prepared: PreparedConnection | null) {
+  const [status, setStatus] = useState<{
+    readonly prepared: PreparedConnection;
+    readonly value: EnvironmentSpeechStatus | null;
+  } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- probes the chosen environment's speech status once its connection is available
+  useEffect(() => {
+    if (!prepared) return;
+    let disposed = false;
+    void probeSpeechStatus(prepared)
+      .then((value) => {
+        if (!disposed) setStatus({ prepared, value });
+      })
+      .catch(() => {
+        if (!disposed) setStatus({ prepared, value: null });
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [prepared]);
+  return [status, setStatus] as const;
+}
+
+const browserRecordsVoice = () =>
+  typeof navigator !== "undefined" &&
+  Boolean(navigator.mediaDevices?.getUserMedia) &&
+  typeof AudioWorkletNode !== "undefined";
+
+export function useVoiceInputOffered(group: string): boolean {
+  const { prepared, grantId, cloudProvider, onDevice, localDefaultEnvironmentId } =
+    useVoiceTranscriptionDestination();
+  const [status] = useSpeechStatusProbe(cloudProvider ? null : prepared);
+  const isBusyOutside = useVoiceInputBusyOutside(group);
+  const destinationReady =
+    grantId === null
+      ? Boolean(localDefaultEnvironmentId)
+      : onDevice === true ||
+        (prepared !== null &&
+          (cloudProvider !== undefined ||
+            (status?.prepared === prepared && status.value?.supported !== false)));
+  return destinationReady && !isBusyOutside && browserRecordsVoice();
+}
+
 const selectPreview = (activity: VoiceInputSessionActivity) => activity.preview;
 const selectLevel = (activity: VoiceInputSessionActivity) => activity.level;
 
@@ -240,10 +287,6 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const originatingConnection = Option.getOrNull(usePreparedConnection(input.environmentId));
   const canCleanUp = useEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope);
   const cleanupPrepared = canCleanUp && draftSupportsCleanup ? originatingConnection : null;
-  const [status, setStatus] = useState<{
-    readonly prepared: PreparedConnection;
-    readonly value: EnvironmentSpeechStatus | null;
-  } | null>(null);
   const [setup, setSetup] = useState(INITIAL_SETUP);
   const [previousDestination, setPreviousDestination] = useState({ prepared, grantId });
   const [previousOwner, setPreviousOwner] = useState({
@@ -278,7 +321,13 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     input.ownerKey,
     selectLevel,
   );
-  const state = owns ? snapshot.state : IDLE_VOICE_STATE;
+  const state = voiceStateOf(snapshot, input.ownerKey);
+  const isSiblingBusy =
+    !owns &&
+    input.group != null &&
+    snapshot.target?.group === input.group &&
+    voiceInputBlocksSubmission(snapshot.state);
+  const groupState = owns || isSiblingBusy ? snapshot.state : IDLE_VOICE_STATE;
   const retryingDictation =
     state.phase === "error" &&
     state.errorCode === "transcription-failed" &&
@@ -287,7 +336,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     ? Boolean(snapshot.target?.attachRecording)
     : !retryingDictation && rawAudioChoice === true && input.acceptsAudio === true;
   // One microphone: another draft's recording leaves this editor without voice input until it ends.
-  const busyElsewhere = !owns && voiceInputBlocksSubmission(snapshot.state);
+  const busyElsewhere = !owns && !isSiblingBusy && voiceInputBlocksSubmission(snapshot.state);
 
   const startRequestRef = useRef(0);
   const grantedPressRef = useRef<{ readonly owner: string; readonly settle: () => void } | null>(
@@ -334,21 +383,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     [input.ownerKey, input.presented],
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- probes the chosen environment's speech status once its connection is available
-  useEffect(() => {
-    if (rawAudio || !prepared || cloudProvider) return;
-    let disposed = false;
-    void probeSpeechStatus(prepared)
-      .then((value) => {
-        if (!disposed) setStatus({ prepared, value });
-      })
-      .catch(() => {
-        if (!disposed) setStatus({ prepared, value: null });
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [prepared, cloudProvider, rawAudio]);
+  const [status, setStatus] = useSpeechStatusProbe(rawAudio || cloudProvider ? null : prepared);
   const currentStatus = !cloudProvider && status?.prepared === prepared ? status.value : null;
   const setupModelId = setup.model?.id;
 
@@ -393,9 +428,15 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   }, [input.ownerKey, input.disabled, session]);
 
   const submitAfterDictation = useStableCallback((submit: (text: string) => void) => {
-    if (latestRef.current.input.disabled || state.phase === "preparing") return;
-    if (!session || !voiceInputBlocksSubmission(state)) {
+    if (latestRef.current.input.disabled || groupState.phase === "preparing") return;
+    if (!session || !voiceInputBlocksSubmission(groupState)) {
       submit(latestRef.current.input.readDraft().text);
+      return;
+    }
+    if (isSiblingBusy && session.ownerKey !== null) {
+      session.queueSubmission(session.ownerKey, () =>
+        submit(latestRef.current.input.readDraft().text),
+      );
       return;
     }
     session.queueSubmission(latestRef.current.input.ownerKey, submit);
@@ -442,6 +483,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         : null,
       label: latestRef.current.input.label ?? null,
       persistent: persistent !== null,
+      endsOnLeave: persistent?.endsOnLeave ?? false,
+      group: latestRef.current.input.group ?? null,
       open: persistent?.open ?? null,
       waitForSubmission: latestRef.current.input.waitForSubmission,
       waitForDraft: (signal) =>
@@ -452,12 +495,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         return text == null ? null : { text, selection: { start: text.length, end: text.length } };
       },
       commitDraft: (text, selection) => {
-        if (!live()) {
-          persistent?.commitStoredText(text);
-          return;
-        }
+        if (!live()) return persistent?.commitStoredText(text);
         if (latestRef.current.input.disabled) return;
-        latestRef.current.input.commitDraft(text, selection);
+        return latestRef.current.input.commitDraft(text, selection);
       },
       readContext: () => (live() ? readContext() : startContext),
     };
@@ -596,7 +636,10 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   );
 
   const start = useStableCallback(async () => {
-    if (latestRef.current.input.disabled || (session && voiceInputBlocksSubmission(session.state)))
+    if (
+      latestRef.current.input.disabled ||
+      (session && !isSiblingBusy && voiceInputBlocksSubmission(session.state))
+    )
       return;
     if (session !== destinationSession && session?.state.phase === "error") session.cancel();
     if (rawAudio) {
@@ -733,12 +776,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
             (status?.prepared === prepared && status.value?.supported !== false)));
   const { inline: inlineSetup, ...setupState } = setup;
   return {
-    available:
-      (rawAudio || destinationReady) &&
-      !busyElsewhere &&
-      typeof navigator !== "undefined" &&
-      Boolean(navigator.mediaDevices?.getUserMedia) &&
-      typeof AudioWorkletNode !== "undefined",
+    available: (rawAudio || destinationReady) && !busyElsewhere && browserRecordsVoice(),
     status: currentStatus,
     transcriptionEnvironmentId: destination.environmentId,
     transcriptionEnvironmentLabel: destination.label,
@@ -777,11 +815,12 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     level,
     recordingStartedAt: owns ? snapshot.recordingStartedAt : null,
     draftHadText: owns && snapshot.draftHadText,
-    preparing: state.phase === "preparing",
+    preparing: groupState.phase === "preparing",
     busyElsewhere,
-    blocksSubmission: voiceInputBlocksSubmission(state),
+    blocksSubmission: voiceInputBlocksSubmission(groupState),
     freezesEditor:
-      voiceInputBlocksSubmission(state) && (!input.allowDraftEdits || snapshot.sendPending),
+      (voiceInputBlocksSubmission(state) && !input.allowDraftEdits) ||
+      (voiceInputBlocksSubmission(groupState) && snapshot.sendPending),
     start,
     rawAudio,
     prewarm: useStableCallback(() => {
@@ -817,6 +856,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         setSetup(INITIAL_SETUP);
       }
       if (owns) session?.cancel();
+      else session?.cancelNext(input.ownerKey);
     }),
     skipPostProcessing: useStableCallback(() => {
       if (owns) session?.skipPostProcessing();

@@ -377,6 +377,7 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 import { codeIntelHandlers } from "./wsHandlers/codeIntel.ts";
 import { computeActorOf, computeHandlers } from "./wsHandlers/compute.ts";
+import { fireHandlers } from "./wsHandlers/fire.ts";
 import { machineHandlers } from "./wsHandlers/machine.ts";
 import { mailboxHandlers } from "./wsHandlers/mailbox.ts";
 import { threadBudgetHandlers } from "./wsHandlers/threadBudgets.ts";
@@ -3934,6 +3935,7 @@ const layerWsRpc = (
           ...(yield* servedSitesHandlers),
           ...(yield* Identity.identityHandlers),
           ...(yield* mailboxHandlers(currentSession)),
+          ...fireHandlers,
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),

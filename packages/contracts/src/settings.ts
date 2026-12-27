@@ -699,6 +699,9 @@ export const ClientSettingsSchema = Schema.Struct({
   speechCorrectionWord: SpeechCorrectionCue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   // A locale code or "system". Open string so new locales and downgrades need no migration.
   language: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("en"))),
+  fireEnvironmentId: Schema.NullOr(EnvironmentId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   snapShotEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   snapShotIncludeAccessibility: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
@@ -1606,6 +1609,13 @@ export const MailboxSettings = Schema.Struct({
 });
 export type MailboxSettings = typeof MailboxSettings.Type;
 
+export const FireSettings = Schema.Struct({
+  modelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+});
+export type FireSettings = typeof FireSettings.Type;
+
 export const DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT = 500;
 export const MAX_WORKFLOW_SKIPPED_RUNS_KEPT = 10_000;
 const WorkflowSkippedRunsKept = Schema.Int.check(
@@ -2010,6 +2020,7 @@ export const ServerSettings = Schema.Struct({
   servedSites: ServedSitesSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   signedMessagesOnly: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   mailbox: MailboxSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  fire: FireSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2546,6 +2557,9 @@ export const ServerSettingsPatch = Schema.Struct({
       screenerThreadId: Schema.optionalKey(mailboxSettingsFields.screenerThreadId),
       spendGuidelinesPath: Schema.optionalKey(mailboxSettingsFields.spendGuidelinesPath),
     }),
+  ),
+  fire: Schema.optionalKey(
+    Schema.Struct({ modelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)) }),
   ),
   worktreeCleanup: Schema.optionalKey(
     Schema.NullOr(

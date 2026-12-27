@@ -1,6 +1,9 @@
 package expo.modules.t3voicetranscription
 
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.time.TimeSource
@@ -18,6 +21,47 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+
+internal const val WAV_HEADER_BYTES = 44
+private const val WAV_SAMPLE_RATE_HZ = 16000
+private const val WAV_CHANNELS = 1
+private const val WAV_BITS_PER_SAMPLE = 16
+private const val WAV_BYTE_RATE = WAV_SAMPLE_RATE_HZ * WAV_CHANNELS * (WAV_BITS_PER_SAMPLE / 8)
+private const val WAV_BLOCK_ALIGN = WAV_CHANNELS * (WAV_BITS_PER_SAMPLE / 8)
+private const val MAX_WAV_DATA_BYTES = 0xFFFF_FFFFL - 36L
+
+internal fun wavHeader(dataBytes: Long): ByteArray {
+  val clamped = dataBytes.coerceIn(0L, MAX_WAV_DATA_BYTES)
+  val chunkSize = clamped + 36L
+  return ByteBuffer.allocate(WAV_HEADER_BYTES)
+    .order(ByteOrder.LITTLE_ENDIAN)
+    .put('R'.code.toByte())
+    .put('I'.code.toByte())
+    .put('F'.code.toByte())
+    .put('F'.code.toByte())
+    .putInt(chunkSize.toInt())
+    .put('W'.code.toByte())
+    .put('A'.code.toByte())
+    .put('V'.code.toByte())
+    .put('E'.code.toByte())
+    .put('f'.code.toByte())
+    .put('m'.code.toByte())
+    .put('t'.code.toByte())
+    .put(' '.code.toByte())
+    .putInt(16)
+    .putShort(1)
+    .putShort(WAV_CHANNELS.toShort())
+    .putInt(WAV_SAMPLE_RATE_HZ)
+    .putInt(WAV_BYTE_RATE)
+    .putShort(WAV_BLOCK_ALIGN.toShort())
+    .putShort(WAV_BITS_PER_SAMPLE.toShort())
+    .put('d'.code.toByte())
+    .put('a'.code.toByte())
+    .put('t'.code.toByte())
+    .put('a'.code.toByte())
+    .putInt(clamped.toInt())
+    .array()
+}
 
 internal interface PcmCaptureSource {
   val capacityBytes: Int
@@ -63,7 +107,7 @@ internal class LivePcmCapture(
       var result = runCatching {
         source.start()
         writeCapture(seconds, onFinished)
-        requireCompleteAudio(bytes > 0 && file.length() == bytes) {
+        requireCompleteAudio(bytes > 0 && file.length() == WAV_HEADER_BYTES + bytes) {
           "The microphone did not finish its captured audio."
         }
       }
@@ -120,39 +164,48 @@ internal class LivePcmCapture(
   private suspend fun captureChunks(seconds: Double, chunks: Channel<ByteArray>) {
     val buffer = ByteArray(3200)
     var drained = 0
-    file.outputStream().use { stream ->
-      while (true) {
-        currentCoroutineContext().ensureActive()
-        val draining = stopping || bytes >= seconds * 32000
-        val count = source.read(buffer, !draining)
-        requireCompleteAudio(count in 0..buffer.size && count % 2 == 0) {
-          "The microphone returned incomplete audio."
-        }
-        if (count == 0) {
-          requireCompleteAudio(draining) { "The microphone stopped supplying audio." }
-          break
-        }
-        if (draining) {
-          drained += count
-          requireCompleteAudio(drained <= source.capacityBytes + buffer.size) {
-            "The microphone audio queue did not drain."
+    RandomAccessFile(file, "rw").use { raf ->
+      raf.setLength(0L)
+      raf.write(wavHeader(0L))
+      try {
+        while (true) {
+          currentCoroutineContext().ensureActive()
+          val draining = stopping || bytes >= seconds * 32000
+          val count = source.read(buffer, !draining)
+          requireCompleteAudio(count in 0..buffer.size && count % 2 == 0) {
+            "The microphone returned incomplete audio."
           }
+          if (count == 0) {
+            requireCompleteAudio(draining) { "The microphone stopped supplying audio." }
+            break
+          }
+          if (draining) {
+            drained += count
+            requireCompleteAudio(drained <= source.capacityBytes + buffer.size) {
+              "The microphone audio queue did not drain."
+            }
+          }
+          raf.write(buffer, 0, count)
+          // Keep draining the microphone while inference starts or applies backpressure.
+          if (!chunks.trySend(buffer.copyOf(count)).isSuccess) {
+            throw VoiceTranscriptionException(
+              "audio-overflow",
+              "Speech recognition fell behind capture."
+            )
+          }
+          bytes += count
+          var peak = 0
+          for (i in 0 until count step 2) {
+            val sample = ((buffer[i].toInt() and 255) or (buffer[i + 1].toInt() shl 8)).toShort()
+            peak = maxOf(peak, abs(sample.toInt()))
+          }
+          metering = if (peak == 0) -160.0 else 20 * log10(peak / 32768.0)
         }
-        stream.write(buffer, 0, count)
-        // Keep draining the microphone while inference starts or applies backpressure.
-        if (!chunks.trySend(buffer.copyOf(count)).isSuccess) {
-          throw VoiceTranscriptionException(
-            "audio-overflow",
-            "Speech recognition fell behind capture."
-          )
+      } finally {
+        if (bytes > 0L) {
+          raf.seek(0L)
+          raf.write(wavHeader(bytes))
         }
-        bytes += count
-        var peak = 0
-        for (i in 0 until count step 2) {
-          val sample = ((buffer[i].toInt() and 255) or (buffer[i + 1].toInt() shl 8)).toShort()
-          peak = maxOf(peak, abs(sample.toInt()))
-        }
-        metering = if (peak == 0) -160.0 else 20 * log10(peak / 32768.0)
       }
     }
   }

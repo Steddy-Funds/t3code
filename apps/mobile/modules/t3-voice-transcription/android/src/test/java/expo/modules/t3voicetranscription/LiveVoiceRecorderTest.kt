@@ -2,6 +2,7 @@ package expo.modules.t3voicetranscription
 
 import android.content.Context
 import android.media.AudioRecord
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.facebook.react.bridge.BridgeReactContext
 import expo.modules.kotlin.AppContext
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -72,7 +74,7 @@ class LiveVoiceRecorderTest {
           pipe,
           "reader"
         )
-        val file = File.createTempFile("recorder-stop-test-", ".pcm")
+        val file = File.createTempFile("recorder-stop-test-", ".wav")
         val capture = LivePcmCapture(source, file, pipe, testScheduler.timeSource)
         val recorder = LiveVoiceRecorder(context, appContext, this) {}
         ReflectionHelpers.setField(recorder, "capture", capture)
@@ -100,6 +102,43 @@ class LiveVoiceRecorderTest {
           recorder.sharedObjectDidRelease()
           file.delete()
         }
+      }
+    }
+  }
+
+  @Test fun liveCaptureWritesWavThatRetryDecodingReadsBack() = runTest {
+    withAppContext { context, appContext ->
+      val recorder = LiveVoiceRecorder(context, appContext, this) {}
+      try {
+        recorder.prepare()
+        assertTrue(recorder.uri?.endsWith(".wav") == true)
+      } finally {
+        recorder.sharedObjectDidRelease()
+      }
+
+      val source = Source()
+      val pipe = PcmPipe.open()
+      val file = File.createTempFile("recorder-wav-retry-", ".wav", context.cacheDir)
+      val first = ByteArray(3200) { (it % 251).toByte() }
+      val tail = byteArrayOf(11, 22, 33, 44, 55, 66)
+      val capture = LivePcmCapture(source, file, pipe, testScheduler.timeSource)
+      try {
+        capture.start(this, 300.0) {}
+        source.reading.receive()
+        source.chunks.send(first)
+        source.reading.receive()
+        val stopped = async(start = CoroutineStart.UNDISPATCHED) { capture.stop() }
+        source.chunks.send(tail)
+        stopped.await()
+
+        val decoded = withRecordedPcm(context, Uri.fromFile(file).toString()) { pcm ->
+          pcm.readBytes()
+        }
+        assertArrayEquals(first + tail, decoded)
+      } finally {
+        capture.cancel()
+        pipe.close()
+        file.delete()
       }
     }
   }

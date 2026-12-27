@@ -65,7 +65,7 @@ class LivePcmCaptureTest {
   @Test fun transcribesDuringCaptureAndDrainsTheShortTailAfterStop() = runTest {
     val source = Source()
     val output = Output()
-    val file = File.createTempFile("live-capture-test-", ".pcm")
+    val file = File.createTempFile("live-capture-test-", ".wav")
     val first = ByteArray(3200) { (it % 251).toByte() }
     val tail = byteArrayOf(1, 2, 3, 4, 5, 6)
     val capture = LivePcmCapture(source, file, output, testScheduler.timeSource)
@@ -100,7 +100,7 @@ class LivePcmCaptureTest {
       )
       assertEquals("Opening. Repeat. Repeat. 中間。 End.", text)
       assertArrayEquals(first + tail, output.bytes.toByteArray())
-      assertArrayEquals(first + tail, file.readBytes())
+      assertArrayEquals(wavHeader((first.size + tail.size).toLong()) + first + tail, file.readBytes())
     } finally {
       capture.cancel()
       file.delete()
@@ -112,7 +112,7 @@ class LivePcmCaptureTest {
       val early = failure == "early"
       val source = Source()
       val output = Output().apply { unread = failure == "unread" }
-      val file = File.createTempFile("live-capture-test-", ".pcm")
+      val file = File.createTempFile("live-capture-test-", ".wav")
       val capture = LivePcmCapture(source, file, output, testScheduler.timeSource)
       try {
         capture.start(this, if (early) 300.0 else 0.1) {}
@@ -144,7 +144,7 @@ class LivePcmCaptureTest {
   @Test fun durationLimitDrainsQueuedPcmBeforeReleasingTheMicrophone() = runTest {
     val source = Source()
     val output = Output()
-    val file = File.createTempFile("live-capture-test-", ".pcm")
+    val file = File.createTempFile("live-capture-test-", ".wav")
     val expected = ByteArray(6400) { (it % 251).toByte() } + byteArrayOf(42, 0)
     val capture = LivePcmCapture(source, file, output, testScheduler.timeSource)
     val stopped = CompletableDeferred<Unit>()
@@ -155,7 +155,7 @@ class LivePcmCaptureTest {
       capture.start(this, 0.1) { stopped.complete(Unit) }
       stopped.await()
       assertTrue(source.released)
-      assertEquals(expected.size.toLong(), file.length())
+      assertEquals(WAV_HEADER_BYTES + expected.size.toLong(), file.length())
       capture.awaitFinished()
       assertArrayEquals(expected, output.bytes.toByteArray())
     } finally {
@@ -168,7 +168,7 @@ class LivePcmCaptureTest {
     for (phase in listOf("prepared", "reading", "writing")) {
       val source = Source()
       val output = Output(if (phase == "writing") CompletableDeferred() else null)
-      val file = File.createTempFile("live-capture-test-", ".pcm")
+      val file = File.createTempFile("live-capture-test-", ".wav")
       val capture = LivePcmCapture(source, file, output, testScheduler.timeSource)
       try {
         if (phase != "prepared") {

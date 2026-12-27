@@ -66,7 +66,7 @@ internal class LiveVoiceRecorder(
       check(recorder.state == AudioRecord.STATE_INITIALIZED) { "The microphone could not prepare." }
       val output = PcmPipe.open()
       try {
-        val file = File.createTempFile("dictation-live-", ".pcm", context.cacheDir)
+        val file = File.createTempFile("dictation-live-", ".wav", context.cacheDir)
         capture = LivePcmCapture(
           object : PcmCaptureSource {
             override val capacityBytes = capacity

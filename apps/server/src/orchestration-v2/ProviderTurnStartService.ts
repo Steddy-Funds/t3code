@@ -1447,6 +1447,7 @@ export const layer: Layer.Layer<
       }
       if (
         !computeBinding &&
+        !providerMessage.fired &&
         providerMessage.attachments.length === 0 &&
         providerMessage.text.trimStart().startsWith("/")
       ) {
@@ -2012,8 +2013,7 @@ export const layer: Layer.Layer<
       // session holds none of the conversation: compacting it would summarize nothing.
       if (
         session.injectHistory === undefined &&
-        providerMessage.attachments.length === 0 &&
-        providerMessage.text.trim().toLowerCase() === "/compact" &&
+        isCompactionCommandMessage(providerMessage) &&
         handoffs.some(
           (handoff) =>
             handoff.strategy === "full_thread_summary" &&

@@ -129,6 +129,7 @@ import {
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -554,13 +555,26 @@ function messageMarks(
   signature: MessageSignature | undefined,
   clientSurface: ClientSurface | undefined,
   scheduledTaskTemplateSignature?: MessageSignature | undefined,
+  fired?: true | undefined,
 ) {
   return {
+    ...(fired && { fired }),
     ...(signature === undefined ? {} : { signature }),
     ...(scheduledTaskTemplateSignature === undefined ? {} : { scheduledTaskTemplateSignature }),
     ...(clientSurface === undefined ? {} : { clientSurface }),
   };
 }
+
+const isUserContribution = (message: OrchestrationV2ConversationMessage) =>
+  (message.createdBy === "user" &&
+    message.scheduledTaskId === undefined &&
+    message.notification === undefined) ||
+  message.context?.records.some(
+    (record) =>
+      record.kind === "quote" &&
+      "request" in record &&
+      (record.fired !== undefined || record.forwardedFire === true),
+  );
 
 const withoutSenderMarks = <
   C extends { readonly context?: OrchestrationMessageContext | undefined },
@@ -965,6 +979,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
       return command.parentThreadId;
     case "secret_request.record":
     case "link_request.record":
+    case "thread.fire.record":
+    case "thread.fire.retire":
     case "thread.budget.write":
     case "thread.budget-lines.write":
     case "thread.pause.add":
@@ -3927,7 +3943,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : { idleCompaction: queuedMessage.idleCompaction }),
         }),
         ...(freshContext ? { freshContext: true } : {}),
-        ...messageMarks(queuedMessage.signature, queuedMessage.clientSurface),
+        ...messageMarks(
+          queuedMessage.signature,
+          queuedMessage.clientSurface,
+          undefined,
+          queuedMessage.fired,
+        ),
         providerThreadId: queuedProviderThread.id,
         inputIntent: "queued_turn",
         status: "completed",
@@ -3989,7 +4010,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     ...(message.linkedSender === undefined
                       ? {}
                       : { linkedSender: message.linkedSender }),
-                    ...messageMarks(message.signature, message.clientSurface),
+                    ...messageMarks(
+                      message.signature,
+                      message.clientSurface,
+                      undefined,
+                      message.fired,
+                    ),
                     inputIntent: "queued_turn" as const,
                     startedAt: now,
                     completedAt: now,
@@ -5421,6 +5447,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     if (delegatedFrom?.priority) inheritedTags.push(THREAD_PRIORITY_TAGS[delegatedFrom.priority]);
     const thread: OrchestrationV2AppThread = {
+      ...(command.fired && { fired: command.fired }),
       createdBy: command.createdBy,
       creationSource: command.creationSource,
       id: command.threadId,
@@ -5914,17 +5941,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-    origin: "direct" | "side-chat" | "auto-settle" = "direct",
+    origin: "direct" | "side-chat" | "auto-settle" | "fire-retire" = "direct",
   ) {
-    const thread = yield* projectionStore.getThread(command.threadId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new OrchestratorProjectionError({
-            threadId: command.threadId,
-            cause,
-          }),
-      ),
-    );
+    const retired =
+      origin === "fire-retire"
+        ? yield* getProjectionWithPendingEvents(command.threadId, events)
+        : null;
+    const thread =
+      retired?.thread ??
+      (yield* projectionStore.getThread(command.threadId).pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorProjectionError({
+              threadId: command.threadId,
+              cause,
+            }),
+        ),
+      ));
     if (thread.deletedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -6192,14 +6225,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
     if (command.type === "thread.settle") {
-      const projection = yield* loadProjectionForCommand(
-        command,
-        ["runs", "runtimeRequests", "providerThreads", "turnItems"],
-        {
-          turnItemTypes: ["command_execution", "dynamic_tool", "subagent"],
-          turnItemStatuses: ["pending", "running", "waiting"],
-        },
-      );
+      const projection =
+        retired ??
+        (yield* loadProjectionForCommand(
+          command,
+          ["runs", "runtimeRequests", "providerThreads", "turnItems"],
+          {
+            turnItemTypes: ["command_execution", "dynamic_tool", "subagent"],
+            turnItemStatuses: ["pending", "running", "waiting"],
+          },
+        ));
       if (
         command.expectedLatestRunId !== undefined &&
         projection.runs.reduce<OrchestrationV2Run | undefined>(
@@ -6270,7 +6305,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : awaitedSessionWorkExists
               ? "is still running background agents or commands, and settling would end them. Wait for them to finish, or press Stop, then settle."
               : null;
-      if (blocker !== null) {
+      if (blocker !== null && !retired) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -6278,7 +6313,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
-      for (const request of pendingRequests) {
+      for (const request of retired ? [] : pendingRequests) {
         yield* dispatchRuntimeRequestRespond(
           {
             type: "runtime-request.respond",
@@ -7390,7 +7425,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         case "thread.unarchive":
           return "thread.unarchived" as const;
         case "thread.settle":
-          return "thread.settled" as const;
+          return origin === "fire-retire"
+            ? ("thread.metadata-updated" as const)
+            : ("thread.settled" as const);
         case "thread.unsettle":
           return "thread.unsettled" as const;
         case "thread.snooze":
@@ -9290,7 +9327,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> & {
+      readonly fired?: true;
+    },
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
@@ -10249,6 +10288,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       matchedChecked?.templateOnly === true
         ? matchedChecked.signature
         : existingSteerMessage?.scheduledTaskTemplateSignature,
+      command.fired ?? existingSteerMessage?.fired,
     );
     const sourcePlanProjection =
       command.sourcePlanRef === undefined
@@ -15676,7 +15716,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedMessage.idleCompaction === undefined
         ? {}
         : { idleCompaction: queuedMessage.idleCompaction }),
-      ...messageMarks(queuedMessage.signature, queuedMessage.clientSurface),
+      ...messageMarks(
+        queuedMessage.signature,
+        queuedMessage.clientSurface,
+        undefined,
+        queuedMessage.fired,
+      ),
       forceRestart: false,
     });
   });
@@ -16119,6 +16164,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const {
       signature: _oldSignature,
       clientSurface: _oldSurface,
+      fired: _oldFire,
       ...unmarkedQueuedMessage
     } = queuedMessage;
     const { followsThreadSelection: _followsThreadSelection, ...pinnedMessage } =
@@ -16139,6 +16185,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {
             context: {
               ...baseContext,
+              records: baseContext.records.map((record) => {
+                if (
+                  record.kind !== "quote" ||
+                  !("request" in record) ||
+                  (!record.fired && !record.forwardedFire)
+                )
+                  return record;
+                const { fired: _fired, forwardedFire: _forwardedFire, ...quote } = record;
+                return quote;
+              }),
               ...(resetLength ? { typedLength: 0 } : {}),
               ...(editedByAgent ? { editedByAgent: true as const } : {}),
             },
@@ -16163,6 +16219,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const {
         signature: _oldItemSignature,
         clientSurface: _oldItemClientSurface,
+        fired: _oldItemFire,
         ...unmarkedQueuedTurnItem
       } = queuedTurnItem;
       yield* emitEvent({
@@ -20726,7 +20783,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const initialMessage = threadCreateInitialMessage(command);
         if (initialMessage !== undefined) {
           cancelUnsettledEffects = yield* dispatchMessage(
-            withoutSenderMarks(initialMessage),
+            withoutSenderMarks({
+              ...initialMessage,
+              ...(command.fired?.messageId === initialMessage.messageId && {
+                fired: true as const,
+              }),
+            }),
             events,
             effects,
           );
@@ -20948,6 +21010,107 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             reason: "Thread deleted.",
           },
         };
+      }
+      case "thread.fire.record": {
+        const { thread } = yield* loadProjectionForCommand(command, []);
+        if (!thread.fired || thread.deletedAt !== null) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "This fired thread no longer exists.",
+          });
+        }
+        const { delivery, replaces, leftRunning } = command;
+        const previous = thread.fired.deliveries.find((item) => item.id === delivery.id);
+        if (previous && previous.state !== "held" && !leftRunning) break;
+        const deliveries = thread.fired.deliveries.map((item) => {
+          if (leftRunning) {
+            return item.id === replaces && item.movedTo === delivery.id
+              ? { ...item, leftRunning }
+              : item;
+          }
+          if (item.id === delivery.id) return delivery;
+          if (item.id !== replaces || delivery.state !== "sent") return item;
+          return {
+            ...item,
+            state: "moved" as const,
+            movedTo: delivery.id,
+          };
+        });
+        if (!previous) deliveries.push(delivery);
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          occurredAt: yield* DateTime.now,
+          payload: { ...thread, fired: { ...thread.fired, deliveries } },
+        });
+        break;
+      }
+      case "thread.fire.retire": {
+        const { thread, messages, runtimeRequests } = yield* loadProjectionForCommand(
+          command,
+          ["messages", "runtimeRequests"],
+          { messageRoles: ["user"] },
+        );
+        if (
+          thread.deletedAt !== null ||
+          thread.archivedAt !== null ||
+          thread.fired ||
+          !messages.some(
+            (message) => message.id === command.messageId && message.createdBy === "agent",
+          ) ||
+          messages.some(
+            (message) => message.id !== command.messageId && isUserContribution(message),
+          ) ||
+          runtimeRequests.some(
+            (request) => request.answers !== undefined || request.feedback !== undefined,
+          )
+        )
+          break;
+        const { commandId, threadId, to } = command;
+        const reason = `The user moved this message to ${formatThreadLink(to, to.title)}.`;
+        cancelUnsettledEffects = yield* dispatchThreadStop(
+          { type: "thread.stop", commandId, threadId, reason },
+          events,
+          effects,
+        );
+        yield* dispatchThreadMutation(
+          { type: "thread.settle", commandId, threadId },
+          events,
+          effects,
+          "fire-retire",
+        );
+        const now = yield* DateTime.now;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`turn-item:${commandId}`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: yield* nextTurnItemOrdinal({ thread }),
+            status: "completed",
+            title: "Message moved",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "system_notice",
+            message: reason,
+          },
+        });
+        break;
       }
       case "thread.budget.write": {
         const { thread } = yield* loadProjectionForCommand(command, []);
@@ -21621,6 +21784,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           pendingRestartStop !== undefined ||
           isUnobservedAcknowledgement(command) ||
           command.type === "thread.background-work.settle" ||
+          command.type === "thread.fire.retire" ||
+          command.type === "thread.fire.record" ||
           // A stale visit changes no read state.
           command.type === "thread.visit" ||
           // A read can answer a watch again before a push's reopen lands; nothing is left to clear.

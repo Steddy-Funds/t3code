@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   OrchestrationV2ShellStreamItem as ShellStreamItemSchema,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -375,6 +376,23 @@ describe("omitOlderSettledShells", () => {
   const omit = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
     omitOlderSettledShells({ threads, snapshotSequence: 7, now });
 
+  it("does not let recent fires displace ordinary settled rows, and still pages an all-fired shelf", () => {
+    const fires = Array.from({ length: 26 }, (_, index) =>
+      row(`fire-${index}`, index / 10, {
+        fired: {
+          messageId: MessageId.make(`message-${index}`),
+          firedAt: DateTime.formatIso(now),
+          deliveries: [],
+        },
+      }),
+    );
+    const regular = Array.from({ length: 5 }, (_, index) => row(`ordinary-${index}`, index + 3));
+    const mixed = omit([...fires, ...regular]);
+    expect(mixed.threads.filter((thread) => !thread.fired)).toEqual(regular);
+    expect(mixed.olderSettled.counts).toEqual([]);
+    expect(omit(fires).threads).toEqual(fires.slice(0, 25));
+  });
+
   it("keeps the 25 newest settled threads and counts the rest per project", () => {
     const sideChat = row("side-chat", 0, {
       lineage: {
@@ -388,6 +406,13 @@ describe("omitOlderSettledShells", () => {
       ...newest,
       sideChat,
       row("old", 30),
+      row("older-fire", 31, {
+        fired: {
+          messageId: MessageId.make("fired-message"),
+          firedAt: DateTime.formatIso(now),
+          deliveries: [],
+        },
+      }),
       row("b-old", 40),
       row("unsettled", null),
     ]);
@@ -502,8 +527,9 @@ describe("omitOlderSettledShells", () => {
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
           listShellIndex: Effect.succeed(
-            all.map((thread) => ({
+            all.map(({ fired, ...thread }) => ({
               ...thread,
+              ...(fired && { fired: true as const }),
               pinnedAt: null,
               snoozedUntil: null,
               mayBeLive: false,

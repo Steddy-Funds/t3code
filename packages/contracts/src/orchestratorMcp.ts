@@ -71,6 +71,7 @@ import {
   Quote,
   QuoteRequest,
   SignedMessageSubmission,
+  SignedOnlyRejection,
   Signer,
 } from "./signedMessage.ts";
 
@@ -599,6 +600,7 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Present only on backgrounded threads. */
   backgrounded: Schema.optional(Schema.Literal(true)),
+  fired: Schema.optional(Schema.Literal(true)),
   /** Present only while load management has the thread paused. */
   loadPaused: Schema.optional(Schema.Literal(true)),
   budgetStop: OrchestratorMcpBudgetStop,
@@ -709,6 +711,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Present only on backgrounded threads. */
   backgrounded: Schema.optional(Schema.Literal(true)),
+  fired: Schema.optional(Schema.Literal(true)),
   /** Present only while load management has the thread paused. */
   loadPaused: Schema.optional(Schema.Literal(true)),
   budgetStop: OrchestratorMcpBudgetStop,
@@ -1472,5 +1475,6 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
     ]),
     message: Schema.String,
     dueAbove: Schema.optional(ThreadBudgetDueAbove),
+    signedOnly: Schema.optional(SignedOnlyRejection),
   },
 ) {}

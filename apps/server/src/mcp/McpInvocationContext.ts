@@ -35,6 +35,7 @@ const ALL_MCP_CAPABILITIES = [
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 
 export interface McpThreadCaller {
+  readonly fired?: true;
   readonly computeRevision?: number;
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
@@ -301,6 +302,12 @@ export const hiddenWithoutTalkTo = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || (scope.thread !== undefined && scope.talkto === true);
+};
+
+export const onlyInFiredThreads = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.thread?.fired === true;
 };
 
 export const onlyWhereMailIsScreened = (): boolean => {

@@ -80,11 +80,13 @@ export function isProviderSignOutPrompt(message: {
 }
 
 export function isNativeMaintenanceCommand(message: {
+  readonly fired?: true | undefined;
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
 }): boolean {
   return (
+    !message.fired &&
     message.attachments.length === 0 &&
     ["/compact", "/logout"].includes(message.text.trim().toLowerCase())
   );

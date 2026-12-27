@@ -259,6 +259,7 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
     matches: Schema.Array(
       Schema.Struct({
         threadId: OrchestrationThreadSearchMatch.fields.threadId,
+        fired: Schema.optional(Schema.Literal(true)),
         projectId: OrchestrationThreadSearchMatch.fields.projectId,
         title: Schema.String,
         link: Schema.optional(Schema.String),

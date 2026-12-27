@@ -525,6 +525,7 @@ function ProjectDetail({
                 ) : null}
                 {!hasMultiple ? (
                   <SharedTooltipTrigger
+                    onlyWhenTruncated
                     render={<span className="block truncate" />}
                     label={<TooltipPath>{firstMember.workspaceRoot}</TooltipPath>}
                   >
@@ -543,6 +544,7 @@ function ProjectDetail({
                     className="flex min-w-0 flex-col gap-1.5 @min-[36rem]/settings-row:flex-row @min-[36rem]/settings-row:items-center @min-[36rem]/settings-row:justify-between @min-[36rem]/settings-row:gap-3"
                   >
                     <SharedTooltipTrigger
+                      onlyWhenTruncated
                       render={
                         <span className="min-w-0 max-w-full truncate text-xs text-muted-foreground/80" />
                       }

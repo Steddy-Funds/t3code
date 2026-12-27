@@ -379,6 +379,7 @@ function GitActionProgressButtonContent({
       >
         <div className="min-h-0 overflow-hidden">
           <SharedTooltipTrigger
+            onlyWhenTruncated
             render={
               <p className="truncate pt-0.5 text-left text-2xs font-normal text-muted-foreground" />
             }
@@ -415,6 +416,7 @@ function GitActionSuccessButtonContent({ success }: { success: InlineGitActionSu
       >
         <div className="min-h-0 overflow-hidden">
           <SharedTooltipTrigger
+            onlyWhenTruncated
             render={
               <p className="truncate pt-0.5 text-left text-2xs font-normal text-muted-foreground" />
             }
@@ -727,6 +729,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                   <currentPublishProvider.Icon className="size-3.5 shrink-0" />
                   {publishHost && (
                     <SharedTooltipTrigger
+                      onlyWhenTruncated
                       render={<span className="truncate" />}
                       label={publishHost}
                     >
@@ -1718,6 +1721,7 @@ function CheckoutGitActionsControl({
             </Popover>
           ) : (
             <SharedTooltipTrigger
+              onlyWhenTruncated
               render={
                 <ThreadDetailsControl
                   data-toolbar-control=""
@@ -1825,6 +1829,7 @@ function CheckoutGitActionsControl({
               </span>
               {changesBaseLabel ? (
                 <SharedTooltipTrigger
+                  onlyWhenTruncated
                   render={
                     <span className="pointer-events-auto min-w-0 truncate font-normal text-muted-foreground" />
                   }

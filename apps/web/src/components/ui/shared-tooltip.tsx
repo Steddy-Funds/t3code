@@ -37,7 +37,30 @@ const REOPEN_WINDOW_MS = 400;
 // Time to travel from the trigger into a hoverable popup.
 const CLOSE_GRACE_MS = 100;
 
+type TruncationTarget = boolean | ((anchor: HTMLElement) => HTMLElement | null);
+
+function shouldShowLabel(anchor: HTMLElement, onlyWhenTruncated: TruncationTarget | undefined) {
+  if (!onlyWhenTruncated) return true;
+  const label = typeof onlyWhenTruncated === "function" ? onlyWhenTruncated(anchor) : anchor;
+  if (!label || (label.textContent?.trim() && !label.innerText.trim())) return true;
+  const clipped = (node: HTMLElement) =>
+    node.scrollWidth > node.clientWidth ||
+    (node.scrollHeight > node.clientHeight && node.classList.value.includes("line-clamp-"));
+  return (
+    clipped(label) ||
+    Array.from(
+      label.querySelectorAll<HTMLElement>(
+        ".truncate, .text-ellipsis, [class*=':sr-only'], [data-overflow], input, [data-composer-control-label], [class*='line-clamp-']",
+      ),
+    ).some(
+      (node) =>
+        node.hasAttribute("data-overflow") || clipped(node) || node.getClientRects().length === 0,
+    )
+  );
+}
+
 interface SharedTooltipContent {
+  readonly onlyWhenTruncated?: TruncationTarget | undefined;
   readonly render: () => ReactNode;
   /** Comparable key that changes whenever `render()` output changes while open. */
   readonly contentKey?: unknown;
@@ -195,15 +218,22 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       if (!current.current) flushSync(() => commit({ ...next, open: false }));
       const open = current.current?.open === true;
       const reopen = performance.now() - lastClosedAt.current < REOPEN_WINDOW_MS;
+      const reveal = (candidate: SharedTooltipState) => {
+        if (shouldShowLabel(candidate.anchor, candidate.onlyWhenTruncated)) {
+          commit(candidate);
+        } else if (current.current?.open) {
+          closeNow(current.current.anchor);
+        }
+      };
       if (immediate || open || reopen) {
-        commit(next);
+        reveal(next);
         return;
       }
       pending.current = next;
       timer.current = setTimeout(() => {
         const next = pending.current;
         pending.current = null;
-        if (next) commit(next);
+        if (next) reveal(next);
       }, OPEN_DELAY_MS);
     };
     const hover: SharedTooltipApi["hover"] = (anchor, content, onHover) => {
@@ -551,6 +581,7 @@ export function SharedTooltipTrigger({
   render,
   children,
   label,
+  onlyWhenTruncated,
   side = "top",
   align,
   sideOffset,
@@ -563,6 +594,7 @@ export function SharedTooltipTrigger({
   render: ReactElement;
   children?: ReactNode;
   label: ReactNode;
+  onlyWhenTruncated?: TruncationTarget | undefined;
   side?: SharedTooltipContent["side"];
   align?: SharedTooltipContent["align"];
   sideOffset?: SharedTooltipContent["sideOffset"];
@@ -576,6 +608,7 @@ export function SharedTooltipTrigger({
   const tooltip = useSharedTooltip(
     {
       render: () => label,
+      onlyWhenTruncated,
       contentKey: label,
       side,
       collisionAvoidance,
@@ -589,7 +622,17 @@ export function SharedTooltipTrigger({
   );
   if (tooltip) return withSharedTooltip(render, tooltip, children);
   return (
-    <Tooltip disabled={inactive}>
+    <Tooltip
+      disabled={inactive}
+      onOpenChange={(open, details) => {
+        if (
+          open &&
+          details.trigger instanceof HTMLElement &&
+          !shouldShowLabel(details.trigger, onlyWhenTruncated)
+        )
+          details.cancel();
+      }}
+    >
       <TooltipTrigger render={render}>{children}</TooltipTrigger>
       <TooltipPopup
         side={side}

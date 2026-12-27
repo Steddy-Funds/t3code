@@ -25,6 +25,7 @@ import {
 import {
   Fragment,
   type Ref,
+  type RefCallback,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   memo,
@@ -156,6 +157,9 @@ export interface BranchToolbarHandle {
 }
 
 interface BranchToolbarProps {
+  controlRef?: RefCallback<HTMLElement> | undefined;
+  controlHidden?: boolean;
+  linksOnly?: boolean;
   layout?: "composer" | "panel";
   panelSection?: "all" | "machine" | "workspace" | "branch";
   /** Marks the machine row's icon with local checkout or worktree, for when no workspace row shows. */
@@ -163,7 +167,7 @@ interface BranchToolbarProps {
   /** The machine row is hidden, so the workspace row shows even for a folder with no worktrees. */
   machineRowHidden?: boolean;
   forceNewWorktree?: boolean;
-  ref?: Ref<BranchToolbarHandle>;
+  ref?: Ref<BranchToolbarHandle> | undefined;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   projectId: ProjectId;
@@ -258,6 +262,10 @@ interface RunContextSelectorProps {
   onAddToMachine: (environmentId: EnvironmentId) => void;
 }
 
+function contextLabel(icon: HTMLElement) {
+  return icon.parentElement?.querySelector<HTMLElement>("[data-composer-label-motion]") ?? null;
+}
+
 const RunContextSelector = memo(function RunContextSelector({
   mode = "toolbar",
   badgeWorkspaceMode = false,
@@ -343,6 +351,11 @@ const RunContextSelector = memo(function RunContextSelector({
   };
   const workspaceIcon = (
     <SharedTooltipTrigger
+      onlyWhenTruncated={
+        showEnvironmentIndicator || (isPanel && (forceNewWorktree || workspacePath))
+          ? false
+          : contextLabel
+      }
       render={<span className="inline-flex shrink-0" />}
       label={
         isPanel
@@ -358,6 +371,7 @@ const RunContextSelector = memo(function RunContextSelector({
   const environmentIcon = (
     <SharedTooltipTrigger
       render={<span className="relative inline-flex shrink-0" />}
+      onlyWhenTruncated={badgeWorkspaceMode ? false : contextLabel}
       label={badgeWorkspaceMode ? `${machineLabel} · ${workspaceLabel}` : machineLabel}
     >
       {autoEnvironmentLabel ? (
@@ -808,6 +822,9 @@ function useLabelsOverflow(): readonly [
 }
 
 export const BranchToolbar = memo(function BranchToolbar({
+  controlRef,
+  controlHidden,
+  linksOnly,
   layout = "composer",
   panelSection = "all",
   badgeWorkspaceMode = false,
@@ -962,7 +979,14 @@ export const BranchToolbar = memo(function BranchToolbar({
     // Thread details hides a block only when it is `:empty`, so skip the wrapper too.
     if (!showMachineRow && !showWorkspaceRow && !showBranchRow) return null;
     return (
-      <div className="flex w-full flex-col" data-thread-panel-run-context>
+      <div
+        ref={showWorkspaceRow ? controlRef : undefined}
+        className={cn("flex w-full flex-col", showWorkspaceRow && controlHidden && "invisible")}
+        data-thread-panel-run-context
+        data-workspace-for={
+          showWorkspaceRow && isServerThread ? JSON.stringify([environmentId, threadId]) : undefined
+        }
+      >
         {showMachineRow ? (
           <RunContextSelector
             {...runContextProps}
@@ -982,6 +1006,10 @@ export const BranchToolbar = memo(function BranchToolbar({
         {showBranchRow ? (
           <BranchToolbarBranchSelector
             displayMode="panel"
+            ref={branchSelectorRef}
+            controlRef={controlRef}
+            controlHidden={controlHidden}
+            linksOnly={linksOnly}
             forceNewWorktree={forceNewWorktree}
             className="w-full"
             environmentId={environmentId}
@@ -1008,8 +1036,13 @@ export const BranchToolbar = memo(function BranchToolbar({
       data-compact={labelsOverflow ? "" : undefined}
       className={cn("gap-1 text-xs font-normal text-foreground/70 dark:text-muted-foreground")}
     >
-      {showGitControls || addFromWorkspace ? (
-        <div className={cn("contents", !addFromWorkspace && "@xl/composer-surface:hidden")}>
+      {isServerThread || showGitControls || addFromWorkspace ? (
+        <div
+          className={cn(
+            "contents",
+            showGitControls && !addFromWorkspace && "@xl/composer-surface:hidden",
+          )}
+        >
           <RunContextSelector {...runContextProps} />
         </div>
       ) : null}

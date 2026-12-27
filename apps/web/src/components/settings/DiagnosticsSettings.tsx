@@ -201,6 +201,7 @@ function TraceIdCell({ traceId }: { traceId: string }) {
   return (
     <div className="flex w-full min-w-0 max-w-full items-center gap-2">
       <SharedTooltipTrigger
+        onlyWhenTruncated={shortenTraceId(traceId) === traceId}
         render={
           <span className="min-w-0 flex-1 truncate font-mono text-2xs">
             {shortenTraceId(traceId)}
@@ -368,6 +369,7 @@ function ResourceHistoryProcessNameCell({
         )}
       />
       <SharedTooltipTrigger
+        onlyWhenTruncated={name === process.command}
         render={<span className="min-w-0 truncate font-medium text-foreground">{name}</span>}
         label={process.command}
         variant="code"
@@ -550,6 +552,7 @@ function ProcessResourceHistoryTable({
                 </td>
                 <td className="px-3 py-2 align-middle text-muted-foreground">
                   <SharedTooltipTrigger
+                    onlyWhenTruncated
                     render={<span className="block truncate">{process.command}</span>}
                     label={process.command}
                     variant="code"

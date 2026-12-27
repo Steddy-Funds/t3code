@@ -201,6 +201,7 @@ export function ComputeProviderRow({
         className="size-4 shrink-0 text-muted-foreground"
       />
       <SharedTooltipTrigger
+        onlyWhenTruncated
         render={
           <span className="min-w-0 flex-1 truncate text-sm font-medium @min-[44rem]/provider:w-48 @min-[44rem]/provider:flex-none @min-[44rem]/provider:shrink" />
         }

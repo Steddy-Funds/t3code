@@ -700,6 +700,9 @@ function HistoryProcessTable({
               <tr key={processIdentityKey(process.identity)} className="hover:bg-muted/20">
                 <td className="px-4 py-2 sm:pl-5">
                   <SharedTooltipTrigger
+                    onlyWhenTruncated={
+                      !process.command || !process.name || process.command === process.name
+                    }
                     render={
                       <span className="block truncate font-medium text-foreground">
                         {process.name || process.command}

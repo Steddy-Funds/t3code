@@ -1052,6 +1052,7 @@ export function PreviewView({
         leadingActions={
           activeProfileId !== browserDefaults.profileId ? (
             <SharedTooltipTrigger
+              onlyWhenTruncated
               render={<Badge variant="outline" className="max-w-28 shrink-0" />}
               label={activeProfileName}
             >

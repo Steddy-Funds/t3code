@@ -81,6 +81,7 @@ import {
 
 import { ComboboxItem, ComboboxTrigger } from "./ui/combobox";
 import { ComposerControl } from "./chat/ComposerControl";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { closeOpenPopups } from "./ui/open-popups";
 import { PickerRowContent } from "./ui/picker-row-content";
@@ -94,6 +95,9 @@ export interface BranchToolbarBranchSelectorHandle {
 interface BranchToolbarBranchSelectorProps {
   forceNewWorktree?: boolean;
   ref?: Ref<BranchToolbarBranchSelectorHandle>;
+  controlRef?: Ref<HTMLElement> | undefined;
+  controlHidden?: boolean | undefined;
+  linksOnly?: boolean | undefined;
   className?: string;
   displayMode?: "toolbar" | "panel";
   environmentId: EnvironmentId;
@@ -122,6 +126,9 @@ const pickerCheckouts = new Map<string, string | null>();
 const pickerCheckoutKey = (environmentId: string, cwd: string) => `${environmentId}\u0000${cwd}`;
 
 export function BranchToolbarBranchSelector({
+  controlRef,
+  controlHidden,
+  linksOnly,
   forceNewWorktree = false,
   ref,
   className,
@@ -918,6 +925,21 @@ export function BranchToolbarBranchSelector({
     );
   }
 
+  const links =
+    displayMode === "panel" ? (
+      <>
+        <ThreadDetailsThreadPrRows
+          threadRef={threadRef}
+          project={activeProject}
+          branchPr={branchPr}
+          branchSourceControlProvider={branchStatusQuery.data?.sourceControlProvider}
+          onActed={() => branchStatusQuery.refresh()}
+          composerTarget={composerTarget}
+        />
+        <ThreadDetailsThreadIssueRows threadRef={threadRef} />
+      </>
+    ) : null;
+  if (linksOnly) return links;
   return (
     <BranchPicker
       items={branchPickerItems}
@@ -990,14 +1012,21 @@ export function BranchToolbarBranchSelector({
             onOpenList={() => useRightPanelStore.getState().open(threadRef, "pull-requests")}
           />
         ) : null}
-        <span
-          className="flex min-w-0"
-          onMouseDownCapture={(event) => {
-            if (event.button !== 0 || event.ctrlKey) {
-              event.stopPropagation();
-            }
-          }}
-          onContextMenu={(event) => handleBranchContextMenu(event, resolvedActiveBranch)}
+        <SharedTooltipTrigger
+          label={triggerLabel}
+          onlyWhenTruncated
+          render={
+            <span
+              ref={controlRef}
+              className={cn("flex min-w-0", controlHidden && "invisible")}
+              onMouseDownCapture={(event) => {
+                if (event.button !== 0 || event.ctrlKey) {
+                  event.stopPropagation();
+                }
+              }}
+              onContextMenu={(event) => handleBranchContextMenu(event, resolvedActiveBranch)}
+            />
+          }
         >
           <ComboboxTrigger
             render={
@@ -1021,24 +1050,15 @@ export function BranchToolbarBranchSelector({
             <ComposerContextLabel displayMode={displayMode}>
               <MiddleTruncate
                 value={triggerLabel}
+                showTitle={false}
                 variant="cap-aligned"
                 className="w-full"
                 aria-hidden
               />
             </ComposerContextLabel>
           </ComboboxTrigger>
-        </span>
-        {displayMode === "panel" ? (
-          <ThreadDetailsThreadPrRows
-            threadRef={threadRef}
-            project={activeProject}
-            branchPr={branchPr}
-            branchSourceControlProvider={branchStatusQuery.data?.sourceControlProvider}
-            onActed={() => branchStatusQuery.refresh()}
-            composerTarget={composerTarget}
-          />
-        ) : null}
-        {displayMode === "panel" ? <ThreadDetailsThreadIssueRows threadRef={threadRef} /> : null}
+        </SharedTooltipTrigger>
+        {links}
       </div>
     </BranchPicker>
   );

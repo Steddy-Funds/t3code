@@ -1,5 +1,6 @@
 import { type ClipboardEvent, type ComponentProps, useLayoutEffect, useRef } from "react";
 
+import { SharedTooltipTrigger } from "./shared-tooltip";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -31,10 +32,9 @@ export function MiddleTruncate({
     scheduleFit(element);
     return observeResize(element, () => scheduleFit(element));
   }, [head]);
-  return (
+  const label = (
     <span
       onCopy={copyWithoutSegmentBreak}
-      {...(showTitle ? { title: value } : {})}
       className={cn(
         "inline-flex min-w-0 max-w-full overflow-hidden whitespace-nowrap",
         variant === "cap-aligned" &&
@@ -61,6 +61,11 @@ export function MiddleTruncate({
         </span>
       )}
     </span>
+  );
+  return showTitle ? (
+    <SharedTooltipTrigger onlyWhenTruncated render={label} label={value} />
+  ) : (
+    label
   );
 }
 

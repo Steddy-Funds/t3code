@@ -4669,8 +4669,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         flushSync(() => setIsComposerFocused(true));
         const shell = composerFormRef.current?.closest('[data-slot="composer-shell"]');
+        const scope =
+          command === "composer.workspace" && activeThreadId
+            ? (shell?.ownerDocument.querySelector(
+                `[data-workspace-for="${CSS.escape(JSON.stringify([environmentId, activeThreadId]))}"]:not(.invisible)`,
+              ) ?? shell)
+            : shell;
         const trigger = Array.from(
-          shell?.querySelectorAll<HTMLButtonElement>(
+          scope?.querySelectorAll<HTMLButtonElement>(
             `button[data-composer-shortcut~="${command}"]:not(:disabled)`,
           ) ?? [],
         ).find(

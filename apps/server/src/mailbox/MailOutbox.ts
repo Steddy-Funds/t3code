@@ -432,10 +432,7 @@ const make = Effect.gen(function* () {
         if (sent.status.state !== "queued" || sent.status.stuck !== null) return sent;
         yield* PubSub.take(changes);
       }
-    }).pipe(
-      Effect.scoped,
-      Effect.timeoutOrElse({ duration: "2 seconds", onTimeout: () => result }),
-    );
+    }).pipe(Effect.scoped, Effect.timeoutOrElse({ duration: "2 seconds", orElse: () => result }));
   }, Effect.provide(services));
 
   const list: MailOutbox["Service"]["list"] = Effect.fn("MailOutbox.list")(function* ({ caller }) {
@@ -473,7 +470,7 @@ const make = Effect.gen(function* () {
           Effect.catchTags({
             MailRefusedError: ({ refused }) =>
               refused === "mail_not_found" && deliveredAt === null
-                ? Effect.succeed({ outcome: "withdrawn" as const })
+                ? Effect.succeed({ outcome: "withdrawn" as const, cancelledReplyId: undefined })
                 : Effect.fail(new MailboxUnreachableError({ environmentId: mailbox })),
             MailboxAwayError: (cause) =>
               Effect.fail(new MailboxUnreachableError({ environmentId: mailbox, cause })),

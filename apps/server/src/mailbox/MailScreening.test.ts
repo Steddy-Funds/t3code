@@ -576,6 +576,7 @@ describe("a question of the policy agent's own", () => {
         questions.map(({ id }) => id),
       );
       const { seq } = yield* writes(world, "size", [size]);
+      assert.isNumber(seq);
       assert.deepStrictEqual(yield* openIds, ["size", world.asked.id]);
       yield* world.mailbox.reply(says("own", words("", { answers: world.some }), seq));
       yield* writes(world, "shade", [{ ...colour, id: "shade" }]);

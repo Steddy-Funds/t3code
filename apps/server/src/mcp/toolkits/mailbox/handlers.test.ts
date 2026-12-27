@@ -238,13 +238,12 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
           },
         },
       });
-      const decode = Schema.decodeUnknownSync(MailboxToolkit.tools.t3_mail.parametersSchema);
-      const reply = decode({
+      const reply = {
         action: "reply",
         mailId,
         body: "Still a good time?",
         deliverAt: "2026-12-28T08:00:00-05:00",
-      });
+      } as const;
       expect(yield* call("t3_mail", reply)).toMatchObject({
         mail: { mailbox: "Desk", status: { state: "waiting", atMailbox: true, deliverAt } },
         next: expect.stringContaining("Desk"),

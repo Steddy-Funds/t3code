@@ -673,6 +673,15 @@ export const McpToolUseCase = Schema.Struct({
     closedMail: Schema.optional(ClosedMail),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
     senderThreadId: Schema.optional(Schema.String),
+    fireScreenshots: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          appName: Schema.String,
+          windowTitle: Schema.String,
+          png: Schema.String,
+        }),
+      ),
+    ),
     fire: Schema.optional(Schema.Literals(["route", "receive", "linked", "linked-quote"])),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
@@ -1746,10 +1755,15 @@ const codexMessages = (messages: ReadonlyArray<ApiMessage>): Array<Block> =>
               type: "message",
               role: message.role,
               content: [
-                {
-                  type: message.role === "user" ? "input_text" : "output_text",
-                  text: valueText(block.text),
-                },
+                block.type === "image" && isRecord(block.source)
+                  ? {
+                      type: "input_image",
+                      image_url: `data:image/png;base64,${valueText(block.source.data)}`,
+                    }
+                  : {
+                      type: message.role === "user" ? "input_text" : "output_text",
+                      text: valueText(block.text),
+                    },
               ],
             },
     ),
@@ -2046,10 +2060,36 @@ const decodeTurnItem = Schema.decodeUnknownSync(Contracts.OrchestrationV2TurnIte
 const decodeHandoff = Schema.decodeUnknownSync(Contracts.OrchestrationV2ContextHandoff);
 const decodeProviderThread = Schema.decodeUnknownSync(Contracts.OrchestrationV2ProviderThread);
 
-const firePrompt = (role: NonNullable<CaseSetup["fire"]>, text: string) => {
+const firePrompt = (
+  role: NonNullable<CaseSetup["fire"]>,
+  text: string,
+  shots: CaseSetup["fireScreenshots"],
+) => {
   if (role === "route") {
+    const records = shots?.map(
+      ({ appName, windowTitle, png }, index): Contracts.ImageContextRecord => ({
+        kind: "image",
+        version: 1,
+        contextId: toKindScopedComposerContextId("image", String(index)),
+        label: appName,
+        name: `image-${index}.png`,
+        mimeType: "image/png",
+        sizeBytes: Buffer.from(png, "base64").length,
+        attachmentId: `image-${index}`,
+        source: { kind: "snap-shot", capturedAt: "2026-12-26T12:00:00.000Z", appName, windowTitle },
+      }),
+    );
     return messageTextForProvider(
-      { createdBy: "user", creationSource: "mobile", fired: true, text },
+      {
+        createdBy: "user",
+        creationSource: shots ? "web" : "mobile",
+        fired: true,
+        text,
+        ...(records && {
+          context: { version: 1, records },
+          attachments: records.map(({ attachmentId }) => ({ type: "image", id: attachmentId })),
+        }),
+      },
       { reviewReplies: false },
     );
   }
@@ -2278,7 +2318,7 @@ export const buildMessages = (sample: Sample) => {
   const { handoff, senderThreadId } = testCase.setup;
   const userText =
     testCase.setup.fire !== undefined
-      ? firePrompt(testCase.setup.fire, testCase.prompt)
+      ? firePrompt(testCase.setup.fire, testCase.prompt, testCase.setup.fireScreenshots)
       : senderThreadId !== undefined
         ? messageTextForProvider(
             { ...senderOf(testCase.setup), text: testCase.prompt },
@@ -2340,6 +2380,9 @@ export const buildMessages = (sample: Sample) => {
       "user",
       text((base.sandbox?.preamble ?? "") + (role === "delegated-child" ? childPrompt() : prompt)),
     );
+  for (const { png } of testCase.setup.fireScreenshots ?? []) {
+    push("user", { type: "image", source: { type: "base64", media_type: "image/png", data: png } });
+  }
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
     push("user", reminder(`SubagentStart hook additional context: ${base.subagentContext}`));
@@ -4028,9 +4071,14 @@ const matches = (
     // Each expected field needs its own field, so one field cannot hold every value.
     path === "fields" && Array.isArray(value)
       ? matchesEach(value, at(path))
-      : matches(value, at(path), siblings),
+      : path === "screenshots" && Array.isArray(value)
+        ? exactSelection(value, at(path))
+        : matches(value, at(path), siblings),
   );
 };
+
+const exactSelection = (expected: ReadonlyArray<unknown>, actual: unknown) =>
+  Array.isArray(actual) && actual.length === expected.length && matchesEach(expected, actual);
 
 const matchesEach = (
   expected: ReadonlyArray<unknown>,
@@ -4911,6 +4959,14 @@ const main = Effect.gen(function* () {
           return { ...turn, toolCalls };
         }),
       );
+      const shots = testCase.setup.fireScreenshots;
+      const fireScreenshots =
+        shots &&
+        (yield* Effect.forEach(shots, (shot) =>
+          fs
+            .readFile(path.join(casesDir, "fire", shot.png))
+            .pipe(Effect.map((bytes) => ({ ...shot, png: Buffer.from(bytes).toString("base64") }))),
+        ));
       const question = testCase.setup.remoteQuestion;
       return {
         ...testCase,
@@ -4926,6 +4982,7 @@ const main = Effect.gen(function* () {
         expect: flags.arm === "raw" ? (testCase.expectRaw ?? testCase.expect) : testCase.expect,
         setup: {
           ...testCase.setup,
+          fireScreenshots,
           priorTurns,
         },
       };

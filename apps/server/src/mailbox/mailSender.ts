@@ -50,6 +50,7 @@ export const mailSenderOf = Effect.fn("mailSenderOf")(function* (caller: OutboxC
   if (caller.origin === "external") {
     return { ...here, origin: "external", client: caller.client } satisfies MailSender;
   }
+  if (caller.threadId === null) return { ...here, origin: "t3" } satisfies MailSender;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const { origin, threadId } = caller;

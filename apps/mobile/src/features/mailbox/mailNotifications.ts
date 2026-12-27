@@ -10,9 +10,14 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { getAgentNotificationDeepLinkOnScreen } from "../agent-awareness/notificationNavigation";
 import { ensureAgentAlertsChannel } from "../agent-awareness/notificationPermissions";
 import { mailboxStateAtom, type MailboxState } from "./mailboxState";
-import { deliverMailArrival, type MailArrivalNotice } from "./mailNotificationsCore";
+import {
+  createMailArrivalTracker,
+  deliverMailArrival,
+  type MailArrivalNotice,
+} from "./mailNotificationsCore";
 
 export type { MailArrivalNotice };
+export const mailArrivalTracker = createMailArrivalTracker();
 
 const ARRIVAL_TOAST_MS = 6_000;
 
@@ -79,13 +84,15 @@ export function installMailNotifications(): () => void {
     snapshot = next;
     if (arrived.length === 0 || AppState.currentState === "background") return;
     for (const mail of arrived) {
-      void deliverMailArrival(deliveryDeps, mailbox.environmentId, mail);
+      const audible = deliverMailArrival(deliveryDeps, mailbox.environmentId, mail);
+      mailArrivalTracker.record(mailbox.environmentId, mail, audible);
     }
   };
   onMailboxChange(appAtomRegistry.get(mailboxStateAtom));
   const unsubscribe = appAtomRegistry.subscribe(mailboxStateAtom, onMailboxChange);
   return () => {
     unsubscribe();
+    mailArrivalTracker.clear();
     dismissMailArrivalNotice();
   };
 }

@@ -5,6 +5,7 @@ import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
 import { setAndroidThreadOnScreen, setAndroidThreadsRingingHere } from "./androidNotifications";
 import { foregroundNotificationBehavior } from "./foregroundNotificationBehavior";
 import {
+  type AgentNotificationBudgetAlert,
   encodeThreadDeepLink,
   mailDeepLinkOnScreen,
   routeAgentNotificationResponseOnce,
@@ -52,23 +53,20 @@ export function setThreadsRingingHere(
 export function installAgentNotificationNavigation(
   navigate: (href: string) => void,
   options?: {
-    readonly budgetAlertHandledByMailbox?: (thread: {
-      readonly environmentId: string;
-      readonly threadId: string;
-    }) => boolean;
+    readonly budgetAlertHandledByMailbox?: (
+      alert: AgentNotificationBudgetAlert,
+    ) => boolean | Promise<boolean>;
   },
 ): () => void {
   let disposed = false;
   const handledResponseIds = new Set<string>();
   Notifications.setNotificationHandler({
     handleNotification: (notification) =>
-      Promise.resolve(
-        foregroundNotificationBehavior(
-          notification,
-          deepLinkOnScreen,
-          deepLinksRingingHere,
-          options?.budgetAlertHandledByMailbox,
-        ),
+      foregroundNotificationBehavior(
+        notification,
+        deepLinkOnScreen,
+        deepLinksRingingHere,
+        options?.budgetAlertHandledByMailbox,
       ),
   });
 

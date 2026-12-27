@@ -13,9 +13,9 @@ import {
   type MailFileView,
   MailId,
   MailMessageId,
+  type MailSummary,
   ThreadId,
 } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
 import {
   NavigationContext,
   NavigationRouteContext,
@@ -25,8 +25,7 @@ import {
 } from "@react-navigation/native";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -35,9 +34,10 @@ import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
-import { environmentShell } from "../../state/shell";
-import { environmentThreadShells } from "../../state/threads";
-import { isForegroundThreadBudgetAlertHandledByMailbox } from "../agent-awareness/budgetAlertMailbox";
+import {
+  isBudgetAlertRingingByMail,
+  isForegroundBudgetAlertPushHandledByMailbox,
+} from "../agent-awareness/budgetAlertMailbox";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { InspectorCloseContext } from "../layout/inspector-bar-store";
 import { MailBundleDetailsPane } from "./bundle/MailBundleDetailsPane";
@@ -48,6 +48,7 @@ import { mailboxStateAtom, type MailboxState } from "./mailboxState";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailComposer } from "./MailComposer";
 import { MailDetailsPane } from "./MailDetailsPane";
+import { createMailArrivalTracker, deliverMailArrival } from "./mailNotificationsCore";
 import { MailIcon } from "./MailIcon";
 import { MailFiles, MailViewportProvider, planPictureGroups } from "./MailPictures";
 import { useMailPins, type MailPins } from "./MailPins";
@@ -701,77 +702,147 @@ describe("mailbox VoiceOver labels and hidden decorative views", () => {
   });
 });
 
-describe("isForegroundThreadBudgetAlertHandledByMailbox", () => {
-  it("checks the live thread shell and ready connected mailbox on appAtomRegistry", () => {
+describe("isBudgetAlertRingingByMail", () => {
+  it("stays quiet only when the connected mailbox received the alert's open mail and rang audibly", async () => {
+    const threadEnv = EnvironmentId.make("env-thread");
     const threadId = ThreadId.make("budget-thread-1");
-    const alertAt = DateTime.makeUnsafe("2026-12-27T10:00:00.000Z");
-    const shellThread = {
-      id: threadId,
-      title: "Budget task",
-      status: "running",
-      activityRunStatus: null,
-      budget: { alerts: { over: { key: "over-1", at: alertAt, mailbox: ENV } } },
-      budgetStop: null,
-      fired: false,
-      delegatedFrom: null,
-      promotedAt: null,
-      lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
-      lastVisitedAt: null,
-      latestRunBackgroundWake: false,
-      latestRunCompletedAt: null,
-      latestRunQuiet: false,
-      latestRunStopRequested: false,
-      modelSelection: { instanceId: "codex", model: "gpt-5.4" },
-      pendingBackgroundTasks: [],
-      pendingRuntimeRequest: null,
-      settledOverride: null,
-      updatedAt: alertAt,
-    };
+    const alertAt = "2026-12-27T10:00:00.000Z";
+    const newerAlertAt = "2026-12-27T10:05:00.000Z";
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000777");
+    const budgetMail = (overrides?: Partial<MailSummary>): MailSummary =>
+      ({
+        id: mailId,
+        revision: 1,
+        kind: "money",
+        status: { state: "open" },
+        title: "“Budget task” is over budget",
+        sentAt: IsoDateTime.make("2026-12-27T10:00:01.000Z"),
+        queuedAt: IsoDateTime.make("2026-12-27T10:00:01.000Z"),
+        opened: false,
+        questionCount: 0,
+        fileCount: 0,
+        origin: {
+          arrivedOver: { via: "this_machine", machine: "desk" },
+          claimed: {
+            environmentId: threadEnv,
+            machine: "desk",
+            origin: "t3",
+            thread: { threadId, title: "Budget task" },
+          },
+        },
+        ...overrides,
+      }) as unknown as MailSummary;
 
-    const makeCase = (
-      shellStatus: "live" | "cached",
-      away: Extract<MailboxState, { readonly state: "ready" }>["away"],
-    ) => {
-      const registry = makeRegistry({
+    const makeMailboxRegistry = (
+      mails: ReadonlyArray<MailSummary>,
+      away: Extract<MailboxState, { readonly state: "ready" }>["away"] = null,
+    ) =>
+      makeRegistry({
         state: "ready",
         environmentId: ENV,
         name: "desk",
         away,
         view: {
-          mails: [],
-          counts: { open: 0, delayed: 0, closed: 0 },
+          mails,
+          counts: { open: mails.length, delayed: 0, closed: 0 },
           hasMoreClosed: false,
           icons: {},
         } as unknown as MailboxView,
       });
-      const hold = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
-        registry.ensureNode(atom).setInitialValue(value);
-        registry.mount(atom);
-      };
-      hold(environmentThreadShells.pendingSubagentRequestsAtom(ENV), new Map());
-      hold(environmentShell.stateValueAtom(ENV), {
-        status: shellStatus,
-        snapshot: Option.some({ threads: [shellThread] }),
-        error: Option.none(),
-        generation: 1,
-        removedAt: new Map(),
-        commandHistory: [],
-      } as never);
-      return registry;
-    };
 
-    const ref = { environmentId: String(ENV), threadId: String(threadId) };
-    const readyLive = makeCase("live", null);
-    const awayLive = makeCase("live", "reconnecting");
-    const readyCached = makeCase("cached", null);
+    const pushAlert = {
+      environmentId: String(threadEnv),
+      threadId: String(threadId),
+      kind: "over" as const,
+      key: "over-1",
+      at: alertAt,
+      mailbox: String(ENV),
+    };
+    const mail = budgetMail();
+    const emptyReady = makeMailboxRegistry([]);
+    const openReady = makeMailboxRegistry([mail]);
+    const screenedReady = makeMailboxRegistry([
+      budgetMail({ status: { state: "incoming", waitsFor: "screener" } }),
+    ]);
+    const openAway = makeMailboxRegistry([mail], "reconnecting");
+
+    const grantedTracker = createMailArrivalTracker();
+    const grantedDelivery = deliverMailArrival(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: true, ios: { allowsSound: true } }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => undefined,
+        showNotice: () => undefined,
+      },
+      ENV,
+      mail,
+    );
+    grantedTracker.record(ENV, mail, grantedDelivery);
+    await grantedDelivery;
+
+    const deniedTracker = createMailArrivalTracker();
+    const deniedDelivery = deliverMailArrival(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: false }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => undefined,
+        showNotice: () => undefined,
+      },
+      ENV,
+      mail,
+    );
+    deniedTracker.record(ENV, mail, deniedDelivery);
+    await deniedDelivery;
+
+    const freshTracker = createMailArrivalTracker();
+
     try {
-      expect(isForegroundThreadBudgetAlertHandledByMailbox(ref, readyLive)).toBe(true);
-      expect(isForegroundThreadBudgetAlertHandledByMailbox(ref, awayLive)).toBe(false);
-      expect(isForegroundThreadBudgetAlertHandledByMailbox(ref, readyCached)).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, emptyReady, grantedTracker),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, openReady, deniedTracker),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, openReady, freshTracker),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, screenedReady, grantedTracker),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, openAway, grantedTracker),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(
+          { ...pushAlert, at: newerAlertAt },
+          openReady,
+          grantedTracker,
+        ),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, openReady, grantedTracker),
+      ).toBe(true);
+      expect(
+        await isBudgetAlertRingingByMail(
+          {
+            mailboxEnvironmentId: String(ENV),
+            threadEnvironmentId: String(threadEnv),
+            threadId: String(threadId),
+            alertAt,
+          },
+          openReady,
+          grantedTracker,
+        ),
+      ).toBe(true);
     } finally {
-      readyLive.dispose();
-      awayLive.dispose();
-      readyCached.dispose();
+      emptyReady.dispose();
+      openReady.dispose();
+      screenedReady.dispose();
+      openAway.dispose();
     }
   });
 });

@@ -31,6 +31,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import type { ThreadBudgetAlert } from "@t3tools/shared/threadBudgetAlert";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import type { Atom, AtomRegistry } from "effect/reactivity";
 
@@ -87,8 +88,13 @@ export interface PinSoundsInput {
   readonly setThreadsRingingHere: (
     threads: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly threadId: ThreadId }>,
   ) => void;
-  /** Connected mailbox on this client; budget alerts routed there ring through Mail instead. */
-  readonly connectedMailboxEnvironmentId?: () => EnvironmentId | null;
+  /** True only when Mail actually rang audibly on this device for this exact budget alert. */
+  readonly budgetAlertRangByMail?: (target: {
+    readonly mailboxEnvironmentId: EnvironmentId;
+    readonly threadEnvironmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly alertAt: string;
+  }) => boolean | Promise<boolean>;
 }
 
 /** Rings for pinned threads from now until disposed; what already waits stays silent until a reminder. */
@@ -155,15 +161,11 @@ function startRinging(input: PinSoundsInput): () => void {
     reminder.schedule();
   };
 
-  const ring = (state: PinnedThreadState, kind: ThreadNotificationKind, caughtUp: boolean) => {
-    const pinClass = pinClassOf(state.thread);
-    if (pinClass === null || pinClass.alert === "quiet" || isSilenced(state)) return;
-    if (kind === "input" && state.budgetAlert !== null) {
-      const destination = state.raw.budget?.alerts?.[state.budgetAlert]?.mailbox;
-      if (destination !== undefined && destination === input.connectedMailboxEnvironmentId?.()) {
-        return;
-      }
-    }
+  const playAlert = (
+    pinClass: NonNullable<ReturnType<typeof pinClassOf>>,
+    kind: ThreadNotificationKind,
+    caughtUp: boolean,
+  ) => {
     const sound = resolveThreadAlertSound(kind, pinClass.sound);
     if (sound === null) return;
     const now = Date.now();
@@ -178,6 +180,37 @@ function startRinging(input: PinSoundsInput): () => void {
         if (!played && caughtUp && rangCatchingUpAt === now)
           rangCatchingUpAt = Number.NEGATIVE_INFINITY;
       });
+  };
+
+  const ring = (state: PinnedThreadState, kind: ThreadNotificationKind, caughtUp: boolean) => {
+    const pinClass = pinClassOf(state.thread);
+    if (pinClass === null || pinClass.alert === "quiet" || isSilenced(state)) return;
+    if (kind === "input" && state.budgetAlert !== null) {
+      const alert = state.raw.budget?.alerts?.[state.budgetAlert];
+      if (alert?.mailbox !== undefined && input.budgetAlertRangByMail !== undefined) {
+        try {
+          const handled = input.budgetAlertRangByMail({
+            mailboxEnvironmentId: alert.mailbox,
+            threadEnvironmentId: state.thread.environmentId,
+            threadId: state.thread.id,
+            alertAt: DateTime.formatIso(alert.at),
+          });
+          if (typeof handled === "boolean") {
+            if (handled) return;
+            playAlert(pinClass, kind, caughtUp);
+            return;
+          }
+          void handled
+            .catch(() => false)
+            .then((rangByMail) => {
+              if (disposed || rangByMail) return;
+              playAlert(pinClass, kind, caughtUp);
+            });
+          return;
+        } catch {}
+      }
+    }
+    playAlert(pinClass, kind, caughtUp);
   };
 
   const observe = (

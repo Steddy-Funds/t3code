@@ -1,49 +1,50 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
 import type { AtomRegistry } from "effect/reactivity";
 
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentShell } from "../../state/shell";
-import { environmentThreadShells } from "../../state/threads";
 import { mailboxStateAtom } from "../mailbox/mailboxState";
-import { isBudgetAlertHandledByMailbox } from "./foregroundNotificationBehavior";
+import { mailArrivalTracker } from "../mailbox/mailNotifications";
+import {
+  type BudgetAlertMailTarget,
+  isOpenBudgetMailForAlert,
+  type MailArrivalTracker,
+} from "../mailbox/mailNotificationsCore";
+import type { AgentNotificationBudgetAlert } from "./notificationPayload";
 
-export function connectedMailboxEnvironmentId(
+export function isBudgetAlertRingingByMail(
+  target: BudgetAlertMailTarget,
   registry: AtomRegistry.AtomRegistry = appAtomRegistry,
-): EnvironmentId | null {
+  tracker: MailArrivalTracker = mailArrivalTracker,
+): boolean | Promise<boolean> {
   const mailbox = registry.get(mailboxStateAtom);
-  return mailbox.state === "ready" && mailbox.away === null ? mailbox.environmentId : null;
+  if (
+    mailbox.state !== "ready" ||
+    mailbox.away !== null ||
+    String(mailbox.environmentId) !== target.mailboxEnvironmentId
+  ) {
+    return false;
+  }
+  const matchingMailIds = new Set(
+    mailbox.view.mails
+      .filter((mail) => isOpenBudgetMailForAlert(mail, target))
+      .map((mail) => String(mail.id)),
+  );
+  if (matchingMailIds.size === 0) return false;
+  return tracker.didBudgetMailRing(target, matchingMailIds);
 }
 
-export function isForegroundThreadBudgetAlertHandledByMailbox(
-  ref: {
-    readonly environmentId: string;
-    readonly threadId: string;
-  },
+export function isForegroundBudgetAlertPushHandledByMailbox(
+  alert: AgentNotificationBudgetAlert,
   registry: AtomRegistry.AtomRegistry = appAtomRegistry,
-): boolean {
-  const mailboxId = connectedMailboxEnvironmentId(registry);
-  if (mailboxId === null) return false;
-  const environmentId = EnvironmentId.make(ref.environmentId);
-  const shell = registry.get(environmentShell.stateValueAtom(environmentId));
-  if (shell.status !== "live" || Option.isNone(shell.snapshot)) return false;
-  const threadId = ThreadId.make(ref.threadId);
-  const thread = shell.snapshot.value.threads.find((candidate) => candidate.id === threadId);
-  if (thread === undefined) return false;
-  const pending = registry
-    .get(environmentThreadShells.pendingSubagentRequestsAtom(environmentId))
-    .get(threadId);
-  return isBudgetAlertHandledByMailbox({
-    thread,
-    pendingSubagentRequest:
-      pending === undefined
-        ? null
-        : {
-            requestId: pending.id,
-            updatedAt: Option.getOrElse(DateTime.make(pending.createdAt), () => thread.updatedAt),
-            waitsForInput: pending.kind === "user_input",
-          },
-    connectedMailboxEnvironmentId: mailboxId,
-  });
+  tracker: MailArrivalTracker = mailArrivalTracker,
+): boolean | Promise<boolean> {
+  return isBudgetAlertRingingByMail(
+    {
+      mailboxEnvironmentId: alert.mailbox,
+      threadEnvironmentId: alert.environmentId,
+      threadId: alert.threadId,
+      alertAt: alert.at,
+    },
+    registry,
+    tracker,
+  );
 }

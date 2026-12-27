@@ -1,8 +1,10 @@
-import { EnvironmentId, IsoDateTime, MailId, type MailSummary } from "@t3tools/contracts";
+import { EnvironmentId, IsoDateTime, MailId, type MailSummary, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  createMailArrivalTracker,
   deliverMailArrival,
+  isOpenBudgetMailForAlert,
   type MailArrivalNotice,
   type ScheduledMailNotification,
 } from "./mailNotificationsCore";
@@ -113,5 +115,125 @@ describe("deliverMailArrival", () => {
         deepLink: `/mailbox/${ENV}/${MAIL_ID}`,
       },
     ]);
+  });
+
+  it("reports audible delivery only when a budget alert mail actually rang via OS notification", async () => {
+    const threadEnv = EnvironmentId.make("env-thread");
+    const threadId = ThreadId.make("thread-budget");
+    const alertAt = "2026-12-25T20:00:00.000Z";
+    const newerAlertAt = "2026-12-25T20:05:00.000Z";
+    const budgetMail = (overrides?: Partial<MailSummary>): MailSummary =>
+      ({
+        ...mailSummary(MAIL_ID, "Budget alert"),
+        origin: {
+          arrivedOver: { via: "this_machine", machine: "desk" },
+          claimed: {
+            environmentId: threadEnv,
+            machine: "desk",
+            origin: "t3",
+            thread: { threadId, title: "Budget task" },
+          },
+        },
+        ...overrides,
+      }) as unknown as MailSummary;
+
+    const mail = budgetMail();
+    const target = {
+      mailboxEnvironmentId: String(ENV),
+      threadEnvironmentId: String(threadEnv),
+      threadId: String(threadId),
+      alertAt,
+    };
+
+    expect(isOpenBudgetMailForAlert(mail, target)).toBe(true);
+    expect(isOpenBudgetMailForAlert(mail, { ...target, alertAt: newerAlertAt })).toBe(false);
+    expect(
+      isOpenBudgetMailForAlert(
+        budgetMail({ status: { state: "incoming", waitsFor: "screener" } }),
+        target,
+      ),
+    ).toBe(false);
+    expect(
+      isOpenBudgetMailForAlert(
+        budgetMail({ status: { state: "delayed", until: IsoDateTime.make(newerAlertAt) } }),
+        target,
+      ),
+    ).toBe(false);
+    expect(isOpenBudgetMailForAlert(budgetMail({ broughtBack: true }), target)).toBe(false);
+    expect(isOpenBudgetMailForAlert(mailSummary(MAIL_ID, "Not t3"), target)).toBe(false);
+
+    const tracker = createMailArrivalTracker();
+    let resolveSchedule: (() => void) | undefined;
+    const inFlight = deliverMailArrival(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: true, ios: { allowsSound: true } }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: () =>
+          new Promise<void>((resolve) => {
+            resolveSchedule = resolve;
+          }),
+        showNotice: () => undefined,
+      },
+      ENV,
+      mail,
+    );
+    tracker.record(ENV, mail, inFlight);
+
+    const pendingCheck = tracker.didBudgetMailRing(target, new Set([String(MAIL_ID)]));
+    expect(pendingCheck).toBeInstanceOf(Promise);
+    resolveSchedule?.();
+    expect(await pendingCheck).toBe(true);
+    expect(tracker.didBudgetMailRing(target, new Set([String(MAIL_ID)]))).toBe(true);
+    expect(tracker.didBudgetMailRing({ ...target, alertAt: newerAlertAt })).toBe(false);
+    expect(tracker.didBudgetMailRing(target, new Set(["other-mail"]))).toBe(false);
+
+    const deniedAudible = await deliverMailArrival(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: false }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => undefined,
+        showNotice: () => undefined,
+      },
+      ENV,
+      mail,
+    );
+    expect(deniedAudible).toBe(false);
+
+    const mutedIosAudible = await deliverMailArrival(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: true, ios: { allowsSound: false } }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => undefined,
+        showNotice: () => undefined,
+      },
+      ENV,
+      mail,
+    );
+    expect(mutedIosAudible).toBe(false);
+
+    const failedScheduleAudible = await deliverMailArrival(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: true }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => {
+          throw new Error("schedule failed");
+        },
+        showNotice: () => undefined,
+      },
+      ENV,
+      mail,
+    );
+    expect(failedScheduleAudible).toBe(false);
+
+    tracker.record(ENV, mail, Promise.resolve(false));
+    expect(await tracker.didBudgetMailRing(target, new Set([String(MAIL_ID)]))).toBe(false);
   });
 });

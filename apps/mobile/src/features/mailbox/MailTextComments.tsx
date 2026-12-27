@@ -52,6 +52,8 @@ import {
   type ViewInstance,
 } from "react-native";
 import type { RenderedTextChangeEvent } from "react-native-enriched-markdown";
+import { useKeyboardState } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -184,6 +186,30 @@ export interface MailTextCommentsContextValue {
 }
 
 const MailTextCommentsContext = createContext<MailTextCommentsContextValue | null>(null);
+
+interface MailTextCommentOverlayContextValue {
+  readonly registerModalHost: () => () => void;
+  readonly dismissActiveOverlay: () => boolean;
+  readonly renderOverlay: (embedded: boolean) => ReactNode;
+}
+
+const MailTextCommentOverlayContext = createContext<MailTextCommentOverlayContextValue | null>(
+  null,
+);
+
+export function useMailTextCommentModalDismiss(): (() => boolean) | null {
+  return useContext(MailTextCommentOverlayContext)?.dismissActiveOverlay ?? null;
+}
+
+export function MailTextCommentModalHost() {
+  const overlay = useContext(MailTextCommentOverlayContext);
+  useEffect(() => {
+    if (overlay === null) return;
+    return overlay.registerModalHost();
+  }, [overlay]);
+  if (overlay === null) return null;
+  return <>{overlay.renderOverlay(true)}</>;
+}
 
 export function useOptionalMailTextComments(): MailTextCommentsContextValue | null {
   return useContext(MailTextCommentsContext);
@@ -332,6 +358,7 @@ export function MailTextCommentsProvider(props: {
   const [prevMailId, setPrevMailId] = useState(mailId);
   const [editor, setEditor] = useState<ActiveMobileTextEditor | null>(null);
   const [passageChoices, setPassageChoices] = useState<PassageChoiceRequest | null>(null);
+  const [modalHostCount, setModalHostCount] = useState(0);
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
   const [selectedDocuments, setSelectedDocuments] = useState<ReadonlyMap<number, string>>(
     () => new Map(),
@@ -653,11 +680,30 @@ export function MailTextCommentsProvider(props: {
     reportSourceUnavailable,
   };
 
-  return (
-    <MailTextCommentsContext value={value}>
-      {children}
+  const registerModalHost = useStableCallback(() => {
+    setModalHostCount((count) => count + 1);
+    return () => {
+      setModalHostCount((count) => Math.max(0, count - 1));
+    };
+  });
+
+  const dismissActiveOverlay = useStableCallback(() => {
+    if (editor !== null) {
+      commentEditor.saveAndClose();
+      return true;
+    }
+    if (passageChoices !== null) {
+      setPassageChoices(null);
+      return true;
+    }
+    return false;
+  });
+
+  const renderOverlay = (embedded: boolean) => (
+    <>
       {passageChoices !== null ? (
         <PassageChoiceSheet
+          embedded={embedded}
           request={passageChoices}
           onPick={(anchor) => startNew(passageChoices.target, anchor)}
           onClose={() => setPassageChoices(null)}
@@ -666,6 +712,7 @@ export function MailTextCommentsProvider(props: {
       {editor !== null ? (
         <CommentEditorSheet
           key={editor.kind === "edit" ? `edit:${editor.id}` : `new:${editor.id}`}
+          embedded={embedded}
           editor={editor}
           messages={messages}
           canComment={canComment}
@@ -701,53 +748,138 @@ export function MailTextCommentsProvider(props: {
           }}
         />
       ) : null}
+    </>
+  );
+
+  const overlayValue: MailTextCommentOverlayContextValue = {
+    registerModalHost,
+    dismissActiveOverlay,
+    renderOverlay,
+  };
+
+  return (
+    <MailTextCommentsContext value={value}>
+      <MailTextCommentOverlayContext value={overlayValue}>
+        {children}
+        {modalHostCount === 0 ? renderOverlay(false) : null}
+      </MailTextCommentOverlayContext>
     </MailTextCommentsContext>
   );
 }
 
+function EmbeddedModalSheet(props: {
+  readonly title: string;
+  readonly dismissDisabled?: boolean | undefined;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardState((keyboard) => (keyboard.isVisible ? keyboard.height : 0));
+
+  return (
+    <View
+      testID="mail-text-comment-modal-sheet"
+      style={[StyleSheet.absoluteFill, { zIndex: 100 }]}
+      className="justify-end"
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`Close ${{ title: props.title }}`}
+        disabled={props.dismissDisabled}
+        onPress={props.dismissDisabled ? undefined : props.onClose}
+        style={StyleSheet.absoluteFill}
+        className="bg-black/45"
+      />
+      <View
+        className="max-h-[88%] overflow-hidden rounded-t-3xl border-t border-border bg-sheet"
+        style={{ paddingBottom: Math.max(insets.bottom, keyboardHeight, 12) }}
+      >
+        <View
+          style={{ borderBottomWidth: StyleSheet.hairlineWidth }}
+          className="flex-row items-center justify-between gap-2 border-border px-4 py-3"
+        >
+          <Text
+            accessibilityRole="header"
+            textRole="headline"
+            numberOfLines={1}
+            className="min-w-0 flex-1 font-t3-semibold text-foreground"
+          >
+            {props.title}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Close ${{ title: props.title }}`}
+            disabled={props.dismissDisabled}
+            onPress={props.dismissDisabled ? undefined : props.onClose}
+            hitSlop={8}
+            className="size-8 shrink-0 items-center justify-center rounded-full active:bg-subtle"
+          >
+            <SymbolView name="xmark" size={14} tintColorClassName="accent-icon" />
+          </Pressable>
+        </View>
+        {props.children}
+      </View>
+    </View>
+  );
+}
+
 function PassageChoiceSheet(props: {
+  readonly embedded?: boolean | undefined;
   readonly request: PassageChoiceRequest;
   readonly onPick: (anchor: MailTextAnchor) => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const { request, onPick, onClose } = props;
+  const { embedded = false, request, onPick, onClose } = props;
   const total = request.choices.length;
+  const content = (
+    <ScrollView
+      contentInsetAdjustmentBehavior={embedded ? "never" : "automatic"}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, gap: 12 }}
+    >
+      <ListSection>
+        {request.choices.map((choice, position) => {
+          const prefix = choice.anchor.prefix.trim();
+          const suffix = choice.anchor.suffix.trim();
+          const snippet = [
+            prefix ? `…${prefix}` : "",
+            choice.anchor.quote,
+            suffix ? `${suffix}…` : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          return (
+            <ListActionRow
+              key={`${choice.anchor.start}-${choice.anchor.end}`}
+              label={snippet}
+              detail={gt`${{ current: position + 1 }} / ${{ total }}`}
+              onPress={() => onPick(choice.anchor)}
+            />
+          );
+        })}
+      </ListSection>
+    </ScrollView>
+  );
+
+  if (embedded) {
+    return (
+      <EmbeddedModalSheet title={gt`Choose passage`} onClose={onClose}>
+        {content}
+      </EmbeddedModalSheet>
+    );
+  }
 
   return (
     <Sheet title={gt`Choose passage`} onClose={onClose}>
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, gap: 12 }}
-      >
-        <ListSection>
-          {request.choices.map((choice, position) => {
-            const prefix = choice.anchor.prefix.trim();
-            const suffix = choice.anchor.suffix.trim();
-            const snippet = [
-              prefix ? `…${prefix}` : "",
-              choice.anchor.quote,
-              suffix ? `${suffix}…` : "",
-            ]
-              .filter(Boolean)
-              .join(" ");
-            return (
-              <ListActionRow
-                key={`${choice.anchor.start}-${choice.anchor.end}`}
-                label={snippet}
-                detail={gt`${{ current: position + 1 }} / ${{ total }}`}
-                onPress={() => onPick(choice.anchor)}
-              />
-            );
-          })}
-        </ListSection>
-      </ScrollView>
+      {content}
     </Sheet>
   );
 }
 
 function CommentEditorSheet(props: {
+  readonly embedded?: boolean | undefined;
   readonly editor: ActiveMobileTextEditor;
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly canComment: boolean;
@@ -766,6 +898,7 @@ function CommentEditorSheet(props: {
   const gt = useGT();
   const locale = useFormattingLocale();
   const {
+    embedded = false,
     editor,
     messages,
     canComment,
@@ -794,93 +927,105 @@ function CommentEditorSheet(props: {
   const nearLimit = text.length > MAIL_COMMENT_MAX_CHARS - 200;
   const inputDirection = textDirection(text);
   const labelDirection = textDirection(contextLabel);
+  const title = isEdit ? gt`Edit comment` : gt`Add comment`;
+  const formContent = (
+    <ScrollView
+      contentInsetAdjustmentBehavior={embedded ? "never" : "automatic"}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, gap: 14 }}
+    >
+      <View className="flex-row items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
+        <View accessible={false} importantForAccessibility="no-hide-descendants">
+          <SymbolView name="bubble.left" size={14} tintColorClassName="accent-primary" />
+        </View>
+        <Text
+          textRole="footnote"
+          numberOfLines={2}
+          className="min-w-0 flex-1 font-t3-medium text-foreground"
+          style={labelDirection ? { writingDirection: labelDirection } : undefined}
+        >
+          {contextLabel}
+        </Text>
+      </View>
+
+      <View className="gap-1.5">
+        <TextInput
+          autoFocus
+          multiline
+          maxLength={MAIL_COMMENT_MAX_CHARS + 50}
+          accessibilityLabel={gt`Comment on ${{ label: contextLabel }}`}
+          placeholder={gt`Add a comment…`}
+          placeholderTextColorClassName="accent-placeholder"
+          selectionColorClassName="accent-focus/32"
+          cursorColorClassName="accent-focus"
+          selectionHandleColorClassName="accent-focus"
+          value={text}
+          onChangeText={onChangeText}
+          className="max-h-48 min-h-[104px] rounded-xl border border-input-border bg-input px-3.5 py-3 text-base text-foreground"
+          style={
+            inputDirection
+              ? { writingDirection: inputDirection, textAlignVertical: "top" }
+              : { textAlignVertical: "top" }
+          }
+        />
+        {problemMessage !== null ? (
+          <Text accessibilityRole="alert" textRole="caption" className="text-danger-foreground">
+            {problemMessage}
+          </Text>
+        ) : nearLimit ? (
+          <Text textRole="caption" className="text-right tabular-nums text-foreground-muted">
+            {`${text.length.toLocaleString(locale)} / ${MAIL_COMMENT_MAX_CHARS.toLocaleString(locale)}`}
+          </Text>
+        ) : null}
+      </View>
+
+      <View className="flex-row items-center justify-between gap-2 pt-1">
+        {onDelete ? (
+          <Button
+            label={gt`Delete`}
+            accessibilityLabel={gt`Delete comment`}
+            icon="trash"
+            tone="danger"
+            size="compact"
+            disabled={!canComment || sending || removedElsewhere || sentElsewhere}
+            onPress={onDelete}
+          />
+        ) : (
+          <View />
+        )}
+        <View className="flex-row items-center gap-2">
+          <Button label={gt`Cancel`} tone="secondary" size="compact" onPress={onCancel} />
+          <Button
+            label={gt({ context: "verb, saves the comment" })`Save`}
+            tone="primary"
+            size="compact"
+            disabled={saveDisabled}
+            onPress={onSave}
+          />
+        </View>
+      </View>
+    </ScrollView>
+  );
+
+  if (embedded) {
+    return (
+      <EmbeddedModalSheet
+        title={title}
+        dismissDisabled={dismissDisabled}
+        onClose={onOutsideDismiss}
+      >
+        {formContent}
+      </EmbeddedModalSheet>
+    );
+  }
 
   return (
-    <Sheet
-      title={isEdit ? gt`Edit comment` : gt`Add comment`}
-      dismissDisabled={dismissDisabled}
-      onClose={onOutsideDismiss}
-    >
+    <Sheet title={title} dismissDisabled={dismissDisabled} onClose={onOutsideDismiss}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         className="flex-1"
       >
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, gap: 14 }}
-        >
-          <View className="flex-row items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
-            <View accessible={false} importantForAccessibility="no-hide-descendants">
-              <SymbolView name="bubble.left" size={14} tintColorClassName="accent-primary" />
-            </View>
-            <Text
-              textRole="footnote"
-              numberOfLines={2}
-              className="min-w-0 flex-1 font-t3-medium text-foreground"
-              style={labelDirection ? { writingDirection: labelDirection } : undefined}
-            >
-              {contextLabel}
-            </Text>
-          </View>
-
-          <View className="gap-1.5">
-            <TextInput
-              autoFocus
-              multiline
-              maxLength={MAIL_COMMENT_MAX_CHARS + 50}
-              accessibilityLabel={gt`Comment on ${{ label: contextLabel }}`}
-              placeholder={gt`Add a comment…`}
-              placeholderTextColorClassName="accent-placeholder"
-              selectionColorClassName="accent-focus/32"
-              cursorColorClassName="accent-focus"
-              selectionHandleColorClassName="accent-focus"
-              value={text}
-              onChangeText={onChangeText}
-              className="max-h-48 min-h-[104px] rounded-xl border border-input-border bg-input px-3.5 py-3 text-base text-foreground"
-              style={
-                inputDirection
-                  ? { writingDirection: inputDirection, textAlignVertical: "top" }
-                  : { textAlignVertical: "top" }
-              }
-            />
-            {problemMessage !== null ? (
-              <Text accessibilityRole="alert" textRole="caption" className="text-danger-foreground">
-                {problemMessage}
-              </Text>
-            ) : nearLimit ? (
-              <Text textRole="caption" className="text-right tabular-nums text-foreground-muted">
-                {`${text.length.toLocaleString(locale)} / ${MAIL_COMMENT_MAX_CHARS.toLocaleString(locale)}`}
-              </Text>
-            ) : null}
-          </View>
-
-          <View className="flex-row items-center justify-between gap-2 pt-1">
-            {onDelete ? (
-              <Button
-                label={gt`Delete`}
-                accessibilityLabel={gt`Delete comment`}
-                icon="trash"
-                tone="danger"
-                size="compact"
-                disabled={!canComment || sending || removedElsewhere || sentElsewhere}
-                onPress={onDelete}
-              />
-            ) : (
-              <View />
-            )}
-            <View className="flex-row items-center gap-2">
-              <Button label={gt`Cancel`} tone="secondary" size="compact" onPress={onCancel} />
-              <Button
-                label={gt({ context: "verb, saves the comment" })`Save`}
-                tone="primary"
-                size="compact"
-                disabled={saveDisabled}
-                onPress={onSave}
-              />
-            </View>
-          </View>
-        </ScrollView>
+        {formContent}
       </KeyboardAvoidingView>
     </Sheet>
   );

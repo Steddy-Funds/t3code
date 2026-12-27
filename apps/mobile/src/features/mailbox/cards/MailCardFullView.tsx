@@ -23,6 +23,10 @@ import { cn } from "../../../lib/cn";
 import { MailDocumentBody } from "../documents/MailDocumentBody";
 import { MailPictureViewer } from "../MailPictureViewer";
 import { useMailPins } from "../MailPins";
+import {
+  MailTextCommentModalHost,
+  useMailTextCommentModalDismiss,
+} from "../MailTextComments";
 import { MailCardBeforeAfterView } from "./MailCardBeforeAfterView";
 import { MailCardPresetIcon, MailCardPreviewCard } from "./MailCardPreview";
 import { MailCardResultsSummaryBadge, MailCardResultsView } from "./MailCardResultsView";
@@ -49,8 +53,10 @@ export function MailCardStackModal(props: {
   readonly onCloseTop: () => void;
 }) {
   const { stack, topActionsRef, onOpenFull, onCloseTop } = props;
+  const dismissTextComment = useMailTextCommentModalDismiss();
 
   const handleRequestClose = () => {
+    if (dismissTextComment?.()) return;
     if (topActionsRef.current?.dismissActive?.()) return;
     if (topActionsRef.current !== null && !topActionsRef.current.flush()) return;
     onCloseTop();
@@ -90,6 +96,7 @@ export function MailCardStackModal(props: {
             </View>
           );
         })}
+        <MailTextCommentModalHost />
       </View>
     </Modal>
   );

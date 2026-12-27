@@ -490,10 +490,8 @@ function MailPage(props: {
             onFlushDraft={flushDraft}
             onRegisterEditor={registerDraftEditor}
           >
-            <MailCardsProvider
-              mail={mail}
-              mailRef={mailRef}
-              machine={machine}
+            <MailTextCommentsProvider
+              mailId={mail.id}
               messages={mail.messages}
               comments={control.reply.comments}
               canComment={control.canReply && !editingLocked}
@@ -501,9 +499,12 @@ function MailPage(props: {
               onChange={updateDraft}
               onFlushDraft={flushDraft}
               onRegisterEditor={registerDraftEditor}
+              scrollToElement={scrollToElement}
             >
-              <MailTextCommentsProvider
-                mailId={mail.id}
+              <MailCardsProvider
+                mail={mail}
+                mailRef={mailRef}
+                machine={machine}
                 messages={mail.messages}
                 comments={control.reply.comments}
                 canComment={control.canReply && !editingLocked}
@@ -511,7 +512,6 @@ function MailPage(props: {
                 onChange={updateDraft}
                 onFlushDraft={flushDraft}
                 onRegisterEditor={registerDraftEditor}
-                scrollToElement={scrollToElement}
               >
                 <ScreenContent surface="screen">
                   <MailViewportProvider viewport={viewport}>
@@ -628,8 +628,8 @@ function MailPage(props: {
                     </View>
                   </KeyboardStickyView>
                 </ScreenContent>
-              </MailTextCommentsProvider>
-            </MailCardsProvider>
+              </MailCardsProvider>
+            </MailTextCommentsProvider>
           </MailPinsProvider>
         </MailCommentEditorsProvider>
       </MailVoiceProvider>

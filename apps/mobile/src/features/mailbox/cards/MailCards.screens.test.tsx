@@ -38,6 +38,7 @@ import { serverEnvironment } from "../../../state/server";
 import { environmentSession } from "../../../state/session";
 import { AppearancePreferencesProvider } from "../../settings/appearance/AppearancePreferencesProvider";
 import { mailboxEnvironment } from "../mailboxState";
+import { MailCommentEditorsProvider } from "../mailCommentEditor";
 import { MailCommentStrip } from "../MailCommentStrip";
 import { useMailDelayMenu } from "../MailDelay";
 import {
@@ -54,6 +55,7 @@ import { MailPinsProvider } from "../MailPinsProvider";
 import { MailQuestions } from "../MailQuestions";
 import { createKeptPerMail, type MailStorageBacking } from "../mailStorage";
 import { MailText } from "../MailText";
+import { MailTextCommentsProvider } from "../MailTextComments";
 import { SentMailComments } from "../SentMailComments";
 import type { MailReplyControl } from "../useMailReply";
 import { clearMailDocumentTextCache, MailDocumentBody } from "../documents/MailDocumentBody";
@@ -2152,5 +2154,129 @@ describe("Review findings: overlays, blur, refusal, scroll, remount, thumbnails,
     });
     expect(dom.querySelector("[data-modal]")?.textContent).toContain("2 / 2");
     expect(dom.querySelector<HTMLElement>("[data-modal] [data-scroll-view]")).toBe(firstScrollView);
+  });
+
+  it("opens the comment sheet inside MailCardStackModal when long-pressing a heading in a document card full view", async () => {
+    clearMailDocumentTextCache();
+    const docMessage: AgentMailMessage = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000621"),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "See [Plan doc](card:plan-doc).",
+      files: [makeFile("plan.md", { mimeType: "text/markdown" })],
+      cards: {
+        "plan-doc": {
+          title: "Rollout Plan",
+          preview: { preset: "document", headline: "Rollout Plan", excerpt: "Canary first" },
+          full: { preset: "document", file: "plan.md" },
+        },
+      },
+    };
+    const mail = makeMail([docMessage]);
+    const registry = makeRegistry();
+    registry
+      .ensureNode(environmentSession.preparedConnectionValueAtom(ENV))
+      .setInitialValue(Option.some({ httpBaseUrl: "https://desk.test" } as never));
+    registry.mount(environmentSession.preparedConnectionValueAtom(ENV));
+    const assetAtom = assetEnvironment.createUrl({
+      environmentId: ENV,
+      input: {
+        resource: {
+          _tag: "mail-file",
+          mailId: MAIL_ID,
+          sha256: "sha-plan.md" as MailFileHash,
+        },
+      },
+    });
+    registry
+      .ensureNode(assetAtom)
+      .setInitialValue(
+        AsyncResult.success({ relativeUrl: "/assets/plan.md", expiresAt: AT } as never),
+      );
+    registry.mount(assetAtom);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("## Canary phase\n\nShip to 10% first.\n", { status: 200 }),
+    );
+
+    const savedReplies: MailReply[] = [];
+    function Harness() {
+      const [reply, setReply] = useState<MailReply>(EMPTY_MAIL_REPLY);
+      const onChange = (update: (current: MailReply) => MailReply) => {
+        setReply((current) => {
+          const next = update(current);
+          savedReplies.push(next);
+          return next;
+        });
+        return true;
+      };
+      return (
+        <MailCommentEditorsProvider mailId={MAIL_ID} sending={false}>
+          <MailPinsProvider
+            mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+            machine="desk"
+            messages={mail.messages}
+            comments={reply.comments}
+            canComment
+            onChange={onChange}
+          >
+            <MailTextCommentsProvider
+              mailId={MAIL_ID}
+              messages={mail.messages}
+              comments={reply.comments}
+              canComment
+              onChange={onChange}
+            >
+              <MailCardsProvider
+                mail={mail}
+                mailRef={{ environmentId: ENV, mailId: MAIL_ID }}
+                machine="desk"
+                messages={mail.messages}
+                comments={reply.comments}
+                canComment
+                onChange={onChange}
+              >
+                <MailText message={docMessage} />
+              </MailCardsProvider>
+            </MailTextCommentsProvider>
+          </MailPinsProvider>
+        </MailCommentEditorsProvider>
+      );
+    }
+
+    const dom = await renderNode(<Harness />, registry);
+    await act(async () => {
+      linkByText(dom, "Plan doc")!.click();
+    });
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Open Rollout Plan"]')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const modal = dom.querySelector<HTMLElement>("[data-modal]")!;
+    const heading = [...modal.querySelectorAll<HTMLElement>('[role="header"]')].find((el) =>
+      el.textContent?.includes("Canary phase"),
+    );
+    expect(heading).toBeDefined();
+
+    await act(async () => {
+      heading!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    expect(dom.querySelector("[data-form-sheet]")).toBeNull();
+    expect(modal.querySelector('[data-testid="mail-text-comment-modal-sheet"]')).not.toBeNull();
+
+    const input = modal.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!;
+    await act(async () => {
+      setInputValue(input, "Check metrics after 15m");
+    });
+    await act(async () => {
+      modal.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
+    });
+    expect(modal.querySelector('[data-testid="mail-text-comment-modal-sheet"]')).toBeNull();
+    expect(savedReplies.at(-1)?.comments.map((comment) => comment.text)).toEqual([
+      "Check metrics after 15m",
+    ]);
   });
 });

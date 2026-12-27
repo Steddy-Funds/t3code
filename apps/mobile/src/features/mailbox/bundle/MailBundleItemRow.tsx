@@ -225,10 +225,8 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
             onFlushDraft={flushDraft}
             onRegisterEditor={registerDraftEditor}
           >
-            <MailCardsProvider
-              mail={row.detail}
-              mailRef={mailRef}
-              machine={mailMachine(row.detail.origin)}
+            <MailTextCommentsProvider
+              mailId={mailId}
               messages={row.shownMessages}
               comments={row.draft.comments}
               canComment={canComment}
@@ -236,9 +234,12 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
               onChange={updateRowDraft}
               onFlushDraft={flushDraft}
               onRegisterEditor={registerDraftEditor}
+              scrollToElement={scrollToElement}
             >
-              <MailTextCommentsProvider
-                mailId={mailId}
+              <MailCardsProvider
+                mail={row.detail}
+                mailRef={mailRef}
+                machine={mailMachine(row.detail.origin)}
                 messages={row.shownMessages}
                 comments={row.draft.comments}
                 canComment={canComment}
@@ -246,7 +247,6 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
                 onChange={updateRowDraft}
                 onFlushDraft={flushDraft}
                 onRegisterEditor={registerDraftEditor}
-                scrollToElement={scrollToElement}
               >
                 <RowCommentBridge
                   mailId={mailId}
@@ -255,8 +255,8 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
                   actions={actions}
                 />
                 {content}
-              </MailTextCommentsProvider>
-            </MailCardsProvider>
+              </MailCardsProvider>
+            </MailTextCommentsProvider>
           </MailPinsProvider>
         </MailCommentEditorsProvider>
       ) : (

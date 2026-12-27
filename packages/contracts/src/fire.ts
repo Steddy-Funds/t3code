@@ -60,6 +60,7 @@ export const FireDelivery = Schema.Struct({
   at: IsoDateTime,
   state: ForwardCompatibleNullable(FireDeliveryState),
   movedTo: Schema.optional(FireDeliveryId),
+  leftRunning: Schema.optional(Schema.Boolean),
 });
 export type FireDelivery = typeof FireDelivery.Type;
 
@@ -153,6 +154,7 @@ export const FireReceiveInput = Schema.Struct({
   focus: Schema.optional(TrimmedNonEmptyString),
   chips: Schema.Array(QuotedChipSummary),
   fired: QuoteFired,
+  firedAt: Schema.optional(IsoDateTime),
   pictures: Schema.Array(ChatAttachmentId),
   deliveryId: FireDeliveryId,
 }).check(

@@ -536,8 +536,7 @@ const make = Effect.gen(function* () {
   const undoDone = Effect.fn("Mailbox.undoDone")(function* (record: MailRecord, now: IsoDateTime) {
     const { id: mailId, standing } = record;
     if (standing.state === "open" && standing.undoDelay?.by === null) {
-      const { until, undoUntil } = standing.undoDelay;
-      if (undoUntil <= now) return yield* new MailUndoTooLateError({ mailId });
+      const { until } = standing.undoDelay;
       yield* store.update(record, { standing: { state: "delayed", until } }, now);
       return yield* store.event(mailId, "undone", now);
     }

@@ -1,5 +1,4 @@
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
-import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import { linkMailFiles } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import { markdownTableQuotesMatch } from "@t3tools/client-runtime/state/mailTextComments";
@@ -1038,6 +1037,8 @@ describe("MailTextComments", () => {
     expect(rowA!.hasAttribute("data-mail-commented-row")).toBe(true);
     expect(rowB!.hasAttribute("data-mail-commented-row")).toBe(true);
     expect(screen.container.querySelector("[data-mail-unresolved-comments]")).toBeNull();
+  });
+
   it("resolves phone-created heading, table-row, and passage comments at the exact places on web", async () => {
     await page.viewport(1280, 900);
     const markdown = [

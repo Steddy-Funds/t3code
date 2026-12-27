@@ -1,3 +1,7 @@
+import {
+  bundleVoiceOwnerKey,
+  composeBundleRowText,
+} from "@t3tools/client-runtime/state/mailBundle";
 import { canAnswerMailQuestion } from "@t3tools/client-runtime/state/mailQuestions";
 import { isUsersTurn, withMailAnswer } from "@t3tools/client-runtime/state/mailReply";
 import {
@@ -18,7 +22,6 @@ import { divertVoiceInput, whenVoiceOwnerIdle } from "~/speech/voiceInputSession
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { bundleVoiceOwnerKey, composeBundleRowText } from "./bundle/mailBundle.logic";
 import { changeMailDraft, readLoadedMail, readMailDraft } from "./mailDraft";
 import { isMailBeingAnswered } from "./mailSend";
 import type { MailRef } from "./mailStorage";

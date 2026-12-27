@@ -1,6 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailAgentName, mailQueue } from "@t3tools/client-runtime/state/mailbox";
+import { isBundleMailTheirs } from "@t3tools/client-runtime/state/mailDictation";
 import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   EMPTY_MAIL_REPLY,
@@ -195,8 +196,7 @@ function groupByMailId<T extends { readonly mailId: MailId }>(
   return grouped;
 }
 
-export const isBundleMailTheirs = ({ status }: Pick<MailDetail, "status">): boolean =>
-  status.state === "open" || status.state === "delayed";
+export { isBundleMailTheirs };
 
 export function openBundleMailsOf(
   environmentId: EnvironmentId,

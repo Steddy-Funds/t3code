@@ -1081,6 +1081,10 @@
       "types": "./src/state/mailBundle.ts",
       "default": "./src/state/mailBundle.ts"
     },
+    "./state/mailDictation": {
+      "types": "./src/state/mailDictation.ts",
+      "default": "./src/state/mailDictation.ts"
+    },
     "./state/mailDocuments": {
       "types": "./src/state/mailDocuments.ts",
       "default": "./src/state/mailDocuments.ts"

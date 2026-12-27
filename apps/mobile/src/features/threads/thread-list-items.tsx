@@ -2059,6 +2059,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : [],
     [gt, props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
   );
+  const supportsHigh = useAtomValue(
+    serverEnvironment.configValueAtom(thread.environmentId),
+    (config) => config?.environment.capabilities.threadPriorityHigh === true,
+  );
   const priorityMenuItems = useMemo<MenuAction[]>(() => {
     if (props.loadPrioritySupported !== true || !onSetThreadPriority) return [];
     const choice = threadPriorityChoice(thread.source);
@@ -2076,11 +2080,15 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             title: gt`Default (${{ effective }})`,
             state: choice === "default" ? "on" : "off",
           },
-          {
-            id: "priority:high",
-            title: gt({ context: "thread priority" })`High`,
-            state: choice === "high" ? "on" : "off",
-          },
+          ...(supportsHigh
+            ? [
+                {
+                  id: "priority:high",
+                  title: gt({ context: "thread priority" })`High`,
+                  state: choice === "high" ? "on" : "off",
+                } satisfies MenuAction,
+              ]
+            : []),
           {
             id: "priority:normal",
             title: gt({ context: "thread priority" })`Normal`,
@@ -2094,7 +2102,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         ],
       } satisfies MenuAction,
     ];
-  }, [gt, onSetThreadPriority, props.loadPrioritySupported, thread.source]);
+  }, [gt, onSetThreadPriority, props.loadPrioritySupported, supportsHigh, thread.source]);
   const autonomyMenuItems = useMemo<MenuAction[]>(() => {
     if (!props.settlementSupported || !onSetThreadAutonomy) return [];
     const autonomy = threadAutonomy(thread.source);

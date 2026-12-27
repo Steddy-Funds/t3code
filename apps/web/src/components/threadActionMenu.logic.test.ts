@@ -91,7 +91,7 @@ describe("buildThreadActionMenuItems", () => {
     (choice, effective, label) => {
       const item = buildThreadActionMenuItems({
         ...baseState,
-        priority: { choice, effective },
+        priority: { choice, effective, supportsHigh: true },
       }).find((candidate) => candidate.id === "priority");
       expect(item?.label).toBe(label);
       expect(item?.children?.filter((child) => child.checked).map((child) => child.id)).toEqual([
@@ -99,6 +99,18 @@ describe("buildThreadActionMenuItems", () => {
       ]);
     },
   );
+
+  it("keeps only the legacy choices on a server without high priority", () => {
+    const priority = buildThreadActionMenuItems({
+      ...baseState,
+      priority: { choice: "default", effective: "normal", supportsHigh: false },
+    }).find((item) => item.id === "priority");
+    expect(priority?.children?.map((child) => child.id)).toEqual([
+      "priority:low",
+      "priority:normal",
+      "priority:default",
+    ]);
+  });
 
   it("offers Resume now on a load-paused thread", () => {
     const ids = buildThreadActionMenuItems({ ...baseState, loadPaused: true }).map(
@@ -112,7 +124,7 @@ describe("buildThreadActionMenuItems", () => {
       ...baseState,
       canOperate: false,
       loadPaused: true,
-      priority: { choice: "default", effective: "low" },
+      priority: { choice: "default", effective: "low", supportsHigh: true },
     });
     expect(items.find((item) => item.id === "resume-load-pause")?.disabled).toBe(true);
     const priority = items.find((item) => item.id === "priority");
@@ -292,7 +304,7 @@ describe("buildSidebarThreadMenuItems", () => {
       confirmsDelete: false,
       isBackgrounded: false,
       loadPaused: true,
-      priority: { choice: "default", effective: "normal" },
+      priority: { choice: "default", effective: "normal", supportsHigh: true },
     });
     const ids = items.map((item) => item.id);
     expect(ids).toEqual(expect.arrayContaining(["background", "resume-load-pause", "priority"]));

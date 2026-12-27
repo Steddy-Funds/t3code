@@ -588,7 +588,9 @@ function ThreadDetailsPriority(props: { environmentId: EnvironmentId; threadId: 
                 if (value !== choice) void change(value);
               }}
             >
-              <MenuRadioItem value="high">{gt`High`}</MenuRadioItem>
+              {config?.environment.capabilities.threadPriorityHigh === true && (
+                <MenuRadioItem value="high">{gt`High`}</MenuRadioItem>
+              )}
               <MenuRadioItem value="normal">{gt`Normal`}</MenuRadioItem>
               <MenuRadioItem value="low">{gt`Low`}</MenuRadioItem>
               <MenuRadioItem value="default">{gt`Default (low when backgrounded)`}</MenuRadioItem>

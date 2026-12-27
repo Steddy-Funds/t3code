@@ -125,6 +125,7 @@ export function useForkThreadMenu() {
         ? {
             choice: threadPriorityChoice(thread.source),
             effective: effectiveThreadPriority(thread.source),
+            supportsHigh: serverConfig?.environment.capabilities.threadPriorityHigh === true,
           }
         : undefined,
       loadPaused: loadPauseResumeShown(serverConfig, loadPauseCauseOf(thread)),

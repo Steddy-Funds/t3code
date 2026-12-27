@@ -1277,6 +1277,7 @@ function legacyPullRequestLink(
   );
 }
 
+const priorityTags = new Set<string>(Object.values(THREAD_PRIORITY_TAGS));
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 const QUEUED_TURN_STEER_WINDOW_MS = 5 * 60_000;
 
@@ -6854,6 +6855,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               };
         case "thread.tag.set": {
           const current = thread.tags ?? [];
+          if (command.tagged && priorityTags.has(command.tag)) {
+            return {
+              ...thread,
+              tags: [...current.filter((tag) => !priorityTags.has(tag)), command.tag],
+            };
+          }
           return {
             ...thread,
             tags: command.tagged

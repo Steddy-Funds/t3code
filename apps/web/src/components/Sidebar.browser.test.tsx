@@ -1588,7 +1588,9 @@ describe("sidebar row controls", () => {
           [
             proj.environmentId,
             {
-              environment: { capabilities: { threadPromotion: true, loadPause: true } },
+              environment: {
+                capabilities: { threadPromotion: true, loadPause: true, threadPriorityHigh: true },
+              },
               settings: { machineResources: { loadManagement: { enabled: true } } },
             } as unknown as EnvironmentServerConfig,
           ],

@@ -6333,4 +6333,113 @@ describe("mailbox bundles", () => {
       when: { typed: "On Saturday" },
     });
   });
+
+  it("applies spoken words to the click-time field and caret when the same field changes on another device while Send waits", async () => {
+    {
+      const { m1 } = makeCaseIds(68);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Release plan",
+          agent: "Release bot",
+          body: "Review this plan.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          questions: [typedQuestion("when", "When do we ship?")],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const whenInput = screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' });
+
+      await whenInput.fill("Ship tomorrow");
+      const el = whenInput.element() as HTMLTextAreaElement;
+      el.focus();
+      el.setSelectionRange(4, 4);
+
+      const finish = speak(env);
+      await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+        .toBeVisible();
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Sending", exact: true }))
+        .toBeDisabled();
+
+      changeMailDraft({ environmentId: ENV_ID, mailId: m1 }, (before) => ({
+        ...before,
+        answers: { when: { typed: "Remote rewrite" } },
+      }));
+      await expect.element(whenInput).toHaveValue("Remote rewrite");
+
+      const releaseReply = env.holdNextReply();
+      finish("API");
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply.answers).toEqual({
+        when: { typed: "Ship API tomorrow" },
+      });
+      await expect.element(whenInput).toHaveValue("Remote rewrite");
+      releaseReply();
+    }
+
+    {
+      const { m1, m2, bundle } = makeCaseIds(69);
+      const deployBundle = bundle("Same field bundle");
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "API ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: deployBundle,
+        }),
+        makeStoredMail({
+          id: m2,
+          title: "Run CI",
+          agent: "CI watcher",
+          body: "CI ready.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+          bundle: deployBundle,
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const shared = screen.getByRole("textbox", { name: "Reply to all 2" });
+      await expect.element(shared).toBeEnabled();
+      await shared.fill("Ship together");
+
+      const finish = speak(env);
+      await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+        .toBeVisible();
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+
+      for (const id of [m1, m2]) {
+        changeMailDraft({ environmentId: ENV_ID, mailId: id }, (before) => ({
+          ...before,
+          text: "Remote shared rewrite",
+        }));
+      }
+      await expect.element(shared).toHaveValue("Remote shared rewrite");
+
+      finish("soon");
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails).toEqual([
+        expect.objectContaining({
+          mailId: m1,
+          reply: expect.objectContaining({ text: "Ship together soon" }),
+        }),
+        expect.objectContaining({
+          mailId: m2,
+          reply: expect.objectContaining({ text: "Ship together soon" }),
+        }),
+      ]);
+    }
+  });
 });

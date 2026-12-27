@@ -163,6 +163,7 @@ export class VoiceInputSession {
   private pendingSubmission: {
     readonly ownerKey: string;
     readonly submit: (text: string, spoken?: SpokenSubmission) => void;
+    readonly clickDraft?: DraftInput | null;
     text?: string;
   } | null = null;
   private postProcessingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -332,11 +333,28 @@ export class VoiceInputSession {
         const draft = target?.readDraft();
         return target && draft ? { ownerKey: target.ownerKey, ...draft } : null;
       },
-      commitDraft: (text, selection) => {
+      commitDraft: (text, selection, applyToDraft) => {
         const ownerKey = this.target?.ownerKey ?? null;
+        const pending =
+          ownerKey !== null && this.pendingSubmission?.ownerKey === ownerKey
+            ? this.pendingSubmission
+            : null;
+        if (pending !== null && this.target?.group != null && pending.clickDraft != null) {
+          const clickDraft = pending.clickDraft;
+          const liveText = this.target.readDraft()?.text ?? null;
+          const applied = applyToDraft?.({ ownerKey: ownerKey!, ...clickDraft });
+          const clickedText = applied?.kind === "commit" ? applied.text : clickDraft.text;
+          if (liveText === clickDraft.text) {
+            const kept = this.target.commitDraft(text, selection) !== false;
+            if (kept) pending.text = clickedText;
+          } else {
+            pending.text = clickedText;
+          }
+          return;
+        }
         const kept = this.target?.commitDraft(text, selection) !== false;
-        if (kept && ownerKey !== null && this.pendingSubmission?.ownerKey === ownerKey) {
-          this.pendingSubmission.text = text;
+        if (kept && pending !== null) {
+          pending.text = text;
         }
       },
       onStateChange: (state) => {
@@ -616,7 +634,11 @@ export class VoiceInputSession {
       return false;
     }
     this.settleNext(false);
-    this.pendingSubmission = { ownerKey, submit };
+    this.pendingSubmission = {
+      ownerKey,
+      submit,
+      clickDraft: this.target.group != null ? this.target.readDraft() : null,
+    };
     this.publish({ ...this.snapshot, sendPending: true });
     if (this.controller.currentState.phase === "recording") {
       void this.controller.stop();

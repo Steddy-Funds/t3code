@@ -1369,6 +1369,7 @@ export const MailRouteRefusal = Schema.Struct({
     "mail_not_found",
     "mail_closed",
     "message_id_reused",
+    "reply_refused",
     "file_not_found",
     "invalid_mail",
     "wrong_offset",

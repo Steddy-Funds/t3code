@@ -124,6 +124,7 @@ const make = Effect.gen(function* () {
         return "next_mail" as const;
       case "mail_closed":
       case "message_id_reused":
+      case "reply_refused":
         yield* store.refused(messageId, yield* nowIso).pipe(store.change("courier.refused"));
         return "next_message" as const;
       default:

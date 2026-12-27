@@ -181,6 +181,47 @@ describe("mail over a link", () => {
       ),
   );
 
+  it.effect("refuses a stale replacement without blocking the next reply", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const first = yield* laptop.start;
+        const { id: mailId } = yield* first.outbox.send({ caller: agent, draft: picksAColour });
+        const ref = { caller: agent, mailId };
+        yield* untilMailIs(desk.mailbox, "open", mailId);
+        const said = { body: "And the frame?", questions: [{ ...colour, id: "frame" }] };
+        const waiting = yield* first.outbox.reply({
+          ...ref,
+          said: { ...said, deliverAt: at("10:05:00") },
+          waitForMailbox: true,
+        });
+        assert.strictEqual(waiting.status.state, "waiting");
+        laptop.wire.state = "down";
+        const replacement = { ...ref, said, clientRequestId: "replace" };
+        yield* first.outbox.reply(replacement);
+        yield* first.stop;
+        yield* setTime("10:05:01");
+        assert.strictEqual((yield* desk.mailbox.get(ref)).messages.length, 2);
+        laptop.wire.state = "up";
+        const { outbox, until } = yield* laptop.start;
+        const refused = yield* outbox.reply({ ...replacement, waitForMailbox: true });
+        assert.strictEqual(refused.status.state, "refused");
+        const another = yield* outbox.reply({
+          ...ref,
+          said: { body: "We can paint it today." },
+          waitForMailbox: true,
+        });
+        assert.strictEqual(another.status.state, "open");
+        const read = yield* until(
+          outbox.read(ref),
+          (mail) => mail.waitingReply === undefined && mail.messages.length === 3,
+        );
+        assert.deepStrictEqual(saidIn(read.messages), ["1 agent", "2 agent", "3 agent"]);
+        assert.strictEqual((yield* desk.mailbox.get(ref)).messages.length, 3);
+      }),
+    ),
+  );
+
   it.effect("reports what the mailbox did after Done, even with the sender a step behind", () =>
     onTwoMachines(
       Effect.gen(function* () {

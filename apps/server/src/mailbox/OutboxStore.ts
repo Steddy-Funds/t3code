@@ -81,7 +81,8 @@ export type ReceivedSaid = typeof UserRow.Type;
 export type OutboxSaid = OutgoingSaid | ReceivedSaid;
 
 export const inConversation = (each: OutboxSaid) =>
-  each.by === "user" || each.seq !== null || each.message.deliverAt === undefined;
+  each.by === "user" ||
+  (each.refusedAt === null && (each.seq !== null || each.message.deliverAt === undefined));
 
 export const lastAgentMessage = (said: ReadonlyArray<OutboxSaid>) =>
   said.reduce<OutgoingSaid | undefined>(

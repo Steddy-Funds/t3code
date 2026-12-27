@@ -27,7 +27,8 @@ function isShelfHeaderItem(item: { readonly type: string }): boolean {
     item.type === "list-backgrounded-shelf" ||
     item.type === "list-working-shelf" ||
     item.type === "list-snoozed-shelf" ||
-    item.type === "list-settled-shelf"
+    item.type === "list-settled-shelf" ||
+    item.type === "list-fire-shelf"
   );
 }
 

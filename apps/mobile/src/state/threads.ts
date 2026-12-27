@@ -1,5 +1,3 @@
-import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -19,6 +17,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { scopedThreadKey } from "../lib/scopedEntities";
+import { threadListShells } from "./fire-shelf";
 import { appAtomRegistry } from "./atom-registry";
 import {
   pendingThreadCreationOutcomesAtom,
@@ -131,21 +130,19 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
-function listedThreadShells(source: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>) {
-  return Atom.map(source, (threads) => threads.filter((thread) => !thread.source.fired)).pipe(
-    Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
-  );
-}
 
-export const steadyNavigationThreadShellsAtom = listedThreadShells(
+export const steadyNavigationThreadShellsAtom = threadListShells(
   steadyNavigationShells.navigationThreadShellsAtom,
+  "ordinary",
 );
-export const navigationThreadShellsAtom = listedThreadShells(
+export const navigationThreadShellsAtom = threadListShells(
   environmentThreadShells.navigationThreadShellsAtom,
+  "ordinary",
 );
 /** Search lists read the live rows, so a match that arrives while searching shows. */
-export const searchThreadShellsAtom = listedThreadShells(
+export const searchThreadShellsAtom = threadListShells(
   environmentThreadShells.liveNavigationThreadShellsAtom,
+  "ordinary",
 );
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

@@ -25,6 +25,7 @@ type PreparedBrowserTranscription = PreparedVoiceTranscription & {
 export function createBrowserPcmCapture(
   input: {
     readonly getMicrophoneId: () => string | Promise<string>;
+    readonly keepAudioForRetry?: () => boolean;
     readonly onLevel: (level: number) => void;
     readonly onError: (failure: VoiceInputFailure) => void;
   },
@@ -33,6 +34,7 @@ export function createBrowserPcmCapture(
     canStream: () => boolean,
     /** Settles once audio flows, or once it never will; `canStream` tells which. */
     recording: Promise<void>,
+    dropStreaming: () => void,
   ) => Promise<PreparedBrowserTranscription>,
 ) {
   let stream: MediaStream | undefined;
@@ -120,8 +122,10 @@ export function createBrowserPcmCapture(
             input.onLevel(data);
             return;
           }
-          if (feed) feed(data);
-          else chunks.push(data);
+          if (feed) {
+            if (input.keepAudioForRetry?.()) chunks.push(data);
+            feed(data);
+          } else chunks.push(data);
         };
         node.onprocessorerror = () => {
           const error = translatableError(msg("Microphone processing failed."));
@@ -173,7 +177,7 @@ export function createBrowserPcmCapture(
       worklet.port.postMessage("stop");
       try {
         await pending;
-        if (!feed && chunks.length) {
+        if ((!feed || input.keepAudioForRetry?.()) && chunks.length) {
           const blob = new Blob(chunks, { type: "application/octet-stream" });
           recordingUri = URL.createObjectURL(blob);
         }
@@ -204,15 +208,31 @@ export function createBrowserPcmCapture(
         options.signal.addEventListener("abort", () => recording.resolve(), { once: true });
         let streaming: VoiceStreamingSession | undefined;
         let destination: PreparedBrowserTranscription | undefined;
-        const pending = prepare(options, canStream, recording.promise)
+        const dropStreaming = () => {
+          streaming = undefined;
+          feed = undefined;
+        };
+        const pending = prepare(options, canStream, recording.promise, dropStreaming)
           .then((prepared) => {
             options.signal.throwIfAborted();
             destination = prepared;
             if (canStream() && prepared.streaming) {
-              streaming = prepared.streaming;
-              feed = prepared.streaming.feed;
+              const rawStreaming = prepared.streaming;
+              streaming = input.keepAudioForRetry?.()
+                ? {
+                    finish: async (finishOptions) => {
+                      try {
+                        return await rawStreaming.finish(finishOptions);
+                      } catch (error) {
+                        dropStreaming();
+                        throw error;
+                      }
+                    },
+                  }
+                : rawStreaming;
+              feed = rawStreaming.feed;
               for (const chunk of chunks) feed(chunk);
-              chunks = [];
+              if (!input.keepAudioForRetry?.()) chunks = [];
             }
             return prepared;
           })

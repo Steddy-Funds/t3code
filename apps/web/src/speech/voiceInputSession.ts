@@ -157,6 +157,7 @@ function cleanupContext({ text, selection }: DraftInput): DraftInput {
  */
 export class VoiceInputSession {
   readonly key: SessionKey;
+  private currentPrepared: PreparedConnection | null;
   private readonly controller: VoiceInputController;
   private target: VoiceInputTarget | null = null;
   private pendingSubmission: {
@@ -165,6 +166,7 @@ export class VoiceInputSession {
     text?: string;
   } | null = null;
   private postProcessingTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeTranscriptionFail: ((error: VoiceTranscriptionError) => void) | null = null;
   private next: {
     readonly ownerKey: string;
     readonly settle: (starts: boolean) => void;
@@ -183,6 +185,7 @@ export class VoiceInputSession {
 
   constructor(key: SessionKey) {
     this.key = key;
+    this.currentPrepared = key.prepared;
     const hasAudioConsent = key.grantId ? bindAudioGrant(key.grantId) : () => false;
     let recordingPreferences:
       | {
@@ -246,6 +249,8 @@ export class VoiceInputSession {
       ? createBrowserVoiceInputPlatform({
           ...platformInput,
           prepared: key.prepared,
+          getPrepared: () => this.currentPrepared,
+          keepAudioForRetry: () => this.target?.group != null,
           cloudProvider: key.cloudProvider,
           cloudModel: key.cloudModel,
           onText: (preview) => {
@@ -643,6 +648,24 @@ export class VoiceInputSession {
     this.publish({ ...this.snapshot, sendPending: false });
   }
 
+  setConnection(prepared: PreparedConnection | null): void {
+    if (this.disposed || this.key.prepared === null) return;
+    this.currentPrepared = prepared;
+    if (
+      prepared === null &&
+      this.target?.group != null &&
+      this.controller.currentState.phase === "transcribing" &&
+      this.activeTranscriptionFail !== null
+    ) {
+      this.activeTranscriptionFail(
+        new VoiceTranscriptionError({
+          code: "transcription-failed",
+          ...translatableMessage(msg("Lost the connection")),
+        }),
+      );
+    }
+  }
+
   divertWords(ownerKey: string, keepWords: (words: string) => void): void {
     this.cancelNext(ownerKey);
     const { phase } = this.controller.currentState;
@@ -726,6 +749,8 @@ export class VoiceInputSession {
   }
 
   private wrapTranscriber(transcriber: VoiceTranscriber): VoiceTranscriber {
+    const runTimed = (signal: AbortSignal, run: (signal: AbortSignal) => Promise<string>) =>
+      this.runTimedTranscription(signal, run);
     return {
       prepare: async (options) => {
         const prepared = await transcriber.prepare(options);
@@ -737,10 +762,8 @@ export class VoiceInputSession {
             const stream = prepared.streaming;
             if (!stream) return undefined;
             return {
-              finish: (finishOptions) =>
-                this.runTimedTranscription(finishOptions.signal, (signal) =>
-                  stream.finish({ signal }),
-                ),
+              finish: (finishOptions: { readonly signal: AbortSignal }) =>
+                runTimed(finishOptions.signal, (signal) => stream.finish({ signal })),
             };
           },
           ...(prepared.start
@@ -749,9 +772,7 @@ export class VoiceInputSession {
               }
             : {}),
           transcribe: (uri, transcribeOptions) =>
-            this.runTimedTranscription(transcribeOptions.signal, (signal) =>
-              prepared.transcribe(uri, { signal }),
-            ),
+            runTimed(transcribeOptions.signal, (signal) => prepared.transcribe(uri, { signal })),
         };
       },
     };
@@ -766,25 +787,33 @@ export class VoiceInputSession {
     const forwardAbort = () => attempt.abort(outerSignal.reason);
     outerSignal.addEventListener("abort", forwardAbort, { once: true });
     if (outerSignal.aborted) forwardAbort();
-    let timedOut: VoiceTranscriptionError | null = null;
-    let rejectTimeout!: (error: VoiceTranscriptionError) => void;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      rejectTimeout = reject;
+    let failed: VoiceTranscriptionError | null = null;
+    let rejectAttempt!: (error: VoiceTranscriptionError) => void;
+    const failurePromise = new Promise<never>((_, reject) => {
+      rejectAttempt = reject;
     });
+    const failAttempt = (error: VoiceTranscriptionError) => {
+      if (failed !== null) return;
+      failed = error;
+      attempt.abort(error);
+      rejectAttempt(error);
+    };
+    this.activeTranscriptionFail = failAttempt;
     const timer = setTimeout(() => {
-      timedOut = new VoiceTranscriptionError({
-        code: "transcription-failed",
-        ...translatableMessage(msg("Voice transcription timed out. Try again.")),
-      });
-      attempt.abort(timedOut);
-      rejectTimeout(timedOut);
+      failAttempt(
+        new VoiceTranscriptionError({
+          code: "transcription-failed",
+          ...translatableMessage(msg("Voice transcription timed out. Try again.")),
+        }),
+      );
     }, MAIL_TRANSCRIPTION_TIMEOUT_MS);
     const work = run(attempt.signal).catch((error) => {
-      throw timedOut ?? error;
+      throw failed ?? error;
     });
     void work.catch(() => undefined);
-    return Promise.race([work, timeoutPromise]).finally(() => {
+    return Promise.race([work, failurePromise]).finally(() => {
       clearTimeout(timer);
+      if (this.activeTranscriptionFail === failAttempt) this.activeTranscriptionFail = null;
       outerSignal.removeEventListener("abort", forwardAbort);
     });
   }
@@ -972,6 +1001,25 @@ function retainVoiceInputSession(key: SessionKey): () => void {
   };
 }
 
+function retainExistingSession(session: VoiceInputSession): () => void {
+  if (!sessions.has(session)) return () => {};
+  sessions.set(session, (sessions.get(session) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const count = (sessions.get(session) ?? 1) - 1;
+    if (count > 0) {
+      sessions.set(session, count);
+      return;
+    }
+    sessions.delete(session);
+    session.dispose();
+    for (const listener of registryListeners) listener();
+    notifyVoiceActivity();
+  };
+}
+
 function subscribeRegistry(listener: () => void): () => void {
   registryListeners.add(listener);
   return () => registryListeners.delete(listener);
@@ -986,6 +1034,21 @@ function activeRecording() {
   return null;
 }
 
+function retainedMailSession(grantId: string | null) {
+  if (grantId === null) return null;
+  for (const session of sessions.keys()) {
+    const { target, state, hasRecordingToRetry } = session.getSnapshot();
+    if (
+      target?.group != null &&
+      session.key.grantId === grantId &&
+      (voiceInputBlocksSubmission(state) || (state.phase === "error" && hasRecordingToRetry))
+    ) {
+      return session;
+    }
+  }
+  return null;
+}
+
 export function useRetainedVoiceInputSession(input: {
   readonly prepared: PreparedConnection | null;
   readonly grantId: string | null;
@@ -995,10 +1058,22 @@ export function useRetainedVoiceInputSession(input: {
 }) {
   const [rawAudio] = useRawAudioChoice();
   const recording = useSyncExternalStore(subscribeRegistry, activeRecording);
+  const protectedMail = useSyncExternalStore(subscribeVoiceActivity, () =>
+    retainedMailSession(input.grantId),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retain raw capture independently of changes to the transcription destination
   useEffect(() => (recording ? retainVoiceInputSession(recording.key) : undefined), [recording]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retain active or retryable mail recordings across machine disconnects while consent holds
+  useEffect(
+    () => (protectedMail ? retainExistingSession(protectedMail) : undefined),
+    [protectedMail],
+  );
   const { cloudProvider, cloudModel } = input;
   const prepared = input.onDevice ? null : input.prepared;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- route mail transcription retries over the latest environment connection
+  useEffect(() => {
+    protectedMail?.setConnection(prepared);
+  }, [protectedMail, prepared]);
   const grantId = input.onDevice || prepared ? input.grantId : null;
   const ready = grantId !== null || rawAudio === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retains the shared recording session for this destination while mounted
@@ -1009,7 +1084,7 @@ export function useRetainedVoiceInputSession(input: {
   const destinationSession = useSyncExternalStore(subscribeRegistry, () =>
     ready ? findSession({ prepared, grantId, cloudProvider, cloudModel }) : null,
   );
-  return { session: recording ?? destinationSession, destinationSession };
+  return { session: recording ?? protectedMail ?? destinationSession, destinationSession };
 }
 
 const noSubscription = () => () => {};

@@ -98,7 +98,7 @@ export function MailAnswerField({
           value={text}
           onFocus={() => useFieldInUse.setState({ focused: ownerKey })}
           onChange={({ target: { value } }) => {
-            if (isNotice) dictationRef.current?.cancel();
+            if (isNotice && !owner.hasRecordingToRetry) dictationRef.current?.cancel();
             write(value);
           }}
           end={isNotice ? null : controls}

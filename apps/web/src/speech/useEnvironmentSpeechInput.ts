@@ -194,18 +194,15 @@ export function useVoiceTranscriptionDestination() {
   const cloud = grant?.destination.kind === "cloud" ? grant.destination : undefined;
   const provider = cloud?.provider;
   const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
-  const supported = useAtomValue(
-    environmentPresentationAtom,
-    (presentation) => {
-      const phase = presentation?.connection?.phase;
-      if (phase === "offline" || phase === "backoff" || phase === "error") return false;
-      return (
-        presentation?.serverConfig?.environment.capabilities[
-          provider ? "cloudVoiceTranscription" : "voiceTranscription"
-        ] === true
-      );
-    },
-  );
+  const supported = useAtomValue(environmentPresentationAtom, (presentation) => {
+    const phase = presentation?.connection?.phase;
+    if (phase === "offline" || phase === "reconnecting" || phase === "error") return false;
+    return (
+      presentation?.serverConfig?.environment.capabilities[
+        provider ? "cloudVoiceTranscription" : "voiceTranscription"
+      ] === true
+    );
+  });
   return {
     ...(hydrated && choice === null ? { offerFirstRunSetup: true } : {}),
     ...(hydrated && choice === null && primaryIsClientHost && primaryTranscribes
@@ -672,11 +669,19 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     const sessionSnapshot = session?.getSnapshot() ?? null;
     const hasProtectedMailRetry =
       sessionSnapshot?.target?.group != null && sessionSnapshot.hasRecordingToRetry;
-    if (session && hasProtectedMailRetry && session.ownerKey !== latestRef.current.input.ownerKey) {
+    if (
+      session &&
+      hasProtectedMailRetry &&
+      (session.ownerKey !== latestRef.current.input.ownerKey || session.state.phase === "error")
+    ) {
       await session.start(createTarget());
       return;
     }
-    if (session !== destinationSession && session?.state.phase === "error" && !hasProtectedMailRetry)
+    if (
+      session !== destinationSession &&
+      session?.state.phase === "error" &&
+      !hasProtectedMailRetry
+    )
       session.cancel();
     if (rawAudio) {
       if (destinationSession) await destinationSession.start(createTarget());

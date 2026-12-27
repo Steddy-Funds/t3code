@@ -5352,11 +5352,6 @@ describe("mailbox bundles", () => {
       giveUp: (_, { screen }) => screen.getByRole("button", { name: "Discard recording" }).click(),
       answers: { who: { typed: "Mara does" } },
     },
-    {
-      how: "typing the answer",
-      giveUp: ({ first }) => first.fill("On Friday"),
-      answers: { when: { typed: "On Friday" }, who: { typed: "Mara does" } },
-    },
   ])("gives a failed recording up on $how, and Send goes", async ({ giveUp, answers }) => {
     const started = startWithTwoQuestions(57);
     using env = started.env;
@@ -5686,6 +5681,7 @@ describe("mailbox bundles", () => {
     expect(env.replyCalls()).toHaveLength(0);
 
     const failing = Promise.withResolvers<string>();
+    void failing.promise.catch(() => undefined);
     env.setVoiceTranscript(failing.promise);
     await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
     await expect
@@ -5697,7 +5693,9 @@ describe("mailbox bundles", () => {
     await expect.element(notesYes).toBeEnabled();
     await expect.element(composer).toBeEnabled();
     expect(env.replyCalls()).toHaveLength(0);
-    await screen.getByRole("button", { name: /Discard recording|Dismiss voice input error/u }).click();
+    await screen
+      .getByRole("button", { name: /Discard recording|Dismiss voice input error/u })
+      .click();
 
     {
       using _timers = fakeTimers();
@@ -5714,7 +5712,9 @@ describe("mailbox bundles", () => {
       await expect.element(composer).toBeEnabled();
       expect(env.replyCalls()).toHaveLength(0);
     }
-    await screen.getByRole("button", { name: /Discard recording|Dismiss voice input error/u }).click();
+    await screen
+      .getByRole("button", { name: /Discard recording|Dismiss voice input error/u })
+      .click();
 
     const finishDisconnect = new Promise<string>(() => {});
     env.setVoiceTranscript(finishDisconnect);
@@ -5832,7 +5832,9 @@ describe("mailbox bundles", () => {
     await screen.getByRole("button", { name: "Send", exact: true }).click();
 
     await expect.element(shared).toBeDisabled();
-    await expect.element(screen.getByRole("button", { name: "Put off" })).toHaveAttribute("aria-disabled", "true");
+    await expect
+      .element(screen.getByRole("button", { name: "Put off" }))
+      .toHaveAttribute("aria-disabled", "true");
     await expect
       .element(rowOf(screen, m3).getByRole("button", { name: "Approve", exact: true }))
       .toBeDisabled();
@@ -6122,7 +6124,9 @@ describe("mailbox bundles", () => {
       .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Retry transcription" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Discard recording" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Stop voice input", exact: true }).query()).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Stop voice input", exact: true }).query(),
+    ).toBeNull();
 
     const retryWords = speak(env);
     await page.getByRole("button", { name: "Retry transcription" }).click();
@@ -6185,6 +6189,7 @@ describe("mailbox bundles", () => {
           title: "Deploy API",
           agent: "Deploy bot",
           body: "Review staging deploy.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
           questions: [policyQ, typedQuestion("when", "When do we ship?")],
         }),
       ],
@@ -6213,7 +6218,9 @@ describe("mailbox bundles", () => {
     const finishQuestion = speak(env);
     await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
     await screen.getByRole("button", { name: "Send", exact: true }).click();
-    await expect.element(screen.getByRole("button", { name: "Sending", exact: true })).toBeDisabled();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
 
     await conversationUndo().click();
     await vi.waitFor(() => expect(env.undoCalls()).toHaveLength(1));
@@ -6234,7 +6241,9 @@ describe("mailbox bundles", () => {
     const finishReply = speak(env);
     await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
     await screen.getByRole("button", { name: "Send", exact: true }).click();
-    await expect.element(screen.getByRole("button", { name: "Sending", exact: true })).toBeDisabled();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
 
     const releaseUndo = env.holdNextUndo();
     await conversationUndo().click();
@@ -6248,5 +6257,80 @@ describe("mailbox bundles", () => {
     await expect.element(replyInput).toHaveValue("Ship after lunch");
     expect(env.replyCalls()).toHaveLength(2);
     expect(page.getByText(/can't be answered any more/u).query()).toBeNull();
+  });
+
+  it("keeps a recording across transcribing machine disconnect and when typing into a field with a failed recording", async () => {
+    const started = startWithTwoQuestions(67);
+    using env = started.env;
+    using _microphone = stubMicrophone();
+    using getUserMediaSpy = vi.spyOn(navigator.mediaDevices, "getUserMedia");
+    await using opened = await openBundleScreen(started.path);
+    const { screen } = opened;
+    const { first, recordFirst, failFirst, send } = twoSpokenQuestions(env, opened);
+
+    await recordFirst();
+    env.setVoiceTranscript(new Promise<string>(() => {}));
+    await send();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+    const micCallsAfterFirstRecord = getUserMediaSpy.mock.calls.length;
+
+    env.disconnect("offline");
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Discard recording" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .not.toBeInTheDocument();
+    expect(env.replyCalls()).toHaveLength(0);
+
+    env.reconnect();
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    const retryAfterDisconnect = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryAfterDisconnect("Recovered after reconnect");
+    await expect.element(first).toHaveValue("Recovered after reconnect");
+    expect(getUserMediaSpy.mock.calls.length).toBe(micCallsAfterFirstRecord);
+
+    await first.fill("");
+    await recordFirst();
+    await failFirst();
+    const micCallsAfterSecondRecord = getUserMediaSpy.mock.calls.length;
+
+    env.disconnect("offline");
+    env.reconnect();
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    const retryKeptOffline = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryKeptOffline("Kept while offline");
+    await expect.element(first).toHaveValue("Kept while offline");
+    expect(getUserMediaSpy.mock.calls.length).toBe(micCallsAfterSecondRecord);
+
+    await first.fill("");
+    await recordFirst();
+    await failFirst();
+
+    await first.fill("On Friday");
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Discard recording" })).toBeVisible();
+    const retryAfterTyping = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryAfterTyping("after lunch");
+    await expect.element(first).toHaveValue("On Friday after lunch");
+
+    await first.fill("");
+    await recordFirst();
+    await failFirst();
+
+    await first.fill("On Saturday");
+    await screen.getByRole("button", { name: "Discard recording" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Retry transcription" }))
+      .not.toBeInTheDocument();
+    await send();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails[0]!.reply.answers).toEqual({
+      when: { typed: "On Saturday" },
+    });
   });
 });

@@ -224,6 +224,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Quick action chips above the chat and mail composers stay on one line as a swipeable CSS carousel with scroll arrows and edge fade (builds on #326)                                              | #454                                                             | 04bf25e |
 | After a comment on a picture in a chat, the arrow keys still go to the next and previous picture                                                                                                 | #455                                                             | 10f18d2 |
 | Human Mailbox, second part: summaries, bundles, documents, link cards, comments on text, putting mail off, notifications with T3 closed, agent panels, and a policy agent that screens mail      | #453                                                             | 854ecb0 |
+| A microphone in every question of a mail or bundle that takes a typed answer; leaving while recording keeps the words in that question's draft (builds on #453)                                  | #456                                                             | 1b34238 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

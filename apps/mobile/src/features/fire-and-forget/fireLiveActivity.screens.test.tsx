@@ -26,8 +26,9 @@ const DARK_ENVIRONMENT: LiveActivityEnvironment = {
 };
 
 const flushMicrotasks = async () => {
-  await Promise.resolve();
-  await Promise.resolve();
+  for (let i = 0; i < 6; i++) {
+    await Promise.resolve();
+  }
 };
 
 function collectStrings(node: unknown, out: Array<string> = []): Array<string> {
@@ -63,9 +64,10 @@ function collectStrings(node: unknown, out: Array<string> = []): Array<string> {
   return out;
 }
 
-afterEach(() => {
-  dismissFireLiveActivity();
+afterEach(async () => {
   vi.restoreAllMocks();
+  dismissFireLiveActivity();
+  await flushMicrotasks();
   vi.useRealTimers();
 });
 
@@ -224,7 +226,7 @@ describe("fireLiveActivity.ios", () => {
       vi.restoreAllMocks();
       const active = FireVoiceActivity.start({ phase: "recording", title: "Recording" });
       vi.spyOn(active, "update").mockRejectedValue(new Error("Activity gone"));
-      vi.spyOn(active, "end").mockRejectedValue(new Error("Activity gone"));
+      const endSpy = vi.spyOn(active, "end").mockRejectedValue(new Error("Activity gone"));
 
       expect(() =>
         startOrUpdateFireLiveActivity({ phase: "transcribing", title: "Transcribing" }),
@@ -233,10 +235,94 @@ describe("fireLiveActivity.ios", () => {
       expect(() => dismissFireLiveActivity()).not.toThrow();
       await flushMicrotasks();
 
+      expect(endSpy).toHaveBeenCalledTimes(2);
+      expect(endSpy.mock.calls[1]).toEqual(["immediate"]);
       expect(unhandled).toEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
+  });
+
+  it("falls back to immediate dismissal without props when terminal end() rejects", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(FIXED_NOW);
+
+    startOrUpdateFireLiveActivity({ phase: "sending", title: "Sending note" });
+    const [active] = FireVoiceActivity.getInstances();
+    expect(active).toBeDefined();
+    const originalEnd = active!.end.bind(active);
+    const endSpy = vi
+      .spyOn(active!, "end")
+      .mockRejectedValueOnce(new Error("Terminal payload rejected"))
+      .mockImplementationOnce((policy, props) => originalEnd(policy, props));
+
+    const sentProps: FireVoiceActivityProps = {
+      phase: "sent",
+      title: "Sent to Akiva Bot",
+      deepLink: "/threads/env-1/thread-1",
+    };
+    finishFireLiveActivity(sentProps, 5);
+    await flushMicrotasks();
+
+    expect(endSpy).toHaveBeenCalledTimes(2);
+    expect(endSpy.mock.calls[0]).toEqual([{ after: new Date(FIXED_NOW + 5_000) }, sentProps]);
+    expect(endSpy.mock.calls[1]).toEqual(["immediate"]);
+    expect(FireVoiceActivity.getInstances()).toEqual([]);
+  });
+
+  it("does not reuse an activity whose end() is still in flight when a new recording starts", async () => {
+    startOrUpdateFireLiveActivity({ phase: "recording", title: "Recording A" });
+    const [activityA] = FireVoiceActivity.getInstances();
+    expect(activityA).toBeDefined();
+
+    const originalEndA = activityA!.end.bind(activityA);
+    let resolveEndA!: () => void;
+    const endADeferred = new Promise<void>((resolve) => {
+      resolveEndA = resolve;
+    });
+    const endASpy = vi.spyOn(activityA!, "end").mockImplementation(async (policy, props) => {
+      await endADeferred;
+      await originalEndA(policy, props);
+    });
+    const updateASpy = vi.spyOn(activityA!, "update");
+    const startSpy = vi.spyOn(FireVoiceActivity, "start");
+
+    finishFireLiveActivity({ phase: "sent", title: "Sent A" }, 4);
+    expect(endASpy).toHaveBeenCalledTimes(1);
+
+    const recordingBProps: FireVoiceActivityProps = {
+      phase: "recording",
+      title: "Recording B",
+      durationLabel: "0:01",
+    };
+    startOrUpdateFireLiveActivity(recordingBProps);
+
+    expect(updateASpy).not.toHaveBeenCalled();
+    expect(startSpy).toHaveBeenCalledTimes(1);
+    expect(startSpy).toHaveBeenCalledWith(recordingBProps);
+
+    const activityB = FireVoiceActivity.getInstances().find(
+      (instance) => instance.getId() !== activityA!.getId(),
+    );
+    expect(activityB).toBeDefined();
+    const updateBSpy = vi.spyOn(activityB!, "update");
+
+    const transcribingBProps: FireVoiceActivityProps = {
+      phase: "transcribing",
+      title: "Transcribing B",
+      durationLabel: "0:04",
+    };
+    startOrUpdateFireLiveActivity(transcribingBProps);
+    expect(updateBSpy).toHaveBeenCalledWith(transcribingBProps);
+    expect(updateASpy).not.toHaveBeenCalled();
+    expect(endASpy).toHaveBeenCalledTimes(1);
+
+    resolveEndA();
+    await flushMicrotasks();
+
+    const remaining = FireVoiceActivity.getInstances();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]?.getId()).toBe(activityB!.getId());
   });
 });
 

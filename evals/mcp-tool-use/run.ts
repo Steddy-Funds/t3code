@@ -514,6 +514,7 @@ const UnansweredMail = Schema.Struct({
 });
 
 const AnsweredMail = Schema.Struct({
+  kind: Schema.optionalKey(Contracts.MailReplyKind),
   timeZone: Schema.optionalKey(Schema.String),
   mailId: Contracts.MailId,
   title: Schema.String,
@@ -859,7 +860,7 @@ const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
     { reviewReplies: false },
   );
 const mailAnswerPrompt = (
-  { mailId, title, body, questions, wrote, timeZone, answers = {} }: typeof AnsweredMail.Type,
+  { mailId, title, body, questions, wrote, timeZone, kind, answers = {} }: typeof AnsweredMail.Type,
   outcome: typeof ClosedMail.Type.outcome | null = null,
 ) => {
   const { text, typedLength, records } = mailReplyMessage({
@@ -887,6 +888,7 @@ const mailAnswerPrompt = (
       lastSeen: 1,
       surface: "web",
       reply: { text: wrote, answers, comments: [], files: [] },
+      ...(kind === undefined ? {} : { kind }),
     },
     originalPath: () => undefined,
     attached: new Map(),

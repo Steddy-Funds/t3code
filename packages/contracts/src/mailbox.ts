@@ -619,6 +619,12 @@ export const MailBundlePlace = Schema.Struct({ mails: PositiveInt, row: Positive
 );
 export type MailBundlePlace = typeof MailBundlePlace.Type;
 
+export const MailReplyKind = Schema.Struct({
+  is: Schema.Literals(["answer", "chat"]),
+  by: Schema.Literals(["user", "t3"]),
+});
+export type MailReplyKind = typeof MailReplyKind.Type;
+
 const userMessageFields = {
   ...messageFields,
   by: Schema.Literal("user"),
@@ -626,6 +632,7 @@ const userMessageFields = {
   surface: MailSurface,
   bundle: Schema.optionalKey(MailBundlePlace),
   reply: MailReply,
+  kind: Schema.optionalKey(MailReplyKind),
 };
 
 export const MailUserMessage = Schema.Struct(userMessageFields);
@@ -981,6 +988,7 @@ export const MailReplyInput = Schema.Struct({
       messageId: MailMessageId,
       lastSeen: MailSeq,
       reply: MailReply,
+      kind: Schema.optionalKey(MailReplyKind),
     }),
   ).check(
     Schema.makeFilter((mails: ReadonlyArray<{ readonly mailId: MailId }>) => {

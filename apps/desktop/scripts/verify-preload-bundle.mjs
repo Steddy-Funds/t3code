@@ -10,6 +10,11 @@ const expectedDesktopBridgeApis = [
   "getClientPlatform",
   "getLocalEnvironmentBootstraps",
   "getPathForFile",
+  "allowFirePanel",
+  "showFirePanel",
+  "resizeFirePanel",
+  "hideFirePanel",
+  "getFireFrontmostState",
   "pickFolder",
 ];
 const clerkPasskeysGlobal = "__clerk_internal_electron_passkeys";

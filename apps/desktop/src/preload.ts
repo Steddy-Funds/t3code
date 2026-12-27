@@ -167,6 +167,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     return () => ipcRenderer.removeListener(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);
   },
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
+  allowFirePanel: (name) => ipcRenderer.invoke(IpcChannels.ALLOW_FIRE_PANEL_CHANNEL, name),
+  showFirePanel: (name, bounds) =>
+    ipcRenderer.invoke(IpcChannels.SHOW_FIRE_PANEL_CHANNEL, { name, bounds }),
+  resizeFirePanel: (name, bounds) =>
+    ipcRenderer.invoke(IpcChannels.RESIZE_FIRE_PANEL_CHANNEL, { name, bounds }),
+  hideFirePanel: (name) => ipcRenderer.invoke(IpcChannels.HIDE_FIRE_PANEL_CHANNEL, name),
+  getFireFrontmostState: () => ipcRenderer.invoke(IpcChannels.GET_FIRE_FRONTMOST_STATE_CHANNEL),
   allowThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.ALLOW_THREAD_POPOUT_CHANNEL, name),
   revealThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL, name),
   getPrimaryPasteEnabled: () => primaryPasteEnabled,

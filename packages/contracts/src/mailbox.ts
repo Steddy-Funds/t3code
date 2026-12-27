@@ -778,7 +778,10 @@ export const MailStatus = Schema.Union([
     state: Schema.Literal("incoming"),
     waitsFor: Schema.Literals(["writer", "screener"]),
   }),
-  Schema.Struct({ state: Schema.Literal("open") }),
+  Schema.Struct({
+    state: Schema.Literal("open"),
+    waitingOnAgent: Schema.optionalKey(IsoDateTime),
+  }),
   Schema.Struct({ state: Schema.Literal("delayed"), until: IsoDateTime }),
   Schema.Struct({
     state: Schema.Literal("held"),
@@ -792,6 +795,9 @@ export const MailStatus = Schema.Union([
   }),
 ]);
 export type MailStatus = typeof MailStatus.Type;
+
+export const mailNeedsAttention = ({ status }: Pick<MailSummary, "status">) =>
+  status.state === "open" && status.waitingOnAgent === undefined;
 
 export const MailBundle = Schema.Struct({
   id: TrimmedNonEmptyString,

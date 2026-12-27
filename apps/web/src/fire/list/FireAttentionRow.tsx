@@ -1,0 +1,38 @@
+import { useAtomValue } from "@effect/atom-react";
+import { useGT } from "gt-react";
+import { ChevronRightIcon, SendIcon } from "lucide-react";
+
+import { fireAttentionItems } from "./attention";
+import { openFiredMessagesList } from "./index";
+import { useFireEntries } from "./outboxAdapter";
+import { liveFiresAtom } from "./useFireShelf";
+
+export function FireAttentionRow() {
+  const entries = useFireEntries();
+  const threads = useAtomValue(liveFiresAtom);
+  const { waiting, stuck } = fireAttentionItems(entries, threads);
+  return <FireAttentionButton waiting={waiting.length} stuck={stuck.length} />;
+}
+
+export function FireAttentionButton({ waiting, stuck }: { waiting: number; stuck: number }) {
+  const gt = useGT();
+  if (!waiting && !stuck) return null;
+  return (
+    <button
+      type="button"
+      data-sidebar-row="fire:attention"
+      className="flex h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs text-sidebar-foreground hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      onClick={openFiredMessagesList}
+    >
+      <SendIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate tabular-nums">
+        {waiting && stuck
+          ? gt`${{ waiting }} waiting, ${{ stuck }} stuck`
+          : waiting
+            ? gt`${{ waiting }} waiting`
+            : gt`${{ stuck }} stuck`}
+      </span>
+      <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+    </button>
+  );
+}

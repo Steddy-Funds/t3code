@@ -3,6 +3,7 @@ import { type MailId, THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { FireAttentionRow } from "~/fire/list/FireAttentionRow";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
@@ -72,5 +73,12 @@ export function SidebarMailPane() {
     };
   }, [jump, step]);
 
-  return <MailQueue />;
+  return (
+    <>
+      <div className="shrink-0 px-(--sidebar-content-inset) empty:hidden">
+        <FireAttentionRow />
+      </div>
+      <MailQueue />
+    </>
+  );
 }

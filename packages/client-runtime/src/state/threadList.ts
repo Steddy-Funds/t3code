@@ -42,6 +42,7 @@ export type VisibleThreadListThread = Pick<
   "archivedAt" | "environmentId" | "id" | "lineage" | "promotedAt"
 > & {
   readonly projectId: string;
+  readonly source?: Pick<EnvironmentThreadShell["source"], "fired">;
   readonly handoff?: EnvironmentThreadShell["handoff"];
 };
 
@@ -102,6 +103,7 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
   const scopedProjectKeys = options.scopedProjectKeys ?? null;
   const listed = threads.filter(
     (thread) =>
+      thread.source?.fired === undefined &&
       thread.archivedAt === null &&
       !isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },
@@ -170,7 +172,7 @@ export type PartitionableThread = Pick<
   | "updatedAt"
   | "activeOrderKey"
 > & {
-  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
+  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest" | "fired">;
 };
 
 export interface PartitionThreadListInput<T extends PartitionableThread> {

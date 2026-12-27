@@ -49,7 +49,12 @@ export function startBackgroundThreadAnnouncements(
     const snapshots: BackgroundThreadSnapshot[] = [];
     for (const thread of threads) {
       // Subagents and side chats have no row of their own; their requests surface on the parent.
-      if (thread.archivedAt !== null || !isListedAppThread(thread, false)) continue;
+      if (
+        thread.source?.fired !== undefined ||
+        thread.archivedAt !== null ||
+        !isListedAppThread(thread, false)
+      )
+        continue;
       if (!liveEnvironmentIds.has(thread.environmentId)) continue;
       if (backgroundedMuted && isBackgroundedThread(thread.source)) continue;
       snapshots.push({

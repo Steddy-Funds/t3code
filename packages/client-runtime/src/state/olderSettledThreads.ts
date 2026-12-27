@@ -56,7 +56,14 @@ const NO_PAGES: OlderSettledPages = { reads: [], frontier: null, status: "ready"
 
 type OlderSettledRow = Pick<
   OrchestrationV2ThreadShell,
-  "id" | "projectId" | "lineage" | "delegatedFrom" | "promotedAt" | "settledOverride" | "settledAt"
+  | "id"
+  | "projectId"
+  | "lineage"
+  | "delegatedFrom"
+  | "promotedAt"
+  | "settledOverride"
+  | "settledAt"
+  | "fired"
 >;
 
 export interface OlderSettledShelfEnvironment {
@@ -199,6 +206,7 @@ export function unloadedOlderSettledCount(input: {
     for (const thread of input.threads) {
       if (
         thread.environmentId === scope.environmentId &&
+        thread.source.fired === undefined &&
         (scope.projectIds === null || scope.projectIds.includes(thread.source.projectId)) &&
         isOlderSettledThreadShell(thread.source, older.beforeMs)
       ) {

@@ -428,6 +428,42 @@ it("acknowledges only durable captures, deduplicates consecutive screenshots, an
   expect(readView(fireView(sent[0]!)!.payload)).toMatchObject({ inFront: false });
 });
 
+it("keeps a screenshot hidden when an identical earlier capture finishes late", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const { transport, uploaded, sent } = connection();
+  const dataUrl = document.createElement("canvas").toDataURL();
+  const captures = createFireCaptures(
+    store,
+    {
+      readCapture: async (id) => ({
+        id,
+        name: capture.name,
+        mimeType: "image/png",
+        dataUrl,
+        source,
+        sizeBytes: 1,
+      }),
+    },
+    () => {},
+    () => {},
+  );
+  const entry = await store.create(attic, view, pendingPicture("aa"));
+  await store.edit(entry.id, { text: "look" });
+  await store.updatePictures(entry.id, (current) => [...current, pendingPicture("bb")]);
+  await captures.receive({ id: "bb", state: "ready" });
+  await store.updatePictures(entry.id, (current) =>
+    current.map((item) => (item.id === "bb" ? { ...item, hidden: true } : item)),
+  );
+  await store.fire(entry.id);
+  await captures.receive({ id: "aa", state: "ready" });
+  expect(store.all()[0]!.pictures).toMatchObject([{ id: "bb", hidden: true }]);
+  expect(await deliverNext(store, transport, attic, signal)).toBe("sent");
+  expect(uploaded).toEqual([]);
+  expect(sent[0]?.attachments).toEqual([]);
+  expect(JSON.stringify(sent)).not.toContain("Banking");
+});
+
 it("restores a deleted waiting message in place, with its capture, and never sends it while deleted", async () => {
   await using disk = device();
   const store = disk.connect();

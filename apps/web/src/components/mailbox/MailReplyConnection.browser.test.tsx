@@ -58,8 +58,10 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -316,6 +318,7 @@ function createMailboxController() {
   let addFileCalls: Array<{ readonly input: MailAddFileInput; readonly returned: MailFile }> = [];
   let uploadUrlCalls = 0;
   let getCalls: MailId[] = [];
+  let getGate: Deferred.Deferred<void> | null = null;
   let pictureDataUrl = "";
   let online = true;
 
@@ -453,12 +456,12 @@ function createMailboxController() {
           }),
         ),
       [WS_METHODS.mailboxGet]: ({ mailId }: MailInput) =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           getCalls.push(mailId);
+          const gate = getGate;
+          if (gate !== null) yield* Deferred.await(gate);
           const stored = mails.get(mailId);
-          return stored === undefined
-            ? Effect.fail(new MailNotFoundError({ mailId }))
-            : Effect.succeed(stored.detail);
+          return stored === undefined ? yield* new MailNotFoundError({ mailId }) : stored.detail;
         }),
       [WS_METHODS.mailboxReply]: (input: MailReplyInput) =>
         Effect.gen(function* () {
@@ -822,6 +825,7 @@ function createMailboxController() {
       addFileCalls = [];
       uploadUrlCalls = 0;
       getCalls = [];
+      getGate = null;
       const stored = makeInitialMail(mailId, options);
       mails.set(mailId, stored);
       reconnect();
@@ -843,6 +847,14 @@ function createMailboxController() {
           stored.detail = { ...change(stored.detail), revision: stored.revision };
           if (stored.detail.status.state === "closed") closedRevision += 1;
           publishSnapshot();
+        },
+        holdGet: () => {
+          const gate = Deferred.makeUnsafe<void>();
+          getGate = gate;
+          return () => {
+            if (getGate === gate) getGate = null;
+            Deferred.doneUnsafe(gate, Exit.void);
+          };
         },
         draftElsewhere: (text: string) =>
           putDraft(mails.get(mailId)!, { text, answers: {}, comments: [], files: [] }),
@@ -1376,6 +1388,8 @@ describe("chat and answers in one mail", () => {
     }));
     await expect.element(opened.screen.getByText(/The agent is on it/)).toBeVisible();
 
+    const getCountBefore = mailbox.getCalls().length;
+    const releaseGet = mailbox.holdGet();
     mailbox.update((mail) => ({
       ...mail,
       status: {
@@ -1385,6 +1399,11 @@ describe("chat and answers in one mail", () => {
         closedBy: "agent",
       },
     }));
+
+    await vi.waitFor(() => expect(mailbox.getCalls().length).toBeGreaterThan(getCountBefore));
+    await expect.element(row).toBeVisible();
+    await expect.element(row.getByText("With agent")).toBeVisible();
+    releaseGet();
 
     await expect.element(opened.screen.getByText(/Closed by Release check/)).toBeVisible();
     await expect.element(opened.screen.getByText(/The agent is on it/)).not.toBeInTheDocument();

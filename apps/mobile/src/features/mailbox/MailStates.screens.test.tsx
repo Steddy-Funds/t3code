@@ -1186,7 +1186,7 @@ describe("MailConversation link-access waits", () => {
 });
 
 interface AppRpcHandlers {
-  getMail: (mailId: MailId) => MailDetail;
+  getMail: (mailId: MailId) => MailDetail | Promise<MailDetail>;
   reply: (input: {
     readonly mails: ReadonlyArray<{
       readonly mailId: MailId;
@@ -1258,7 +1258,7 @@ async function installAppRpc(options: {
             client: {
               [WS_METHODS.mailboxSubscribe]: () => Stream.never,
               [WS_METHODS.mailboxGet]: (input: { readonly mailId: MailId }) =>
-                Effect.sync(() => activeAppRpc.current!.getMail(input.mailId)),
+                Effect.promise(() => Promise.resolve(activeAppRpc.current!.getMail(input.mailId))),
               [WS_METHODS.mailboxReply]: (input: Parameters<AppRpcHandlers["reply"]>[0]) =>
                 Effect.sync(() => activeAppRpc.current!.reply(input)),
               [WS_METHODS.mailboxUndo]: (input: Parameters<AppRpcHandlers["undo"]>[0]) =>
@@ -2209,11 +2209,15 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
       ],
     });
     const postedInputs: Array<Parameters<AppRpcHandlers["reply"]>[0]["mails"][number]> = [];
+    let pendingGet: {
+      readonly promise: Promise<MailDetail>;
+      readonly resolve: (mail: MailDetail) => void;
+    } | null = null;
 
     await installAppRpc({
       mail: currentMail,
       handlers: {
-        getMail: () => currentMail,
+        getMail: () => (pendingGet !== null ? pendingGet.promise : currentMail),
         reply: (input) => {
           postedInputs.push(input.mails[0]!);
           return HELD_RESULT;
@@ -2291,6 +2295,13 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
         closedBy: "agent",
       },
     };
+    let resolveGet!: (mail: MailDetail) => void;
+    pendingGet = {
+      promise: new Promise<MailDetail>((resolve) => {
+        resolveGet = resolve;
+      }),
+      resolve: (mail) => resolveGet(mail),
+    };
     await act(async () => {
       appAtomRegistry.ensureNode(mailboxStateAtom).setInitialValue({
         state: "ready",
@@ -2306,6 +2317,17 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
         } as unknown as MailboxView,
       });
       appAtomRegistry.refresh(mailAtom);
+    });
+    await flushMicrotasks();
+
+    expect(dom.textContent).toContain("Migrate billing tables");
+    expect(dom.textContent).toContain("With agent");
+    expect(dom.textContent).not.toContain("Mailbox empty");
+
+    const release = pendingGet;
+    pendingGet = null;
+    await act(async () => {
+      release.resolve(currentMail);
     });
     await flushMicrotasks(10);
 

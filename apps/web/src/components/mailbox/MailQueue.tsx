@@ -98,7 +98,7 @@ function useQueueWhileReading(
   };
 } {
   const chat = useChatInView(environmentId, openMailId);
-  const { data } = useEnvironmentQuery(
+  const { data, isPending } = useEnvironmentQuery(
     chat === null
       ? null
       : mailboxEnvironment.mail({ environmentId, input: { mailId: chat.mailId } }),
@@ -128,7 +128,17 @@ function useQueueWhileReading(
     };
   }
   const base = mailQueue(view.mails);
-  if (data !== null && agentClosedInView(data, chat) && !base.some(({ id }) => id === data.id)) {
+  const holdingWaiting =
+    isPending &&
+    chat?.sawWaiting === true &&
+    data !== null &&
+    data.status.state === "open" &&
+    data.status.waitingOnAgent !== undefined;
+  if (
+    data !== null &&
+    (agentClosedInView(data, chat) || holdingWaiting) &&
+    !base.some(({ id }) => id === data.id)
+  ) {
     return {
       mails: [...base, current ?? data].sort((left, right) =>
         queueTimeOf(right).localeCompare(queueTimeOf(left)),

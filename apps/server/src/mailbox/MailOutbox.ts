@@ -687,7 +687,7 @@ const make = Effect.gen(function* () {
             `${where} needs a newer T3 Code before you can close a mail with \`done\`.`,
           );
         }
-        if (mail.agentDone?.state === "done") {
+        if (mail.agentDone?.state === "done" && mail.agentDone.after >= after) {
           return yield* sentMail(caller, mailId).pipe(store.read("outbox.sent"));
         }
         const conversation = said.filter(OutboxStore.inConversation);

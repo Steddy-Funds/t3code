@@ -399,20 +399,32 @@ const make = Effect.gen(function* () {
       const record = yield* store.deliverDueReply(loaded, now);
       const delivered = record !== loaded;
       const { standing } = record;
+      const refused = (reason: MailDoneRefusalReason, message: string) => ({
+        response: { outcome: "refused", reason, message } as const,
+        changed: delivered,
+      });
       if (
         standing.state === "closed" &&
         standing.outcome === "answered" &&
         standing.closedBy === "agent"
       ) {
+        if (record.waitingReply !== null) {
+          return refused(
+            "waiting_reply",
+            "This mail has a scheduled reply waiting to be delivered; use `withdraw` to cancel it.",
+          );
+        }
+        if ((yield* store.draft(mailId)) !== null) {
+          return refused(
+            "user_has_draft",
+            "The user is writing a draft in this mail; leave it open for them.",
+          );
+        }
         return {
           response: { outcome: "done", closedAt: standing.closedAt } as const,
           changed: delivered,
         };
       }
-      const refused = (reason: MailDoneRefusalReason, message: string) => ({
-        response: { outcome: "refused", reason, message } as const,
-        changed: delivered,
-      });
       switch (standing.state) {
         case "not_due":
           return refused(

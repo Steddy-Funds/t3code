@@ -343,6 +343,7 @@ export class OutboxStore extends Context.Service<
     ) => Rows<void>;
     readonly turnsSettled: (turns: ReadonlyArray<AwaitedTurn>) => Rows<void>;
     readonly agentRepliedSince: (mailId: MailId, messageId: MailMessageId) => Rows<boolean>;
+    readonly pendingDoneCovers: (mailId: MailId, messageId: MailMessageId) => Rows<boolean>;
 
     readonly arrivals: (mailbox: EnvironmentId) => Rows<MailAnswersRequest["arrivals"]>;
     readonly arrivalsReported: (
@@ -751,9 +752,15 @@ const make = Effect.gen(function* () {
           moved_at = ${closedAt}
         WHERE mail_id = ${mailId}
       `;
+      yield* sql`
+        UPDATE mailbox_outbox_turn SET news = news + 1 WHERE mail_id = ${mailId}
+      `;
     }),
     clearAgentDone: Effect.fn("OutboxStore.clearAgentDone")(function* (mailId) {
       yield* sql`UPDATE mailbox_outbox SET agent_done_json = NULL WHERE mail_id = ${mailId}`;
+      yield* sql`
+        UPDATE mailbox_outbox_turn SET news = news + 1 WHERE mail_id = ${mailId}
+      `;
     }),
     pendingDone: Effect.fn("OutboxStore.pendingDone")(function* (mailbox) {
       return yield* sql`
@@ -1112,10 +1119,22 @@ const make = Effect.gen(function* () {
             OR (said.seq IS NOT NULL AND said.seq <= mail.handled_seq)
             OR (
               said.seq IS NOT NULL
-              AND json_extract(mail.agent_done_json, '$.state') IN ('pending', 'done')
+              AND json_extract(mail.agent_done_json, '$.state') = 'done'
               AND said.seq <= json_extract(mail.agent_done_json, '$.after')
             )
           )
+      `;
+      return rows.length > 0;
+    }),
+    pendingDoneCovers: Effect.fn("OutboxStore.pendingDoneCovers")(function* (mailId, messageId) {
+      const rows = yield* sql`
+        SELECT 1 FROM mailbox_outbox_message said
+        JOIN mailbox_outbox mail ON mail.mail_id = said.mail_id
+        WHERE said.message_id = ${messageId}
+          AND said.mail_id = ${mailId}
+          AND said.seq IS NOT NULL
+          AND json_extract(mail.agent_done_json, '$.state') = 'pending'
+          AND said.seq <= json_extract(mail.agent_done_json, '$.after')
       `;
       return rows.length > 0;
     }),

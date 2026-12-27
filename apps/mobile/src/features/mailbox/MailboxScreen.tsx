@@ -345,13 +345,23 @@ function useQueueWhileReading(
 } {
   const selectedMailId = selectedMailIdFor(selectedKey, String(environmentId));
   const waiting = useWaitingInView(environmentId, selectedMailId);
-  const { data } = useEnvironmentQuery(
+  const { data, isPending } = useEnvironmentQuery(
     waiting === null
       ? null
       : mailboxEnvironment.mail({ environmentId, input: { mailId: waiting.mailId } }),
   );
   const base = mailQueue(view.mails);
-  if (data !== null && agentClosedInView(data, waiting) && !base.some(({ id }) => id === data.id)) {
+  const holdingWaiting =
+    isPending &&
+    waiting !== null &&
+    data !== null &&
+    data.status.state === "open" &&
+    data.status.waitingOnAgent !== undefined;
+  if (
+    data !== null &&
+    (agentClosedInView(data, waiting) || holdingWaiting) &&
+    !base.some(({ id }) => id === data.id)
+  ) {
     const current = view.mails.find(({ id }) => id === data.id);
     return {
       mails: [...base, current ?? data].sort((left, right) =>

@@ -104,11 +104,13 @@ const make = Effect.gen(function* () {
     thread: OrchestrationV2ThreadShell,
     { mailId, messageId }: OutboxStore.AwaitedTurn,
   ) {
-    const { mail, hasReplied } = yield* Effect.all({
+    const { mail, hasReplied, pendingDone } = yield* Effect.all({
       mail: store.mail(mailId),
       hasReplied: store.agentRepliedSince(mailId, messageId),
+      pendingDone: store.pendingDoneCovers(mailId, messageId),
     }).pipe(store.read("fromTurn.mail"));
     if (mail === null || mail.lostAt !== null || mail.closing !== null || hasReplied) return over;
+    if (pendingDone) return { is: "going_on", lookAt: null } as const;
 
     const askedId = MessageId.make(`${MAIL_REPLY_ID}${messageId}`);
     const work = yield* workOf(thread, askedId);

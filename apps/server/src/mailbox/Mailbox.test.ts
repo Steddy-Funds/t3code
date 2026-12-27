@@ -2414,6 +2414,42 @@ describe("an agent closing a chat with done", () => {
           arrivedOver: overLink,
         });
         expectRefused(yield* arrivals.done({ mailId: futureId, key, after: 1 }), "not_due");
+
+        const repeatId = mailIdOf("repeat-done-checks");
+        yield* arrivals.deliver({ envelope: envelopeOf(repeatId), key, arrivedOver: overLink });
+        yield* untilMailIs(mailbox, "open", repeatId);
+        yield* mailbox.reply({
+          surface: "web",
+          mails: [
+            {
+              mailId: repeatId,
+              messageId: messageIdOf("repeat-chat"),
+              lastSeen: 1,
+              reply: words("Looks good."),
+              kind: { is: "chat", by: "user" },
+            },
+          ],
+        });
+        yield* TestClock.adjust("10 seconds");
+        const firstDone = yield* arrivals.done({ mailId: repeatId, key, after: 2 });
+        if (firstDone.outcome !== "done") assert.fail("expected done");
+
+        yield* mailbox.saveDraft({ mailId: repeatId, newest: 2, reply: words("Actually wait") });
+        expectRefused(yield* arrivals.done({ mailId: repeatId, key, after: 2 }), "user_has_draft");
+        yield* mailbox.saveDraft({ mailId: repeatId, newest: 2, reply: words("") });
+
+        yield* arrivals.writeBack({
+          mailId: repeatId,
+          key,
+          message: {
+            id: messageIdOf("repeat-sched"),
+            at: at("10:00:20"),
+            deliverAt: at("11:30:00"),
+            body: "Checking back later.",
+          },
+          files: [],
+        });
+        expectRefused(yield* arrivals.done({ mailId: repeatId, key, after: 2 }), "waiting_reply");
       }).pipe(Effect.provide(layerMachine)),
   );
 });

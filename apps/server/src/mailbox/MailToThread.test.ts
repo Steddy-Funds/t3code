@@ -3529,6 +3529,48 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
       ),
   );
 
+  it.effect("still reminds when a queued offline done is later refused by the mailbox", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        yield* world.startTurn();
+        const { send, mailbox, store, turns, until, arrived, settled } = yield* world.start;
+        const id = yield* send();
+        yield* mailbox.reply({
+          surface: "web",
+          mails: [
+            {
+              mailId: id,
+              messageId: messageIdOf("go-ahead-offline"),
+              lastSeen: 1,
+              reply: words("Go ahead, start the migration."),
+              kind: { is: "chat", by: "user" },
+            },
+          ],
+        });
+        yield* TestClock.adjust("10 seconds");
+        yield* arrived(id);
+        yield* mailbox.saveDraft({ mailId: id, newest: 2, reply: words("Wait one second") });
+
+        yield* store.alone(
+          id,
+          Effect.gen(function* () {
+            const now = DateTime.formatIso(yield* DateTime.now);
+            yield* store.queueAgentDone(id, 2, now).pipe(store.change("test.queueDone"));
+            yield* world.endTurn("Started the migration.");
+            yield* until(turns, (all) => all.length === 1 && all[0]!.looked === 1);
+            assert.deepStrictEqual(yield* world.reminded, []);
+          }),
+        );
+
+        yield* settled();
+        const [reminder, ...more] = yield* world.reminded;
+        assert.deepStrictEqual(more, []);
+        assert.include(reminder!.text, "Go ahead, start the migration.");
+        assert.isNull((yield* store.mail(id).pipe(store.read("test")))!.agentDone);
+      }),
+    ),
+  );
+
   it.effect.each(["done", "withdrawn"] as const)("isn't sent for a mail that is %s", (outcome) =>
     inAWorld(
       Effect.fnUntraced(function* (world) {

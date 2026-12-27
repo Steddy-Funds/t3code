@@ -519,7 +519,6 @@ const UnansweredMail = Schema.Struct({
 });
 
 const AnsweredMail = Schema.Struct({
-  timeZone: Schema.optionalKey(Schema.String),
   mailId: Contracts.MailId,
   title: Schema.String,
   body: Schema.String,
@@ -667,6 +666,7 @@ export const McpToolUseCase = Schema.Struct({
     /** Mails the user answered and the agent didn't write back in: T3's reminder is the prompt. */
     unansweredMails: Schema.optional(Schema.Array(UnansweredMail)),
     answeredMail: Schema.optional(AnsweredMail),
+    mailTimeZone: Schema.optional(Schema.String),
     /** A returned or withdrawn mail. With what the user then `wrote`, T3's message is the prompt. */
     closedMail: Schema.optional(ClosedMail),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
@@ -865,7 +865,8 @@ const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
     { reviewReplies: false },
   );
 const mailAnswerPrompt = (
-  { mailId, title, body, questions, wrote, timeZone, answers = {} }: typeof AnsweredMail.Type,
+  { mailId, title, body, questions, wrote, answers = {} }: typeof AnsweredMail.Type,
+  timeZone: string | undefined,
   outcome: typeof ClosedMail.Type.outcome | null = null,
 ) => {
   const { text, typedLength, records } = mailReplyMessage({
@@ -914,9 +915,15 @@ const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpT
     ...testCase,
     ...(screens !== undefined && { prompt: screeningPrompt(screens) }),
     ...(unansweredMails !== undefined && { prompt: reminderPrompt(unansweredMails) }),
-    ...(answeredMail !== undefined && { prompt: mailAnswerPrompt(answeredMail) }),
+    ...(answeredMail !== undefined && {
+      prompt: mailAnswerPrompt(answeredMail, testCase.setup.mailTimeZone),
+    }),
     ...(closedMail?.wrote !== undefined && {
-      prompt: mailAnswerPrompt({ ...closedMail, wrote: closedMail.wrote }, closedMail.outcome),
+      prompt: mailAnswerPrompt(
+        { ...closedMail, wrote: closedMail.wrote },
+        testCase.setup.mailTimeZone,
+        closedMail.outcome,
+      ),
     }),
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
     setup: {

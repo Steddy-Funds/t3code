@@ -690,7 +690,10 @@ it("a panel stays open while the reader chooses a file, and takes keys once they
   expect(livePanel()).not.toBeNull();
   await expect.element(reply.cover).toBeVisible();
 
-  hasFocus.mockReturnValue(true);
+  reply.cover.element().addEventListener("click", () => hasFocus.mockReturnValue(true), {
+    capture: true,
+    once: true,
+  });
   await reply.cover.click();
   await expect.element(reply.cover).not.toBeInTheDocument();
   await userEvent.keyboard("n");

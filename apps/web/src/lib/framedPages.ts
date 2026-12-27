@@ -341,7 +341,11 @@ function createGuard(view: Window) {
   const enter = (page: PageEntry, clickedAt?: number) => {
     if (holds > 0) return false;
     pressedSite = undefined;
-    openingClick = clickedAt === undefined ? undefined : { page, at: clickedAt };
+    if (clickedAt !== undefined) isAway(view.performance.now());
+    openingClick =
+      clickedAt === undefined
+        ? undefined
+        : { page, at: Math.min(clickedAt, view.performance.now()) };
     leaveAllBut(page);
     if (!page.state.live) flushSync(() => setState(page, LOADING));
     const frame = shownFrame(page);

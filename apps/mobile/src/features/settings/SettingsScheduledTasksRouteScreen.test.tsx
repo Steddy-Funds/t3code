@@ -272,6 +272,28 @@ describe("scheduled task batched edits", () => {
       }),
     });
   });
+
+  it("preserves a signed MCP task when a mobile user edits its title", async () => {
+    const task: ScheduledTask = { ...mocks.tasks[0]!, createdBy: "agent", creationSource: "mcp" };
+    mocks.tasks = [task];
+    act(() =>
+      updateScheduledTaskEditor(
+        (editor) => editor && { ...editor, draft: { ...editDraft(task), title: "Renamed" } },
+        null,
+      ),
+    );
+    await act(async () => button("Save changes").click());
+    expect(mocks.upsert).toHaveBeenCalledOnce();
+    const input = mocks.upsert.mock.calls[0]![0].input;
+    expect(input).toMatchObject({
+      id: task.id,
+      title: "Renamed",
+      creationSource: "mobile",
+      keepExistingSignature: true,
+    });
+    expect(input.createdBy).not.toBe("agent");
+  });
+
   it("requests a new signature when creating a task from the same prompt", async () => {
     act(() =>
       updateScheduledTaskEditor(

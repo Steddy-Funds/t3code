@@ -19,12 +19,15 @@ import { computeContextSha256, sha256Hex } from "@t3tools/shared/signedText";
 import { ServerConfig } from "../config.ts";
 import { createPendingAttachmentId } from "../attachmentStore.ts";
 import * as DateTime from "effect/DateTime";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { IdentityRoster } from "../identity/IdentityRoster.ts";
 import * as Signing from "../identity/signing.testkit.ts";
@@ -699,4 +702,424 @@ it.effect(
       expect(moved.screenshots).toEqual(sent.screenshots);
       expect(moved.show).toBeUndefined();
     }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect(
+  "C14: moving out of an existing thread cancels a queued delivery without disturbing active or other queued runs",
+  () =>
+    Effect.gen(function* () {
+      const fire = yield* Fire.Fire;
+      const threads = yield* ThreadManagementService;
+      const orchestrator = yield* OrchestratorV2;
+      const input = fireInput("c14-queued", "Update invoice PDF layout.");
+      yield* fire.send(input);
+      const wrong = yield* startTarget(input.threadId, "wrong-existing");
+      const chosen = yield* startTarget(input.threadId, "chosen-existing");
+
+      const dispatchUser = (id: string, text: string) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          threadId: wrong,
+          commandId: CommandId.make(`cmd-${id}`),
+          messageId: MessageId.make(`msg-${id}`),
+          createdBy: "user",
+          creationSource: "web",
+          text,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+      yield* dispatchUser("active", "Keep working on checkout.");
+      yield* dispatchUser("before", "Unrelated queued before.");
+      yield* fire.deliver(input.threadId, {
+        to: { threadId: wrong },
+        candidates: [{ threadId: chosen }],
+      });
+      yield* dispatchUser("after", "Unrelated queued after.");
+
+      const first = yield* readDelivery(input.threadId);
+      expect(first.started).toBe(false);
+      const beforeMove = yield* threads.getThreadProjection(wrong);
+      const activeRun = beforeMove.runs[0]!;
+      const firedRun = beforeMove.runs.find((run) => run.userMessageId === first.to.messageId)!;
+      expect(firedRun.status).toBe("queued");
+
+      const moved = yield* fire.move({
+        firedThreadId: input.threadId,
+        deliveryId: first.id,
+        to: { environmentId: here, threadId: chosen },
+      });
+      expect(moved.state).toBe("sent");
+      expect(moved.to.threadId).toBe(chosen);
+      expect((yield* threads.getThreadProjection(chosen)).messages).toMatchObject([
+        {
+          context: { records: [{ quote: { text: input.text }, fired: { deliveryId: moved.id } }] },
+        },
+      ]);
+
+      const afterMove = yield* threads.getThreadProjection(wrong);
+      expect(afterMove.thread.settledAt).toBeNull();
+      expect((yield* threads.getThreadShell(wrong))?.activeRunId).toBe(activeRun.id);
+      expect(afterMove.runs.find((run) => run.id === firedRun.id)?.status).toBe("cancelled");
+      expect(
+        afterMove.runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
+      ).toEqual([MessageId.make("msg-before"), MessageId.make("msg-after")]);
+      expect(
+        afterMove.messages.some(
+          (message) => message.notification?.summary === "Fired message taken back",
+        ),
+      ).toBe(false);
+      expect((yield* readDelivery(input.threadId)).leftRunning).not.toBe(true);
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect(
+  "C14: moving out of an existing thread after delivery appends a non-interrupting take-back notice",
+  () =>
+    Effect.gen(function* () {
+      const fire = yield* Fire.Fire;
+      const threads = yield* ThreadManagementService;
+      const input = fireInput("c14-running", "Change the footer color to slate.");
+      yield* fire.send(input);
+      const wrong = yield* startTarget(input.threadId, "wrong-running");
+      const chosen = yield* startTarget(input.threadId, "chosen-running");
+
+      yield* fire.deliver(input.threadId, {
+        to: { threadId: wrong },
+        candidates: [{ threadId: chosen }],
+      });
+      const first = yield* readDelivery(input.threadId);
+      const activeRunId = (yield* threads.getThreadShell(wrong))!.activeRunId!;
+      const now = yield* DateTime.now;
+      const requestId = RuntimeRequestId.make("unrelated-approval");
+      const run = (yield* threads.getThreadProjection(wrong)).runs.find(
+        (r) => r.id === activeRunId,
+      )!;
+      yield* (yield* EventSinkV2).write({
+        events: [
+          {
+            id: EventId.make("pending-req"),
+            type: "runtime-request.updated",
+            threadId: wrong,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              id: requestId,
+              nodeId: NodeId.make(run.rootNodeId!),
+              kind: "command",
+              status: "pending",
+              nativeRequestRef: null,
+              providerTurnId: null,
+              createdAt: now,
+              resolvedAt: null,
+              responseCapability: {
+                type: "live",
+                providerSessionId: ProviderSessionId.make("session"),
+              },
+            },
+          },
+        ],
+      });
+
+      const moved = yield* fire.move({
+        firedThreadId: input.threadId,
+        deliveryId: first.id,
+        to: { environmentId: here, threadId: chosen },
+      });
+      expect(moved.state).toBe("sent");
+
+      const afterMove = yield* threads.getThreadProjection(wrong);
+      expect(afterMove.thread.settledAt).toBeNull();
+      expect((yield* threads.getThreadShell(wrong))?.activeRunId).toBe(activeRunId);
+      expect(afterMove.runtimeRequests).toMatchObject([{ id: requestId, status: "pending" }]);
+      const takeBack = afterMove.messages.find(
+        (message) => message.notification?.summary === "Fired message taken back",
+      );
+      expect(takeBack).toBeDefined();
+      expect(takeBack!.createdBy).toBe("agent");
+      expect(takeBack!.creationSource).toBe("server");
+      expect(takeBack!.text).toContain("Change the footer color to slate.");
+      expect(takeBack!.text).toContain(chosen);
+      expect(takeBack!.text).toContain("Do not undo work you already did.");
+      const takeBackRun = afterMove.runs.find((item) => item.userMessageId === takeBack!.id);
+      expect(takeBackRun?.status).toBe("queued");
+      expect((yield* readDelivery(input.threadId)).leftRunning).not.toBe(true);
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect.each(["before-retire", "after-retire"] as const)(
+  "C14: recovers existing-thread take-back idempotently after a crash at %s",
+  (point) =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagementService;
+      const orchestrator = yield* OrchestratorV2;
+      const outbox = yield* DeliveryOutbox.make;
+      const input = fireInput("c14-crash", "Fix tax calculation.");
+      const { move, wrong } = yield* Effect.gen(function* () {
+        const fire = yield* Fire.Fire;
+        yield* fire.send(input);
+        const wrong = yield* startTarget(input.threadId, "wrong-crash");
+        const chosen = yield* startTarget(input.threadId, "chosen-crash");
+        yield* fire.deliver(input.threadId, { to: { threadId: wrong } });
+        const first = yield* readDelivery(input.threadId);
+        return {
+          first,
+          wrong,
+          move: {
+            firedThreadId: input.threadId,
+            deliveryId: first.id,
+            to: { environmentId: here, threadId: chosen },
+          },
+        };
+      }).pipe(Effect.provide(Layer.fresh(Fire.layer)));
+
+      const crash = Effect.die("simulated exit");
+      const interrupted = Fire.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(ServerActivation, Effect.never),
+            Layer.succeed(OrchestratorV2, {
+              ...orchestrator,
+              dispatch: (command) =>
+                command.type !== "thread.fire.retire"
+                  ? orchestrator.dispatch(command)
+                  : point === "before-retire"
+                    ? crash
+                    : orchestrator.dispatch(command).pipe(Effect.andThen(crash)),
+            }),
+          ),
+        ),
+        Layer.fresh,
+      );
+      const exit = yield* Fire.Fire.pipe(
+        Effect.flatMap((service) => service.move(move)),
+        Effect.exit,
+        Effect.provide(interrupted),
+      );
+      expect(exit._tag).toBe("Failure");
+      expect(yield* outbox.waiting).toHaveLength(1);
+
+      yield* Effect.gen(function* () {
+        const fire = yield* Fire.Fire;
+        yield* orchestrator.streamDomainEventsFrom(0).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "message.updated" &&
+              event.threadId === wrong &&
+              event.payload.notification?.summary === "Fired message taken back",
+          ),
+          Stream.runHead,
+        );
+        const moved = yield* fire.move(move);
+        expect(moved.to.threadId).toBe(move.to.threadId);
+        expect(yield* outbox.waiting).toEqual([]);
+      }).pipe(Effect.provide(Layer.fresh(Fire.layer)));
+
+      const takeBacks = (yield* threads.getThreadProjection(wrong)).messages.filter(
+        (message) => message.notification?.summary === "Fired message taken back",
+      );
+      expect(takeBacks).toHaveLength(1);
+    }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(baseLayer())))),
+);
+
+it.effect(
+  "C6: surfaces a recently started thread before opening a second new thread, then allows confirmation or reuse",
+  () =>
+    Effect.gen(function* () {
+      const fire = yield* Fire.Fire;
+      const firstFire = fireInput("c6-first", "Fix Stripe webhook retries.");
+      yield* fire.send(firstFire);
+      yield* fire.deliver(firstFire.threadId, { to: { title: "Stripe webhook retries" } });
+      const firstDelivery = yield* readDelivery(firstFire.threadId);
+
+      const secondFire = fireInput("c6-second", "Also add jitter to webhook retries.");
+      yield* fire.send(secondFire);
+      const blocked = yield* Effect.flip(
+        fire.deliver(secondFire.threadId, { to: { title: "Webhook retry jitter" } }),
+      );
+      expect(blocked.reason).toBe("refused");
+      expect(blocked.detail).toContain("Stripe webhook retries");
+      expect(blocked.detail).toContain(firstDelivery.to.threadId);
+      expect(blocked.detail).toContain(firstFire.threadId);
+
+      const confirmed = yield* fire.deliver(secondFire.threadId, {
+        to: { title: "Distinct second topic" },
+      });
+      expect(confirmed.state).toBe("sent");
+
+      const thirdFire = fireInput("c6-third", "Different issue but saw both candidates.");
+      yield* fire.send(thirdFire);
+      const secondDelivery = yield* readDelivery(secondFire.threadId);
+      const withCandidates = yield* fire.deliver(thirdFire.threadId, {
+        to: { title: "Third topic" },
+        candidates: [
+          { threadId: firstDelivery.to.threadId },
+          { threadId: secondDelivery.to.threadId },
+        ],
+      });
+      expect(withCandidates.state).toBe("sent");
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect(
+  "C5b: validates sameAsFiredThreadId, follows movedTo chains, and delivers to every active target",
+  () =>
+    Effect.gen(function* () {
+      const fire = yield* Fire.Fire;
+      const threads = yield* ThreadManagementService;
+      const f1 = fireInput("c5b-1", "Fix invoices and fix receipts.");
+      yield* fire.send(f1);
+      const tInvoices = yield* startTarget(f1.threadId, "t-invoices");
+      const tReceipts = yield* startTarget(f1.threadId, "t-receipts");
+      const tReceiptsMoved = yield* startTarget(f1.threadId, "t-receipts-v2");
+
+      yield* fire.deliver(f1.threadId, { to: { threadId: tInvoices }, focus: "Fix invoices" });
+      yield* fire.deliver(f1.threadId, { to: { threadId: tReceipts }, focus: "fix receipts." });
+      const receiptsDelivery = yield* readDelivery(f1.threadId, 1);
+      yield* fire.move({
+        firedThreadId: f1.threadId,
+        deliveryId: receiptsDelivery.id,
+        to: { environmentId: here, threadId: tReceiptsMoved },
+      });
+
+      const f2 = fireInput("c5b-2", "Actually make that staging.");
+      yield* fire.send(f2);
+
+      expect(
+        (yield* Effect.flip(
+          fire.deliver(f2.threadId, { to: { sameAsFiredThreadId: f2.threadId } }),
+        )).reason,
+      ).toBe("refused");
+      expect(
+        (yield* Effect.flip(
+          fire.deliver(f2.threadId, { to: { sameAsFiredThreadId: ThreadId.make("no-such") } }),
+        )).reason,
+      ).toBe("not-found");
+      expect(
+        (yield* Effect.flip(fire.deliver(f2.threadId, { to: { sameAsFiredThreadId: tInvoices } })))
+          .reason,
+      ).toBe("refused");
+      expect(
+        (yield* Effect.flip(
+          fire.deliver(f2.threadId, {
+            to: { sameAsFiredThreadId: f1.threadId },
+            candidates: [{ threadId: tInvoices }],
+          }),
+        )).reason,
+      ).toBe("refused");
+
+      const followed = yield* fire.deliver(f2.threadId, {
+        to: { sameAsFiredThreadId: f1.threadId },
+      });
+      expect(followed.state).toBe("sent");
+      expect((yield* threads.getThreadProjection(tInvoices)).messages).toHaveLength(2);
+      expect((yield* threads.getThreadProjection(tReceiptsMoved)).messages).toHaveLength(2);
+      expect(
+        (yield* threads.getThreadProjection(tReceipts)).messages.some((m) =>
+          m.context?.records.some(
+            (r) => r.kind === "quote" && "quote" in r && r.quote?.text === f2.text,
+          ),
+        ),
+      ).toBe(false);
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect(
+  "C5b: waits inline while earlier fire places, rejects cycles, and fails cleanly on zero deliveries",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fire = yield* Fire.Fire;
+        const threads = yield* ThreadManagementService;
+        const orchestrator = yield* OrchestratorV2;
+        const f1 = fireInput("c5b-wait-1", "Deploy billing worker to prod.");
+        const f2 = fireInput("c5b-wait-2", "Make that staging.");
+        yield* fire.send(f1);
+        yield* fire.send(f2);
+        const target = yield* startTarget(f1.threadId, "c5b-target");
+
+        const waiting = yield* fire
+          .deliver(f2.threadId, { to: { sameAsFiredThreadId: f1.threadId } })
+          .pipe(Effect.forkScoped);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+
+        expect(
+          (yield* Effect.flip(
+            fire.deliver(f1.threadId, { to: { sameAsFiredThreadId: f2.threadId } }),
+          )).reason,
+        ).toBe("refused");
+
+        yield* fire.deliver(f1.threadId, { to: { threadId: target } });
+        const result = yield* Fiber.join(waiting);
+        expect(result.state).toBe("sent");
+        expect((yield* threads.getThreadProjection(target)).messages).toHaveLength(2);
+
+        const f3 = fireInput("c5b-empty-1", "Empty fire.");
+        const f4 = fireInput("c5b-empty-2", "Correction to empty fire.");
+        yield* fire.send(f3);
+        yield* fire.send(f4);
+        const waitingEmpty = yield* fire
+          .deliver(f4.threadId, { to: { sameAsFiredThreadId: f3.threadId } })
+          .pipe(Effect.forkScoped);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          threadId: f3.threadId,
+          commandId: CommandId.make("stop-empty-f3"),
+        });
+        expect((yield* Effect.flip(Fiber.join(waitingEmpty))).reason).toBe("refused");
+        expect(yield* (yield* DeliveryOutbox.make).waitingFollows).toEqual([]);
+      }).pipe(Effect.provide(testLayer())),
+    ),
+);
+
+it.effect(
+  "C5b: holds after inline wait timeout and finishes delivering across a server restart",
+  () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagementService;
+      const outbox = yield* DeliveryOutbox.make;
+      const f1 = fireInput("c5b-restart-1", "Ship checkout fix.");
+      const f2 = fireInput("c5b-restart-2", "Wait, ship behind a flag.");
+      const shortWait = Layer.succeed(Fire.FireFollowWaitConfig, { inlineMs: 100, maxMs: 60_000 });
+      const target = yield* Effect.gen(function* () {
+        const fire = yield* Fire.Fire;
+        yield* fire.send(f1);
+        yield* fire.send(f2);
+        const target = yield* startTarget(f1.threadId, "c5b-restart-target");
+        const waiting = yield* fire
+          .deliver(f2.threadId, { to: { sameAsFiredThreadId: f1.threadId } })
+          .pipe(Effect.forkScoped);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("200 millis");
+        const held = yield* Fiber.join(waiting);
+        expect(held.state).toBe("held");
+        expect((yield* readDelivery(f2.threadId)).state).toBe("held");
+        expect(yield* outbox.waitingFollows).toHaveLength(1);
+        return target;
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.fresh(Fire.layer).pipe(
+            Layer.provide(Layer.succeed(ServerActivation, Effect.never)),
+            Layer.provide(shortWait),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const fire = yield* Fire.Fire;
+        yield* fire.deliver(f1.threadId, { to: { threadId: target } });
+        yield* awaitDelivery(f2.threadId, "sent");
+        expect((yield* threads.getThreadProjection(target)).messages).toHaveLength(2);
+        const f2Shell = yield* threads.getThreadShell(f2.threadId);
+        expect(f2Shell?.fired?.deliveries).toHaveLength(1);
+        expect(f2Shell?.fired?.deliveries[0]).toMatchObject({
+          state: "sent",
+          to: { threadId: target },
+        });
+        expect(yield* outbox.waitingFollows).toEqual([]);
+      }).pipe(Effect.provide(Layer.fresh(Fire.layer).pipe(Layer.provide(shortWait))));
+    }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(baseLayer())))),
 );

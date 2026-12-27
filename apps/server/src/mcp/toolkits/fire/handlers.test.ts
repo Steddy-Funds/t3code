@@ -206,6 +206,24 @@ it.effect(
         (yield* call(fired, "t3_fire_deliver", { to, focus: "export" })).structuredContent,
       ).toMatchObject({ state: "sent" });
       expect((yield* threads.getThreadProjection(threadId)).messages).toHaveLength(2);
+
+      const correction = fireInput("correction", "Actually make that staging.");
+      yield* service.send(correction);
+      const correctionCaller = caller(correction.threadId, true);
+      expect(
+        (yield* Effect.flip(
+          call(correctionCaller, "t3_fire_deliver", {
+            to: { sameAsFiredThreadId: input.threadId },
+            candidates: [{ threadId }],
+          }),
+        )).message,
+      ).toContain("candidates");
+      expect(
+        (yield* call(correctionCaller, "t3_fire_deliver", {
+          to: { sameAsFiredThreadId: input.threadId },
+        })).structuredContent,
+      ).toMatchObject({ state: "sent" });
+      expect((yield* threads.getThreadProjection(threadId)).messages).toHaveLength(3);
     }).pipe(Effect.provide(layer)),
 );
 

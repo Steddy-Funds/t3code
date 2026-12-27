@@ -576,6 +576,32 @@ const isUserContribution = (message: OrchestrationV2ConversationMessage) =>
       (record.fired !== undefined || record.forwardedFire === true),
   );
 
+const formatFireTakeBackText = (
+  message: OrchestrationV2ConversationMessage,
+  link: string,
+): string => {
+  const quotedRecord = message.context?.records.find(
+    (record) => record.kind === "quote" && "quote" in record && record.quote !== undefined,
+  );
+  const rawSnippet =
+    quotedRecord !== undefined &&
+    quotedRecord.kind === "quote" &&
+    "quote" in quotedRecord &&
+    quotedRecord.quote !== undefined
+      ? ("focus" in quotedRecord.quote && quotedRecord.quote.focus) || quotedRecord.quote.text
+      : "";
+  const collapsed = rawSnippet.replace(/\s+/gu, " ").trim();
+  const snippet =
+    collapsed.length > 160
+      ? `${collapsed
+          .slice(0, 159)
+          .replace(/[\uD800-\uDBFF]$/u, "")
+          .trimEnd()}…`
+      : collapsed;
+  const quotedSnippet = snippet ? ` ${JSON.stringify(snippet)}` : "";
+  return `The user took back the fired message${quotedSnippet} that was delivered to this thread and moved it to ${link}. Stop any work on that fired message. Do not undo work you already did.`;
+};
+
 const withoutSenderMarks = <
   C extends { readonly context?: OrchestrationMessageContext | undefined },
 >(
@@ -21020,22 +21046,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: "This fired thread no longer exists.",
           });
         }
-        const { delivery, replaces, leftRunning } = command;
+        const { delivery, replaces, dropHeld, leftRunning } = command;
         const previous = thread.fired.deliveries.find((item) => item.id === delivery.id);
-        if (previous && previous.state !== "held" && !leftRunning) break;
-        const deliveries = thread.fired.deliveries.map((item) => {
+        const dropping =
+          dropHeld !== undefined &&
+          thread.fired.deliveries.some((item) => item.id === dropHeld && item.state === "held");
+        if (previous && previous.state !== "held" && !leftRunning && !dropping) break;
+        const deliveries = thread.fired.deliveries.flatMap((item) => {
+          if (dropHeld !== undefined && item.id === dropHeld && item.state === "held") return [];
           if (leftRunning) {
-            return item.id === replaces && item.movedTo === delivery.id
-              ? { ...item, leftRunning }
-              : item;
+            return [
+              item.id === replaces && item.movedTo === delivery.id
+                ? { ...item, leftRunning }
+                : item,
+            ];
           }
-          if (item.id === delivery.id) return delivery;
-          if (item.id !== replaces || delivery.state !== "sent") return item;
-          return {
-            ...item,
-            state: "moved" as const,
-            movedTo: delivery.id,
-          };
+          if (item.id === delivery.id) return [delivery];
+          if (item.id !== replaces || delivery.state !== "sent") return [item];
+          return [
+            {
+              ...item,
+              state: "moved" as const,
+              movedTo: delivery.id,
+            },
+          ];
         });
         if (!previous) deliveries.push(delivery);
         yield* emit(
@@ -21050,6 +21084,114 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       }
       case "thread.fire.retire": {
+        if (command.started === false) {
+          const projection = yield* loadProjectionForCommand(
+            command,
+            ["runs", "messages", "nodes", "attempts", "turnItems"],
+            {
+              messageRoles: ["user"],
+              turnItemTypes: ["user_message"],
+              omitSettledLeafNodes: true,
+            },
+          );
+          const { thread, runs, messages, turnItems } = projection;
+          if (
+            thread.deletedAt !== null ||
+            thread.archivedAt !== null ||
+            thread.fired ||
+            thread.handoff?.state === "departing" ||
+            thread.handoff?.state === "departed"
+          ) {
+            break;
+          }
+          const deliveredMessage = messages.find(
+            (message) => message.id === command.messageId && message.createdBy === "agent",
+          );
+          if (!deliveredMessage) break;
+          const deliveredRun = runs.find((run) => run.userMessageId === command.messageId);
+          const now = yield* DateTime.now;
+          if (deliveredRun?.status === "queued") {
+            yield* emitQueuedRunCancellation({
+              command,
+              events,
+              projection,
+              run: deliveredRun,
+              now,
+            });
+            break;
+          }
+          const alreadyDeliveredTurnItem = turnItems.some(
+            (item) => item.type === "user_message" && item.messageId === command.messageId,
+          );
+          if (
+            deliveredRun !== undefined &&
+            cancelledBeforeStart(deliveredRun) &&
+            deliveredRun.mergedIntoRunId === undefined &&
+            !alreadyDeliveredTurnItem
+          ) {
+            break;
+          }
+          const link = formatThreadLink(command.to, command.to.title);
+          const reason = `The user moved this message to ${link}.`;
+          const takeBackText = formatFireTakeBackText(deliveredMessage, link);
+          const recordTakeBackNotice = Effect.fn("Orchestrator.fireTakeBackFallback")(function* () {
+            const ordinal = yield* nextTurnItemOrdinal({ thread });
+            yield* emit(
+              events,
+              command,
+            )({
+              type: "turn-item.updated",
+              threadId: command.threadId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make(`turn-item:${command.commandId}`),
+                threadId: command.threadId,
+                runId: null,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal,
+                status: "completed",
+                title: "Fired message taken back",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                type: "system_notice",
+                message: takeBackText,
+              },
+            });
+            return undefined;
+          });
+          const dispatched = yield* dispatchMessage(
+            {
+              type: "message.dispatch",
+              commandId: command.commandId,
+              threadId: command.threadId,
+              messageId: MessageId.make(`message:fire:takeback:${command.messageId}`),
+              text: takeBackText,
+              notification: {
+                source: { kind: "system" },
+                outcome: "updated",
+                summary: "Fired message taken back",
+                detail: reason,
+              },
+              attachments: [],
+              dispatchMode: { type: "queue_after_active" },
+              createdBy: "agent",
+              creationSource: "server",
+            },
+            events,
+            effects,
+          ).pipe(
+            Effect.catchTags({
+              OrchestratorCommandRejectedError: recordTakeBackNotice,
+            }),
+          );
+          cancelUnsettledEffects = dispatched;
+          break;
+        }
         const { thread, messages, runtimeRequests } = yield* loadProjectionForCommand(
           command,
           ["messages", "runtimeRequests"],

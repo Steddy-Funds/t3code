@@ -1,5 +1,6 @@
 import {
   breakSenderImitations,
+  type FireRoutingFeed,
   type MessageSenderIdentity,
   isCompactionCommandMessage,
   withMessageSenderNote,
@@ -81,7 +82,11 @@ const mailReplyForProvider = ({ text, context }: MessageForProvider) => {
 /** The message as the provider gets it. In a person's message only what they typed starts anything. */
 export const messageTextForProvider = (
   message: MessageForProvider,
-  options: { readonly reviewReplies: boolean; readonly identity?: MessageSenderIdentity },
+  options: {
+    readonly reviewReplies: boolean;
+    readonly identity?: MessageSenderIdentity;
+    readonly fireFeed?: FireRoutingFeed;
+  },
 ): string => {
   const text = withMessageSenderNote(
     message,
@@ -92,6 +97,7 @@ export const messageTextForProvider = (
           options,
         ),
     options.identity,
+    options.fireFeed,
   );
   if (
     message.fired ||

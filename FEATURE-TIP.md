@@ -221,6 +221,9 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A new Antigravity thread names the reason when its gateway login needs a sign-in or is switched off, and T3 lists the model as out (builds on #323, #404)                                        | #419                                                             | b80b6d4 |
 | The Mac app signs what the user writes (PGP), each server checks it against keys pinned there, and agents quote it with its proof: Settings → Identity. Without a pinned key nothing changes     | #365                                                             | 0863d53 |
 | A page or HTML file in a chat is a still copy until you click, tap or Tab into it; leaving it, or switching to another window, puts the copy back. PDFs open in T3's viewer                      | #409                                                             | 0e63bbd |
+| Quick action chips above the chat and mail composers stay on one line as a swipeable CSS carousel with scroll arrows and edge fade (builds on #326)                                              | #454                                                             | 04bf25e |
+| After a comment on a picture in a chat, the arrow keys still go to the next and previous picture                                                                                                 | #455                                                             | 10f18d2 |
+| Human Mailbox, second part: summaries, bundles, documents, link cards, comments on text, putting mail off, notifications with T3 closed, agent panels, and a policy agent that screens mail      | #453                                                             | 854ecb0 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

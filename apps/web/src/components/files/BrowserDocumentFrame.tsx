@@ -303,7 +303,7 @@ function FileDocument(props: {
     if (still !== null && stillSrc !== null && event.source === still.contentWindow) {
       const report = readFileStillReport(event.data, stillSrc);
       if (report === "open") {
-        if (!framed.enter()) showOpenRequestNotice();
+        if (!framed.enter(event.timeStamp)) showOpenRequestNotice();
       } else if (report === "left") {
         replaceCopy();
       } else if (position !== undefined && !framed.live) {

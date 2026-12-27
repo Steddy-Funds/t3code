@@ -1416,6 +1416,19 @@ describe("an agent's page in the chat", () => {
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "a"]));
   });
 
+  it("types into a page the reader just opened when the app stood still meanwhile", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    const now = performance.now.bind(performance);
+    using _standstill = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => now() + (document.activeElement?.matches(LIVE_PAGE) ? 600 : 0));
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await vi.waitFor(() => expect(chat.isShown()).toBe(true));
+    await userEvent.keyboard("a");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "a"]));
+  });
+
   it("waits for a click when a file's new version opens after a standstill", async () => {
     const src = URL.createObjectURL(new Blob([FORM + REPORT_KEYS], { type: "text/html" }));
     using _src = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };

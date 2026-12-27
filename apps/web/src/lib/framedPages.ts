@@ -13,6 +13,7 @@ const AWAY_AFTER_MS = 100;
 const SURELY_STAYED_WITHIN_MS = 200;
 const NEVER_FOCUSED_AFTER_MS = 1_500;
 const CHECK_IS_LATE_AFTER_MS = 1_000;
+const OPENING_CLICK_COUNTS_FOR_MS = 1_000;
 const FILE_WINDOW_OPENS_WITHIN_MS = 5_000;
 const LOAD_TIMEOUT_MS = 3_000;
 const SITE_REPORTS_PRESS_WITHIN_MS = 1_000;
@@ -32,7 +33,7 @@ export interface FramedPageState {
 export interface FramedPage {
   readonly state: () => FramedPageState;
   readonly subscribe: (listener: () => void) => () => void;
-  readonly enter: () => boolean;
+  readonly enter: (clickedAt?: number) => boolean;
   readonly isHeld: () => boolean;
   readonly register: () => () => void;
   readonly attach: (frame: HTMLIFrameElement, isIncoming?: boolean) => () => void;
@@ -124,6 +125,7 @@ function createGuard(view: Window) {
   let focusedAt = 0;
   let fileWindow: FileWindow | undefined;
   let tookFocusAt = -Infinity;
+  let openingClick: { readonly page: PageEntry; readonly at: number } | undefined;
   let siteLacksFocus: number | undefined;
   let pressedSite: { readonly element: HTMLElement; readonly until: number } | undefined;
   let usersMove: "tab" | "other" | null = null;
@@ -253,11 +255,15 @@ function createGuard(view: Window) {
   const mayHaveLeft = (now: number, since: number) =>
     now - since > SURELY_STAYED_WITHIN_MS && !isTouchDevice();
 
+  const wasJustClicked = (page: PageEntry, now: number) =>
+    openingClick?.page === page && now - openingClick.at < OPENING_CLICK_COUNTS_FOR_MS;
+
   const loadingUnwatched = (now: number) =>
     mayHaveLeft(now, checkedAt)
       ? [...pages].find(
           (page) =>
             page.state.live &&
+            !wasJustClicked(page, now) &&
             [...page.frames].some(
               (frame) => loadingFrames.has(frame) && frame === document.activeElement,
             ),
@@ -332,9 +338,10 @@ function createGuard(view: Window) {
     entering = false;
   };
 
-  const enter = (page: PageEntry) => {
+  const enter = (page: PageEntry, clickedAt?: number) => {
     if (holds > 0) return false;
     pressedSite = undefined;
+    openingClick = clickedAt === undefined ? undefined : { page, at: clickedAt };
     leaveAllBut(page);
     if (!page.state.live) flushSync(() => setState(page, LOADING));
     const frame = shownFrame(page);
@@ -553,7 +560,7 @@ function createGuard(view: Window) {
         page.listeners.add(listener);
         return () => page.listeners.delete(listener);
       },
-      enter: () => enter(page),
+      enter: (clickedAt) => enter(page, clickedAt),
       isHeld: () => holds > 0,
       register: () => {
         pages.add(page);
@@ -572,7 +579,10 @@ function createGuard(view: Window) {
       attach: (frame, isIncoming = false) => {
         page.frames.add(frame);
         loadingFrames.add(frame);
-        if (page.handsFocusOver && !isIncoming) focusFrame(frame, false);
+        if (page.handsFocusOver && !isIncoming) {
+          openingClick = undefined;
+          focusFrame(frame, false);
+        }
         const show = () => {
           if (!page.frames.has(frame)) return;
           const now = view.performance.now();

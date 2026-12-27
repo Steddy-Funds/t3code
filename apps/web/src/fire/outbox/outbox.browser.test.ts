@@ -635,3 +635,169 @@ it("never downgrades an unexpected signer failure to an unsigned automatic retry
   ).toBe("idle");
   expect(sent).toHaveLength(0);
 });
+
+it("sends typed text when a silent recording returns no speech, keeps empty Escape silent, and only flags voice-only silence", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const { transport, sent } = connection();
+
+  const typed = await store.create(attic, view);
+  await store.recordSpeech(typed.id, new Blob(["silence"]), 400, 0, "grant");
+  await store.type(typed.id, "Ship 2.4");
+  await store.fire(typed.id);
+  await transcribeRecording(store, store.record(typed.id)!, async () => "   ", signal);
+  expect(store.record(typed.id)?.entry.state).toBe("waiting");
+  expect(await deliverNext(store, transport, attic, signal)).toBe("sent");
+  expect(sent[0]?.text.endsWith("Ship 2.4")).toBe(true);
+
+  const escaped = await store.create(attic, view);
+  await store.recordSpeech(escaped.id, new Blob(["silence"]), 400, 0, "grant");
+  await store.shelve(escaped.id);
+  await transcribeRecording(store, store.record(escaped.id)!, async () => "", signal);
+  expect(store.record(escaped.id)?.entry.state).toBe("draft");
+  expect(store.record(escaped.id)?.entry.transcriptionError).toBeUndefined();
+
+  const voiceOnly = await store.create(attic, view);
+  await store.recordSpeech(voiceOnly.id, new Blob(["silence"]), 900, 0, "grant", time);
+  await transcribeRecording(store, store.record(voiceOnly.id)!, async () => "", signal);
+  expect(store.record(voiceOnly.id)?.entry.state).toBe("untranscribed");
+  expect(store.record(voiceOnly.id)?.entry.transcriptionError).toBeTruthy();
+});
+
+it("keeps both speech takes in order when a second recording starts before the first finishes transcribing", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const { transport, sent } = connection();
+  const entry = await store.create(attic, view);
+  await store.recordSpeech(entry.id, new Blob(["first"]), 1200, 0, "grant");
+  await store.type(entry.id, "middle");
+  await store.recordSpeech(entry.id, new Blob(["second"]), 1200, 6, "grant", time);
+  const firstTake = store.record(entry.id)!;
+  await transcribeRecording(
+    store,
+    firstTake,
+    async (blob) => ((await blob.text()) === "first" ? "Hello" : "world"),
+    signal,
+  );
+  const secondTake = store.record(entry.id)!;
+  expect(secondTake.entry.state).toBe("transcribing");
+  await transcribeRecording(
+    store,
+    secondTake,
+    async (blob) => ((await blob.text()) === "second" ? "world" : "unexpected"),
+    signal,
+  );
+  expect(store.record(entry.id)?.entry.input.text).toBe("Hello middle world");
+  expect(await deliverNext(store, transport, attic, signal)).toBe("sent");
+  expect(sent[0]?.text.endsWith("Hello middle world")).toBe(true);
+});
+
+it("unblocks queued messages when an edited head-of-line entry is shelved", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const { transport, sent } = connection();
+  const first = await store.create(attic, view);
+  const second = await store.create(attic, view);
+  await store.edit(first.id, { text: "first" });
+  await store.edit(second.id, { text: "second" });
+  await store.fire(first.id);
+  await store.fire(second.id);
+  await store.open(first.id);
+  await store.shelve(first.id);
+  expect(await deliverNext(store, transport, attic, signal)).toBe("sent");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.commandId).toBe(second.input.commandId);
+  expect(store.record(first.id)?.entry.state).toBe("draft");
+  expect(store.record(first.id)?.entry.input.commandId).toBe(first.input.commandId);
+});
+
+it("marks local tab ownership before publishing the queued transition to subscribers", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const entry = await store.create(attic, view);
+  await store.edit(entry.id, { text: "hello" });
+  let ownedAtNotification: boolean | undefined;
+  const stop = store.subscribe(() => {
+    const row = store.record(entry.id);
+    if (row?.entry.state === "waiting") {
+      ownedAtNotification = isLocallyFiredThread(row.entry.input.threadId);
+    }
+  });
+  using _unsub = { [Symbol.dispose]: stop };
+  await store.fire(entry.id);
+  expect(ownedAtNotification).toBe(true);
+});
+
+it("discards a ready native capture when reading or preparing it fails", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const discarded: string[] = [];
+  const captures = createFireCaptures(
+    store,
+    {
+      readCapture: async () => {
+        throw new Error("corrupt screenshot");
+      },
+      discardCapture: async (id) => {
+        discarded.push(id);
+      },
+    },
+    () => {},
+    () => {},
+  );
+  await store.create(attic, view, pendingPicture("bad-capture"));
+  await captures.receive({ id: "bad-capture", state: "ready" });
+  expect(store.all()[0]?.pictures).toEqual([]);
+  expect(discarded).toEqual(["bad-capture"]);
+});
+
+it("does not resume an unclosed stale draft past the five-minute window", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const entry = await store.create(attic, view);
+  const sixMinutesLater = Date.parse(entry.updatedAt) + 6 * 60_000;
+  expect(store.current(sixMinutesLater)).toBeUndefined();
+});
+
+it("clears drafts and queued entries for a removed environment without touching other machines", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const desk = EnvironmentId.make("desk");
+  const removed = await store.create(attic, view, pendingPicture("orphan"));
+  const kept = await store.create(desk, view);
+  await store.edit(removed.id, { text: "gone" });
+  await store.edit(kept.id, { text: "stays" });
+  const discarded: string[] = [];
+  const originalBridge = window.desktopBridge;
+  Object.defineProperty(window, "desktopBridge", {
+    configurable: true,
+    value: {
+      discardCapture: async (id: string) => {
+        discarded.push(id);
+      },
+    },
+  });
+  try {
+    await store.clearEnvironment(attic);
+  } finally {
+    Object.defineProperty(window, "desktopBridge", { configurable: true, value: originalBridge });
+  }
+  expect(store.all().map((item) => item.id)).toEqual([kept.id]);
+  expect(discarded).toEqual(["orphan"]);
+});
+
+it("marks a connected read-only destination as stuck with a permission error instead of waiting offline", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const { transport, target, sent } = connection();
+  const entry = await store.create(attic, view);
+  await store.edit(entry.id, { text: "cannot operate" });
+  await store.fire(entry.id);
+  const deniedTransport: FireTransport = {
+    ...transport,
+    target: () => ({ ...target, connected: false, denied: true }),
+  };
+  expect(await deliverNext(store, deniedTransport, attic, signal)).toBe("stuck");
+  expect(store.all()[0]?.sendError).toMatch(/permission/i);
+  expect(sent).toEqual([]);
+});

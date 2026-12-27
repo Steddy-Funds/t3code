@@ -1,6 +1,7 @@
 import {
   type DesktopFireKeyEvent,
   type DesktopFireCaptureEvent,
+  MailId,
   readView,
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
@@ -10,6 +11,8 @@ import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextRe
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
+import { dispatchCommandPalette } from "~/commandPaletteStore";
+import { toastManager } from "~/components/ui/toast";
 import {
   __resetClientSettingsPersistenceForTests,
   __setClientSettingsForTests,
@@ -21,7 +24,7 @@ import { fireView } from "../view/pieces";
 import { chooseAudioDestination } from "../../speech/voiceConsent";
 import { fireEntries } from "../outbox";
 import { FIRE_DATABASE } from "../outbox/database";
-import { openFireBox } from "./index";
+import { consumeFireFocusHandoff, openFireBox, openFireBoxFromPalette } from "./index";
 
 const attic = EnvironmentId.make("attic");
 const view: ViewContextRecord = {
@@ -450,3 +453,296 @@ it.each(["typing", "Enter"] as const)(
     );
   },
 );
+
+it("preserves and transcribes an active browser recording on Escape instead of cancelling it", async () => {
+  await using _environment = environment();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  using _microphone = vi
+    .spyOn(navigator.mediaDevices, "getUserMedia")
+    .mockResolvedValue(new MediaStream());
+  using _context = stubGlobal(
+    "AudioContext",
+    class {
+      audioWorklet = { addModule: async () => {} };
+      createMediaStreamSource() {
+        return { connect() {} };
+      }
+      resume = async () => {};
+      close = async () => {};
+    },
+  );
+  const samples = Float32Array.from([0.2, 0.3, 0.1]);
+  using _worklet = stubGlobal(
+    "AudioWorkletNode",
+    class {
+      port = {
+        onmessage: (_: { data: Float32Array | "stopped" }) => {},
+        postMessage(message: string) {
+          if (message === "start") this.onmessage({ data: samples });
+          if (message === "stop") this.onmessage({ data: "stopped" });
+        },
+        close() {},
+      };
+      connect() {}
+      disconnect() {}
+    },
+  );
+  const ipc = desktop();
+  const transcribed = Promise.withResolvers<void>();
+  using _bridge = stubGlobal("desktopBridge", {
+    ...ipc.bridge,
+    appleSpeech: {
+      supportedLocales: async () => ["en-US"],
+      prepare: async () => ({ ok: true, value: "en-US" }),
+      transcribe: async () => {
+        transcribed.resolve();
+        return { ok: true, value: "Keep this thought" };
+      },
+    },
+  });
+  chooseAudioDestination({ kind: "device" });
+  using _reset = { [Symbol.dispose]: () => chooseAudioDestination(null) };
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <FireHost />
+    </AppAtomRegistryProvider>,
+  );
+  ipc.press({ inFront: true });
+  const dialog = page.getByRole("dialog", { name: "Fire and forget" });
+  await expect.element(dialog.getByRole("button", { name: "Stop recording" })).toBeVisible();
+  const field = dialog.getByRole("textbox", { name: "Message" }).element();
+  field.focus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  await transcribed.promise;
+  await expect.poll(() => fireEntries.all()[0]?.input.text).toBe("Keep this thought");
+  expect(fireEntries.all()[0]?.state).toBe("draft");
+});
+
+it("converts unsupported pasted image formats such as BMP to PNG so upload succeeds", async () => {
+  await using _environment = environment();
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <FireHost />
+    </AppAtomRegistryProvider>,
+  );
+  const entry = await fireEntries.create(attic, view);
+  openFireBox({ entryId: entry.id });
+  const dialog = page.getByRole("dialog", { name: "Fire and forget" });
+  await expect.element(dialog).toBeVisible();
+  // Minimal valid 1x1 24-bit BMP (58 bytes).
+  const bmpBytes = new Uint8Array([
+    0x42, 0x4d, 0x3a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00, 0x00, 0x00, 0x28, 0x00,
+    0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x18, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x13, 0x0b, 0x00, 0x00, 0x13, 0x0b, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x00,
+  ]);
+  const data = new DataTransfer();
+  data.items.add(new File([bmpBytes], "pixel.bmp", { type: "image/bmp" }));
+  const field = dialog.getByRole("textbox", { name: "Message" }).element();
+  field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+  await expect.poll(() => fireEntries.all()[0]?.pictures.length).toBe(1);
+  expect(fireEntries.all()[0]?.pictures[0]?.mimeType).toBe("image/png");
+});
+
+it("still closes on Escape after a failed paste attempt", async () => {
+  await using _environment = environment();
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <FireHost />
+    </AppAtomRegistryProvider>,
+  );
+  const entry = await fireEntries.create(attic, view);
+  openFireBox({ entryId: entry.id });
+  const dialog = page.getByRole("dialog", { name: "Fire and forget" });
+  await expect.element(dialog).toBeVisible();
+  using _updateSpy = vi
+    .spyOn(fireEntries, "updatePictures")
+    .mockRejectedValueOnce(new Error("disk full"));
+  const canvas = document.createElement("canvas");
+  canvas.width = 4;
+  canvas.height = 4;
+  const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
+  const data = new DataTransfer();
+  data.items.add(new File([png], "broken.png", { type: "image/png" }));
+  const field = dialog.getByRole("textbox", { name: "Message" }).element();
+  field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
+it("records a second dictation in the same box and includes both takes on Enter", async () => {
+  await using _environment = environment();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  using _microphone = vi
+    .spyOn(navigator.mediaDevices, "getUserMedia")
+    .mockResolvedValue(new MediaStream());
+  using _context = stubGlobal(
+    "AudioContext",
+    class {
+      audioWorklet = { addModule: async () => {} };
+      createMediaStreamSource() {
+        return { connect() {} };
+      }
+      resume = async () => {};
+      close = async () => {};
+    },
+  );
+  let takeIndex = 0;
+  using _worklet = stubGlobal(
+    "AudioWorkletNode",
+    class {
+      port = {
+        onmessage: (_: { data: Float32Array | "stopped" }) => {},
+        postMessage(message: string) {
+          if (message === "start") {
+            takeIndex += 1;
+            this.onmessage({ data: Float32Array.from([takeIndex * 0.1, 0.2]) });
+          }
+          if (message === "stop") this.onmessage({ data: "stopped" });
+        },
+        close() {},
+      };
+      connect() {}
+      disconnect() {}
+    },
+  );
+  const ipc = desktop();
+  let calls = 0;
+  using _bridge = stubGlobal("desktopBridge", {
+    ...ipc.bridge,
+    appleSpeech: {
+      supportedLocales: async () => ["en-US"],
+      prepare: async () => ({ ok: true, value: "en-US" }),
+      transcribe: async () => {
+        calls += 1;
+        return { ok: true, value: calls === 1 ? "First part" : "second part" };
+      },
+    },
+  });
+  chooseAudioDestination({ kind: "device" });
+  using _reset = { [Symbol.dispose]: () => chooseAudioDestination(null) };
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <FireHost />
+    </AppAtomRegistryProvider>,
+  );
+  ipc.press({ inFront: true });
+  const dialog = page.getByRole("dialog", { name: "Fire and forget" });
+  await expect.element(dialog.getByRole("button", { name: "Stop recording" })).toBeVisible();
+  await userEvent.keyboard("and");
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Message" }))
+    .toHaveValue("First part and");
+  const field = dialog.getByRole("textbox", { name: "Message" }).element();
+  field.focus();
+  field.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      code: "KeyD",
+      key: "d",
+      metaKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await expect.element(dialog.getByRole("button", { name: "Stop recording" })).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.poll(() => fireEntries.all()[0]?.state).toBe("waiting");
+  expect(fireEntries.all()[0]?.input.text).toBe("First part and second part");
+});
+
+it("preserves mid-text caret position across the command palette handoff and restores it on close", async () => {
+  await using _environment = environment();
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <textarea aria-label="Original" defaultValue="Hold the release until Friday" />
+      <FireHost />
+    </AppAtomRegistryProvider>,
+  );
+  const composer = screen.container.querySelector("textarea")!;
+  composer.focus();
+  composer.setSelectionRange(9, 16);
+  dispatchCommandPalette({ _tag: "SetOpen", open: true });
+  await openFireBoxFromPalette();
+  expect(consumeFireFocusHandoff()).toBe(true);
+  expect(consumeFireFocusHandoff()).toBe(false);
+  dispatchCommandPalette({ _tag: "SetOpen", open: false });
+  const dialog = page.getByRole("dialog", { name: "Fire and forget" });
+  await expect.element(dialog).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("textbox", { name: "Original" })).toHaveFocus();
+  expect(composer.selectionStart).toBe(9);
+  expect(composer.selectionEnd).toBe(16);
+});
+
+it("gates live notices to the originating tab and warns instead of saying Fired behind a blocked item", async () => {
+  await using _environment = environment();
+  const added: Array<{ id: string | undefined; title: unknown }> = [];
+  using _toastSpy = vi.spyOn(toastManager, "add").mockImplementation((options) => {
+    added.push({ id: options.id, title: options.title });
+    return options.id ?? "toast";
+  });
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <FireHost />
+    </AppAtomRegistryProvider>,
+  );
+  const foreign = await fireEntries.create(attic, view);
+  await fireEntries.edit(foreign.id, { text: "from another tab" });
+  const foreignRow = fireEntries.record(foreign.id)!;
+  localStorage.setItem(
+    "t3:fire:origin-threads",
+    JSON.stringify({
+      [foreign.input.threadId]: { at: Date.parse(foreign.createdAt), tabId: "other-tab-id" },
+    }),
+  );
+  await fireEntries.commit(foreignRow, {
+    ...foreignRow,
+    order: 1,
+    entry: { ...foreignRow.entry, state: "waiting", sendError: "Refused" },
+  });
+  expect(added.some((item) => item.id === "fire:" + foreign.input.threadId)).toBe(false);
+
+  const second = await fireEntries.create(attic, view);
+  await fireEntries.edit(second.id, { text: "second message" });
+  await fireEntries.fire(second.id);
+  const secondToast = added.find((item) => item.id === "fire:" + second.input.threadId);
+  expect(secondToast?.title).toBe("Waiting behind an earlier message");
+});
+
+it("renders the Mail row and source thread when opened from a mail view", async () => {
+  await using _environment = environment();
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <FireHost />
+    </AppAtomRegistryProvider>,
+  );
+  const mailView: ViewContextRecord = {
+    version: 1,
+    kind: "view",
+    contextId: toKindScopedComposerContextId("view", "mail-test"),
+    label: "Which photos should stay full size?",
+    payload: {
+      inFront: true,
+      page: "mailbox",
+      thread: null,
+      mail: {
+        mailId: MailId.make("7a9851c6-2855-406e-809b-a1fc02e35bcd"),
+        title: "Which photos should stay full size?",
+        from: { environmentId: attic, threadId: "photo-upload", title: "Photo upload" },
+      },
+    },
+  };
+  const entry = await fireEntries.create(attic, mailView);
+  openFireBox({ entryId: entry.id });
+  const dialog = page.getByRole("dialog", { name: "Fire and forget" });
+  await expect.element(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Which photos should stay full size?" }).click();
+  await expect
+    .element(dialog.getByText("Which photos should stay full size? · Photo upload"))
+    .toBeVisible();
+  await expect.element(dialog.getByRole("button", { name: "Leave out Mail" })).toBeVisible();
+});

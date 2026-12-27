@@ -18,6 +18,7 @@ export interface FireTransport {
   target: (environmentId: EnvironmentId) => {
     readonly label: string;
     readonly connected: boolean;
+    readonly denied?: boolean;
     readonly desktop: boolean | undefined;
     readonly signedOnly: boolean;
   };

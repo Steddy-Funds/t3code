@@ -8,6 +8,7 @@ import { useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
 import { fireEntries, type FireEntry } from "../outbox";
 import { type CaptureStatus, type FireCaptures, pastedPicture } from "../outbox/captures";
 import { useFireTarget } from "../outbox/client";
+import { type SavedSelection } from "../view";
 import { FireBox } from "./FireBox";
 import { FireSurface, type prepareFirePanel } from "./FireSurface";
 import { openFireBox } from "./index";
@@ -16,6 +17,7 @@ export interface OpenBox {
   readonly id: string;
   readonly panel: Awaited<ReturnType<typeof prepareFirePanel>>;
   readonly opener?: HTMLElement | undefined;
+  readonly openerSelection?: SavedSelection | undefined;
   readonly status?: CaptureStatus;
   readonly presentation: number;
 }
@@ -53,9 +55,10 @@ export function FireSession({
     at?: number;
     sendAt?: string;
     stopping?: Promise<void>;
-    saved?: boolean;
-    pending?: () => Promise<void>;
-  }>({ start: true });
+    saving: Promise<void>;
+    takeCount: number;
+    savedCount: number;
+  }>({ start: true, saving: Promise.resolve(), takeCount: 0, savedCount: 0 });
   const speech = useTextFieldSpeech({
     environmentId: entry.environmentId,
     ownerKey,
@@ -63,6 +66,7 @@ export function FireSession({
     text,
     textareaRef,
     label: gt`Fire and forget`,
+    cancelOnEscape: false,
     onTextChange: (value) => type(value),
     persistentDraft: {
       endsOnLeave: true,
@@ -71,21 +75,24 @@ export function FireSession({
       open: () => openFireBox({ entryId: id }),
       onRecording: async (recording) => {
         if (!grantId) return;
-        const state = voice.current;
-        const at = state.at ?? text.length;
-        state.pending = async () => {
+        const session = voice.current;
+        const at = session.at ?? textareaRef.current?.selectionStart ?? text.length;
+        const sendAt = session.sendAt;
+        delete session.at;
+        delete session.sendAt;
+        const job = session.saving.then(async () => {
           await fireEntries.recordSpeech(
             id,
             recording,
             Math.round(recording.size / 64),
             at,
             grantId,
-            state.sendAt,
+            sendAt,
           );
-          state.saved = true;
-          delete state.pending;
-        };
-        await state.pending();
+          session.savedCount += 1;
+        });
+        session.saving = job.catch(onError);
+        await job;
       },
     },
   });
@@ -117,8 +124,12 @@ export function FireSession({
     session.start = false;
     if (state.phase === "preparing") speech.cancel();
     else if (state.phase === "recording" && !session.stopping) {
+      session.takeCount = Math.max(session.takeCount, session.savedCount) + 1;
       session.at = at;
-      session.stopping = speech.stop();
+      const stopping = speech.stop().finally(() => {
+        if (session.stopping === stopping) delete session.stopping;
+      });
+      session.stopping = stopping;
     }
     return session.stopping;
   }
@@ -131,8 +142,7 @@ export function FireSession({
     const write = fireEntries.type(id, value, transcript).then(() => {
       setTyping((latest) => (latest === edit ? undefined : latest));
     });
-    writing.current = write;
-    void write.catch(onError);
+    writing.current = write.catch(onError);
   }
 
   async function pastePictures(files: readonly File[]) {
@@ -149,7 +159,10 @@ export function FireSession({
     closing.current = true;
     setBusy(true);
     return finish(action)
-      .catch(onError)
+      .catch((error) => {
+        onError(error);
+        if (action !== "send") onClose();
+      })
       .finally(() => {
         closing.current = false;
         setBusy(false);
@@ -161,16 +174,17 @@ export function FireSession({
     const firedAt = new Date().toISOString();
     const recording =
       state.phase === "recording" || state.phase === "transcribing" || !!session.stopping;
+    if (action === "send" && recording) session.sendAt = firedAt;
     const stopping = stop(textareaRef.current?.selectionStart ?? text.length);
+    const expectedSaves = session.takeCount;
     await Promise.all([writing.current, paste.current]);
-    if (action === "send") session.sendAt = firedAt;
     await stopping;
-    if (session.pending) await session.pending();
-    if (recording && !session.saved) {
-      delete session.stopping;
-      delete session.sendAt;
+    await session.saving;
+    delete session.sendAt;
+    if (recording && session.savedCount < expectedSaves) {
+      session.takeCount = session.savedCount;
       toastManager.add({ type: "error", title: gt`Could not finish voice recording.` });
-      return;
+      if (action === "send") return;
     }
     if (action === "send") {
       const queued = await fireEntries.fire(id, firedAt);
@@ -186,6 +200,7 @@ export function FireSession({
       panel={box.panel}
       presentation={box.presentation}
       opener={box.opener}
+      openerSelection={box.openerSelection}
       textareaRef={textareaRef}
       onClose={escape}
     >
@@ -215,8 +230,7 @@ export function FireSession({
           onStop={stop}
           onSpeechSettings={() => void close("settings")}
           onPaste={(files) => {
-            paste.current = paste.current.then(() => pastePictures(files));
-            void paste.current.catch(onError);
+            paste.current = paste.current.then(() => pastePictures(files)).catch(onError);
           }}
           onAllow={() =>
             void window.desktopBridge?.requestSnapShotPermissions(false).catch(onError)

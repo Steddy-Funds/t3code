@@ -86,6 +86,7 @@ export function FireHost() {
         presentation: 1,
         panel: await panel,
         opener: request.opener,
+        openerSelection: request.openerSelection,
         status: request.failed ? "failed" : undefined,
       });
       if (captureId) await captures.attached(captureId);

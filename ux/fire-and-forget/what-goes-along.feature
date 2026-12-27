@@ -5,8 +5,15 @@ Feature: What goes along
   Sources: REQUEST.md, its lines as intent-<line>; the wireframes, groups box, outside and context; DESIGN.md v7
   Approved: 2026-12-26, "Go — start building"
   Code: apps/web/src/components/CommandPalette.tsx
+  Code: apps/web/src/components/chat/MessagesTimeline.tsx
+  Code: apps/web/src/components/ui/button.tsx
+  Code: apps/web/src/components/ui/dialog.tsx
+  Code: apps/web/src/components/ui/popover.tsx
+  Code: apps/web/src/connection/platform.ts
   Code: apps/web/src/routes/__root.tsx
+  Code: apps/web/src/speech/useDictationShortcut.ts
   Code: apps/web/src/speech/useEnvironmentSpeechInput.ts
+  Code: apps/web/src/speech/useTextFieldSpeech.tsx
   Code: apps/web/src/speech/voiceInputSession.ts
   Code: apps/web/src/threadPopoutStore.ts
   Code: apps/web/src/fire/FireHost.tsx

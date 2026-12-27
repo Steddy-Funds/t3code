@@ -1,4 +1,3 @@
-import { mSource, msg } from "gt-react";
 import { type EnvironmentId } from "@t3tools/contracts";
 import type { FireCaptures } from "./captures";
 import type { FireRecord } from "./database";
@@ -23,7 +22,6 @@ export async function transcribeRecording(
   let words: string;
   try {
     words = await transcribe(entry.recording, recording.grantId, signal);
-    if (!words.trim()) throw new Error(mSource(msg("No speech was detected.")));
   } catch (error) {
     if (!signal.aborted) await entries.transcript(entry.id, recording.id, { error: String(error) });
     return;
@@ -109,7 +107,7 @@ export function startFireOutbox(options: {
       )
         continue;
       const target = transport.target(environmentId);
-      if (!target.connected || target.desktop === undefined) {
+      if (!target.denied && (!target.connected || target.desktop === undefined)) {
         next = Math.min(next, now + 30_000);
         continue;
       }

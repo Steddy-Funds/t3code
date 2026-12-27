@@ -2,7 +2,7 @@ import { signedOnlyRejectionMessage } from "@t3tools/client-runtime/signed-messa
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   stackedThreadToast,
   toastManager,
@@ -10,9 +10,10 @@ import {
 } from "~/components/ui/toast";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { navigateToIdentitySettings } from "~/state/signedMessages";
-import { fireEntries, type FireEntry } from "../outbox";
+import { fireEntries, isLocallyFiredThread, type FireEntry } from "../outbox";
 import { fireTransport } from "../outbox/client";
 import type { FireRecord } from "../outbox/database";
+import { firstInLine } from "../outbox/delivery";
 import { isQueued } from "../outbox/store";
 import { openFireBox } from "./index";
 
@@ -20,10 +21,27 @@ function toastId(entry: FireEntry) {
   return "fire:" + entry.input.threadId;
 }
 
+function previewWords(text: string) {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const head = words.slice(0, 10).join(" ");
+  if (words.length > 10 || head.length > 96) return head.slice(0, 95).trimEnd() + "…";
+  return head;
+}
+
+function isHeadBlocking(head: FireRecord) {
+  return (
+    head.editing ||
+    Boolean(head.entry.sendError) ||
+    head.entry.state === "not_signed" ||
+    head.entry.state === "untranscribed"
+  );
+}
+
 export function useFireNotices() {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
+  const visible = useRef(new Map<string, string>());
   const onError = useStableCallback((error: unknown) => {
     toastManager.add({
       id: "fire:local-error",
@@ -32,7 +50,7 @@ export function useFireNotices() {
       description: error instanceof Error ? error.message : String(error),
     });
   });
-  const show = useStableCallback((row: FireRecord, status: string) => {
+  const show = useStableCallback((row: FireRecord, status: string, blockedBy?: FireEntry) => {
     const { entry } = row;
     const retry = () => void fireEntries.retry(entry.id).catch(onError);
     function notice(): StackedThreadToastOptions {
@@ -88,12 +106,20 @@ export function useFireNotices() {
       if (status === "transcribing") {
         return { type: "loading", timeout: 0, title: gt`Transcribing…` };
       }
+      if (status === "blocked") {
+        const blocker = blockedBy ? previewWords(blockedBy.input.text) : "";
+        return {
+          type: "info",
+          title: gt`Waiting behind an earlier message`,
+          description: blocker || previewWords(entry.input.text),
+          timeout: 4_000,
+        };
+      }
       const machine = fireTransport.target(entry.environmentId).label;
-      const firstWords = entry.input.text.trim().split(/\s+/).slice(0, 10).join(" ").slice(0, 96);
       return {
         type: status === "waiting" ? "info" : "success",
         title: status === "waiting" ? gt`Waits for ${{ machine }}` : gt`Fired`,
-        description: firstWords,
+        description: previewWords(entry.input.text),
         timeout: 4_000,
       };
     }
@@ -106,39 +132,52 @@ export function useFireNotices() {
     });
   });
   const onWaiting = useStableCallback((environmentId: EnvironmentId) => {
-    const row = fireEntries
-      .records()
-      .find((item) => isQueued(item) && item.entry.environmentId === environmentId);
-    if (row) show(row, "waiting");
+    const row = firstInLine(fireEntries.records(), environmentId);
+    if (!row || !isQueued(row) || !isLocallyFiredThread(row.entry.input.threadId)) return;
+    const id = toastId(row.entry);
+    if (visible.current.get(id) === "waiting") return;
+    visible.current.set(id, "waiting");
+    show(row, "waiting");
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish only transitions from the durable outbox to the shared toast manager
   useEffect(() => {
-    const visible = new Map<string, string>();
+    const shown = visible.current;
     return fireEntries.subscribe(() => {
+      const records = fireEntries.records();
       const current = new Set<string>();
-      for (const row of fireEntries.records()) {
+      for (const row of records) {
         const { entry } = row;
         if (entry.deletedAt || (!isQueued(row) && entry.state !== "untranscribed")) continue;
+        const owned = isQueued(row)
+          ? isLocallyFiredThread(entry.input.threadId)
+          : fireEntries.isLocalRecording(entry.id);
+        if (!owned) continue;
+        const head = isQueued(row) ? firstInLine(records, entry.environmentId) : undefined;
+        const blockedBy =
+          head && head.entry.id !== entry.id && isHeadBlocking(head) ? head.entry : undefined;
         const status = entry.sendError
           ? "refused"
           : entry.state === "transcribing" ||
               entry.state === "untranscribed" ||
               entry.state === "not_signed"
             ? entry.state
-            : fireTransport.target(entry.environmentId).connected
-              ? "fired"
-              : "waiting";
+            : blockedBy
+              ? "blocked"
+              : fireTransport.target(entry.environmentId).connected
+                ? "fired"
+                : "waiting";
         const id = toastId(entry);
         current.add(id);
-        if (visible.get(id) === status) continue;
-        visible.set(id, status);
-        show(row, status);
+        if (shown.get(id) === status) continue;
+        shown.set(id, status);
+        show(row, status, blockedBy);
       }
-      for (const [id, status] of visible) {
+      for (const [id, status] of shown) {
         if (current.has(id)) continue;
-        if (status !== "fired" && status !== "waiting") toastManager.close(id);
-        visible.delete(id);
+        if (status !== "fired" && status !== "waiting" && status !== "blocked")
+          toastManager.close(id);
+        shown.delete(id);
       }
     });
   }, [show]);

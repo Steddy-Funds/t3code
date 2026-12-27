@@ -1,5 +1,6 @@
 import { type EnvironmentId, FireError, type FireInput } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { mSource, msg } from "gt-react";
 import type { FireRecord } from "./database";
 import { type FireEntries, isQueued } from "./store";
 import { isMessageSigningFailedError } from "@t3tools/client-runtime/operations";
@@ -80,7 +81,20 @@ export async function deliverNext(
     (row.entry.state !== "waiting" && row.entry.state !== "sending")
   )
     return "idle";
-  if (!transport.target(environmentId).connected) return "offline";
+  const target = transport.target(environmentId);
+  if (target.denied) {
+    await entries.commit(row, {
+      ...row,
+      wire: undefined,
+      entry: {
+        ...row.entry,
+        state: "waiting",
+        sendError: mSource(msg("This connection doesn’t have permission to send fired messages.")),
+      },
+    });
+    return "stuck";
+  }
+  if (!target.connected) return "offline";
   try {
     if (!row.wire) {
       const ready = await seal(entries, transport, row, signal);

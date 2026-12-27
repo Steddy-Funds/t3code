@@ -147,3 +147,26 @@ it("uses the open mail and its origin rather than treating a mail comment as a t
     lastLink: null,
   });
 });
+
+it("captures an empty loaded server thread instead of treating it as unknown", async () => {
+  const ref = { environmentId: EnvironmentId.make("desk"), threadId: ThreadId.make("empty-one") };
+  const stop = observeFireView({
+    state: { matches: [{ params: ref }], location: { pathname: "/desk/empty-one" } },
+  });
+  using _cleanup = { [Symbol.dispose]: stop };
+  await using _screen = await render(
+    <div data-timeline-empty="desk:empty-one">No messages yet</div>,
+  );
+  appAtomRegistry.ensureNode(environmentThreadShells.threadShellAtom(ref)).setInitialValue({
+    id: ref.threadId,
+    environmentId: ref.environmentId,
+    title: "Fresh thread",
+  } as EnvironmentThreadShell);
+  expect(readView(takeView().payload).thread).toEqual({
+    ...ref,
+    title: "Fresh thread",
+    atEnd: true,
+    messageIds: [],
+    startsWith: "",
+  });
+});

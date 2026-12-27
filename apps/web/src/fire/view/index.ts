@@ -42,9 +42,48 @@ type FireRouter = {
   };
 };
 
+export type SavedSelection =
+  | { readonly kind: "text"; readonly start: number; readonly end: number }
+  | { readonly kind: "range"; readonly range: Range };
+
 let router: FireRouter | undefined;
 let lastLink: FireView["lastLink"] = null;
 let paletteView: ViewContextRecord | undefined;
+let paletteSelection: SavedSelection | undefined;
+
+export function captureSelection(element: Element | null): SavedSelection | undefined {
+  if (!element) return undefined;
+  if (element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement) {
+    if (element.selectionStart === null || element.selectionEnd === null) return undefined;
+    return { kind: "text", start: element.selectionStart, end: element.selectionEnd };
+  }
+  const selection = element.ownerDocument.getSelection();
+  if (!selection || selection.rangeCount === 0) return undefined;
+  const range = selection.getRangeAt(0);
+  if (!element.contains(range.startContainer) || !element.contains(range.endContainer)) {
+    return undefined;
+  }
+  return { kind: "range", range: range.cloneRange() };
+}
+
+export function restoreSelection(element: HTMLElement, saved: SavedSelection): void {
+  if (saved.kind === "text") {
+    if (element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement) {
+      element.setSelectionRange(saved.start, saved.end);
+    }
+    return;
+  }
+  if (
+    !element.contains(saved.range.startContainer) ||
+    !element.contains(saved.range.endContainer)
+  ) {
+    return;
+  }
+  const selection = element.ownerDocument.getSelection();
+  if (!selection) return;
+  selection.removeAllRanges();
+  selection.addRange(saved.range.cloneRange());
+}
 
 function mainRoute() {
   const params: Record<string, string | undefined> = router?.state.matches.at(-1)?.params ?? {};
@@ -119,11 +158,11 @@ function visible(element: HTMLElement, within?: DOMRect) {
 
 function threadInView(doc: Document, ref: ScopedThreadRef | null): FireView["thread"] {
   if (!ref) return null;
-  const viewport = doc.querySelector<HTMLElement>(
-    `[data-thread-find-key="${CSS.escape(scopedThreadKey(ref))}"]`,
-  );
+  const key = CSS.escape(scopedThreadKey(ref));
+  const viewport = doc.querySelector<HTMLElement>(`[data-thread-find-key="${key}"]`);
   if (!viewport) {
-    return doc.querySelector('[data-timeline-loading="false"]')
+    return doc.querySelector(`[data-timeline-empty="${key}"]`) ||
+      doc.querySelector('[data-timeline-loading="false"]')
       ? { ...place(ref), atEnd: true, messageIds: [], startsWith: "" }
       : undefined;
   }
@@ -272,6 +311,10 @@ export function viewBeforePalette(): ViewContextRecord {
   return paletteView ?? takeView();
 }
 
+export function selectionBeforePalette(): SavedSelection | undefined {
+  return paletteSelection;
+}
+
 export function observeFireView(
   activeRouter: FireRouter,
   listenKeys?: (doc: Document) => () => void,
@@ -322,7 +365,10 @@ export function observeFireView(
   watch();
   const stopWindows = useThreadPopoutStore.subscribe(watch);
   const stopPalette = useCommandPaletteStore.subscribe((next, prev) => {
-    if (next.open && !prev.open) paletteView = takeView();
+    if (next.open && !prev.open) {
+      paletteView = takeView();
+      paletteSelection = captureSelection(document.activeElement);
+    }
   });
   return () => {
     stopWindows();
@@ -331,5 +377,6 @@ export function observeFireView(
     router = undefined;
     lastLink = null;
     paletteView = undefined;
+    paletteSelection = undefined;
   };
 }

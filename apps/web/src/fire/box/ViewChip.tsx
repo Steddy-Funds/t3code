@@ -19,6 +19,7 @@ interface ViewProps {
   readonly record: ViewContextRecord;
   readonly leftOut: readonly string[];
   readonly expanded: boolean;
+  readonly dimmed?: boolean;
   readonly onExpand: (open: boolean) => void;
   readonly onChange: (pieces: readonly string[]) => void;
 }
@@ -86,7 +87,7 @@ function useViewRows(view: FireView) {
   return viewPieces(view).map((key) => ({ key, label: labels[key]!, value: detail(key) }));
 }
 
-export function ViewChip({ record, leftOut, expanded, onExpand, onChange }: ViewProps) {
+export function ViewChip({ record, leftOut, expanded, dimmed, onExpand, onChange }: ViewProps) {
   const view = readView(record.payload);
   const omitted = new Set(leftOut);
   const left = viewPieces(view).every((piece) => omitted.has(piece));
@@ -97,7 +98,10 @@ export function ViewChip({ record, leftOut, expanded, onExpand, onChange }: View
   return (
     <button
       type="button"
-      className="inline-flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-muted/60 px-2.5 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-expanded:bg-accent"
+      className={cn(
+        "inline-flex h-9 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-muted/60 px-2.5 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-expanded:bg-accent sm:h-8",
+        dimmed && "opacity-55",
+      )}
       aria-expanded={left ? undefined : expanded}
       onClick={() => {
         if (left) onChange([]);
@@ -166,7 +170,7 @@ export function ViewDetails({ record, leftOut, onExpand, onChange }: ViewProps) 
           >
             <dt
               className={cn(
-                "pt-1.5 whitespace-nowrap text-muted-foreground",
+                "py-1 leading-5 whitespace-nowrap text-muted-foreground",
                 removed && "line-through",
               )}
             >
@@ -174,11 +178,11 @@ export function ViewDetails({ record, leftOut, onExpand, onChange }: ViewProps) 
             </dt>
             <dd
               id={rowId + key}
-              className={cn("min-w-0 py-1.5 wrap-anywhere", removed && "line-through")}
+              className={cn("min-w-0 py-1 leading-5 wrap-anywhere", removed && "line-through")}
             >
               {value}
             </dd>
-            <dd>
+            <dd className="pt-0.5 sm:pt-1">
               <Button
                 type="button"
                 size="icon-xs-pill"

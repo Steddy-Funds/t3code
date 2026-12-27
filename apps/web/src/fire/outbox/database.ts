@@ -48,6 +48,14 @@ export interface FireEntry {
     | "sending";
 }
 
+export interface FirePendingRecording {
+  readonly id: string;
+  readonly at: number;
+  readonly grantId: string;
+  readonly blob: Blob;
+  readonly durationMs: number;
+}
+
 export interface FireRecord {
   readonly entry: FireEntry;
   readonly version: number;
@@ -64,6 +72,7 @@ export interface FireRecord {
         readonly inserted?: string;
       }
     | undefined;
+  readonly pendingRecordings?: ReadonlyArray<FirePendingRecording> | undefined;
   readonly previousRecordings?: ReadonlyArray<Blob> | undefined;
 }
 
@@ -121,7 +130,12 @@ export function fireDatabase(name: string, publish: (rows: readonly FireRecord[]
     });
   }
 
-  async function change(id: string, mutate: Change, enqueue = false) {
+  async function change(
+    id: string,
+    mutate: Change,
+    enqueue = false,
+    beforePublish?: (next: FireRecord | undefined) => void,
+  ) {
     const db = await connect();
     return new Promise<FireRecord | undefined>((resolve, reject) => {
       const transaction = db.transaction("entries", "readwrite", { durability: "strict" });
@@ -132,6 +146,7 @@ export function fireDatabase(name: string, publish: (rows: readonly FireRecord[]
       transaction.onabort = () => reject(transaction.error);
       transaction.oncomplete = () => {
         if (changed) {
+          beforePublish?.(next);
           updateSnapshot(id, next);
           // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is scoped to the origin
           channel?.postMessage(id);
@@ -158,8 +173,48 @@ export function fireDatabase(name: string, publish: (rows: readonly FireRecord[]
     });
   }
 
+  async function clearEnvironment(environmentId: EnvironmentId) {
+    const db = await connect();
+    return new Promise<readonly DesktopSnapShotId[]>((resolve, reject) => {
+      const transaction = db.transaction("entries", "readwrite", { durability: "strict" });
+      const store = transaction.objectStore("entries");
+      const request = store.getAll();
+      const removedIds: string[] = [];
+      const captures: DesktopSnapShotId[] = [];
+      transaction.onabort = () => reject(transaction.error);
+      transaction.oncomplete = () => {
+        if (removedIds.length) {
+          for (const id of removedIds) records.delete(id);
+          publish(Array.from(records.values()));
+          for (const id of removedIds) {
+            // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is scoped to the origin
+            channel?.postMessage(id);
+          }
+        }
+        resolve(captures);
+      };
+      request.onsuccess = () => {
+        try {
+          const rows: FireRecord[] = request.result;
+          for (const row of rows) {
+            if (row.entry.environmentId !== environmentId) continue;
+            removedIds.push(row.entry.id);
+            for (const picture of row.entry.pictures) {
+              if (picture.captureId) captures.push(picture.captureId);
+            }
+            store.delete(row.entry.id);
+          }
+        } catch (error) {
+          reject(error);
+          transaction.abort();
+        }
+      };
+    });
+  }
+
   return {
     change,
+    clearEnvironment,
     refresh,
     listen(onError: (error: unknown) => void) {
       if (typeof BroadcastChannel === "undefined") return () => {};

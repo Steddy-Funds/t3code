@@ -4,6 +4,7 @@ import {
   type EnvironmentId,
   type ViewContextRecord,
 } from "@t3tools/contracts";
+import { mSource, msg } from "gt-react";
 import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
 import {
   FIRE_DATABASE,
@@ -93,6 +94,7 @@ export function createFireEntries(name = FIRE_DATABASE) {
   let rows: readonly FireRecord[] = [];
   let entries: readonly FireEntry[] = [];
   const listeners = new Set<() => void>();
+  const localRecordings = new Set<string>();
   const db = fireDatabase(name, (next) => {
     rows = next;
     entries = next.map((row) => row.entry);
@@ -148,8 +150,12 @@ export function createFireEntries(name = FIRE_DATABASE) {
         return { ...next, entry: { ...next.entry, state: readyState(next) } };
       },
       true,
+      (saved) => {
+        if (fired && saved) {
+          markLocallyFiredThread(saved.entry.input.threadId, saved.entry.input.firedAt);
+        }
+      },
     );
-    if (fired && next) markLocallyFiredThread(next.entry.input.threadId, next.entry.input.firedAt);
     return next?.entry;
   }
 
@@ -157,6 +163,7 @@ export function createFireEntries(name = FIRE_DATABASE) {
     all: () => entries,
     records: () => rows,
     record,
+    isLocalRecording: (id: string) => localRecordings.has(id),
     subscribe(notify: () => void) {
       listeners.add(notify);
       return () => {
@@ -166,13 +173,17 @@ export function createFireEntries(name = FIRE_DATABASE) {
     refresh: db.refresh,
     close: db.close,
     listen: db.listen,
+    async clearEnvironment(environmentId: EnvironmentId) {
+      const captures = await db.clearEnvironment(environmentId);
+      await Promise.all(captures.map((capture) => window.desktopBridge?.discardCapture?.(capture)));
+    },
     current(now: number) {
       return entries
         .filter(
           (entry) =>
             !entry.deletedAt &&
             entry.state === "draft" &&
-            (!entry.closedAt || now - Date.parse(entry.closedAt) < 5 * 60_000),
+            now - Date.parse(entry.closedAt ?? entry.updatedAt) < 5 * 60_000,
         )
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     },
@@ -248,10 +259,30 @@ export function createFireEntries(name = FIRE_DATABASE) {
       firedAt?: string,
     ) {
       const takeId = randomUUID();
+      let storedTake = false;
       const stored = await db.change(
         id,
         (row, order) => {
           if (!row || row.entry.deletedAt || row.entry.state === "sending") return row;
+          storedTake = true;
+          const activePending = row.recording && row.recording.inserted === undefined;
+          if (activePending) {
+            const pendingRecordings = [
+              ...(row.pendingRecordings ?? []),
+              { id: takeId, at, grantId, blob: recording, durationMs: duration },
+            ];
+            return {
+              ...row,
+              pendingRecordings,
+              ...(firedAt ? { order: row.order ?? order, editing: false } : {}),
+              entry: {
+                ...withoutErrors(row.entry),
+                state: "transcribing",
+                updatedAt: new Date().toISOString(),
+                ...(firedAt ? { input: { ...row.entry.input, firedAt } } : {}),
+              },
+            };
+          }
           const next = edited(row, { recording, recordingDurationMs: duration });
           return {
             ...next,
@@ -268,9 +299,12 @@ export function createFireEntries(name = FIRE_DATABASE) {
           };
         },
         !!firedAt,
+        (saved) => {
+          if (!storedTake || !saved) return;
+          localRecordings.add(saved.entry.id);
+          if (firedAt) markLocallyFiredThread(saved.entry.input.threadId, firedAt);
+        },
       );
-      if (firedAt && stored?.recording?.id === takeId)
-        markLocallyFiredThread(stored.entry.input.threadId, firedAt);
       return stored?.entry;
     },
     transcript(id: string, takeId: string, result: { words: string } | { error: string }) {
@@ -283,7 +317,41 @@ export function createFireEntries(name = FIRE_DATABASE) {
             entry: { ...entry, state: "untranscribed", transcriptionError: result.error },
           };
         }
+        const pending = row.pendingRecordings ?? [];
+        if (!result.words.trim() && !entry.input.text.trim() && isQueued(row) && !pending.length) {
+          return {
+            ...row,
+            entry: {
+              ...entry,
+              state: "untranscribed",
+              transcriptionError: mSource(msg("No speech was detected.")),
+            },
+          };
+        }
         const text = insertSpeech(entry.input.text, recording.at, result.words);
+        const delta = text.length - entry.input.text.length;
+        if (pending.length) {
+          const shifted = pending.map((item) =>
+            item.at >= recording.at ? { ...item, at: item.at + delta } : item,
+          );
+          const [nextTake, ...rest] = shifted;
+          return {
+            ...row,
+            recording: { id: nextTake!.id, at: nextTake!.at, grantId: nextTake!.grantId },
+            pendingRecordings: rest.length ? rest : undefined,
+            previousRecordings: entry.recording
+              ? [...(row.previousRecordings ?? []), entry.recording]
+              : row.previousRecordings,
+            entry: {
+              ...withoutErrors(entry),
+              rev: entry.rev + 1,
+              recording: nextTake!.blob,
+              recordingDurationMs: nextTake!.durationMs,
+              state: "transcribing",
+              input: { ...entry.input, text },
+            },
+          };
+        }
         const next = {
           ...row,
           recording: { ...recording, inserted: result.words },
@@ -316,7 +384,12 @@ export function createFireEntries(name = FIRE_DATABASE) {
     shelve(id: string) {
       return revise(id, (row) => {
         const time = new Date().toISOString();
-        return { ...row, entry: { ...row.entry, closedAt: time, updatedAt: time } };
+        const abandoned = row.editing && row.order !== undefined;
+        return {
+          ...row,
+          ...(abandoned ? { editing: false, order: undefined } : {}),
+          entry: { ...row.entry, closedAt: time, updatedAt: time },
+        };
       });
     },
     async remove(id: string) {
@@ -358,3 +431,5 @@ export function createFireEntries(name = FIRE_DATABASE) {
 }
 
 export type FireEntries = ReturnType<typeof createFireEntries>;
+
+export const fireEntries = createFireEntries();

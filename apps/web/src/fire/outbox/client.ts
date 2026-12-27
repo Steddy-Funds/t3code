@@ -18,6 +18,7 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  FireError,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
   type Sha256Hex,
 } from "@t3tools/contracts";
@@ -30,7 +31,11 @@ import { appAtomRegistry, subscribeAtomChanges } from "~/rpc/atomRegistry";
 import { attachmentEnvironment } from "~/state/attachments";
 import { environmentPresentations } from "~/state/presentation";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
-import { readEnvironmentScope, readPreparedConnection } from "~/state/session";
+import {
+  readEnvironmentScope,
+  readEnvironmentScopeDenied,
+  readPreparedConnection,
+} from "~/state/session";
 import type { FireTransport } from "./submission";
 
 const fireCommands = createFireCommands(connectionAtomRuntime);
@@ -45,14 +50,22 @@ export function resolveFireEnvironmentId(
   if (selected) return selected;
   const local = appAtomRegistry.get(localEnvironmentIdAtom);
   const environments = appAtomRegistry.get(environmentPresentations.presentationsAtom);
-  const machines = Array.from(environments.values()).sort(
-    (a, b) =>
-      Number(b.entry.target.environmentId === local) -
-      Number(a.entry.target.environmentId === local),
-  );
+  const allowed = (id: EnvironmentId) =>
+    !readEnvironmentScopeDenied(id, AuthOrchestrationOperateScope);
+  const machines = Array.from(environments.values())
+    .filter((machine) => allowed(machine.entry.target.environmentId))
+    .sort(
+      (a, b) =>
+        Number(b.entry.target.environmentId === local) -
+        Number(a.entry.target.environmentId === local),
+    );
   for (const machine of machines) {
     const mailbox = machine.serverConfig?.settings.mailbox.environmentId;
-    if (mailbox && environments.get(mailbox)?.serverConfig?.environment.capabilities.fire)
+    if (
+      mailbox &&
+      allowed(mailbox) &&
+      environments.get(mailbox)?.serverConfig?.environment.capabilities.fire
+    )
       return mailbox;
   }
   const capable = machines.filter((machine) => machine.serverConfig?.environment.capabilities.fire);
@@ -63,7 +76,7 @@ export function resolveFireEnvironmentId(
     capable[0];
   return (
     target?.entry.target.environmentId ??
-    local ??
+    (local && allowed(local) ? local : null) ??
     (machines.length === 1 ? machines[0]?.entry.target.environmentId : null) ??
     null
   );
@@ -89,12 +102,15 @@ export const fireTransport: FireTransport = {
       .get(environmentPresentations.presentationsAtom)
       .get(environmentId);
     const config = target?.serverConfig;
+    const isConnectedFire =
+      target?.connection.phase === "connected" && config?.environment.capabilities.fire === true;
+    const denied =
+      isConnectedFire && readEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
     return {
       label: target?.entry.target.label ?? environmentId,
       connected:
-        target?.connection.phase === "connected" &&
-        config?.environment.capabilities.fire === true &&
-        readEnvironmentScope(environmentId, AuthOrchestrationOperateScope),
+        isConnectedFire && readEnvironmentScope(environmentId, AuthOrchestrationOperateScope),
+      denied,
       desktop: config ? config.environment.capabilities.fireDesktop === true : undefined,
       signedOnly: config?.settings.signedMessagesOnly === true,
     };
@@ -105,7 +121,12 @@ export const fireTransport: FireTransport = {
     const mimeType = PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES.find(
       (type) => type === picture.mimeType.toLowerCase(),
     );
-    if (!mimeType) throw new Error(mSource(msg("Unsupported image type")));
+    if (!mimeType) {
+      throw new FireError({
+        reason: "refused",
+        detail: mSource(msg("Unsupported image type")),
+      });
+    }
     const file = new File([picture.blob], picture.name, { type: mimeType });
     const upload = await Effect.runPromise(
       runAttachmentUploadCycle({
@@ -131,7 +152,13 @@ export const fireTransport: FireTransport = {
       }),
       { signal },
     );
-    if (upload.status === "failed") throw upload.error;
+    if (upload.status === "failed") {
+      const message = upload.error instanceof Error ? upload.error.message : String(upload.error);
+      if (/Upload rejected \(4(?!08|29)\d\d\)/.test(message)) {
+        throw new FireError({ reason: "refused", detail: message });
+      }
+      throw upload.error;
+    }
     return upload.attachmentId;
   },
   release(environmentId, attachmentId) {

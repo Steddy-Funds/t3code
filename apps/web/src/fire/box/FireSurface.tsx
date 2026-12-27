@@ -9,6 +9,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { makeNodesWithThisDocument, mirrorDocumentStyles, stylesLoaded } from "~/threadPopoutStore";
+import { restoreSelection, type SavedSelection } from "../view";
 import { listenForFireKeys } from "./index";
 
 const PANEL_NAME = "t3-fire-panel";
@@ -78,6 +79,7 @@ export async function prepareFirePanel(title: string): Promise<PanelSession | un
 export function FireSurface(props: {
   readonly panel: PanelSession | undefined;
   readonly opener: HTMLElement | undefined;
+  readonly openerSelection?: SavedSelection | undefined;
   readonly presentation: number;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
   readonly onClose: () => void;
@@ -168,6 +170,7 @@ export function FireSurface(props: {
         <DialogPopup
           aria-label={gt`Fire and forget`}
           className="max-w-[38rem]"
+          placement="top"
           showCloseButton={false}
           bottomStickOnMobile={false}
           initialFocus={() => {
@@ -176,7 +179,18 @@ export function FireSurface(props: {
             return field;
           }}
           {...(props.opener
-            ? { finalFocus: () => (props.opener?.isConnected ? props.opener : false) }
+            ? {
+                finalFocus: () => {
+                  const opener = props.opener;
+                  if (!opener?.isConnected) return false;
+                  if (props.openerSelection) {
+                    opener.focus({ preventScroll: true });
+                    restoreSelection(opener, props.openerSelection);
+                    return false;
+                  }
+                  return opener;
+                },
+              }
             : {})}
         >
           {props.children(false)}

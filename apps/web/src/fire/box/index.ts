@@ -11,7 +11,14 @@ import { getCommandPaletteReturnFocus } from "~/commandPaletteStore";
 import { getClientSettings } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { desktopSnapShotAtom } from "~/state/desktopSnapShot";
-import { observeFireView, takeView, viewBeforePalette } from "../view";
+import {
+  captureSelection,
+  observeFireView,
+  type SavedSelection,
+  selectionBeforePalette,
+  takeView,
+  viewBeforePalette,
+} from "../view";
 
 export interface FireBoxRequest {
   readonly view?: ViewContextRecord;
@@ -20,6 +27,7 @@ export interface FireBoxRequest {
   readonly app?: string;
   readonly failed?: boolean;
   readonly opener?: HTMLElement;
+  readonly openerSelection?: SavedSelection;
 }
 
 type OpenRequest = FireBoxRequest & { readonly view: ViewContextRecord };
@@ -29,6 +37,13 @@ type CaptureBridge = DesktopBridge & {
 };
 
 let openBox: ((request: OpenRequest) => void) | undefined;
+let paletteFocusHandoff = false;
+
+export function consumeFireFocusHandoff() {
+  if (!paletteFocusHandoff) return false;
+  paletteFocusHandoff = false;
+  return true;
+}
 
 export function openFireBox(request: FireBoxRequest = {}) {
   openBox?.({ ...request, view: request.view ?? takeView() });
@@ -49,9 +64,15 @@ async function requestCapture(request: OpenRequest) {
 }
 
 export function openFireBoxFromPalette() {
+  paletteFocusHandoff = true;
   const view = viewBeforePalette();
   const opener = getCommandPaletteReturnFocus();
-  return requestCapture({ view, ...(opener instanceof HTMLElement ? { opener } : {}) });
+  const openerSelection = selectionBeforePalette();
+  return requestCapture({
+    view,
+    ...(opener instanceof HTMLElement ? { opener } : {}),
+    ...(openerSelection ? { openerSelection } : {}),
+  });
 }
 
 let lastNativePress = -Infinity;
@@ -101,7 +122,12 @@ export function listenForFireKeys(doc: Document) {
     lastLocalPress = performance.now();
     const snapshot = takeView(true);
     const opener = doc.activeElement;
-    const request = { view: snapshot, ...(opener instanceof HTMLElement ? { opener } : {}) };
+    const openerSelection = captureSelection(opener);
+    const request = {
+      view: snapshot,
+      ...(opener instanceof HTMLElement ? { opener } : {}),
+      ...(openerSelection ? { openerSelection } : {}),
+    };
     if (native) void requestCapture(request);
     else openFireBox(request);
   };

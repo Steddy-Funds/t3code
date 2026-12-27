@@ -4,6 +4,7 @@ import {
   type DesktopSnapShot,
   type DesktopSnapShotId,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
 } from "@t3tools/contracts";
 import { readResizeImageAttachments } from "~/hooks/useResizeImageAttachments";
 import { resizeSnapShotSource } from "~/lib/snapShotSource";
@@ -18,12 +19,52 @@ type CaptureBridge = Pick<
 
 export type CaptureStatus = "permission" | "failed" | undefined;
 
+const SUPPORTED_IMAGE_MIME_TYPES = new Set<string>(PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES);
+
+async function transcodeToPng(file: File): Promise<File | undefined> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("unreadable"));
+      element.src = url;
+    });
+    const width = image.naturalWidth || image.width;
+    const height = image.naturalHeight || image.height;
+    if (!width || !height) return undefined;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) return undefined;
+    context.drawImage(image, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) return undefined;
+    const stem = (file.name.trim() || "image").replace(/\.[^.]+$/, "");
+    return new File([blob], `${stem}.png`, { type: "image/png", lastModified: file.lastModified });
+  } catch {
+    return undefined;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function pastedPicture(original: File): Promise<FireEntryPicture | undefined> {
   const { prepareImageForAttachment } = await import("~/lib/imageCompression");
-  const prepared = await prepareImageForAttachment(original, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
-    resize: readResizeImageAttachments(),
+  const resize = readResizeImageAttachments();
+  let prepared = await prepareImageForAttachment(original, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
+    resize,
   });
   if (!prepared.ok) return;
+  if (!SUPPORTED_IMAGE_MIME_TYPES.has(prepared.file.type.toLowerCase())) {
+    const converted = await transcodeToPng(prepared.file);
+    if (!converted) return;
+    prepared = await prepareImageForAttachment(converted, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, {
+      resize,
+    });
+    if (!prepared.ok || !SUPPORTED_IMAGE_MIME_TYPES.has(prepared.file.type.toLowerCase())) return;
+  }
   const { file, imageSize } = prepared;
   return {
     id: randomUUID(),
@@ -100,6 +141,7 @@ export function createFireCaptures(
         (pictures) => pictures.filter((item) => item.captureId !== id),
         "capture",
       );
+      if (event.state === "ready") await discard(id);
       status(
         entry.id,
         event.reason === "permission"

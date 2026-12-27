@@ -77,7 +77,6 @@ import {
   CpuIcon,
   ImagesIcon,
   InboxIcon,
-  SendIcon,
   ScrollTextIcon,
   FileKeyIcon,
   TextIcon,
@@ -142,7 +141,7 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { openFireBoxFromPalette } from "../fire/box";
+import { consumeFireFocusHandoff, openFireBoxFromPalette } from "../fire/box";
 import { SnapShotShortcutKeys } from "./desktop/SnapShotShortcutKeys";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -493,6 +492,7 @@ function CommandPaletteDialog(props: {
       data-palette-mode={props.mode}
       data-testid="command-palette"
       finalFocus={() => {
+        if (consumeFireFocusHandoff()) return false;
         if (restoreWorkspaceFocusFromPalette()) return false;
         const returnFocus = getCommandPaletteReturnFocus();
         if (runJumpFromPalette()) {

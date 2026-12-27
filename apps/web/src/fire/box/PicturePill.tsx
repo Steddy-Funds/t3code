@@ -11,13 +11,14 @@ import type { FireEntryPicture } from "../outbox";
 type PictureProps = {
   readonly picture: FireEntryPicture;
   readonly preview: boolean;
+  readonly dimmed?: boolean;
   readonly onPreview: (open: boolean) => void;
   readonly onRemove: () => void;
   readonly onToggle: () => void;
 };
 
 const shape =
-  "relative isolate inline-flex h-8 shrink-0 items-center overflow-hidden rounded-full text-xs font-medium";
+  "relative isolate inline-flex h-9 shrink-0 items-center overflow-hidden rounded-full text-xs font-medium sm:h-8";
 
 export function PicturePill(props: PictureProps) {
   const gt = useGT();
@@ -45,7 +46,7 @@ export function PicturePill(props: PictureProps) {
   );
 }
 
-function ReadyPicture({ picture, preview, onPreview, onRemove, onToggle }: PictureProps) {
+function ReadyPicture({ picture, preview, dimmed, onPreview, onRemove, onToggle }: PictureProps) {
   const gt = useGT();
   const [blob] = useState(() => picture.blob);
   const url = useObjectUrl(blob);
@@ -62,7 +63,7 @@ function ReadyPicture({ picture, preview, onPreview, onRemove, onToggle }: Pictu
       draggable={false}
       className={cn(
         "pointer-events-none absolute inset-0 -z-20 size-full object-cover",
-        hidden && "scale-150 blur-lg",
+        hidden && "scale-105 blur-xs",
       )}
     />
   ) : null;
@@ -71,7 +72,7 @@ function ReadyPicture({ picture, preview, onPreview, onRemove, onToggle }: Pictu
       type="button"
       onClick={onRemove}
       aria-label={remove}
-      className="relative inline-grid size-6 shrink-0 cursor-pointer place-content-center rounded-full bg-black/30 text-white hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-white"
+      className="relative inline-grid size-6 shrink-0 cursor-pointer place-content-center rounded-full bg-black/50 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-white"
     >
       <XIcon className="size-3.5" />
     </button>
@@ -92,8 +93,9 @@ function ReadyPicture({ picture, preview, onPreview, onRemove, onToggle }: Pictu
       <span
         className={cn(
           shape,
-          "w-44 gap-0.5 border bg-black/70 ps-2.5 pe-1 text-white",
-          hidden ? "border-dashed border-white/80 ring-1 ring-border" : "border-black/15",
+          "w-fit min-w-36 max-w-full gap-1 border bg-black/30 ps-2.5 pe-1 text-white sm:max-w-64",
+          hidden ? "border-dashed border-white/85 ring-1 ring-border" : "border-black/20",
+          dimmed && "opacity-55",
         )}
         data-fire-picture={hidden ? "hidden" : "shown"}
       >
@@ -102,7 +104,7 @@ function ReadyPicture({ picture, preview, onPreview, onRemove, onToggle }: Pictu
           aria-hidden
           className={cn(
             "pointer-events-none absolute inset-0 -z-10",
-            hidden ? "bg-black/45" : "bg-black/60",
+            hidden ? "bg-black/30" : "bg-gradient-to-r from-black/60 via-black/15 to-black/55",
           )}
         />
         <PopoverTrigger
@@ -113,7 +115,7 @@ function ReadyPicture({ picture, preview, onPreview, onRemove, onToggle }: Pictu
           render={
             <button
               type="button"
-              className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+              className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-start drop-shadow-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
             />
           }
         >
@@ -132,13 +134,19 @@ function ReadyPicture({ picture, preview, onPreview, onRemove, onToggle }: Pictu
         <button
           type="button"
           onClick={onToggle}
-          className="h-6 min-w-11 shrink-0 cursor-pointer rounded-full bg-white/15 px-1.5 text-xs font-medium whitespace-nowrap hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white"
+          className="h-6 min-w-11 shrink-0 cursor-pointer rounded-full bg-black/45 px-1.5 text-xs font-medium whitespace-nowrap hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-white"
         >
           {toggle}
         </button>
         {close}
       </span>
-      <PopoverPopup padding="none" side="bottom" sideOffset={8} initialFocus={false}>
+      <PopoverPopup
+        padding="none"
+        side="bottom"
+        sideOffset={8}
+        collisionPadding={16}
+        initialFocus={false}
+      >
         <div className="w-[min(32rem,calc(100vw-2rem))]" data-fire-preview="">
           <div className="flex items-center gap-2 px-3 py-2">
             <PopoverTitle className="min-w-0 flex-1 wrap-anywhere">{title}</PopoverTitle>

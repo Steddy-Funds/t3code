@@ -1,7 +1,7 @@
 import { T, useGT } from "gt-react";
 import { ArrowUpIcon, ClockIcon, MicOffIcon, SendIcon, SquareIcon, XIcon } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useState } from "react";
-import { Button } from "~/components/ui/button";
+import { Button, InlineButton } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 import { cn } from "~/lib/utils";
 import type { FireEntry, FireEntryPicture } from "../outbox";
@@ -60,10 +60,12 @@ export function FireBox(props: FireBoxProps) {
   const view = fireView(entry.input);
   const recording = microphone === "recording";
   const canSend = !busy && (recording || text.trim().length > 0);
+  const legacyServer = props.supportsDesktop === false;
   const details = view && {
     record: view,
     leftOut: entry.viewLeftOut ?? [],
     expanded,
+    dimmed: legacyServer,
     onExpand: setExpanded,
     onChange: props.onView,
   };
@@ -183,56 +185,64 @@ export function FireBox(props: FireBoxProps) {
       <footer className="flex items-end gap-2 px-3.5 pt-2 pb-3.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           {details ? <ViewChip {...details} /> : null}
-          {entry.pictures.map((picture) => (
-            <PicturePill
-              key={picture.id}
-              picture={picture}
-              preview={preview === picture.id}
-              onPreview={(open) =>
-                setPreview((current) =>
-                  open ? picture.id : current === picture.id ? null : current,
-                )
-              }
-              onToggle={() => props.onToggle(picture)}
-              onRemove={() => {
-                if (preview === picture.id) setPreview(null);
-                props.onRemove(picture);
-              }}
-            />
-          ))}
+          {entry.pictures.length > 0 ? (
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+              {entry.pictures.map((picture) => (
+                <PicturePill
+                  key={picture.id}
+                  picture={picture}
+                  dimmed={legacyServer && Boolean(picture.source || picture.captureId)}
+                  preview={preview === picture.id}
+                  onPreview={(open) =>
+                    setPreview((current) =>
+                      open ? picture.id : current === picture.id ? null : current,
+                    )
+                  }
+                  onToggle={() => props.onToggle(picture)}
+                  onRemove={() => {
+                    if (preview === picture.id) setPreview(null);
+                    props.onRemove(picture);
+                  }}
+                />
+              ))}
+            </div>
+          ) : null}
           {props.captureStatus === "permission" ? (
-            <span className="inline-flex h-8 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">
+            <span className="inline-flex h-9 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground sm:h-8">
               <T>No screenshot</T>
-              <Button type="button" size="xs" variant="link" onClick={props.onAllow}>
+              <InlineButton type="button" onClick={props.onAllow}>
                 <T>Allow</T>
-              </Button>
+              </InlineButton>
             </span>
           ) : props.captureStatus === "failed" ? (
             <span
               role="status"
-              className="inline-flex h-8 items-center text-xs whitespace-nowrap text-muted-foreground"
+              className="inline-flex h-9 items-center text-xs whitespace-nowrap text-muted-foreground sm:h-8"
             >
               <T>Couldn't capture</T>
             </span>
           ) : null}
           {microphone === "blocked" ? (
-            <span className="inline-flex h-8 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+            <span className="inline-flex h-9 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground sm:h-8">
               <MicOffIcon className="size-3.5" />
               <T>Mic blocked</T>
-              <Button type="button" size="xs" variant="link" onClick={props.onSpeechSettings}>
+              <InlineButton type="button" onClick={props.onSpeechSettings}>
                 <T>Settings</T>
-              </Button>
+              </InlineButton>
             </span>
           ) : null}
-          {props.supportsDesktop === false ? (
-            <span role="status" className="basis-full text-xs text-muted-foreground">
+          {legacyServer ? (
+            <span
+              role="status"
+              className="inline-flex min-h-9 basis-full items-center text-xs text-muted-foreground sm:min-h-8"
+            >
               <T>This server doesn’t support screenshots or view context.</T>
             </span>
           ) : null}
         </div>
         <Button
           type="button"
-          size="icon"
+          size="icon-pill"
           disabled={!canSend}
           aria-label={gt`Send`}
           onClick={props.onSend}

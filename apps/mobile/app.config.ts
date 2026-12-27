@@ -491,7 +491,7 @@ const config: ExpoConfig = {
         microphonePermission,
         recordAudioAndroid: true,
         enableBackgroundPlayback: true,
-        enableBackgroundRecording: false,
+        enableBackgroundRecording: true,
       },
     ],
     [

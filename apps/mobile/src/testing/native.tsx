@@ -845,7 +845,14 @@ export function SymbolView(props: {
   return <span data-symbol={symbol} aria-hidden="true" />;
 }
 
-export function Button(props: { readonly label: string; readonly onPress: () => void }) {
+export function Button(props: {
+  readonly label?: string;
+  readonly onPress?: () => void;
+  readonly target?: string;
+  readonly role?: string;
+  readonly systemImage?: string;
+  readonly modifiers?: unknown;
+}) {
   return <Pressable accessibilityLabel={props.label} onPress={props.onPress} />;
 }
 
@@ -1391,6 +1398,42 @@ export function createLiveActivity<T extends object = object>(
   return new StandInLiveActivityFactory<T>(name, layout);
 }
 
+type StandInWidgetInteractionEvent = {
+  readonly source: string;
+  readonly target: string;
+  readonly timestamp: number;
+  readonly type: "ExpoWidgetsUserInteraction";
+};
+
+const widgetInteractionListeners = new Set<(event: StandInWidgetInteractionEvent) => void>();
+
+export function addUserInteractionListener(
+  listener: (event: StandInWidgetInteractionEvent) => void,
+) {
+  widgetInteractionListeners.add(listener);
+  return {
+    remove: () => {
+      widgetInteractionListeners.delete(listener);
+    },
+  };
+}
+
+export function emitStandInWidgetInteraction(event: {
+  readonly source: string;
+  readonly target: string;
+  readonly timestamp?: number;
+}): void {
+  const payload: StandInWidgetInteractionEvent = {
+    source: event.source,
+    target: event.target,
+    timestamp: event.timestamp ?? Date.now(),
+    type: "ExpoWidgetsUserInteraction",
+  };
+  for (const listener of Array.from(widgetInteractionListeners)) {
+    listener(payload);
+  }
+}
+
 export const widgetURL = (url: string) => ({ type: "widgetURL" as const, url });
 
 export {
@@ -1398,7 +1441,9 @@ export {
   noop as accessibilityHidden,
   noop as accessibilityLabel,
   noop as activityBackgroundTint,
+  noop as buttonStyle,
   noop as clipped,
+  noop as controlSize,
   noop as datePickerStyle,
   noop as font,
   noop as foregroundStyle,
@@ -1407,10 +1452,13 @@ export {
   noop as layoutPriority,
   noop as lineLimit,
   noop as minimumScaleFactor,
+  noop as monospacedDigit,
+  noop as multilineTextAlignment,
   noop as padding,
   noop as pickerStyle,
   noop as resizable,
   noop as tag,
+  noop as tint,
   animatedStyle as useAnimatedStyle,
   auth as useAuth,
   colorScheme as useColorScheme,

@@ -284,3 +284,14 @@ it("keeps application-groups and aps-environment entitlements only when opted in
     "keychain-access-groups": ["$(AppIdentifierPrefix)com.t3tools.t3code"],
   });
 });
+
+it("enables background audio recording and playback in expo-audio plugin options", async () => {
+  const config = await loadConfig("production");
+  expect(config.plugins).toContainEqual([
+    "expo-audio",
+    expect.objectContaining({
+      enableBackgroundPlayback: true,
+      enableBackgroundRecording: true,
+    }),
+  ]);
+});

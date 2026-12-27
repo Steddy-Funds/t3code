@@ -3,15 +3,19 @@ import * as runtimeState from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Exit from "effect/Exit";
 import { AudioModule } from "expo-audio";
+import * as ExpoAudio from "expo-audio";
 import { File } from "expo-file-system";
+import * as ExpoWidgets from "expo-widgets";
 import type { LiveActivityComponent, LiveActivityEnvironment } from "expo-widgets";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { AppState } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as modelOptions from "../../lib/modelOptions";
 import { appAtomRegistry } from "../../state/atom-registry";
 import * as threadOutbox from "../../state/thread-outbox";
+import { emitStandInWidgetInteraction } from "../../testing/native";
 import FireVoiceActivity, {
   type FireVoiceActivityPhase,
   type FireVoiceActivityProps,
@@ -25,12 +29,15 @@ import {
   drainFireQueue,
   enqueueFireVoiceNote,
   fireQueueItemsAtom,
+  fireRecorderOpenAtom,
   openFireVoiceRecorder,
   pendingFireResultsAtom,
 } from "./fireAndForgetRuntime";
 import * as fireEnvironment from "./fireEnvironment";
 import * as fireLiveActivityFallback from "./fireLiveActivity";
 import {
+  addFireLiveActivityInteractionListener,
+  claimFireRecordingLiveActivity,
   dismissFireLiveActivity,
   finishFireLiveActivity,
   startOrUpdateFireLiveActivity,
@@ -67,6 +74,16 @@ function collectStrings(node: unknown, out: Array<string> = []): Array<string> {
     const props = (node as { readonly props?: Record<string, unknown> }).props;
     if (props) {
       if (typeof props.systemName === "string") out.push(`sf:${props.systemName}`);
+      if (props.date instanceof Date && typeof props.dateStyle === "string") {
+        out.push(`date:${props.dateStyle}:${props.date.getTime()}`);
+      }
+      if (typeof props.target === "string") {
+        const parts = [`btn:${props.target}`];
+        if (typeof props.label === "string") parts.push(`label=${props.label}`);
+        if (typeof props.role === "string") parts.push(`role=${props.role}`);
+        if (typeof props.systemImage === "string") parts.push(`img=${props.systemImage}`);
+        out.push(parts.join("|"));
+      }
       if (Array.isArray(props.modifiers)) {
         for (const modifier of props.modifiers) {
           if (
@@ -347,6 +364,93 @@ describe("fireLiveActivity.ios", () => {
     expect(remaining).toHaveLength(1);
     expect(remaining[0]?.getId()).toBe(activityB!.getId());
   });
+
+  it("filters user interaction events to FireVoiceActivity instance IDs and factory name", () => {
+    const active = FireVoiceActivity.start({ phase: "recording", title: "Recording voice note" });
+    const received: Array<fireLiveActivityFallback.FireLiveActivityAction> = [];
+    const unsubscribe = addFireLiveActivityInteractionListener((action) => {
+      received.push(action);
+    });
+
+    emitStandInWidgetInteraction({ source: "SubscriptionUsage", target: "send" });
+    emitStandInWidgetInteraction({ source: "live-activity-other", target: "send" });
+    emitStandInWidgetInteraction({ source: active.getId(), target: "unknown" });
+    emitStandInWidgetInteraction({ source: active.getId(), target: "send" });
+    emitStandInWidgetInteraction({ source: active.getId(), target: "cancel" });
+    emitStandInWidgetInteraction({ source: "FireVoiceActivity", target: "send" });
+
+    expect(received).toEqual(["send", "cancel", "send"]);
+
+    unsubscribe();
+    emitStandInWidgetInteraction({ source: active.getId(), target: "send" });
+    expect(received).toEqual(["send", "cancel", "send"]);
+
+    vi.spyOn(ExpoWidgets, "addUserInteractionListener").mockImplementationOnce(() => {
+      throw new Error("ExpoWidgets unavailable");
+    });
+    expect(() => {
+      const cleanup = addFireLiveActivityInteractionListener(() => {});
+      cleanup();
+    }).not.toThrow();
+  });
+
+  it("protects an active recording Live Activity from unrelated queue updates, finishes, and dismissals until released", async () => {
+    const releaseLease = claimFireRecordingLiveActivity();
+    try {
+      const recordingProps: FireVoiceActivityProps = {
+        phase: "recording",
+        title: "Recording voice note",
+        startedAtMs: FIXED_NOW,
+      };
+      startOrUpdateFireLiveActivity(recordingProps);
+      const [recordingActivity] = FireVoiceActivity.getInstances();
+      expect(recordingActivity).toBeDefined();
+
+      const updateSpy = vi.spyOn(recordingActivity!, "update");
+      const endSpy = vi.spyOn(recordingActivity!, "end");
+
+      startOrUpdateFireLiveActivity({
+        phase: "transcribing",
+        title: "Transcribing older offline note",
+      });
+      startOrUpdateFireLiveActivity({
+        phase: "sending",
+        title: "Sending older offline note",
+      });
+      finishFireLiveActivity(
+        {
+          phase: "sent",
+          title: "Sent older offline note",
+        },
+        4,
+      );
+      dismissFireLiveActivity();
+      await flushMicrotasks();
+
+      expect(updateSpy).not.toHaveBeenCalled();
+      expect(endSpy).not.toHaveBeenCalled();
+      expect(FireVoiceActivity.getInstances()).toHaveLength(1);
+      expect(FireVoiceActivity.getInstances()[0]?.getId()).toBe(recordingActivity!.getId());
+      expect(
+        (FireVoiceActivity.getInstances()[0] as unknown as { props: FireVoiceActivityProps }).props
+          .phase,
+      ).toBe("recording");
+
+      releaseLease();
+
+      const nextProps: FireVoiceActivityProps = {
+        phase: "transcribing",
+        title: "Transcribing saved recording",
+      };
+      startOrUpdateFireLiveActivity(nextProps);
+      await flushMicrotasks();
+
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      expect(updateSpy).toHaveBeenCalledWith(nextProps);
+    } finally {
+      releaseLease();
+    }
+  });
 });
 
 describe("fireLiveActivity non-iOS fallback", () => {
@@ -361,6 +465,14 @@ describe("fireLiveActivity non-iOS fallback", () => {
       fireLiveActivityFallback.finishFireLiveActivity({ phase: "sent", title: "Sent" }, 4),
     ).not.toThrow();
     expect(() => fireLiveActivityFallback.dismissFireLiveActivity()).not.toThrow();
+    expect(() => {
+      const release = fireLiveActivityFallback.claimFireRecordingLiveActivity();
+      release();
+    }).not.toThrow();
+    expect(() => {
+      const unsubscribe = fireLiveActivityFallback.addFireLiveActivityInteractionListener(() => {});
+      unsubscribe();
+    }).not.toThrow();
   });
 });
 
@@ -434,6 +546,51 @@ describe("FireVoiceActivity layout", () => {
       );
       expect(collectStrings(layout.banner)).toContain("Akiva Bot");
       expect(collectStrings(layout.banner)).toContain("url:t3code://threads/env-1/thread-1");
+      if (entry.phase !== "recording") {
+        expect(collectStrings(layout.banner).some((value) => value.startsWith("btn:"))).toBe(false);
+        expect(
+          collectStrings(layout.expandedBottom).some((value) => value.startsWith("btn:")),
+        ).toBe(false);
+      }
+    }
+  });
+
+  it("renders a live SwiftUI timer and interactive Send/Cancel buttons during recording without widgetURL", () => {
+    const factory = FireVoiceActivity as unknown as {
+      readonly layout: LiveActivityComponent<FireVoiceActivityProps>;
+    };
+
+    const layout = factory.layout(
+      {
+        phase: "recording",
+        title: "Recording voice note",
+        subtitle: "Tap to return to Akiva Bot",
+        startedAtMs: FIXED_NOW,
+      },
+      DARK_ENVIRONMENT,
+    );
+
+    const expectedTimer = `date:timer:${FIXED_NOW}`;
+    const expectedCancel = "btn:cancel|label=Cancel|role=destructive|img=xmark";
+    const expectedSend = "btn:send|label=Send|img=arrow.up.circle.fill";
+
+    for (const slot of [
+      layout.banner,
+      layout.bannerSmall,
+      layout.compactTrailing,
+      layout.expandedTrailing,
+    ]) {
+      const tokens = collectStrings(slot);
+      expect(tokens).toContain(expectedTimer);
+      expect(tokens).not.toContain("Rec");
+      expect(tokens.some((token) => token.startsWith("url:"))).toBe(false);
+    }
+
+    for (const interactiveSlot of [layout.banner, layout.expandedBottom]) {
+      const tokens = collectStrings(interactiveSlot);
+      expect(tokens).toContain(expectedCancel);
+      expect(tokens).toContain(expectedSend);
+      expect(tokens.some((token) => token.startsWith("url:"))).toBe(false);
     }
   });
 });
@@ -757,6 +914,7 @@ describe("FireVoiceRecorderModal Live Activity transitions", () => {
         phase: "recording",
         title: "Recording voice note",
         subtitle: "Tap to return to Akiva Bot",
+        startedAtMs: expect.any(Number),
       });
 
       await act(async () => {
@@ -880,6 +1038,689 @@ describe("FireVoiceRecorderModal Live Activity transitions", () => {
         "transcribing",
         "sending",
       ]);
+    } finally {
+      sizeSpy.mockRestore();
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps recording active across AppState backgrounding, syncs duration on return, and preserves interrupted audio", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const startSpy = vi.spyOn(fireLiveActivityFallback, "startOrUpdateFireLiveActivity");
+    const dismissSpy = vi.spyOn(fireLiveActivityFallback, "dismissFireLiveActivity");
+    const setModeSpy = vi.spyOn(ExpoAudio, "setAudioModeAsync");
+    const saveRecordingSpy = vi
+      .spyOn(fireQueueStore, "saveFireRecording")
+      .mockImplementation(async (item) => ({
+        ...item,
+        audioFileName: `${item.id}.m4a`,
+      }));
+    vi.spyOn(fireEnvironment, "pickFireTarget").mockReturnValue(null);
+
+    const appStateListeners: Array<(state: string) => void> = [];
+    vi.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+      appStateListeners.push(listener as (state: string) => void);
+      return {
+        remove: () => {
+          const index = appStateListeners.indexOf(listener as (state: string) => void);
+          if (index >= 0) appStateListeners.splice(index, 1);
+        },
+      };
+    });
+
+    const audioModule = AudioModule as unknown as {
+      AudioRecorder: unknown;
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRecorder = audioModule.AudioRecorder;
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+    const sizeSpy = vi.spyOn(File.prototype, "size", "get").mockReturnValue(4096);
+    const deleteSpy = vi.spyOn(File.prototype, "delete");
+
+    let isRecording = true;
+    let durationMillis = 0;
+    const stopSpy = vi.fn(async () => {
+      isRecording = false;
+    });
+    class BackgroundableRecorder {
+      uri = "file:///sandbox/Cache/fire-bg-note.m4a";
+      async prepareToRecordAsync() {}
+      record() {
+        isRecording = true;
+      }
+      getStatus() {
+        return { isRecording, durationMillis, metering: -28, url: this.uri };
+      }
+      addListener() {
+        return { remove: () => {} };
+      }
+      stop = stopSpy;
+      release() {
+        isRecording = false;
+      }
+    }
+
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+
+    try {
+      vi.useFakeTimers();
+      vi.setSystemTime(FIXED_NOW);
+      audioModule.AudioRecorder = BackgroundableRecorder;
+      audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+
+      await act(async () => {
+        root.render(
+          <RegistryContext value={appAtomRegistry}>
+            <AppearancePreferencesProvider>
+              <FireAndForgetHost onOpen={vi.fn()} />
+            </AppearancePreferencesProvider>
+          </RegistryContext>,
+        );
+      });
+
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+
+      expect(setModeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          allowsRecording: true,
+          allowsBackgroundRecording: true,
+          shouldPlayInBackground: true,
+        }),
+      );
+      expect(startSpy).toHaveBeenCalledWith({
+        phase: "recording",
+        title: "Recording voice note",
+        subtitle: "Tap to return to Akiva Bot",
+        startedAtMs: FIXED_NOW,
+      });
+
+      await act(async () => {
+        for (const listener of Array.from(appStateListeners)) listener("background");
+      });
+      await flushHost();
+
+      expect(stopSpy).not.toHaveBeenCalled();
+      expect(saveRecordingSpy).not.toHaveBeenCalled();
+      expect(dismissSpy).not.toHaveBeenCalled();
+      expect(appAtomRegistry.get(fireRecorderOpenAtom)).toBe(true);
+
+      durationMillis = 12_000;
+      await act(async () => {
+        for (const listener of Array.from(appStateListeners)) listener("active");
+      });
+      await flushHost();
+      expect(container.textContent).toContain("0:12");
+      expect(stopSpy).not.toHaveBeenCalled();
+
+      durationMillis = 0;
+      vi.setSystemTime(FIXED_NOW + 25_000);
+      await act(async () => {
+        for (const listener of Array.from(appStateListeners)) listener("active");
+      });
+      await flushHost();
+      expect(container.textContent).toContain("0:25");
+
+      isRecording = false;
+      durationMillis = 27_000;
+      await act(async () => {
+        for (const listener of Array.from(appStateListeners)) listener("active");
+      });
+      await flushHost();
+
+      expect(stopSpy).toHaveBeenCalledTimes(1);
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+      expect(saveRecordingSpy).not.toHaveBeenCalled();
+      expect(deleteSpy).not.toHaveBeenCalled();
+      expect(container.textContent).toContain("Voice recording was interrupted.");
+      expect(container.querySelector('[aria-label="Discard"]')).not.toBeNull();
+
+      const sendPreservedButton = container.querySelector(
+        '[aria-label="Save"], [aria-label="Save offline"], [aria-label="Fire"]',
+      );
+      expect(sendPreservedButton).not.toBeNull();
+      await act(async () => {
+        sendPreservedButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await flushHost();
+
+      expect(saveRecordingSpy).toHaveBeenCalledTimes(1);
+      expect(saveRecordingSpy.mock.calls[0]?.[1]).toBe("file:///sandbox/Cache/fire-bg-note.m4a");
+      expect(appAtomRegistry.get(fireRecorderOpenAtom)).toBe(false);
+    } finally {
+      sizeSpy.mockRestore();
+      deleteSpy.mockRestore();
+      audioModule.AudioRecorder = originalRecorder;
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("handles Live Activity send and cancel interactions while recording", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    let interactionListener:
+      | ((action: fireLiveActivityFallback.FireLiveActivityAction) => void)
+      | null = null;
+    const removeInteractionSpy = vi.fn(() => {
+      interactionListener = null;
+    });
+    vi.spyOn(fireLiveActivityFallback, "addFireLiveActivityInteractionListener").mockImplementation(
+      (listener) => {
+        interactionListener = listener;
+        return removeInteractionSpy;
+      },
+    );
+    const startSpy = vi.spyOn(fireLiveActivityFallback, "startOrUpdateFireLiveActivity");
+    const finishSpy = vi.spyOn(fireLiveActivityFallback, "finishFireLiveActivity");
+    const dismissSpy = vi.spyOn(fireLiveActivityFallback, "dismissFireLiveActivity");
+
+    vi.spyOn(fireEnvironment, "pickFireTarget").mockReturnValue({
+      environmentId: RUNTIME_ENV_ID,
+      method: "fire.send",
+    });
+    vi.spyOn(fireQueueStore, "saveFireRecording").mockImplementation(async (item) => ({
+      ...item,
+      audioFileName: `${item.id}.m4a`,
+    }));
+    vi.spyOn(fireQueueStore, "getFireAudioUri").mockResolvedValue("file:///audio/live-send.m4a");
+    vi.spyOn(fireQueueStore, "saveFireQueueItem").mockResolvedValue(undefined);
+    vi.spyOn(fireQueueStore, "removeFireQueueItem").mockResolvedValue(undefined);
+    vi.spyOn(fireTranscriber, "transcribeFireAudio").mockResolvedValue({
+      text: "Sent from Dynamic Island",
+      modelLabel: "cloud:openai",
+    });
+    vi.spyOn(runtimeState, "runAtomCommand").mockImplementation(async (_reg, _cmd, arg) => {
+      const payload = arg as { readonly input: { readonly threadId?: ThreadId } };
+      if ("threadId" in payload.input && payload.input.threadId) {
+        return Exit.succeed({ threadId: payload.input.threadId }) as never;
+      }
+      return Exit.succeed(payload.input) as never;
+    });
+
+    const audioModule = AudioModule as unknown as {
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+    const sizeSpy = vi.spyOn(File.prototype, "size", "get").mockReturnValue(2048);
+    const deleteSpy = vi.spyOn(File.prototype, "delete");
+
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+
+    try {
+      audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+
+      await act(async () => {
+        root.render(
+          <RegistryContext value={appAtomRegistry}>
+            <AppearancePreferencesProvider>
+              <FireAndForgetHost onOpen={vi.fn()} />
+            </AppearancePreferencesProvider>
+          </RegistryContext>,
+        );
+      });
+
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+      expect(interactionListener).not.toBeNull();
+
+      await act(async () => {
+        interactionListener?.("send");
+      });
+      await flushHost(20);
+
+      expect(appAtomRegistry.get(fireRecorderOpenAtom)).toBe(false);
+      expect(dismissSpy).not.toHaveBeenCalled();
+      expect(startSpy.mock.calls.map(([props]) => props.phase)).toEqual([
+        "recording",
+        "transcribing",
+        "sending",
+      ]);
+      expect(finishSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          phase: "sent",
+          transcriptPreview: "Sent from Dynamic Island",
+        }),
+        4,
+      );
+
+      startSpy.mockClear();
+      finishSpy.mockClear();
+      dismissSpy.mockClear();
+      deleteSpy.mockClear();
+
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+      expect(interactionListener).not.toBeNull();
+
+      await act(async () => {
+        interactionListener?.("cancel");
+      });
+      await flushHost();
+
+      expect(appAtomRegistry.get(fireRecorderOpenAtom)).toBe(false);
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+      expect(finishSpy).not.toHaveBeenCalled();
+    } finally {
+      sizeSpy.mockRestore();
+      deleteSpy.mockRestore();
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not delete an interrupted recording when Send claims it and the modal unmounts before stop settles", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    let interactionListener:
+      | ((action: fireLiveActivityFallback.FireLiveActivityAction) => void)
+      | null = null;
+    vi.spyOn(fireLiveActivityFallback, "addFireLiveActivityInteractionListener").mockImplementation(
+      (listener) => {
+        interactionListener = listener;
+        return () => {
+          interactionListener = null;
+        };
+      },
+    );
+    const appStateListeners: Array<(state: string) => void> = [];
+    vi.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+      appStateListeners.push(listener as (state: string) => void);
+      return {
+        remove: () => {
+          const index = appStateListeners.indexOf(listener as (state: string) => void);
+          if (index >= 0) appStateListeners.splice(index, 1);
+        },
+      };
+    });
+    const saveRecordingSpy = vi
+      .spyOn(fireQueueStore, "saveFireRecording")
+      .mockImplementation(async (item) => ({
+        ...item,
+        audioFileName: `${item.id}.m4a`,
+      }));
+    vi.spyOn(fireEnvironment, "pickFireTarget").mockReturnValue(null);
+
+    const audioModule = AudioModule as unknown as {
+      AudioRecorder: unknown;
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRecorder = audioModule.AudioRecorder;
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+    const sizeSpy = vi.spyOn(File.prototype, "size", "get").mockReturnValue(4096);
+    const deleteSpy = vi.spyOn(File.prototype, "delete");
+
+    let isRecording = true;
+    let resolveStop!: () => void;
+    const stopDeferred = new Promise<void>((resolve) => {
+      resolveStop = resolve;
+    });
+
+    class SlowStopRecorder {
+      uri = "file:///sandbox/Cache/fire-unmount-send.m4a";
+      async prepareToRecordAsync() {}
+      record() {
+        isRecording = true;
+      }
+      getStatus() {
+        return { isRecording, durationMillis: 7_000, metering: -25, url: this.uri };
+      }
+      addListener() {
+        return { remove: () => {} };
+      }
+      stop() {
+        isRecording = false;
+        return stopDeferred;
+      }
+      release() {
+        isRecording = false;
+      }
+    }
+
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+
+    try {
+      audioModule.AudioRecorder = SlowStopRecorder;
+      audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+
+      await act(async () => {
+        root.render(
+          <RegistryContext value={appAtomRegistry}>
+            <AppearancePreferencesProvider>
+              <FireAndForgetHost onOpen={vi.fn()} />
+            </AppearancePreferencesProvider>
+          </RegistryContext>,
+        );
+      });
+
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+
+      isRecording = false;
+      await act(async () => {
+        for (const listener of Array.from(appStateListeners)) listener("active");
+      });
+      await flushHost();
+
+      await act(async () => {
+        interactionListener?.("send");
+      });
+      await flushHost();
+
+      await act(async () => {
+        root.unmount();
+      });
+
+      await act(async () => {
+        resolveStop();
+      });
+      await flushHost(20);
+
+      expect(deleteSpy).not.toHaveBeenCalled();
+      expect(saveRecordingSpy).toHaveBeenCalledTimes(1);
+      expect(saveRecordingSpy.mock.calls[0]?.[1]).toBe(
+        "file:///sandbox/Cache/fire-unmount-send.m4a",
+      );
+    } finally {
+      sizeSpy.mockRestore();
+      deleteSpy.mockRestore();
+      audioModule.AudioRecorder = originalRecorder;
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("preserves the native completion event URL when isFinished fires with cleared recorder.uri and failing stop()", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const saveRecordingSpy = vi
+      .spyOn(fireQueueStore, "saveFireRecording")
+      .mockImplementation(async (item) => ({
+        ...item,
+        audioFileName: `${item.id}.m4a`,
+      }));
+    vi.spyOn(fireEnvironment, "pickFireTarget").mockReturnValue(null);
+
+    const audioModule = AudioModule as unknown as {
+      AudioRecorder: unknown;
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRecorder = audioModule.AudioRecorder;
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+    const sizeSpy = vi.spyOn(File.prototype, "size", "get").mockReturnValue(3072);
+
+    let statusListener:
+      | ((event: {
+          readonly id: string;
+          readonly isFinished: boolean;
+          readonly hasError: boolean;
+          readonly error: string | null;
+          readonly url: string | null;
+        }) => void)
+      | null = null;
+
+    class NativeFinishedRecorder {
+      uri: string | null = "file:///sandbox/Cache/initial.m4a";
+      async prepareToRecordAsync() {}
+      record() {}
+      getStatus() {
+        return { isRecording: false, durationMillis: 9_000, metering: -30, url: null };
+      }
+      addListener(_name: string, listener: NonNullable<typeof statusListener>) {
+        statusListener = listener;
+        return {
+          remove: () => {
+            statusListener = null;
+          },
+        };
+      }
+      async stop() {
+        throw new Error("Recorder already stopped");
+      }
+      release() {}
+    }
+
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+
+    try {
+      let currentInstance: NativeFinishedRecorder | null = null;
+      audioModule.AudioRecorder = class extends NativeFinishedRecorder {
+        constructor() {
+          super();
+          currentInstance = this;
+        }
+      };
+      audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+
+      await act(async () => {
+        root.render(
+          <RegistryContext value={appAtomRegistry}>
+            <AppearancePreferencesProvider>
+              <FireAndForgetHost onOpen={vi.fn()} />
+            </AppearancePreferencesProvider>
+          </RegistryContext>,
+        );
+      });
+
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+      expect(statusListener).not.toBeNull();
+
+      currentInstance!.uri = null;
+      await act(async () => {
+        statusListener?.({
+          id: "rec-native-finished",
+          isFinished: true,
+          hasError: false,
+          error: null,
+          url: "file:///sandbox/Cache/native-finished.m4a",
+        });
+      });
+      await flushHost();
+
+      expect(container.textContent).toContain("Voice recording was interrupted.");
+      expect(container.textContent).not.toContain("couldn’t be read");
+
+      const sendPreservedButton = container.querySelector(
+        '[aria-label="Save"], [aria-label="Save offline"], [aria-label="Fire"]',
+      );
+      expect(sendPreservedButton).not.toBeNull();
+      await act(async () => {
+        sendPreservedButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await flushHost();
+
+      expect(saveRecordingSpy).toHaveBeenCalledTimes(1);
+      expect(saveRecordingSpy.mock.calls[0]?.[1]).toBe("file:///sandbox/Cache/native-finished.m4a");
+    } finally {
+      sizeSpy.mockRestore();
+      audioModule.AudioRecorder = originalRecorder;
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("dismisses the recording Live Activity and deletes the temp file when unmounting during an unclaimed interruption", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const dismissSpy = vi.spyOn(fireLiveActivityFallback, "dismissFireLiveActivity");
+    const appStateListeners: Array<(state: string) => void> = [];
+    vi.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+      appStateListeners.push(listener as (state: string) => void);
+      return {
+        remove: () => {
+          const index = appStateListeners.indexOf(listener as (state: string) => void);
+          if (index >= 0) appStateListeners.splice(index, 1);
+        },
+      };
+    });
+
+    const audioModule = AudioModule as unknown as {
+      AudioRecorder: unknown;
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRecorder = audioModule.AudioRecorder;
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+    const sizeSpy = vi.spyOn(File.prototype, "size", "get").mockReturnValue(4096);
+    const deleteSpy = vi.spyOn(File.prototype, "delete");
+
+    let isRecording = true;
+    let resolveStop!: () => void;
+    const stopDeferred = new Promise<void>((resolve) => {
+      resolveStop = resolve;
+    });
+
+    class SlowInterruptRecorder {
+      uri = "file:///sandbox/Cache/fire-unmount-discard.m4a";
+      async prepareToRecordAsync() {}
+      record() {
+        isRecording = true;
+      }
+      getStatus() {
+        return { isRecording, durationMillis: 5_000, metering: -22, url: this.uri };
+      }
+      addListener() {
+        return { remove: () => {} };
+      }
+      stop() {
+        isRecording = false;
+        return stopDeferred;
+      }
+      release() {
+        isRecording = false;
+      }
+    }
+
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+
+    try {
+      audioModule.AudioRecorder = SlowInterruptRecorder;
+      audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+
+      await act(async () => {
+        root.render(
+          <RegistryContext value={appAtomRegistry}>
+            <AppearancePreferencesProvider>
+              <FireAndForgetHost onOpen={vi.fn()} />
+            </AppearancePreferencesProvider>
+          </RegistryContext>,
+        );
+      });
+
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+
+      isRecording = false;
+      await act(async () => {
+        for (const listener of Array.from(appStateListeners)) listener("active");
+      });
+      await flushHost();
+
+      await act(async () => {
+        root.unmount();
+      });
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveStop();
+      });
+      await flushHost(12);
+
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      sizeSpy.mockRestore();
+      deleteSpy.mockRestore();
+      audioModule.AudioRecorder = originalRecorder;
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("claims the recording Live Activity lease on start and releases it before enqueueing on Send", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const events: Array<string> = [];
+    vi.spyOn(fireLiveActivityFallback, "claimFireRecordingLiveActivity").mockImplementation(() => {
+      events.push("claim");
+      return () => {
+        events.push("release");
+      };
+    });
+    vi.spyOn(fireLiveActivityFallback, "startOrUpdateFireLiveActivity").mockImplementation(
+      (props) => {
+        events.push(`start:${props.phase}`);
+      },
+    );
+    vi.spyOn(fireQueueStore, "saveFireRecording").mockImplementation(async (item) => {
+      events.push("enqueue");
+      return {
+        ...item,
+        audioFileName: `${item.id}.m4a`,
+      };
+    });
+    vi.spyOn(fireEnvironment, "pickFireTarget").mockReturnValue(null);
+
+    const audioModule = AudioModule as unknown as {
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+    const sizeSpy = vi.spyOn(File.prototype, "size", "get").mockReturnValue(2048);
+
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+
+    try {
+      audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+
+      await act(async () => {
+        root.render(
+          <RegistryContext value={appAtomRegistry}>
+            <AppearancePreferencesProvider>
+              <FireAndForgetHost onOpen={vi.fn()} />
+            </AppearancePreferencesProvider>
+          </RegistryContext>,
+        );
+      });
+
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+
+      const saveButton = container.querySelector(
+        '[aria-label="Save"], [aria-label="Save offline"], [aria-label="Fire"]',
+      );
+      expect(saveButton).not.toBeNull();
+      await act(async () => {
+        saveButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await flushHost();
+
+      expect(events).toEqual(["claim", "start:recording", "release", "enqueue"]);
     } finally {
       sizeSpy.mockRestore();
       audioModule.requestRecordingPermissionsAsync = originalRequestPerm;

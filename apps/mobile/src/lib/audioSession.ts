@@ -82,6 +82,7 @@ export function activateAudioSession(
     readonly nativePlayback?: boolean;
     readonly allowBluetoothRecording?: boolean;
     readonly backgroundPlayback?: boolean;
+    readonly backgroundRecording?: boolean;
     readonly mixWithOthers?: boolean;
   } = {},
 ): Promise<boolean> {
@@ -89,14 +90,17 @@ export function activateAudioSession(
     if (!isAudioSessionOwner(token)) return false;
     // Video configures and activates its own native session, including moviePlayback on iOS.
     if (options.nativePlayback) return true;
+    const allowBackgroundRecording =
+      token.kind === "recording" && options.backgroundRecording === true;
     await setAudioModeAsync({
       allowsRecording: token.kind === "recording",
+      allowsBackgroundRecording: allowBackgroundRecording,
       ...(token.kind === "recording" && options.allowBluetoothRecording === false
         ? { allowBluetoothRecording: false }
         : {}),
       interruptionMode: options.mixWithOthers ? "mixWithOthers" : "doNotMix",
       playsInSilentMode: true,
-      shouldPlayInBackground: options.backgroundPlayback ?? false,
+      shouldPlayInBackground: (options.backgroundPlayback ?? false) || allowBackgroundRecording,
     });
     if (!isAudioSessionOwner(token)) return false;
     await setIsAudioActiveAsync(true);
@@ -110,7 +114,12 @@ export function releaseAudioSession(token: AudioSessionToken): Promise<void> {
   return enqueue(async () => {
     if (owner !== token) return;
     try {
-      if (token.kind === "recording") await setAudioModeAsync({ allowsRecording: false });
+      if (token.kind === "recording") {
+        await setAudioModeAsync({
+          allowsRecording: false,
+          allowsBackgroundRecording: false,
+        });
+      }
     } finally {
       if (owner === token) {
         if (token.kind === "recording") await setIsAudioActiveAsync(false);

@@ -140,6 +140,45 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
     }
   };
 
+  const broadcastStatus = () => {
+    if (statusListeners.size === 0) {
+      return;
+    }
+    const read = startOrJoinRead();
+    if (pendingForeground !== null && pendingForeground.order === read.order) {
+      for (const listener of statusListeners) {
+        pendingForeground.targets.add(listener);
+      }
+      return;
+    }
+    const broadcast: PendingForegroundBroadcast = {
+      order: read.order,
+      targets: new Set(statusListeners),
+    };
+    pendingForeground = broadcast;
+    void read.promise
+      .then((state) => {
+        if (pendingForeground !== broadcast) {
+          return;
+        }
+        pendingForeground = null;
+        if (latestResolved !== null && latestResolved.order > read.order) {
+          return;
+        }
+        const status = networkStatusFromState(state);
+        for (const listener of broadcast.targets) {
+          if (statusListeners.has(listener)) {
+            listener(status);
+          }
+        }
+      })
+      .catch(() => {
+        if (pendingForeground === broadcast) {
+          pendingForeground = null;
+        }
+      });
+  };
+
   const syncAppStateSubscription = () => {
     if (attachingAppState) {
       return;
@@ -156,42 +195,10 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
             clearInFlight();
             return;
           }
-          if (appState !== "active" || statusListeners.size === 0) {
+          if (appState !== "active") {
             return;
           }
-          const read = startOrJoinRead();
-          if (pendingForeground !== null && pendingForeground.order === read.order) {
-            for (const listener of statusListeners) {
-              pendingForeground.targets.add(listener);
-            }
-            return;
-          }
-          const broadcast: PendingForegroundBroadcast = {
-            order: read.order,
-            targets: new Set(statusListeners),
-          };
-          pendingForeground = broadcast;
-          void read.promise
-            .then((state) => {
-              if (pendingForeground !== broadcast) {
-                return;
-              }
-              pendingForeground = null;
-              if (latestResolved !== null && latestResolved.order > read.order) {
-                return;
-              }
-              const status = networkStatusFromState(state);
-              for (const listener of broadcast.targets) {
-                if (statusListeners.has(listener)) {
-                  listener(status);
-                }
-              }
-            })
-            .catch(() => {
-              if (pendingForeground === broadcast) {
-                pendingForeground = null;
-              }
-            });
+          broadcastStatus();
         });
       } finally {
         attachingAppState = false;
@@ -289,5 +296,6 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
     layerConnectivity,
     networkPathChanges,
     readNetworkState,
+    refresh: broadcastStatus,
   };
 }

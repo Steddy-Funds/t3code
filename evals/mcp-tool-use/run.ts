@@ -4459,7 +4459,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
       : yield* callModel(
           config.apiKey,
           requestBody(sample, config.effort, messages),
-          isPricedModel(config.model) ? undefined : config.proxy,
+          config.apiKey ? undefined : config.proxy,
         );
     addUsage(usage, response.usage);
     if ("raw" in response) {
@@ -4647,10 +4647,11 @@ export const summarize = (
   before?: Map<string, number>,
 ) => {
   const codex = isCodex(options.model);
-  const priced = isPricedModel(options.model);
+  const { model } = options;
+  const priced = isPricedModel(model);
   const agent = spend(
     rows.map((row) => row.usage),
-    priced ? options.model : undefined,
+    priced ? model : undefined,
   );
   const shell = spend(
     rows.map((row) => row.shellUsage),
@@ -4982,14 +4983,15 @@ const main = Effect.gen(function* () {
   // oxlint-disable-next-line t3code/prefer-redacted-config -- the runner strips this key from its own output through privateValues
   const apiKey = yield* Config.String("ANTHROPIC_API_KEY").pipe(Config.withDefault(""));
   const out = flags.out;
-  const useProxy = !isPricedModel(flags.model);
+  const neon = flags.model === "gemini-4-neon";
+  const useProxy = codex || neon;
   if ((!apiKey && !useProxy) || out === undefined) {
     const message =
       "Set ANTHROPIC_API_KEY and pass --out <directory>. ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL are never used; set T3CODE_EVAL_ANTHROPIC_URL to use another endpoint.";
     return yield* Effect.die(new Error(message));
   }
   const config: Config = {
-    apiKey: flags.model === "gemini-4-neon" ? "" : apiKey,
+    apiKey: neon ? "" : apiKey,
     model: flags.model,
     ...(useProxy || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
     effort,

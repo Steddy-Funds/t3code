@@ -39,6 +39,8 @@ import {
 } from "@t3tools/contracts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { signedBlock } from "@t3tools/shared/signedText";
+import { verifyMessageSignature } from "@t3tools/shared/signatureVerify";
 import { signRosterEntry } from "@t3tools/shared/signatureVerify.testkit";
 import { breakMentions } from "@t3tools/shared/String";
 import * as DateTime from "effect/DateTime";
@@ -58,6 +60,7 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
   createAttachmentId,
   createPendingAttachmentId,
+  createDeterministicAttachmentId,
   resolveAttachmentPath,
   resolveAttachmentPathById,
 } from "../attachmentStore.ts";
@@ -89,6 +92,7 @@ import {
   overLink,
   says,
   setTime,
+  signedReply,
   untilMailIs,
   words,
 } from "./Mailbox.testkit.ts";
@@ -264,6 +268,7 @@ const waitsForSignedOnly = (threadId: ThreadId): MailDelivery => ({
   reached: "not_yet",
   waits: {
     reason: "signed_only",
+    signedOnly: { reason: "unsigned" },
     thread: { environmentId: EnvironmentId.make("environment-laptop"), threadId },
   },
 });
@@ -2203,6 +2208,298 @@ describe("each message once and in order", () => {
           }),
         ).pipe(Effect.provide(Logger.layer([captureLogger])));
       }),
+  );
+});
+
+describe("signed mailbox replies", () => {
+  it.effect(
+    "admits both slices under Signed only, binds each address and keeps policy words private",
+    () =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const signer = yield* testSigningKey("jordan");
+          yield* world.laptop.roster.pinFirst(signer);
+          const { sendToScreen, mailbox, arrived, policyAnswer, store } = yield* world.start;
+          const { id, letInWithQuestion } = yield* sendToScreen;
+          const some = yield* letInWithQuestion;
+          const detail = yield* mailbox.get({ mailId: id });
+          assert.equal(detail.policyTarget?.threadId, policyThreadId);
+          const reply = words("Not too dark.  ", {
+            answers: { colour: { picked: ["Blue"] }, ...some },
+            comments: [
+              { seq: 1, text: "Matte", id: "sender", on: { what: "question", question: "colour" } },
+              {
+                seq: 1,
+                text: "Private",
+                id: "policy",
+                on: { what: "question", question: detail.policyTarget!.questionId },
+              },
+            ],
+          });
+          const row = yield* signedReply(signer, detail, reply);
+          yield* world.laptop.settings.updateSettings({ signedMessagesOnly: true });
+          yield* mailbox.reply({ surface: "desktop", mails: [row] });
+          yield* TestClock.adjust("10 seconds");
+          yield* arrived(id);
+          yield* policyAnswer(id, (delivery) => delivery.reached === "thread");
+          const sender = (yield* world.orchestrator.getThreadProjection(threadId)).messages.at(-1)!;
+          const policy = (yield* world.orchestrator.getThreadProjection(
+            policyThreadId,
+          )).messages.at(-1)!;
+          assert.equal(sender.signature?.verdict.is, "valid");
+          assert.equal(policy.signature?.verdict.is, "valid");
+          assert.equal(sender.signature?.statement.id, `mail-reply:${row.messageId}`);
+          assert.equal(policy.signature?.statement.id, `mail-reply:policy-agent:${row.messageId}`);
+          assert.include(sender.signature!.signedText!, "Matte");
+          assert.include(sender.signature!.signedText!, "Not too dark.  ");
+          assert.notInclude(sender.signature!.signedText!, "Private");
+          assert.include(policy.signature!.signedText!, "Private");
+          assert.notInclude(policy.signature!.signedText!, "Not too dark.");
+          assert.notInclude(sender.signature!.signedText!, "Always answer");
+          const delivered = (yield* store.said(id).pipe(store.read("test"))).find(
+            (message) => message.by === "user",
+          )!;
+          assert.isUndefined(delivered.message.policySignature);
+          assert.notInclude(JSON.stringify(delivered.message.reply), "Private");
+          const roster = yield* world.laptop.roster.current;
+          const prompt = withMessageSenderNote(sender, sender.text, {
+            keys: roster.keys,
+            overrides: [],
+          });
+          assert.include(prompt, "[T3 Code: signed by jordan");
+          assert.include(prompt, "surrounding instructions");
+          for (const [own, other] of [
+            [sender, policy],
+            [policy, sender],
+          ] as const) {
+            const checked = yield* Effect.promise(() =>
+              verifyMessageSignature(own.signature!, own.signature!.signedText!, roster, {
+                expectedTo: other.signature!.statement.to,
+              }),
+            );
+            assert.deepStrictEqual(checked.verdict, { is: "bad", why: "wrong_address" });
+          }
+        }),
+      ),
+  );
+
+  it.effect("rechecks a held click after a restart without claiming or unarchiving it early", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const signer = yield* testSigningKey("jordan");
+        const first = yield* world.start;
+        const id = yield* first.sendFromT3;
+        const row = yield* signedReply(signer, yield* first.mailbox.get({ mailId: id }), goesOn());
+        yield* world.command("thread.archive");
+        yield* world.laptop.settings.updateSettings({ signedMessagesOnly: true });
+        yield* first.mailbox.reply({ surface: "desktop", mails: [row] });
+        yield* TestClock.adjust("10 seconds");
+        const [wait] = yield* first.heldBack(id);
+        assert.deepInclude(wait, {
+          waits: {
+            reason: "signed_only",
+            signedOnly: { reason: "unknown_key" },
+            thread: { environmentId: EnvironmentId.make("environment-laptop"), threadId },
+          },
+        });
+        assert.deepStrictEqual(yield* world.laptop.sql`SELECT * FROM mailbox_outbox_click`, []);
+        assert.isNotNull((yield* world.orchestrator.getThreadShell(threadId))!.archivedAt);
+        yield* first.stop;
+        yield* world.laptop.roster.pinFirst(signer);
+        const second = yield* world.start;
+        yield* second.arrived(id);
+        assert.isNull((yield* world.orchestrator.getThreadShell(threadId))!.archivedAt);
+        assert.equal(world.goOn.taken.length, 1);
+        const signed = (yield* world.orchestrator.getThreadProjection(threadId)).messages.at(
+          -1,
+        )!.signature;
+        assert.equal(signed?.verdict.is, "valid");
+        assert.equal(signed?.signedText, `Action: ${letItGoOn.label}`);
+        yield* second.stop;
+        yield* world.start;
+        yield* TestClock.adjust("5 minutes");
+        assert.equal(world.goOn.taken.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("verifies every signed image even when the provider can take only 80 MiB", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const signer = yield* testSigningKey("jordan");
+        yield* world.laptop.roster.pinFirst(signer);
+        yield* world.laptop.settings.updateSettings({ signedMessagesOnly: true });
+        const { send, mailbox, heldBack, arrived } = yield* world.start;
+        const { attachmentsDir, fileSystem } = world.laptop;
+        const id = yield* send();
+        yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+        const bytes = new Uint8Array(9 * 1024 * 1024);
+        bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
+        const files = [];
+        for (let i = 0; i < 9; i++) {
+          bytes[8] = i;
+          const attachmentId = createPendingAttachmentId("png");
+          const name = MailFileName.make(`photo-${i}.png`);
+          yield* fileSystem.writeFile(`${attachmentsDir}/${attachmentId}.png`, bytes);
+          files.push(yield* mailbox.addFile({ mailId: id, attachmentId, name }));
+        }
+        const row = yield* signedReply(
+          signer,
+          yield* mailbox.get({ mailId: id }),
+          words("Photos", { files }),
+        );
+        yield* mailbox.reply({ surface: "desktop", mails: [row] });
+        yield* TestClock.adjust("10 seconds");
+        const [delivery] = yield* Effect.race(arrived(id), heldBack(id));
+        assert.equal(delivery?.reached, "thread");
+        const message = (yield* world.orchestrator.getThreadProjection(threadId)).messages.at(-1)!;
+        assert.equal(message.signature?.verdict.is, "valid");
+        assert.lengthOf(message.signature!.statement.files!, 9);
+        assert.deepStrictEqual(
+          message.attachments.map(({ name }) => name),
+          files.slice(0, 8).map(({ name }) => name),
+        );
+      }),
+    ),
+  );
+
+  it.effect("admits a signed follow-up while an earlier unsigned reply stays held", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const signer = yield* testSigningKey("jordan");
+        yield* world.laptop.roster.pinFirst(signer);
+        yield* world.laptop.settings.updateSettings({ signedMessagesOnly: true });
+        const { send, reply, mailbox, heldBack, hears, store, arrived } = yield* world.start;
+        const id = yield* send();
+        yield* reply(id, "unsigned", blue("First reply"));
+        assert.deepStrictEqual(yield* heldBack(id), [waitsForSignedOnly(threadId)]);
+        const row = yield* signedReply(
+          signer,
+          yield* mailbox.get({ mailId: id }),
+          words("Second reply"),
+        );
+        yield* hears(id, "signed", 3, row.reply, { signature: row.signature });
+        yield* TestClock.adjust("5 minutes");
+        const entries = (yield* store.said(id).pipe(store.read("test"))).filter(
+          (each) => each.by === "user",
+        );
+        assert.equal(entries[0]?.wait?.reason, "signed_only");
+        assert.isNull(entries[0]?.arrival);
+        assert.isNull(entries[1]?.wait);
+        assert.equal(entries[1]?.arrival?.reached, "thread");
+        const { messages } = yield* world.orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(messages, 1);
+        assert.equal(messages[0]?.signature?.verdict.is, "valid");
+        assert.equal(messages[0]?.signature?.signedText, "Second reply");
+        yield* world.laptop.settings.updateSettings({ signedMessagesOnly: false });
+        yield* TestClock.adjust("5 minutes");
+        yield* arrived(id, 2);
+        assert.lengthOf(yield* world.inThread, 2);
+      }),
+    ),
+  );
+
+  it.effect(
+    "re-hashes a cached file before admitting its reply and reports the blocked signature",
+    () =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const signer = yield* testSigningKey("jordan");
+          yield* world.laptop.roster.pinFirst(signer);
+          yield* world.laptop.settings.updateSettings({ signedMessagesOnly: true });
+          const { send, mailbox, heldBack, arrived } = yield* world.start;
+          const { attachmentsDir, fileSystem } = world.laptop;
+          const id = yield* send();
+          const attachmentId = createPendingAttachmentId("txt");
+          yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+          yield* fileSystem.writeFileString(`${attachmentsDir}/${attachmentId}.txt`, "a note");
+          const name = MailFileName.make("notes.txt");
+          const file = yield* mailbox.addFile({ mailId: id, attachmentId, name });
+          const row = yield* signedReply(
+            signer,
+            yield* mailbox.get({ mailId: id }),
+            words("Read this", { files: [file] }),
+          );
+          const cached = createDeterministicAttachmentId(
+            threadId,
+            `mail-reply:${row.messageId}:${name}`,
+            "txt",
+          )!;
+          const path = `${attachmentsDir}/${cached}.txt`;
+          yield* fileSystem.writeFileString(path, "a fake");
+          yield* mailbox.reply({ surface: "desktop", mails: [row] });
+          yield* TestClock.adjust("10 seconds");
+          const [wait] = yield* heldBack(id);
+          assert.deepStrictEqual(wait?.reached === "not_yet" && wait.waits?.signedOnly, {
+            reason: "bad_signature",
+            problem: "file_changed",
+          });
+          assert.deepStrictEqual(yield* world.inThread, []);
+          yield* fileSystem.writeFileString(path, "a note");
+          yield* TestClock.adjust("5 minutes");
+          yield* arrived(id);
+          const message = (yield* world.orchestrator.getThreadProjection(threadId)).messages.at(
+            -1,
+          )!;
+          assert.equal(message.signature?.verdict.is, "valid");
+          assert.deepStrictEqual(message.signature?.statement.files, [
+            { name, sha256: file.sha256 },
+          ]);
+        }),
+      ),
+  );
+
+  it.effect("labels altered text and a replay at another message id", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const signer = yield* testSigningKey("jordan");
+        yield* world.laptop.roster.pinFirst(signer);
+        const { send, mailbox, hears, arrived } = yield* world.start;
+        const id = yield* send();
+        const row = yield* signedReply(signer, yield* mailbox.get({ mailId: id }), blue("Keep.  "));
+        yield* hears(id, "signed", 2, blue("Keep."), { signature: row.signature });
+        yield* hears(id, "replay", 3, row.reply, { signature: row.signature });
+        yield* arrived(id, 2);
+        const { messages } = yield* world.orchestrator.getThreadProjection(threadId);
+        assert.deepStrictEqual(
+          messages.map((message) => message.signature?.verdict),
+          [
+            { is: "bad", why: "context_changed" },
+            { is: "bad", why: "wrong_address" },
+          ],
+        );
+      }),
+    ),
+  );
+
+  it.effect("relays the signed original to a moved thread without executing a remote action", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const signer = yield* testSigningKey("jordan");
+        yield* world.laptop.roster.pinFirst(signer);
+        const { sendFromT3, mailbox, arrived } = yield* world.start;
+        const id = yield* sendFromT3;
+        const row = yield* signedReply(
+          signer,
+          yield* mailbox.get({ mailId: id }),
+          goesOn("Continue"),
+        );
+        yield* world.moveAway;
+        yield* mailbox.reply({ surface: "desktop", mails: [row] });
+        yield* TestClock.adjust("10 seconds");
+        assert.equal((yield* arrived(id))[0]?.reached, "moved_thread");
+        const quotes = world.calls[0]!.arguments.quotes as Array<{ carried: string }>;
+        const proof = signedBlock.parse(quotes[0]!.carried)!;
+        const roster = yield* world.laptop.roster.current;
+        const result = yield* Effect.promise(() =>
+          verifyMessageSignature(proof, proof.words, roster),
+        );
+        assert.equal(result.verdict.is, "valid");
+        assert.equal(proof.statement.to.threadId, threadId);
+        assert.equal(world.calls[0]!.arguments.threadId, there);
+        assert.deepStrictEqual(world.goOn.taken, []);
+      }),
+    ),
   );
 });
 

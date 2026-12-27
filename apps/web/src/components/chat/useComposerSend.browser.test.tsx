@@ -1,3 +1,4 @@
+import { MessageSigningFailedError } from "@t3tools/client-runtime/operations";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import {
   EnvironmentId,
@@ -434,6 +435,50 @@ describe("review sends", () => {
     expect(sentRecordIds()).toEqual([recordIdOf("one"), recordIdOf("two")]);
     expect(onForkLatest).not.toHaveBeenCalled();
     expect(draft()?.prompt).toBe("/fork");
+  });
+
+  it.each(["retry", "unsigned", "signed_only"])(
+    "keeps one draft comment through %s recovery",
+    async (mode) => {
+      const { input, hook } = setup();
+      const failure =
+        mode === "signed_only"
+          ? Object.assign(new Error("Signed only"), { signedOnly: { reason: "unknown_key" } })
+          : new MessageSigningFailedError({ message: "Key locked" });
+      mocks.startTurn.mockResolvedValueOnce(AsyncResult.failure(Cause.fail(failure)));
+      await using _screen = await render(<Harness input={input} hookRef={hook} />);
+      await expect(send(hook, ["retry-me"])).resolves.toMatchObject({
+        status: "failed",
+        signingBlocked: true,
+      });
+      expect(draft()?.reviewComments).toEqual([comment("retry-me")]);
+      const notice = appAtomRegistry.get(composerSigningNoticeAtom).get(ROUTE_KEY);
+      expect(notice?.kind).toBe(mode === "signed_only" ? "signed_only" : "signing_failed");
+      if (mode === "unsigned" && notice?.kind === "signing_failed") notice.onSendUnsigned!();
+      else notice!.onRetry!();
+      await vi.waitFor(() => expect(draft()?.reviewComments).toHaveLength(0));
+      expect(mocks.startTurn).toHaveBeenCalledTimes(2);
+      const latest = mocks.startTurn.mock.calls[1]![0].input;
+      expect(latest.message.context?.records.map((record) => record.contextId)).toEqual([
+        recordIdOf("retry-me"),
+      ]);
+      expect("sendUnsigned" in latest).toBe(mode === "unsigned");
+      expect(draft()?.prompt).toBe(TYPED);
+    },
+  );
+
+  it("does not re-send a review comment deleted after a signing failure", async () => {
+    const { input, hook } = setup();
+    mocks.startTurn.mockResolvedValueOnce(
+      AsyncResult.failure(Cause.fail(new MessageSigningFailedError({ message: "Key locked" }))),
+    );
+    await using _screen = await render(<Harness input={input} hookRef={hook} />);
+    await send(hook, ["remove"]);
+    useComposerDraftStore.getState().removeReviewComment(THREAD, "remove");
+    const notice = appAtomRegistry.get(composerSigningNoticeAtom).get(ROUTE_KEY);
+    notice!.onRetry!();
+    expect(mocks.startTurn).toHaveBeenCalledOnce();
+    expect(draft()?.reviewComments).toEqual([]);
   });
 
   it("keeps the comments and says why when the dispatch fails", async () => {

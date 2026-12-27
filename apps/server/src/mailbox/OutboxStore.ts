@@ -288,7 +288,11 @@ export class OutboxStore extends Context.Service<
     ) => Rows<ReadonlyArray<MailMessageId>>;
     readonly mailsForThreads: Rows<ReadonlyArray<MailId>>;
     readonly recordArrival: (messageId: MailMessageId, arrival: MailArrival) => Rows<void>;
-    readonly recordWait: (mailId: MailId, wait: MailWait | null) => Rows<void>;
+    readonly recordWait: (
+      mailId: MailId,
+      wait: MailWait | null,
+      messageId?: MailMessageId,
+    ) => Rows<void>;
     readonly claimClick: (
       mailId: MailId,
       messageId: MailMessageId,
@@ -870,6 +874,9 @@ const make = Effect.gen(function* () {
           JOIN mailbox_outbox_wait held ON held.message_id = earlier.message_id
           JOIN mailbox_outbox_message later ON later.mail_id = earlier.mail_id
           WHERE earlier.mail_id = ${mailId} AND later.author = 'user' AND later.arrival_json IS NULL
+            AND earlier.seq < later.seq
+            AND (json_extract(held.wait_json, '$.reason') IS NOT 'signed_only'
+              OR json_type(later.message_json, '$.signature') IS NULL)
           ON CONFLICT (message_id) DO NOTHING
         `;
       }
@@ -891,11 +898,12 @@ const make = Effect.gen(function* () {
       `;
       yield* sql`DELETE FROM mailbox_outbox_wait WHERE message_id = ${messageId}`;
     }),
-    recordWait: Effect.fn("OutboxStore.recordWait")(function* (mailId, wait) {
+    recordWait: Effect.fn("OutboxStore.recordWait")(function* (mailId, wait, messageId) {
       yield* sql`
         INSERT INTO mailbox_outbox_wait (message_id, wait_json)
         SELECT message_id, ${yield* jsonOf.wait(wait)} FROM mailbox_outbox_message
         WHERE mail_id = ${mailId} AND author = 'user' AND arrival_json IS NULL
+          AND (${messageId ?? null} IS NULL OR message_id = ${messageId ?? null})
         ON CONFLICT (message_id) DO UPDATE
         SET wait_json = excluded.wait_json, reported_at = NULL
       `;

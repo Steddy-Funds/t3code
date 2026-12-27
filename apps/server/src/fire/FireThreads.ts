@@ -28,6 +28,7 @@ import { sha256Hex, signedBlock } from "@t3tools/shared/signedText";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -208,6 +209,12 @@ export const make = Effect.gen(function* () {
     const title = initialTitle(input.text);
     if (!title) return yield* refused("Write a message before sending it.");
     const { threadId, messageId, firedAt, text, signature } = input;
+    const clientSurface = input.clientSurface ?? "mobile";
+    const context = input.context && {
+      version: input.context.version,
+      records: stripClientQuoteRecords(input.context.records),
+      ...(input.context.typedLength !== undefined && { typedLength: input.context.typedLength }),
+    };
     const commandId = CommandId.make(`server:fire:send:${keyOf(input.commandId)}`);
     const receipt = yield* receipts.getByCommandId(commandId);
     if (Option.isSome(receipt)) {
@@ -218,17 +225,22 @@ export const make = Effect.gen(function* () {
       )
         return yield* refused("This fire id is already in use.");
       const original = yield* source(threadId);
-      if (original.message.id !== messageId || original.message.text !== text) {
+      const replayRecords = (records: NonNullable<FireInput["context"]>["records"] | undefined) =>
+        (records ?? []).map((record) =>
+          record.kind === "image" ? { ...record, attachmentId: "" } : record,
+        );
+      if (
+        original.message.id !== messageId ||
+        original.message.text !== text ||
+        !Equal.equals(
+          replayRecords(original.message.context?.records),
+          replayRecords(context?.records),
+        )
+      ) {
         return yield* refused("This fire id belongs to another message.");
       }
       return { threadId, resumed: true } satisfies FireResult;
     }
-    const clientSurface = input.clientSurface ?? "mobile";
-    const context = input.context && {
-      version: input.context.version,
-      records: stripClientQuoteRecords(input.context.records),
-      ...(input.context.typedLength !== undefined && { typedLength: input.context.typedLength }),
-    };
     yield* ThreadMessageIntake.launchThread({
       ...(yield* defaults(undefined, true)),
       commandId,

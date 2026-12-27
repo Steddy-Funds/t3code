@@ -42,7 +42,10 @@ export class ReplyAttachments extends Context.Service<
       readonly threadId: ThreadId;
       readonly message: MailUserMessage;
     }) => Effect.Effect<
-      ReadonlyMap<string, ChatAttachment>,
+      {
+        readonly attached: ReadonlyMap<string, ChatAttachment>;
+        readonly verifiedAttachments: ReadonlyArray<ChatAttachment>;
+      },
       MailCarrierError | MailFileSpoiltError | PlatformError.PlatformError
     >;
   }
@@ -102,7 +105,6 @@ const make = Effect.gen(function* () {
     ...[mailbox, target, file]: Parameters<typeof download>
   ) {
     if (!(yield* fileSystem.exists(target))) yield* download(mailbox, target, file);
-    yield* documents.ensure(target);
   });
 
   return ReplyAttachments.of({
@@ -114,12 +116,12 @@ const make = Effect.gen(function* () {
       message,
     }) {
       const attached = new Map<string, ChatAttachment>();
+      const verifiedAttachments: ChatAttachment[] = [];
       for (const file of message.reply.files) {
         const attachment = Option.getOrNull(attachmentOf(threadId, message, file));
         const target =
           attachment === null ? null : resolveAttachmentPath({ attachmentsDir, attachment });
         if (attachment === null || target === null) continue;
-        if (getProviderAttachmentLimitError([...attached.values(), attachment])) continue;
         const { sha256, bytes } = file;
         const isHere = yield* bring(mailbox, target, { mailId, key, sha256, bytes }).pipe(
           Effect.as(true),
@@ -130,9 +132,13 @@ const make = Effect.gen(function* () {
                 : Effect.fail(error),
           }),
         );
-        if (isHere) attached.set(file.name, attachment);
+        if (!isHere) continue;
+        verifiedAttachments.push(attachment);
+        if (getProviderAttachmentLimitError([...attached.values(), attachment])) continue;
+        yield* documents.ensure(target);
+        attached.set(file.name, attachment);
       }
-      return attached;
+      return { attached, verifiedAttachments };
     }),
   });
 });

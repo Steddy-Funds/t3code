@@ -5,6 +5,7 @@ import {
   type MailboxSnapshot,
   type MailContent,
   type MailEnvelope,
+  type MailDetail,
   type MailFile,
   MailId,
   MailKey,
@@ -14,6 +15,15 @@ import {
   type MailStatus,
   ThreadId,
 } from "@t3tools/contracts";
+import {
+  buildMailReplyStatement,
+  replyForPolicyAgent,
+  replyForSender,
+} from "@t3tools/shared/mailReplySignedText";
+import { buildSignedBytes } from "@t3tools/shared/signedText";
+import { signBytesWithOpenPgp } from "@t3tools/shared/signatureVerify.testkit";
+import * as DateTime from "effect/DateTime";
+import type { key as signingKey } from "../identity/signing.testkit.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -169,6 +179,67 @@ export const words = (text: string, more: Partial<MailReply> = {}): MailReply =>
 export const says = (id: string, reply: MailReply, lastSeen = 1, to: MailId = mailId) => ({
   surface: "web" as const,
   mails: [{ mailId: to, messageId: messageIdOf(id), lastSeen, reply }] as const,
+});
+
+export const signedReply = Effect.fn("test.signedReply")(function* (
+  signer: Effect.Success<ReturnType<typeof signingKey>>,
+  mail: MailDetail,
+  reply: MailReply,
+  name = "signed",
+) {
+  const row = says(name, reply, 1, mail.id).mails[0];
+  const base = {
+    ...row,
+    title: mail.originalTitle,
+    signers: [`github:${signer.person}`],
+    date: DateTime.formatIso(yield* DateTime.now),
+  };
+  const sign = ({ statement, text }: ReturnType<typeof buildMailReplyStatement>) =>
+    Effect.promise(async () => ({
+      statement,
+      armored: (
+        await signBytesWithOpenPgp(
+          buildSignedBytes(statement, text),
+          signer.privateKey,
+          statement.date,
+        )
+      ).trim(),
+    }));
+  const from = mail.origin.claimed;
+  const sender = replyForSender(reply, mail.policyTarget?.questionId ?? null);
+  const policy = mail.policyTarget && replyForPolicyAgent(reply, mail.policyTarget.questionId);
+  const signature =
+    sender &&
+    from.thread &&
+    (yield* sign(
+      buildMailReplyStatement({
+        ...base,
+        scope: "sender",
+        reply: sender,
+        messages: mail.messages,
+        to: { environmentId: from.environmentId, threadId: from.thread.threadId },
+      }),
+    ));
+  const policySignature =
+    policy &&
+    mail.policyTarget &&
+    (yield* sign(
+      buildMailReplyStatement({
+        ...base,
+        scope: "policy_agent",
+        reply: policy,
+        question: mail.questions.find((q) => q.id === mail.policyTarget?.questionId)!,
+        to: {
+          environmentId: EnvironmentId.make("environment-laptop"),
+          threadId: mail.policyTarget.threadId,
+        },
+      }),
+    ));
+  return {
+    ...row,
+    ...(signature ? { signature } : {}),
+    ...(policySignature ? { policySignature } : {}),
+  };
 });
 
 export const snapshotWhere = (

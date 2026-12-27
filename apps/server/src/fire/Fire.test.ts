@@ -115,6 +115,44 @@ it.effect(
     }).pipe(Effect.provide(testLayer())),
 );
 
+it.effect("admits signed Fire view context and rejects a different view on replay", () =>
+  Signing.clock(13).pipe(
+    Effect.andThen(
+      Effect.gen(function* () {
+        const person = yield* Signing.key("sender");
+        yield* (yield* IdentityRoster).pinFirst(person);
+        const input = fireInput("signed-view", Signing.text);
+        const view = {
+          version: 1,
+          kind: "view",
+          contextId: ComposerContextId.make("fire-view"),
+          label: "View",
+          payload: { title: "Train" },
+        } as const;
+        const context = { version: 1, records: [view] } as const;
+        const signature = yield* Signing.signed(person, {
+          to: { environmentId: here, threadId: input.threadId },
+          id: input.messageId,
+          contextSha256: computeContextSha256(context.records),
+        });
+        const fire = yield* Fire.Fire;
+        const note = { ...input, signature, context };
+        expect((yield* fire.send(note)).resumed).toBe(false);
+        const { messages } = yield* (yield* ThreadManagementService).getThreadProjection(
+          input.threadId,
+        );
+        expect(messages[0]?.signature?.verdict.is).toBe("valid");
+        expect(messages[0]?.context?.records).toEqual([view]);
+        expect((yield* fire.send(note)).resumed).toBe(true);
+        const changed = { ...view, payload: { title: "Bus" } };
+        expect(
+          yield* Effect.flip(fire.send({ ...note, context: { version: 1, records: [changed] } })),
+        ).toMatchObject({ reason: "refused" });
+      }).pipe(Effect.provide(testLayer(true))),
+    ),
+  ),
+);
+
 it.effect("the signed-only setting returns the same rejection as ordinary intake", () =>
   Effect.gen(function* () {
     const fire = yield* Fire.Fire;

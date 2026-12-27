@@ -18,16 +18,23 @@ If you turn on biometric protection for a mobile key, your device asks you to au
 
 You can also endorse another person’s key from a trusted device. Sync signed additions and removals to the other machines and check each result. Retry offline machines when they reconnect. Manual pins stay on the machine where you made them. If a machine first trusted the signing key after you endorsed another key, approve the addition again there.
 
-To require a trusted signature, turn on **Signed only** for a machine with a trusted person key. That machine refuses unsigned messages, answers, and approvals. Mail replies wait until you turn **Signed only** off. Agents continue to work.
+To require a trusted signature, turn on **Signed only** for a machine with a trusted person key. That machine refuses unsigned messages, answers, and approvals. Mail holds replies that do not verify. If your key is missing, pin it on the receiving machine so delivery can resume. Agents continue to work.
 
 In a browser, **Settings → Identity** shows your machines, keys, trusted people, and unsigned messages. Use the Mac or mobile app to sign.
 
 ## What gets signed
 
 - **Messages and queued edits** cover the words you send, attachments, target thread, and what you reply to, including in side chats. Dictation signs the final text after your edits. A voice message includes the recording itself, even when you send it without text. If an agent edits a queued message, the signature is removed and the model is told an agent changed it.
+- **[Mail replies](./mail.md)** include what you wrote, the questions and choices you answered, any action you picked, comments and attached files. Each row in a bundle gets its own signature. A reply to a policy question goes separately to the policy agent. **Undo** restores your draft and sending again signs a new reply.
+- **Comments** on diffs, files, plans, images, previews and quoted responses go with the message you sign. The signature covers the places you marked and any screenshots or marked copies attached to the message.
 - **Answers and approvals** cover your response and the exact question, options, or approval details you saw. You can still cancel or decline without feedback when **Signed only** is on.
 - **Scheduled prompts** cover the prompt or webhook prompt template and the task ID. Timing, target thread, and incoming webhook data are outside the signature. Editing the prompt without signing again or having an agent update the task clears the signature.
 - **Copying and quoting** a signed message carries its proof into another T3 Code composer as a quote. Use **Copy for gpg** to copy a block you can check with `gpg --verify`.
+
+For Mail, open the receiving thread to check the signature or copy the signed reply. T3 Code adds
+delivery details for the agent, such as where to find an attachment. Those details are outside the
+signature and stay out of the copy. If a thread moved to another machine, the reply arrives as a
+signed quote addressed to the original thread.
 
 ## Sign an earlier message
 

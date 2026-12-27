@@ -25,6 +25,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildGpgBlock,
+  signedBodyText,
   buildSignedMessageClipboard,
   canBackSignMessage,
   canMacKeyPersonSignTarget,
@@ -421,6 +422,30 @@ describe("signed clipboard, paste extraction, and Gate 8 nested <sig> round-trip
     expect(gpg).toContain("-----BEGIN PGP SIGNED MESSAGE-----");
     expect(gpg).toContain("Ship it");
     expect(gpg).toContain("-----END PGP SIGNATURE-----");
+  });
+
+  it("local checking and both clipboard formats use the signed mail body across wrapper changes", () => {
+    const original = makeSignature();
+    const signature: MessageSignature = {
+      ...original,
+      statement: { ...original.statement, kind: "mail-reply" },
+      signedText: "Answer (Send now?): Yes",
+    };
+    for (const text of ["First wrapper", "A later wrapper"]) {
+      const clip = buildSignedMessageClipboard({
+        text,
+        signature,
+        environmentId: ENV_ID,
+        threadId: THREAD_ID,
+        messageId: MSG_ID,
+      });
+      expect(signedBodyText(text, signature)).toBe(signature.signedText);
+      expect(signedBodyText(text, original)).toBe(text);
+      for (const block of [clip?.plain, buildGpgBlock({ text, signature })]) {
+        expect(block).toContain(signature.signedText);
+        expect(block).not.toContain(text);
+      }
+    }
   });
 
   it("extracts a pasted <sig> or gpg block (even inside prose) into an inline quote chip", () => {

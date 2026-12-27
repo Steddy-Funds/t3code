@@ -18,7 +18,15 @@ export const sendQuickAction = Effect.fn("SendQuickAction.sendQuickAction")(func
   const { offer, actionId, typed, context, readAt, timeZone, clock, ...message } = input;
   const sentAt = yield* DateTime.now;
   const resolved = quickActionMessageForClick(
-    { offer, actionId, typed, context, readAt, timeZone, clock },
+    {
+      offer,
+      actionId,
+      typed,
+      context,
+      readAt: readAt ?? input.signature?.statement.date,
+      timeZone,
+      clock,
+    },
     DateTime.toEpochMillis(sentAt),
   );
   if (resolved === null) return STALE;

@@ -19,6 +19,7 @@ import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   FireError,
+  type FireRemindInput,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
   type Sha256Hex,
 } from "@t3tools/contracts";
@@ -39,6 +40,20 @@ import {
 import type { FireTransport } from "./submission";
 
 const fireCommands = createFireCommands(connectionAtomRuntime);
+
+export async function sendFireRemind(
+  environmentId: EnvironmentId,
+  input: FireRemindInput,
+): Promise<void> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    fireCommands.fireRemind,
+    { environmentId, input },
+    { reportFailure: false },
+  );
+  if (result._tag === "Success") return;
+  throw squashAtomCommandFailure(result);
+}
 const signCommand = createEnvironmentCommand(connectionAtomRuntime, {
   label: "environment-data:fire:sign",
   execute: (input: Parameters<typeof signUserSubmission>[0]) => signUserSubmission(input),

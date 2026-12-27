@@ -23,6 +23,7 @@ import { useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon, FileIcon, ShieldIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { isFireReminderQuestion } from "~/fire/drafts/FireReminderMailStatus";
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useEnvironment } from "~/state/environments";
@@ -298,6 +299,7 @@ function WhereItWent({
   if (isPolicyOnlyReply(messages, message.reply)) {
     return <PolicyDeliveryLine at={message.at} delivery={policyDeliveryOf(message)} />;
   }
+  const isFireReminder = Object.keys(message.reply.answers).some(isFireReminderQuestion);
   return (
     <>
       <AgentDeliveryLine
@@ -305,6 +307,7 @@ function WhereItWent({
         delivery={message.delivery}
         machine={machine}
         agent={agent}
+        isFireReminder={isFireReminder}
       />
       {message.policyAnswer === undefined ? null : (
         <PolicyDeliveryLine at={message.at} delivery={message.policyAnswer} quietWhileWaiting />
@@ -394,11 +397,13 @@ function AgentDeliveryLine({
   delivery,
   machine,
   agent,
+  isFireReminder,
 }: {
   at: string;
   delivery: MailDelivery;
   machine: string;
   agent: string;
+  isFireReminder: boolean;
 }) {
   const gt = useGT();
   const now = useNowMinuteMs();
@@ -425,6 +430,7 @@ function AgentDeliveryLine({
         </DeliveryLine>
       );
     case "nobody":
+      if (isFireReminder && delivery.reason === "outside_client") return null;
       return (
         <DeliveryLine>
           {delivery.reason === "thread_deleted"

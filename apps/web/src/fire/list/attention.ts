@@ -34,6 +34,7 @@ export function fireAttentionItems(
     if (
       entry.deletedAt ||
       entry.state === "draft" ||
+      entry.draft === true ||
       received.has(
         scopedThreadKey({ environmentId: entry.environmentId, threadId: entry.input.threadId }),
       )

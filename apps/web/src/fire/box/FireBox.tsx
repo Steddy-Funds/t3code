@@ -32,6 +32,7 @@ export interface FireBoxProps {
   readonly onSend: () => void;
   readonly onEscape: () => void;
   readonly onList: () => void;
+  readonly onRetryTranscription?: () => void;
   readonly newAction?: ReactNode;
 }
 
@@ -107,6 +108,16 @@ export function FireBox(props: FireBoxProps) {
         ) : entry.state === "transcribing" ? (
           <span role="status" className="text-xs whitespace-nowrap text-muted-foreground">
             <T>Transcribing…</T>
+          </span>
+        ) : entry.state === "untranscribed" && props.onRetryTranscription ? (
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-destructive-foreground"
+          >
+            <T>Transcription failed</T>
+            <InlineButton type="button" onClick={props.onRetryTranscription}>
+              <T>Retry</T>
+            </InlineButton>
           </span>
         ) : null}
         <div className="flex shrink-0 items-center gap-0.5">

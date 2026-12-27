@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
@@ -7,12 +8,14 @@ import { installFireTriggers, type FireBoxRequest } from "./box";
 import { FireSession, type OpenBox } from "./box/FireSession";
 import { prepareFirePanel } from "./box/FireSurface";
 import { useFireNotices } from "./box/notices";
+import { isDraftWorthKeeping, startFireDraftsLifecycle } from "./drafts";
 import { fireEntries, resolveFireEnvironmentId, useFireEntries } from "./outbox";
 import { createFireCaptures, type CaptureStatus } from "./outbox/captures";
 import { fireTransport, watchFireConnections } from "./outbox/client";
 import { startFireOutbox } from "./outbox/runner";
 import { pendingPicture } from "./outbox/store";
 import { useFireTranscriber } from "./outbox/transcribe";
+import { takeView } from "./view";
 
 export function FireHost() {
   const gt = useGT();
@@ -56,7 +59,14 @@ export function FireHost() {
         if (captureId) await captures.attached(captureId);
         return;
       }
-      if (current) await fireEntries.shelve(current.id);
+      if (current) {
+        const currentRow = fireEntries.record(current.id);
+        if (currentRow?.order === undefined && !isDraftWorthKeeping(current, currentRow)) {
+          await fireEntries.discard(current.id, captures.discard);
+        } else {
+          await fireEntries.shelve(current.id);
+        }
+      }
       const resume = entryId ?? fireEntries.current(Date.now())?.id;
       const environmentId = resolveFireEnvironmentId();
       if (!resume && !environmentId) {
@@ -64,7 +74,7 @@ export function FireHost() {
           type: "warning",
           title: gt`Choose a machine in Fire and forget settings.`,
         });
-        if (captureId) await window.desktopBridge?.discardCapture?.(captureId);
+        if (captureId) await captures.discard(captureId, true);
         return;
       }
       const panel = prepareFirePanel(gt`Fire and forget`);
@@ -78,7 +88,11 @@ export function FireHost() {
             input: { ...entry.input, context: { version: 1, records: [view] } },
           });
         }
-        if (picture) await fireEntries.updatePictures(entry.id, (items) => [...items, picture]);
+        if (picture) {
+          await fireEntries.updatePictures(entry.id, (items) =>
+            items.some((item) => item.id === picture.id) ? items : [...items, picture],
+          );
+        }
       }
       openId.current = entry.id;
       setBox({
@@ -93,7 +107,21 @@ export function FireHost() {
     },
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- own shortcut, IPC and outbox subscriptions on the authenticated main page, independently of the floating panel
+  const startFresh = useStableCallback(async (currentBox: OpenBox, fallbackEnv: EnvironmentId) => {
+    const environmentId = resolveFireEnvironmentId() ?? fallbackEnv;
+    setCapture(undefined);
+    const fresh = await fireEntries.create(environmentId, takeView(true));
+    openId.current = fresh.id;
+    setBox({
+      id: fresh.id,
+      presentation: 1,
+      panel: currentBox.panel,
+      opener: currentBox.opener,
+      openerSelection: currentBox.openerSelection,
+    });
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- own shortcut, IPC, outbox and draft reminder subscriptions on the authenticated main page, independently of the floating panel
   useEffect(() => {
     const stopCaptures = captures.listen();
     const outbox = startFireOutbox({
@@ -105,6 +133,13 @@ export function FireHost() {
       onWaiting,
       connections: watchFireConnections,
     });
+    const drafts = startFireDraftsLifecycle({
+      entries: fireEntries,
+      captures,
+      isOpen: (id) => openId.current === id,
+      onError,
+      ready: outbox.ready,
+    });
     let live = true;
     let pending = outbox.ready.catch(() => {});
     const stop = installFireTriggers(router, (request) => {
@@ -114,6 +149,7 @@ export function FireHost() {
       live = false;
       stop();
       stopCaptures();
+      drafts.stop();
       outbox.stop();
     };
   }, [captures, onError, onWaiting, present, router, transcribe]);
@@ -126,6 +162,7 @@ export function FireHost() {
       entry={entry}
       captures={captures}
       onError={onError}
+      onNew={() => startFresh(box, entry.environmentId)}
       onClose={() => {
         if (openId.current === entry.id) openId.current = undefined;
         setBox((current) => (current?.id === entry.id ? undefined : current));

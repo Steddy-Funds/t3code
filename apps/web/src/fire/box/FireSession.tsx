@@ -1,10 +1,13 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { SquarePenIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ComposerDictationLevel } from "~/components/chat/ComposerSpeechButton";
+import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { useVoiceTranscriptionDestination } from "~/speech/useEnvironmentSpeechInput";
 import { useTextFieldSpeech } from "~/speech/useTextFieldSpeech";
+import { isDraftWorthKeeping } from "../drafts/model";
 import { fireEntries, type FireEntry } from "../outbox";
 import { type CaptureStatus, type FireCaptures, pastedPicture } from "../outbox/captures";
 import { useFireTarget } from "../outbox/client";
@@ -27,12 +30,14 @@ export function FireSession({
   entry,
   captures,
   onClose,
+  onNew,
   onError,
 }: {
   readonly box: OpenBox;
   readonly entry: FireEntry;
   readonly captures: FireCaptures;
   readonly onClose: () => void;
+  readonly onNew: () => Promise<void>;
   readonly onError: (error: unknown) => void;
 }) {
   const gt = useGT();
@@ -154,14 +159,14 @@ export function FireSession({
     }
   }
 
-  function close(action: "send" | "escape" | "list" | "settings") {
+  function close(action: "send" | "escape" | "list" | "settings" | "new") {
     if (closing.current) return;
     closing.current = true;
     setBusy(true);
     return finish(action)
       .catch((error) => {
         onError(error);
-        if (action !== "send") onClose();
+        if (action !== "send" && action !== "new") onClose();
       })
       .finally(() => {
         closing.current = false;
@@ -169,7 +174,7 @@ export function FireSession({
       });
   }
 
-  async function finish(action: "send" | "escape" | "list" | "settings") {
+  async function finish(action: "send" | "escape" | "list" | "settings" | "new") {
     const session = voice.current;
     const firedAt = new Date().toISOString();
     const recording =
@@ -189,12 +194,37 @@ export function FireSession({
     if (action === "send") {
       const queued = await fireEntries.fire(id, firedAt);
       if (queued?.state === "draft") return;
-    } else await fireEntries.shelve(id);
+      onClose();
+      return;
+    }
+    const latest = fireEntries.record(id);
+    const shouldDrop =
+      latest !== undefined &&
+      latest.order === undefined &&
+      !isDraftWorthKeeping(latest.entry, latest);
+    if (shouldDrop) {
+      await fireEntries.discard(id, captures.discard);
+    } else if (action === "new") {
+      await fireEntries.shelve(id);
+    } else {
+      await fireEntries.pause(id);
+    }
+    if (action === "new") {
+      await onNew();
+      return;
+    }
     onClose();
     if (action === "list") window.dispatchEvent(new CustomEvent("t3:fire:open-list"));
     if (action === "settings") void navigate({ to: "/settings/voice" });
   }
   const escape = () => void close("escape");
+  const canStartNew =
+    !busy &&
+    (text.trim().length > 0 ||
+      entry.pictures.length > 0 ||
+      state.phase === "recording" ||
+      state.phase === "transcribing" ||
+      entry.state !== "draft");
   return (
     <FireSurface
       panel={box.panel}
@@ -249,6 +279,20 @@ export function FireSession({
           onSend={() => void close("send")}
           onEscape={escape}
           onList={() => void close("list")}
+          onRetryTranscription={() => void fireEntries.retry(id).catch(onError)}
+          newAction={
+            <Button
+              size="icon-sm"
+              variant="ghost-muted"
+              type="button"
+              disabled={!canStartNew}
+              aria-label={gt({ context: "verb, starts a new draft" })`New`}
+              title={gt({ context: "verb, starts a new draft" })`New`}
+              onClick={() => void close("new")}
+            >
+              <SquarePenIcon />
+            </Button>
+          }
         />
       )}
     </FireSurface>

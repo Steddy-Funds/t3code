@@ -7,6 +7,7 @@ import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "~/env";
 import { isLocalEnvironmentDisabled } from "~/localEnvironment";
+import { mailDeviceSettingsAtom } from "~/mailboxDevices";
 import { hasComputeSettingsAtom } from "~/state/compute";
 import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
@@ -89,6 +90,7 @@ export function useAvailableSettingsSearchItems() {
   const canChooseMailbox = useCanChooseMailbox();
   const canScreenMailbox = useCanScreenMailbox();
   const canNotifyMailbox = useCanNotifyMailbox();
+  const hasMailDevices = useAtomValue(mailDeviceSettingsAtom, (value) => value !== null);
   const hasSandboxSettings = useAtomValue(hasComputeSettingsAtom);
   const cloudLinkState = usePrimaryCloudLinkState().data;
   // Same fallback as the Connections row: older servers imply a tunnel from `linked`.
@@ -118,6 +120,7 @@ export function useAvailableSettingsSearchItems() {
     canChooseMailbox,
     canScreenMailbox,
     canNotifyMailbox,
+    hasMailDevices,
     hasSandboxSettings,
     hasFastWorktreeCheckoutEnvironment,
     hasAgentFeedbackEnvironment,

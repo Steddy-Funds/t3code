@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { Persistence } from "@t3tools/client-runtime/platform";
 import type { RpcSession, WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
 import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
 import {
@@ -20,9 +21,14 @@ import {
   type EnvironmentShellState,
 } from "@t3tools/client-runtime/state/shell";
 import {
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  authScopeResponse,
   EnvironmentId,
+  MailboxStorageError,
   ORCHESTRATION_PROTOCOL_VERSION,
   ProjectId,
   ProviderInstanceId,
@@ -31,6 +37,13 @@ import {
   WS_METHODS,
   WsRpcGroup,
   type AuthEnvironmentScope,
+  type DesktopMailPresence,
+  type MailDesktopPresence,
+  type MailDeviceRegistration,
+  type MailNotifications,
+  type MailRemoveDeviceInput,
+  type MailSetApnsKeyInput,
+  type MailSetDeviceEnabledInput,
   type MailPushSubscription,
   type MailPushUnsubscribeInput,
   type OrchestrationV2ShellSnapshot,
@@ -43,6 +56,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -55,6 +69,7 @@ import "~/index.css";
 import { APP_VERSION } from "~/branding";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import * as Runtime from "~/lib/runtime";
+import { desktopMailShownAtom, removeDevice, startDesktopMailSync } from "~/mailboxDevices";
 import {
   base64UrlToBytes,
   bytesToBase64Url,
@@ -62,7 +77,7 @@ import {
   type MailPushEnvironment,
 } from "~/mailboxPush";
 
-import { render } from "../../../test/render";
+import { fakeTimers, render, stubGlobal } from "../../../test/render";
 import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
 import { TooltipProvider } from "../ui/tooltip";
 import { MailboxSettings } from "./MailboxSettings";
@@ -91,6 +106,7 @@ interface TestEnvironmentInput {
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly mailboxScreening?: boolean;
   readonly mailboxPush?: boolean;
+  readonly notifications?: MailNotifications;
   readonly mailboxEnvironmentId?: EnvironmentId | null;
   readonly screenerThreadId?: ThreadId | null;
   readonly managedOrganization?: string;
@@ -274,7 +290,13 @@ function makePushEnv(overrides?: Partial<MailPushEnvironment>): {
   return { env, getActiveSubscription: () => activeSubscription };
 }
 
-function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
+function createSettingsHarness(
+  specs: ReadonlyArray<TestEnvironmentInput>,
+  registration?: { refuse?: number; skipEcho?: boolean },
+) {
+  const registrations: MailDeviceRegistration[] = [];
+  const heartbeats: MailDesktopPresence[] = [];
+  const keys: MailSetApnsKeyInput[] = [];
   const updates: Array<{
     readonly environmentId: EnvironmentId;
     readonly patch: ServerSettingsPatch;
@@ -356,7 +378,61 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
             Stream.map((config) => ({ version: 1 as const, type: "snapshot" as const, config })),
           );
 
+        const notifications = yield* SubscriptionRef.make<MailNotifications>(
+          spec.notifications ?? { devices: [], hasApnsKey: false },
+        );
         const handlers: Record<string, (input: never) => unknown> = {
+          [WS_METHODS.mailboxSubscribe]: () =>
+            spec.notifications === undefined
+              ? Stream.never
+              : SubscriptionRef.changes(notifications).pipe(
+                  Stream.map((current) => ({
+                    now: "2026-12-26T00:00:00.000Z",
+                    mails: [],
+                    counts: { open: 0, incoming: 0 },
+                    closedRevision: 0,
+                    stuck: [],
+                    newIcons: {},
+                    notifications: current,
+                  })),
+                ),
+          [WS_METHODS.mailboxRegisterDevice]: (input: MailDeviceRegistration) =>
+            Effect.suspend(() => {
+              registrations.push(input);
+              if (registrations.length <= (registration?.refuse ?? 0))
+                return Effect.fail(new MailboxStorageError({ operation: "desktop.register" }));
+              if (registration?.skipEcho || input.kind !== "desktop") return Effect.void;
+              return SubscriptionRef.update(notifications, (current) => {
+                return {
+                  ...current,
+                  devices: [
+                    ...current.devices.filter((device) => device.id !== input.id),
+                    { ...input, enabled: true, connected: true },
+                  ],
+                };
+              });
+            }),
+          [WS_METHODS.mailboxDesktopPresence]: (input: MailDesktopPresence) =>
+            Effect.sync(() => {
+              heartbeats.push(input);
+            }),
+          [WS_METHODS.mailboxSetDeviceEnabled]: ({ id, enabled }: MailSetDeviceEnabledInput) =>
+            SubscriptionRef.update(notifications, (current) => ({
+              ...current,
+              devices: current.devices.map((device) =>
+                device.id === id ? { ...device, enabled } : device,
+              ),
+            })),
+          [WS_METHODS.mailboxRemoveDevice]: ({ id }: MailRemoveDeviceInput) =>
+            SubscriptionRef.update(notifications, (current) => ({
+              ...current,
+              devices: current.devices.filter((device) => device.id !== id),
+            })),
+          [WS_METHODS.mailboxSetApnsKey]: (input: MailSetApnsKeyInput) =>
+            SubscriptionRef.update(notifications, (current) => {
+              keys.push(input);
+              return { ...current, hasApnsKey: input.key !== null };
+            }),
           [WS_METHODS.subscribeServerConfig]: subscribeServerConfig,
           [WS_METHODS.serverUpdateSettings]: ({ patch }: { readonly patch: ServerSettingsPatch }) =>
             Effect.gen(function* () {
@@ -530,8 +606,9 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
           JSON.stringify({
             authenticated: true,
             auth: AUTH,
-            scopes,
+            ...authScopeResponse(scopes),
             sessionMethod: "browser-session-cookie",
+            sessionId: "settings-session",
             expiresAt: "2099-01-01T00:00:00.000Z",
           }),
           { status: 200, headers: { "content-type": "application/json" } },
@@ -549,6 +626,9 @@ function createSettingsHarness(specs: ReadonlyArray<TestEnvironmentInput>) {
 
   return {
     layer,
+    registrations,
+    heartbeats,
+    keys,
     updates: () => updates,
     pushSubscribes: () => pushSubscribes,
     pushUnsubscribes: () => pushUnsubscribes,
@@ -579,6 +659,7 @@ async function renderMailboxSettings(
   );
   return {
     ...screen,
+    registry,
     async [Symbol.asyncDispose]() {
       await screen[Symbol.asyncDispose]();
       registry.dispose();
@@ -817,6 +898,214 @@ describe("MailboxSettings Screened by", () => {
     expect(harness.updates()).toEqual([
       { environmentId: STUDIO, patch: { mailbox: { screenerThreadId: STUDIO_THREAD } } },
     ]);
+  });
+});
+
+describe("mail notification devices", () => {
+  const session = {
+    environmentId: DESK,
+    label: "Desk",
+    primary: true,
+    httpBaseUrl: window.location.origin,
+    scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope, AuthSettingsWriteScope],
+    mailboxScreening: false,
+    mailboxPush: true,
+    notifications: {
+      hasApnsKey: false,
+      devices: [
+        {
+          id: "00000000-0000-4000-8000-000000000002",
+          kind: "iphone",
+          name: "Phone",
+          hasToken: true,
+          enabled: true,
+        },
+      ],
+    },
+  } as const;
+
+  it("offers browser push only with no enabled devices, and hides the owner key controls", async () => {
+    const harness = createSettingsHarness([
+      { ...session, scopes: [...session.scopes, AuthAccessWriteScope] },
+    ]);
+    using _http = harness.installHttp();
+    await using screen = await renderMailboxSettings(harness, makePushEnv().env);
+    const toggle = screen.getByRole("switch", { name: "Phone" });
+    const browser = screen.getByRole("heading", { name: "Notify me" });
+    await expect.element(toggle).toBeChecked();
+    await expect.element(screen.getByText("Needs a key")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add Apple push key" }).query()).toBeNull();
+    expect(browser.query()).toBeNull();
+    await userEvent.click(toggle);
+    await expect.element(toggle).not.toBeChecked();
+    await expect.element(browser).toBeVisible();
+    await userEvent.click(toggle);
+    await expect.element(toggle).toBeChecked();
+    expect(browser.query()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Remove Phone" }));
+    await expect.element(browser).toBeVisible();
+    expect(toggle.query()).toBeNull();
+  });
+
+  it("lets a subscribed browser turn alerts off while a phone is on", async () => {
+    const harness = createSettingsHarness([session]);
+    using _http = harness.installHttp();
+    const { env, getActiveSubscription } = makePushEnv();
+    await using screen = await renderMailboxSettings(harness, env);
+    const phone = screen.getByRole("switch", { name: "Phone" });
+    const browser = screen.getByRole("switch", { name: "Notify me" });
+    await userEvent.click(phone);
+    await expect.element(browser).toBeEnabled();
+    await userEvent.click(browser);
+    await expect.element(browser).toBeChecked();
+    await userEvent.click(phone);
+    await expect.element(phone).toBeChecked();
+    await expect.element(browser).toBeChecked();
+    await userEvent.click(browser);
+    await expect.element(browser).not.toBeInTheDocument();
+    expect(harness.pushUnsubscribes()).toHaveLength(1);
+    expect(getActiveSubscription()).toBeNull();
+  });
+
+  it("disables device controls while the mailbox is offline", async () => {
+    const harness = createSettingsHarness([session]);
+    using _http = harness.installHttp();
+    await using screen = await renderMailboxSettings(harness);
+    const toggle = screen.getByRole("switch", { name: "Phone" });
+    await expect.element(toggle).toBeEnabled();
+    harness.disconnect(DESK);
+    await expect.element(toggle).toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: "Remove Phone" })).toBeDisabled();
+    await expect.element(screen.getByText("The mailbox machine can't be reached.")).toBeVisible();
+  });
+
+  it("explains why a read-only connection cannot toggle a device", async () => {
+    const harness = createSettingsHarness([
+      { ...session, scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] },
+    ]);
+    using _http = harness.installHttp();
+    await using screen = await renderMailboxSettings(harness);
+    await expect.element(screen.getByRole("switch", { name: "Phone" })).toBeDisabled();
+    await expect
+      .element(screen.getByText("This connection can't change notifications on this machine."))
+      .toBeVisible();
+  });
+
+  it("retries registration after 1, 2 and 4 seconds and reports a lock before the row arrives", async () => {
+    const harness = createSettingsHarness([session], { refuse: 3, skipEcho: true });
+    using _http = harness.installHttp();
+    await using screen = await renderMailboxSettings(harness);
+    await expect.element(screen.getByRole("switch", { name: "Phone" })).toBeEnabled();
+    let report = (_presence: DesktopMailPresence) => {};
+    const presence = { name: "Studio", active: true };
+    using _bridge = stubGlobal("desktopBridge", {
+      onMailPresence: (listener: typeof report) => {
+        report = listener;
+        listener(presence);
+        return () => {};
+      },
+    });
+    using _timers = fakeTimers();
+    const stop = startDesktopMailSync(screen.registry);
+    try {
+      for (const [i, delay] of [1_000, 2_000, 4_000].entries()) {
+        await vi.advanceTimersByTimeAsync(delay - 1);
+        expect(harness.registrations).toHaveLength(i + 1);
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      expect(harness.registrations).toHaveLength(4);
+      report({ ...presence, active: false });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(harness.heartbeats).toEqual([{ id: harness.registrations[0]!.id, active: false }]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("sends a write-only Apple key and opens an empty form when replacing it", async () => {
+    const harness = createSettingsHarness([
+      {
+        ...session,
+        scopes: [...session.scopes, AuthAccessWriteScope, AuthProvidersManageScope],
+      },
+    ]);
+    using _http = harness.installHttp();
+    await using screen = await renderMailboxSettings(harness);
+    await userEvent.click(screen.getByRole("button", { name: "Add Apple push key" }));
+    const file = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const tooLarge = new File([new Uint8Array(8193)], "too-large.p8");
+    using read = vi.spyOn(tooLarge, "text");
+    await userEvent.upload(file, tooLarge);
+    const keyId = page.getByLabelText("Key ID");
+    const teamId = page.getByLabelText("Team ID");
+    await keyId.fill("K".repeat(10));
+    await teamId.fill("T".repeat(10));
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    await expect
+      .element(page.getByText("Could not save the Apple push key. Check the file and both IDs."))
+      .toBeVisible();
+    expect(harness.keys).toHaveLength(0);
+    expect(read).not.toHaveBeenCalled();
+    await userEvent.upload(file, new File(["example"], "example.p8"));
+    await expect
+      .element(page.getByText("Could not save the Apple push key. Check the file and both IDs."))
+      .not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Save" }));
+    const replace = screen.getByRole("button", { name: "Replace Apple push key" });
+    await expect.element(replace).toBeVisible();
+    expect(harness.keys).toHaveLength(1);
+    expect(Object.values(harness.keys[0]!.key!).every(Redacted.isRedacted)).toBe(true);
+    expect(screen.getByText("Needs a key").query()).toBeNull();
+    await userEvent.click(replace);
+    await expect.element(keyId).toHaveValue("");
+    await expect.element(teamId).toHaveValue("");
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("registers the install once and sends only presence on the next heartbeat", async () => {
+    const harness = createSettingsHarness([session]);
+    using _http = harness.installHttp();
+    await using screen = await renderMailboxSettings(harness);
+    let report = (_presence: DesktopMailPresence) => {};
+    const presence = { name: "Studio", active: true };
+    using _bridge = stubGlobal("desktopBridge", {
+      onMailPresence: (listener: typeof report) => {
+        report = listener;
+        listener(presence);
+        return () => {};
+      },
+    });
+    const stop = startDesktopMailSync(screen.registry);
+    try {
+      await expect.element(screen.getByRole("switch", { name: "Studio" })).toBeChecked();
+      const id = harness.registrations[0]!.id;
+      expect(screen.getByRole("button", { name: "Remove Studio" }).query()).toBeNull();
+      expect(harness.registrations).toEqual([{ kind: "desktop", id, ...presence }]);
+      report({ ...presence, active: false });
+      await vi.waitFor(() => expect(harness.heartbeats).toEqual([{ id, active: false }]));
+      expect(harness.registrations).toHaveLength(1);
+      screen.registry.set(desktopMailShownAtom, {
+        environmentId: DESK,
+        shown: [1, 2],
+        opened: [2],
+      });
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: false,
+          shown: [1, 2],
+          opened: [2],
+        }),
+      );
+      await runAtomCommand(screen.registry, removeDevice, { environmentId: DESK, input: { id } });
+      await expect.element(screen.getByRole("switch", { name: "Studio" })).not.toBeInTheDocument();
+      report(presence);
+      await expect.element(screen.getByRole("switch", { name: "Studio" })).toBeChecked();
+      expect(harness.registrations).toHaveLength(2);
+      expect(harness.registrations[1]).toEqual(harness.registrations[0]);
+    } finally {
+      stop();
+    }
   });
 });
 

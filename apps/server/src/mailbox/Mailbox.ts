@@ -67,8 +67,9 @@ import { forkParked } from "../serverActivation.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { fileHeaderMimeType } from "../workspace/fileHeaderMimeType.ts";
 import * as MailFiles from "./MailFiles.ts";
-import * as MailPush from "./MailPush.ts";
-import { stripNotificationMarkdown } from "./mailPushCrypto.ts";
+import * as MailApns from "./MailApns.ts";
+import * as MailDevices from "./MailDevices.ts";
+import { announceMail } from "./mailAnnouncements.ts";
 import {
   admitted,
   agentMessagesOf,
@@ -86,7 +87,6 @@ import {
   senderKindOf,
   standsStill,
   userSaidWith,
-  waitingOnAgent,
 } from "./mailRecord.ts";
 import { afterUserReply, makeReplyKinds, sameSubmittedReply, UNDO_TIME } from "./mailReplyKinds.ts";
 import * as MailScreener from "./MailScreener.ts";
@@ -108,7 +108,6 @@ const WAKE_TIME = Duration.seconds(30);
 const SCREENER_TIME = Duration.minutes(5);
 const RETRY_PAUSE = Duration.seconds(5);
 const LONGEST_NAP = Duration.minutes(1);
-const NOTICE_TIME = Duration.hours(1);
 const INTAKES_AT_ONCE = 4;
 const CLOSED_PAGE = 50;
 const FILE_HEADER_BYTES = 4_096;
@@ -125,6 +124,10 @@ export class Mailbox extends Context.Service<
   Mailbox,
   {
     readonly changes: Stream.Stream<MailboxSnapshot, MailboxError>;
+    readonly devices: Pick<
+      MailDevices.MailDevices["Service"],
+      "register" | "presence" | "disconnect" | "setEnabled" | "remove" | "setApnsKey"
+    >;
     readonly get: (input: MailInput) => Effect.Effect<MailDetail, MailNotFoundError | MailboxError>;
     readonly closed: (input: MailClosedInput) => Effect.Effect<MailClosedPage, MailboxError>;
     readonly reply: (
@@ -236,7 +239,7 @@ const make = Effect.gen(function* () {
   const outbox = yield* OutboxStore.OutboxStore;
   const writer = yield* MailWriter.MailWriter;
   const screener = yield* MailScreener.MailScreener;
-  const push = yield* MailPush.MailPush;
+  const devices = yield* MailDevices.MailDevices;
   const settings = yield* ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const home = yield* HostProcess.HomeDirectory;
@@ -268,6 +271,7 @@ const make = Effect.gen(function* () {
     for (const iconId of Object.keys(newIcons)) sentIcons.add(iconId);
     const mails = all.filter(({ status }) => status.state !== "closed");
     const closedWithWaitingReply = all.filter(({ status }) => status.state === "closed");
+    const { notifications } = yield* devices.current;
     return {
       now,
       mails,
@@ -277,6 +281,7 @@ const make = Effect.gen(function* () {
         open: mails.filter(mailNeedsAttention).length,
         incoming: mails.filter(({ status }) => status.state === "incoming").length,
       },
+      notifications,
       closedRevision,
       stuck,
     } satisfies MailboxSnapshot;
@@ -827,59 +832,7 @@ const make = Effect.gen(function* () {
     }).pipe(intakes.withPermit);
   });
 
-  const notify = Effect.fn("Mailbox.notify")(function* (
-    { eventId, mailId, reached: reachedBefore }: MailStore.PendingNotice,
-    now: IsoDateTime,
-  ) {
-    const { record, openCount } = yield* Effect.gen(function* () {
-      const { mails } = yield* store.inQueue;
-      return {
-        record: yield* store.load(mailId, now),
-        openCount: mails.filter(mailNeedsAttention).length,
-      };
-    }).pipe(store.read("mailbox.notify"));
-    if (record.standing.state !== "open" || waitingOnAgent(record) !== undefined) return false;
-    const { kind, title } = record.envelope.draft;
-    const agentMessages = agentMessagesOf(record);
-    const body =
-      agentMessages.length === 1 && record.written !== null
-        ? record.written.message
-        : (agentMessages.at(-1)?.body ?? "");
-    const { reached } = yield* push.notify(
-      {
-        mailId,
-        kind,
-        title: record.written?.title ?? title,
-        message: stripNotificationMarkdown(body),
-        openCount,
-      },
-      {
-        reached: reachedBefore,
-        onReached: (endpoint) =>
-          store
-            .noticeReached(eventId, endpoint)
-            .pipe(
-              store.keep("mailbox.noticeReached"),
-              logged("A device's announcement couldn't be noted."),
-              Effect.ignore,
-            ),
-      },
-    );
-    return reached + reachedBefore.length > 0;
-  });
-
-  const announce = Effect.fn("Mailbox.announce")(function* (notice: MailStore.PendingNotice) {
-    const now = yield* nowIso;
-    const isTimely = now <= isoAfter(notice.queuedAt, NOTICE_TIME);
-    const isNotified = isTimely && (yield* notify(notice, now));
-    yield* Effect.gen(function* () {
-      if (isNotified) yield* store.event(notice.mailId, "notified", now);
-      yield* store.noticeGiven(notice.eventId);
-    }).pipe(store.keep("mailbox.noticeGiven"));
-  });
-
   const beingTakenIn = new Set<MailId>();
-  let lastNotice = 0;
   const lookAround = Effect.gen(function* () {
     const isAllSettled = yield* settleDue;
     const waiting = yield* store.awaitingIntake.pipe(store.read("mailbox.awaitingIntake"));
@@ -896,15 +849,7 @@ const make = Effect.gen(function* () {
         Effect.forkScoped,
       );
     }
-    const notices = yield* store.noticesAfter(lastNotice).pipe(store.read("mailbox.notices"));
-    for (const notice of notices) {
-      lastNotice = notice.eventId;
-      yield* announce(notice).pipe(
-        logged("A new mail couldn't be announced."),
-        Effect.ignoreCause,
-        Effect.forkScoped,
-      );
-    }
+    yield* devices.expire;
     return isAllSettled ? Duration.zero : RETRY_PAUSE;
   });
 
@@ -917,7 +862,7 @@ const make = Effect.gen(function* () {
     const untilNext = next === null ? Number.POSITIVE_INFINITY : Date.parse(next) - Date.parse(now);
     const nap = Math.max(
       Duration.toMillis(shortest),
-      Math.min(untilNext, Duration.toMillis(LONGEST_NAP)),
+      Math.min(untilNext, yield* devices.untilExpiry, Duration.toMillis(LONGEST_NAP)),
     );
     if (nap > 0)
       yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(nap)));
@@ -935,7 +880,10 @@ const make = Effect.gen(function* () {
     }),
   );
 
+  yield* forkParked(announceMail);
+
   return Mailbox.of({
+    devices,
     changes,
     get,
     closed,
@@ -953,4 +901,5 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(Mailbox, make);
+export const layerWithApns = Layer.effect(Mailbox, make).pipe(Layer.provide(MailDevices.layer));
+export const layer = layerWithApns.pipe(Layer.provide(MailApns.layer));

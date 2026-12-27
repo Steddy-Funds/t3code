@@ -79,6 +79,8 @@ export interface MailNotice {
 export interface MailNoticeProgress {
   readonly reached: ReadonlyArray<string>;
   readonly onReached: (endpoint: string) => Effect.Effect<void>;
+  readonly stillWanted?: Effect.Effect<boolean>;
+  readonly retrying?: boolean;
 }
 
 export class MailPush extends Context.Service<
@@ -87,7 +89,7 @@ export class MailPush extends Context.Service<
     readonly notify: (
       notice: MailNotice,
       progress?: MailNoticeProgress,
-    ) => Effect.Effect<{ readonly reached: number }>;
+    ) => Effect.Effect<{ readonly reached: number; readonly retry?: boolean }>;
     readonly key: Effect.Effect<MailPushKey, MailboxError>;
     readonly subscribe: (
       sessionId: AuthSessionId,
@@ -203,6 +205,8 @@ const make = Effect.fn("MailPush.make")(function* (
     row: typeof PushRow.Type,
     notice: MailNotice,
     keyPair: VapidKeyPair,
+    stillWanted: Effect.Effect<boolean>,
+    retrying: boolean,
   ) {
     const endpointUrl = transport.parse(row.endpoint);
     const origin = parsePushOrigin(row.origin);
@@ -243,7 +247,11 @@ const make = Effect.fn("MailPush.make")(function* (
       return response.status;
     });
 
-    for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+    const retries = retrying ? 0 : retryDelays.length;
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      if (!(yield* stillWanted)) return false;
+      if (attempt > 0 && !(yield* isSessionActive(row.sessionId, yield* DateTime.now)))
+        return false;
       const outcome = yield* sendOnce().pipe(
         Effect.map((status) => ({ ok: true as const, status })),
         Effect.orElseSucceed(() => ({ ok: false as const })),
@@ -272,20 +280,14 @@ const make = Effect.fn("MailPush.make")(function* (
           }
           return false;
         }
-        if (attempt === retryDelays.length) {
-          yield* Effect.logWarning("Mailbox push delivery failed.", {
-            host: endpointUrl.hostname,
-            status: outcome.status,
-            attempts: attempt + 1,
-          });
-          return false;
-        }
-      } else if (attempt === retryDelays.length) {
+      }
+      if (attempt === retries) {
         yield* Effect.logWarning("Mailbox push delivery failed.", {
           host: endpointUrl.hostname,
+          ...(outcome.ok ? { status: outcome.status } : {}),
           attempts: attempt + 1,
         });
-        return false;
+        return "retry" as const;
       }
       const pause = retryDelays[attempt];
       if (pause !== undefined) {
@@ -367,7 +369,10 @@ const make = Effect.fn("MailPush.make")(function* (
 
   const notify: MailPush["Service"]["notify"] = Effect.fn("MailPush.notify")(function* (
     notice,
-    { reached: reachedBefore, onReached } = { reached: [], onReached: () => Effect.void },
+    { reached: reachedBefore, onReached, stillWanted = Effect.succeed(true), retrying = false } = {
+      reached: [],
+      onReached: () => Effect.void,
+    },
   ) {
     return yield* Effect.gen(function* () {
       const rawRows = yield* sql`
@@ -395,16 +400,21 @@ const make = Effect.fn("MailPush.make")(function* (
       const results = yield* Effect.forEach(
         activeRows,
         (row) =>
-          deliverOne(row, notice, keyPair).pipe(
+          deliverOne(row, notice, keyPair, stillWanted, retrying).pipe(
             Effect.catchDefect(() => Effect.succeed(false)),
-            Effect.tap((isReached) => (isReached ? onReached(row.endpoint) : Effect.void)),
+            Effect.tap((isReached) => (isReached === true ? onReached(row.endpoint) : Effect.void)),
           ),
         { concurrency: NOTIFY_CONCURRENCY },
       );
-      return { reached: results.filter(Boolean).length };
+      return {
+        reached: results.filter((result) => result === true).length,
+        ...(results.includes("retry") ? { retry: true } : {}),
+      };
     }).pipe(
       Effect.catch(() =>
-        Effect.logWarning("Mailbox push notify failed.").pipe(Effect.as({ reached: 0 })),
+        Effect.logWarning("Mailbox push notify failed.").pipe(
+          Effect.as({ reached: 0, retry: true }),
+        ),
       ),
       Effect.catchDefect(() =>
         Effect.logWarning("Mailbox push notify failed.").pipe(Effect.as({ reached: 0 })),

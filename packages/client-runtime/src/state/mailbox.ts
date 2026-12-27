@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  mailAgentName,
   type MailboxSettings,
   type MailboxSnapshot,
   type MailClosedPage,
@@ -109,9 +110,7 @@ export const machinesToTell = (
 ): ReadonlyArray<MailboxMachine> =>
   machines.filter(({ settings }) => settings.environmentId !== mailbox);
 
-export const mailAgentName = ({
-  claimed: { thread, client, model, machine },
-}: MailOrigin): string => thread?.title ?? client ?? model ?? machine;
+export { mailAgentName };
 
 export const mailMachine = ({ arrivedOver }: MailOrigin): string =>
   arrivedOver.via === "link" ? arrivedOver.linkName : arrivedOver.machine;

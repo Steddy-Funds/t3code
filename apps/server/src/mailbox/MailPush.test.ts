@@ -854,9 +854,18 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
           keys: { p256dh: brokenSub.p256dh, auth: Redacted.make(brokenSub.auth) },
         });
 
-        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0 });
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0, retry: true });
         expect(always503Hits).toBe(4);
         expect(pauses).toEqual([1000, 2000, 4000]);
+
+        pauses.length = 0;
+        yield* push.notify(sampleNotice(), {
+          reached: [],
+          onReached: () => Effect.void,
+          stillWanted: Effect.sync(() => always503Hits === 4),
+        });
+        expect(always503Hits).toBe(5);
+        expect(pauses).toEqual([1000]);
 
         const sql = Context.get(deps, SqlClient.SqlClient);
         const kept = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM mailbox_push`;
@@ -873,7 +882,7 @@ describe("MailPush service end-to-end against localhost HTTPS push service", () 
           origin: "https://box.tail1234.ts.net",
           keys: { p256dh: transportSub.p256dh, auth: Redacted.make(transportSub.auth) },
         });
-        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0 });
+        expect(yield* push.notify(sampleNotice())).toEqual({ reached: 0, retry: true });
         expect(pauses).toEqual([1000, 2000, 4000]);
         const keptAfterTransport = yield* sql<{ count: number }>`
           SELECT COUNT(*) AS count FROM mailbox_push

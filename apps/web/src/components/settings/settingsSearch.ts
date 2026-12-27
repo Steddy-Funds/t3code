@@ -84,6 +84,7 @@ export interface SettingsSearchItem {
   readonly mailboxOnly?: boolean;
   readonly mailboxScreeningOnly?: boolean;
   readonly mailboxNotifyOnly?: boolean;
+  readonly mailboxDevicesOnly?: boolean;
   readonly sandboxesOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
@@ -106,6 +107,7 @@ export interface SettingsSearchAvailability {
   readonly canChooseMailbox?: boolean;
   readonly canScreenMailbox?: boolean;
   readonly canNotifyMailbox?: boolean;
+  readonly hasMailDevices?: boolean;
   readonly hasSandboxSettings?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
@@ -2008,6 +2010,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("mail mailbox policy agent screener thread rules")],
   },
   {
+    id: "mailbox-devices",
+    mailboxDevicesOnly: true,
+    title: msg("Notification devices"),
+    to: "/settings/connections",
+    searchTerms: [msg("mail mailbox notifications desktop iPhone Apple push key APNs")],
+  },
+  {
     id: "mailbox-notify",
     mailboxNotifyOnly: true,
     title: msg("Notify me"),
@@ -2298,7 +2307,9 @@ export function filterAvailableSettingsSearchItems(
       (!item.mailboxOnly ||
         availability.canChooseMailbox === true ||
         availability.canScreenMailbox === true ||
-        availability.canNotifyMailbox === true) &&
+        availability.canNotifyMailbox === true ||
+        availability.hasMailDevices === true) &&
+      (!item.mailboxDevicesOnly || availability.hasMailDevices === true) &&
       (!item.mailboxScreeningOnly || availability.canScreenMailbox === true) &&
       (!item.mailboxNotifyOnly || availability.canNotifyMailbox === true) &&
       (!item.sandboxesOnly || availability.hasSandboxSettings === true) &&

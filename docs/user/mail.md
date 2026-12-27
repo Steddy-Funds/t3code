@@ -8,13 +8,30 @@ Open **Mail** at the top of the sidebar on web and desktop, or choose **Open mai
 palette. The number beside **Mail** counts the mails that wait for you. **Threads** takes you back to
 where you were.
 
-While T3 Code is open, arriving mail follows your notification settings in **Settings → General →
-Notifications**. Click a notification to open the mail. To hear about mail while T3 Code is closed,
-turn on **Notify me** in **Settings → Environments → Mail** in each browser you want it in. It needs T3
-Code over HTTPS, and on an iPhone or iPad T3 Code added to the Home Screen.
-
 A long first message is summarized for you. **Original message**, under the panel button at the top
 right, shows what the agent wrote.
+
+## Get mail alerts
+
+Open **Settings → Environments → Mail → Notification devices** to turn alerts on or off for
+each computer. Your choice stays in place when you sign in again. If you no longer use a
+computer, disconnect it and remove it from the list to forget that choice.
+
+The desktop app uses your preferences in **Settings → General → Notifications**. On a Mac,
+also turn on **Allow Notifications** for **T3 Code** in **System Settings → Notifications**.
+You can close the Mac window and still get alerts while T3 Code is running. Click an alert
+to bring the window back and open that mail. Opening or answering it clears the alert.
+
+While you're using a computer with mail alerts on, browser tabs stay quiet. After two minutes
+of inactivity, or as soon as you lock the screen or put the computer to sleep, it shows as
+**Away**. If mail is still waiting when you reconnect, the app alerts you to the newest three.
+The number beside **Mail** includes the rest.
+
+When all app devices are off or the list is empty, **Notify me** lets you sign up for browser
+alerts that work even after you close T3 Code. You'll need HTTPS. On an iPhone or iPad, add
+T3 Code to the Home Screen first. Browsers you've signed up can receive alerts when no
+enabled desktop is connected and no phone can take them. You can turn browser alerts off
+here even while app alerts are on.
 
 ## Answer a mail
 

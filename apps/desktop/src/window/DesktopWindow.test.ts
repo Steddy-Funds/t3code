@@ -1,10 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { DesktopSnapShotId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
@@ -58,6 +60,7 @@ import {
 } from "../preview/GuestProtocol.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
+import { watchMailPresence } from "./DesktopMailPresence.ts";
 
 const environmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
@@ -77,6 +80,8 @@ function makeFakeBrowserWindow() {
   let zoomLevel = 0;
   const webContents = {
     id: 1,
+    isCrashed: vi.fn(() => false),
+    ipc: { once: vi.fn(), removeListener: vi.fn() },
     session: {
       setPermissionRequestHandler: vi.fn(),
       availableSpellCheckerLanguages: ["en-GB", "en-US"],
@@ -355,7 +360,11 @@ function layerTest(input: {
         layerDesktopServerExposure,
         DesktopState.layer,
         layerElectronApp,
-        Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor)({ onSimpleEvent: () => Effect.void }),
+        Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor)({
+          onSimpleEvent: () => Effect.void,
+          getSystemIdleTime: Effect.succeed(0),
+          getSystemIdleState: () => Effect.succeed("active"),
+        }),
         Layer.succeed(ElectronMenu.ElectronMenu, {
           pasteAndMatchStyle: Effect.void,
           setApplicationMenu: () => Effect.void,
@@ -403,6 +412,169 @@ const captureOne = DesktopSnapShotId.make("11111111-1111-4111-8111-111111111111"
 const captureTwo = DesktopSnapShotId.make("22222222-2222-4222-8222-222222222222");
 
 describe("DesktopWindow", () => {
+  it.effect.each(["darwin", "linux", "win32"] as const)(
+    "keeps reporting from a hidden Mac window but leaves before a real close on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        const layer = layerTest({
+          platform,
+          window: fake.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        });
+        yield* Effect.gen(function* () {
+          const desktop = yield* DesktopWindow.DesktopWindow;
+          yield* desktop.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          fake.windowListeners.get("ready-to-show")?.();
+          fake.webContentsListeners.get("did-finish-load")!();
+          yield* TestClock.adjust(1);
+          const preventDefault = vi.fn();
+          fake.windowListeners.get("close")?.({ preventDefault });
+          yield* TestClock.adjust(1);
+          assert.lengthOf(preventDefault.mock.calls, 1);
+          if (platform === "darwin") {
+            assert.lengthOf(vi.mocked(fake.window.hide).mock.calls, 1);
+            yield* TestClock.adjust("30 seconds");
+            assert.lengthOf(
+              fake.send.mock.calls.filter(([name]) => name === "desktop:mail-presence"),
+              2,
+            );
+            assert.isFalse(fake.send.mock.calls.some(([name]) => name === "desktop:leave-mailbox"));
+          } else {
+            assert.isTrue(fake.send.mock.calls.some(([name]) => name === "desktop:leave-mailbox"));
+            assert.isEmpty(vi.mocked(fake.window.close).mock.calls);
+            yield* TestClock.adjust("1 second");
+            assert.lengthOf(vi.mocked(fake.window.close).mock.calls, 1);
+          }
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect(
+    "sends initial mail presence even if Electron still reports loading at did-finish-load",
+    () =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        vi.mocked(fake.window.webContents.isLoadingMainFrame).mockReturnValue(true);
+        const layer = layerTest({
+          window: fake.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+          createdWindowOptions: [],
+        });
+        yield* Effect.gen(function* () {
+          const windows = yield* DesktopWindow.DesktopWindow;
+          yield* windows.ensureMain;
+          assert.isEmpty(fake.send.mock.calls);
+          fake.webContentsListeners.get("did-finish-load")!();
+          yield* TestClock.adjust(1);
+          const sent = fake.send.mock.calls.filter(([name]) => name === "desktop:mail-presence");
+          assert.lengthOf(sent, 1);
+          assert.isTrue(sent[0]![1].active);
+          assert.isNotEmpty(sent[0]![1].name);
+          fake.windowListeners.get("closed")!();
+          yield* TestClock.adjust("1 minute");
+          assert.lengthOf(
+            fake.send.mock.calls.filter(([name]) => name === "desktop:mail-presence"),
+            1,
+          );
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect("queues reloads during publication and survives a failed presence sample", () =>
+    Effect.gen(function* () {
+      const sent = yield* Queue.unbounded<boolean>();
+      const resume = yield* Deferred.make<void>();
+      let calls = 0;
+      const loaded = yield* watchMailPresence((active) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(sent, active);
+          if (++calls === 1) yield* Deferred.await(resume);
+          if (calls === 2) return yield* Effect.die("renderer unavailable");
+        }),
+      );
+      loaded();
+      assert.isTrue(yield* Queue.take(sent));
+      loaded();
+      yield* Deferred.succeed(resume, undefined);
+      yield* TestClock.adjust(1);
+      assert.strictEqual(calls, 2);
+      loaded();
+      yield* TestClock.adjust(1);
+      assert.strictEqual(calls, 3);
+    }).pipe(
+      Effect.provide(
+        Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor)({
+          onSimpleEvent: () => Effect.void,
+          getSystemIdleTime: Effect.succeed(0),
+          getSystemIdleState: () => Effect.succeed("active"),
+        }),
+      ),
+    ),
+  );
+
+  it.effect(
+    "reports mail presence on load, idle transitions, lock, sleep and slow heartbeats",
+    () => {
+      const handlers = new Map<string, () => void>();
+      let idle = 119;
+      const power = Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor)({
+        onSimpleEvent: (name, notify) =>
+          Effect.sync(() => {
+            handlers.set(name, notify);
+          }),
+        getSystemIdleTime: Effect.sync(() => idle),
+        getSystemIdleState: () => Effect.succeed("active"),
+      });
+      return Effect.gen(function* () {
+        const reports = yield* Queue.unbounded<boolean>();
+        const loaded = yield* watchMailPresence((active) =>
+          Queue.offer(reports, active).pipe(Effect.asVoid),
+        );
+        loaded();
+        assert.isTrue(yield* Queue.take(reports));
+        idle = 120;
+        yield* TestClock.adjust("1 second");
+        assert.isFalse(yield* Queue.take(reports));
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(yield* Queue.size(reports), 0);
+        idle = 0;
+        yield* TestClock.adjust("5 seconds");
+        assert.isTrue(yield* Queue.take(reports));
+        yield* TestClock.adjust("29 seconds");
+        assert.strictEqual(yield* Queue.size(reports), 0);
+        yield* TestClock.adjust("1 second");
+        assert.isTrue(yield* Queue.take(reports));
+        handlers.get("lock-screen")!();
+        assert.isFalse(yield* Queue.take(reports));
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(yield* Queue.size(reports), 0);
+        handlers.get("suspend")!();
+        handlers.get("resume")!();
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* Queue.size(reports), 0);
+        handlers.get("unlock-screen")!();
+        assert.isTrue(yield* Queue.take(reports));
+        handlers.get("suspend")!();
+        assert.isFalse(yield* Queue.take(reports));
+        handlers.get("resume")!();
+        assert.isTrue(yield* Queue.take(reports));
+        loaded();
+        assert.isTrue(yield* Queue.take(reports));
+        yield* TestClock.adjust("28 seconds");
+        yield* TestClock.setTime(0);
+        handlers.get("resume")!();
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* Queue.size(reports), 0);
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* Queue.size(reports), 1);
+        assert.isTrue(yield* Queue.take(reports));
+      }).pipe(Effect.provide(power));
+    },
+  );
+
   it("restores bounds only when the window fits within a connected display", () => {
     const persistedBounds = { x: 2040, y: 80, width: 1320, height: 880 };
     const displays = [

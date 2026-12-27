@@ -1,5 +1,6 @@
 import type {
   DesktopBridge,
+  DesktopMailPresence,
   DesktopPreviewAnnotationVoiceEvent,
   DesktopPreviewFindResultEvent,
   DesktopPreviewOpenLinkEvent,
@@ -137,6 +138,20 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 // Toggling this setting relaunches the app; cache per window to avoid repeated sync IPC.
 let cachedLocalEnvironmentEnabled: boolean | undefined;
 
+let mailPresence: DesktopMailPresence | undefined;
+const mailPresenceListeners = new Set<(presence: DesktopMailPresence) => void | Promise<void>>();
+ipcRenderer.on(IpcChannels.MAIL_PRESENCE_CHANNEL, (_, value: DesktopMailPresence) => {
+  mailPresence = value;
+  for (const listener of mailPresenceListeners) listener(value);
+});
+ipcRenderer.on(IpcChannels.LEAVE_MAILBOX_CHANNEL, () => {
+  const away = mailPresence && { ...mailPresence, active: false };
+  mailPresence = away;
+  void Promise.allSettled(
+    away ? Array.from(mailPresenceListeners, async (listener) => listener(away)) : [],
+  ).then(() => ipcRenderer.send(IpcChannels.LEAVE_MAILBOX_CHANNEL));
+});
+
 contextBridge.exposeInMainWorld("desktopBridge", {
   connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
@@ -169,6 +184,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
+  },
+  onMailPresence: (listener) => {
+    mailPresenceListeners.add(listener);
+    if (mailPresence) listener(mailPresence);
+    return () => {
+      mailPresenceListeners.delete(listener);
+    };
   },
   onTrackpadScrollBegin: (listener) => {
     const handler = () => listener();

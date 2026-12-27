@@ -1,8 +1,16 @@
 import type { MailboxView } from "@t3tools/client-runtime/state/mailbox";
-import { EnvironmentId, MailId, type MailSummary } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSessionId,
+  type AuthSessionState,
+  EnvironmentId,
+  MailId,
+  type MailSummary,
+} from "@t3tools/contracts";
 import { type ClientSettingsPatch, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { AnyRouter } from "@tanstack/react-router";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -11,7 +19,9 @@ import {
   __setClientSettingsForTests,
   persistClientSettingsPatch,
 } from "~/hooks/useSettings";
+import { type DesktopMailAccess, desktopMailShownAtom, getDesktopId } from "~/mailboxDevices";
 import type { MailboxState } from "~/state/mailbox";
+import { environmentSession } from "~/state/session";
 
 import { stubGlobal } from "../../../test/render";
 import { toastManager } from "../ui/toast";
@@ -55,8 +65,10 @@ function mail(
 function ready(
   mails: ReadonlyArray<MailSummary>,
   environmentId: EnvironmentId = ONE,
-): MailboxState {
+  notifications?: MailboxView["notifications"],
+): Extract<MailboxState, { state: "ready" }> {
   const view: MailboxView = {
+    ...(notifications ? { notifications } : {}),
     now: "2026-12-25T12:00:00.000Z",
     mails,
     icons: {},
@@ -80,10 +92,41 @@ class TestNotification extends EventTarget {
   }
 }
 
-function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notifications" }) {
+function sessionFor(access: DesktopMailAccess): AsyncResult.AsyncResult<AuthSessionState, never> {
+  if (access === "pending") return AsyncResult.initial(true);
+  const scopes =
+    access === "allowed" ? [AuthOrchestrationOperateScope] : [AuthOrchestrationReadScope];
+  return AsyncResult.success({
+    authenticated: true,
+    auth: {
+      policy: "desktop-managed-local",
+      bootstrapMethods: [],
+      sessionMethods: ["bearer-access-token"],
+      sessionCookieName: "t3_session",
+    },
+    scopes,
+    permissions: scopes,
+    sessionId: AuthSessionId.make("session-1"),
+  });
+}
+
+function setup(
+  initialSettings: ClientSettingsPatch = { notificationMode: "notifications" },
+  initialAccess: DesktopMailAccess = "allowed",
+) {
   const stack = new DisposableStack();
   const registry = AtomRegistry.make();
+  const sessionAtom = Atom.make(sessionFor(initialAccess)).pipe(Atom.keepAlive);
+  stack.use(vi.spyOn(environmentSession, "sessionStateAtom").mockReturnValue(sessionAtom));
   const mailboxAtom = Atom.make<MailboxState>({ state: "loading" }).pipe(Atom.keepAlive);
+  const shown: number[] = [];
+  const opened: number[] = [];
+  stack.defer(
+    registry.subscribe(desktopMailShownAtom, (receipt) => {
+      if (receipt) shown.push(...receipt.shown);
+      if (receipt?.opened) opened.push(...receipt.opened);
+    }),
+  );
   const routeListeners = new Set<() => void>();
   const navigate = vi.fn(() => Promise.resolve());
   const playSound = vi.fn(async () => true);
@@ -118,12 +161,17 @@ function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notif
   } as unknown as AnyRouter;
 
   return {
+    shown,
+    opened,
     navigate,
     playSound,
     toastAdd,
     toastClose,
     setFocused: (next: boolean) => {
       focused = next;
+    },
+    setAccess: (next: DesktopMailAccess) => {
+      registry.set(sessionAtom, sessionFor(next));
     },
     start: () => {
       stack.defer(startMailNotifications(registry, router, mSource, { mailboxAtom, playSound }));
@@ -146,6 +194,203 @@ function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notif
 }
 
 describe("startMailNotifications", () => {
+  const bridge = {
+    onMailPresence: () => () => {},
+    onNotificationBadgeClear: () => () => {},
+  };
+  const assigned = (eventId: number) => {
+    const id = getDesktopId();
+    return ready([mail(MAIL_A, "A follow-up", { state: "open" })], ONE, {
+      devices: [
+        { kind: "desktop", id, name: "Studio", enabled: true, active: true, connected: true },
+      ],
+      hasApnsKey: false,
+      desktopNotices: [{ deviceId: id, mailId: MAIL_A, eventId }],
+    });
+  };
+
+  it("counts a follow-up as shown and opened only in the focused mail", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using app = setup();
+    app.start();
+    app.openMail(MAIL_A);
+    app.setFocused(true);
+    app.push(assigned(1));
+    await vi.waitFor(() => expect(app.shown).toEqual([1]));
+    expect(app.opened).toEqual([1]);
+    expect(TestNotification.sent).toHaveLength(0);
+    app.setFocused(false);
+    app.push(assigned(2));
+    await vi.waitFor(() => expect(app.shown).toEqual([1, 2]));
+    expect(app.opened).toEqual([1]);
+    expect(TestNotification.sent).toHaveLength(1);
+  });
+
+  it("repeats only the receipt when an already shown offer returns after reconnect", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using app = setup();
+    app.start();
+    const active = assigned(21);
+    app.push(active);
+    await vi.waitFor(() => expect(app.shown).toEqual([21]));
+    app.push({ ...active, away: "reconnecting" });
+    app.push(active);
+    await vi.waitFor(() => expect(app.shown).toEqual([21, 21]));
+    app.push({ ...active, away: "offline" });
+    app.push(
+      ready(active.view.mails, ONE, {
+        devices: [],
+        desktopNotices: [],
+        hasApnsKey: false,
+      }),
+    );
+    app.push(active);
+    await vi.waitFor(() => expect(app.shown).toEqual([21, 21, 21]));
+    expect(TestNotification.sent).toHaveLength(1);
+  });
+
+  it("waits for the session before falling back on desktop so arriving mail is shown once", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using app = setup(undefined, "pending");
+    const notifications = { devices: [], hasApnsKey: false, desktopNotices: [] };
+    app.push(ready([], ONE, notifications));
+    app.start();
+    app.push(ready([mail(MAIL_A, "A follow-up", { state: "open" })], ONE, notifications));
+    expect(TestNotification.sent).toHaveLength(0);
+    app.setAccess("allowed");
+    expect(TestNotification.sent).toHaveLength(0);
+    app.push(assigned(1));
+    await vi.waitFor(() => expect(app.shown).toEqual([1]));
+    expect(TestNotification.sent.map((item) => item.title)).toEqual(["A follow-up"]);
+  });
+
+  it("still alerts on new mail over a read-only desktop connection", () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using app = setup(undefined, "pending");
+    const notifications = { devices: [], hasApnsKey: false, desktopNotices: [] };
+    app.push(ready([], ONE, notifications));
+    app.start();
+    app.push(ready([mail(MAIL_A, "Read only", { state: "open" })], ONE, notifications));
+    expect(TestNotification.sent).toHaveLength(0);
+    app.setAccess("denied");
+    expect(TestNotification.sent.map((item) => item.title)).toEqual(["Read only"]);
+    expect(app.shown).toEqual([]);
+  });
+
+  it("on a server without receipts, only alerts on this desktop when enabled and in use", () => {
+    using _bridge = stubGlobal("desktopBridge", {
+      onMailPresence: () => () => {},
+      onNotificationBadgeClear: () => () => {},
+    });
+    using app = setup();
+    app.push(ready([], ONE, { devices: [], hasApnsKey: false }));
+    app.start();
+    const id = window.localStorage.getItem("t3.mailbox.desktopId")!;
+    expect(id).toBeTruthy();
+    const another = {
+      kind: "desktop" as const,
+      id: "00000000-0000-4000-8000-000000000003",
+      name: "Other",
+      active: true,
+      enabled: true,
+    };
+    const push = (enabled: boolean, active: boolean, title: string) => {
+      const arrived = mail(MAIL_A, title, { state: "open" });
+      const notifications = {
+        devices: [another, { ...another, id, name: "Here", enabled, active }],
+        hasApnsKey: false,
+      };
+      app.push(ready([], ONE, notifications));
+      app.push(ready([arrived], ONE, notifications));
+    };
+    push(false, true, "Disabled");
+    push(true, false, "Away");
+    push(true, true, "Here");
+    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Here"]);
+  });
+
+  it("on reconnect shows the newest three assigned mails once even on an idle desktop", async () => {
+    using _bridge = stubGlobal("desktopBridge", {
+      onMailPresence: () => () => {},
+      onNotificationBadgeClear: () => () => {},
+    });
+    using app = setup();
+    app.push(ready([], ONE, { devices: [], hasApnsKey: false }));
+    app.start();
+    const id = window.localStorage.getItem("t3.mailbox.desktopId")!;
+    const waiting = Array.from({ length: 6 }, (_, index) =>
+      mail(MailId.make(`00000000-0000-4000-8000-00000000000${index}`), `Mail ${index}`, {
+        state: "open",
+      }),
+    );
+    const state = ready(waiting, ONE, {
+      devices: [
+        { kind: "desktop", id, name: "Studio", enabled: true, active: false, connected: true },
+      ],
+      hasApnsKey: false,
+      desktopNotices: waiting.map(({ id: mailId }, index) => ({
+        mailId,
+        deviceId: index === 5 ? "somewhere-else" : id,
+        eventId: index + 1,
+      })),
+    });
+    app.push(state);
+    app.push({ ...state });
+    expect(TestNotification.sent.map(({ title }) => title).toSorted()).toEqual([
+      "Mail 2",
+      "Mail 3",
+      "Mail 4",
+    ]);
+    await vi.waitFor(() => expect(app.shown.toSorted()).toEqual([1, 2, 3, 4, 5]));
+    TestNotification.permission = "denied";
+    try {
+      app.push(
+        ready(waiting, ONE, {
+          devices: [
+            { kind: "desktop", id, name: "Studio", enabled: true, active: true, connected: true },
+          ],
+          hasApnsKey: false,
+          desktopNotices: [{ deviceId: id, mailId: waiting[5]!.id, eventId: 6 }],
+        }),
+      );
+      await app.patchSettings({ notificationMode: "notifications" });
+      expect(app.shown).not.toContain(6);
+    } finally {
+      TestNotification.permission = "granted";
+    }
+  });
+
+  it("keeps a tab quiet only for an active desktop, without replay on a switch", () => {
+    using app = setup();
+    const desktop = {
+      kind: "desktop" as const,
+      id: "00000000-0000-4000-8000-000000000003",
+      name: "Studio",
+      active: true,
+      enabled: true,
+    };
+    const phone = {
+      kind: "iphone" as const,
+      id: "00000000-0000-4000-8000-000000000004",
+      name: "Phone",
+      hasToken: true,
+      enabled: true,
+    };
+    const waiting = mail(MAIL_A, "Desktop", { state: "open" });
+    const second = mail(MAIL_B, "Phone", { state: "open" });
+    app.push(ready([]));
+    app.start();
+    app.push(ready([waiting], ONE, { devices: [desktop], hasApnsKey: true }));
+    app.push(ready([waiting, second], ONE, { devices: [phone], hasApnsKey: true }));
+    app.push(ready([waiting, second], ONE, { devices: [], hasApnsKey: false }));
+    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Phone"]);
+    app.push(ready([], ONE, { devices: [desktop], hasApnsKey: true }));
+    app.push(ready([waiting], ONE, { devices: [{ ...desktop, active: false }], hasApnsKey: true }));
+    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Phone", "Desktop"]);
+    expect(app.playSound).not.toHaveBeenCalled();
+    expect(app.toastAdd).not.toHaveBeenCalled();
+  });
+
   it("skips mail already waiting at startup, notifies on new mail, and opens it on click", () => {
     using app = setup();
     const existing = mail(MAIL_A, "Already waiting", { state: "open" });

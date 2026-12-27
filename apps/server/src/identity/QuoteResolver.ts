@@ -35,6 +35,7 @@ import {
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
+  formatContextPayloadForProvider,
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
@@ -437,7 +438,7 @@ const formatAnswerText = (
 
 const chipContentFromRecord = (record: ComposerContextRecord): string | undefined => {
   if ("payload" in record) {
-    return JSON.stringify(record.payload);
+    return formatContextPayloadForProvider(record);
   }
   switch (record.kind) {
     case "image":

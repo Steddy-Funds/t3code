@@ -138,6 +138,8 @@ export const SnoozePresetDay = Schema.Literals([
   "sunday",
 ]);
 export type SnoozePresetDay = typeof SnoozePresetDay.Type;
+const HHMMString = Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/));
+
 /** `after` wakes a fixed time from now. `at` wakes at a local time; a weekday is its next occurrence after today. */
 export const SnoozePresetSetting = Schema.Union([
   Schema.Struct({
@@ -147,7 +149,7 @@ export const SnoozePresetSetting = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("at"),
     day: SnoozePresetDay,
-    time: Schema.String.check(Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/)),
+    time: HHMMString,
   }),
 ]);
 export type SnoozePresetSetting = typeof SnoozePresetSetting.Type;
@@ -701,6 +703,11 @@ export const ClientSettingsSchema = Schema.Struct({
   language: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("en"))),
   fireEnvironmentId: Schema.NullOr(EnvironmentId).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  fireFromOtherApps: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  fireScreenshot: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  fireReminderAt: Schema.NullOr(HHMMString).pipe(
+    Schema.withDecodingDefault(Effect.succeed("18:00")),
   ),
   snapShotEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   snapShotIncludeAccessibility: Schema.Boolean.pipe(

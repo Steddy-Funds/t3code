@@ -31,6 +31,27 @@ import {
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
+
+it("adds fire defaults to saved SnapShot settings and keeps reminders off when disabled", () => {
+  const saved = {
+    snapShotEnabled: true,
+    snapShotIncludeAccessibility: false,
+    snapShotFlash: false,
+  };
+  expect(decodeClientSettings(saved)).toMatchObject({
+    ...saved,
+    fireFromOtherApps: true,
+    fireScreenshot: true,
+    fireReminderAt: "18:00",
+  });
+  const changed = { fireFromOtherApps: false, fireScreenshot: false, fireReminderAt: null };
+  expect(decodeClientSettings(encodeClientSettings(decodeClientSettings(changed)))).toMatchObject(
+    changed,
+  );
+  expect(decodeClientSettings({ fireReminderAt: "00:00" }).fireReminderAt).toBe("00:00");
+  expect(() => decodeClientSettings({ fireReminderAt: "24:00" })).toThrow();
+});
+
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
 const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);

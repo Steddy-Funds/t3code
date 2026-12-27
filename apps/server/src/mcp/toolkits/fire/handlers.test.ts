@@ -307,7 +307,7 @@ const layerAuth = EnvironmentAuth.layer.pipe(
 );
 
 it.effect(
-  "both fire RPCs reject issued sessions regardless of subject and accept paired clients",
+  "fire RPCs reject issued sessions regardless of subject and allow paired clients through",
   () =>
     Effect.gen(function* () {
       const auth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -321,6 +321,12 @@ it.effect(
         firedThreadId: input.threadId,
         deliveryId: (yield* readDelivery(input.threadId)).id,
         to: { environmentId: here, threadId },
+      };
+      const reminder = {
+        device: "desktop",
+        day: "2026-12-26",
+        at: "2026-12-26T18:00:00.000Z",
+        drafts: [],
       };
       const host = "127.0.0.1:3773";
       const url = `http://${host}/ws`;
@@ -356,6 +362,9 @@ it.effect(
           expect(yield* Effect.flip(handlers[WS_METHODS.fireSend](input))).toMatchObject({
             reason: "refused",
           });
+          expect(yield* Effect.flip(handlers[WS_METHODS.fireRemind](reminder))).toMatchObject({
+            reason: "refused",
+          });
           expect(yield* Effect.flip(handlers[WS_METHODS.fireMove](move))).toMatchObject({
             reason: "refused",
           });
@@ -366,6 +375,9 @@ it.effect(
         session: EnvironmentAuth.AuthenticatedSession,
       ) {
         const handlers = yield* fireHandlers(session);
+        expect(yield* Effect.flip(handlers[WS_METHODS.fireRemind](reminder))).toMatchObject({
+          reason: "unavailable",
+        });
         expect((yield* handlers[WS_METHODS.fireSend](input)).resumed).toBe(true);
         expect((yield* handlers[WS_METHODS.fireMove](move)).to.threadId).toBe(threadId);
       });

@@ -10,6 +10,13 @@ import {
   composerContextRecordsFromDraft,
   uploadedContextRecordFromDraft,
 } from "./composerContextPresentation";
+import { createContextPresentationRegistry } from "./contextPresentationRegistry";
+
+it("registers views in the composer and sent message context registries", async () => {
+  await import("./chat/UserMessageContextChips");
+  const registry = createContextPresentationRegistry({ handlers: [], fallback: () => null });
+  expect(registry.definition("view").capabilities.defaultDraftView).toBe("compact");
+});
 
 describe("composerContextRecordsFromDraft", () => {
   it("resolves existing queued attachments under their original wire context ids", () => {

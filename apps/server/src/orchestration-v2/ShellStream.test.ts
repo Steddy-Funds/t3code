@@ -376,6 +376,23 @@ describe("omitOlderSettledShells", () => {
   const omit = (threads: ReadonlyArray<OrchestrationV2ThreadShell>) =>
     omitOlderSettledShells({ threads, snapshotSequence: 7, now });
 
+  it("does not let recent fires displace ordinary settled rows, and still pages an all-fired shelf", () => {
+    const fires = Array.from({ length: 26 }, (_, index) =>
+      row(`fire-${index}`, index / 10, {
+        fired: {
+          messageId: MessageId.make(`message-${index}`),
+          firedAt: DateTime.formatIso(now),
+          deliveries: [],
+        },
+      }),
+    );
+    const regular = Array.from({ length: 5 }, (_, index) => row(`ordinary-${index}`, index + 3));
+    const mixed = omit([...fires, ...regular]);
+    expect(mixed.threads.filter((thread) => !thread.fired)).toEqual(regular);
+    expect(mixed.olderSettled.counts).toEqual([]);
+    expect(omit(fires).threads).toEqual(fires.slice(0, 25));
+  });
+
   it("keeps the 25 newest settled threads and counts the rest per project", () => {
     const sideChat = row("side-chat", 0, {
       lineage: {

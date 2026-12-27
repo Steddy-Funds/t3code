@@ -3388,9 +3388,9 @@ it.effect("the settlement worker settles a promoted thread's quiet run and a dem
   }).pipe(Effect.scoped, Effect.provide(layerSettlementWorker)),
 );
 
-it.effect(
-  "a completed fired thread waits for delivery, settles, and takes a normal follow-up",
-  () =>
+it.effect.each(["completed", "interrupted", "failed", "cancelled"] as const)(
+  "a %s fired thread waits for delivery, settles, and takes a normal follow-up",
+  (status) =>
     Effect.gen(function* () {
       const threads = yield* ProjectionStore.ProjectionStoreV2;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3424,7 +3424,7 @@ it.effect(
             type: "run.updated",
             runId: run.id,
             occurredAt: now,
-            payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+            payload: { ...run, status, startedAt: now, completedAt: now },
           },
         ],
       });

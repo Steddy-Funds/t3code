@@ -414,7 +414,7 @@ export const make = Effect.gen(function* () {
     if (threadId !== undefined) completedRunIds.delete(threadId);
     const settlesWithoutTimer = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
       thread.fired
-        ? thread.status === "completed" &&
+        ? ["completed", "interrupted", "failed", "cancelled"].includes(thread.status) &&
           thread.fired.deliveries.some((delivery) => delivery.state === "sent")
         : settlesAsChild(thread) ||
           (thread.latestRunQuiet === true && thread.latestRunId === completedRunId);

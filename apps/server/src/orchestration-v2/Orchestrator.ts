@@ -20980,15 +20980,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         const { delivery, replaces, leftRunning } = command;
         const previous = thread.fired.deliveries.find((item) => item.id === delivery.id);
-        if (previous && previous.state !== "held") break;
+        if (previous && previous.state !== "held" && !leftRunning) break;
         const deliveries = thread.fired.deliveries.map((item) => {
+          if (leftRunning) {
+            return item.id === replaces && item.movedTo === delivery.id
+              ? { ...item, leftRunning }
+              : item;
+          }
           if (item.id === delivery.id) return delivery;
           if (item.id !== replaces || delivery.state !== "sent") return item;
           return {
             ...item,
             state: "moved" as const,
             movedTo: delivery.id,
-            ...(leftRunning && { leftRunning }),
           };
         });
         if (!previous) deliveries.push(delivery);

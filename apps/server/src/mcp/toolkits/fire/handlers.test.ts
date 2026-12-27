@@ -1,5 +1,11 @@
 import { expect, it } from "@effect/vitest";
-import { type AuthClientMetadata, ThreadId, WS_METHODS } from "@t3tools/contracts";
+import {
+  type AuthClientMetadata,
+  CommandId,
+  MessageId,
+  ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import { McpSchema, McpServer } from "effect/ai";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -22,6 +28,7 @@ import {
   testLayer,
 } from "../../../fire/Fire.testkit.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
+import { OrchestratorV2 } from "../../../orchestration-v2/Orchestrator.ts";
 import { fireHandlers } from "../../../wsHandlers/fire.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../McpInvocationContext.ts";
@@ -139,6 +146,49 @@ it.effect(
         to: { title: "Another thread" },
       });
       expect(inactive.isError).toBe(true);
+      const orchestrator = yield* OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.stop",
+        threadId: input.threadId,
+        commandId: CommandId.make("end-first-run"),
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        threadId: input.threadId,
+        commandId: CommandId.make("agent-request"),
+        messageId: MessageId.make("agent-request"),
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: threadId,
+        text: "Deliver it again.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const run = (yield* threads.getThreadShell(input.threadId))?.activeRunId;
+      expect(run).toBeTruthy();
+      const again = yield* call(fired, "t3_fire_deliver", { to, focus: "export" });
+      expect(again.isError).toBe(true);
+      expect((yield* threads.getThreadProjection(threadId)).messages).toHaveLength(1);
+      yield* orchestrator.dispatch({
+        type: "thread.stop",
+        threadId: input.threadId,
+        commandId: CommandId.make("end-agent-run"),
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        threadId: input.threadId,
+        commandId: CommandId.make("follow-up"),
+        messageId: MessageId.make("follow-up"),
+        createdBy: "user",
+        creationSource: "mobile",
+        text: "Also send the export part to this thread.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      expect(
+        (yield* call(fired, "t3_fire_deliver", { to, focus: "export" })).structuredContent,
+      ).toMatchObject({ state: "sent" });
+      expect((yield* threads.getThreadProjection(threadId)).messages).toHaveLength(2);
     }).pipe(Effect.provide(layer)),
 );
 

@@ -9,6 +9,7 @@ import {
   type FireReceiveInput,
   type FireReceiveResult,
   type FireResult,
+  isProviderNativeSubagentThread,
   MessageId,
   type OrchestrationV2ConversationMessage,
   type ProjectId,
@@ -119,6 +120,10 @@ export const make = Effect.gen(function* () {
     const thread = yield* shell(threadId);
     if (thread.fired) return yield* refused("A fired thread cannot receive a fired message.");
     if (thread.archivedAt !== null) return yield* refused("Choose a thread that isn't archived.");
+    if (isProviderNativeSubagentThread(thread)) return yield* refused("This thread is read-only.");
+    if (thread.handoff?.state === "departing" || thread.handoff?.state === "departed") {
+      return yield* refused(`This thread is moving or has moved to ${thread.handoff.label}.`);
+    }
     return thread;
   });
 
@@ -473,7 +478,9 @@ export const make = Effect.gen(function* () {
   ) {
     yield* orchestrator.dispatch({
       type: "thread.fire.record",
-      commandId: CommandId.make(`server:fire:record:${delivery.id}:${delivery.state}`),
+      commandId: CommandId.make(
+        `server:fire:record:${delivery.id}:${leftRunning ? "left-running" : delivery.state}`,
+      ),
       threadId,
       delivery,
       ...(replaces && { replaces }),

@@ -127,7 +127,6 @@ const make = Effect.gen(function* () {
     previous: FireDelivery,
     movedTo: ThreadPlace,
   ) {
-    if (!previous.started || previous.state !== "sent") return false;
     const result = yield* (
       previous.to.environmentId === here
         ? threads.retire({ threadId: previous.to.threadId, deliveryId: previous.id, movedTo })
@@ -141,11 +140,30 @@ const make = Effect.gen(function* () {
     return result.leftRunning;
   });
 
+  const finishMove = Effect.fn("Fire.finishMove")(function* (
+    attempt: Attempt,
+    source: Source,
+    delivery: FireDelivery,
+  ) {
+    const previous = source.fired.deliveries.find((item) => item.id === attempt.replaces);
+    if (
+      previous?.started &&
+      !previous.leftRunning &&
+      (previous.state === "sent" || previous.movedTo === delivery.id)
+    ) {
+      const retired = yield* Effect.result(retire(source, previous, delivery.to));
+      if (Result.isFailure(retired)) return;
+      if (retired.success) yield* threads.record(attempt.source, delivery, previous.id, true);
+    }
+    yield* outbox.remove(delivery.id);
+  });
+
   const complete = Effect.fn("Fire.complete")(function* (attempt: Attempt, source: Source) {
     const { id, replaces } = attempt;
     const current = source.fired.deliveries.find((item) => item.id === id);
     if (current && current.state !== "held") {
-      yield* outbox.remove(id);
+      if (attempt.received && replaces) yield* finishMove(attempt, source, current);
+      else yield* outbox.remove(id);
       return current;
     }
     const focus = focusOf(attempt, source.message);
@@ -170,11 +188,9 @@ const make = Effect.gen(function* () {
     }
     const delivered = { ...attempt, received: received.success };
     const delivery = deliveryOf(delivered, focus, "sent");
-    const previous = source.fired.deliveries.find((item) => item.id === replaces);
     if (!attempt.received) yield* outbox.save(delivered);
-    const leftRunning = previous ? yield* retire(source, previous, delivery.to) : false;
-    yield* threads.record(attempt.source, delivery, replaces, leftRunning);
-    yield* outbox.remove(id);
+    yield* threads.record(attempt.source, delivery, replaces);
+    yield* finishMove(delivered, source, delivery);
     return delivery;
   });
 
@@ -193,8 +209,8 @@ const make = Effect.gen(function* () {
           ),
         );
         if (!source) return "all_arrived" as const;
-        const result = yield* complete(attempt, source);
-        return result.state === "held" ? ("held" as const) : ("all_arrived" as const);
+        yield* complete(attempt, source);
+        return (yield* outbox.get(id)) ? ("held" as const) : ("all_arrived" as const);
       }),
     );
   });

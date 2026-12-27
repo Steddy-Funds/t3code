@@ -2,8 +2,10 @@ import { type FireError, type FireReceiveInput, OrchestratorMcpFailure } from "@
 import * as Effect from "effect/Effect";
 
 import { Fire } from "../../../fire/Fire.ts";
+import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { unavailable } from "../../threadAccess.ts";
 import { FireToolkit } from "./tools.ts";
 
 const denied = (message: string) =>
@@ -13,9 +15,9 @@ const failure = (error: FireError) =>
     code:
       error.reason === "not-found"
         ? "thread_not_found"
-        : error.reason === "refused"
-          ? "invalid_request"
-          : "orchestration_error",
+        : error.reason === "unavailable"
+          ? "orchestration_error"
+          : "invalid_request",
     message: error.detail,
   });
 
@@ -30,11 +32,32 @@ const linked = Effect.gen(function* () {
 const make = Effect.gen(function* () {
   const fire = yield* Fire;
   return {
-    t3_fire_deliver: McpToolAccess.actsAsCaller((input) =>
+    t3_fire_deliver: McpToolAccess.actsAsCaller((input, activeRunId) =>
       Effect.gen(function* () {
         const { thread } = yield* McpInvocationContext.McpInvocationContext;
-        if (!thread?.fired)
+        if (!thread?.fired || !activeRunId)
           return yield* denied("Only the agent in a fired thread can deliver it.");
+        const threads = yield* ThreadManagementService;
+        const { runs } = yield* threads
+          .getThreadRecords(thread.threadId, ["runs"], { runIds: [activeRunId] })
+          .pipe(Effect.mapError(unavailable));
+        const id = runs.find((run) => run.id === activeRunId)?.userMessageId;
+        const message =
+          id &&
+          (yield* threads
+            .getMessagesById(thread.threadId, [id])
+            .pipe(Effect.mapError(unavailable))).get(id);
+        if (
+          !message ||
+          message.createdBy !== "user" ||
+          (message.creationSource !== "web" && message.creationSource !== "mobile") ||
+          message.context?.guest ||
+          message.context?.editedByAgent ||
+          message.scheduledTaskId ||
+          message.notification
+        ) {
+          return yield* denied("Only a turn started by the user can deliver a fired message.");
+        }
         return yield* fire.deliver(thread.threadId, input).pipe(Effect.mapError(failure));
       }),
     ),

@@ -1,15 +1,23 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
-import { FireDeliveryId, FireReceiveResult, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  FireDeliveryId,
+  FireReceiveResult,
+  MessageId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { sha256Hex, signedBlock } from "@t3tools/shared/signedText";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { IdentityRoster } from "../identity/IdentityRoster.ts";
 import * as Signing from "../identity/signing.testkit.ts";
@@ -156,7 +164,7 @@ it.effect.each([true, false])(
               const altered = {
                 ...repeated,
                 deliveryId: id,
-                fired: { by: sender, deliveryId: id },
+                fired: { by: sender, deliveryId: id, note: "Do this here." },
               };
               yield* Effect.flip(call({ ...altered, focus: "invented" }));
               yield* Effect.flip(
@@ -178,6 +186,7 @@ it.effect.each([true, false])(
                 text: input.text.replace("Please", "please"),
               });
               expect(alteredRecord.fired).toBeUndefined();
+              expect(alteredMessage.text).not.toContain(altered.fired.note);
               const withFile = yield* Signing.signed(person, {
                 ...signature.statement,
                 files: [{ name: "image.png", sha256: sha256Hex("image") }],
@@ -230,6 +239,133 @@ it.effect.each([true, false])(
     ),
 );
 
+const linkedServices = Layer.merge(
+  NodeHttpServer.layerTest,
+  DocumentText.layer.pipe(
+    Layer.provideMerge(baseLayer()),
+    Layer.provide(Layer.succeed(PeerLinks.LoopbackHost, (host) => host === "localhost")),
+  ),
+);
+const parkedFire = Fire.layer.pipe(
+  Layer.provide(Layer.succeed(ServerActivation, Effect.never)),
+  Layer.fresh,
+);
+
+it.effect("a linked thread that has moved refuses delivery instead of holding it forever", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const remote = yield* otherMachine();
+      const threadId = yield* Effect.gen(function* () {
+        const seed = fireInput("seed");
+        yield* (yield* Fire.Fire).send(seed);
+        const target = yield* startTarget(seed.threadId);
+        const projectId = (yield* remote.threads.getThreadShell(target))!.projectId;
+        yield* (yield* OrchestratorV2).dispatch({
+          type: "thread.handoff.update",
+          commandId: CommandId.make("moving"),
+          threadId: target,
+          expected: null,
+          handoff: {
+            state: "departing",
+            handoffId: "moved",
+            environmentId: here,
+            label: "Local",
+            projectId,
+          },
+        });
+        return target;
+      }).pipe(Effect.provide(remote.runtime));
+      const input = fireInput();
+      const fire = yield* Fire.Fire;
+      yield* fire.send(input);
+      const result = yield* fire
+        .deliver(input.threadId, { to: { environmentId: office.environmentId, threadId } })
+        .pipe(Effect.result);
+      expect(result._tag).toBe("Failure");
+      expect(yield* (yield* DeliveryOutbox.make).waiting).toEqual([]);
+      expect((yield* remote.threads.getThreadProjection(threadId)).messages).toHaveLength(0);
+    }),
+  ).pipe(Effect.provide(parkedFire.pipe(Layer.provideMerge(linkedServices)))),
+);
+
+it.effect.each([false, true])(
+  "a move succeeds while the original machine sleeps and finishes retiring on restart, user wrote = %s",
+  (wrote) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const remote = yield* otherMachine();
+        const input = fireInput();
+        const outbox = yield* DeliveryOutbox.make;
+        const { first, move, moved } = yield* Effect.gen(function* () {
+          const fire = yield* Fire.Fire;
+          yield* fire.send(input);
+          yield* fire.deliver(input.threadId, {
+            to: { environmentId: office.environmentId, title: "Import" },
+          });
+          const first = yield* readDelivery(input.threadId);
+          const chosen = yield* startTarget(input.threadId);
+          const move = {
+            firedThreadId: input.threadId,
+            deliveryId: first.id,
+            to: { environmentId: here, threadId: chosen },
+          };
+          yield* Ref.set(remote.peer.asleep, true);
+          const moving = yield* fire.move(move).pipe(Effect.forkScoped);
+          yield* Queue.take(remote.peer.unanswered);
+          yield* TestClock.adjust("3 seconds");
+          const moved = yield* Fiber.join(moving);
+          expect(moved.state).toBe("sent");
+          expect(yield* readDelivery(input.threadId)).toMatchObject({
+            state: "moved",
+            movedTo: moved.id,
+          });
+          expect(yield* fire.move(move)).toEqual(moved);
+          expect(yield* outbox.waiting).toEqual([moved.id]);
+          return { first, move, moved };
+        }).pipe(Effect.provide(parkedFire));
+        const remoteOrchestrator = Context.get(remote.runtime, OrchestratorV2);
+        if (wrote)
+          yield* remoteOrchestrator.dispatch({
+            type: "message.dispatch",
+            threadId: first.to.threadId,
+            commandId: CommandId.make("reply"),
+            messageId: MessageId.make("reply"),
+            createdBy: "user",
+            creationSource: "mobile",
+            text: "Keep working here.",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+        yield* Ref.set(remote.peer.asleep, false);
+        yield* Effect.gen(function* () {
+          const fire = yield* Fire.Fire;
+          const events = wrote ? yield* OrchestratorV2 : remoteOrchestrator;
+          yield* events.streamDomainEventsFrom(0).pipe(
+            Stream.filter((event) =>
+              wrote
+                ? event.type === "thread.metadata-updated" &&
+                  event.threadId === input.threadId &&
+                  event.payload.fired?.deliveries[0]?.leftRunning === true
+                : event.type === "thread.metadata-updated" &&
+                  event.threadId === first.to.threadId &&
+                  event.payload.settledAt !== null,
+            ),
+            Stream.runHead,
+          );
+          expect(yield* fire.move(move)).toEqual(moved);
+          expect(yield* outbox.waiting).toEqual([]);
+        }).pipe(Effect.provide(Layer.fresh(Fire.layer)));
+        expect((yield* readDelivery(input.threadId)).leftRunning === true).toBe(wrote);
+        expect((yield* remote.threads.getThreadShell(first.to.threadId))?.settledAt !== null).toBe(
+          !wrote,
+        );
+        expect(
+          (yield* (yield* ThreadManagementService).getThreadProjection(move.to.threadId)).messages,
+        ).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(linkedServices)),
+);
+
 it.effect.each([true, false])(
   "restarts with a sleeping destination and delivers only to the same link, unlinked = %s",
   (unlink) =>
@@ -256,14 +392,7 @@ it.effect.each([true, false])(
           expect(held.state).toBe("held");
           expect(yield* outbox.waiting).toEqual([held.id]);
           expect(JSON.stringify(yield* outbox.get(held.id))).not.toContain("check the export");
-        }).pipe(
-          Effect.provide(
-            Fire.layer.pipe(
-              Layer.provide(Layer.succeed(ServerActivation, Effect.never)),
-              Layer.fresh,
-            ),
-          ),
-        );
+        }).pipe(Effect.provide(parkedFire));
         yield* Ref.set(remote.peer.asleep, false);
         if (unlink) yield* (yield* PeerLinks.PeerLinks).unlink(office.environmentId);
         yield* Effect.gen(function* () {
@@ -281,17 +410,7 @@ it.effect.each([true, false])(
           }
         }).pipe(Effect.provide(Layer.fresh(Fire.layer)));
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.merge(
-          NodeHttpServer.layerTest,
-          DocumentText.layer.pipe(
-            Layer.provideMerge(baseLayer()),
-            Layer.provide(Layer.succeed(PeerLinks.LoopbackHost, (host) => host === "localhost")),
-          ),
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(linkedServices)),
 );
 
 it.effect.each([true, false])(
@@ -315,6 +434,8 @@ it.effect.each([true, false])(
         expect((yield* fire.deliver(extra.threadId, { to })).state).toBe("sent");
         const original = yield* remote.threads.getThreadProjection(first.to.threadId);
         expect(original.messages).toHaveLength(2);
+        expect(first.to.messageId).toBe(original.messages[0]?.id);
+        expect((yield* readDelivery(extra.threadId)).to.messageId).toBe(original.messages[1]?.id);
         for (const [index, message] of original.messages.entries()) {
           const wanted = index ? extra.text : input.text;
           expect(message.createdBy).toBe("agent");

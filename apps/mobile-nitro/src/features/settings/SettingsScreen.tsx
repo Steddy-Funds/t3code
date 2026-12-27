@@ -137,7 +137,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "OverflowIssues":
       return "overflow-issues";
     case "OverflowUsage":
-      return "overflow-usage";
+    case "UsageAccount":
+      return "usage";
     default:
       return null;
   }
@@ -490,6 +491,19 @@ function settingsSections(input: {
     {
       rows: [
         {
+          id: "usage",
+          icon: NAVIGATION_TAB_ICONS.usage,
+          title: m(NAVIGATION_TAB_SETTINGS_LABELS.usage),
+          terms: [
+            msg({ context: "settings search keyword" })`usage limits`,
+            msg({ context: "usage view tab, subscription limits" })`Limits`,
+            msg({ context: "settings search keyword" })`quota`,
+            msg({ context: "usage view tab" })`Cost`,
+            msg({ context: "usage view tab" })`Tokens`,
+          ],
+          open: openPage("OverflowUsage"),
+        },
+        {
           id: "maintenance",
           icon: "arrow.clockwise",
           title: m(msg("Maintenance")),
@@ -574,7 +588,7 @@ export function SettingsScreen() {
   const overflowTabs = overflowNavigationTabs(
     preferences.navigationTabOrder,
     preferences.hiddenNavigationTabs,
-  );
+  ).filter((tab) => tab !== "usage");
   const accountLabel = !accountLoaded
     ? m(msg("Checking"))
     : account === null

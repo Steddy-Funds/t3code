@@ -25,6 +25,7 @@ type PanelSession = {
 };
 
 let panel: PanelSession | undefined;
+let activePanelSurfaces = 0;
 
 export async function prepareFirePanel(title: string): Promise<PanelSession | undefined> {
   const bridge = window.desktopBridge;
@@ -133,11 +134,17 @@ export function FireSurface(props: {
     };
   }, [current, onClose, presentation, textareaRef]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dismiss the native window only when leaving the surface, not when appending another capture
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dismiss the native window only when no mounted FireSurface owns it (switching via New keeps it visible)
   useLayoutEffect(() => {
     if (!current) return;
+    activePanelSurfaces += 1;
     return () => {
-      if (!current.child.closed) void current.bridge.hideFirePanel(PANEL_NAME).catch(() => {});
+      activePanelSurfaces -= 1;
+      queueMicrotask(() => {
+        if (activePanelSurfaces === 0 && !current.child.closed) {
+          void current.bridge.hideFirePanel(PANEL_NAME).catch(() => {});
+        }
+      });
     };
   }, [current]);
 

@@ -32,6 +32,7 @@ export interface FireBoxProps {
   readonly onSend: () => void;
   readonly onEscape: () => void;
   readonly onList: () => void;
+  readonly onRetryTranscription?: () => void;
   readonly newAction?: ReactNode;
 }
 
@@ -107,6 +108,16 @@ export function FireBox(props: FireBoxProps) {
         ) : entry.state === "transcribing" ? (
           <span role="status" className="text-xs whitespace-nowrap text-muted-foreground">
             <T>Transcribing…</T>
+          </span>
+        ) : entry.state === "untranscribed" && props.onRetryTranscription ? (
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-destructive-foreground"
+          >
+            <T>Transcription failed</T>
+            <Button size="xs" variant="outline" type="button" onClick={props.onRetryTranscription}>
+              <T>Retry</T>
+            </Button>
           </span>
         ) : null}
         <div className="flex shrink-0 items-center gap-0.5">
@@ -185,28 +196,24 @@ export function FireBox(props: FireBoxProps) {
       <footer className="flex items-end gap-2 px-3.5 pt-2 pb-3.5">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           {details ? <ViewChip {...details} /> : null}
-          {entry.pictures.length > 0 ? (
-            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-              {entry.pictures.map((picture) => (
-                <PicturePill
-                  key={picture.id}
-                  picture={picture}
-                  dimmed={legacyServer && Boolean(picture.source || picture.captureId)}
-                  preview={preview === picture.id}
-                  onPreview={(open) =>
-                    setPreview((current) =>
-                      open ? picture.id : current === picture.id ? null : current,
-                    )
-                  }
-                  onToggle={() => props.onToggle(picture)}
-                  onRemove={() => {
-                    if (preview === picture.id) setPreview(null);
-                    props.onRemove(picture);
-                  }}
-                />
-              ))}
-            </div>
-          ) : null}
+          {entry.pictures.map((picture) => (
+            <PicturePill
+              key={picture.id}
+              picture={picture}
+              dimmed={legacyServer && Boolean(picture.source || picture.captureId)}
+              preview={preview === picture.id}
+              onPreview={(open) =>
+                setPreview((current) =>
+                  open ? picture.id : current === picture.id ? null : current,
+                )
+              }
+              onToggle={() => props.onToggle(picture)}
+              onRemove={() => {
+                if (preview === picture.id) setPreview(null);
+                props.onRemove(picture);
+              }}
+            />
+          ))}
           {props.captureStatus === "permission" ? (
             <span className="inline-flex h-9 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground sm:h-8">
               <T>No screenshot</T>

@@ -69,8 +69,10 @@ export function LocalFireRow({
         await editWaitingEntry(entry.id);
         close();
       } else {
-        const result = await fireEntries[action](entry.id);
-        if (action === "remove" && result !== false) onDeleted(entry.id);
+        await fireEntries[action](entry.id);
+        if (action === "remove" && fireEntries.record(entry.id)?.entry.deletedAt) {
+          onDeleted(entry.id);
+        }
       }
     } catch (reason) {
       report(reason);

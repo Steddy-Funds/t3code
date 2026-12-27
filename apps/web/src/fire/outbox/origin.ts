@@ -22,7 +22,7 @@ function localThreads() {
       const since = Date.now() - 24 * 60 * 60_000;
       for (const [id, item] of Object.entries(value)) {
         const origin = readOrigin(item);
-        if (origin && origin.at >= since) threads.set(id, origin);
+        if (origin && origin.at > since) threads.set(id, origin);
       }
     }
   } catch {
@@ -39,11 +39,19 @@ function save(threads: ReadonlyMap<string, Origin>) {
   }
 }
 
+function readExistingTabId(): string | null {
+  try {
+    return typeof sessionStorage !== "undefined" ? sessionStorage.getItem(TAB_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
 function readTabId() {
   const id = randomUUID();
   try {
     const current = sessionStorage.getItem(TAB_KEY);
-    const opener: Window | null = window.opener;
+    const opener: Window | null = typeof window !== "undefined" ? window.opener : null;
     if (current && (!opener || opener.sessionStorage.getItem(TAB_KEY) !== current)) return current;
     sessionStorage.setItem(TAB_KEY, id);
   } catch {
@@ -53,26 +61,33 @@ function readTabId() {
 }
 
 let tabId: string | undefined;
+let listeningPagehide = false;
 function currentTabId() {
   if (tabId) return tabId;
   const id = readTabId();
   tabId = id;
-  window.addEventListener("pagehide", () => {
-    const threads = localThreads();
-    let owned = false;
-    for (const [key, origin] of threads) {
-      if (origin.tabId !== id) continue;
-      threads.set(key, { at: origin.at });
-      owned = true;
-    }
-    if (owned) save(threads);
-  });
+  if (!listeningPagehide && typeof window !== "undefined") {
+    listeningPagehide = true;
+    window.addEventListener("pagehide", () => {
+      const threads = localThreads();
+      let owned = false;
+      for (const [key, origin] of threads) {
+        if (origin.tabId !== id) continue;
+        threads.set(key, { at: origin.at });
+        owned = true;
+      }
+      if (owned) save(threads);
+    });
+  }
   return id;
 }
 
 export function isLocallyFiredThread(threadId: ThreadId) {
   const origin = localThreads().get(threadId);
-  return !!origin && (origin.tabId === undefined || origin.tabId === currentTabId());
+  if (!origin) return false;
+  if (origin.tabId === undefined) return true;
+  const current = readExistingTabId() ?? tabId;
+  return current !== undefined && current !== null && origin.tabId === current;
 }
 
 export function markLocallyFiredThread(threadId: ThreadId, firedAt: string) {

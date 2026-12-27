@@ -122,20 +122,20 @@ export function createFireCaptures(
       (latest) => {
         const position = latest.findIndex((item) => item.captureId === id);
         if (position < 0) return latest;
-        if (duplicate && latest[position - 1]?.id === previous?.id)
-          return latest.filter((item) => item.captureId !== id);
-        const next = latest.slice();
-        next[position] = picture;
-        if (repeat && next[position + 1]?.id === following?.id) next.splice(position + 1, 1);
-        return next;
+        const before =
+          duplicate && latest[position - 1]?.id === previous?.id ? latest[position - 1] : undefined;
+        const after =
+          repeat && latest[position + 1]?.id === following?.id ? latest[position + 1] : undefined;
+        const kept = after?.hidden ? after : (before ?? after ?? picture);
+        const start = before ? position - 1 : position;
+        const end = after ? position + 2 : position + 1;
+        return [...latest.slice(0, start), kept, ...latest.slice(end)];
       },
       "capture",
     );
     if (saved?.pictures.some((item) => item.captureId === id && !item.pendingCapture)) {
       await bridge.acknowledgeCapture?.(id);
     } else await discard(id);
-    if (repeat && following?.captureId && !saved?.pictures.some((item) => item.id === following.id))
-      await discard(following.captureId);
     status(entry.id, undefined);
   }
 

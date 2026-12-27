@@ -1,4 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailAgentName, mailQueue } from "@t3tools/client-runtime/state/mailbox";
 import {
@@ -31,6 +32,7 @@ import {
 import {
   type EnvironmentId,
   MAIL_REPLY_MAX_CHARS,
+  MAIL_REPLY_MAX_FILES,
   type MailAnswer,
   type MailComment,
   type MailDetail,
@@ -62,9 +64,10 @@ import {
   useIsAnyMailSending,
 } from "../mailSend";
 import { mailKey } from "../mailStorage";
-import { type MailUpload, stopMailUpload, useMailUploadsByMail } from "../mailUploads";
+import type { LocalMailUploadFile } from "../mailUpload";
+import { addMailFiles, type MailUpload, stopMailUpload, useMailUploadsByMail } from "../mailUploads";
 import { useMailboxAway } from "../useMailboxAway";
-import { readMailTurn } from "../useMailReply";
+import { type MailReplyNotice, readMailTurn } from "../useMailReply";
 import {
   readBundleRowActions,
   setBundleRowAction,
@@ -317,6 +320,7 @@ export function useMailBundle(
 
   const [shownSeqByMail, setShownSeqByMail] = useState<Readonly<Record<string, number>>>({});
   const [rawBlocker, setRawBlocker] = useState<RawBundleBlocker | null>(null);
+  const [notice, setNotice] = useState<MailReplyNotice | null>(null);
   const [expandedMailIds, setExpandedMailIds] = useState<ReadonlySet<MailId>>(() => new Set());
   const [commentingMailIds, setCommentingMailIds] = useState<ReadonlySet<MailId>>(() => new Set());
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
@@ -943,6 +947,33 @@ export function useMailBundle(
     }));
   };
 
+  const addRowFiles = (mailId: MailId, filesToAdd: ReadonlyArray<LocalMailUploadFile>) => {
+    if (!canReply || sending || isAnyMailSending(environmentId, mailIds) || filesToAdd.length === 0) {
+      return;
+    }
+    const row = rows.find(({ summary }) => summary.id === mailId);
+    if (row?.detail == null || !row.usersTurn) return;
+    const latestFiles = readMailDraft({ environmentId, mailId }, row.detail).files;
+    if (latestFiles.length + row.uploads.length + filesToAdd.length > MAIL_REPLY_MAX_FILES) {
+      setNotice({
+        tone: "danger",
+        message: gt`${{ count: MAIL_REPLY_MAX_FILES }} files is the most for one message. Send it in two.`,
+      });
+      return;
+    }
+    setNotice(null);
+    clearBlockerForMail(mailId);
+    addMailFiles({ environmentId, mailId }, row.detail.messages, filesToAdd, (file, error) => {
+      const detail = errorDisplayMessage(error, m);
+      setNotice({
+        tone: "danger",
+        message: detail
+          ? `${gt`"${{ name: file.name }}" couldn't be attached`}: ${detail}`
+          : gt`"${{ name: file.name }}" couldn't be attached`,
+      });
+    });
+  };
+
   const stopRowUpload = (mailId: MailId, upload: MailUpload) => {
     stopMailUpload({ environmentId, mailId }, upload);
   };
@@ -1249,6 +1280,9 @@ export function useMailBundle(
     canReply,
     sending,
     awayReason,
+    notice,
+    dismissNotice: () => setNotice(null),
+    setNoticeError: (message: string) => setNotice({ tone: "danger", message }),
     composerText,
     composerLimitError,
     setComposerText,
@@ -1281,6 +1315,7 @@ export function useMailBundle(
     setRowAction,
     removeRowComments,
     putBackRowComments,
+    addRowFiles,
     removeRowFile,
     stopRowUpload,
     showRowWaiting,

@@ -1,3 +1,4 @@
+import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailMachine } from "@t3tools/client-runtime/state/mailbox";
 import {
   isSingleInlineRowQuestion,
@@ -21,6 +22,7 @@ import {
   type MailProjectIcon,
   type MailReply,
   type OpenMailQuestion,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import * as Equal from "effect/Equal";
@@ -41,11 +43,19 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
+import {
+  pickComposerFiles,
+  pickComposerMedia,
+  type ComposerMediaSource,
+} from "../../../lib/composerImages";
 import { useStableCallback } from "../../../lib/useStableCallback";
+import { useEnvironmentPresentation } from "../../../state/presentation";
+import { ComposerAttachmentButton } from "../../threads/ComposerAttachmentButton";
 import { MailCardPresetIcon } from "../cards/MailCardPreview";
 import { findMailCardForComment, useOptionalMailCards } from "../cards/MailCardsContext";
 import { MailCardsProvider } from "../cards/MailCardsProvider";
 import { MailCommentEditorsProvider, useMailCommentSettlement } from "../mailCommentEditor";
+import { toUploadFiles } from "../MailComposer";
 import { LinkAccessWaitLine, mailLinkAccessWaits, MailUserMessage } from "../MailConversation";
 import { registerMailDraftEditor, saveMailDraft } from "../mailDraft";
 import { MailIcon } from "../MailIcon";
@@ -155,6 +165,12 @@ function BundleItemRowContent(props: {
   const isCommenting = control.commentingMailIds.has(mailId);
   const locked = !control.canReply || control.sending;
   const disabled = locked || !row.usersTurn;
+  const { presentation } = useEnvironmentPresentation(control.environmentId);
+  const maxUploadBytes =
+    presentation?.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes ??
+    PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+  const supportsFiles =
+    presentation?.serverConfig?.environment.capabilities.fileAttachments !== undefined;
   const isQuestionDisabled = (question: OpenMailQuestion) =>
     locked || row.detail === null || !canAnswerMailQuestion(row.detail, question);
   const canShowOriginal = row.detail?.written != null;
@@ -193,12 +209,36 @@ function BundleItemRowContent(props: {
   const mailTitleDir = textDirection(mailTitle);
   const showNote = row.note !== "" || isCommenting;
   const noteDisabled = disabled || !control.hasLoadedOnce || row.detail === null;
+  const attachDisabled = disabled || row.detail === null;
+  const attachLabel = gt`Attach file for ${{ agent: row.agent }}`;
   const hasRowNoteOrComments = row.note !== "" || row.draft.comments.length > 0;
+  const hasRowFiles = filesWithoutMarkedCopies(row.draft).length > 0 || row.uploads.length > 0;
   const policyAgentLabel = gt`Policy agent`;
   const stackControls =
-    (containerWidth > 0 && containerWidth < 340) ||
+    (containerWidth > 0 && containerWidth < (inlineQuestion !== null ? 420 : 300)) ||
     fontScale >= 1.3 ||
     (inlineCard !== undefined && inlineQuestion !== null);
+
+  const handlePickMedia = async (source: ComposerMediaSource) => {
+    const picked = await pickComposerMedia({
+      source,
+      existingCount: row.draft.files.length + row.uploads.length,
+      maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
+    });
+    if (picked.error) control.setNoticeError(picked.error);
+    const ready = toUploadFiles(picked.attachments);
+    if (ready.length > 0) control.addRowFiles(mailId, ready);
+  };
+
+  const handlePickFiles = async () => {
+    const picked = await pickComposerFiles({
+      existingCount: row.draft.files.length + row.uploads.length,
+      maxBytes: maxUploadBytes,
+    });
+    if (picked.error) control.setNoticeError(picked.error);
+    const ready = toUploadFiles(picked.files);
+    if (ready.length > 0) control.addRowFiles(mailId, ready);
+  };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the per-row note input when toggled open
   useEffect(() => {
@@ -332,6 +372,34 @@ function BundleItemRowContent(props: {
                   }
                 />
               </Pressable>
+              <ComposerAttachmentButton
+                accessibilityLabel={attachLabel}
+                disabled={attachDisabled}
+                supportsFiles={supportsFiles}
+                onPickMedia={handlePickMedia}
+                onPickFiles={handlePickFiles}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={attachLabel}
+                  accessibilityState={{ selected: hasRowFiles, disabled: attachDisabled }}
+                  disabled={attachDisabled}
+                  hitSlop={4}
+                  className={cn(
+                    "size-9 items-center justify-center rounded-xl border",
+                    hasRowFiles
+                      ? "border-primary/40 bg-primary/10"
+                      : "border-transparent bg-transparent active:bg-subtle",
+                    attachDisabled && "opacity-45",
+                  )}
+                >
+                  <SymbolView
+                    name="paperclip"
+                    size={15}
+                    tintColorClassName={hasRowFiles ? "accent-primary" : "accent-icon-muted"}
+                  />
+                </Pressable>
+              </ComposerAttachmentButton>
               {inlineQuestion !== null ? (
                 <View
                   accessibilityRole="radiogroup"

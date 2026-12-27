@@ -16,6 +16,7 @@ const MEDIA_MENU_ACTIONS: MenuAction[] = [
 const FILES_MENU_ACTION: MenuAction = { id: "files", title: msg("Choose Files"), image: "folder" };
 
 export function ComposerAttachmentButton(props: {
+  readonly accessibilityLabel?: string;
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly supportsFiles?: boolean;
@@ -27,7 +28,7 @@ export function ComposerAttachmentButton(props: {
   const m = useMessages();
   const { scale } = useAndroidControlSizing();
   const { camera, captureMedia } = useComposerCamera();
-  const label = props.children ? gt`Add image` : gt`Add attachment`;
+  const label = props.accessibilityLabel ?? (props.children ? gt`Add image` : gt`Add attachment`);
   const button = props.children ?? (
     <Pressable
       accessibilityLabel={label}

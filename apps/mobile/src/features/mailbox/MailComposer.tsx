@@ -52,7 +52,7 @@ import { isMailSending } from "./mailSend";
 import type { LocalMailUploadFile } from "./mailUpload";
 import type { MailReplyControl } from "./useMailReply";
 
-function toUploadFiles(
+export function toUploadFiles(
   attachments: ReadonlyArray<DraftComposerAttachment>,
 ): ReadonlyArray<LocalMailUploadFile> {
   return attachments.flatMap((attachment): ReadonlyArray<LocalMailUploadFile> => {

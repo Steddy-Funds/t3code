@@ -1,3 +1,4 @@
+import type { MenuAction } from "@react-native-menu/menu";
 import { mailCommentPlace } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
@@ -6,6 +7,7 @@ import {
   MAIL_REPLY_MAX_CHARS,
   type MailComment,
   type MailId,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { markdownProseDirection, textDirection } from "@t3tools/shared/textDirection";
@@ -23,11 +25,22 @@ import { ComposerActionButton } from "../../../components/ComposerToolbar";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Menu } from "../../../components/ui/Menu";
+import { Notice } from "../../../components/ui/Notice";
+import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
 import { assetImageCacheKey } from "../../../lib/assetImageSource";
 import { cn } from "../../../lib/cn";
+import {
+  pickComposerFiles,
+  pickComposerMedia,
+  type ComposerMediaSource,
+} from "../../../lib/composerImages";
 import { useImageAssetUrlState } from "../../../state/assets";
+import { useEnvironmentPresentation } from "../../../state/presentation";
 import { ComposerActionRow } from "../../threads/ComposerActionRow";
+import { useComposerCamera } from "../../threads/ComposerCamera";
 import { useReaderClock } from "../../threads/useMessageTimeFormatter";
+import { toUploadFiles } from "../MailComposer";
 import { useMailTextCommentLabel } from "../MailTextComments";
 import type { BundleCommentEntry, BundleFileEntry, MailBundleControl } from "./useMailBundle";
 
@@ -43,6 +56,8 @@ export function MailBundleComposer(props: {
 }) {
   const gt = useGT();
   const chrome = useComposerChrome();
+  const { scale } = useAndroidControlSizing();
+  const { camera, captureMedia } = useComposerCamera();
   const clock = useReaderClock();
   const { control, onScrollToRow } = props;
   const {
@@ -53,6 +68,7 @@ export function MailBundleComposer(props: {
     canReply,
     sending,
     awayReason,
+    notice,
     composerText,
     composerLimitError,
     yesAllPlan,
@@ -62,6 +78,100 @@ export function MailBundleComposer(props: {
 
   const locked = sending || !canReply;
   const editorLocked = locked || !hasLoadedOnce;
+  const { presentation } = useEnvironmentPresentation(environmentId);
+  const maxUploadBytes =
+    presentation?.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes ??
+    PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+  const supportsFiles =
+    presentation?.serverConfig?.environment.capabilities.fileAttachments !== undefined;
+  const anyRowAttachable = rows.some((row) => row.detail !== null && row.usersTurn);
+  const attachDisabled = editorLocked || !anyRowAttachable;
+
+  const attachRowActions: MenuAction[] = rows.map((row) => {
+    const rowDisabled = locked || !row.usersTurn || row.detail === null;
+    const rowTitle = row.detail?.title ?? row.summary.title;
+    const subactions: MenuAction[] = [
+      {
+        id: `camera:${row.summary.id}`,
+        title: supportsFiles ? gt`Take Photo or Video` : gt`Take Photo`,
+        image: "camera",
+      },
+      {
+        id: `photos:${row.summary.id}`,
+        title: gt`Photo Library`,
+        image: "photo",
+      },
+      ...(supportsFiles
+        ? [
+            {
+              id: `files:${row.summary.id}`,
+              title: gt`Choose Files`,
+              image: "folder",
+            } satisfies MenuAction,
+          ]
+        : []),
+    ];
+    return {
+      id: `row:${row.summary.id}`,
+      title: `${row.index + 1}. ${row.agent}`,
+      subtitle: rowTitle,
+      ...(rowDisabled ? { attributes: { disabled: true } } : { subactions }),
+    };
+  });
+
+  const handleAttachMedia = async (mailId: MailId, source: ComposerMediaSource) => {
+    const row = rows.find(({ summary }) => summary.id === mailId);
+    if (row?.detail == null || !row.usersTurn) return;
+    const picked = await pickComposerMedia({
+      source,
+      existingCount: row.draft.files.length + row.uploads.length,
+      maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
+    });
+    if (picked.error) control.setNoticeError(picked.error);
+    const ready = toUploadFiles(picked.attachments);
+    if (ready.length > 0) control.addRowFiles(mailId, ready);
+  };
+
+  const handleAttachFiles = async (mailId: MailId) => {
+    const row = rows.find(({ summary }) => summary.id === mailId);
+    if (row?.detail == null || !row.usersTurn) return;
+    const picked = await pickComposerFiles({
+      existingCount: row.draft.files.length + row.uploads.length,
+      maxBytes: maxUploadBytes,
+    });
+    if (picked.error) control.setNoticeError(picked.error);
+    const ready = toUploadFiles(picked.files);
+    if (ready.length > 0) control.addRowFiles(mailId, ready);
+  };
+
+  const handleAttachMenuAction = (eventId: string) => {
+    const separator = eventId.indexOf(":");
+    if (separator <= 0) return;
+    const kind = eventId.slice(0, separator);
+    const mailId = eventId.slice(separator + 1) as MailId;
+    if (kind === "camera") void handleAttachMedia(mailId, { captureMedia });
+    else if (kind === "photos") void handleAttachMedia(mailId, "library");
+    else if (kind === "files") void handleAttachFiles(mailId);
+  };
+
+  const attachLabel = gt`Attach file to a row`;
+  const attachButton = (
+    <Pressable
+      accessibilityLabel={attachLabel}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: attachDisabled }}
+      disabled={attachDisabled}
+      className="size-[44px] shrink-0 items-center justify-center rounded-full active:opacity-70 disabled:opacity-50"
+    >
+      <SymbolView
+        name="paperclip"
+        size={Math.round((chrome.controlSize === "large" ? 22 : 18) * scale)}
+        weight="regular"
+        tintColorClassName="accent-icon"
+        type="monochrome"
+      />
+    </Pressable>
+  );
 
   const yesAllAction: ComposerAction | null =
     yesAllPlan === null
@@ -123,6 +233,15 @@ export function MailBundleComposer(props: {
         className="w-full gap-2 self-center"
         style={props.contentMaxWidth ? { maxWidth: props.contentMaxWidth } : undefined}
       >
+        {notice !== null ? (
+          <Notice
+            message={notice.message}
+            tone={notice.tone}
+            icon={notice.tone === "danger" ? "exclamationmark.triangle" : "info.circle"}
+            onDismiss={control.dismissNotice}
+          />
+        ) : null}
+
         <BundleCommentStrip control={control} trailing={questionCount} />
         {control.comments.length > 0 ? null : questionCount}
 
@@ -180,6 +299,21 @@ export function MailBundleComposer(props: {
           ) : null}
 
           <View className="flex-row items-end gap-1">
+            {camera}
+            {locked ? null : attachDisabled ? (
+              attachButton
+            ) : (
+              <Menu
+                title={gt`Attach file to…`}
+                accessible
+                accessibilityLabel={attachLabel}
+                accessibilityRole="button"
+                actions={attachRowActions}
+                onPressAction={({ nativeEvent }) => handleAttachMenuAction(nativeEvent.event)}
+              >
+                {attachButton}
+              </Menu>
+            )}
             <TextInput
               multiline
               maxLength={MAIL_REPLY_MAX_CHARS}

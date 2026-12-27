@@ -19,6 +19,7 @@ import {
   EnvironmentId,
   IsoDateTime,
   MAIL_REPLY_MAX_CHARS,
+  MAIL_REPLY_MAX_FILES,
   type MailBundle,
   type MailCombinedAnswer,
   type MailDelayInput,
@@ -58,6 +59,8 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import * as Clipboard from "expo-clipboard";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -238,6 +241,7 @@ interface BundleHarness {
   readonly doneCalls: Array<MailDoneInput>;
   readonly delayCalls: Array<MailDelayInput>;
   readonly undoCalls: Array<MailUndoInput>;
+  readonly addedFiles: Array<{ readonly mailId: MailId; readonly name: string }>;
   readonly failGetIds: Set<MailId>;
   readonly holdGetResolvers: Map<MailId, () => void>;
   undoWindowMs: number;
@@ -260,6 +264,7 @@ function createHarness(): BundleHarness {
   const doneCalls: Array<MailDoneInput> = [];
   const delayCalls: Array<MailDelayInput> = [];
   const undoCalls: Array<MailUndoInput> = [];
+  const addedFiles: Array<{ readonly mailId: MailId; readonly name: string }> = [];
   const failGetIds = new Set<MailId>();
   const holdGetResolvers = new Map<MailId, () => void>();
   let closedRevision = 0;
@@ -292,6 +297,7 @@ function createHarness(): BundleHarness {
     doneCalls,
     delayCalls,
     undoCalls,
+    addedFiles,
     failGetIds,
     holdGetResolvers,
     undoWindowMs: 0,
@@ -593,6 +599,35 @@ function installBundleRpc(harness: BundleHarness) {
                   }
                   return { outcome: "saved", draft };
                 }),
+              [WS_METHODS.attachmentsCreateUploadUrl]: (input: {
+                readonly name: string;
+                readonly mimeType: string;
+                readonly sizeBytes: number;
+              }) =>
+                Effect.sync(() => {
+                  const attachmentId = `att-${nextIdNum++}`;
+                  return {
+                    attachmentId,
+                    relativeUrl: `/api/attachments/upload/${attachmentId}`,
+                    expiresAt: Date.now() + 60_000,
+                  };
+                }),
+              [WS_METHODS.attachmentsDelete]: () => Effect.void,
+              [WS_METHODS.mailboxAddFile]: (input: {
+                readonly mailId: MailId;
+                readonly attachmentId: string;
+                readonly name: string;
+              }) =>
+                Effect.sync(() => {
+                  activeHarness?.addedFiles.push({ mailId: input.mailId, name: input.name });
+                  const hex = `${nextIdNum++}`.padStart(64, "a").slice(-64);
+                  return {
+                    sha256: hex,
+                    name: input.name,
+                    mimeType: "application/pdf",
+                    bytes: 256,
+                  } as unknown as MailFile;
+                }),
               [WS_METHODS.mailboxOpened]: () => Effect.void,
               [WS_METHODS.mailboxLeft]: () => Effect.void,
             },
@@ -678,7 +713,11 @@ function installBundleRpc(harness: BundleHarness) {
       environment: {
         environmentId: ENV,
         label: "desk",
-        capabilities: { mailbox: true, mailboxDelay: true },
+        capabilities: {
+          mailbox: true,
+          mailboxDelay: true,
+          fileAttachments: { maxUploadBytes: 10 * 1024 * 1024 },
+        },
         platform: { os: "linux", arch: "x64" },
         serverVersion: "0.0.0",
       },
@@ -880,7 +919,7 @@ describe("mobile mailbox bundles", () => {
     expect(dom.textContent).toContain(m1.detail.title);
   });
 
-  it("broadcasts shared words, routes per-row answers/notes/comments strictly, displays existing files with remove, and renders no device file/media pickers", async () => {
+  it("broadcasts shared words, routes per-row answers/notes/comments strictly, displays existing files with remove, and exposes row and composer attach menus", async () => {
     const harness = createHarness();
     const bundle: MailBundle = { id: "b-route", title: "Release checks", message: "Review both" };
     const existingFile = {
@@ -914,13 +953,14 @@ describe("mobile mailbox bundles", () => {
     const dom = await renderNode(element);
     await flush();
 
-    // Existing file from another device is visible with Remove, and NO device file/media picker buttons exist.
+    // Existing file from another device is visible with Remove, and both row and composer attach menus exist.
     expect(dom.textContent).toContain("report.pdf");
     expect(dom.querySelector('[aria-label="Remove report.pdf for Alpha"]')).not.toBeNull();
-    expect(dom.querySelector('[aria-label="Attach"]')).toBeNull();
-    expect(dom.querySelector('[aria-label="Add files"]')).toBeNull();
-    expect(dom.querySelector('[aria-label="Photos"]')).toBeNull();
-    expect(dom.querySelector('[aria-label="Camera"]')).toBeNull();
+    expect(dom.querySelector('[aria-label="Attach file for Alpha"]')).not.toBeNull();
+    expect(dom.querySelector('[aria-label="Attach file for Beta"]')).not.toBeNull();
+    const composerAttachMenu = dom.querySelector<HTMLElement>('[aria-label="Attach file to a row"]');
+    expect(composerAttachMenu).not.toBeNull();
+    expect(composerAttachMenu?.dataset.menuTitle).toBe("Attach file to…");
 
     // Broadcast composer text.
     const composer = dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!;
@@ -1885,5 +1925,138 @@ describe("mobile mailbox bundles", () => {
     expect(detailsDom.textContent).toContain("high");
     expect(detailsDom.textContent).toContain("Threads");
     expect(detailsDom.textContent?.match(/Deploy thread/g)).toHaveLength(1);
+  });
+
+  it("attaches files from a row paperclip and composer Attach file to… menu strictly to the target row, gates Send while uploading, and enforces file limits", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-attach", title: "Attach checks" };
+    const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "One", bundle }));
+    const m2 = harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Two", bundle }));
+    installBundleRpc(harness);
+
+    let finishUpload: ((result: { readonly status: number }) => void) | null = null;
+    vi.spyOn(FileSystem.File.prototype, "upload").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishUpload = resolve;
+        }),
+    );
+    const docPicker = vi.spyOn(DocumentPicker, "getDocumentAsync").mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000001.pdf",
+          name: "beta-row.pdf",
+          mimeType: "application/pdf",
+          size: 256,
+        },
+      ],
+    });
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    const composer = dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!;
+    await setInputValue(composer, "Attached for Beta");
+
+    const row2FilesButton = dom.querySelector<HTMLButtonElement>(
+      '[aria-label="Attach file for Beta"] [data-menu-action="files"]',
+    );
+    expect(row2FilesButton).not.toBeNull();
+    await act(async () => {
+      row2FilesButton!.click();
+    });
+    await flush();
+
+    expect(dom.textContent).toContain("beta-row.pdf");
+    expect(dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+
+    await act(async () => {
+      finishUpload?.({ status: 200 });
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).files).toEqual([]);
+    expect(
+      readMailDraft({ environmentId: ENV, mailId: m2.detail.id }, m2.detail).files.map(
+        ({ name }) => name,
+      ),
+    ).toEqual(["beta-row.pdf"]);
+
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000002.pdf",
+          name: "composer-beta.pdf",
+          mimeType: "application/pdf",
+          size: 256,
+        },
+      ],
+    });
+    const composerRow2Files = dom.querySelector<HTMLButtonElement>(
+      `[aria-label="Attach file to a row"] [data-menu-action="files:${m2.detail.id}"]`,
+    );
+    expect(composerRow2Files).not.toBeNull();
+    await act(async () => {
+      composerRow2Files!.click();
+    });
+    await flush();
+    await act(async () => {
+      finishUpload?.({ status: 200 });
+    });
+    await flush();
+
+    expect(
+      readMailDraft({ environmentId: ENV, mailId: m2.detail.id }, m2.detail).files.map(
+        ({ name }) => name,
+      ),
+    ).toEqual(["beta-row.pdf", "composer-beta.pdf"]);
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).files).toEqual([]);
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(harness.replyCalls[0]!.mails[0]!.reply.files).toEqual([]);
+    expect(harness.replyCalls[0]!.mails[1]!.reply.files.map(({ name }) => name)).toEqual([
+      "beta-row.pdf",
+      "composer-beta.pdf",
+    ]);
+
+    // Exceeding MAIL_REPLY_MAX_FILES surfaces the composer notice and rejects the extra file.
+    const fullFiles = Array.from({ length: MAIL_REPLY_MAX_FILES }, (_, index) => ({
+      sha256: `${index}`.padStart(64, "c").slice(-64),
+      name: `f-${index}.pdf`,
+      mimeType: "application/pdf",
+      bytes: 100,
+    })) as unknown as ReadonlyArray<MailFile>;
+    const fullBundle: MailBundle = { id: "b-attach-limit", title: "Full files" };
+    const f1 = harness.add(
+      makeMail({
+        title: "Full 1",
+        agent: "Alpha",
+        body: "1",
+        bundle: fullBundle,
+        draft: { reply: { ...EMPTY_MAIL_REPLY, files: fullFiles }, savedAt: AT },
+      }),
+    );
+    harness.add(makeMail({ title: "Full 2", agent: "Beta", body: "2", bundle: fullBundle }));
+    harness.publish();
+
+    const limitDom = await renderNode(openRoute(f1.detail.id).element);
+    await flush();
+    await act(async () => {
+      limitDom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Attach file for Alpha"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+    expect(limitDom.textContent).toContain(String(MAIL_REPLY_MAX_FILES));
   });
 });

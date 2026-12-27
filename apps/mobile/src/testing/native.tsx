@@ -158,6 +158,65 @@ export function ScrollView(props: HostProps) {
   );
 }
 
+type StandInMenuAction = {
+  readonly id?: string;
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly attributes?: { readonly disabled?: boolean };
+  readonly subactions?: ReadonlyArray<StandInMenuAction>;
+};
+
+function renderStandInMenuActions(
+  actions: ReadonlyArray<StandInMenuAction> | undefined,
+  onPressAction: ((event: { readonly nativeEvent: { readonly event: string } }) => void) | undefined,
+  parentDisabled = false,
+): ReactNode {
+  return actions?.map((action, index) => {
+    const disabled = parentDisabled || action.attributes?.disabled === true;
+    const key = action.id ?? `${index}`;
+    return (
+      <span key={key} aria-hidden="true">
+        <button
+          type="button"
+          aria-hidden="true"
+          data-menu-action={action.id ?? ""}
+          data-menu-action-title={action.title}
+          data-menu-action-subtitle={action.subtitle}
+          disabled={disabled}
+          onClick={
+            disabled || action.id === undefined
+              ? undefined
+              : () => onPressAction?.({ nativeEvent: { event: action.id! } })
+          }
+        />
+        {action.subactions
+          ? renderStandInMenuActions(action.subactions, onPressAction, disabled)
+          : null}
+      </span>
+    );
+  });
+}
+
+export function MenuView(
+  props: HostProps & {
+    readonly title?: string;
+    readonly actions?: ReadonlyArray<StandInMenuAction>;
+    readonly onPressAction?: (event: { readonly nativeEvent: { readonly event: string } }) => void;
+  },
+) {
+  const { ref, onLayout, title, actions, onPressAction, ...rest } = props;
+  return (
+    <div
+      {...hostAttributes(rest)}
+      ref={(element) => attachHostRef(element, ref, onLayout, false)}
+      data-menu-title={title}
+    >
+      {content(props)}
+      {renderStandInMenuActions(actions, onPressAction)}
+    </div>
+  );
+}
+
 export function Text(props: HostProps) {
   return <span {...hostAttributes(props)}>{content(props)}</span>;
 }
@@ -634,13 +693,13 @@ const Children = ({ children }: { readonly children?: ReactNode }) => children;
 
 export {
   View as BlurView,
+  View as CameraView,
   View as GlassContainer,
   View as GlassView,
   View as Host,
   View as HStack,
   View as KeyboardAvoidingView,
   View as KeyboardStickyView,
-  View as MenuView,
   View as Picker,
   View as RNHostView,
   View as SafeAreaView,
@@ -908,6 +967,99 @@ export const ImpactFeedbackStyle = {
 } as const;
 export const selectionAsync = async () => undefined;
 export const impactAsync = async () => undefined;
+export const Camera = {
+  getCameraPermissionsAsync: async () => ({ granted: false, canAskAgain: false }),
+  requestCameraPermissionsAsync: async () => ({ granted: false, canAskAgain: false }),
+};
+export async function getDocumentAsync(_options?: unknown): Promise<
+  | { readonly canceled: true; readonly assets: null }
+  | {
+      readonly canceled: false;
+      readonly assets: ReadonlyArray<{
+        readonly uri: string;
+        readonly name: string;
+        readonly mimeType?: string;
+        readonly size?: number;
+      }>;
+    }
+> {
+  return { canceled: true, assets: null };
+}
+export async function launchImageLibraryAsync(_options?: unknown): Promise<
+  | { readonly canceled: true; readonly assets: null }
+  | {
+      readonly canceled: false;
+      readonly assets: ReadonlyArray<{
+        readonly uri: string;
+        readonly fileName?: string | null;
+        readonly mimeType?: string | null;
+        readonly fileSize?: number | null;
+        readonly type?: "image" | "video";
+      }>;
+    }
+> {
+  return { canceled: true, assets: null };
+}
+const standInFiles = new Map<string, { readonly size: number; readonly type: string }>();
+export const Paths = {
+  document: { uri: "file:///sandbox/Documents" },
+  cache: { uri: "file:///sandbox/Cache" },
+};
+export const FileMode = { ReadOnly: "r", WriteOnly: "w" } as const;
+export const UploadType = { BINARY_CONTENT: 0 } as const;
+export class Directory {
+  readonly uri: string;
+  constructor(...parts: ReadonlyArray<string | { readonly uri: string }>) {
+    this.uri = parts
+      .map((part) => (typeof part === "string" ? part : part.uri).replace(/\/+$/, ""))
+      .join("/");
+  }
+  create(_options?: unknown) {}
+}
+export class File {
+  readonly uri: string;
+  constructor(...parts: ReadonlyArray<string | { readonly uri: string }>) {
+    this.uri = parts
+      .map((part) => (typeof part === "string" ? part : part.uri).replace(/\/+$/, ""))
+      .join("/");
+  }
+  get name(): string {
+    return this.uri.split("/").pop() ?? "file";
+  }
+  get exists(): boolean {
+    return standInFiles.has(this.uri);
+  }
+  get size(): number | null {
+    return standInFiles.get(this.uri)?.size ?? 128;
+  }
+  get type(): string {
+    return standInFiles.get(this.uri)?.type ?? "application/octet-stream";
+  }
+  create() {
+    if (!standInFiles.has(this.uri)) {
+      standInFiles.set(this.uri, { size: 128, type: "application/octet-stream" });
+    }
+  }
+  delete() {
+    standInFiles.delete(this.uri);
+  }
+  async copy(destination: File) {
+    const entry = standInFiles.get(this.uri) ?? { size: 128, type: "application/octet-stream" };
+    standInFiles.set(destination.uri, entry);
+  }
+  async upload(
+    _url: string,
+    options?: {
+      readonly onProgress?: (progress: {
+        readonly bytesSent: number;
+        readonly totalBytes: number;
+      }) => void;
+    },
+  ): Promise<{ readonly status: number }> {
+    options?.onProgress?.({ bytesSent: 128, totalBytes: 128 });
+    return { status: 200 };
+  }
+}
 let nextUuid = 1;
 export const randomUUID = () => `00000000-0000-4000-8000-${String(nextUuid++).padStart(12, "0")}`;
 const auth = () => ({ isLoaded: true, isSignedIn: false });

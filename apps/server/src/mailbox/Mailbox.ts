@@ -402,7 +402,7 @@ const make = Effect.gen(function* () {
       reply,
       ...(kind === undefined ? {} : { kind }),
     };
-    const said = yield* store.addUserMessage(record, message, undoUntil);
+    const said = yield* store.addUserMessage(record, message, undoUntil, basedOn);
     if (policyQuestionId !== null && replyForPolicyAgent(reply, policyQuestionId) !== null) {
       yield* store.holdForPolicyAgent(mailId, messageId, undoUntil);
     }

@@ -76,12 +76,20 @@ const MailRow = Schema.Struct({
   screenerThreadId: Schema.NullOr(ThreadId),
 });
 
+const SubmittedBasedOn = Schema.Struct({ value: Schema.NullOr(IsoDateTime) });
+
+const StoredUserMessage = Schema.Struct({
+  ...MailUserMessage.fields,
+  submittedBasedOn: Schema.optionalKey(SubmittedBasedOn),
+});
+
 const SaidRow = Schema.Union([
   Schema.Struct({ by: Schema.Literal("agent"), message: Schema.fromJsonString(MailAgentMessage) }),
   Schema.Struct({
     by: Schema.Literal("user"),
     message: Schema.fromJsonString(MailUserMessage),
     submittedKind: Schema.NullOr(Schema.fromJsonString(MailReplyKind)),
+    submittedBasedOn: Schema.NullOr(Schema.fromJsonString(SubmittedBasedOn)),
     deliverAfter: IsoDateTime,
     handedOutAt: Schema.NullOr(IsoDateTime),
     undoneAt: Schema.NullOr(IsoDateTime),
@@ -146,7 +154,7 @@ const jsonOf = {
   written: Schema.encodeEffect(Schema.fromJsonString(MailWritten)),
   scheduled: Schema.encodeEffect(Schema.fromJsonString(ScheduledReply)),
   agentMessage: Schema.encodeEffect(Schema.fromJsonString(MailAgentMessage)),
-  userMessage: Schema.encodeEffect(Schema.fromJsonString(MailUserMessage)),
+  userMessage: Schema.encodeEffect(Schema.fromJsonString(StoredUserMessage)),
   arrival: Schema.encodeEffect(Schema.fromJsonString(MailArrival)),
   wait: Schema.encodeEffect(Schema.fromJsonString(MailWait)),
   reply: Schema.encodeEffect(Schema.fromJsonString(MailReply)),
@@ -241,6 +249,7 @@ export class MailStore extends Context.Service<
         record: MailRecord,
         message: MailUserMessage,
         deliverAfter: IsoDateTime,
+        basedOn?: IsoDateTime | null,
       ) => Rows<MailRecord>;
       readonly markAnswered: (record: MailRecord, said: UserSaid) => Rows<MailRecord>;
       readonly markUndone: (
@@ -448,6 +457,7 @@ const make = Effect.gen(function* () {
     const said = yield* sql`
       SELECT author AS "by", message_json AS "message", deliver_after AS "deliverAfter",
         json_extract(message_json, '$.submittedKind') AS "submittedKind",
+        json_extract(message_json, '$.submittedBasedOn') AS "submittedBasedOn",
         handed_out_at AS "handedOutAt", undone_at AS "undoneAt", arrival_json AS "arrival",
         (SELECT wait_json FROM mailbox_message_wait held
           WHERE held.message_id = mailbox_message.message_id) AS "wait"
@@ -769,11 +779,21 @@ const make = Effect.gen(function* () {
       return row === undefined ? null : yield* decodeScheduled(row.message);
     }),
     addUserMessage: Effect.fn("MailStore.addUserMessage")(
-      function* (record, message, deliverAfter) {
-        yield* insertMessage(record.id, message, yield* jsonOf.userMessage(message), deliverAfter);
+      function* (record, message, deliverAfter, basedOn) {
+        const submittedBasedOn = basedOn === undefined ? undefined : { value: basedOn };
+        yield* insertMessage(
+          record.id,
+          message,
+          yield* jsonOf.userMessage({
+            ...message,
+            ...(submittedBasedOn === undefined ? {} : { submittedBasedOn }),
+          }),
+          deliverAfter,
+        );
         const said: UserSaid = {
           by: "user",
           message,
+          ...(submittedBasedOn === undefined ? {} : { submittedBasedOn }),
           deliverAfter,
           handedOutAt: null,
           undoneAt: null,

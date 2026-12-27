@@ -92,6 +92,7 @@ describe("mail reply proofs", () => {
     const automatic = {
       ...input,
       kind: { by: "t3", is: "chat" } as const,
+      basedOn: "2026-12-26T01:05:00.000Z",
       bundle: { row: 2, mails: 3 },
       messages: [
         { ...agent, questions: [{ ...question, predicted: "blue" }] },

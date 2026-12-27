@@ -1673,6 +1673,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           },
           lastSeen: 1,
           messageId: MailMessageId.make("22222222-2222-4222-8222-222222222222"),
+          basedOn: "2026-01-01T00:05:00.000Z",
           reply: {
             text: "Deploy now",
             answers: { rule: { picked: ["Ask next time"] } },
@@ -1684,14 +1685,17 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           [];
         const resolveCalls: number[] = [];
         const requestedKeys: Array<MessageSigner.MessageSignOptions | undefined> = [];
-        const run = Effect.fnUntraced(function* (advertiseSignedMailReplies: boolean) {
+        const run = Effect.fnUntraced(function* (
+          advertiseSignedMailReplies: boolean,
+          input: MailReplyToSign = entry,
+        ) {
           const supervisor = yield* makeSupervisor({
             commands: [],
             projects: [],
             advertiseSignedMessages: true,
             advertiseSignedMailReplies,
           });
-          return yield* signMailReplyBatch([entry]).pipe(
+          return yield* signMailReplyBatch([input]).pipe(
             Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
             Effect.provide(makeMockSigner({ signedCalls, resolveCalls, requestedKeys })),
           );
@@ -1702,9 +1706,11 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           messageId: entry.messageId,
           reply: entry.reply,
           lastSeen: entry.lastSeen,
+          basedOn: entry.basedOn,
         });
         expect(resolveCalls).toHaveLength(0);
         const [signed] = yield* run(true);
+        expect(signed?.basedOn).toBe(entry.basedOn);
         expect(resolveCalls).toHaveLength(2);
         expect(
           requestedKeys.filter((key) => !key?.fingerprint).map((key) => key?.environmentId),
@@ -1722,6 +1728,10 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           "Answer (Always allow?): Ask next time",
         ]);
         expect(signedCalls[0]?.statement.answers).not.toEqual(signedCalls[1]?.statement.answers);
+        const beforeBasedOnChange = signedCalls.slice();
+        const [withDifferentBasedOn] = yield* run(true, { ...entry, basedOn: null });
+        expect(withDifferentBasedOn?.basedOn).toBeNull();
+        expect(signedCalls.slice(2)).toEqual(beforeBasedOnChange);
       }),
   );
 

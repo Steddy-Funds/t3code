@@ -1059,7 +1059,7 @@ describe("what the user sends", () => {
         assert.strictEqual(newerDraft.outcome, "saved");
         const newerSavedAt = newerDraft.draft!.savedAt;
 
-        yield* mailbox.reply({
+        const staleRequest = {
           surface: "web",
           mails: [
             {
@@ -1070,7 +1070,24 @@ describe("what the user sends", () => {
               basedOn: firstSavedAt,
             },
           ],
-        });
+        } as const;
+        const staleReceipt = yield* mailbox.reply(staleRequest);
+        assert.deepStrictEqual(yield* mailbox.reply(staleRequest), staleReceipt);
+        for (const changed of [
+          { ...staleRequest.mails[0], basedOn: newerSavedAt },
+          { ...staleRequest.mails[0], basedOn: null },
+          {
+            mailId,
+            messageId: messageIdOf("stale-based-on"),
+            lastSeen: 1,
+            reply: words("Web draft"),
+          },
+        ]) {
+          assert.strictEqual(
+            (yield* mailbox.reply({ surface: "web", mails: [changed] }).pipe(Effect.flip))._tag,
+            "MailMessageIdReusedError",
+          );
+        }
         const afterStale = yield* mailbox.get({ mailId });
         assert.strictEqual(afterStale.messages.length, 2);
         assert.strictEqual(afterStale.draft?.savedAt, newerSavedAt);
@@ -1079,11 +1096,12 @@ describe("what the user sends", () => {
         yield* TestClock.adjust("10 seconds");
         const [delivered] = (yield* arrivals.answers(asked())).mails;
         assert.strictEqual(delivered?.messages[0]?.reply.text, "Web draft");
+        assert.notProperty(delivered!.messages[0]!, "submittedBasedOn");
 
         yield* arrivals.writeBack(writesBack("follow-up", { body: "Anything else?" }));
         yield* untilMailIs(mailbox, "open");
 
-        yield* mailbox.reply({
+        const nullRequest = {
           surface: "web",
           mails: [
             {
@@ -1094,7 +1112,23 @@ describe("what the user sends", () => {
               basedOn: null,
             },
           ],
-        });
+        } as const;
+        const nullReceipt = yield* mailbox.reply(nullRequest);
+        assert.deepStrictEqual(yield* mailbox.reply(nullRequest), nullReceipt);
+        for (const changed of [
+          { ...nullRequest.mails[0], basedOn: newerSavedAt },
+          {
+            mailId,
+            messageId: messageIdOf("null-based-on"),
+            lastSeen: 3,
+            reply: words("Sent without seeing phone draft"),
+          },
+        ]) {
+          assert.strictEqual(
+            (yield* mailbox.reply({ surface: "web", mails: [changed] }).pipe(Effect.flip))._tag,
+            "MailMessageIdReusedError",
+          );
+        }
         const afterNull = yield* mailbox.get({ mailId });
         assert.strictEqual(afterNull.draft?.savedAt, newerSavedAt);
         assert.strictEqual(afterNull.draft?.reply.text, "Phone edit");
@@ -1126,8 +1160,107 @@ describe("what the user sends", () => {
           newest: 7,
           reply: words("Legacy draft"),
         });
-        yield* mailbox.reply(says("legacy-client", words("Legacy reply"), 7));
+        const legacyRequest = says("legacy-client", words("Legacy reply"), 7);
+        const legacyReceipt = yield* mailbox.reply(legacyRequest);
+        assert.deepStrictEqual(yield* mailbox.reply(legacyRequest), legacyReceipt);
+        for (const basedOn of [null, newerSavedAt]) {
+          assert.strictEqual(
+            (yield* mailbox
+              .reply({
+                surface: "web",
+                mails: [{ ...legacyRequest.mails[0], basedOn }],
+              })
+              .pipe(Effect.flip))._tag,
+            "MailMessageIdReusedError",
+          );
+        }
         assert.isNull((yield* mailbox.get({ mailId })).draft);
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect(
+    "keeps a signed reply valid with basedOn, excludes basedOn from the signature, and checks basedOn on retry across restarts",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* withOpenMail;
+        const firstDraft = yield* first.mailbox.saveDraft({
+          mailId,
+          newest: 1,
+          reply: words("Signed web draft"),
+        });
+        assert.strictEqual(firstDraft.outcome, "saved");
+        const firstSavedAt = firstDraft.draft!.savedAt;
+
+        yield* TestClock.adjust("1 second");
+        const newerDraft = yield* first.mailbox.saveDraft({
+          mailId,
+          newest: 1,
+          reply: words("Phone follow-up"),
+          basedOn: firstSavedAt,
+        });
+        assert.strictEqual(newerDraft.outcome, "saved");
+        const newerSavedAt = newerDraft.draft!.savedAt;
+
+        const detail = yield* first.mailbox.get({ mailId });
+        const signer = yield* testSigningKey("jordan");
+        const row = yield* signedReply(
+          signer,
+          detail,
+          words("Signed web draft"),
+          "signed-based-on",
+        );
+        const request = { surface: "web", mails: [{ ...row, basedOn: firstSavedAt }] } as const;
+        const receipt = yield* first.mailbox.reply(request);
+        assert.strictEqual((yield* first.mailbox.get({ mailId })).draft?.savedAt, newerSavedAt);
+
+        yield* first.stop;
+        const { mailbox, arrivals } = yield* startMailbox;
+        assert.strictEqual((yield* mailbox.reply(request)).undoUntil, receipt.undoUntil);
+        assert.strictEqual((yield* mailbox.get({ mailId })).draft?.savedAt, newerSavedAt);
+        for (const changed of [row, { ...row, basedOn: null }, { ...row, basedOn: newerSavedAt }]) {
+          assert.strictEqual(
+            (yield* mailbox.reply({ surface: "web", mails: [changed] }).pipe(Effect.flip))._tag,
+            "MailMessageIdReusedError",
+          );
+        }
+
+        yield* TestClock.adjust("10 seconds");
+        const news = yield* arrivals.answers({ ...asked(), takesSignatures: true });
+        const message = news.mails[0]!.messages[0]!;
+        assert.notProperty(message, "submittedBasedOn");
+        assert.deepStrictEqual(message.signature, row.signature);
+        const signature = message.signature!;
+        const { signers, to, date } = signature.statement;
+        const { statement, text } = buildMailReplyStatement({
+          ...message,
+          signers,
+          to,
+          date,
+          scope: "sender",
+          mailId,
+          messageId: message.id,
+          title: detail.originalTitle,
+          messages: detail.messages,
+        });
+        assert.deepStrictEqual(statement, signature.statement);
+        assert.notInclude(text, firstSavedAt);
+        const verified = yield* Effect.promise(async () => {
+          const roster = await computeRosterFromLog([
+            {
+              kind: "key-add",
+              pinned: true,
+              person: signer.person,
+              github: signer.github,
+              role: "person",
+              publicKey: signer.publicKey,
+              signedBy: null,
+              armored: null,
+              createdAt: at("09:00:00"),
+            },
+          ]);
+          return verifyMessageSignature(signature, text, roster.snapshot);
+        });
+        assert.strictEqual(verified.verdict.is, "valid");
       }).pipe(Effect.provide(layerMachine)),
   );
 

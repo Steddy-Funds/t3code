@@ -52,6 +52,7 @@ export interface UserSaid {
   readonly by: "user";
   readonly message: MailUserMessage;
   readonly submittedKind?: MailReplyKind | null;
+  readonly submittedBasedOn?: { readonly value: IsoDateTime | null } | null;
   readonly deliverAfter: IsoDateTime;
   readonly handedOutAt: IsoDateTime | null;
   readonly undoneAt: IsoDateTime | null;

@@ -1,11 +1,13 @@
 import { ReadAloudSection } from "./ReadAloudSection";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from "expo-audio";
+import Constants from "expo-constants";
 import { useNavigation } from "@react-navigation/native";
-import { useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Platform, Pressable, useWindowDimensions, View } from "react-native";
 import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -49,6 +51,12 @@ import {
   deviceMicrophoneOrder,
   localVoiceTranscriberAtom,
 } from "../voice-input/VoiceInputProvider";
+import { resolveFireShortcutUrl } from "../fire-and-forget/fireShortcutUrl";
+import {
+  installFireShortcut,
+  isFireShortcutInstalling,
+  subscribeFireShortcutInstall,
+} from "../fire-and-forget/installFireShortcut";
 
 type MicrophonePermission = "checking" | "granted" | "ask" | "denied";
 
@@ -256,6 +264,34 @@ export function SettingsVoiceRouteScreen() {
   const fireLabel = gt`Fire and forget`;
   const fireSelection =
     fireChoices.find((choice) => choice.value === fireEnvironmentId)?.title ?? gt`No longer paired`;
+  const fireShortcutUrl =
+    Platform.OS === "ios" ? resolveFireShortcutUrl(Constants.expoConfig) : null;
+  const addFireShortcutLabel = gt`Add Fire & Forget Shortcut`;
+  const sharedInstallingShortcut = useSyncExternalStore(
+    subscribeFireShortcutInstall,
+    isFireShortcutInstalling,
+    isFireShortcutInstalling,
+  );
+  const [localInstallingShortcut, setLocalInstallingShortcut] = useState(false);
+  const installingShortcutRef = useRef(false);
+  const installingShortcut = sharedInstallingShortcut || localInstallingShortcut;
+  const handleAddFireShortcut = () => {
+    if (!fireShortcutUrl || installingShortcutRef.current || isFireShortcutInstalling()) return;
+    installingShortcutRef.current = true;
+    setLocalInstallingShortcut(true);
+    void installFireShortcut(fireShortcutUrl, { dialogTitle: addFireShortcutLabel })
+      .catch((error: unknown) => {
+        Dialog.alert(
+          gt`Could not add shortcut`,
+          errorDisplayMessage(error, m) ??
+            gt`Make sure you’re connected to your server and try again.`,
+        );
+      })
+      .finally(() => {
+        installingShortcutRef.current = false;
+        setLocalInstallingShortcut(false);
+      });
+  };
   // An environment whose cloud sheet is open; it may not hold the grant yet.
   const [cloudSheet, setCloudSheet] = useState<EnvironmentId | null>(null);
   // A sheet whose environment lost cloud transcription is gone, so its pending choice is too.
@@ -343,6 +379,16 @@ export function SettingsVoiceRouteScreen() {
                 />
               </Pressable>
             </Menu>
+          </SettingsSection>
+        ) : null}
+        {fireShortcutUrl !== null ? (
+          <SettingsSection>
+            <SettingsActionRow
+              icon="square.stack.3d.up"
+              label={addFireShortcutLabel}
+              loading={installingShortcut}
+              onPress={handleAddFireShortcut}
+            />
           </SettingsSection>
         ) : null}
         <SettingsSection

@@ -12,6 +12,9 @@ vi.mock("../../scripts/lib/public-config.ts", () => ({
     ...(process.env.T3CODE_MOBILE_UPDATES_URL !== undefined
       ? { T3CODE_MOBILE_UPDATES_URL: process.env.T3CODE_MOBILE_UPDATES_URL }
       : {}),
+    ...(process.env.T3CODE_MOBILE_FIRE_SHORTCUT_URL !== undefined
+      ? { T3CODE_MOBILE_FIRE_SHORTCUT_URL: process.env.T3CODE_MOBILE_FIRE_SHORTCUT_URL }
+      : {}),
     ...(process.env.T3CODE_IOS_PERSONAL_TEAM !== undefined
       ? { T3CODE_IOS_PERSONAL_TEAM: process.env.T3CODE_IOS_PERSONAL_TEAM }
       : {}),
@@ -37,6 +40,7 @@ async function loadConfig(
   variant: string | undefined,
   options?: {
     readonly updatesUrl?: string | undefined;
+    readonly fireShortcutUrl?: string | undefined;
     readonly personalTeam?: boolean;
     readonly personalTeamBundleId?: string | undefined;
     readonly iosApsEnvironment?: string | undefined;
@@ -46,6 +50,7 @@ async function loadConfig(
   vi.resetModules();
   vi.stubEnv("APP_VARIANT", variant);
   vi.stubEnv("T3CODE_MOBILE_UPDATES_URL", options?.updatesUrl);
+  vi.stubEnv("T3CODE_MOBILE_FIRE_SHORTCUT_URL", options?.fireShortcutUrl);
   vi.stubEnv("T3CODE_IOS_PERSONAL_TEAM", options?.personalTeam ? "1" : undefined);
   vi.stubEnv("T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID", options?.personalTeamBundleId);
   vi.stubEnv("T3CODE_IOS_APS_ENVIRONMENT", options?.iosApsEnvironment);
@@ -104,6 +109,48 @@ it.each([
 ])("rejects invalid T3CODE_MOBILE_UPDATES_URL=%j", async (updatesUrl) => {
   await expect(loadConfig("production", { updatesUrl })).rejects.toThrow(
     "T3CODE_MOBILE_UPDATES_URL must be a valid https:// URL.",
+  );
+});
+
+it.each([undefined, "", "   "])(
+  "omits extra.fireShortcutUrl when T3CODE_MOBILE_FIRE_SHORTCUT_URL=%j",
+  async (fireShortcutUrl) => {
+    const config = await loadConfig("production", { fireShortcutUrl });
+    expect(config.extra).not.toHaveProperty("fireShortcutUrl");
+  },
+);
+
+it("sets extra.fireShortcutUrl when T3CODE_MOBILE_FIRE_SHORTCUT_URL is set", async () => {
+  const icloudConfig = await loadConfig("production", {
+    fireShortcutUrl: "  https://www.icloud.com/shortcuts/abc123  ",
+  });
+  expect(icloudConfig.extra?.fireShortcutUrl).toBe("https://www.icloud.com/shortcuts/abc123");
+
+  const hostedConfig = await loadConfig("production", {
+    fireShortcutUrl: "https://ota.example.ts.net/shortcuts/akivabot-fire-and-forget.shortcut",
+  });
+  expect(hostedConfig.extra?.fireShortcutUrl).toBe(
+    "https://ota.example.ts.net/shortcuts/akivabot-fire-and-forget.shortcut",
+  );
+});
+
+it.each([
+  "http://www.icloud.com/shortcuts/abc123",
+  "not-a-url",
+  "https://",
+  "https:icloud.com/shortcuts/abc123",
+  "https:///shortcuts/abc123",
+  "https://www.icloud.com/shortcuts/has space",
+  "https://www.icloud.com/shortcuts/",
+  "https://icloud.com/shortcuts/",
+  "https://www.icloud.com/shortcuts/%20",
+  "https://www.icloud.com/shortcuts/a/b",
+  "https://www.icloud.com/photos/abc123",
+  "https://drive.icloud.com/shortcuts/abc123",
+  "https://drive.icloud.com/files/abc123",
+])("rejects invalid T3CODE_MOBILE_FIRE_SHORTCUT_URL=%j", async (fireShortcutUrl) => {
+  await expect(loadConfig("production", { fireShortcutUrl })).rejects.toThrow(
+    "T3CODE_MOBILE_FIRE_SHORTCUT_URL must be a valid https:// URL",
   );
 });
 

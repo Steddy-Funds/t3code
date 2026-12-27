@@ -12,7 +12,7 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { connectionAtomRuntime } from "./connection/runtime";
 import { randomUUID } from "./lib/utils";
 import { mailboxStateAtom } from "./state/mailbox";
-import { environmentSession } from "./state/session";
+import { environmentSession, sessionHasScope } from "./state/session";
 
 const registerDevice = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "mailbox:register-device",
@@ -43,8 +43,17 @@ export const mailDeviceSettingsAtom = Atom.make((get) => {
     view: { notifications },
   } = mailbox;
   const canSetKey = get(setApnsKey.permissionAtom(environmentId));
-  if (!canSetKey && notifications.devices.length === 0) return null;
-  return { environmentId, notifications, canSetKey, connected: mailbox.away === null };
+  const session = get(environmentSession.sessionStateAtom(environmentId));
+  const showKeyControl =
+    canSetKey || setApnsKey.requiredScopes().some((scope) => sessionHasScope(session, scope));
+  if (!showKeyControl && notifications.devices.length === 0) return null;
+  return {
+    environmentId,
+    notifications,
+    canSetKey,
+    showKeyControl,
+    connected: mailbox.away === null,
+  };
 });
 
 const DESKTOP_ID = "t3.mailbox.desktopId";

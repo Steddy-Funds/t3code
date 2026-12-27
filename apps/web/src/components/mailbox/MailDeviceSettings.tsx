@@ -40,6 +40,7 @@ interface MailDeviceSettingsProps {
   readonly environmentId: EnvironmentId;
   readonly notifications: MailNotifications;
   readonly canSetKey: boolean;
+  readonly showKeyControl: boolean;
   readonly connected: boolean;
 }
 
@@ -49,26 +50,40 @@ export function MailDeviceSettings({
   environmentId,
   notifications,
   canSetKey,
+  showKeyControl,
   connected,
 }: MailDeviceSettingsProps) {
   const gt = useGT();
   const canToggle = useAtomValue(setDeviceEnabled.permissionAtom(environmentId));
   const canRemove = useAtomValue(removeDevice.permissionAtom(environmentId));
+  const keyLocked =
+    showKeyControl && !canSetKey
+      ? gt`This connection can't change the Apple push key on this machine. Open T3 Code on the mailbox machine or use a full-access connection.`
+      : undefined;
+  const description = !connected
+    ? gt`The mailbox machine can't be reached.`
+    : !canToggle && notifications.devices.length > 0
+      ? gt`This connection can't change notifications on this machine.`
+      : keyLocked;
   const managed = !connected
     ? gt`The mailbox machine can't be reached.`
-    : !canToggle
-      ? gt`This connection can't change notifications on this machine.`
-      : undefined;
+    : (keyLocked ??
+      (!canToggle ? gt`This connection can't change notifications on this machine.` : undefined));
   return (
     <SettingsRow
       id={id}
       title={title}
       managed={managed}
-      description={managed}
+      description={description}
       descriptionInline
       control={
-        canSetKey ? (
-          <ApplePushKey environmentId={environmentId} saved={notifications.hasApnsKey} />
+        showKeyControl ? (
+          <ApplePushKey
+            environmentId={environmentId}
+            saved={notifications.hasApnsKey}
+            canManage={canSetKey}
+            connected={connected}
+          />
         ) : null
       }
     >
@@ -169,15 +184,20 @@ function DeviceRow({
 function ApplePushKey({
   environmentId,
   saved,
+  canManage,
+  connected,
 }: {
   readonly environmentId: EnvironmentId;
   readonly saved: boolean;
+  readonly canManage: boolean;
+  readonly connected: boolean;
 }) {
   const gt = useGT();
   const update = useAtomCommand(setApnsKey, { reportFailure: false, reportDefect: false });
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const remove = async () => {
+    if (!canManage || !connected) return;
     const reply = await settlePromise(() =>
       ensureLocalApi().dialogs.confirm(
         gt`Remove the Apple push key? iPhones will stop receiving mail alerts.`,
@@ -194,12 +214,20 @@ function ApplePushKey({
   };
   const title = saved ? gt`Replace Apple push key` : gt`Add Apple push key`;
   const removeLabel = gt`Remove Apple push key`;
+  const interactive = canManage && connected;
   return (
     <>
-      <Button size="sm" variant="outline" disabled={removing} onClick={() => setOpen(true)}>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!interactive || removing}
+        onClick={() => {
+          if (interactive) setOpen(true);
+        }}
+      >
         {title}
       </Button>
-      {saved ? (
+      {saved && canManage ? (
         <SharedTooltipTrigger
           label={removeLabel}
           render={
@@ -207,7 +235,7 @@ function ApplePushKey({
               aria-label={removeLabel}
               size="icon-sm"
               variant="ghost-destructive"
-              disabled={removing}
+              disabled={!interactive || removing}
               onClick={() => void remove()}
             >
               <Trash2Icon />
@@ -215,7 +243,7 @@ function ApplePushKey({
           }
         />
       ) : null}
-      {open ? (
+      {open && canManage ? (
         <KeyDialog environmentId={environmentId} title={title} close={() => setOpen(false)} />
       ) : null}
     </>

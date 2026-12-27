@@ -165,6 +165,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     const { target, focusVisible } = returnFocus;
     if (target?.isConnected) target.focus({ preventScroll: true, focusVisible });
   };
+  const popupRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // Only a press that starts and ends on the empty area closes; a drag across it does not.
   const emptyAreaPressRef = useRef(false);
@@ -184,7 +185,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const openPin = openPinState.index === index ? openPinState.pin : null;
   const setOpenPin = (pin: OpenPin | null) => {
     comments?.onActivity();
-    setOpenPinState({ index, pin });
+    if (pin !== null) return setOpenPinState({ index, pin });
+    flushSync(() => setOpenPinState({ index, pin }));
+    const popup = popupRef.current;
+    if (!popup?.contains(popup.ownerDocument.activeElement)) popup?.focus({ preventScroll: true });
   };
   const previewItem = preview.images[index];
   const editedImage = editedImages[index];
@@ -307,6 +311,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
       }}
     >
       <DialogPopup
+        ref={popupRef}
         {...composerFloatingLayerProps}
         {...activity}
         variant="media"

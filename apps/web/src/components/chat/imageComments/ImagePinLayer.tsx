@@ -349,7 +349,12 @@ export function ImagePinLayer(props: PinSurfaceProps & { readonly card: "beside"
         />
       ) : null}
       {point ? (
-        <PinCardBeside x={point.x} y={point.y} onClose={() => onOpenChange(null)}>
+        <PinCardBeside
+          x={point.x}
+          y={point.y}
+          finalFocus={false}
+          onClose={() => onOpenChange(null)}
+        >
           <PinCardContent {...props} />
         </PinCardBeside>
       ) : null}

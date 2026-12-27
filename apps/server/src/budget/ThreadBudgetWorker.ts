@@ -1,4 +1,5 @@
 import {
+  type EnvironmentId,
   type ThreadBudget,
   type ThreadBudgetAlerts,
   type ThreadBudgetAmounts,
@@ -29,6 +30,7 @@ import { isHeldOut, withoutLoops } from "./budgetLines.ts";
 import * as BudgetLinesHere from "./BudgetLinesHere.ts";
 import * as BudgetLinks from "./BudgetLinks.ts";
 import type { LinkedCount } from "./budgetMachines.ts";
+import { makeBudgetMail } from "./BudgetMail.ts";
 import * as BudgetMessages from "./BudgetMessages.ts";
 import * as BudgetPauses from "./BudgetPauses.ts";
 import {
@@ -92,12 +94,15 @@ const tellUserWith =
   (input: {
     readonly threadId: ThreadId;
     readonly budget: ThreadBudget;
+    readonly mailbox: EnvironmentId | null;
     readonly kinds: ReadonlyArray<keyof ThreadBudgetAlerts>;
     readonly key: string;
     readonly at: DateTime.Utc;
   }) => {
     const { threadId, budget, kinds, key, at } = input;
-    const marks = Object.fromEntries(kinds.map((kind) => [kind, { key, at }]));
+    const marks = Object.fromEntries(
+      kinds.map((kind) => [kind, { key, at, ...(input.mailbox && { mailbox: input.mailbox }) }]),
+    );
     const told = { ...budget, alerts: { ...budget.alerts, ...marks } };
     return write(threadId, budget, told).pipe(Effect.as(told));
   };
@@ -156,6 +161,7 @@ export const make = Effect.gen(function* () {
   const hereId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   const write = writeBudgetWith(yield* Orchestrator.OrchestratorV2);
   const tellUser = tellUserWith(write);
+  const mail = yield* makeBudgetMail;
   const oneCountAtATime = yield* Semaphore.make(1);
   const oneLookAtATime = yield* Semaphore.make(1);
   let lastReadMs: number | null = null;
@@ -415,6 +421,7 @@ export const make = Effect.gen(function* () {
     tree: BudgetTree,
     one: Budgeted,
     isStoppedAbove: boolean,
+    mailbox: EnvironmentId | null,
     settings: ThreadBudgetSettings,
     now: DateTime.Utc,
   ) {
@@ -428,11 +435,11 @@ export const make = Effect.gen(function* () {
     if (isTop)
       for (const { kinds, key } of userEventsOf(budget, standing, settings))
         if (isAtWork || kinds.includes("over") || standing.isOutOfMoney)
-          budget = yield* tellUser({ threadId: thread.id, budget, kinds, key, at: now });
+          budget = yield* tellUser({ threadId: thread.id, budget, kinds, key, mailbox, at: now });
     const keepEvery = budget.usd === null ? KEEP_USD_WITHOUT_AMOUNT : budget.usd * KEEP_SHARE;
     if (isCountShort || standing.usedUsd - budget.usedUsd >= keepEvery)
       yield* write(thread.id, budget, { ...budget, usedUsd: standing.usedUsd });
-    return managedElsewhere;
+    return { managedElsewhere, budget };
   });
 
   const look = Effect.fn("ThreadBudgetWorker.look")(function* (counted: Counted) {
@@ -446,9 +453,10 @@ export const make = Effect.gen(function* () {
       yield* here.keepManaged([]);
       yield* here.keepStopped(new Map());
       yield* links.sync([]);
-      return yield* keys.sync([]);
+      yield* keys.sync([]);
+      return yield* mail.sync([]);
     }
-    const { budgets: settings } = yield* serverSettings.getSettings;
+    const { budgets: settings, mailbox } = yield* serverSettings.getSettings;
     const now = yield* DateTime.now;
     const tree = yield* store.treeOf([...new Set([...budgetIds, ...linedIds])]);
     const lines = yield* here.held(
@@ -498,6 +506,7 @@ export const make = Effect.gen(function* () {
         one,
         underHeldOut.has(one.thread.id) ||
           managersOf(tree, one.thread.id).some(({ id }) => outIds.has(id)),
+        mail.enabled ? (mailbox.environmentId ?? hereId) : null,
         settings,
         now,
       ).pipe(quietly(one.thread.id)),
@@ -525,7 +534,11 @@ export const make = Effect.gen(function* () {
     );
     yield* here.keepStopped(stoppedThreadsByLink(stops, (id) => heldByLoad.has(id)));
     const overs = oversOf(hereId, tree, all, held);
-    yield* here.keepManaged(managed.flatMap((one) => one ?? []));
+    yield* mail.sync(
+      recorded.map((one, i) => ({ ...one, budget: managed[i]?.budget ?? one.budget })),
+      settings,
+    );
+    yield* here.keepManaged(managed.flatMap((one) => one?.managedElsewhere ?? []));
     yield* keys.sync(overs);
     yield* links.sync(overs);
   });
@@ -550,7 +563,7 @@ export const make = Effect.gen(function* () {
     yield* refresh;
   });
 
-  return { refresh, poll, lookBeforeTurns };
+  return { refresh, poll, lookBeforeTurns, drainMail: mail.drain };
 });
 
 export const layer = Layer.effect(

@@ -108,6 +108,16 @@ import { getMessages } from "gt-react";
 import { pinChipsAtom, pinTagCatalogsAtom } from "../state/pinChips";
 import { environmentProjects } from "../state/projects";
 import { useUiStateStore } from "../uiStateStore";
+vi.mock(import("../state/mailbox"), async () => {
+  const { Atom: EffectAtom } = await import("effect/reactivity");
+  return {
+    mailboxStateAtom: EffectAtom.make({
+      state: "ready",
+      away: null,
+      environmentId: "one",
+    }) as never,
+  };
+});
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 const MINUTE = 60_000;
@@ -457,6 +467,23 @@ describe("alerts by pin class", () => {
     app.start();
     await app.shells("one", { ...threadShell("t"), budget });
     expect(sentTitles()).toEqual([title]);
+  });
+
+  it("leaves the ring to Mail only for alerts going to the mailbox on this client", async () => {
+    await using app = setup();
+    state.mode = "notifications-and-sound";
+    const alerted = (mailbox: string) => ({
+      ...threadShell("t"),
+      budget: { alerts: { over: { key: mailbox, at: SHELL_NOW, mailbox } } },
+    });
+    await app.shells("one", threadShell("t"));
+    app.start();
+    await app.shells("one", alerted("one"));
+    expect(sentTitles()).toEqual([]);
+    expect(soundCalls()).toEqual([]);
+    await app.shells("one", alerted("two"));
+    expect(sentTitles()).toEqual(["Over its budget"]);
+    expect(soundCalls()).toEqual(["input"]);
   });
 
   it("alerts a thread of a class its own node's catalog lacks as the plain pin class", async () => {

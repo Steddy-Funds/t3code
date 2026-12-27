@@ -186,7 +186,7 @@ export async function deliverMailArrival(
           },
           trigger: deps.os === "android" ? { channelId: "agent-alerts" } : null,
         });
-        return permission.ios?.allowsSound !== false;
+        return deps.os === "ios" && permission.ios?.allowsSound === true;
       }
     } catch {}
   }

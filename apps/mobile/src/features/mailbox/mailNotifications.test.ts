@@ -224,6 +224,34 @@ describe("deliverMailArrival", () => {
     );
     expect(mutedIosAudible).toBe(false);
 
+    const unspecifiedIosSound = await deliverMailArrival(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: true }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => undefined,
+        showNotice: () => undefined,
+      },
+      ENV,
+      mail,
+    );
+    expect(unspecifiedIosSound).toBe(false);
+
+    const androidAudible = await deliverMailArrival(
+      {
+        os: "android",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: true }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => undefined,
+        showNotice: () => undefined,
+      },
+      ENV,
+      mail,
+    );
+    expect(androidAudible).toBe(false);
+
     const failedScheduleAudible = await deliverMailArrival(
       {
         os: "ios",

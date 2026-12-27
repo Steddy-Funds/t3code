@@ -68,6 +68,13 @@ export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (sessio
     [WS_METHODS.mailboxPushKey]: () => push.key,
     [WS_METHODS.mailboxPushSubscribe]: (input) => push.subscribe(session.sessionId, input),
     [WS_METHODS.mailboxPushUnsubscribe]: (input) => push.unsubscribe(input),
+    [WS_METHODS.mailboxRegisterDevice]: (input) =>
+      mailbox.devices.register(session.sessionId, input),
+    [WS_METHODS.mailboxDesktopPresence]: (input) =>
+      mailbox.devices.presence(session.sessionId, input),
+    [WS_METHODS.mailboxSetDeviceEnabled]: mailbox.devices.setEnabled,
+    [WS_METHODS.mailboxRemoveDevice]: mailbox.devices.remove,
+    [WS_METHODS.mailboxSetApnsKey]: mailbox.devices.setApnsKey,
     [WS_METHODS.mailboxLogo]: logo,
   });
 });

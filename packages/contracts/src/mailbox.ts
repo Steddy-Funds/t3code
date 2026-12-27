@@ -769,6 +769,10 @@ export const MailOrigin = Schema.Struct({
 });
 export type MailOrigin = typeof MailOrigin.Type;
 
+export const mailAgentName = ({
+  claimed: { thread, client, model, machine },
+}: MailOrigin): string => thread?.title ?? client ?? model ?? machine;
+
 export const MailStatus = Schema.Union([
   Schema.Struct({
     state: Schema.Literal("incoming"),

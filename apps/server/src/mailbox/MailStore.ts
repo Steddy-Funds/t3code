@@ -112,6 +112,7 @@ const AskedMailRow = Schema.Struct({
   postedAt: Schema.NullOr(IsoDateTime),
 });
 const NoticeRow = Schema.Struct({
+  phase: Schema.Literals(["pending", "desktop", "sent", "clear"]),
   eventId: Schema.Int,
   mailId: MailId,
   queuedAt: IsoDateTime,
@@ -181,12 +182,7 @@ type AgentReply = MailSaid & {
   readonly deliverAt?: IsoDateTime;
 };
 
-export interface PendingNotice {
-  readonly eventId: number;
-  readonly mailId: MailId;
-  readonly queuedAt: IsoDateTime;
-  readonly reached: ReadonlyArray<string>;
-}
+export type PendingNotice = typeof NoticeRow.Type;
 
 interface EventDetail {
   readonly surface?: MailSurface;
@@ -198,6 +194,7 @@ export class MailStore extends Context.Service<
   MailDatabase &
     PolicyQuestionRows & {
       readonly changes: Effect.Effect<PubSub.Subscription<void>, never, Scope.Scope>;
+      readonly signal: Effect.Effect<void>;
 
       readonly load: (mailId: MailId, now: IsoDateTime) => Rows<MailRecord, MailNotFoundError>;
       readonly insert: (input: {
@@ -275,8 +272,10 @@ export class MailStore extends Context.Service<
       readonly dueBy: (now: IsoDateTime) => Rows<ReadonlyArray<MailId>>;
       readonly nextWake: Rows<IsoDateTime | null>;
       readonly awaitingIntake: Rows<ReadonlyArray<MailId>>;
-      readonly noticesAfter: (eventId: number) => Rows<ReadonlyArray<PendingNotice>>;
+      readonly notices: Rows<ReadonlyArray<PendingNotice>>;
+      readonly noticePending: (eventId: number) => Rows<boolean>;
       readonly noticeReached: (eventId: number, endpoint: string) => Rows<void>;
+      readonly holdNotice: (eventId: number, phase: "desktop" | "sent") => Rows<void>;
       readonly noticeGiven: (eventId: number) => Rows<void>;
 
       readonly answers: (
@@ -404,9 +403,14 @@ const make = Effect.gen(function* () {
       mail_id TEXT PRIMARY KEY,
       event_id INTEGER NOT NULL,
       queued_at TEXT NOT NULL,
-      reached_json TEXT NOT NULL DEFAULT '[]'
+      reached_json TEXT NOT NULL DEFAULT '[]',
+      phase TEXT NOT NULL DEFAULT 'pending'
     )
   `;
+  const noticeColumns = yield* sql<{ readonly name: string }>`PRAGMA table_info(mailbox_notice)`;
+  if (!noticeColumns.some(({ name }) => name === "phase")) {
+    yield* sql`ALTER TABLE mailbox_notice ADD COLUMN phase TEXT NOT NULL DEFAULT 'pending'`;
+  }
 
   const policyQuestions = yield* makePolicyQuestionRows(sql);
 
@@ -534,8 +538,8 @@ const make = Effect.gen(function* () {
       (next.queuedAt !== record.queuedAt ||
         (standing.state === "open" &&
           (record.standing.state === "closed" || record.standing.state === "held")));
-    if (change.opened === true) {
-      yield* sql`DELETE FROM mailbox_notice WHERE mail_id = ${record.id}`;
+    if (change.opened === true || (record.stored.state === "open" && standing.state !== "open")) {
+      yield* sql`UPDATE mailbox_notice SET phase = 'clear' WHERE mail_id = ${record.id}`;
     }
     if (announces && (isBack || isQueued)) {
       yield* event(record.id, "queued", now);
@@ -665,6 +669,7 @@ const make = Effect.gen(function* () {
     ...mailDatabase(sql, changes),
     ...policyQuestions,
     changes: PubSub.subscribe(changes),
+    signal: PubSub.publish(changes, undefined).pipe(Effect.asVoid),
 
     load,
     insert,
@@ -862,13 +867,22 @@ const make = Effect.gen(function* () {
     awaitingIntake: sql<{ readonly mailId: string }>`
       SELECT mail_id AS "mailId" FROM mailbox_mail WHERE waits_for IS NOT NULL ORDER BY arrived_at
     `.pipe(Effect.map(mailIdsOf)),
-    noticesAfter: Effect.fn("MailStore.noticesAfter")(function* (eventId) {
+    notices: sql`
+      SELECT event_id AS "eventId", mail_id AS "mailId", queued_at AS "queuedAt",
+        reached_json AS "reached", phase
+      FROM mailbox_notice WHERE phase != 'sent' ORDER BY event_id
+    `.pipe(Effect.flatMap(decodeNoticeRows)),
+    noticePending: Effect.fn("MailStore.noticePending")(function* (eventId) {
       const rows = yield* sql`
-        SELECT event_id AS "eventId", mail_id AS "mailId", queued_at AS "queuedAt",
-          reached_json AS "reached"
-        FROM mailbox_notice WHERE event_id > ${eventId} ORDER BY event_id
+        SELECT 1 FROM mailbox_notice WHERE event_id = ${eventId} AND phase IN ('pending','desktop')
       `;
-      return yield* decodeNoticeRows(rows);
+      return rows.length > 0;
+    }),
+    holdNotice: Effect.fn("MailStore.holdNotice")(function* (eventId, phase) {
+      yield* sql`
+        UPDATE mailbox_notice SET phase = ${phase}
+        WHERE event_id = ${eventId} AND phase IN ('pending','desktop')
+      `;
     }),
     noticeReached: Effect.fn("MailStore.noticeReached")(function* (eventId, endpoint) {
       yield* sql`

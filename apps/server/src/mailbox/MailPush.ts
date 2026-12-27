@@ -79,6 +79,7 @@ export interface MailNotice {
 export interface MailNoticeProgress {
   readonly reached: ReadonlyArray<string>;
   readonly onReached: (endpoint: string) => Effect.Effect<void>;
+  readonly stillWanted?: Effect.Effect<boolean>;
 }
 
 export class MailPush extends Context.Service<
@@ -203,6 +204,7 @@ const make = Effect.fn("MailPush.make")(function* (
     row: typeof PushRow.Type,
     notice: MailNotice,
     keyPair: VapidKeyPair,
+    stillWanted: Effect.Effect<boolean>,
   ) {
     const endpointUrl = transport.parse(row.endpoint);
     const origin = parsePushOrigin(row.origin);
@@ -244,6 +246,9 @@ const make = Effect.fn("MailPush.make")(function* (
     });
 
     for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+      if (!(yield* stillWanted)) return false;
+      if (attempt > 0 && !(yield* isSessionActive(row.sessionId, yield* DateTime.now)))
+        return false;
       const outcome = yield* sendOnce().pipe(
         Effect.map((status) => ({ ok: true as const, status })),
         Effect.orElseSucceed(() => ({ ok: false as const })),
@@ -367,7 +372,10 @@ const make = Effect.fn("MailPush.make")(function* (
 
   const notify: MailPush["Service"]["notify"] = Effect.fn("MailPush.notify")(function* (
     notice,
-    { reached: reachedBefore, onReached } = { reached: [], onReached: () => Effect.void },
+    { reached: reachedBefore, onReached, stillWanted = Effect.succeed(true) } = {
+      reached: [],
+      onReached: () => Effect.void,
+    },
   ) {
     return yield* Effect.gen(function* () {
       const rawRows = yield* sql`
@@ -395,7 +403,7 @@ const make = Effect.fn("MailPush.make")(function* (
       const results = yield* Effect.forEach(
         activeRows,
         (row) =>
-          deliverOne(row, notice, keyPair).pipe(
+          deliverOne(row, notice, keyPair, stillWanted).pipe(
             Effect.catchDefect(() => Effect.succeed(false)),
             Effect.tap((isReached) => (isReached ? onReached(row.endpoint) : Effect.void)),
           ),

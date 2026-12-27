@@ -24,7 +24,6 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopPrimaryPaste from "../app/DesktopPrimaryPaste.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
-import { firePanelFor, firePanelOptions, installFirePanel } from "../fire/DesktopFirePanel.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import { getDesktopOrigin, getDesktopUrl } from "../electron/ElectronProtocol.ts";
@@ -154,15 +153,6 @@ export class DesktopWindow extends Context.Service<
       action: string,
       options?: { readonly reveal?: boolean },
     ) => Effect.Effect<void, DesktopWindowError>;
-    readonly dispatchRendererEvent: (
-      channel: string,
-      payload: unknown,
-      options?: { readonly reveal?: boolean },
-    ) => Effect.Effect<void, DesktopWindowError>;
-    readonly hideVisibleFirePanels: () => Effect.Effect<boolean>;
-    readonly setFirePanelAfterShowHook: (
-      hook: (panel: Electron.BrowserWindow) => Promise<void>,
-    ) => Effect.Effect<void>;
     readonly dispatchSnapShotEvent: (
       event: DesktopSnapShotEvent,
     ) => Effect.Effect<void, DesktopWindowError>;
@@ -449,7 +439,6 @@ export const make = Effect.gen(function* () {
   // process and state. One IPC call from the app's top frame buys one window with that name.
   const allowedThreadPopoutNames = new Set<string>();
   const threadPopouts = new Map<string, Electron.BrowserWindow>();
-  let afterFirePanelShow: ((panel: Electron.BrowserWindow) => Promise<void>) | undefined;
   // The theme as of the last sync, for the title bar of a pop-out opened after it.
   let shouldUseDarkColors = false;
 
@@ -835,22 +824,7 @@ export const make = Effect.gen(function* () {
       }
       return { action: "deny" } as const;
     };
-    const firePanel = installFirePanel(
-      window,
-      environment.platform,
-      threadPopouts,
-      async (panel) => {
-        try {
-          await afterFirePanelShow?.(panel);
-        } catch {
-          runFork(logWindowWarning("failed to activate the Fire panel"));
-        }
-      },
-    );
     window.webContents.setWindowOpenHandler((details) => {
-      if (firePanel.admit(details)) {
-        return { action: "allow", overrideBrowserWindowOptions: firePanelOptions };
-      }
       if (details.url !== "about:blank" || !allowedThreadPopoutNames.delete(details.frameName)) {
         return openWebLink(details);
       }
@@ -921,8 +895,6 @@ export const make = Effect.gen(function* () {
       // Hold focus until shortcut release so remaining repeats cannot reach the next app.
       concealWindow: () => {
         concealPendingQuitWindow(window);
-        const panel = firePanel.livePanel();
-        if (panel) concealPendingQuitWindow(panel);
         for (const popout of threadPopouts.values()) {
           concealPendingQuitWindow(popout);
         }
@@ -932,10 +904,6 @@ export const make = Effect.gen(function* () {
       },
     });
     window.webContents.on("did-create-window", (popout, { frameName }) => {
-      if (firePanel.attach(popout, frameName)) {
-        popout.webContents.on("before-input-event", quitShortcutHandler);
-        return;
-      }
       threadPopouts.set(frameName, popout);
       // The app runs in this window's page. A covered or minimized page stops its frames,
       // timers and resize observers, which would freeze every pop-out it draws.
@@ -979,12 +947,11 @@ export const make = Effect.gen(function* () {
       });
     });
     // A pop-out is empty once the page that draws it reloads, crashes or closes.
-    const closeRendererWindows = () => {
-      firePanel.reset();
+    const closeThreadPopouts = () => {
       for (const popout of threadPopouts.values()) popout.destroy();
     };
     // A committed load replaces the page. A link that `will-navigate` cancels does not.
-    window.webContents.on("did-navigate", closeRendererWindows);
+    window.webContents.on("did-navigate", closeThreadPopouts);
     const altMenuTap =
       environment.platform === "darwin"
         ? undefined
@@ -1068,23 +1035,8 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
-    let hideAfterLeavingFullscreen = false;
-    window.on("close", (event) => {
+    window.on("close", () => {
       runFork(flushBoundsPersist);
-      if (
-        environment.platform === "darwin" &&
-        firstRevealComplete &&
-        !Ref.getUnsafe(desktopState.quitting)
-      ) {
-        event.preventDefault();
-        if (hideAfterLeavingFullscreen) return;
-        if (window.isFullScreen()) {
-          hideAfterLeavingFullscreen = true;
-          window.setFullScreen(false);
-        } else {
-          window.hide();
-        }
-      }
     });
 
     if (environment.platform === "darwin") {
@@ -1105,11 +1057,6 @@ export const make = Effect.gen(function* () {
         window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true);
       });
       window.on("leave-full-screen", () => {
-        if (window.isDestroyed()) return;
-        if (hideAfterLeavingFullscreen) {
-          hideAfterLeavingFullscreen = false;
-          if (!Ref.getUnsafe(desktopState.quitting)) window.hide();
-        }
         syncMacosWindowButtons(window);
         window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, false);
       });
@@ -1199,7 +1146,7 @@ export const make = Effect.gen(function* () {
       },
     );
     window.webContents.on("render-process-gone", (_event, details) => {
-      closeRendererWindows();
+      closeThreadPopouts();
       const recoverable =
         details.reason === "crashed" ||
         details.reason === "oom" ||
@@ -1262,7 +1209,7 @@ export const make = Effect.gen(function* () {
         return;
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
-      holdBackgroundThrottlingOff(window.webContents, "thread-popouts", threadPopouts.size > 0);
+      window.webContents.setBackgroundThrottling(true);
       if (persistedSettings.mainWindowMaximized) window.maximize();
       yield* electronWindow.reveal(window);
       yield* dismissConnectingSplash;
@@ -1294,7 +1241,7 @@ export const make = Effect.gen(function* () {
     }
 
     window.on("closed", () => {
-      closeRendererWindows();
+      closeThreadPopouts();
       if (!backendHasStarted) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
@@ -1499,16 +1446,6 @@ export const make = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ action });
       yield* dispatchRendererEvent(MENU_ACTION_CHANNEL, action, options);
     }),
-    dispatchRendererEvent,
-    hideVisibleFirePanels: Effect.fn("desktop.window.hideVisibleFirePanels")(function* () {
-      const main = yield* electronWindow.main;
-      return Option.isSome(main) && (firePanelFor(main.value)?.hide() ?? false);
-    }),
-    setFirePanelAfterShowHook: Effect.fn("desktop.window.setFirePanelAfterShowHook")((hook) =>
-      Effect.sync(() => {
-        afterFirePanelShow = hook;
-      }),
-    ),
     dispatchSnapShotEvent: Effect.fn("desktop.window.dispatchSnapShotEvent")(function* (event) {
       yield* Effect.annotateCurrentSpan({
         event: event.type,

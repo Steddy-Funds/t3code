@@ -38,9 +38,11 @@ export function UnsignedMessagesSection({
 function UnsignedPage({
   environmentId,
   cursor,
+  hasPriorItems = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly cursor?: string;
+  readonly hasPriorItems?: boolean;
 }) {
   const gt = useGT();
   const roster = useEnvironmentRoster(environmentId);
@@ -77,12 +79,12 @@ function UnsignedPage({
     );
   return (
     <>
-      {items.map((item) => (
+      {items.map((item, index) => (
         <Pressable
           accessibilityRole="button"
           key={JSON.stringify([item.threadId, item.messageId])}
           onPress={() => setSelected(item)}
-          className="gap-1 border-b border-border px-4 py-3 active:opacity-70"
+          className={`gap-1 px-4 py-3 active:opacity-70 ${index > 0 || hasPriorItems ? "border-t border-border-subtle" : ""}`}
         >
           <Text numberOfLines={1} className="font-t3-medium text-sm">
             {item.threadTitle}
@@ -94,11 +96,16 @@ function UnsignedPage({
       ))}
       {next ? (
         more || items.length === 0 ? (
-          <UnsignedPage key={next} environmentId={environmentId} cursor={next} />
+          <UnsignedPage
+            key={next}
+            environmentId={environmentId}
+            cursor={next}
+            hasPriorItems={hasPriorItems || items.length > 0}
+          />
         ) : (
           <Button label={gt`Load more`} fullWidth tone="text" onPress={() => setMore(true)} />
         )
-      ) : !cursor && items.length === 0 ? (
+      ) : !hasPriorItems && items.length === 0 ? (
         <Text className="p-4 text-sm text-foreground-muted">
           <T>No unsigned messages</T>
         </Text>
@@ -112,7 +119,7 @@ function UnsignedPage({
           creationSource={selected.creationSource}
           backSignTarget={selected}
           onRefresh={page.refresh}
-          onClose={() => setSelected(null)}
+          onClose={() => setSelected((current) => (current === selected ? null : current))}
         />
       ) : null}
     </>

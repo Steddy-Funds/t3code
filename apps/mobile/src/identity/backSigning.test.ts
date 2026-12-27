@@ -128,6 +128,51 @@ describe("confirmMobileMessage", () => {
     ).toMatchObject({ reason: "stale" });
     expect(keys.signMessage).not.toHaveBeenCalled();
   });
+  it.each([
+    {
+      scope: "this machine",
+      override: mobileSigningProjectKey(environmentId, projectId),
+      allowed: false,
+    },
+    {
+      scope: "all machines",
+      override: mobileSigningProjectKey(undefined, projectId),
+      allowed: false,
+    },
+    {
+      scope: "another machine",
+      override: mobileSigningProjectKey(EnvironmentId.make("remote"), projectId),
+      allowed: true,
+    },
+  ])(
+    "uses the default without a project only for unrelated overrides ($scope)",
+    async ({ override, allowed }) => {
+      const { input, keys, state } = setup();
+      keys.getKeysState.mockResolvedValue({
+        ...state,
+        defaultFingerprint: key.fingerprint,
+        projectKeyOverrides: { [override]: key.fingerprint },
+      });
+      const result = await confirmMobileMessage(
+        { ...input, projectId: undefined },
+        undefined,
+        keys,
+      );
+      expect(result.ok).toBe(allowed);
+      expect(keys.signMessage).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    },
+  );
+  it("stops before device signing when the sheet closes during key lookup", async () => {
+    const { input, keys, state } = setup();
+    const controller = new AbortController();
+    keys.getKeysState.mockImplementationOnce(async () => {
+      controller.abort();
+      return state;
+    });
+    await confirmMobileMessage({ ...input, signal: controller.signal }, undefined, keys);
+    expect(keys.signMessage).not.toHaveBeenCalled();
+    expect(input.confirmMessage).not.toHaveBeenCalled();
+  });
   it("does not submit a cancelled signature", async () => {
     const { input, keys } = setup();
     keys.signMessage.mockResolvedValueOnce({ is: "failed", message: "Cancelled" });

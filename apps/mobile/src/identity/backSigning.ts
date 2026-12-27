@@ -4,19 +4,22 @@ import {
   type DisplayedMessage,
 } from "@t3tools/client-runtime/back-signing";
 import { findRosterKey } from "@t3tools/client-runtime/signed-message-ui";
-import type {
+import {
   EnvironmentId,
-  IdentityConfirmPayloadResult,
-  IdentityRosterSnapshot,
+  type IdentityConfirmPayloadResult,
+  type IdentityRosterSnapshot,
   ProjectId,
-  SignedStatement,
+  type SignedStatement,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-react-native";
 
 import {
   activeMobileSigningKey,
   mobileSigningFailure,
   mobileSigningKeys,
+  type MobileSigningKeyInfo,
   type MobileSigningKeys,
   type MobileSigningKeysState,
 } from "./signingKeys";
@@ -25,30 +28,53 @@ export interface MobileBackSignTarget extends DisplayedMessage {
   readonly attachmentCount: number;
 }
 
-type SigningTarget = { readonly environmentId: EnvironmentId; readonly projectId: ProjectId };
+type SigningTarget = {
+  readonly environmentId: EnvironmentId;
+  readonly projectId?: ProjectId | undefined;
+};
+
+const decodeScopedProject = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Tuple([EnvironmentId, ProjectId])),
+);
+
+export function needsSigningProject(state: MobileSigningKeysState, environmentId: EnvironmentId) {
+  return Object.keys(state.projectKeyOverrides).some((project) => {
+    const scope = decodeScopedProject(project);
+    return Option.isNone(scope) || scope.value[0] === environmentId;
+  });
+}
+
+export function isTrustedPersonKey(
+  key: MobileSigningKeyInfo,
+  roster: IdentityRosterSnapshot | null,
+) {
+  const trusted = findRosterKey(roster, key.fingerprint);
+  return (
+    trusted?.role === "person" &&
+    trusted.removedAt === undefined &&
+    trusted.github.some((handle) => handle.toLowerCase() === key.github.toLowerCase())
+  );
+}
 
 export function trustedMobileSigningKey(
   state: MobileSigningKeysState | null,
   roster: IdentityRosterSnapshot | null,
   target: SigningTarget,
 ) {
+  if (!state || (!target.projectId && needsSigningProject(state, target.environmentId)))
+    return null;
   const key = activeMobileSigningKey(state, {
     environmentId: target.environmentId,
     projectId: target.projectId,
   });
-  if (!key) return null;
-  const trusted = findRosterKey(roster, key.fingerprint);
-  return trusted?.role === "person" &&
-    trusted.removedAt === undefined &&
-    trusted.github.some((handle) => handle.toLowerCase() === key.github.toLowerCase())
-    ? key
-    : null;
+  return key && isTrustedPersonKey(key, roster) ? key : null;
 }
 
 export async function confirmMobileMessage(
   input: MobileBackSignTarget &
     SigningTarget &
     Pick<BackSigningInput, "getConfirmPayload" | "confirmMessage"> & {
+      readonly signal?: AbortSignal;
       readonly fingerprint: string;
       readonly preview: IdentityConfirmPayloadResult;
       readonly readRoster: (environmentId: EnvironmentId) => IdentityRosterSnapshot | null;
@@ -61,6 +87,7 @@ export async function confirmMobileMessage(
     async (request) => {
       try {
         const state = await keys.getKeysState();
+        if (input.signal?.aborted) return { ok: false, message: m(msg("Signing was canceled.")) };
         const key = trustedMobileSigningKey(state, input.readRoster(input.environmentId), input);
         if (!key || key.fingerprint !== input.fingerprint) {
           return {
@@ -86,6 +113,7 @@ export async function confirmMobileMessage(
           statement,
           text: request.text,
         });
+        if (input.signal?.aborted) return { ok: false, message: m(msg("Signing was canceled.")) };
         return signed.is === "signed"
           ? { ok: true, statement, armored: signed.armored }
           : {

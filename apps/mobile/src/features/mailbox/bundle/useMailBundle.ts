@@ -342,21 +342,22 @@ export function useMailBundle(
 
   const notifyCollapsedOnUnmount = useStableCallback(() => {
     const remaining = openBundleMailsOf(environmentId, bundle.id, registry);
-    if (remaining.length !== 1) return;
-    const onlyId = remaining[0]!.id;
-    const stored = readBundleRowActions(environmentId, bundle.id)[onlyId];
-    if (stored !== undefined) {
-      setBundleRowAction(environmentId, bundle.id, onlyId, undefined);
-      pushBundleNotice({
-        tone: "default",
-        title: gt`"${{ action: stored.action.label }}" wasn't kept`,
-        description: gt`Only one mail is left in this bundle. Tap the button on this mail to send it.`,
-      });
+    if (remaining.length === 1) {
+      const onlyId = remaining[0]!.id;
+      const stored = readBundleRowActions(environmentId, bundle.id)[onlyId];
+      if (stored !== undefined) {
+        setBundleRowAction(environmentId, bundle.id, onlyId, undefined);
+        pushBundleNotice({
+          tone: "default",
+          title: gt`"${{ action: stored.action.label }}" wasn't kept`,
+          description: gt`Only one mail is left in this bundle. Tap the button on this mail to send it.`,
+        });
+      }
     }
     const unsaved = composerTextRef.current;
     if (
       unsaved !== "" &&
-      !syncedMailIdsRef.current.has(onlyId) &&
+      remaining.some(({ id }) => !syncedMailIdsRef.current.has(id)) &&
       !isAnyMailSending(environmentId, mailIds)
     ) {
       notifyUnsavedBundleWords({

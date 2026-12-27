@@ -55,6 +55,7 @@ const BUNDLE_SCROLL_BAND_PX = 200;
 export function OpenMailBundle(props: {
   readonly environmentId: EnvironmentId;
   readonly bundle: OpenMailBundleSummary;
+  readonly routeMailId?: MailId;
   readonly icons: MailIcons;
   readonly queue: ReadonlyArray<MailSummary>;
   readonly returnToList: (() => void) | undefined;
@@ -79,18 +80,25 @@ export function OpenMailBundle(props: {
   const [scrollBand, setScrollBand] = useState(0);
   const [layoutVersion, setLayoutVersion] = useState(0);
 
-  const { environmentId, bundle, icons, queue, returnToList } = props;
+  const { environmentId, bundle, routeMailId, icons, queue, returnToList } = props;
 
   const isStillShowing = useStableCallback(() => {
     if (tabActivity?.isActive() === false) return false;
     const state = rootNavigationRef.isReady()
       ? rootNavigationRef.getRootState()
       : navigation.getState();
-    return bundle.mails.some(({ id }) =>
-      isShowingMail(state, {
-        environmentId: String(environmentId),
-        mailId: String(id),
-      }),
+    return (
+      bundle.mails.some(({ id }) =>
+        isShowingMail(state, {
+          environmentId: String(environmentId),
+          mailId: String(id),
+        }),
+      ) ||
+      (routeMailId !== undefined &&
+        isShowingMail(state, {
+          environmentId: String(environmentId),
+          mailId: String(routeMailId),
+        }))
     );
   });
 

@@ -908,6 +908,7 @@ const navigation = () => ({
   goBack: noop,
   navigate: noop,
   setOptions: noop,
+  setParams: noop,
 });
 const useNavigationFromContext = () => use(NavigationContext) ?? navigation();
 export const createNavigationContainerRef = () => ({ isReady: () => false, addListener: listen });

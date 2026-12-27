@@ -745,6 +745,7 @@ function makeTestNavigation(overrides?: {
   readonly navigate?: ReturnType<typeof vi.fn>;
   readonly goBack?: ReturnType<typeof vi.fn>;
   readonly setOptions?: ReturnType<typeof vi.fn>;
+  readonly setParams?: ReturnType<typeof vi.fn>;
   readonly state?: {
     readonly index: number;
     readonly routes: ReadonlyArray<{ readonly name: string; readonly params?: object }>;
@@ -760,6 +761,7 @@ function makeTestNavigation(overrides?: {
     goBack: overrides?.goBack ?? vi.fn(),
     navigate: overrides?.navigate ?? vi.fn(),
     setOptions: overrides?.setOptions ?? vi.fn(),
+    setParams: overrides?.setParams ?? vi.fn(),
   } as unknown as NavigationProp<ParamListBase>;
 }
 
@@ -2058,5 +2060,103 @@ describe("mobile mailbox bundles", () => {
     });
     await flush();
     expect(limitDom.textContent).toContain(String(MAIL_REPLY_MAX_FILES));
+  });
+
+  it("keeps the bundle open when the lead mail leaves with 2+ open, falls back to the 1 remaining mail, offers unsaved shared words for any unloaded open row, and switches cleanly to another mail", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-lead-leave", title: "Three-row batch" };
+    const a = harness.add(makeMail({ title: "Mail A", agent: "Alpha", body: "Body A", bundle }));
+    const b = harness.add(makeMail({ title: "Mail B", agent: "Beta", body: "Body B", bundle }));
+    const c = harness.add(makeMail({ title: "Mail C", agent: "Gamma", body: "Body C", bundle }));
+    const unrelated = harness.add(
+      makeMail({ title: "Unrelated Mail X", agent: "Delta", body: "Standalone X" }),
+    );
+    installBundleRpc(harness);
+
+    const setParams = vi.fn();
+    const nav = makeTestNavigation({
+      setParams,
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(a.detail.id) } },
+        ],
+      },
+    });
+    const dom = await renderNode(openRoute(a.detail.id, nav).element);
+    await flush();
+
+    const composer = dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 3"]')!;
+    await setInputValue(composer, "Keep going together");
+    await flush();
+
+    // A closes while B and C remain open: stay on bundle with 2 rows and sync route params in place.
+    harness.updateMail(a.detail.id, (detail) => ({
+      ...detail,
+      status: { state: "closed", outcome: "answered", closedAt: AT },
+    }));
+    await flush();
+
+    const composer2 = dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]');
+    expect(composer2).not.toBeNull();
+    expect(composer2?.value).toBe("Keep going together");
+    expect(dom.textContent).not.toContain("This mail is already closed");
+    expect(setParams).toHaveBeenCalledWith({
+      environmentId: String(ENV),
+      mailId: String(b.detail.id),
+    });
+
+    // B also closes leaving only C: switch to C's single-mail page, not A's closed page.
+    harness.updateMail(b.detail.id, (detail) => ({
+      ...detail,
+      status: { state: "closed", outcome: "answered", closedAt: AT },
+    }));
+    await flush();
+
+    expect(dom.querySelector('input[aria-label="Reply to Gamma"]')).not.toBeNull();
+    expect(dom.textContent).toContain("Mail C");
+    expect(setParams).toHaveBeenCalledWith({
+      environmentId: String(ENV),
+      mailId: String(c.detail.id),
+    });
+
+    // Switching the route to an unrelated mail renders that mail rather than sticking on the old bundle.
+    const bundle2: MailBundle = { id: "b-lead-switch", title: "Switch batch" };
+    const s1 = harness.add(makeMail({ title: "S1", agent: "Alpha", body: "1", bundle: bundle2 }));
+    harness.add(makeMail({ title: "S2", agent: "Beta", body: "2", bundle: bundle2 }));
+    harness.publish();
+    await renderNode(openRoute(s1.detail.id, nav).element);
+    await flush();
+    expect(dom.querySelector('input[aria-label="Reply to all 2"]')).not.toBeNull();
+    await renderNode(openRoute(unrelated.detail.id, nav).element);
+    await flush();
+    expect(dom.querySelector('input[aria-label="Reply to Delta"]')).not.toBeNull();
+
+    // Offer Copy for unsaved shared words whenever ANY open row never received them (even if 2+ remain).
+    clearBundleNotices();
+    const bundle3: MailBundle = { id: "b-unloaded-two-left", title: "Unloaded row copy" };
+    const u1 = harness.add(makeMail({ title: "U1", agent: "Alpha", body: "1", bundle: bundle3 }));
+    harness.add(makeMail({ title: "U2", agent: "Beta", body: "2", bundle: bundle3 }));
+    harness.publish();
+    await renderNode(openRoute(u1.detail.id).element);
+    await flush();
+    const u3 = harness.add(makeMail({ title: "U3", agent: "Gamma", body: "3", bundle: bundle3 }));
+    harness.failGetIds.add(u3.detail.id);
+    harness.publish();
+    await flush();
+    const uComposer = dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 3"]')!;
+    await setInputValue(uComposer, "Shared note not on U3");
+    await flush();
+
+    // Navigate away while U2 and U3 are both still open (U3 never loaded/received the shared words).
+    await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailboxScreen />
+      </NavigationContext>,
+    );
+    await flush();
+    expect(dom.textContent).toContain("Couldn't keep shared reply");
+    expect(dom.textContent).toContain("Shared note not on U3");
   });
 });

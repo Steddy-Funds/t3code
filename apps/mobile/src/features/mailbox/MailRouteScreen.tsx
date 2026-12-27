@@ -1,5 +1,9 @@
 import { mailMachine, mailQueue, mailToOpenNextFrom } from "@t3tools/client-runtime/state/mailbox";
-import { leadMailIdForOpenMail, openBundleForMail } from "@t3tools/client-runtime/state/mailBundle";
+import {
+  leadMailIdForOpenMail,
+  type RememberedMailBundle,
+  resolveMailRouteTarget,
+} from "@t3tools/client-runtime/state/mailBundle";
 import { isUsersTurn } from "@t3tools/client-runtime/state/mailReply";
 import {
   type EnvironmentId,
@@ -81,22 +85,69 @@ const isGone = (failure: unknown): boolean =>
 
 export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
   const gt = useGT();
+  const navigation = useNavigation();
   const returnToList = useAndroidWorkspaceBack();
   const activeMailboxEnv = useMailboxEnvironmentId();
   const mailbox = useMailboxState();
   const environmentId =
     (props.route.params.environmentId as EnvironmentId | undefined) ?? activeMailboxEnv;
   const mailId = props.route.params.mailId as MailId;
+  const [rememberedState, setRememberedState] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly remembered: RememberedMailBundle;
+  } | null>(null);
   const mails = mailbox.state === "ready" ? mailbox.view.mails : [];
   const queue = mailQueue(mails);
-  const bundle =
-    environmentId !== null && mailbox.state === "ready" ? openBundleForMail(queue, mailId) : null;
-  const summaryTitle = mails.find(({ id }) => id === mailId)?.title;
+  const activeRemembered =
+    environmentId !== null &&
+    mailbox.state === "ready" &&
+    rememberedState?.environmentId === environmentId
+      ? rememberedState.remembered
+      : null;
+  const resolved =
+    environmentId !== null && mailbox.state === "ready"
+      ? resolveMailRouteTarget(queue, mailId, activeRemembered)
+      : null;
+
+  if (environmentId !== null && mailbox.state === "ready") {
+    const nextRememberedState =
+      resolved?.nextRemembered == null
+        ? null
+        : { environmentId, remembered: resolved.nextRemembered };
+    if (
+      rememberedState?.environmentId !== nextRememberedState?.environmentId ||
+      rememberedState?.remembered.routeMailId !== nextRememberedState?.remembered.routeMailId ||
+      rememberedState?.remembered.targetMailId !== nextRememberedState?.remembered.targetMailId ||
+      rememberedState?.remembered.bundleId !== nextRememberedState?.remembered.bundleId
+    ) {
+      setRememberedState(nextRememberedState);
+    }
+  }
+
+  const bundle = resolved?.target.kind === "bundle" ? resolved.target.bundle : null;
+  const targetMailId = resolved?.target.mailId ?? mailId;
+  const replaceToMailId =
+    environmentId !== null && resolved !== null && resolved.target.mailId !== mailId
+      ? resolved.target.mailId
+      : null;
+
+  // Only while focused: a screen kept as a placeholder throws on any navigation action.
+  useFocusEffect(
+    useCallback(() => {
+      if (environmentId === null || replaceToMailId === null) return;
+      navigation.setParams({
+        environmentId: String(environmentId),
+        mailId: String(replaceToMailId),
+      });
+    }, [environmentId, navigation, replaceToMailId]),
+  );
+
+  const summaryTitle = mails.find(({ id }) => id === targetMailId)?.title;
 
   const { data, error, failure, isPending, refresh } = useEnvironmentQuery(
     environmentId === null || bundle !== null
       ? null
-      : mailboxEnvironment.mail({ environmentId, input: { mailId } }),
+      : mailboxEnvironment.mail({ environmentId, input: { mailId: targetMailId } }),
   );
 
   if (environmentId !== null && mailbox.state === "ready" && bundle !== null) {
@@ -105,6 +156,7 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
         key={`${environmentId}:${bundle.id}`}
         environmentId={environmentId}
         bundle={bundle}
+        routeMailId={mailId}
         icons={mailbox.view.icons}
         queue={queue}
         returnToList={returnToList}
@@ -115,9 +167,10 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
   if (environmentId !== null && data !== null) {
     return (
       <MailPage
-        key={`${environmentId}:${mailId}`}
+        key={`${environmentId}:${targetMailId}`}
         environmentId={environmentId}
         mail={data}
+        routeMailId={mailId}
         mails={mails}
         isRefreshing={isPending}
         returnToList={returnToList}
@@ -191,6 +244,7 @@ function useTellMailIsOpen(environmentId: EnvironmentId, mailId: MailId, canTell
 function MailPage(props: {
   readonly environmentId: EnvironmentId;
   readonly mail: MailDetail;
+  readonly routeMailId?: MailId;
   readonly mails: ReadonlyArray<MailSummary>;
   readonly isRefreshing: boolean;
   readonly returnToList: (() => void) | undefined;
@@ -215,7 +269,7 @@ function MailPage(props: {
   const [scrollBand, setScrollBand] = useState(0);
   const [layoutVersion, setLayoutVersion] = useState(0);
 
-  const { environmentId, mail, mails, isRefreshing, returnToList, refresh } = props;
+  const { environmentId, mail, routeMailId, mails, isRefreshing, returnToList, refresh } = props;
   if (pullRefreshing && !isRefreshing) setPullRefreshing(false);
   const mailRef = { environmentId, mailId: mail.id };
   const machine = mailMachine(mail.origin);
@@ -225,10 +279,17 @@ function MailPage(props: {
     const state = rootNavigationRef.isReady()
       ? rootNavigationRef.getRootState()
       : navigation.getState();
-    return isShowingMail(state, {
-      environmentId: String(environmentId),
-      mailId: String(mail.id),
-    });
+    return (
+      isShowingMail(state, {
+        environmentId: String(environmentId),
+        mailId: String(mail.id),
+      }) ||
+      (routeMailId !== undefined &&
+        isShowingMail(state, {
+          environmentId: String(environmentId),
+          mailId: String(routeMailId),
+        }))
+    );
   };
 
   const goOn = () => {

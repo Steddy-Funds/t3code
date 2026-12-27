@@ -48,7 +48,7 @@ import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
-import { MailCardsProvider } from "./cards/MailCardsContext";
+import { MailCardsProvider } from "./cards/MailCardsProvider";
 import { mailboxEnvironment, mailboxStateAtom, type MailboxState } from "./mailboxState";
 import {
   isMailCommentSent,
@@ -62,7 +62,8 @@ import {
 import { MailComposer } from "./MailComposer";
 import { changeMailDraft, registerMailDraftEditor, saveMailDraft } from "./mailDraft";
 import { createMailDraftStore, StoredMailDraftSchema } from "./mailDraftCore";
-import { MailPinsProvider, useMailPins } from "./MailPins";
+import { useMailPins } from "./MailPins";
+import { MailPinsProvider } from "./MailPinsProvider";
 import { createKeptPerMail, type MailStorageBacking } from "./mailStorage";
 import { MailText } from "./MailText";
 import { useMailReply, type MailReplyControl } from "./useMailReply";

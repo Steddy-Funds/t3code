@@ -29,7 +29,8 @@ import { mailboxStateAtom, type MailboxState } from "./mailboxState";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailComposer } from "./MailComposer";
 import { MailFiles, MailViewportProvider, planPictureGroups } from "./MailPictures";
-import { MailPinsProvider, useMailPins, type MailPins } from "./MailPins";
+import { useMailPins, type MailPins } from "./MailPins";
+import { MailPinsProvider } from "./MailPinsProvider";
 import { isSelectedMailKey, isShowingMail } from "./mailRouteParams";
 import type { MailReplyControl } from "./useMailReply";
 

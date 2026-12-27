@@ -45,7 +45,7 @@ import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspace
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { MailBundleNotice } from "./bundle/MailBundleNotice";
 import { OpenMailBundle } from "./bundle/OpenMailBundle";
-import { MailCardsProvider } from "./cards/MailCardsContext";
+import { MailCardsProvider } from "./cards/MailCardsProvider";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { MailboxErrorCard } from "./MailboxScreen";
 import { mailboxEnvironment, useMailboxEnvironmentId, useMailboxState } from "./mailboxState";
@@ -60,7 +60,7 @@ import { MailGuidelines } from "./MailGuidelines";
 import { MailHeading } from "./MailHeading";
 import { MailIcon } from "./MailIcon";
 import { MailViewportProvider } from "./MailPictures";
-import { MailPinsProvider } from "./MailPins";
+import { MailPinsProvider } from "./MailPinsProvider";
 import { MailQuestions } from "./MailQuestions";
 import { isShowingMail, type MailRouteParams } from "./mailRouteParams";
 import { isMailSending, MAIL_SURFACE } from "./mailSend";

@@ -27,7 +27,7 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { assetEnvironment } from "../../state/assets";
 import { environmentSession } from "../../state/session";
 import { MailFiles } from "./MailPictures";
-import { MailPinsProvider } from "./MailPins";
+import { MailPinsProvider } from "./MailPinsProvider";
 
 const environmentId = EnvironmentId.make("desk");
 const mailId = MailId.make("6f1d2c3b-4a59-4e68-8b7a-0c1d2e3f4a5b");

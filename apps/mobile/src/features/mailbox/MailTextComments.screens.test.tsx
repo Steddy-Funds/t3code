@@ -47,7 +47,7 @@ import { MailCommentEditorsProvider } from "./mailCommentEditor";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailComposer } from "./MailComposer";
 import { createMailDraftStore, StoredMailDraftSchema } from "./mailDraftCore";
-import { MailPinsProvider } from "./MailPins";
+import { MailPinsProvider } from "./MailPinsProvider";
 import { createKeptPerMail } from "./mailStorage";
 import { MailText } from "./MailText";
 import { MailTextCommentsProvider } from "./MailTextComments";

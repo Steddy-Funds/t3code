@@ -43,16 +43,14 @@ import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
 import { useStableCallback } from "../../../lib/useStableCallback";
 import { MailCardPresetIcon } from "../cards/MailCardPreview";
-import {
-  findMailCardForComment,
-  MailCardsProvider,
-  useOptionalMailCards,
-} from "../cards/MailCardsContext";
+import { findMailCardForComment, useOptionalMailCards } from "../cards/MailCardsContext";
+import { MailCardsProvider } from "../cards/MailCardsProvider";
 import { MailCommentEditorsProvider, useMailCommentSettlement } from "../mailCommentEditor";
 import { LinkAccessWaitLine, mailLinkAccessWaits, MailUserMessage } from "../MailConversation";
 import { registerMailDraftEditor, saveMailDraft } from "../mailDraft";
 import { MailIcon } from "../MailIcon";
-import { MailPinsProvider, useMailPins } from "../MailPins";
+import { useMailPins } from "../MailPins";
+import { MailPinsProvider } from "../MailPinsProvider";
 import { isPolicyAgentHeading, OpenQuestion, QuestionSection } from "../MailQuestions";
 import { MailText } from "../MailText";
 import { MailTextCommentsProvider, useMailTextComments } from "../MailTextComments";

@@ -62,7 +62,7 @@ import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
 import { MailConversation } from "./MailConversation";
 import { readMailDraft } from "./mailDraft";
-import { MailPinsProvider } from "./MailPins";
+import { MailPinsProvider } from "./MailPinsProvider";
 import { MailQuestions } from "./MailQuestions";
 import { MailBody, MailRouteScreen } from "./MailRouteScreen";
 import { MailTextCommentsProvider } from "./MailTextComments";

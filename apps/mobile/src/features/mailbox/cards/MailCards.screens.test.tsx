@@ -49,14 +49,16 @@ import {
 } from "../mailDraft";
 import { createMailDraftStore, StoredMailDraftSchema } from "../mailDraftCore";
 import { MailFiles } from "../MailPictures";
-import { MailPinsProvider, useMailPins } from "../MailPins";
+import { useMailPins } from "../MailPins";
+import { MailPinsProvider } from "../MailPinsProvider";
 import { MailQuestions } from "../MailQuestions";
 import { createKeptPerMail, type MailStorageBacking } from "../mailStorage";
 import { MailText } from "../MailText";
 import { SentMailComments } from "../SentMailComments";
 import type { MailReplyControl } from "../useMailReply";
 import { clearMailDocumentTextCache, MailDocumentBody } from "../documents/MailDocumentBody";
-import { MailCardsProvider, useMailCards, type MailCardsContextValue } from "./MailCardsContext";
+import { useMailCards, type MailCardsContextValue } from "./MailCardsContext";
+import { MailCardsProvider } from "./MailCardsProvider";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

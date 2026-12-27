@@ -28,7 +28,7 @@ import { mobilePreferencesAtom } from "../../../state/preferences";
 import { serverEnvironment } from "../../../state/server";
 import { environmentSession } from "../../../state/session";
 import { AppearancePreferencesProvider } from "../../settings/appearance/AppearancePreferencesProvider";
-import { MailPinsProvider } from "../MailPins";
+import { MailPinsProvider } from "../MailPinsProvider";
 import { MailTextCommentsProvider } from "../MailTextComments";
 import { MailDocumentBody } from "./MailDocumentBody";
 import { MailDocuments } from "./MailDocuments";

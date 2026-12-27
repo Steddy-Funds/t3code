@@ -1167,8 +1167,14 @@ export const ImpactFeedbackStyle = {
   Medium: "medium",
   Heavy: "heavy",
 } as const;
+export const NotificationFeedbackType = {
+  Success: "success",
+  Warning: "warning",
+  Error: "error",
+} as const;
 export const selectionAsync = async () => undefined;
 export const impactAsync = async () => undefined;
+export const notificationAsync = async () => undefined;
 export const Camera = {
   getCameraPermissionsAsync: async () => ({ granted: false, canAskAgain: false }),
   requestCameraPermissionsAsync: async () => ({ granted: false, canAskAgain: false }),

@@ -38,10 +38,16 @@ import {
 } from "./fireBackgroundSettlement";
 import { fireTargetsAtom, pickFireTarget, sendFire } from "./fireEnvironment";
 import {
+  dismissFireLiveActivity,
+  finishFireLiveActivity,
+  startOrUpdateFireLiveActivity,
+} from "./fireLiveActivity";
+import {
   fireSubmission,
   fireQueueFailure,
   fireTargetStatus,
   fireWaitReason,
+  formatFireDuration,
   sortFireQueueItems,
   type FireQueueItem,
   type FireQueueTarget,
@@ -209,6 +215,17 @@ export async function enqueueFireVoiceNote(input: {
     return saved;
   });
   await showQueuedNote(true);
+  if (!pickFireTarget(item.target) && !hasActiveFireQueueItem()) {
+    const m = await getMessages();
+    finishFireLiveActivity(
+      {
+        phase: "queued",
+        title: m(msg("Saved on device")),
+        subtitle: m(msg("Will send when back online")),
+      },
+      3,
+    );
+  }
   void drainFireQueue();
   return item;
 }
@@ -237,6 +254,12 @@ function queuedItem(id: string) {
   return appAtomRegistry.get(fireQueueItemsAtom).find((item) => item.id === id);
 }
 
+function hasActiveFireQueueItem(): boolean {
+  return appAtomRegistry
+    .get(fireQueueItemsAtom)
+    .some((candidate) => candidate.status === "transcribing" || candidate.status === "sending");
+}
+
 export async function retryFireQueueItem(id: string): Promise<void> {
   await queueFiles.run(async () => {
     const item = queuedItem(id);
@@ -260,6 +283,9 @@ export async function deleteFireQueueItem(id: string): Promise<void> {
     try {
       await removeFireQueueItem(item);
       activeBackgroundSettlement?.settle(id, "cancelled");
+      if (!hasActiveFireQueueItem()) {
+        dismissFireLiveActivity();
+      }
     } catch (error) {
       updateItemInAtom(item);
       throw error;
@@ -350,6 +376,11 @@ async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) 
   const m = await getMessages();
   try {
     if (!item.text && item.audioFileName) {
+      startOrUpdateFireLiveActivity({
+        phase: "transcribing",
+        title: m(msg("Transcribing voice note")),
+        durationLabel: item.durationMs ? formatFireDuration(item.durationMs) : undefined,
+      });
       const audioUri = await getFireAudioUri(item.audioFileName);
       if (!audioUri) throw new Error(m(msg("The recording is missing from this device.")));
       const transcription = await transcribeFireAudio(audioUri, initial.environmentId);
@@ -365,26 +396,67 @@ async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) 
     if (!target) {
       await saveItem(working);
       activeBackgroundSettlement?.requeue(working.id);
+      finishFireLiveActivity(
+        {
+          phase: "queued",
+          title: m(msg("Saved on device")),
+          subtitle: m(msg("Will send when back online")),
+        },
+        3,
+      );
       return;
     }
 
     const { sending, input } = fireSubmission(working, target, text);
     await saveItem(sending);
     working = sending;
+    startOrUpdateFireLiveActivity({
+      phase: "sending",
+      title: m(msg("Sending note")),
+      durationLabel: working.durationMs ? formatFireDuration(working.durationMs) : undefined,
+      transcriptPreview: text,
+    });
     if (!(await sendNote(target, input))) {
       updateItemInAtom({ ...working, status: "pending" });
       activeBackgroundSettlement?.requeue(working.id);
+      finishFireLiveActivity(
+        {
+          phase: "queued",
+          title: m(msg("Saved on device")),
+          subtitle: m(msg("Will send when back online")),
+        },
+        3,
+      );
       return;
     }
 
     await removeItem(working);
     activeBackgroundSettlement?.settle(working.id, fireDeliverySettlementOutcome(target));
     if (target.method === "fire.send") {
+      finishFireLiveActivity(
+        {
+          phase: "sent",
+          title: m(msg("Sent to agent")),
+          durationLabel: working.durationMs ? formatFireDuration(working.durationMs) : undefined,
+          transcriptPreview: text,
+          deepLink: `t3code://threads/${encodeURIComponent(target.environmentId)}/${encodeURIComponent(input.threadId)}`,
+        },
+        4,
+      );
       appAtomRegistry.update(pendingFireResultsAtom, (refs) => [
         ...refs,
         { environmentId: target.environmentId, threadId: input.threadId },
       ]);
     } else {
+      finishFireLiveActivity(
+        {
+          phase: "queued",
+          title: m(msg("Queued on device")),
+          subtitle: m(msg("Waiting to deliver")),
+          transcriptPreview: text,
+        },
+        3,
+      );
       const machine = appAtomRegistry
         .get(workspaceConnections.environmentsAtom)
         .find(({ environmentId }) => environmentId === target.environmentId)?.environmentLabel;
@@ -404,9 +476,25 @@ async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) 
     if (failed.status === "pending") {
       updateItemInAtom(failed);
       activeBackgroundSettlement?.requeue(working.id);
+      finishFireLiveActivity(
+        {
+          phase: "queued",
+          title: m(msg("Saved on device")),
+          subtitle: m(msg("Will send when back online")),
+        },
+        3,
+      );
     } else {
       await saveItem(failed).catch(() => updateItemInAtom(failed));
       activeBackgroundSettlement?.settle(working.id, "failed");
+      finishFireLiveActivity(
+        {
+          phase: "failed",
+          title: m(msg("Could not send note")),
+          subtitle: failed.error,
+        },
+        5,
+      );
     }
   }
 }

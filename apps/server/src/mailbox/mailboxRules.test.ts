@@ -28,24 +28,41 @@ describe("which mail the policy agent screens", () => {
 });
 
 describe("a message from the agent", () => {
+  const asks = { questions: [{ id: "next", header: "Next", question: "Where?", options: [] }] };
+  const acts = { actions: [{ id: "go", label: "Go ahead" }] };
+  const timed = { deliverAt: at };
+
   it.each<MailStanding>([
     { state: "not_due", deliverAt: at },
     { state: "incoming", waitsFor: "screener" },
+    { state: "open" },
     { state: "delayed", until: at },
     { state: "closed", outcome: "withdrawn", closedAt: at },
     { state: "closed", outcome: "returned", closedAt: at },
-  ])("doesn't bring in a mail that is $state $outcome", (standing) => {
-    expect(afterAgentMessage(standing)).toEqual(standing);
+  ])("leaves a mail that is $state $outcome where it is", (standing) => {
+    for (const message of [{}, asks, acts, timed]) {
+      expect(afterAgentMessage(standing, message)).toEqual(standing);
+    }
   });
 
   it.each<MailStanding>([
-    { state: "open" },
     { state: "held", outcome: "answered", undoUntil: at },
-    { state: "held", outcome: "done", undoUntil: at },
     { state: "closed", outcome: "answered", closedAt: at },
+  ])("brings every answer back when the user wrote ($state)", (standing) => {
+    for (const message of [{}, asks, acts, timed]) {
+      expect(afterAgentMessage(standing, message)).toEqual({ state: "open" });
+    }
+  });
+
+  it.each<MailStanding>([
+    { state: "held", outcome: "done", undoUntil: at },
     { state: "closed", outcome: "done", closedAt: at },
-  ])("gives the user the turn in a mail that is $state $outcome", (standing) => {
-    expect(afterAgentMessage(standing)).toEqual({ state: "open" });
+  ])("brings back Done only for a new ask or a timed reply ($state)", (standing) => {
+    expect(afterAgentMessage(standing, {})).toEqual(standing);
+    expect(afterAgentMessage(standing, { questions: [], actions: [] })).toEqual(standing);
+    for (const message of [asks, acts, timed]) {
+      expect(afterAgentMessage(standing, message)).toEqual({ state: "open" });
+    }
   });
 });
 

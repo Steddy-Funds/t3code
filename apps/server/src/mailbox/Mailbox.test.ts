@@ -750,6 +750,33 @@ describe("a mail over its life", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect("adds a plain reply under Done without taking Undo or sending another notice", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals } = yield* started;
+      const actions = [{ id: "go", label: "Go" }];
+      yield* arrivals.deliver({ envelope: envelopeOf(mailId, { actions }), key, arrivedOver: overLink });
+      yield* untilMailIs(mailbox, "open");
+      const done = (lastSeen: number) => mailbox.done({ mails: [{ mailId, lastSeen }], surface: "web" });
+      yield* done(1);
+      yield* TestClock.adjust("2 seconds");
+      yield* arrivals.writeBack(writesBack("quiet"));
+      assert.strictEqual((yield* mailbox.get({ mailId })).status.state, "held");
+      yield* mailbox.undo(undone(null));
+      yield* untilMailIs(mailbox, "open");
+      yield* done(2);
+      yield* TestClock.adjust("10 seconds");
+      yield* arrivals.writeBack(writesBack("quiet again", { questions: [], actions: [] }));
+      const detail = yield* mailbox.get({ mailId });
+      assert.deepInclude(detail.status, { state: "closed", outcome: "done" });
+      assert.strictEqual(detail.messages.length, 3);
+      assert.strictEqual((yield* eventsOf).filter((event) => event === "queued").length, 1);
+      yield* arrivals.writeBack(writesBack("question", { questions: [colour] }));
+      const back = yield* untilMailIs(mailbox, "open");
+      assert.strictEqual(back.mails[0]?.questionCount, 1);
+      assert.strictEqual((yield* eventsOf).filter((event) => event === "queued").length, 2);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("closes with Done, which Undo opens again and the sender hears of", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals } = yield* started;

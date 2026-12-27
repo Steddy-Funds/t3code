@@ -4,6 +4,7 @@ import {
   ComposerContextId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  FireDeliveryId,
   MessageId,
   ThreadId,
   type IdentityOverridesSnapshot,
@@ -13,15 +14,18 @@ import {
   type ServerConfig,
   type Signer,
 } from "@t3tools/contracts";
+import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { signedBlock } from "@t3tools/shared/signedText";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { Alert } from "react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { identityEnvironment, serverEnvironment } from "../../state/server";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { FiredMessageDetails } from "./MessageStandingMark";
 import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
 import { ThreadInspectorNavigationContext } from "./thread-inspector-navigation";
 import { finishThreadMessageJump, pendingThreadMessageJump } from "./threadMessageJump";
@@ -129,6 +133,83 @@ async function renderQuote(options: {
     vi.unstubAllGlobals();
   }
 }
+
+it("discloses the fired time, forwarding thread and note without treating the wrapper as signed", async () => {
+  const quote = {
+    found: "original" as const,
+    source: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+    text: "Keep the original wording",
+    author: { createdBy: "user" as const },
+    sentAt: "2026-01-01T00:00:00.000Z",
+    laterFromSigner: { signed: 0, unsigned: 0 },
+  };
+  const record: QuoteContextRecord = {
+    version: 1,
+    contextId: ComposerContextId.make("quote"),
+    kind: "quote",
+    label: "Message",
+    request: { messageId: MSG_ID },
+    quote,
+    fired: {
+      by: { environmentId: ENV_ID, threadId: THREAD_ID, title: "Original topic" },
+      deliveryId: FireDeliveryId.make("delivery"),
+      note: "The project matches.",
+    },
+  };
+  const message = {
+    role: "user",
+    createdBy: "agent" as const,
+    text: "[Message](t3-context://v1/quote/quote)",
+  };
+  const { fired } = resolveUserMessagePresentation({ ...message, context: { records: [record] } });
+  expect(fired?.text).toBe(quote.text);
+  const { fired: _, ...ordinary } = record;
+  expect(
+    resolveUserMessagePresentation({ ...message, context: { records: [ordinary] } }).fired,
+  ).toBeUndefined();
+
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const registry = AtomRegistry.make();
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const roster = Atom.make<IdentityRosterSnapshot | null>(null).pipe(Atom.keepAlive);
+  using _config = vi
+    .spyOn(serverEnvironment, "configValueAtom")
+    .mockReturnValue(Atom.make(SIGNED_MESSAGES_CONFIG));
+  using _roster = vi.spyOn(identityEnvironment, "rosterValue").mockReturnValue(roster);
+  using _overrides = vi
+    .spyOn(identityEnvironment, "overridesValue")
+    .mockReturnValue(Atom.make(null));
+  using alert = vi.spyOn(Alert, "alert");
+  try {
+    await act(async () => {
+      root.render(
+        <RegistryContext value={registry}>
+          <AppearancePreferencesProvider>
+            <FiredMessageDetails environmentId={ENV_ID} fired={fired!} />
+          </AppearancePreferencesProvider>
+        </RegistryContext>,
+      );
+    });
+    expect(container.querySelector('[aria-label="Not signed"]')).toBeNull();
+    expect(container.textContent).not.toContain("The project matches.");
+    await act(async () => registry.set(roster, POPULATED_ROSTER));
+    expect(container.querySelector('[aria-label="Not signed"]')).not.toBeNull();
+    const button = container.querySelector('[aria-label="Fire and forget"]');
+    await act(async () => button!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(alert).toHaveBeenCalledWith(
+      "Fire and forget",
+      expect.stringMatching(
+        /Fired .*2026[\s\S]*Passed on by Original topic[\s\S]*The project matches\./,
+      ),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    registry.dispose();
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("Mobile QuoteCard forged block before server resolution", () => {
   it.each([

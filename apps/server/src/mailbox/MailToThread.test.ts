@@ -78,6 +78,7 @@ import type * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { isUserMessage } from "../threadRecords/userWords.ts";
 import { agent, senderMachine } from "./LinkedMachines.testkit.ts";
 import {
+  at,
   colour,
   envelopeOf,
   key,
@@ -1095,6 +1096,26 @@ describe("the user's message in the thread that sent the mail", () => {
     ),
   );
 
+  it.effect("shows a waiting reply on the user's clock when they write again", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, outbox, reply, arrived } = yield* world.start;
+        const id = yield* send();
+        yield* outbox.reply({
+          caller: agent,
+          mailId: id,
+          said: { body: "Two colours are available.", deliverAt: at("14:00:00") },
+          waitForMailbox: true,
+        });
+        yield* reply(id, "answer", words("What are the choices?"));
+        yield* arrived(id);
+        const [answer] = yield* world.inThread;
+        assert.include(answer!.text, "08:00:00.000-06:00[America/Chicago]");
+        assert.include(answer!.text, "Any new reply replaces it.");
+      }),
+    ),
+  );
+
   it.effect("steers a running turn", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
@@ -1104,6 +1125,7 @@ describe("the user's message in the thread that sent the mail", () => {
         assert.strictEqual((yield* world.inThread)[0]?.went, "steer");
         const [steered, ...more] = world.provider.steered;
         assert.deepStrictEqual(more, []);
+        assert.include(steered!, "08:00 on their clock (America/Chicago)");
         assert.isTrue(steered!.endsWith("They say:\n\nNot too dark."));
       }),
     ),
@@ -3009,6 +3031,56 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
         yield* world.endTurn("I sent the answer.");
         assert.deepStrictEqual(yield* second.answers(id), ["Navy and sky."]);
         assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("keeps the question when its own background work wakes a turn that fails", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { settled, turns } = yield* steeredIn(world);
+        const work = yield* world.handsWorkOn;
+        yield* world.endTurn("I look and will report.");
+        yield* TestClock.adjust("1 minute");
+        yield* work.reports;
+        yield* world.endTurnWith(null, {
+          status: "failed",
+          failureItemOrdinal: 1,
+          failure: makeProviderFailure({ message: "No answer." }),
+        });
+        yield* TestClock.adjust("10 minutes");
+        assert.deepStrictEqual(yield* world.reminded, []);
+        assert.strictEqual((yield* turns).length, 1);
+        yield* world.userSays("Try again.");
+        yield* world.endTurn("Navy and sky.");
+        yield* settled();
+        assert.strictEqual((yield* world.reminded).length, 1);
+      }),
+    ),
+  );
+
+  it.effect("passes a reminder to the new machine if the thread moved at turn end", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const first = yield* steeredIn(world);
+        yield* first.stop;
+        yield* world.endTurn("Navy and sky.");
+        yield* world.checkpointed;
+        yield* world.moveAway;
+        const next = yield* world.start;
+        yield* next.settled();
+        const [sent, ...others] = world.calls;
+        assert.deepStrictEqual(others, []);
+        assert.strictEqual(sent?.tool, "t3_thread_send");
+        assert.strictEqual(sent?.arguments.threadId, there);
+        assert.include(String(sent?.arguments.message), "Which blue do you have?");
+        assert.include(String(sent?.arguments.message), "t3_mail_send");
+        assert.notInclude(String(sent?.arguments.message), "Navy and sky.");
+        assert.deepStrictEqual(yield* world.reminded, []);
+        yield* next.stop;
+        const restarted = yield* world.start;
+        yield* restarted.settled();
+        assert.strictEqual(world.calls.length, 1);
       }),
     ),
   );

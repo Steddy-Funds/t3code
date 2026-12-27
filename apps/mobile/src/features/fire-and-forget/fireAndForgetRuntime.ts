@@ -8,6 +8,7 @@ import {
   DEFAULT_RUNTIME_MODE,
   type EnvironmentId,
   type FireInput,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { getMessages, msg } from "gt-react-native";
@@ -56,6 +57,15 @@ export const fireRecorderOpenAtom = Atom.make(false).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:fire-and-forget:recorder-open"),
 );
+
+export const pendingFireResultsAtom = Atom.make<ReadonlyArray<ScopedThreadRef>>([]).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:fire-and-forget:results"),
+);
+
+export function dismissFireResult(ref: ScopedThreadRef) {
+  appAtomRegistry.update(pendingFireResultsAtom, (refs) => refs.filter((entry) => entry !== ref));
+}
 
 export const fireToastAtom = Atom.make<FireToastNotice | null>(null).pipe(
   Atom.keepAlive,
@@ -327,7 +337,12 @@ async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) 
     }
 
     await removeItem(working);
-    if (target.method === "scratch") {
+    if (target.method === "fire.send") {
+      appAtomRegistry.update(pendingFireResultsAtom, (refs) => [
+        ...refs,
+        { environmentId: target.environmentId, threadId: input.threadId },
+      ]);
+    } else {
       showFireToast({
         message: m(msg("Note queued")),
         description: text.length > 72 ? `${text.slice(0, 72)}…` : text,

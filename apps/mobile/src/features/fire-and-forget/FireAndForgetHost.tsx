@@ -31,6 +31,7 @@ import {
   openFireVoiceRecorder,
   retryFireQueueItem,
 } from "./fireAndForgetRuntime";
+import { FireResultToast } from "./FireDelivery";
 import { fireTargetsAtom } from "./fireEnvironment";
 import { formatFireDuration, type FireQueueItem } from "./fireQueueModel";
 
@@ -561,34 +562,38 @@ export function FireAndForgetHost(props: { readonly onOpen: (deepLink: string) =
 
   return (
     <>
-      {toast ? (
+      {!recorderOpen && !sheetOpen ? (
         <View
           pointerEvents="box-none"
           className="absolute inset-x-4 z-50"
           style={{ top: Math.max(insets.top, 12) + 6 }}
         >
-          <Toast
-            message={toast.message}
-            description={toast.description}
-            tone={toast.tone}
-            dismissMode="swipe"
-            onDismiss={dismissFireToast}
-            leading={
-              <SymbolView name="arrow.up.circle" size={16} tintColorClassName="accent-primary" />
-            }
-            action={
-              toast.deepLink
-                ? {
-                    label: gt`Open`,
-                    onPress: () => {
-                      const target = toast.deepLink!;
-                      dismissFireToast();
-                      props.onOpen(target);
-                    },
-                  }
-                : undefined
-            }
-          />
+          {toast ? (
+            <Toast
+              message={toast.message}
+              description={toast.description}
+              tone={toast.tone}
+              dismissMode="swipe"
+              onDismiss={dismissFireToast}
+              leading={
+                <SymbolView name="arrow.up.circle" size={16} tintColorClassName="accent-primary" />
+              }
+              action={
+                toast.deepLink
+                  ? {
+                      label: gt`Open`,
+                      onPress: () => {
+                        const target = toast.deepLink!;
+                        dismissFireToast();
+                        props.onOpen(target);
+                      },
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            <FireResultToast onOpen={props.onOpen} />
+          )}
         </View>
       ) : null}
 

@@ -50,6 +50,7 @@ import { bundleVoiceOwnerKey } from "./mailBundle.logic";
 import {
   type BundleCommentEntry,
   type BundleFileEntry,
+  isBundleMailTheirs,
   type MailBundleControl,
   openBundleMailsOf,
   writeLoadedBundleSharedText,
@@ -119,7 +120,7 @@ export function MailBundleComposer({
       const detail = appAtomRegistry.getNodes().has(cacheAtom)
         ? Option.getOrNull(AsyncResult.value(appAtomRegistry.get(atom)))
         : null;
-      return detail !== null && detail.status.state === "open" ? [{ mailId: mail.id, detail }] : [];
+      return detail !== null && isBundleMailTheirs(detail) ? [{ mailId: mail.id, detail }] : [];
     });
 
   const bundleOwnerKey = bundleVoiceOwnerKey(environmentId, bundle.id);
@@ -136,7 +137,7 @@ export function MailBundleComposer({
       readStoredText: () => dictationSnapshotRef.current.sharedText,
       commitStoredText: (text) => {
         const { loadedMailIds, sharedText } = dictationSnapshotRef.current;
-        const openMails = openBundleMailsOf(environmentId, bundle.id);
+        const openMails = openBundleMailsOf(environmentId, bundle.id, loadedMailIds);
         const written = writeLoadedBundleSharedText({
           environmentId,
           previousShared: sharedText,
@@ -195,7 +196,8 @@ export function MailBundleComposer({
 
   const handleAction = (action: ComposerAction) => {
     if (action === doneAction) {
-      void control.finish(control.captureSendSnapshot());
+      const snapshot = control.captureSendSnapshot();
+      speech.submitAfterDictation(() => void control.finish(snapshot));
       return;
     }
     if (action === yesAllAction) {

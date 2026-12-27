@@ -327,14 +327,15 @@ export class VoiceInputSession {
         }
         if (state.phase !== "recording" && state.phase !== "transcribing")
           this.publishActivity(SILENT_ACTIVITY);
-        if (!voiceInputBlocksSubmission(state)) {
-          this.settleNext(
-            this.pendingSubmission === null &&
-              (state.phase === "idle" || state.errorCode === "no-speech"),
-          );
-        }
+        const startsNext =
+          this.pendingSubmission === null &&
+          (state.phase === "idle" || state.errorCode === "no-speech");
+        const holdsUpOthers =
+          this.pendingSubmission !== null || (this.next !== null && !startsNext);
+        if (!voiceInputBlocksSubmission(state)) this.settleNext(startsNext);
         if (state.phase === "error") {
           this.pendingSubmission = null;
+          if (holdsUpOthers) this.revealField();
           return;
         }
         if (state.phase === "idle" && this.pendingSubmission !== null) {
@@ -393,6 +394,9 @@ export class VoiceInputSession {
         ? this.startAfterCurrent(target, onSpeechStatus)
         : Promise.resolve();
     }
+    if (this.target?.ownerKey !== target.ownerKey && this.revealRecordingToRetry(target.group)) {
+      return Promise.resolve();
+    }
     this.settleNext(false);
     this.pendingSubmission = null;
     this.endedOnLeave = false;
@@ -429,6 +433,21 @@ export class VoiceInputSession {
     next.settle(starts);
   }
 
+  private revealField(): boolean {
+    const reveal = this.target === null ? undefined : fieldRevealers.get(this.target.ownerKey);
+    reveal?.();
+    return reveal !== undefined;
+  }
+
+  revealRecordingToRetry(group: string | null | undefined): boolean {
+    return (
+      group != null &&
+      this.target?.group === group &&
+      this.controller.hasRecordingToRetry &&
+      this.revealField()
+    );
+  }
+
   cancelNext(ownerKey: string): void {
     if (this.next?.ownerKey === ownerKey) this.settleNext(false);
   }
@@ -463,8 +482,30 @@ export class VoiceInputSession {
   }
 
   cancel(): void {
+    this.settleNext(false);
     this.pendingSubmission = null;
     this.controller.cancel();
+  }
+
+  withdrawSubmission(group: string): void {
+    if (this.pendingSubmission === null || this.target?.group !== group) return;
+    this.pendingSubmission = null;
+    this.publish({ ...this.snapshot, sendPending: false });
+  }
+
+  divertWords(ownerKey: string, keepWords: (words: string) => void): void {
+    this.cancelNext(ownerKey);
+    const { currentState } = this.controller;
+    if (this.target?.ownerKey !== ownerKey || !voiceInputBlocksSubmission(currentState)) return;
+    if (currentState.phase === "preparing") return this.cancel();
+    this.endedOnLeave = true;
+    this.target = {
+      ...this.target,
+      readDraft: () => ({ text: "", selection: { start: 0, end: 0 } }),
+      commitDraft: keepWords,
+    };
+    this.publish({ ...this.snapshot, target: this.target });
+    if (currentState.phase === "recording") void this.controller.stop();
   }
 
   skipPostProcessing(): void {
@@ -472,11 +513,11 @@ export class VoiceInputSession {
   }
 
   /** The editor for `ownerKey` now shows another draft; only a persistent target whose stored draft still exists keeps going. */
-  ownerChanged(ownerKey: string): void {
+  ownerChanged(ownerKey: string, ends = this.target?.endsOnLeave === true): void {
     this.cancelNext(ownerKey);
     if (this.target?.ownerKey !== ownerKey) return;
     if (this.target.persistent && this.target.readDraft() !== null) {
-      if (!this.target.endsOnLeave) return;
+      if (!ends) return;
       this.endedOnLeave = true;
       const { phase } = this.controller.currentState;
       if (phase === "recording") void this.controller.stop();
@@ -514,6 +555,15 @@ export class VoiceInputSession {
   }
 }
 
+const fieldRevealers = new Map<string, () => void>();
+
+export function registerFieldRevealer(ownerKey: string, reveal: () => void): () => void {
+  fieldRevealers.set(ownerKey, reveal);
+  return () => {
+    if (fieldRevealers.get(ownerKey) === reveal) fieldRevealers.delete(ownerKey);
+  };
+}
+
 const sessions = new Map<VoiceInputSession, number>();
 const registryListeners = new Set<() => void>();
 const voiceActivityListeners = new Set<() => void>();
@@ -532,6 +582,10 @@ export function hasActiveVoiceInput(ownerKey: string): boolean {
     if (session.ownerKey === ownerKey && voiceInputBlocksSubmission(session.state)) return true;
   }
   return false;
+}
+
+export function divertVoiceInput(ownerKey: string, keepWords: (words: string) => void): void {
+  for (const session of sessions.keys()) session.divertWords(ownerKey, keepWords);
 }
 
 export function useHasActiveVoiceInput(ownerKey: string | null): boolean {
@@ -557,10 +611,8 @@ export function hasActiveVoiceInputMatching(predicate: (ownerKey: string) => boo
 export function useVoiceInputBusyOutside(group: string): boolean {
   return useSyncExternalStore(subscribeVoiceActivity, () => {
     for (const session of sessions.keys()) {
-      if (
-        session.getSnapshot().target?.group !== group &&
-        voiceInputBlocksSubmission(session.state)
-      )
+      const { target, sendPending } = session.getSnapshot();
+      if ((target?.group !== group || sendPending) && voiceInputBlocksSubmission(session.state))
         return true;
     }
     return false;

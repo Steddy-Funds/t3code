@@ -100,7 +100,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const done: ComposerAction = { id: "t3-done", label: gt({ context: "closes a mail" })`Done` };
   const takesDone = control.takesDone && !speech.blocksSubmission;
   const act = (action: ComposerAction) => {
-    if (action === done) return void control.finish();
+    if (action === done) return speech.submitAfterDictation(() => void control.finish());
     const chip = chips.find((each) => each.action === action);
     if (chip) {
       if (!textComments.settleBeforeSend()) return;

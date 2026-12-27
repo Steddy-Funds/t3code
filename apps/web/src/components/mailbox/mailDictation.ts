@@ -14,13 +14,13 @@ import { useEffect } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { VoiceInputPersistentDraft } from "~/speech/useEnvironmentSpeechInput";
-import { whenVoiceOwnerIdle } from "~/speech/voiceInputSession";
+import { divertVoiceInput, whenVoiceOwnerIdle } from "~/speech/voiceInputSession";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { bundleVoiceOwnerKey, composeBundleRowText } from "./bundle/mailBundle.logic";
 import { changeMailDraft, readLoadedMail, readMailDraft } from "./mailDraft";
-import { isMailSending } from "./mailSend";
+import { isMailBeingAnswered } from "./mailSend";
 import type { MailRef } from "./mailStorage";
 
 export interface AskedInMail {
@@ -91,12 +91,15 @@ export function useToastLeftBeforeSending() {
   };
 }
 
-const isStillAsked = (mail: MailDetail, { seq, question }: AskedInMail): boolean =>
+const isNewestAsk = (mail: MailDetail, { seq, question }: AskedInMail): boolean =>
   mail.messages.findLast(
     (message) => message.by === "agent" && message.questions?.some(({ id }) => id === question.id),
-  )?.seq === seq &&
-  mailOpenAsks(mail.messages).questions.some(({ id }) => id === question.id) &&
-  canAnswerMailQuestion(mail, question);
+  )?.seq === seq;
+
+const isStillAsked = (mail: MailDetail, asked: AskedInMail): boolean =>
+  isNewestAsk(mail, asked) &&
+  mailOpenAsks(mail.messages).questions.some(({ id }) => id === asked.question.id) &&
+  canAnswerMailQuestion(mail, asked.question);
 
 type WhyNotKept = "too_long" | "not_theirs" | "unknown";
 
@@ -110,7 +113,7 @@ function keepAnswerWords(asked: AskedInMail, words: string): WhyNotKept | null {
   const { mailRef, question } = asked;
   const mail = readLoadedMail(mailRef);
   if (mail === null) return "unknown";
-  if (isMailSending(mailRef)) return "not_theirs";
+  if (isMailBeingAnswered(mailRef)) return "not_theirs";
   if (isStillAsked(mail, asked)) {
     if (words.length > MAIL_COMMENT_MAX_CHARS) return "too_long";
     changeMailDraft(mailRef, (before) => withMailAnswer(before, question.id, { typed: words }));
@@ -128,7 +131,8 @@ function keepAnswerWords(asked: AskedInMail, words: string): WhyNotKept | null {
 
 function keepReplyWords(ref: MailRef, wasTheirs: boolean, text: string): WhyNotKept | null {
   const mail = readLoadedMail(ref);
-  if (isMailSending(ref) || (wasTheirs && mail !== null && !isUsersTurn(mail))) return "not_theirs";
+  if (isMailBeingAnswered(ref) || (wasTheirs && mail !== null && !isUsersTurn(mail)))
+    return "not_theirs";
   return writeReplyText(ref, text);
 }
 
@@ -173,7 +177,7 @@ export function useSpokenAnswer(asked: AskedInMail) {
     endsOnLeave: true,
     readStoredText: () => {
       const mail = readLoadedMail(asked.mailRef);
-      if (mail === null || !isStillAsked(mail, asked)) return "";
+      if (mail === null || !isNewestAsk(mail, asked)) return "";
       const answer = readMailDraft(asked.mailRef, mail).answers[asked.question.id];
       return answer !== undefined && "typed" in answer ? answer.typed : "";
     },
@@ -190,6 +194,18 @@ export function useSpokenAnswer(asked: AskedInMail) {
     return false;
   };
   return { ownerKey, persistentDraft, fitsAnswer };
+}
+
+export function useSetSpokenWordsAside() {
+  const gt = useGT();
+  return (asked: AskedInMail): void =>
+    divertVoiceInput(mailAnswerVoiceOwnerKey(asked), (text) =>
+      toastUnsavedWords({
+        title: gt`You picked an option, so these words weren't used`,
+        text,
+        copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
+      }),
+    );
 }
 
 export function useSpokenReply({

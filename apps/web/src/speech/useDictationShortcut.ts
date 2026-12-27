@@ -27,6 +27,7 @@ function shouldFinishDictationOnRelease(mode: "auto" | "hold" | "toggle", elapse
 type SpeechActions = {
   available: boolean;
   state: VoiceInputState;
+  isWaitingToStart?: boolean;
   start(): Promise<void>;
   stop(): Promise<void>;
   bindRecording(): { stop(): Promise<void>; cancel(): void };
@@ -64,6 +65,8 @@ const targetsByWindow = new WeakMap<Window, ShortcutTargets>();
 function ownsShortcut(targets: ShortcutTargets, id: symbol, view: Window, isEscape: boolean) {
   const entries = [...targets];
   const isBusy = (read: () => ShortcutInput) => voiceInputBlocksSubmission(read().speech.state);
+  const waiting = isEscape ? entries.find(([, read]) => read().speech.isWaitingToStart) : undefined;
+  if (waiting) return waiting[0] === id;
   const busy = entries.find(([, read]) => isBusy(read));
   const focused =
     entries.find(([, read]) => read().ownsFocus?.()) ??

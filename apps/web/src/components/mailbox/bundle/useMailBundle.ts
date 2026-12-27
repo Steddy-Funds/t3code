@@ -195,14 +195,24 @@ function groupByMailId<T extends { readonly mailId: MailId }>(
   return grouped;
 }
 
-export function openBundleMailsOf(environmentId: EnvironmentId, bundleId: string) {
+export const isBundleMailTheirs = ({ status }: Pick<MailDetail, "status">): boolean =>
+  status.state === "open" || status.state === "delayed";
+
+export function openBundleMailsOf(
+  environmentId: EnvironmentId,
+  bundleId: string,
+  evenIfPutOff: ReadonlySet<MailId> = new Set(),
+) {
   const view = Option.getOrNull(
     AsyncResult.value(appAtomRegistry.get(mailboxEnvironment.mailbox(environmentId))),
   );
   if (view === null) return [];
-  return mailQueue(view.mails).filter(
+  const putOff = view.mails.filter(
+    ({ id, status }) => status.state === "delayed" && evenIfPutOff.has(id),
+  );
+  return [...mailQueue(view.mails), ...putOff].filter(
     (mail) =>
-      mail.status.state === "open" &&
+      isBundleMailTheirs(mail) &&
       mail.bundle?.id === bundleId &&
       !mailIsMoney(mail) &&
       mail.origin.claimed.origin !== "t3",
@@ -239,7 +249,7 @@ export function writeLoadedBundleSharedText({
   }> = [];
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
-    if (row.detail !== null && row.detail.status.state === "open") {
+    if (row.detail !== null && isBundleMailTheirs(row.detail)) {
       loaded.push({ mailId: row.mailId, detail: row.detail, index });
     }
   }

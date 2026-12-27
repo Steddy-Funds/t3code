@@ -264,6 +264,9 @@ export function useVoiceInputOffered(group: string): boolean {
   return destinationReady && !isBusyOutside && browserRecordsVoice();
 }
 
+const keepsWordsWhenDisabled = ({ group, persistentDraft }: HookInput): boolean =>
+  group != null && persistentDraft !== undefined;
+
 const selectPreview = (activity: VoiceInputSessionActivity) => activity.preview;
 const selectLevel = (activity: VoiceInputSessionActivity) => activity.level;
 
@@ -417,18 +420,26 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   }, [prepared, setup.downloading, setup.inline, setup.open, setupModelId]);
 
   const previousOwnerRef = useRef(input.ownerKey);
+  const wasDisabledRef = useRef(input.disabled);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- abandons a recording that cannot outlive its editor when the draft's owner changes
   useEffect(() => {
     const previous = previousOwnerRef.current;
+    const wasDisabled = wasDisabledRef.current;
+    wasDisabledRef.current = input.disabled;
     if (previous === input.ownerKey && !input.disabled) return;
     previousOwnerRef.current = input.ownerKey;
     startRequestRef.current += 1;
     if (previous !== input.ownerKey) session?.ownerChanged(previous);
-    else if (session?.ownerKey === input.ownerKey) session.cancel();
-  }, [input.ownerKey, input.disabled, session]);
+    else if (keepsWordsWhenDisabled(latestRef.current.input)) {
+      if (wasDisabled) return;
+      if (input.group != null) session?.withdrawSubmission(input.group);
+      session?.ownerChanged(input.ownerKey, true);
+    } else if (session?.ownerKey === input.ownerKey) session.cancel();
+  }, [input.ownerKey, input.disabled, input.group, session]);
 
   const submitAfterDictation = useStableCallback((submit: (text: string) => void) => {
     if (latestRef.current.input.disabled || groupState.phase === "preparing") return;
+    if (session?.revealRecordingToRetry(latestRef.current.input.group)) return;
     if (!session || !voiceInputBlocksSubmission(groupState)) {
       submit(latestRef.current.input.readDraft().text);
       return;
@@ -463,7 +474,14 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     const startContext = readContext();
     const persistent = latestRef.current.input.persistentDraft ?? null;
     // While this editor shows the owner, the live editor is the draft; otherwise the stored one.
-    const live = () => mountedRef.current && latestRef.current.input.ownerKey === owner;
+    const live = () => {
+      const current = latestRef.current.input;
+      return (
+        mountedRef.current &&
+        current.ownerKey === owner &&
+        !(current.disabled && keepsWordsWhenDisabled(current))
+      );
+    };
     return {
       ownerKey: owner,
       attachRecording: rawAudio
@@ -776,7 +794,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
             (status?.prepared === prepared && status.value?.supported !== false)));
   const { inline: inlineSetup, ...setupState } = setup;
   return {
-    available: (rawAudio || destinationReady) && !busyElsewhere && browserRecordsVoice(),
+    available:
+      (rawAudio || destinationReady) &&
+      !busyElsewhere &&
+      !(isSiblingBusy && snapshot.sendPending) &&
+      browserRecordsVoice(),
     status: currentStatus,
     transcriptionEnvironmentId: destination.environmentId,
     transcriptionEnvironmentLabel: destination.label,
@@ -811,6 +833,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         }
       : {}),
     state,
+    isWaitingToStart: snapshot.nextOwnerKey === input.ownerKey,
     preview: state.phase === "recording" || state.phase === "transcribing" ? preview : null,
     level,
     recordingStartedAt: owns ? snapshot.recordingStartedAt : null,

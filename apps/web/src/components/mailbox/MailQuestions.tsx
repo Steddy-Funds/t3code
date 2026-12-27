@@ -46,7 +46,7 @@ import { Kbd } from "../ui/kbd";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { MailCardTrigger } from "./cards/MailCardPreview";
 import { MailAnswerField } from "./MailAnswerField";
-import { type AskedInMail, mailAnswerVoiceOwnerKey } from "./mailDictation";
+import { type AskedInMail, mailAnswerVoiceOwnerKey, useSetSpokenWordsAside } from "./mailDictation";
 import { mailQuestionAnchor } from "./MailQuestionCount";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -516,6 +516,7 @@ function OpenQuestion({
     question,
     mailRef: { environmentId },
   } = asked;
+  const setSpokenWordsAside = useSetSpokenWordsAside();
   const choices = choicesOf(question, answer, gt`None of these`);
   const pickByDigit = (event: globalThis.KeyboardEvent) => {
     const digit = digitPressed(event);
@@ -551,7 +552,10 @@ function OpenQuestion({
                 type="button"
                 aria-pressed={isChosen}
                 disabled={disabled}
-                onClick={() => setAnswer(toggled())}
+                onClick={() => {
+                  setSpokenWordsAside(asked);
+                  setAnswer(toggled());
+                }}
                 className={cn(
                   "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-start outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25 enabled:cursor-pointer enabled:hover:bg-muted/30 disabled:opacity-50",
                   isChosen ? "text-foreground" : "text-foreground/70",

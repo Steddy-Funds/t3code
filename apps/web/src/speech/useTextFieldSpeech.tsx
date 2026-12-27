@@ -8,6 +8,7 @@ import {
   ComposerSpeechControls,
 } from "~/components/chat/ComposerSpeechButton";
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
@@ -16,7 +17,7 @@ import {
   useEnvironmentSpeechInput,
   type VoiceInputPersistentDraft,
 } from "./useEnvironmentSpeechInput";
-import { hasActiveVoiceInputMatching } from "./voiceInputSession";
+import { hasActiveVoiceInputMatching, registerFieldRevealer } from "./voiceInputSession";
 
 /** Binds dictation to a plain textarea draft; the shortcut targets it only while it has focus. */
 export function useTextFieldSpeech(input: {
@@ -29,6 +30,7 @@ export function useTextFieldSpeech(input: {
   readonly text: string;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
   readonly onTextChange: (text: string) => boolean | void;
+  readonly reveal?: (() => void) | undefined;
   readonly disabled?: boolean | undefined;
 }) {
   const latest = useRef(input);
@@ -36,6 +38,16 @@ export function useTextFieldSpeech(input: {
   useEffect(() => {
     latest.current = input;
   });
+  const { ownerKey, group } = input;
+  const reveal = useStableCallback(() => {
+    if (input.reveal) input.reveal();
+    else input.textareaRef.current?.focus();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a recording that failed in this field brings it into view when they go on elsewhere
+  useEffect(
+    () => (group === undefined ? undefined : registerFieldRevealer(ownerKey, reveal)),
+    [group, ownerKey, reveal],
+  );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const speech = useEnvironmentSpeechInput({
     environmentId: input.environmentId,

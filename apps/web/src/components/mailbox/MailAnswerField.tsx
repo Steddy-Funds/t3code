@@ -140,6 +140,10 @@ function AnswerDictation({
       if (!fitsAnswer(words)) return false;
       write(words);
     },
+    reveal: () => {
+      fieldRef.current?.focus({ preventScroll: true });
+      fieldRef.current?.scrollIntoView({ block: "center" });
+    },
   });
   useImperativeHandle(ref, () => speech);
   return <TextFieldSpeechSetup speech={speech} />;

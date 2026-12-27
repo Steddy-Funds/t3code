@@ -12359,6 +12359,7 @@
   "0635f8341438f70c": ["Waits here until ", ["agent"], " looks"],
   "841005f07ce84d4d": ["\"", ["mail"], "\": not put off"],
   "1656d4d1c5ec967b": "Put off",
+  "c9e26432c4ed874e": ["Reply due ", ["when"]],
   "9af34eeec7d2d597": "Could not put mail off",
   "6899b043726cca2a": "That time has passed. Choose another time.",
   "2fb0add55a14ceb7": ["\"", ["mail"], "\": not brought back"],

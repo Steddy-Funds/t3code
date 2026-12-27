@@ -1,10 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { forgetComposerPanelFill } from "@t3tools/client-runtime/state/composer-panel";
 import {
+  isMailDelayed,
   type MailboxView,
   mailMachine,
   mailQueue,
+  mailRowTime,
   mailToOpenNextFrom,
+  replyBringingMailBack,
 } from "@t3tools/client-runtime/state/mailbox";
 import {
   leadMailIdForOpenMail,
@@ -571,11 +574,12 @@ function MailPage(props: {
                         className="w-full self-center"
                         style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
                       >
-                        {mail.status.state === "delayed" ? (
+                        {isMailDelayed(mail) ? (
                           <MailDelayedNotice
                             mailRef={mailRef}
                             title={mail.title}
-                            until={mail.status.until}
+                            until={mailRowTime(mail)}
+                            waitingReplyId={replyBringingMailBack(mail)?.id}
                           />
                         ) : null}
                         {closed ? (

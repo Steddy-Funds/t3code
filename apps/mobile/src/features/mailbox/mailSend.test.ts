@@ -344,6 +344,10 @@ describe("putting off mail", () => {
 
   function setup() {
     const posts: Array<string | null> = [];
+    const postCalls: Array<{
+      readonly until: string | null;
+      readonly waitingReplyId: MailMessageId | undefined;
+    }> = [];
     const timers: Array<() => void> = [];
     let time = Date.parse(AT);
     let outcome: MailCommandOutcome<unknown> = { _tag: "Success", value: undefined };
@@ -357,8 +361,9 @@ describe("putting off mail", () => {
       postUndo: async () => {
         throw new Error("A delay must not undo a reply");
       },
-      postDelay: async (_ref, until) => {
+      postDelay: async (_ref, until, waitingReplyId) => {
         posts.push(until);
+        postCalls.push({ until, waitingReplyId });
         return outcome;
       },
       clearSentDraft: () => {
@@ -376,6 +381,7 @@ describe("putting off mail", () => {
     return {
       sender,
       posts,
+      postCalls,
       timers,
       advance: (ms: number) => {
         time += ms;
@@ -435,6 +441,20 @@ describe("putting off mail", () => {
     respond({ _tag: "Success", value: undefined });
     await sender.delayMail(ref, null);
     expect(sender.getHeldList()).toEqual([]);
+  });
+
+  it("forwards waitingReplyId on Bring back now without clearing an unrelated held delay", async () => {
+    const { sender, postCalls } = setup();
+    const waitingReplyId = MailMessageId.make(uuidOf(92));
+    await sender.delayMail(ref, later);
+    expect(sender.getHeldList()).toHaveLength(1);
+
+    expect(await sender.delayMail(ref, null, waitingReplyId)).toEqual({ state: "delayed" });
+    expect(postCalls).toEqual([
+      { until: later, waitingReplyId: undefined },
+      { until: null, waitingReplyId },
+    ]);
+    expect(sender.getHeldList()).toHaveLength(1);
   });
 });
 

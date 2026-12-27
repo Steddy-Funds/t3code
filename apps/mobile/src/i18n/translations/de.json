@@ -12654,6 +12654,7 @@
   "0635f8341438f70c": ["Wartet hier, bis ", ["agent"], " nachsieht"],
   "841005f07ce84d4d": ["„", ["mail"], "“: nicht zurückgestellt"],
   "1656d4d1c5ec967b": "Zurückstellen",
+  "c9e26432c4ed874e": ["Antwort fällig ", ["when"]],
   "9af34eeec7d2d597": "Mail konnte nicht zurückgestellt werden",
   "6899b043726cca2a": "Dieser Zeitpunkt ist bereits vorbei. Wähle einen anderen.",
   "2fb0add55a14ceb7": ["„", ["mail"], "“: nicht zurückgeholt"],

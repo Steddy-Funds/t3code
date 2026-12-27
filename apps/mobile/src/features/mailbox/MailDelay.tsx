@@ -4,7 +4,7 @@ import {
   pickSnoozePreset,
   resolveSnoozePresets,
 } from "@t3tools/client-runtime/state/thread-settled";
-import type { EnvironmentId, MailId } from "@t3tools/contracts";
+import type { EnvironmentId, MailId, MailMessageId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -155,9 +155,13 @@ export function useMailBundleDelayMenu(options: {
   });
 }
 
-type BringBackProps = { readonly mailRef: MailRef; readonly title: string };
+type BringBackProps = {
+  readonly mailRef: MailRef;
+  readonly title: string;
+  readonly waitingReplyId?: MailMessageId | undefined;
+};
 
-export function BringBackMail({ mailRef, title }: BringBackProps) {
+export function BringBackMail({ mailRef, title, waitingReplyId }: BringBackProps) {
   const gt = useGT();
   const m = useMessages();
   const canDelay = useAtomValue(mailboxEnvironment.delay.permissionAtom(mailRef.environmentId));
@@ -166,7 +170,7 @@ export function BringBackMail({ mailRef, title }: BringBackProps) {
   const sending = useIsMailSending(mailRef);
   if (!canDelay || config?.environment.capabilities.mailboxDelay !== true) return null;
   const bringBack = async () => {
-    const result = await delayMail(mailRef, null);
+    const result = await delayMail(mailRef, null, waitingReplyId);
     if (result.state === "refused")
       Dialog.alert(gt`"${{ mail: title }}": not brought back`, m(result.why));
   };
@@ -184,6 +188,7 @@ export function BringBackMail({ mailRef, title }: BringBackProps) {
 export function MailDelayedNotice(props: BringBackProps & { readonly until: string }) {
   const gt = useGT();
   const locale = useFormattingLocale();
+  const when = mailReturnTime(props.until, locale);
   return (
     <View
       accessibilityLiveRegion="polite"
@@ -191,9 +196,13 @@ export function MailDelayedNotice(props: BringBackProps & { readonly until: stri
     >
       <SymbolView name="clock" size={16} tintColorClassName="accent-icon-muted" />
       <Text textRole="footnote" className="min-w-32 flex-1 text-foreground">
-        {gt`Put off until ${{ when: mailReturnTime(props.until, locale) }}`}
+        {props.waitingReplyId ? gt`Reply due ${{ when }}` : gt`Put off until ${{ when }}`}
       </Text>
-      <BringBackMail mailRef={props.mailRef} title={props.title} />
+      <BringBackMail
+        mailRef={props.mailRef}
+        title={props.title}
+        waitingReplyId={props.waitingReplyId}
+      />
     </View>
   );
 }

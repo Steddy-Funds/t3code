@@ -9,6 +9,7 @@ import {
   mailRowTime,
   mailTag,
   mergeClosedMailPages,
+  replyBringingMailBack,
   type MailIcons,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
@@ -498,6 +499,7 @@ function MailRows(
                 <BringBackMail
                   mailRef={{ environmentId: props.environmentId, mailId: mail.id }}
                   title={mail.title}
+                  waitingReplyId={replyBringingMailBack(mail)?.id}
                 />
               </View>
             ) : null}

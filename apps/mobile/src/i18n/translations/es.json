@@ -12617,6 +12617,7 @@
   "0635f8341438f70c": ["Espera aquí hasta que ", ["agent"], " mire"],
   "841005f07ce84d4d": ["«", ["mail"], "»: no pospuesto"],
   "1656d4d1c5ec967b": "Posponer",
+  "c9e26432c4ed874e": ["Respuesta prevista ", ["when"]],
   "9af34eeec7d2d597": "No se pudo posponer el mensaje",
   "6899b043726cca2a": "Esa hora ya pasó. Elige otra.",
   "2fb0add55a14ceb7": ["«", ["mail"], "»: no recuperado"],

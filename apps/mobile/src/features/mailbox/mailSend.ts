@@ -123,23 +123,37 @@ const sender = createMailSender({
       ),
     );
   },
-  postDelay: async ({ environmentId, mailId }, until) =>
+  postDelay: async ({ environmentId, mailId }, until, waitingReplyId) =>
     toOutcome(
       await runAtomCommand(
         appAtomRegistry,
         mailboxEnvironment.delay,
-        { environmentId, input: { mailIds: [mailId], until } },
+        {
+          environmentId,
+          input: {
+            mailIds: [mailId],
+            until,
+            ...(waitingReplyId === undefined ? {} : { waitingReplyId }),
+          },
+        },
         { reportFailure: false },
       ),
     ),
-  postDelayBatch: async (environmentId, mailIds, until) => {
+  postDelayBatch: async (environmentId, mailIds, until, waitingReplyId) => {
     const [first, ...rest] = mailIds;
     if (first === undefined) return { _tag: "Failure", error: null };
     return toOutcome(
       await runAtomCommand(
         appAtomRegistry,
         mailboxEnvironment.delay,
-        { environmentId, input: { mailIds: [first, ...rest], until } },
+        {
+          environmentId,
+          input: {
+            mailIds: [first, ...rest],
+            until,
+            ...(waitingReplyId === undefined ? {} : { waitingReplyId }),
+          },
+        },
         { reportFailure: false },
       ),
     );

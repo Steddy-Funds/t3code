@@ -183,11 +183,16 @@ export interface MailSenderDeps {
     environmentId: EnvironmentId,
     mails: ReadonlyArray<{ readonly mailId: MailId; readonly lastSeen: number }>,
   ) => Promise<MailCommandOutcome<MailHeldResult>>;
-  readonly postDelay: (ref: MailRef, until: string | null) => Promise<MailCommandOutcome<unknown>>;
+  readonly postDelay: (
+    ref: MailRef,
+    until: string | null,
+    waitingReplyId?: MailMessageId,
+  ) => Promise<MailCommandOutcome<unknown>>;
   readonly postDelayBatch?: (
     environmentId: EnvironmentId,
     mailIds: ReadonlyArray<MailId>,
     until: string | null,
+    waitingReplyId?: MailMessageId,
   ) => Promise<MailCommandOutcome<unknown>>;
   readonly postUndo: (
     ref: MailRef,
@@ -785,12 +790,14 @@ export function createMailSender(deps: MailSenderDeps) {
     bundleId,
     mailIds,
     until,
+    waitingReplyId,
     previousUntil = null,
   }: {
     readonly environmentId: EnvironmentId;
     readonly bundleId?: string;
     readonly mailIds: ReadonlyArray<MailId>;
     readonly until: string | null;
+    readonly waitingReplyId?: MailMessageId | undefined;
     readonly previousUntil?: string | null;
   }): Promise<MailDelayResult> => {
     const first = mailIds[0];
@@ -799,9 +806,9 @@ export function createMailSender(deps: MailSenderDeps) {
     return allAtATime<MailDelayResult>(refs, "delay", async () => {
       const result =
         deps.postDelayBatch !== undefined
-          ? await deps.postDelayBatch(environmentId, mailIds, until)
+          ? await deps.postDelayBatch(environmentId, mailIds, until, waitingReplyId)
           : mailIds.length === 1
-            ? await deps.postDelay({ environmentId, mailId: first }, until)
+            ? await deps.postDelay({ environmentId, mailId: first }, until, waitingReplyId)
             : ({
                 _tag: "Failure",
                 error: { _tag: "MailboxNotAvailableError" },
@@ -813,7 +820,7 @@ export function createMailSender(deps: MailSenderDeps) {
         };
       }
       if (until === null) {
-        clearDelays(environmentId, mailIds);
+        if (waitingReplyId === undefined) clearDelays(environmentId, mailIds);
       } else {
         hold(
           {
@@ -832,11 +839,16 @@ export function createMailSender(deps: MailSenderDeps) {
     });
   };
 
-  const delayMail = (ref: MailRef, until: string | null): Promise<MailDelayResult> =>
+  const delayMail = (
+    ref: MailRef,
+    until: string | null,
+    waitingReplyId?: MailMessageId,
+  ): Promise<MailDelayResult> =>
     delayMailBatch({
       environmentId: ref.environmentId,
       mailIds: [ref.mailId],
       until,
+      waitingReplyId,
     });
 
   const undoMail = async (held: UndoableMail): Promise<Marked | null> => {

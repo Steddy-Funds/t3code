@@ -237,41 +237,45 @@ export function SettingsEnvironmentMaintenanceRouteScreen() {
   return <ServerSettingsDetail page="maintenance" />;
 }
 
-function SignedOnlyRow({
+export function SignedOnlyRow({
   target,
+  label,
   pending,
   onWrite,
 }: {
   readonly target: ScopedMobileSettingsTarget;
+  readonly label?: string;
   readonly pending: boolean;
   readonly onWrite: (value: boolean) => void;
 }) {
   const m = useMessages();
-  const { environmentId, label } = target.environment;
+  const { environmentId } = target.environment;
   const roster = useAtomValue(identityEnvironment.roster(environmentId));
   const writable = useEnvironmentsWithScope([target.environment], AuthSettingsWriteScope).has(
     environmentId,
   );
   const managed = managedSettingReason([target], ["signedMessagesOnly"], m);
-  const empty =
-    roster._tag === "Success" && !roster.value.keys.some((key) => key.removedAt === undefined);
-  const reason =
-    roster._tag === "Failure"
+  const enabled = target.settings.signedMessagesOnly;
+  const rosterReason = enabled
+    ? undefined
+    : roster._tag === "Failure"
       ? m(msg("Keys unavailable"))
-      : roster._tag === "Initial"
+      : roster._tag === "Initial" || roster.waiting
         ? m(msg("Loading"))
-        : empty
-          ? m(msg("Pin a key here first"))
-          : (managed ?? (!writable ? m(msg("No permission to change settings")) : undefined));
+        : !roster.value.keys.some((key) => key.role === "person" && key.removedAt === undefined)
+          ? m(msg("Pin a person’s key here first"))
+          : undefined;
+  const reason = managed ?? (!writable ? m(msg("No permission to change settings")) : rosterReason);
   return (
     <SettingsSwitchRow
-      label={label}
+      label={label ?? target.environment.label}
       {...(reason === undefined ? {} : { subtitle: reason })}
-      value={!empty && target.settings.signedMessagesOnly}
+      value={enabled}
       disabled={pending || reason !== undefined}
       onValueChange={(value) => {
         if (
           !pending &&
+          value !== enabled &&
           reason === undefined &&
           readEnvironmentScope(environmentId, AuthSettingsWriteScope)
         )

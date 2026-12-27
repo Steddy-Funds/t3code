@@ -1,5 +1,6 @@
 import type { MenuAction } from "@react-native-menu/menu";
 import { mailCommentPlace } from "@t3tools/client-runtime/mail-pins";
+import { bundleVoiceOwnerKey } from "@t3tools/client-runtime/state/mailBundle";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
 import {
@@ -11,11 +12,21 @@ import {
 } from "@t3tools/contracts";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { markdownProseDirection, textDirection } from "@t3tools/shared/textDirection";
+import { useFocusEffect } from "@react-navigation/native";
 import { Image } from "expo-image";
-import { part, plural, T, useGT } from "gt-react-native";
-import { useState, type ReactNode } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { part, plural, T, useGT, useMessages } from "gt-react-native";
+import { useCallback, useRef, useState, type ReactNode } from "react";
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  type TextInputInstance,
+  View,
+} from "react-native";
 
+import type { ComposerEditorSelection } from "../../../components/ComposerEditor";
 import {
   COMPOSER_BOTTOM_GUTTER,
   ComposerSurface,
@@ -36,14 +47,39 @@ import {
   type ComposerMediaSource,
 } from "../../../lib/composerImages";
 import { useImageAssetUrlState } from "../../../state/assets";
+import { appAtomRegistry } from "../../../state/atom-registry";
 import { useEnvironmentPresentation } from "../../../state/presentation";
 import { ComposerActionRow } from "../../threads/ComposerActionRow";
 import { useComposerCamera } from "../../threads/ComposerCamera";
 import { useReaderClock } from "../../threads/useMessageTimeFormatter";
+import {
+  ComposerDictationButton,
+  ComposerDictationError,
+  ComposerDictationLevelPill,
+  VoiceWaveform,
+} from "../../voice-input/ComposerDictationControl";
+import { useVoiceInputController } from "../../voice-input/useVoiceInputController";
+import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPresentation";
+import { whenVoiceOwnerIdle } from "../../voice-input/VoiceInputProvider";
+import { mailboxEnvironment } from "../mailboxState";
 import { toUploadFiles } from "../MailComposer";
+import {
+  notifyUnsavedSpokenWords,
+  openMailForVoice,
+  useNotifyLeftBeforeSending,
+} from "../mailDictation";
+import { readLoadedMail } from "../mailDraft";
+import { isMailBeingAnswered } from "../mailSend";
 import { useMailTextCommentLabel } from "../MailTextComments";
 import { beginMailUploadPrep } from "../mailUploads";
-import type { BundleCommentEntry, BundleFileEntry, MailBundleControl } from "./useMailBundle";
+import {
+  type BundleCommentEntry,
+  type BundleFileEntry,
+  isBundleMailTheirs,
+  type MailBundleControl,
+  openBundleMailsOf,
+  writeLoadedBundleSharedText,
+} from "./useMailBundle";
 
 const SHOWN_COMMENTS_AT_FIRST = 2;
 
@@ -56,13 +92,17 @@ export function MailBundleComposer(props: {
   readonly onFocusChange?: (focused: boolean) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const inputRef = useRef<TextInputInstance>(null);
   const chrome = useComposerChrome();
   const { scale } = useAndroidControlSizing();
   const { camera, captureMedia } = useComposerCamera();
   const clock = useReaderClock();
+  const notifyLeftBeforeSending = useNotifyLeftBeforeSending();
   const { control, onScrollToRow } = props;
   const {
     environmentId,
+    bundle,
     rows,
     allLoaded,
     hasLoadedOnce,
@@ -77,8 +117,120 @@ export function MailBundleComposer(props: {
     uploads,
   } = control;
 
+  const [selection, setSelection] = useState<ComposerEditorSelection | null>(null);
+  const effectiveSelection =
+    selection === null
+      ? { start: composerText.length, end: composerText.length }
+      : {
+          start: Math.min(selection.start, composerText.length),
+          end: Math.min(selection.end, composerText.length),
+        };
   const locked = sending || !canReply;
   const editorLocked = locked || !hasLoadedOnce;
+  const bundleOwnerKey = bundleVoiceOwnerKey(environmentId, bundle.id);
+  const mailIdsKey = JSON.stringify(rows.map((row) => row.summary.id));
+  useFocusEffect(
+    useCallback(() => {
+      const ids = JSON.parse(mailIdsKey) as ReadonlyArray<MailId>;
+      const releases = ids.map((mailId) =>
+        appAtomRegistry.mount(mailboxEnvironment.mail({ environmentId, input: { mailId } })),
+      );
+      return () => {
+        whenVoiceOwnerIdle(bundleOwnerKey, () => {
+          for (const release of releases) release();
+        });
+      };
+    }, [bundleOwnerKey, environmentId, mailIdsKey]),
+  );
+  const voiceInput = useVoiceInputController({
+    ownerKey: hasLoadedOnce ? bundleOwnerKey : `${bundleOwnerKey}:loading`,
+    group: bundleOwnerKey,
+    endsOnLeave: true,
+    label: bundle.title,
+    readDraftMessage: () => control.readDictationSnapshot().sharedText,
+    readResetGeneration: () => 0,
+    selection: effectiveSelection,
+    readSelection: () => effectiveSelection,
+    disabled: editorLocked,
+    hidden: locked,
+    onReveal: () => inputRef.current?.focus(),
+    onLeftBeforeSending: (areWordsKept) =>
+      notifyLeftBeforeSending({ title: bundle.title, areWordsKept }),
+    persistentDraft: {
+      readStoredText: () => control.readDictationSnapshot().sharedText,
+      commitStoredText: (text) => {
+        const { loadedMailIds, sharedText } = control.readDictationSnapshot();
+        const openMails = openBundleMailsOf(
+          environmentId,
+          bundle.id,
+          appAtomRegistry,
+          loadedMailIds,
+        );
+        const loadedRows = openMails.flatMap((mail) => {
+          if (!loadedMailIds.has(mail.id)) return [];
+          if (isMailBeingAnswered({ environmentId, mailId: mail.id })) return [];
+          const detail = readLoadedMail({ environmentId, mailId: mail.id });
+          return detail !== null && isBundleMailTheirs(detail)
+            ? [{ mailId: mail.id, detail }]
+            : [];
+        });
+        const written = writeLoadedBundleSharedText({
+          environmentId,
+          previousShared: sharedText,
+          nextShared: text,
+          rows: loadedRows,
+        });
+        if (written.ok) {
+          control.noteOffscreenSharedText(text);
+          const writtenIds = new Set(written.writtenIds);
+          if (text !== "" && openMails.some(({ id }) => !writtenIds.has(id))) {
+            notifyUnsavedSpokenWords({
+              title: gt`Couldn't keep shared reply`,
+              text,
+              copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
+            });
+          }
+          return true;
+        }
+        notifyUnsavedSpokenWords({
+          title:
+            written.reason === "too_long"
+              ? gt`Couldn't save dictated reply: too long for one message`
+              : gt`Couldn't save dictated reply`,
+          text,
+          copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
+        });
+        return false;
+      },
+      open: () => {
+        const openMails = openBundleMailsOf(environmentId, bundle.id);
+        openMailForVoice(environmentId, openMails[0]?.id ?? bundle.leadMailId);
+      },
+    },
+    onChangeDraftMessage: (next) => {
+      const result = control.setComposerText(next);
+      if (result === "ok") return true;
+      notifyUnsavedSpokenWords({
+        title:
+          result === "too_long"
+            ? gt`Couldn't save dictated reply: too long for one message`
+            : gt`Couldn't save dictated reply`,
+        text: next,
+        copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
+      });
+      return false;
+    },
+    onChangeSelection: setSelection,
+  });
+  const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state, m);
+  const dictationCoversDraft =
+    !voiceInput.draftHadText &&
+    (voiceInput.state.phase === "recording" ||
+      voiceInput.state.phase === "transcribing" ||
+      voiceInput.state.phase === "post-processing");
+  const dictationLevelFloats =
+    voiceInput.draftHadText &&
+    (voiceInput.state.phase === "recording" || voiceInput.state.phase === "transcribing");
   const { presentation } = useEnvironmentPresentation(environmentId);
   const maxUploadBytes =
     presentation?.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes ??
@@ -120,45 +272,47 @@ export function MailBundleComposer(props: {
     };
   });
 
-  const handleAttachMedia = async (mailId: MailId, source: ComposerMediaSource) => {
+  const handleAttachMedia = (mailId: MailId, source: ComposerMediaSource): Promise<void> => {
     const row = rows.find(({ summary }) => summary.id === mailId);
-    if (row?.detail == null || !row.usersTurn) return;
+    if (row?.detail == null || !row.usersTurn) return Promise.resolve();
     let releasePrep: (() => void) | null = null;
-    try {
-      const picked = await pickComposerMedia({
-        source,
-        existingCount: row.draft.files.length + row.uploads.length,
-        maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
-        onSelectionPicked: () => {
-          releasePrep = beginMailUploadPrep({ environmentId, mailId });
-        },
+    return pickComposerMedia({
+      source,
+      existingCount: row.draft.files.length + row.uploads.length,
+      maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
+      onSelectionPicked: () => {
+        releasePrep = beginMailUploadPrep({ environmentId, mailId });
+      },
+    })
+      .then((picked) => {
+        const ready = toUploadFiles(picked.attachments);
+        if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
+        else if (picked.error) control.setNoticeError(picked.error);
+      })
+      .finally(() => {
+        releasePrep?.();
       });
-      const ready = toUploadFiles(picked.attachments);
-      if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
-      else if (picked.error) control.setNoticeError(picked.error);
-    } finally {
-      releasePrep?.();
-    }
   };
 
-  const handleAttachFiles = async (mailId: MailId) => {
+  const handleAttachFiles = (mailId: MailId): Promise<void> => {
     const row = rows.find(({ summary }) => summary.id === mailId);
-    if (row?.detail == null || !row.usersTurn) return;
+    if (row?.detail == null || !row.usersTurn) return Promise.resolve();
     let releasePrep: (() => void) | null = null;
-    try {
-      const picked = await pickComposerFiles({
-        existingCount: row.draft.files.length + row.uploads.length,
-        maxBytes: maxUploadBytes,
-        onSelectionPicked: () => {
-          releasePrep = beginMailUploadPrep({ environmentId, mailId });
-        },
+    return pickComposerFiles({
+      existingCount: row.draft.files.length + row.uploads.length,
+      maxBytes: maxUploadBytes,
+      onSelectionPicked: () => {
+        releasePrep = beginMailUploadPrep({ environmentId, mailId });
+      },
+    })
+      .then((picked) => {
+        const ready = toUploadFiles(picked.files);
+        if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
+        else if (picked.error) control.setNoticeError(picked.error);
+      })
+      .finally(() => {
+        releasePrep?.();
       });
-      const ready = toUploadFiles(picked.files);
-      if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
-      else if (picked.error) control.setNoticeError(picked.error);
-    } finally {
-      releasePrep?.();
-    }
   };
 
   const handleAttachMenuAction = (eventId: string) => {
@@ -204,21 +358,23 @@ export function MailBundleComposer(props: {
     id: "t3-bundle-done",
     label: gt({ context: "closes a mail" })`Done`,
   };
-  const takesDone = control.takesDone && !control.hasPendingRowComment;
+  const takesDone = control.takesDone && !control.hasPendingRowComment && !voiceInput.groupBusy;
   const actions: ReadonlyArray<ComposerAction> = [
     ...(yesAllAction === null ? [] : [yesAllAction]),
     ...(takesDone ? [doneAction] : []),
   ];
 
   const handleAction = (action: ComposerAction) => {
+    if (voiceInput.groupPreparing) return;
     if (action === doneAction) {
-      void control.finish(control.captureSendSnapshot());
+      const snapshot = control.captureSendSnapshot();
+      voiceInput.submitAfterDictation(() => void control.finish(snapshot));
       return;
     }
     if (action === yesAllAction) {
       if (!control.settleRowComments()) return;
       const snapshot = control.captureSendSnapshot();
-      void control.send(composerText, "yes_all", snapshot);
+      voiceInput.submitAfterDictation(() => void control.send(undefined, "yes_all", snapshot));
     }
   };
 
@@ -226,15 +382,17 @@ export function MailBundleComposer(props: {
     locked ||
     awayReason !== null ||
     control.uploading ||
+    voiceInput.groupPreparing ||
     !allLoaded ||
-    (control.isAllEmpty && !control.hasPendingRowComment);
+    (control.isAllEmpty && !voiceInput.groupBusy && !control.hasPendingRowComment);
 
-  const actionsDisabled = locked || awayReason !== null || !allLoaded || control.uploading;
+  const actionsDisabled =
+    locked || awayReason !== null || !allLoaded || control.uploading || voiceInput.groupPreparing;
 
   const submit = () => {
     if (!control.settleRowComments()) return;
     const snapshot = control.captureSendSnapshot();
-    void control.send(composerText, "normal", snapshot);
+    voiceInput.submitAfterDictation(() => void control.send(undefined, "normal", snapshot));
   };
 
   const textDir = markdownProseDirection(composerText);
@@ -267,6 +425,17 @@ export function MailBundleComposer(props: {
           clock={clock}
           onAction={handleAction}
           disabled={actionsDisabled}
+        />
+
+        {dictationLevelFloats ? (
+          <ComposerDictationLevelPill audioLevels={voiceInput.audioLevels} />
+        ) : null}
+
+        <ComposerDictationError
+          floating
+          error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
+          code={voiceInput.state.errorCode}
+          onDismiss={voiceInput.cancel}
         />
 
         <ComposerSurface
@@ -331,30 +500,64 @@ export function MailBundleComposer(props: {
                 {attachButton}
               </Menu>
             )}
-            <TextInput
-              multiline
-              maxLength={MAIL_REPLY_MAX_CHARS}
-              editable={!editorLocked}
-              accessibilityLabel={gt`Reply to all ${{ count: rows.length }}`}
-              placeholder={
-                canReply
-                  ? gt`Reply to all ${{ count: rows.length }}…`
-                  : gt`This connection can read mail, not answer it`
-              }
-              placeholderTextColorClassName="accent-placeholder"
-              selectionColorClassName="accent-focus/32"
-              cursorColorClassName="accent-focus"
-              selectionHandleColorClassName="accent-focus"
-              value={composerText}
-              onChangeText={control.setComposerText}
-              onFocus={() => props.onFocusChange?.(true)}
-              onBlur={() => props.onFocusChange?.(false)}
-              className={cn(
-                "max-h-36 min-h-[40px] flex-1 px-2.5 py-2.5 text-base text-foreground",
-                editorLocked && "opacity-60",
-              )}
-              style={textDir ? { writingDirection: textDir } : undefined}
-            />
+            <View className="relative min-w-0 flex-1">
+              <TextInput
+                ref={inputRef}
+                multiline
+                maxLength={MAIL_REPLY_MAX_CHARS}
+                editable={!editorLocked && !voiceInput.freezesEditor}
+                accessibilityLabel={gt`Reply to all ${{ count: rows.length }}`}
+                placeholder={
+                  canReply
+                    ? gt`Reply to all ${{ count: rows.length }}…`
+                    : gt`This connection can read mail, not answer it`
+                }
+                placeholderTextColorClassName="accent-placeholder"
+                selectionColorClassName="accent-focus/32"
+                cursorColorClassName="accent-focus"
+                selectionHandleColorClassName="accent-focus"
+                value={composerText}
+                onChangeText={(next) => {
+                  if (voiceInput.state.phase === "error") voiceInput.cancel();
+                  setSelection({ start: next.length, end: next.length });
+                  control.setComposerText(next);
+                }}
+                onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
+                onFocus={() => props.onFocusChange?.(true)}
+                onBlur={() => props.onFocusChange?.(false)}
+                className={cn(
+                  "max-h-36 min-h-[40px] flex-1 px-2.5 py-2.5 text-base text-foreground",
+                  editorLocked && "opacity-60",
+                )}
+                style={[
+                  textDir ? { writingDirection: textDir } : undefined,
+                  dictationCoversDraft ? { opacity: 0 } : undefined,
+                ]}
+              />
+              {dictationCoversDraft ? (
+                <View
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                  pointerEvents="none"
+                  className="absolute inset-0 justify-center px-2.5"
+                >
+                  <VoiceWaveform audioLevels={voiceInput.audioLevels} height={28} />
+                </View>
+              ) : null}
+            </View>
+
+            {locked ? null : (
+              <ComposerDictationButton
+                size={chrome.controlSize}
+                state={voiceInput.state}
+                statusLabel={voicePresentation.statusLabel}
+                isAvailable={voiceInput.isAvailable}
+                disabled={editorLocked}
+                onStart={voiceInput.start}
+                onStop={voiceInput.stop}
+                onCancel={voiceInput.cancel}
+              />
+            )}
 
             {sending ? (
               <View

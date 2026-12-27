@@ -19597,5 +19597,12 @@
   "f224eda84598f4eb": "Nic nie wysłano: ten pakiet się zmienił",
   "98a064e1084afe47": "Wiadomość opuściła ten pakiet przed wysłaniem. Sprawdź pozostałe wiersze i wyślij ponownie.",
   "ab405c12a2e8d091": ["Nic nie wysłano: „", ["mail"], "” się zmieniła"],
-  "5df476d5d291cc2a": "Sprawdź zaktualizowany wiersz i wyślij ponownie."
+  "5df476d5d291cc2a": "Sprawdź zaktualizowany wiersz i wyślij ponownie.",
+  "cb3c370029f3b349": "Nie udało się zapisać podyktowanej odpowiedzi: za długa jak na jedną wiadomość",
+  "88b2820d4a37265a": ["Na „", ["mail"], "” nie można już odpowiedzieć"],
+  "7b4549a40d8164d1": "Nie udało się zapisać podyktowanej odpowiedzi",
+  "08e94bd1f0d60dff": "Wybrano opcję, więc te słowa nie zostały użyte",
+  "a7f35d2f24cb7601": ["Opuszczono „", ["bundle"], "” przed zakończeniem dyktowania. Twoje słowa zostały zachowane w wersji roboczej."],
+  "aea3f3237504fc05": ["Opuszczono „", ["bundle"], "” przed zakończeniem dyktowania."],
+  "802c2f17566cc3ae": "Ponów transkrypcję"
 }

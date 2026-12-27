@@ -1,5 +1,6 @@
 import type { MailIcons } from "@t3tools/client-runtime/state/mailbox";
 import {
+  bundleVoiceOwnerKey,
   nextMailAfterBundle,
   type OpenMailBundleSummary,
 } from "@t3tools/client-runtime/state/mailBundle";
@@ -43,6 +44,7 @@ import { MailViewportProvider } from "../MailPictures";
 import { isShowingMail } from "../mailRouteParams";
 import { getHeldMailIds } from "../mailSend";
 import { MailUndoNotice } from "../MailUndoNotice";
+import { MailVoiceProvider } from "../MailVoice";
 import { MailBundleComposer } from "./MailBundleComposer";
 import { MailBundleDetailsPane } from "./MailBundleDetailsPane";
 import { MailBundleItemRow } from "./MailBundleItemRow";
@@ -253,7 +255,8 @@ export function OpenMailBundle(props: {
         }}
       />
 
-      <ScreenContent surface="screen">
+      <MailVoiceProvider group={bundleVoiceOwnerKey(environmentId, bundle.id)}>
+        <ScreenContent surface="screen">
         <MailViewportProvider viewport={viewport}>
           <ScrollComponent
             ref={scrollRef}
@@ -420,6 +423,7 @@ export function OpenMailBundle(props: {
                       control={control}
                       isBlockerRow={control.blocker?.mailIds.includes(row.summary.id) ?? false}
                       scrollToElement={scrollToElement}
+                      onScrollToQuestion={scrollToQuestion}
                       onRegisterNode={registerRowNode}
                       onRegisterQuestionNode={registerQuestionNode}
                     />
@@ -461,7 +465,8 @@ export function OpenMailBundle(props: {
             />
           </View>
         </KeyboardStickyView>
-      </ScreenContent>
+        </ScreenContent>
+      </MailVoiceProvider>
     </View>
   );
 }

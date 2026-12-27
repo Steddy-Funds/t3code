@@ -18220,5 +18220,12 @@
   "f224eda84598f4eb": "No se envió nada: este lote cambió",
   "98a064e1084afe47": "Un correo salió de este lote antes de enviar. Revisa las filas restantes y vuelve a enviar.",
   "ab405c12a2e8d091": ["No se envió nada: «", ["mail"], "» cambió"],
-  "5df476d5d291cc2a": "Revisa la fila actualizada y vuelve a enviar."
+  "5df476d5d291cc2a": "Revisa la fila actualizada y vuelve a enviar.",
+  "cb3c370029f3b349": "No se pudo guardar la respuesta dictada: es demasiado larga para un mensaje",
+  "88b2820d4a37265a": ["Ya no se puede responder a «", ["mail"], "»"],
+  "7b4549a40d8164d1": "No se pudo guardar la respuesta dictada",
+  "08e94bd1f0d60dff": "Elegiste una opción, así que no se usaron estas palabras",
+  "a7f35d2f24cb7601": ["Saliste de \"", ["bundle"], "\" antes de que terminara el dictado. Tus palabras se guardaron en el borrador."],
+  "aea3f3237504fc05": ["Saliste de \"", ["bundle"], "\" antes de que terminara el dictado."],
+  "802c2f17566cc3ae": "Reintentar transcripción"
 }

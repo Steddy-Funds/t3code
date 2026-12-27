@@ -18180,5 +18180,12 @@
   "f224eda84598f4eb": "Nada foi enviado: este pacote mudou",
   "98a064e1084afe47": "Uma mensagem saiu deste pacote antes do envio. Revise as linhas restantes e envie novamente.",
   "ab405c12a2e8d091": ["Nada foi enviado: \"", ["mail"], "\" mudou"],
-  "5df476d5d291cc2a": "Revise a linha atualizada e envie novamente."
+  "5df476d5d291cc2a": "Revise a linha atualizada e envie novamente.",
+  "cb3c370029f3b349": "Não foi possível salvar a resposta ditada: longa demais para uma mensagem",
+  "88b2820d4a37265a": ["Não é mais possível responder a \"", ["mail"], "\""],
+  "7b4549a40d8164d1": "Não foi possível salvar a resposta ditada",
+  "08e94bd1f0d60dff": "Você escolheu uma opção, então estas palavras não foram usadas",
+  "a7f35d2f24cb7601": ["Você saiu de \"", ["bundle"], "\" antes que o ditado terminasse. Suas palavras foram mantidas no rascunho."],
+  "aea3f3237504fc05": ["Você saiu de \"", ["bundle"], "\" antes que o ditado terminasse."],
+  "802c2f17566cc3ae": "Tentar transcrever novamente"
 }

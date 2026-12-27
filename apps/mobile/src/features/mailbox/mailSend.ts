@@ -205,6 +205,8 @@ export const useWasSentHere = (id: string | null): boolean =>
 
 export const isMailSending = (ref: MailRef): boolean => sender.isSending(ref);
 
+export const isMailBeingAnswered = (ref: MailRef): boolean => sender.isBeingAnswered(ref);
+
 export const isAnyMailSending = (
   environmentId: EnvironmentId,
   mailIds: ReadonlyArray<MailId>,

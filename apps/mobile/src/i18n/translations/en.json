@@ -17792,5 +17792,12 @@
   "f224eda84598f4eb": "Nothing was sent: this bundle changed",
   "98a064e1084afe47": "A mail left this bundle before sending. Review the remaining rows, then send again.",
   "ab405c12a2e8d091": ["Nothing was sent: \"", ["mail"], "\" changed"],
-  "5df476d5d291cc2a": "Review the updated row, then send again."
+  "5df476d5d291cc2a": "Review the updated row, then send again.",
+  "cb3c370029f3b349": "Couldn't save dictated reply: too long for one message",
+  "88b2820d4a37265a": ["\"", ["mail"], "\" can't be answered any more"],
+  "7b4549a40d8164d1": "Couldn't save dictated reply",
+  "08e94bd1f0d60dff": "You picked an option, so these words weren't used",
+  "a7f35d2f24cb7601": ["You left \"", ["bundle"], "\" before dictation finished. Your words were kept in the draft."],
+  "aea3f3237504fc05": ["You left \"", ["bundle"], "\" before dictation finished."],
+  "802c2f17566cc3ae": "Retry transcription"
 }

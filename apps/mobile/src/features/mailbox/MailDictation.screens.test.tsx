@@ -1,0 +1,1205 @@
+import { RegistryContext } from "@effect/atom-react";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  type ConnectionCatalogEntry,
+  EnvironmentRegistry,
+  EnvironmentSupervisor,
+  type PreparedConnection,
+  PrimaryConnectionTarget,
+  type SupervisorConnectionState,
+} from "@t3tools/client-runtime/connection";
+import type { RpcSession } from "@t3tools/client-runtime/rpc";
+import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
+import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
+import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
+import type {
+  PreparedVoiceTranscription,
+  VoiceTranscriber,
+} from "@t3tools/client-runtime/voice-input";
+import {
+  AuthOrchestrationOperateScope,
+  type ComposerAction,
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  IsoDateTime,
+  MAIL_REPLY_MAX_CHARS,
+  type MailBundle,
+  type MailCombinedAnswer,
+  type MailDelayInput,
+  type MailDetail,
+  type MailHeldResult,
+  MailId,
+  MailMessageId,
+  type MailMessageView,
+  type MailReplyDraft,
+  type MailReplyInput,
+  type MailSaveDraftInput,
+  type MailSaveDraftResult,
+  type MailSummary,
+  type MailboxSnapshot,
+  MailboxUnreachableError,
+  type OpenMailQuestion,
+  type ServerConfig,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import {
+  NavigationContext,
+  type NavigationProp,
+  type ParamListBase,
+} from "@react-navigation/native";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { AsyncResult, type Atom } from "effect/reactivity";
+import * as Clipboard from "expo-clipboard";
+import { act, type ReactNode, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { environmentCatalog } from "../../connection/catalog";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
+import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { ComposerDictationButton } from "../voice-input/ComposerDictationControl";
+import { GlobalVoiceInputControl } from "../voice-input/GlobalVoiceInputControl";
+import { useVoiceInputController } from "../voice-input/useVoiceInputController";
+import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
+import { localVoiceTranscriberAtom, voiceInputAtom } from "../voice-input/VoiceInputProvider";
+import { clearAllBundleRowActions } from "./bundle/bundleRowActions";
+import { clearBundleNotices, MailBundleNotice } from "./bundle/MailBundleNotice";
+import { mailboxEnvironment } from "./mailboxState";
+import { changeMailDraft, clearSentMailDraft, readMailDraft } from "./mailDraft";
+import { MailRouteScreen } from "./MailRouteScreen";
+import { delayMailBatch } from "./mailSend";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ENV = EnvironmentId.make("env-mobile-dictation-tests");
+const AT = IsoDateTime.make("2026-12-26T10:00:00.000Z");
+const LATER = IsoDateTime.make("2026-12-26T18:00:00.000Z");
+
+let nextIdNum = 9000;
+const nextMailId = () =>
+  MailId.make(`00000000-0000-4000-8000-${String(nextIdNum++).padStart(12, "0")}`);
+const nextMsgId = () =>
+  MailMessageId.make(`00000000-0000-4000-8000-${String(nextIdNum++).padStart(12, "0")}`);
+
+const yesNoQuestion = (id: string, question: string): OpenMailQuestion => ({
+  id,
+  header: "Confirm",
+  question,
+  options: [
+    { label: "Yes", value: "yes" },
+    { label: "No", value: "no" },
+  ],
+});
+
+interface StoredMail {
+  detail: MailDetail;
+  revision: number;
+}
+
+function makeMail({
+  id = nextMailId(),
+  title,
+  agent,
+  body,
+  bundle,
+  questions = [],
+  combined = [],
+  actions = [],
+  draft = null,
+  status = { state: "open" } as MailDetail["status"],
+}: {
+  readonly id?: MailId;
+  readonly title: string;
+  readonly agent: string;
+  readonly body: string;
+  readonly bundle?: MailBundle;
+  readonly questions?: ReadonlyArray<OpenMailQuestion>;
+  readonly combined?: ReadonlyArray<MailCombinedAnswer>;
+  readonly actions?: ReadonlyArray<ComposerAction>;
+  readonly draft?: MailReplyDraft | null;
+  readonly status?: MailDetail["status"];
+}): StoredMail {
+  const origin = {
+    arrivedOver: { via: "this_machine" as const, machine: "desk" },
+    claimed: {
+      environmentId: ENV,
+      machine: "desk",
+      origin: "internal" as const,
+      client: agent,
+    },
+  };
+  const first: AgentMailMessage = {
+    id: nextMsgId(),
+    seq: 1,
+    at: AT,
+    by: "agent",
+    body,
+    files: [],
+    ...(questions.length > 0 ? { questions: [...questions] } : {}),
+    ...(combined.length > 0 ? { combined: [...combined] } : {}),
+    ...(actions.length > 0 ? { actions: [...actions] } : {}),
+  };
+  const detail = {
+    id,
+    revision: 1,
+    kind: "decision",
+    title,
+    originalTitle: title,
+    origin,
+    sentAt: AT,
+    queuedAt: AT,
+    ...(bundle ? { bundle } : {}),
+    status,
+    opened: false,
+    questionCount: questions.length,
+    fileCount: 0,
+    written: null,
+    questions: [...questions],
+    combined: [...combined],
+    actions: [...actions],
+    panel: null,
+    predictions: {},
+    draft,
+    messages: [first],
+    about: [],
+    closing: null,
+  } as unknown as MailDetail;
+  return { detail, revision: 1 };
+}
+
+function toSummary({ detail, revision }: StoredMail): MailSummary {
+  return {
+    id: detail.id,
+    revision,
+    kind: detail.kind,
+    title: detail.title,
+    origin: detail.origin,
+    sentAt: detail.sentAt,
+    ...(detail.queuedAt === undefined ? {} : { queuedAt: detail.queuedAt }),
+    ...(detail.bundle === undefined ? {} : { bundle: detail.bundle }),
+    status: detail.status,
+    opened: detail.opened,
+    questionCount: detail.questionCount,
+    fileCount: detail.fileCount,
+  };
+}
+
+interface DictationHarness {
+  readonly mails: Map<MailId, StoredMail>;
+  readonly replyCalls: Array<MailReplyInput>;
+  readonly delayCalls: Array<MailDelayInput>;
+  readonly publish: () => void;
+  readonly add: (stored: StoredMail) => StoredMail;
+  readonly updateMail: (mailId: MailId, mutate: (detail: MailDetail) => MailDetail) => void;
+}
+
+const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
+let activeHarness: DictationHarness | null = null;
+let rpcInstalled = false;
+
+function createHarness(): DictationHarness {
+  const mails = new Map<MailId, StoredMail>();
+  const replyCalls: Array<MailReplyInput> = [];
+  const delayCalls: Array<MailDelayInput> = [];
+  let closedRevision = 0;
+
+  const snapshot = (): MailboxSnapshot => {
+    const active = [...mails.values()].filter(({ detail }) => detail.status.state !== "closed");
+    return {
+      now: AT,
+      mails: active.map(toSummary),
+      newIcons: {},
+      counts: {
+        open: active.filter(({ detail }) => detail.status.state === "open").length,
+        incoming: active.filter(({ detail }) => detail.status.state === "incoming").length,
+      },
+      closedRevision,
+      stuck: [],
+    };
+  };
+
+  const publish = () => {
+    for (const queue of subscribers) {
+      Queue.offerUnsafe(queue, snapshot());
+    }
+  };
+
+  return {
+    mails,
+    replyCalls,
+    delayCalls,
+    publish,
+    add: (stored) => {
+      mails.set(stored.detail.id, stored);
+      return stored;
+    },
+    updateMail: (mailId, mutate) => {
+      const stored = mails.get(mailId);
+      if (stored === undefined) return;
+      stored.revision += 1;
+      stored.detail = { ...mutate(stored.detail), revision: stored.revision };
+      if (stored.detail.status.state === "closed") closedRevision += 1;
+      publish();
+      appAtomRegistry.refresh(mailboxEnvironment.mail({ environmentId: ENV, input: { mailId } }));
+    },
+  };
+}
+
+function installRpc(harness: DictationHarness) {
+  activeHarness = harness;
+  if (!rpcInstalled) {
+    rpcInstalled = true;
+    const envRegistryLayer = Layer.effect(
+      EnvironmentRegistry.EnvironmentRegistry,
+      Effect.gen(function* () {
+        const target = new PrimaryConnectionTarget({
+          environmentId: ENV,
+          label: "desk",
+          httpBaseUrl: "https://desk.local",
+          wsBaseUrl: "wss://desk.local",
+        });
+        const state = yield* SubscriptionRef.make<SupervisorConnectionState>({
+          ...AVAILABLE_CONNECTION_STATE,
+          phase: "connected" as const,
+          desired: true,
+          network: "online" as const,
+          attempt: 1,
+          generation: 1,
+        });
+        const client = {
+          [WS_METHODS.mailboxSubscribe]: () =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const queue = yield* Queue.unbounded<MailboxSnapshot>();
+                subscribers.add(queue);
+                if (activeHarness !== null) {
+                  const active = [...activeHarness.mails.values()].filter(
+                    ({ detail }) => detail.status.state !== "closed",
+                  );
+                  yield* Queue.offer(queue, {
+                    now: AT,
+                    mails: active.map(toSummary),
+                    newIcons: {},
+                    counts: {
+                      open: active.filter(({ detail }) => detail.status.state === "open").length,
+                      incoming: active.filter(({ detail }) => detail.status.state === "incoming")
+                        .length,
+                    },
+                    closedRevision: 0,
+                    stuck: [],
+                  });
+                }
+                return Stream.fromQueue(queue).pipe(
+                  Stream.ensuring(
+                    Effect.sync(() => {
+                      subscribers.delete(queue);
+                    }),
+                  ),
+                );
+              }),
+            ),
+          [WS_METHODS.mailboxGet]: (input: { readonly mailId: MailId }) =>
+            Effect.suspend(() => {
+              const stored = activeHarness?.mails.get(input.mailId);
+              if (stored === undefined) {
+                return Effect.fail(new MailboxUnreachableError({ environmentId: ENV }));
+              }
+              return Effect.succeed(stored.detail);
+            }),
+          [WS_METHODS.mailboxReply]: (input: MailReplyInput) =>
+            Effect.sync((): MailHeldResult => {
+              const current = activeHarness!;
+              current.replyCalls.push(input);
+              for (const entry of input.mails) {
+                const stored = current.mails.get(entry.mailId);
+                if (stored === undefined) continue;
+                const policyOnly = isPolicyOnlyReply(stored.detail.messages, entry.reply);
+                const nextSeq =
+                  stored.detail.messages.reduce((max, { seq }) => Math.max(max, seq), 0) + 1;
+                stored.revision += 1;
+                stored.detail = {
+                  ...stored.detail,
+                  revision: stored.revision,
+                  status: policyOnly
+                    ? stored.detail.status
+                    : { state: "closed", outcome: "answered", closedAt: AT },
+                  draft: null,
+                  messages: [
+                    ...stored.detail.messages,
+                    {
+                      id: entry.messageId,
+                      seq: nextSeq,
+                      at: AT,
+                      by: "user",
+                      lastSeen: entry.lastSeen,
+                      surface: input.surface,
+                      reply: entry.reply,
+                      delivery: { reached: "not_yet" },
+                    } as MailMessageView,
+                  ],
+                };
+              }
+              current.publish();
+              for (const entry of input.mails) {
+                appAtomRegistry.refresh(
+                  mailboxEnvironment.mail({ environmentId: ENV, input: { mailId: entry.mailId } }),
+                );
+              }
+              return { now: AT, undoUntil: AT };
+            }),
+          [WS_METHODS.mailboxDelay]: (input: MailDelayInput) =>
+            Effect.sync(() => {
+              const current = activeHarness!;
+              current.delayCalls.push(input);
+              for (const mailId of input.mailIds) {
+                const stored = current.mails.get(mailId);
+                if (stored === undefined) continue;
+                stored.revision += 1;
+                stored.detail = {
+                  ...stored.detail,
+                  revision: stored.revision,
+                  status:
+                    input.until === null
+                      ? { state: "open" }
+                      : { state: "delayed", until: input.until },
+                };
+              }
+              current.publish();
+              for (const mailId of input.mailIds) {
+                appAtomRegistry.refresh(
+                  mailboxEnvironment.mail({ environmentId: ENV, input: { mailId } }),
+                );
+              }
+              return { delayed: true };
+            }),
+          [WS_METHODS.mailboxSaveDraft]: (input: MailSaveDraftInput) =>
+            Effect.sync((): MailSaveDraftResult => {
+              const stored = activeHarness?.mails.get(input.mailId);
+              const draft: MailReplyDraft = { reply: input.reply, savedAt: AT };
+              if (stored !== undefined) {
+                stored.detail = { ...stored.detail, draft };
+              }
+              return { outcome: "saved", draft };
+            }),
+          [WS_METHODS.mailboxOpened]: () => Effect.void,
+          [WS_METHODS.mailboxLeft]: () => Effect.void,
+        };
+        const prepared = yield* SubscriptionRef.make(
+          Option.some({ httpBaseUrl: "https://desk.local" } as unknown as PreparedConnection),
+        );
+        const envSession = yield* SubscriptionRef.make(
+          Option.some({ client, ready: Effect.void } as unknown as RpcSession),
+        );
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target,
+          state,
+          session: envSession,
+          prepared,
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        });
+        const entries = yield* SubscriptionRef.make<
+          ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
+        >(new Map());
+        const envRegistry = {
+          entries,
+          run: (_id, effect) =>
+            Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          followStream: (_id, stream) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          stateChanges: () => SubscriptionRef.changes(state),
+        } satisfies Pick<
+          EnvironmentRegistry.EnvironmentRegistry["Service"],
+          "entries" | "run" | "followStream" | "stateChanges"
+        >;
+        return envRegistry as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
+      }),
+    );
+
+    const hold = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
+      appAtomRegistry.ensureNode(atom).setInitialValue(value);
+      appAtomRegistry.mount(atom);
+    };
+    const target = new PrimaryConnectionTarget({
+      environmentId: ENV,
+      label: "desk",
+      httpBaseUrl: "https://desk.local",
+      wsBaseUrl: "wss://desk.local",
+    });
+    hold(
+      connectionAtomRuntime.layer,
+      Layer.mergeAll(
+        envRegistryLayer,
+        Layer.succeed(
+          EnvironmentSessions.EnvironmentSessions,
+          EnvironmentSessions.EnvironmentSessions.of({
+            initialConfig: () => Stream.make(Option.none()),
+            preparedConnection: () =>
+              Stream.make(
+                Option.some({
+                  httpBaseUrl: "https://desk.local",
+                } as unknown as PreparedConnection),
+              ),
+            transportSession: () => Stream.make(Option.none()),
+            sessionGeneration: () => Stream.make(1),
+            authorize: () => Effect.void,
+          }),
+        ),
+      ) as never,
+    );
+    hold(mobilePreferencesAtom, AsyncResult.success({ dictationEnabled: true }));
+    hold(environmentCatalog.catalogValueAtom, {
+      isReady: true,
+      entries: new Map([[ENV, { target, profile: Option.none(), enabled: true }]]),
+    });
+    hold(environmentCatalog.stateAtom(ENV), AsyncResult.success(AVAILABLE_CONNECTION_STATE));
+    hold(serverEnvironment.connectedProvidersAtom(ENV), []);
+    hold(serverEnvironment.configValueAtom(ENV), {
+      environment: {
+        environmentId: ENV,
+        label: "desk",
+        capabilities: { mailbox: true, mailboxDelay: true },
+        platform: { os: "linux", arch: "x64" },
+        serverVersion: "0.0.0",
+      },
+      settings: DEFAULT_SERVER_SETTINGS,
+      providers: [],
+    } as unknown as ServerConfig);
+    hold(
+      environmentSession.sessionStateAtom(ENV),
+      AsyncResult.success({
+        authenticated: true,
+        auth: {
+          policy: "remote-reachable",
+          bootstrapMethods: ["one-time-token"],
+          sessionMethods: ["bearer-access-token"],
+          sessionCookieName: "session",
+        },
+        scopes: [AuthOrchestrationOperateScope],
+      }),
+    );
+    appAtomRegistry.mount(localVoiceTranscriberAtom);
+  }
+  harness.publish();
+}
+
+interface ControlledTranscriber {
+  readonly transcriber: VoiceTranscriber;
+  readonly pending: Array<PromiseWithResolvers<string>>;
+  readonly prepareCalls: () => number;
+  readonly transcribeCalls: () => number;
+}
+
+function makeControlledTranscriber(): ControlledTranscriber {
+  const pending: Array<PromiseWithResolvers<string>> = [];
+  let prepares = 0;
+  let transcribes = 0;
+  const transcriber: VoiceTranscriber = {
+    prepare: async (): Promise<PreparedVoiceTranscription> => {
+      prepares += 1;
+      return {
+        locale: "en-US",
+        transcribe: () => {
+          transcribes += 1;
+          const deferred = Promise.withResolvers<string>();
+          pending.push(deferred);
+          return deferred.promise;
+        },
+      };
+    },
+  };
+  return {
+    transcriber,
+    pending,
+    prepareCalls: () => prepares,
+    transcribeCalls: () => transcribes,
+  };
+}
+
+function makeTestNavigation(mailId?: MailId): NavigationProp<ParamListBase> {
+  const state =
+    mailId === undefined
+      ? { index: 0, routes: [{ name: "Home" }] }
+      : {
+          index: 1,
+          routes: [
+            { name: "Home" },
+            { name: "Mail", params: { environmentId: String(ENV), mailId: String(mailId) } },
+          ],
+        };
+  return {
+    addListener: () => () => undefined,
+    canGoBack: () => true,
+    isFocused: () => true,
+    getParent: () => undefined,
+    getState: () => state,
+    dispatch: vi.fn(),
+    goBack: vi.fn(),
+    navigate: vi.fn(),
+    setOptions: vi.fn(),
+    setParams: vi.fn(),
+  } as unknown as NavigationProp<ParamListBase>;
+}
+
+function OtherComposer() {
+  const [text, setText] = useState("");
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
+  const voice = useVoiceInputController({
+    ownerKey: "other-draft",
+    label: "Other draft",
+    readDraftMessage: () => text,
+    readResetGeneration: () => 0,
+    selection,
+    onChangeDraftMessage: (next) => setText(next),
+    onChangeSelection: setSelection,
+  });
+  const presentation = resolveVoiceComposerPresentation(voice.state);
+  return (
+    <ComposerDictationButton
+      state={voice.state}
+      statusLabel={presentation.statusLabel}
+      fieldName="Other draft"
+      isAvailable={voice.isAvailable}
+      onStart={voice.start}
+      onStop={voice.stop}
+      onCancel={voice.cancel}
+    />
+  );
+}
+
+let container: HTMLDivElement | null = null;
+let root: ReturnType<typeof createRoot> | null = null;
+
+async function renderNode(node: ReactNode) {
+  if (container === null) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  }
+  await act(async () => {
+    root!.render(
+      <RegistryContext value={appAtomRegistry}>
+        <AppearancePreferencesProvider>
+          <GlobalVoiceInputControl>{node}</GlobalVoiceInputControl>
+        </AppearancePreferencesProvider>
+      </RegistryContext>,
+    );
+  });
+  return container;
+}
+
+async function flush(turns = 12) {
+  for (let i = 0; i < turns; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+async function armTranscriber(): Promise<ControlledTranscriber> {
+  await flush(4);
+  const controlled = makeControlledTranscriber();
+  await act(async () => {
+    appAtomRegistry.set(mobilePreferencesAtom, AsyncResult.success({ dictationEnabled: true }));
+    appAtomRegistry.set(localVoiceTranscriberAtom, controlled.transcriber);
+  });
+  await flush(4);
+  return controlled;
+}
+
+async function click(element: Element | null) {
+  expect(element).not.toBeNull();
+  await act(async () => {
+    element!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  await flush();
+}
+
+async function typeInto(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await flush(4);
+}
+
+function mailScreen(mailId: MailId, extra?: ReactNode) {
+  const navigation = makeTestNavigation(mailId);
+  return (
+    <NavigationContext value={navigation}>
+      <MailRouteScreen
+        route={
+          {
+            key: `mail-${mailId}`,
+            name: "Mail",
+            params: { environmentId: String(ENV), mailId: String(mailId) },
+          } as never
+        }
+      />
+      {extra}
+    </NavigationContext>
+  );
+}
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  const { session } = appAtomRegistry.get(voiceInputAtom);
+  session.cancel(session.ownerKey);
+  session.controller.cancel();
+  clearAllBundleRowActions();
+  clearBundleNotices();
+  if (activeHarness !== null) {
+    for (const stored of activeHarness.mails.values()) {
+      clearSentMailDraft({ environmentId: ENV, mailId: stored.detail.id }, stored.detail);
+    }
+    activeHarness.mails.clear();
+    activeHarness.publish();
+  }
+  if (root !== null) {
+    await act(async () => {
+      root!.unmount();
+    });
+    root = null;
+  }
+  container?.remove();
+  container = null;
+  await flush(4);
+});
+
+describe("mobile mailbox dictation", () => {
+  it("writes a question mic into its own question while another is typed and never sends", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Release checklist",
+        agent: "Release Bot",
+        body: "Two questions before rollout.",
+        questions: [
+          yesNoQuestion("q1", "Deploy API?"),
+          yesNoQuestion("q2", "Run migrations?"),
+        ],
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    const q1Input = dom.querySelector(
+      'input[aria-label=\'Your answer to "Deploy API?"\']',
+    ) as HTMLInputElement;
+    const q2Input = dom.querySelector(
+      'input[aria-label=\'Your answer to "Run migrations?"\']',
+    ) as HTMLInputElement;
+    expect(q1Input.disabled).toBe(true);
+    expect(q2Input.disabled).toBe(false);
+
+    await typeInto(q2Input, "Yes, after backup");
+    await click(dom.querySelector('[aria-label="Stop voice input: Deploy API?"]'));
+    expect(voice.pending).toHaveLength(1);
+
+    await act(async () => {
+      voice.pending[0]!.resolve("Only in staging");
+    });
+    await flush();
+
+    expect(q1Input.value).toBe("Only in staging");
+    expect(q2Input.value).toBe("Yes, after backup");
+    expect(harness.replyCalls).toHaveLength(0);
+  });
+
+  it("enforces one recording at a time with sibling handoff, queued cancel, and outside mic hiding", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Rollout order",
+        agent: "Release Bot",
+        body: "Answer both.",
+        questions: [
+          yesNoQuestion("q1", "Deploy API?"),
+          yesNoQuestion("q2", "Run migrations?"),
+        ],
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id, <OtherComposer />));
+    await flush();
+
+    expect(dom.querySelector('[aria-label="Start dictation: Other draft"]')).not.toBeNull();
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    expect(dom.querySelector('[aria-label="Start dictation: Other draft"]')).toBeNull();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Run migrations?"]'));
+    expect(dom.querySelector('[aria-label="Preparing: Run migrations?"]')).not.toBeNull();
+    expect(voice.pending).toHaveLength(1);
+
+    await act(async () => {
+      voice.pending[0]!.resolve("Stage first");
+    });
+    await flush();
+
+    const q1Input = dom.querySelector(
+      'input[aria-label=\'Your answer to "Deploy API?"\']',
+    ) as HTMLInputElement;
+    expect(q1Input.value).toBe("Stage first");
+    expect(dom.querySelector('[aria-label="Stop voice input: Run migrations?"]')).not.toBeNull();
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    const queuedReply = dom.querySelector('[aria-label="Preparing"]');
+    expect(queuedReply).not.toBeNull();
+
+    await act(async () => {
+      queuedReply!.dispatchEvent(
+        new CustomEvent("t3-accessibility-action", { detail: { actionName: "cancel" } }),
+      );
+    });
+    await flush();
+
+    expect(voice.pending).toHaveLength(2);
+    await act(async () => {
+      voice.pending[1]!.resolve("Zero downtime");
+    });
+    await flush();
+
+    const q2Input = dom.querySelector(
+      'input[aria-label=\'Your answer to "Run migrations?"\']',
+    ) as HTMLInputElement;
+    const replyInput = dom.querySelector('input[aria-label="Reply to Release Bot"]') as HTMLInputElement;
+    expect(q2Input.value).toBe("Zero downtime");
+    expect(replyInput.value).toBe("");
+  });
+
+  it("stops on leave keeping draft, waits on Send, and notifies Nothing was sent if left after Send", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Budget check",
+        agent: "Finance Bot",
+        body: "Approve?",
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Second approval",
+        agent: "Finance Bot",
+        body: "Approve second?",
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await renderNode(<MailBundleNotice />);
+    await flush();
+    expect(voice.pending).toHaveLength(1);
+
+    await act(async () => {
+      voice.pending[0]!.resolve("Keep this draft");
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).text).toBe("Keep this draft");
+    expect(harness.replyCalls).toHaveLength(0);
+
+    await renderNode(mailScreen(m1.detail.id));
+    await flush();
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(harness.replyCalls).toHaveLength(0);
+    expect(voice.pending).toHaveLength(2);
+
+    await act(async () => {
+      voice.pending[1]!.resolve("and ship it");
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(harness.replyCalls[0]!.mails[0]!.reply.text).toBe("Keep this draft and ship it");
+
+    await renderNode(mailScreen(m2.detail.id));
+    await flush();
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    await renderNode(<MailBundleNotice />);
+    await flush();
+
+    expect(voice.pending).toHaveLength(3);
+    await act(async () => {
+      voice.pending[2]!.resolve("Do not auto send");
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(readMailDraft({ environmentId: ENV, mailId: m2.detail.id }).text).toBe("Do not auto send");
+    expect(dom.textContent).toContain("Nothing was sent");
+    expect(dom.textContent).toContain(
+      'You left "Second approval" before dictation finished. Your words were kept in the draft.',
+    );
+  });
+
+  it("keeps failed audio for retry and reveals the failed field when another mic or Send is tapped", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Retry check",
+        agent: "Release Bot",
+        body: "Answer both.",
+        questions: [
+          yesNoQuestion("q1", "Deploy API?"),
+          yesNoQuestion("q2", "Run migrations?"),
+        ],
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Stop voice input: Deploy API?"]'));
+    expect(voice.prepareCalls()).toBe(1);
+    expect(voice.transcribeCalls()).toBe(1);
+
+    await act(async () => {
+      voice.pending[0]!.reject(new Error("offline"));
+    });
+    await flush();
+
+    const q1Input = dom.querySelector(
+      'input[aria-label=\'Your answer to "Deploy API?"\']',
+    ) as HTMLInputElement;
+    const q2Input = dom.querySelector(
+      'input[aria-label=\'Your answer to "Run migrations?"\']',
+    ) as HTMLInputElement;
+    expect(dom.querySelector('[aria-label="Retry transcription: Deploy API?"]')).not.toBeNull();
+
+    q2Input.focus();
+    await click(dom.querySelector('[aria-label="Start dictation: Run migrations?"]'));
+    expect(document.activeElement).toBe(q1Input);
+    expect(voice.prepareCalls()).toBe(1);
+
+    await typeInto(q2Input, "Ready");
+    q2Input.focus();
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(harness.replyCalls).toHaveLength(0);
+    expect(document.activeElement).toBe(q1Input);
+
+    await click(dom.querySelector('[aria-label="Retry transcription: Deploy API?"]'));
+    expect(voice.prepareCalls()).toBe(1);
+    expect(voice.transcribeCalls()).toBe(2);
+
+    await act(async () => {
+      voice.pending[1]!.resolve("Recovered answer");
+    });
+    await flush();
+
+    expect(q1Input.value).toBe("Recovered answer");
+    expect(dom.querySelector('[aria-label="Retry transcription: Deploy API?"]')).toBeNull();
+  });
+
+  it("diverts spoken words on option pick with Copy and still sends combined chips if transcription fails", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Option pick check",
+        agent: "Release Bot",
+        body: "Pick or speak.",
+        questions: [yesNoQuestion("q1", "Deploy API?")],
+        combined: [
+          {
+            id: "approve-all",
+            label: "Approve all",
+            answers: { q1: { picked: ["yes"] } },
+          },
+        ],
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    const yesOption = [...dom.querySelectorAll('[role="radio"]')].find((el) =>
+      el.textContent?.includes("Yes"),
+    );
+    await click(yesOption ?? null);
+    expect(voice.pending).toHaveLength(1);
+
+    await act(async () => {
+      voice.pending[0]!.resolve("Actually wait");
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).answers.q1).toEqual({
+      picked: ["yes"],
+    });
+    expect(dom.textContent).toContain("You picked an option, so these words weren't used");
+    expect(dom.textContent).toContain("Actually wait");
+
+    await click(dom.querySelector('[aria-label="Copy"]'));
+    expect(await Clipboard.getStringAsync()).toBe("Actually wait");
+    expect(dom.textContent).not.toContain("You picked an option");
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Approve all"]'));
+    expect(voice.pending).toHaveLength(2);
+
+    await act(async () => {
+      voice.pending[1]!.reject(new Error("transcribe failed"));
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(harness.replyCalls[0]!.mails[0]!.reply.answers).toEqual({ q1: { picked: ["yes"] } });
+  });
+
+  it("surfaces Copy warnings when a dictated reply is too long or its mail was withdrawn", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Long reply",
+        agent: "Release Bot",
+        body: "Reply here.",
+      }),
+    );
+    const m2 = harness.add(
+      makeMail({
+        title: "Deploy API",
+        agent: "Release Bot",
+        body: "Reply here.",
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const nearLimit = "a".repeat(MAIL_REPLY_MAX_CHARS - 2);
+    changeMailDraft({ environmentId: ENV, mailId: m1.detail.id }, (before) => ({
+      ...before,
+      text: nearLimit,
+    }));
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await click(dom.querySelector('[aria-label="Stop voice input"]'));
+    await act(async () => {
+      voice.pending[0]!.resolve("overflowing words");
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).text).toBe(nearLimit);
+    expect(dom.textContent).toContain("Couldn't save dictated reply: too long for one message");
+    expect(dom.querySelector('[aria-label="Copy"]')).not.toBeNull();
+    clearBundleNotices();
+
+    await renderNode(mailScreen(m2.detail.id));
+    await flush();
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+
+    await act(async () => {
+      harness.updateMail(m2.detail.id, (detail) => ({
+        ...detail,
+        status: { state: "closed", outcome: "withdrawn", closedAt: AT },
+      }));
+    });
+    await flush();
+
+    expect(voice.pending).toHaveLength(2);
+    await act(async () => {
+      voice.pending[1]!.resolve("Spoken before close");
+    });
+    await flush();
+
+    expect(dom.textContent).toContain('"Deploy API" can\'t be answered any more');
+    expect(dom.textContent).toContain("Spoken before close");
+    expect(dom.querySelector('[aria-label="Copy"]')).not.toBeNull();
+  });
+
+  it("keeps spoken words when putting off a single mail or an entire bundle", async () => {
+    const harness = createHarness();
+    const single = harness.add(
+      makeMail({
+        title: "Put off single",
+        agent: "Release Bot",
+        body: "Decide later?",
+      }),
+    );
+    const bundle: MailBundle = { id: "b-delay", title: "Staging deploys", message: "Batch" };
+    const b1 = harness.add(
+      makeMail({
+        title: "Deploy API",
+        agent: "API Bot",
+        body: "Deploy API?",
+        bundle,
+      }),
+    );
+    const b2 = harness.add(
+      makeMail({
+        title: "Deploy Web",
+        agent: "Web Bot",
+        body: "Deploy Web?",
+        bundle,
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(single.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await act(async () => {
+      await delayMailBatch({
+        environmentId: ENV,
+        mailIds: [single.detail.id],
+        until: LATER,
+      });
+    });
+    await flush();
+
+    expect(voice.pending).toHaveLength(1);
+    await act(async () => {
+      voice.pending[0]!.resolve("Remember for later");
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: single.detail.id }).text).toBe(
+      "Remember for later",
+    );
+    expect(dom.textContent).not.toContain("can't be answered any more");
+
+    await renderNode(mailScreen(b1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await act(async () => {
+      await delayMailBatch({
+        environmentId: ENV,
+        bundleId: bundle.id,
+        mailIds: [b1.detail.id, b2.detail.id],
+        until: LATER,
+      });
+    });
+    await flush();
+
+    expect(voice.pending).toHaveLength(2);
+    await act(async () => {
+      voice.pending[1]!.resolve("Shared for later");
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: b1.detail.id }).text).toBe(
+      "Shared for later",
+    );
+    expect(readMailDraft({ environmentId: ENV, mailId: b2.detail.id }).text).toBe(
+      "Shared for later",
+    );
+    expect(dom.textContent).not.toContain("Couldn't save dictated reply");
+  });
+
+  it("dictates into bundle reply-to-all across rows and into individual bundle row questions", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-voice", title: "Release batch", message: "Two deploys" };
+    const b1 = harness.add(
+      makeMail({
+        title: "Deploy API",
+        agent: "API Bot",
+        body: "Deploy API?",
+        bundle,
+        questions: [yesNoQuestion("q1", "Deploy API?")],
+      }),
+    );
+    const b2 = harness.add(
+      makeMail({
+        title: "Deploy Web",
+        agent: "Web Bot",
+        body: "Deploy Web?",
+        bundle,
+        questions: [yesNoQuestion("q2", "Deploy Web?")],
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(b1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    await click(dom.querySelector('[aria-label="Stop voice input"]'));
+    expect(voice.pending).toHaveLength(1);
+    await act(async () => {
+      voice.pending[0]!.resolve("Ship together");
+    });
+    await flush();
+
+    const sharedInput = dom.querySelector('input[aria-label="Reply to all 2"]') as HTMLInputElement;
+    expect(sharedInput.value).toBe("Ship together");
+    expect(readMailDraft({ environmentId: ENV, mailId: b1.detail.id }).text).toBe("Ship together");
+    expect(readMailDraft({ environmentId: ENV, mailId: b2.detail.id }).text).toBe("Ship together");
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Stop voice input: Deploy API?"]'));
+    expect(voice.pending).toHaveLength(2);
+    await act(async () => {
+      voice.pending[1]!.resolve("Use blue-green");
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: b1.detail.id }).answers.q1).toEqual({
+      typed: "Use blue-green",
+    });
+    expect(readMailDraft({ environmentId: ENV, mailId: b2.detail.id }).answers.q2).toBeUndefined();
+    expect(sharedInput.value).toBe("Ship together");
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy Web?"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(harness.replyCalls).toHaveLength(0);
+    expect(voice.pending).toHaveLength(3);
+
+    await act(async () => {
+      voice.pending[2]!.resolve("Canary first");
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(harness.replyCalls[0]!.mails).toEqual([
+      expect.objectContaining({
+        mailId: b1.detail.id,
+        reply: expect.objectContaining({
+          text: "Ship together",
+          answers: { q1: { typed: "Use blue-green" } },
+        }),
+      }),
+      expect.objectContaining({
+        mailId: b2.detail.id,
+        reply: expect.objectContaining({
+          text: "Ship together",
+          answers: { q2: { typed: "Canary first" } },
+        }),
+      }),
+    ]);
+  });
+});

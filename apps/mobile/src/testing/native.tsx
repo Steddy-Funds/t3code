@@ -314,6 +314,9 @@ export function TextInput(props: {
   readonly onBlur?: () => void;
   readonly onChangeText?: (text: string) => void;
   readonly onFocus?: () => void;
+  readonly onSelectionChange?: (event: {
+    readonly nativeEvent: { readonly selection: { readonly start: number; readonly end: number } };
+  }) => void;
   readonly placeholder?: string;
   readonly value?: string;
 }) {
@@ -324,6 +327,7 @@ export function TextInput(props: {
           const textInput = element as HTMLInputElement & {
             setSelection?: (start: number, end: number) => void;
             t3ChangeText?: (text: string) => void;
+            t3Select?: (start: number, end: number) => void;
           };
           textInput.setSelection = (start: number, end: number) => {
             element.dataset.selectionStart = String(start);
@@ -332,6 +336,11 @@ export function TextInput(props: {
           };
           textInput.t3ChangeText = (text: string) => {
             props.onChangeText?.(text);
+          };
+          textInput.t3Select = (start: number, end: number) => {
+            element.dataset.selectionStart = String(start);
+            element.dataset.selectionEnd = String(end);
+            props.onSelectionChange?.({ nativeEvent: { selection: { start, end } } });
           };
         }
         if (typeof props.ref === "function") return props.ref(element);
@@ -748,6 +757,7 @@ export {
   View as Split,
   View as Stack,
   View as VStack,
+  Children as FullWindowOverlay,
   Children as GestureDetector,
   Children as NavigationContainer,
   Children as NavigationIndependentTree,
@@ -839,7 +849,11 @@ export const Dimensions = { get: () => windowDimensions(), addEventListener: lis
 export const I18nManager = { isRTL: false };
 export const Keyboard = { addListener: listen, dismiss: noop, isVisible: () => false };
 export const KeyboardController = { dismiss: noop };
-export const Linking = { addEventListener: listen, openURL: async () => undefined };
+export const Linking = {
+  addEventListener: listen,
+  openSettings: async () => undefined,
+  openURL: async () => undefined,
+};
 export const NitroModules = {
   hasHybridObject: () => false,
   createHybridObject: () => undefined,
@@ -911,7 +925,22 @@ export const withTiming = <Value,>(
   settled?.(true);
   return value;
 };
-const sharedValue = <Value,>(value: Value) => ({ value, get: () => value, set: noop });
+const sharedValue = <Value,>(initial: Value) => {
+  let current = initial;
+  return {
+    get value() {
+      return current;
+    },
+    set value(next: Value) {
+      current = next;
+    },
+    get: () => current,
+    set: (next: Value) => {
+      current = next;
+    },
+  };
+};
+export const makeMutable = sharedValue;
 export function useDerivedValue<Value>(derive: () => Value) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reanimated runs the derivation outside render, on its UI thread.
   useLayoutEffect(() => void derive());
@@ -949,7 +978,17 @@ const navigation = () => ({
   setParams: noop,
 });
 const useNavigationFromContext = () => use(NavigationContext) ?? navigation();
-export const createNavigationContainerRef = () => ({ isReady: () => false, addListener: listen });
+export const StackActions = {
+  pop: (count = 1) => ({ type: "POP", payload: { count } }),
+  push: (name: string, params?: unknown) => ({ type: "PUSH", payload: { name, params } }),
+};
+export const createNavigationContainerRef = () => ({
+  current: null as unknown,
+  isReady: () => false,
+  getRootState: () => undefined,
+  dispatch: noop,
+  addListener: listen,
+});
 type HeaderItem = {
   readonly type: string;
   readonly accessibilityLabel?: string;
@@ -991,8 +1030,57 @@ export const requireOptionalNativeModule = () => null;
 export const isGlassEffectAPIAvailable = () => false;
 export const openDatabaseAsync = () => new Promise(noop);
 export const DeviceType = { PHONE: 1, TABLET: 2 };
+export const WHEN_UNLOCKED_THIS_DEVICE_ONLY = 6;
 export const getItemAsync = async () => null;
+export const setItem = noop;
 export const setItemAsync = async () => undefined;
+export const activateKeepAwakeAsync = async () => undefined;
+export const deactivateKeepAwake = async () => undefined;
+export const fetch = globalThis.fetch;
+let nextVoiceRecording = 1;
+class StandInAudioRecorder {
+  uri: string | null = null;
+  private recording = false;
+  async prepareToRecordAsync() {
+    this.uri = `file:///sandbox/Cache/voice-${nextVoiceRecording++}.m4a`;
+  }
+  record() {
+    this.recording = true;
+  }
+  async stop() {
+    this.recording = false;
+  }
+  getStatus() {
+    return { isRecording: this.recording, durationMillis: 0, metering: -40 };
+  }
+  addListener() {
+    return subscription;
+  }
+  getAvailableInputs() {
+    return [];
+  }
+  setInput() {}
+  release() {
+    this.recording = false;
+  }
+}
+export const AudioModule = {
+  AudioRecorder: StandInAudioRecorder,
+  setAudioSessionOwner: noop,
+};
+export const RecordingPresets = {
+  HIGH_QUALITY: {
+    extension: ".m4a",
+    sampleRate: 44_100,
+    numberOfChannels: 1,
+    bitRate: 128_000,
+    ios: {},
+    android: {},
+  },
+};
+export const requestRecordingPermissionsAsync = async () => ({ granted: true, canAskAgain: true });
+export const setAudioModeAsync = async () => undefined;
+export const setIsAudioActiveAsync = async () => undefined;
 let clipboardString = "";
 export const setStringAsync = async (value: string) => {
   clipboardString = value;
@@ -1039,7 +1127,10 @@ export async function launchImageLibraryAsync(_options?: unknown): Promise<
 > {
   return { canceled: true, assets: null };
 }
-const standInFiles = new Map<string, { readonly size: number; readonly type: string }>();
+const standInFiles = new Map<
+  string,
+  { readonly size: number; readonly type: string; readonly text?: string }
+>();
 export const Paths = {
   document: { uri: "file:///sandbox/Documents" },
   cache: { uri: "file:///sandbox/Cache" },
@@ -1081,6 +1172,12 @@ export class File {
   }
   delete() {
     standInFiles.delete(this.uri);
+  }
+  textSync(): string {
+    return standInFiles.get(this.uri)?.text ?? "";
+  }
+  writeSync(content: string) {
+    standInFiles.set(this.uri, { size: content.length, type: "text/plain", text: content });
   }
   async copy(destination: File) {
     const entry = standInFiles.get(this.uri) ?? { size: 128, type: "application/octet-stream" };

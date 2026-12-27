@@ -14,7 +14,6 @@ import {
 } from "@t3tools/client-runtime/state/mailQuestions";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
-  MAIL_COMMENT_MAX_CHARS,
   mailCardOf,
   type EnvironmentId,
   type MailAnswer,
@@ -25,8 +24,8 @@ import {
 import { textDirection } from "@t3tools/shared/textDirection";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
-import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
+import { useRef, useState, type ReactNode } from "react";
+import { Pressable, StyleSheet, useWindowDimensions, View, type ViewInstance } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -39,6 +38,8 @@ import { useImageAssetUrlState } from "../../state/assets";
 import { useEnvironmentQuery } from "../../state/query";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useOptionalMailCards } from "./cards/MailCardsContext";
+import { MailAnswerField } from "./MailAnswerField";
+import { type AskedInMail, useSetSpokenWordsAside } from "./mailDictation";
 import { mailboxEnvironment } from "./mailboxState";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -54,9 +55,11 @@ export const isPolicyAgentHeading = (header: string, label: string) => {
 export function MailQuestions(props: {
   readonly control: MailReplyControl;
   readonly message: AgentMailMessage;
+  readonly scrollToElement?: ((node: ViewInstance) => void) | undefined;
 }) {
   const gt = useGT();
-  const { control, message } = props;
+  const questionNodesRef = useRef<Map<string, ViewInstance>>(new Map());
+  const { control, message, scrollToElement } = props;
   const { questions = [] } = message;
   const answered = answeredMailQuestions(message, control.messages);
   const shown = questions.filter(
@@ -77,37 +80,59 @@ export function MailQuestions(props: {
     const answer = said ?? control.reply.answers[question.id];
     const disabled = isQuestionDisabled(question);
     const setAnswer: SetAnswer = (next) => control.setAnswer(question.id, next);
+    const asked: AskedInMail = {
+      mailRef: control.mailRef,
+      mailTitle: control.mail.title,
+      seq: message.seq,
+      question,
+    };
     return (
-      <QuestionSection
-        environmentId={control.mailRef.environmentId}
-        mailId={control.mailRef.mailId}
-        message={message}
-        question={question}
-        place={place}
-        omitHeader={omitHeader}
+      <View
+        ref={(node) => {
+          if (node === null) questionNodesRef.current.delete(question.id);
+          else questionNodesRef.current.set(question.id, node);
+        }}
+        collapsable={false}
       >
-        {said === undefined ? (
-          <OpenQuestion
-            question={question}
-            answer={answer}
-            disabled={disabled}
-            setAnswer={setAnswer}
-          />
-        ) : (
-          <View className="mt-2 flex-row items-start gap-2">
-            <View
-              className="pt-0.5"
-              accessible={false}
-              importantForAccessibility="no-hide-descendants"
-            >
-              <SymbolView name="checkmark" size={15} tintColorClassName="accent-primary" />
+        <QuestionSection
+          environmentId={control.mailRef.environmentId}
+          mailId={control.mailRef.mailId}
+          message={message}
+          question={question}
+          place={place}
+          omitHeader={omitHeader}
+        >
+          {said === undefined ? (
+            <OpenQuestion
+              asked={asked}
+              answer={answer}
+              disabled={disabled}
+              setAnswer={setAnswer}
+              onReveal={
+                scrollToElement
+                  ? () => {
+                      const node = questionNodesRef.current.get(question.id);
+                      if (node !== undefined) scrollToElement(node);
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            <View className="mt-2 flex-row items-start gap-2">
+              <View
+                className="pt-0.5"
+                accessible={false}
+                importantForAccessibility="no-hide-descendants"
+              >
+                <SymbolView name="checkmark" size={15} tintColorClassName="accent-primary" />
+              </View>
+              <View className="min-w-0 flex-1">
+                <AnswerWords question={question} answer={said} />
+              </View>
             </View>
-            <View className="min-w-0 flex-1">
-              <AnswerWords question={question} answer={said} />
-            </View>
-          </View>
-        )}
-      </QuestionSection>
+          )}
+        </QuestionSection>
+      </View>
     );
   };
 
@@ -564,14 +589,17 @@ function CheckboxIndicator(props: { readonly checked: boolean }) {
 }
 
 export function OpenQuestion(props: {
-  readonly question: OpenMailQuestion;
+  readonly asked: AskedInMail;
   readonly answer: MailAnswer | undefined;
   readonly disabled: boolean;
   readonly setAnswer: SetAnswer;
+  readonly onReveal?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const markdownStyles = useMarkdownPreviewStyles();
-  const { question, answer, disabled, setAnswer } = props;
+  const setSpokenWordsAside = useSetSpokenWordsAside();
+  const { asked, answer, disabled, setAnswer, onReveal } = props;
+  const { question } = asked;
   const choices = choicesOf(question, answer, gt`None of these`);
   const multi = question.multiSelect === true;
 
@@ -598,7 +626,10 @@ export function OpenQuestion(props: {
                     multi ? { checked: isChosen, disabled } : { selected: isChosen, disabled }
                   }
                   disabled={disabled}
-                  onPress={() => setAnswer(toggled())}
+                  onPress={() => {
+                    setSpokenWordsAside(asked);
+                    setAnswer(toggled());
+                  }}
                   className={cn(
                     "min-h-[44px] flex-row items-start gap-3 rounded-xl px-2 py-2 active:bg-subtle/70",
                     disabled && "opacity-50",
@@ -662,22 +693,13 @@ export function OpenQuestion(props: {
         </Text>
       ) : null}
       {question.allowCustomAnswer === true ? (
-        <View className="mt-2">
-          <TextInput
-            multiline
-            maxLength={MAIL_COMMENT_MAX_CHARS}
-            editable={!disabled}
-            accessibilityLabel={gt`Your answer to "${{ question: question.question }}"`}
-            placeholder={choices.length > 0 ? gt`Or type an answer…` : gt`Type an answer…`}
-            placeholderTextColorClassName="accent-placeholder"
-            selectionColorClassName="accent-focus/32"
-            cursorColorClassName="accent-focus"
-            selectionHandleColorClassName="accent-focus"
-            value={answer !== undefined && "typed" in answer ? answer.typed : ""}
-            onChangeText={(value) => setAnswer(value === "" ? null : { typed: value })}
-            className="min-h-[44px] rounded-xl border border-border bg-screen px-3 py-2.5 text-sm text-foreground"
-          />
-        </View>
+        <MailAnswerField
+          asked={asked}
+          answer={answer}
+          disabled={disabled}
+          setAnswer={setAnswer}
+          onReveal={onReveal}
+        />
       ) : null}
     </View>
   );

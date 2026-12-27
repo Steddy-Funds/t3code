@@ -18308,5 +18308,12 @@
   "f224eda84598f4eb": "Es wurde nichts gesendet: Dieses Paket hat sich geändert",
   "98a064e1084afe47": "Eine Mail hat dieses Paket vor dem Senden verlassen. Prüfe die übrigen Zeilen und sende erneut.",
   "ab405c12a2e8d091": ["Es wurde nichts gesendet: „", ["mail"], "“ hat sich geändert"],
-  "5df476d5d291cc2a": "Prüfe die aktualisierte Zeile und sende erneut."
+  "5df476d5d291cc2a": "Prüfe die aktualisierte Zeile und sende erneut.",
+  "cb3c370029f3b349": "Diktierte Antwort konnte nicht gespeichert werden: zu lang für eine Nachricht",
+  "88b2820d4a37265a": ["„", ["mail"], "“ kann nicht mehr beantwortet werden"],
+  "7b4549a40d8164d1": "Diktierte Antwort konnte nicht gespeichert werden",
+  "08e94bd1f0d60dff": "Du hast eine Option gewählt, daher wurden diese Worte nicht verwendet",
+  "a7f35d2f24cb7601": ["Du hast \"", ["bundle"], "\" verlassen, bevor das Diktat abgeschlossen war. Deine Wörter wurden im Entwurf behalten."],
+  "aea3f3237504fc05": ["Du hast \"", ["bundle"], "\" verlassen, bevor das Diktat abgeschlossen war."],
+  "802c2f17566cc3ae": "Transkription wiederholen"
 }

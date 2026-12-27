@@ -6,13 +6,14 @@ import {
   type ComposerAction,
   MAIL_REPLY_MAX_CHARS,
   type MailFile,
+  type MailReply,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { Image } from "expo-image";
-import { useGT } from "gt-react-native";
-import { type ReactNode, useRef } from "react";
+import { useGT, useMessages } from "gt-react-native";
+import { type ReactNode, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -22,6 +23,7 @@ import {
   View,
 } from "react-native";
 
+import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import {
   COMPOSER_BOTTOM_GUTTER,
   ComposerSurface,
@@ -46,8 +48,21 @@ import { ComposerActionRow } from "../threads/ComposerActionRow";
 import { ComposerAttachmentButton } from "../threads/ComposerAttachmentButton";
 import { ComposerPanel, useComposerPanelFill } from "../threads/ComposerPanel";
 import { useReaderClock } from "../threads/useMessageTimeFormatter";
+import {
+  ComposerDictationButton,
+  ComposerDictationError,
+  ComposerDictationLevelPill,
+  VoiceWaveform,
+} from "../voice-input/ComposerDictationControl";
+import { useVoiceInputController } from "../voice-input/useVoiceInputController";
+import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import { useMailCommentSettlement } from "./mailCommentEditor";
 import { MailCommentStrip } from "./MailCommentStrip";
+import {
+  useNotifyLeftBeforeSending,
+  useSetSpokenWordsAside,
+  useSpokenReply,
+} from "./mailDictation";
 import { readMailDraft, type MailRef } from "./mailDraft";
 import { isMailSending } from "./mailSend";
 import type { LocalMailUploadFile } from "./mailUpload";
@@ -80,19 +95,67 @@ export function MailComposer(props: {
   readonly onFocusChange?: (focused: boolean) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const inputRef = useRef<TextInputInstance>(null);
   const chrome = useComposerChrome();
   const clock = useReaderClock();
   const { hasPendingComment, settleBeforeSend } = useMailCommentSettlement();
+  const notifyLeftBeforeSending = useNotifyLeftBeforeSending();
+  const setSpokenWordsAside = useSetSpokenWordsAside();
   const { control } = props;
   const { mailRef, agent, reply, uploads, chips, sending, canReply, awayReason, seen, send } =
     control;
   const { text } = reply;
+  const [selection, setSelection] = useState<ComposerEditorSelection | null>(null);
+  const effectiveSelection =
+    selection === null
+      ? { start: text.length, end: text.length }
+      : {
+          start: Math.min(selection.start, text.length),
+          end: Math.min(selection.end, text.length),
+        };
   const files = filesWithoutMarkedCopies(reply);
   const locked = sending || !canReply;
   const sendLocked = locked || awayReason !== null;
+  const { ownerKey, persistentDraft, fitsReply } = useSpokenReply({
+    mailRef,
+    mail: control.mail,
+    isTheirs: control.usersTurn,
+  });
+  const voiceInput = useVoiceInputController({
+    ownerKey,
+    group: ownerKey,
+    endsOnLeave: true,
+    label: control.mail.title,
+    readDraftMessage: () => readMailDraft(mailRef, control.mail).text,
+    readResetGeneration: () => 0,
+    persistentDraft,
+    selection: effectiveSelection,
+    readSelection: () => effectiveSelection,
+    disabled: locked,
+    hidden: locked,
+    onReveal: () => inputRef.current?.focus(),
+    onLeftBeforeSending: (areWordsKept) =>
+      notifyLeftBeforeSending({ title: control.mail.title, areWordsKept }),
+    onChangeDraftMessage: (next) => {
+      if (!fitsReply(next)) return false;
+      control.setText(next);
+    },
+    onChangeSelection: setSelection,
+  });
+  const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state, m);
+  const dictationCoversDraft =
+    !voiceInput.draftHadText &&
+    (voiceInput.state.phase === "recording" ||
+      voiceInput.state.phase === "transcribing" ||
+      voiceInput.state.phase === "post-processing");
+  const dictationLevelFloats =
+    voiceInput.draftHadText &&
+    (voiceInput.state.phase === "recording" || voiceInput.state.phase === "transcribing");
   const panel =
-    control.usersTurn && canReply ? mailPanelForReply(control.mail, control.messages) : null;
+    control.usersTurn && canReply && !voiceInput.freezesEditor
+      ? mailPanelForReply(control.mail, control.messages)
+      : null;
   const panelKey =
     panel === null
       ? null
@@ -127,60 +190,87 @@ export function MailComposer(props: {
     id: doneId,
     label: gt({ context: "closes a mail" })`Done`,
   };
-  const takesDone = control.takesDone && !hasPendingComment;
+  const takesDone = control.takesDone && !hasPendingComment && !voiceInput.groupBusy;
   const actions: ReadonlyArray<ComposerAction> = [
     ...chips.map(({ action }) => action),
     ...(takesDone ? [doneAction] : []),
   ];
 
+  const setAsideWordsFor = (answers: MailReply["answers"]) => {
+    for (const message of control.messages) {
+      if (message.by !== "agent") continue;
+      for (const question of message.questions ?? []) {
+        if (question.id in answers) {
+          setSpokenWordsAside({
+            mailRef,
+            mailTitle: control.mail.title,
+            seq: message.seq,
+            question,
+          });
+        }
+      }
+    }
+  };
+
   const handleAction = (action: ComposerAction) => {
-    if (!settleBeforeSend()) return;
+    if (voiceInput.groupPreparing || !settleBeforeSend()) return;
     if (action === doneAction) {
-      void control.finish();
+      voiceInput.submitAfterDictation(() => void control.finish());
       return;
     }
     const chip = chips.find((each) => each.action === action);
-    if (chip) void send(text, seen, chip);
+    if (chip) {
+      if (chip.kind === "combined") setAsideWordsFor(chip.answers);
+      voiceInput.submitAfterDictation(
+        () => void send(readMailDraft(mailRef, control.mail).text, seen, chip),
+      );
+    }
   };
 
   const uploading = control.uploading === true || uploads.length > 0;
-  const submitDisabled = sendLocked || uploading || (control.isEmpty && !hasPendingComment);
+  const submitDisabled =
+    sendLocked ||
+    uploading ||
+    voiceInput.groupPreparing ||
+    (control.isEmpty && !voiceInput.groupBusy && !hasPendingComment);
 
-  const handlePickMedia = async (source: ComposerMediaSource) => {
+  const handlePickMedia = (source: ComposerMediaSource): Promise<void> => {
     let releasePrep: (() => void) | null = null;
-    try {
-      const picked = await pickComposerMedia({
-        source,
-        existingCount: files.length + uploads.length,
-        maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
-        onSelectionPicked: () => {
-          releasePrep = beginMailUploadPrep(mailRef);
-        },
+    return pickComposerMedia({
+      source,
+      existingCount: files.length + uploads.length,
+      maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
+      onSelectionPicked: () => {
+        releasePrep = beginMailUploadPrep(mailRef);
+      },
+    })
+      .then((picked) => {
+        const ready = toUploadFiles(picked.attachments);
+        if (ready.length > 0) control.addFiles(ready, picked.error);
+        else if (picked.error) control.setNoticeError(picked.error);
+      })
+      .finally(() => {
+        releasePrep?.();
       });
-      const ready = toUploadFiles(picked.attachments);
-      if (ready.length > 0) control.addFiles(ready, picked.error);
-      else if (picked.error) control.setNoticeError(picked.error);
-    } finally {
-      releasePrep?.();
-    }
   };
 
-  const handlePickFiles = async () => {
+  const handlePickFiles = (): Promise<void> => {
     let releasePrep: (() => void) | null = null;
-    try {
-      const picked = await pickComposerFiles({
-        existingCount: files.length + uploads.length,
-        maxBytes: maxUploadBytes,
-        onSelectionPicked: () => {
-          releasePrep = beginMailUploadPrep(mailRef);
-        },
+    return pickComposerFiles({
+      existingCount: files.length + uploads.length,
+      maxBytes: maxUploadBytes,
+      onSelectionPicked: () => {
+        releasePrep = beginMailUploadPrep(mailRef);
+      },
+    })
+      .then((picked) => {
+        const ready = toUploadFiles(picked.files);
+        if (ready.length > 0) control.addFiles(ready, picked.error);
+        else if (picked.error) control.setNoticeError(picked.error);
+      })
+      .finally(() => {
+        releasePrep?.();
       });
-      const ready = toUploadFiles(picked.files);
-      if (ready.length > 0) control.addFiles(ready, picked.error);
-      else if (picked.error) control.setNoticeError(picked.error);
-    } finally {
-      releasePrep?.();
-    }
   };
 
   const textDir = markdownProseDirection(text);
@@ -226,7 +316,18 @@ export function MailComposer(props: {
           actions={actions}
           clock={clock}
           onAction={handleAction}
-          disabled={sendLocked || uploading}
+          disabled={sendLocked || uploading || voiceInput.groupPreparing}
+        />
+
+        {dictationLevelFloats ? (
+          <ComposerDictationLevelPill audioLevels={voiceInput.audioLevels} />
+        ) : null}
+
+        <ComposerDictationError
+          floating
+          error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
+          code={voiceInput.state.errorCode}
+          onDismiss={voiceInput.cancel}
         />
 
         <View>
@@ -302,31 +403,64 @@ export function MailComposer(props: {
                 />
               )}
 
-              <TextInput
-                ref={inputRef}
-                multiline
-                maxLength={MAIL_REPLY_MAX_CHARS}
-                editable={!locked}
-                accessibilityLabel={gt`Reply to ${{ agent }}`}
-                placeholder={
-                  canReply
-                    ? gt`Reply to ${{ agent }}…`
-                    : gt`This connection can read mail, not answer it`
-                }
-                placeholderTextColorClassName="accent-placeholder"
-                selectionColorClassName="accent-focus/32"
-                cursorColorClassName="accent-focus"
-                selectionHandleColorClassName="accent-focus"
-                value={text}
-                onChangeText={control.setText}
-                onFocus={() => props.onFocusChange?.(true)}
-                onBlur={() => props.onFocusChange?.(false)}
-                className={cn(
-                  "max-h-36 min-h-[40px] flex-1 px-2 py-2.5 text-base text-foreground",
-                  locked && "opacity-60",
-                )}
-                style={textDir ? { writingDirection: textDir } : undefined}
-              />
+              <View className="relative min-w-0 flex-1">
+                <TextInput
+                  ref={inputRef}
+                  multiline
+                  maxLength={MAIL_REPLY_MAX_CHARS}
+                  editable={!locked && !voiceInput.freezesEditor}
+                  accessibilityLabel={gt`Reply to ${{ agent }}`}
+                  placeholder={
+                    canReply
+                      ? gt`Reply to ${{ agent }}…`
+                      : gt`This connection can read mail, not answer it`
+                  }
+                  placeholderTextColorClassName="accent-placeholder"
+                  selectionColorClassName="accent-focus/32"
+                  cursorColorClassName="accent-focus"
+                  selectionHandleColorClassName="accent-focus"
+                  value={text}
+                  onChangeText={(next) => {
+                    if (voiceInput.state.phase === "error") voiceInput.cancel();
+                    setSelection({ start: next.length, end: next.length });
+                    control.setText(next);
+                  }}
+                  onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
+                  onFocus={() => props.onFocusChange?.(true)}
+                  onBlur={() => props.onFocusChange?.(false)}
+                  className={cn(
+                    "max-h-36 min-h-[40px] flex-1 px-2 py-2.5 text-base text-foreground",
+                    locked && "opacity-60",
+                  )}
+                  style={[
+                    textDir ? { writingDirection: textDir } : undefined,
+                    dictationCoversDraft ? { opacity: 0 } : undefined,
+                  ]}
+                />
+                {dictationCoversDraft ? (
+                  <View
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                    pointerEvents="none"
+                    className="absolute inset-0 justify-center px-2"
+                  >
+                    <VoiceWaveform audioLevels={voiceInput.audioLevels} height={28} />
+                  </View>
+                ) : null}
+              </View>
+
+              {locked ? null : (
+                <ComposerDictationButton
+                  size={chrome.controlSize}
+                  state={voiceInput.state}
+                  statusLabel={voicePresentation.statusLabel}
+                  isAvailable={voiceInput.isAvailable}
+                  disabled={locked}
+                  onStart={voiceInput.start}
+                  onStop={voiceInput.stop}
+                  onCancel={voiceInput.cancel}
+                />
+              )}
 
               {sending ? (
                 <View
@@ -346,7 +480,9 @@ export function MailComposer(props: {
                   disabled={submitDisabled}
                   onPress={() => {
                     if (!settleBeforeSend()) return;
-                    void send(text, seen);
+                    voiceInput.submitAfterDictation(
+                      () => void send(readMailDraft(mailRef, control.mail).text, seen),
+                    );
                   }}
                 />
               )}

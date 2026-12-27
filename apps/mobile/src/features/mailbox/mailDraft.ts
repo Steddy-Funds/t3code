@@ -17,14 +17,16 @@ import { createKeptPerMail, documentMailBacking, type MailRef } from "./mailStor
 
 export type { MailDraftSendState, MailRef };
 
+export const readLoadedMail = ({ environmentId, mailId }: MailRef): MailDetail | null =>
+  Option.getOrNull(
+    AsyncResult.value(
+      appAtomRegistry.get(mailboxEnvironment.mail({ environmentId, input: { mailId } })),
+    ),
+  );
+
 const store = createMailDraftStore({
   kept: createKeptPerMail(documentMailBacking("mailbox-drafts-v1.json"), StoredMailDraftSchema),
-  readMail: ({ environmentId, mailId }) =>
-    Option.getOrNull(
-      AsyncResult.value(
-        appAtomRegistry.get(mailboxEnvironment.mail({ environmentId, input: { mailId } })),
-      ),
-    ),
+  readMail: readLoadedMail,
   saveDraft: async (ref, input) => {
     const result = await runAtomCommand(
       appAtomRegistry,

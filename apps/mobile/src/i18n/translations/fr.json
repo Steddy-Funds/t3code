@@ -18297,5 +18297,12 @@
   "f224eda84598f4eb": "Rien n’a été envoyé : ce lot a changé",
   "98a064e1084afe47": "Un courrier a quitté ce lot avant l’envoi. Vérifiez les lignes restantes, puis renvoyez.",
   "ab405c12a2e8d091": ["Rien n’a été envoyé : « ", ["mail"], " » a changé"],
-  "5df476d5d291cc2a": "Vérifiez la ligne mise à jour, puis renvoyez."
+  "5df476d5d291cc2a": "Vérifiez la ligne mise à jour, puis renvoyez.",
+  "cb3c370029f3b349": "Impossible d’enregistrer la réponse dictée : trop longue pour un seul message",
+  "88b2820d4a37265a": ["Il n’est plus possible de répondre à « ", ["mail"], " »"],
+  "7b4549a40d8164d1": "Impossible d’enregistrer la réponse dictée",
+  "08e94bd1f0d60dff": "Vous avez choisi une option, ces mots n'ont donc pas été utilisés",
+  "a7f35d2f24cb7601": ["Vous avez quitté « ", ["bundle"], " » avant la fin de la dictée. Vos mots ont été conservés dans le brouillon."],
+  "aea3f3237504fc05": ["Vous avez quitté « ", ["bundle"], " » avant la fin de la dictée."],
+  "802c2f17566cc3ae": "Relancer la transcription"
 }

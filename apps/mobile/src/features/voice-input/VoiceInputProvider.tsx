@@ -118,6 +118,20 @@ export const voiceInputAvailableAtom = Atom.make((get) => {
   return transcriber !== null && transcriber !== "checking";
 });
 
+let activeVoiceInputSession: VoiceInputSession | null = null;
+
+export function divertVoiceInput(ownerKey: string, keepWords: (words: string) => void): void {
+  activeVoiceInputSession?.divertWords(ownerKey, keepWords);
+}
+
+export function whenVoiceOwnerIdle(ownerKey: string, release: () => void): void {
+  if (activeVoiceInputSession === null) {
+    release();
+    return;
+  }
+  activeVoiceInputSession.whenOwnerIdle(ownerKey, release);
+}
+
 /**
  * The app has one microphone and one dictation at a time, so the session
  * lives for the registry's lifetime rather than any screen's.
@@ -167,6 +181,7 @@ export const voiceInputAtom = Atom.make((get) => {
     },
   });
   const session: VoiceInputSession = new VoiceInputSession({
+    retryFailedRecording: true,
     recorder,
     canStart: (rawAudio) =>
       rawAudio ? registry.get(rawAudioChoiceAtom) === true : registry.get(voiceInputAvailableAtom),
@@ -236,13 +251,22 @@ export const voiceInputAtom = Atom.make((get) => {
       session.controller.cancel();
     }
   });
+  activeVoiceInputSession = session;
   get.addFinalizer(() => {
+    if (activeVoiceInputSession === session) activeVoiceInputSession = null;
     permission.dispose();
     session.dispose();
     recorder.release();
   });
   return { session, audioLevels };
 }).pipe(Atom.keepAlive, Atom.withLabel("mobile:voice-input"));
+
+export function useVoiceInputOfferedForGroup(group: string): boolean {
+  const voice = useGlobalVoiceInput();
+  if (!voice.isAvailable) return false;
+  if (!voice.isBusy) return true;
+  return voice.group === group && voice.pendingSendOwnerKey === null;
+}
 
 export function useGlobalVoiceInput() {
   const { session, audioLevels } = useAtomValue(voiceInputAtom);

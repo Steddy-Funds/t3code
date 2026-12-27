@@ -57,6 +57,7 @@ import { MailCardsProvider } from "../cards/MailCardsProvider";
 import { MailCommentEditorsProvider, useMailCommentSettlement } from "../mailCommentEditor";
 import { toUploadFiles } from "../MailComposer";
 import { DeliveryWaitLine, mailDeliveryWaits, MailUserMessage } from "../MailConversation";
+import { useSetSpokenWordsAside } from "../mailDictation";
 import { registerMailDraftEditor, saveMailDraft } from "../mailDraft";
 import { MailIcon } from "../MailIcon";
 import { useMailPins } from "../MailPins";
@@ -73,6 +74,7 @@ export function MailBundleItemRow(props: {
   readonly control: MailBundleControl;
   readonly isBlockerRow: boolean;
   readonly scrollToElement: (node: ViewInstance) => void;
+  readonly onScrollToQuestion?: ((mailId: MailId, questionId: string) => void) | undefined;
   readonly onRegisterNode: (mailId: MailId, node: ViewInstance | null) => void;
   readonly onRegisterQuestionNode: (
     mailId: MailId,
@@ -86,6 +88,7 @@ export function MailBundleItemRow(props: {
     control,
     isBlockerRow,
     scrollToElement,
+    onScrollToQuestion,
     onRegisterNode,
     onRegisterQuestionNode,
   } = props;
@@ -109,6 +112,7 @@ export function MailBundleItemRow(props: {
       icon={icon}
       control={control}
       isExpanded={isExpanded}
+      onScrollToQuestion={onScrollToQuestion}
       onRegisterQuestionNode={onRegisterQuestionNode}
     />
   );
@@ -173,6 +177,7 @@ function BundleItemRowContent(props: {
   readonly icon: MailProjectIcon | null | undefined;
   readonly control: MailBundleControl;
   readonly isExpanded: boolean;
+  readonly onScrollToQuestion?: ((mailId: MailId, questionId: string) => void) | undefined;
   readonly onRegisterQuestionNode: (
     mailId: MailId,
     questionId: string,
@@ -181,11 +186,12 @@ function BundleItemRowContent(props: {
 }) {
   const gt = useGT();
   const { fontScale } = useWindowDimensions();
+  const setSpokenWordsAside = useSetSpokenWordsAside();
   const commentInputRef = useRef<TextInputInstance>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const [showOriginal, setShowOriginal] = useState(false);
 
-  const { row, icon, control, isExpanded, onRegisterQuestionNode } = props;
+  const { row, icon, control, isExpanded, onScrollToQuestion, onRegisterQuestionNode } = props;
   const mailId = row.summary.id;
   const isCommenting = control.commentingMailIds.has(mailId);
   const locked = !control.canReply || control.sending;
@@ -244,41 +250,43 @@ function BundleItemRowContent(props: {
     fontScale >= 1.3 ||
     (inlineCard !== undefined && inlineQuestion !== null);
 
-  const handlePickMedia = async (source: ComposerMediaSource) => {
+  const handlePickMedia = (source: ComposerMediaSource): Promise<void> => {
     let releasePrep: (() => void) | null = null;
-    try {
-      const picked = await pickComposerMedia({
-        source,
-        existingCount: row.draft.files.length + row.uploads.length,
-        maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
-        onSelectionPicked: () => {
-          releasePrep = beginMailUploadPrep({ environmentId, mailId });
-        },
+    return pickComposerMedia({
+      source,
+      existingCount: row.draft.files.length + row.uploads.length,
+      maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
+      onSelectionPicked: () => {
+        releasePrep = beginMailUploadPrep({ environmentId: control.environmentId, mailId });
+      },
+    })
+      .then((picked) => {
+        const ready = toUploadFiles(picked.attachments);
+        if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
+        else if (picked.error) control.setNoticeError(picked.error);
+      })
+      .finally(() => {
+        releasePrep?.();
       });
-      const ready = toUploadFiles(picked.attachments);
-      if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
-      else if (picked.error) control.setNoticeError(picked.error);
-    } finally {
-      releasePrep?.();
-    }
   };
 
-  const handlePickFiles = async () => {
+  const handlePickFiles = (): Promise<void> => {
     let releasePrep: (() => void) | null = null;
-    try {
-      const picked = await pickComposerFiles({
-        existingCount: row.draft.files.length + row.uploads.length,
-        maxBytes: maxUploadBytes,
-        onSelectionPicked: () => {
-          releasePrep = beginMailUploadPrep({ environmentId, mailId });
-        },
+    return pickComposerFiles({
+      existingCount: row.draft.files.length + row.uploads.length,
+      maxBytes: maxUploadBytes,
+      onSelectionPicked: () => {
+        releasePrep = beginMailUploadPrep({ environmentId: control.environmentId, mailId });
+      },
+    })
+      .then((picked) => {
+        const ready = toUploadFiles(picked.files);
+        if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
+        else if (picked.error) control.setNoticeError(picked.error);
+      })
+      .finally(() => {
+        releasePrep?.();
       });
-      const ready = toUploadFiles(picked.files);
-      if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
-      else if (picked.error) control.setNoticeError(picked.error);
-    } finally {
-      releasePrep?.();
-    }
   };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the per-row note input when toggled open
@@ -587,7 +595,21 @@ function BundleItemRowContent(props: {
                 accessibilityLabel={choice.label}
                 accessibilityState={{ selected, disabled }}
                 disabled={disabled}
-                onPress={() => control.toggleRowCombined(mailId, answers)}
+                onPress={() => {
+                  for (const questionId of Object.keys(answers)) {
+                    const question = row.openQuestions.find((each) => each.id === questionId);
+                    const message = messageForQuestion(questionId);
+                    if (question !== undefined && message !== undefined) {
+                      setSpokenWordsAside({
+                        mailRef: { environmentId: control.environmentId, mailId },
+                        mailTitle,
+                        seq: message.seq,
+                        question,
+                      });
+                    }
+                  }
+                  control.toggleRowCombined(mailId, answers);
+                }}
                 className={cn(
                   "min-h-[34px] justify-center rounded-xl border px-3 py-1.5 active:opacity-75",
                   selected ? "border-primary/40 bg-primary/10" : "border-border bg-screen",
@@ -635,10 +657,18 @@ function BundleItemRowContent(props: {
                   }
                 >
                   <OpenQuestion
-                    question={question}
+                    asked={{
+                      mailRef: { environmentId: control.environmentId, mailId },
+                      mailTitle,
+                      seq: message.seq,
+                      question,
+                    }}
                     answer={row.draft.answers[question.id]}
                     disabled={isQuestionDisabled(question)}
                     setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
+                    onReveal={
+                      onScrollToQuestion ? () => onScrollToQuestion(mailId, question.id) : undefined
+                    }
                   />
                 </QuestionSection>
               </View>
@@ -688,10 +718,18 @@ function BundleItemRowContent(props: {
                   omitHeader={isPolicyAgentHeading(question.header, policyAgentLabel)}
                 >
                   <OpenQuestion
-                    question={question}
+                    asked={{
+                      mailRef: { environmentId: control.environmentId, mailId },
+                      mailTitle,
+                      seq: message.seq,
+                      question,
+                    }}
                     answer={row.draft.answers[question.id]}
                     disabled={isQuestionDisabled(question)}
                     setAnswer={(next) => control.setRowAnswer(mailId, question.id, next)}
+                    onReveal={
+                      onScrollToQuestion ? () => onScrollToQuestion(mailId, question.id) : undefined
+                    }
                   />
                 </QuestionSection>
               </View>

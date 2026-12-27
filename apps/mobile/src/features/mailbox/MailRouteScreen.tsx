@@ -73,6 +73,7 @@ import { MailComposer } from "./MailComposer";
 import { MailConversation } from "./MailConversation";
 import { MailDelayedNotice, useMailDelayMenu } from "./MailDelay";
 import { MailDetailsPane } from "./MailDetailsPane";
+import { mailReplyVoiceOwnerKey } from "./mailDictation";
 import { changeMailDraft, registerMailDraftEditor, saveMailDraft } from "./mailDraft";
 import { MailGuidelines } from "./MailGuidelines";
 import { MailHeading } from "./MailHeading";
@@ -85,6 +86,7 @@ import { isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailTextCommentsProvider } from "./MailTextComments";
 import { MailUndoNotice } from "./MailUndoNotice";
+import { MailVoiceProvider } from "./MailVoice";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
 
 const MAIL_CONTENT_MAX_WIDTH = 720;
@@ -466,7 +468,8 @@ function MailPage(props: {
           ],
         }}
       />
-      <MailCommentEditorsProvider mailId={mail.id} sending={control.sending}>
+      <MailVoiceProvider group={mailReplyVoiceOwnerKey(environmentId, mail)}>
+        <MailCommentEditorsProvider mailId={mail.id} sending={control.sending}>
         <MailPinsProvider
           mailRef={mailRef}
           machine={machine}
@@ -563,6 +566,7 @@ function MailPage(props: {
                           machine={machine}
                           showOriginal={showOriginal}
                           onShowSummary={() => setShowOriginal(false)}
+                          scrollToElement={scrollToElement}
                         />
                       </View>
                       <MailConversation control={control} machine={machine} />
@@ -605,6 +609,7 @@ function MailPage(props: {
           </MailCardsProvider>
         </MailPinsProvider>
       </MailCommentEditorsProvider>
+      </MailVoiceProvider>
     </View>
   );
 }
@@ -615,8 +620,9 @@ export function MailBody(props: {
   readonly machine: string;
   readonly showOriginal: boolean;
   readonly onShowSummary: () => void;
+  readonly scrollToElement?: ((node: ViewInstance) => void) | undefined;
 }) {
-  const { mail, control, machine, showOriginal, onShowSummary } = props;
+  const { mail, control, machine, showOriginal, onShowSummary, scrollToElement } = props;
   const { environmentId } = control.mailRef;
   const [first] = mail.messages;
   const isBeingWritten = mail.status.state === "incoming" && mail.status.waitsFor === "writer";
@@ -664,7 +670,7 @@ export function MailBody(props: {
           <>
             <MailText message={first} text={bodyText} />
             {mailIsMoney(mail) ? <MailGuidelines environmentId={environmentId} /> : null}
-            <MailQuestions control={control} message={first} />
+            <MailQuestions control={control} message={first} scrollToElement={scrollToElement} />
           </>
         ) : null}
         <SenderAway mail={mail} machine={machine} />

@@ -328,7 +328,7 @@ export function createMailSender(deps: MailSenderDeps) {
   let heldRecords: ReadonlyArray<HeldMailRecord> = [];
   let heldList: ReadonlyArray<HeldMail> = [];
   let sentHereIds: ReadonlySet<string> = new Set();
-  let sendingMailKeys: ReadonlySet<string> = new Set();
+  let sendingMails: ReadonlyMap<string, "answer" | "delay"> = new Map();
 
   const heldListeners = new Set<() => void>();
   const sentHereListeners = new Set<() => void>();
@@ -399,17 +399,21 @@ export function createMailSender(deps: MailSenderDeps) {
 
   const allAtATime = async <T extends MailSendResult | MailDelayResult>(
     refs: ReadonlyArray<MailRef>,
+    kind: "answer" | "delay",
     send: () => Promise<T>,
   ): Promise<T | { readonly state: "sending" }> => {
     const keys = [...new Set(refs.map(mailKey))];
-    if (keys.some((key) => sendingMailKeys.has(key))) return { state: "sending" };
-    sendingMailKeys = new Set([...sendingMailKeys, ...keys]);
+    if (keys.some((key) => sendingMails.has(key))) return { state: "sending" };
+    const next = new Map(sendingMails);
+    for (const key of keys) next.set(key, kind);
+    sendingMails = next;
     notify(sendingListeners);
     try {
       return await send();
     } finally {
-      const owned = new Set(keys);
-      sendingMailKeys = new Set([...sendingMailKeys].filter((each) => !owned.has(each)));
+      const remaining = new Map(sendingMails);
+      for (const key of keys) remaining.delete(key);
+      sendingMails = remaining;
       notify(sendingListeners);
     }
   };
@@ -476,7 +480,7 @@ export function createMailSender(deps: MailSenderDeps) {
         entries: [{ mail, lastSeen, reply: typed }],
       });
     }
-    return allAtATime<MailSendResult>([ref], async () => {
+    return allAtATime<MailSendResult>([ref], "answer", async () => {
       const key = mailKey(ref);
       deps.onSendStateChange?.(ref, { sending: true, deferDiskLoad: true });
       try {
@@ -572,7 +576,7 @@ export function createMailSender(deps: MailSenderDeps) {
         : mailKey({ environmentId, mailId: first.mail.id });
     const batchStore = deps.unclearBatchSends;
 
-    return allAtATime<MailSendResult>(refs, async () => {
+    return allAtATime<MailSendResult>(refs, "answer", async () => {
       for (const ref of refs) deps.onSendStateChange?.(ref, { sending: true, deferDiskLoad: true });
       try {
         await Promise.all([deps.unclearSends.ready(), batchStore?.ready()]);
@@ -726,7 +730,7 @@ export function createMailSender(deps: MailSenderDeps) {
     const first = mails[0];
     if (first === undefined) return Promise.resolve({ state: "sent" });
     const refs = mails.map(({ mailId }) => ({ environmentId, mailId }));
-    return allAtATime<MailSendResult>(refs, async () => {
+    return allAtATime<MailSendResult>(refs, "answer", async () => {
       sendsHere(mails.map(({ mailId, lastSeen }) => doneId(mailId, lastSeen)));
       const result =
         deps.postDoneBatch !== undefined
@@ -787,7 +791,7 @@ export function createMailSender(deps: MailSenderDeps) {
     const first = mailIds[0];
     if (first === undefined) return Promise.resolve({ state: "delayed" });
     const refs = mailIds.map((mailId) => ({ environmentId, mailId }));
-    return allAtATime<MailDelayResult>(refs, async () => {
+    return allAtATime<MailDelayResult>(refs, "delay", async () => {
       const result =
         deps.postDelayBatch !== undefined
           ? await deps.postDelayBatch(environmentId, mailIds, until)
@@ -888,7 +892,7 @@ export function createMailSender(deps: MailSenderDeps) {
   };
 
   const isAnySending = (environmentId: EnvironmentId, mailIds: ReadonlyArray<MailId>): boolean =>
-    mailIds.some((mailId) => sendingMailKeys.has(mailKey({ environmentId, mailId })));
+    mailIds.some((mailId) => sendingMails.has(mailKey({ environmentId, mailId })));
 
   const unclearMessageIdsFor = (
     environmentId: EnvironmentId,
@@ -933,7 +937,8 @@ export function createMailSender(deps: MailSenderDeps) {
     subscribeSentHere: subscribe(sentHereListeners),
     wasSentHere: (id: string | null) => id !== null && sentHereIds.has(id),
     subscribeSending: subscribe(sendingListeners),
-    isSending: (ref: MailRef) => sendingMailKeys.has(mailKey(ref)),
+    isSending: (ref: MailRef) => sendingMails.has(mailKey(ref)),
+    isBeingAnswered: (ref: MailRef) => sendingMails.get(mailKey(ref)) === "answer",
     isAnySending,
     unclearMessageIdsFor,
   };

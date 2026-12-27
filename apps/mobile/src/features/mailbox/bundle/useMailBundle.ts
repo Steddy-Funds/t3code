@@ -18,6 +18,7 @@ import {
   splitBundleDraftTexts,
   stripSharedSuffix,
 } from "@t3tools/client-runtime/state/mailBundle";
+import { isBundleMailTheirs } from "@t3tools/client-runtime/state/mailDictation";
 import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   EMPTY_MAIL_REPLY,
@@ -216,18 +217,24 @@ function groupByMailId<T extends { readonly mailId: MailId }>(
   return grouped;
 }
 
+export { isBundleMailTheirs };
+
 export function openBundleMailsOf(
   environmentId: EnvironmentId,
   bundleId: string,
   registry: AtomRegistry.AtomRegistry = appAtomRegistry,
+  evenIfPutOff: ReadonlySet<MailId> = new Set(),
 ) {
   const view = Option.getOrNull(
     AsyncResult.value(registry.get(mailboxEnvironment.mailbox(environmentId))),
   );
   if (view === null) return [];
-  return mailQueue(view.mails).filter(
+  const putOff = view.mails.filter(
+    ({ id, status }) => status.state === "delayed" && evenIfPutOff.has(id),
+  );
+  return [...mailQueue(view.mails), ...putOff].filter(
     (mail) =>
-      mail.status.state === "open" &&
+      isBundleMailTheirs(mail) &&
       mail.bundle?.id === bundleId &&
       !mailIsMoney(mail) &&
       mail.origin.claimed.origin !== "t3",
@@ -264,7 +271,7 @@ export function writeLoadedBundleSharedText({
   }> = [];
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
-    if (row.detail !== null && row.detail.status.state === "open") {
+    if (row.detail !== null && isBundleMailTheirs(row.detail)) {
       loaded.push({ mailId: row.mailId, detail: row.detail, index });
     }
   }
@@ -370,6 +377,7 @@ export function useMailBundle(
   } | null>(null);
   const [hasPendingRowComment, setHasPendingRowComment] = useState(false);
   const composerTextRef = useRef("");
+  const loadedMailIdsRef = useRef<ReadonlySet<MailId>>(new Set());
   const syncedMailIdsRef = useRef<Set<MailId>>(new Set());
   const composerLimitRejectedRef = useRef(false);
   const rowBridgesRef = useRef<Map<MailId, BundleRowBridge>>(new Map());
@@ -598,6 +606,9 @@ export function useMailBundle(
 
   const syncLoadedRows = useStableCallback(() => {
     composerTextRef.current = composerText;
+    loadedMailIdsRef.current = new Set(
+      rows.filter((row) => row.detail !== null).map((row) => row.summary.id),
+    );
     if (!hasLoadedOnce) return;
     const present = new Set(mailIds);
     for (const mailId of syncedMailIdsRef.current) {
@@ -846,8 +857,8 @@ export function useMailBundle(
     for (const mailId of mailIds) refreshMail(mailId);
   };
 
-  const setComposerText = (text: string) => {
-    if (!hasLoadedOnce || !canReply || isAnyMailSending(environmentId, mailIds)) return;
+  const setComposerText = (text: string): "ok" | "too_long" | "not_kept" => {
+    if (!hasLoadedOnce || !canReply || isAnyMailSending(environmentId, mailIds)) return "not_kept";
     const written = writeLoadedBundleSharedText({
       environmentId,
       previousShared: composerTextRef.current,
@@ -860,8 +871,9 @@ export function useMailBundle(
         setComposerLimitError(
           gt`Too long for one message. Shorten the shared reply or row ${{ row: written.rowIndex + 1 }}'s note.`,
         );
+        return "too_long";
       }
-      return;
+      return "not_kept";
     }
     for (const mailId of written.writtenIds) syncedMailIdsRef.current.add(mailId);
     composerTextRef.current = text;
@@ -872,6 +884,16 @@ export function useMailBundle(
     if (rawBlocker?.kind === "empty_row" || rawBlocker?.kind === "missing_shared") {
       clearBlocker();
     }
+    return "ok";
+  };
+
+  const readDictationSnapshot = () => ({
+    loadedMailIds: loadedMailIdsRef.current,
+    sharedText: composerTextRef.current,
+  });
+
+  const noteOffscreenSharedText = (nextShared: string) => {
+    composerTextRef.current = nextShared;
   };
 
   const clearBlockerForMail = (mailId: MailId) => {
@@ -1391,6 +1413,8 @@ export function useMailBundle(
     composerText,
     composerLimitError,
     setComposerText,
+    readDictationSnapshot,
+    noteOffscreenSharedText,
     yesAllPlan,
     takesDone,
     isAllEmpty,

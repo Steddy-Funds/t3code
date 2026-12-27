@@ -29,10 +29,12 @@ import {
   mailIdOf,
   messageIdOf,
   overLink,
+  says,
   setTime,
   snapshotWhere,
   startMailboxWith,
   untilMailIs,
+  words,
 } from "./Mailbox.testkit.ts";
 
 const machine = AuthSessions.layer.pipe(Layer.provideMerge(layerMachine));
@@ -1104,5 +1106,52 @@ describe("mail delivery through the apps", () => {
         sender: letter().envelope.from.machine,
       });
     }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect(
+    "clears alerts and stays quiet while a chat waits on its agent, then announces the reply",
+    () =>
+      Effect.gen(function* () {
+        const { start, pushes, web } = yield* setup;
+        const { mailbox, arrivals } = yield* start();
+        yield* mailbox.devices.register(phoneSession, phone);
+        yield* arrivals.deliver(letter());
+        assert.deepStrictEqual((yield* Queue.take(pushes)).notice, {
+          mailId,
+          badge: 1,
+          sender: letter().envelope.from.machine,
+        });
+        const [first] = says("chat", words("Could you check the fee?")).mails;
+        yield* mailbox.reply({
+          surface: "web",
+          mails: [{ ...first, kind: { is: "chat", by: "user" } }],
+        });
+        yield* TestClock.adjust("3 seconds");
+        assert.deepStrictEqual((yield* Queue.take(pushes)).notice, {
+          clearedMailIds: [mailId],
+          badge: 0,
+        });
+        yield* mailbox.devices.register(desktopSession, desktop);
+        yield* TestClock.adjust("1 minute");
+        assert.isEmpty(yield* offers(mailbox));
+        assert.strictEqual(yield* Queue.size(pushes), 0);
+        assert.strictEqual(yield* Queue.size(web), 0);
+        yield* mailbox.devices.presence(desktopSession, away);
+        yield* arrivals.writeBack({
+          mailId,
+          key,
+          message: {
+            id: messageIdOf("agent-answer"),
+            at: at("10:01:10"),
+            body: "It is 2%.",
+          },
+          files: [],
+        });
+        assert.deepStrictEqual((yield* Queue.take(pushes)).notice, {
+          mailId,
+          badge: 1,
+          sender: letter().envelope.from.machine,
+        });
+      }).pipe(Effect.provide(machine)),
   );
 });

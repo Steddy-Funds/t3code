@@ -33,10 +33,11 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { part, plural, T, useGT, useMessages } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { BoxIcon, ChevronDownIcon, EllipsisIcon, MonitorIcon } from "lucide-react";
 
 import { useClientSettings } from "~/hooks/useSettings";
+import type { MessageResolver } from "~/i18n/messages";
 import {
   computeAdminAtom,
   computeEnvironment,
@@ -136,9 +137,15 @@ export function SaveToo({
   );
 }
 
+export function nextSandboxLabel(status: ComputeBindingStatus, resolve: MessageResolver) {
+  if (status.continues && status.next?.maxStartMicros)
+    return resolve(msg`Next sandbox: ${{ sandbox: computeChoiceLabel(status.next, resolve) }}`);
+  return computeNextLabel(status, resolve);
+}
+
 export function useSandboxBannerItem(
   threadRef: ScopedThreadRef | null,
-  embedded: boolean,
+  { embedded, sending }: { embedded: boolean; sending: boolean },
 ): ComposerBannerStackItem | null {
   const m = useMessages();
   const formatTime = useSandboxTime();
@@ -162,20 +169,31 @@ export function useSandboxBannerItem(
       : null;
   if (binding === null) return changeItem;
   const id = `sandbox:${threadRef.threadId}:${connection}`;
-  const row =
-    connection === "stopped" && status.continues && !status.cannotContinue
-      ? null
-      : (computeSandboxRow(binding, status, formatTime, m) ??
-        (binding.state === "blocked"
-          ? binding.failure
-            ? computeFailureCopy(binding.failure, m)
-            : computeStateLabel(binding, connection, m)
-          : null));
+  if (binding.state === "bound" && connection === "connecting" && sending && !changeItem)
+    return { id, variant: "info", icon: <BoxIcon />, title: <T>Waiting for the sandbox</T> };
+  const quietRenewal =
+    !embedded &&
+    connection === "stopped" &&
+    status.continues &&
+    !status.cannotContinue &&
+    !status.changedSinceSave &&
+    !leftOut &&
+    !status.ended?.again &&
+    !status.next?.maxCostMicros &&
+    !status.next?.maxStartMicros;
+  const row = quietRenewal
+    ? null
+    : (computeSandboxRow(binding, status, formatTime, m) ??
+      (binding.state === "blocked"
+        ? binding.failure
+          ? computeFailureCopy(binding.failure, m)
+          : computeStateLabel(binding, connection, m)
+        : null));
   if (row !== null) {
     const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
     const description = [
       status.ended?.again || status.againIfSilent ? m(LOST_AGAIN) : null,
-      computeNextLabel(status, m),
+      nextSandboxLabel(status, m),
       leftOut && connection === "stopped" ? computeLostLabel(leftOut, status.ended, m) : null,
       computeLimited(status) && !admin
         ? computeAdministratorLabel(hostName(threadRef.environmentId), m)

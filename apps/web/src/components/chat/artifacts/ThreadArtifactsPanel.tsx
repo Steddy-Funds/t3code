@@ -170,11 +170,11 @@ function ArtifactList(props: {
           <EmptyTitle>
             <T>No artifacts yet</T>
           </EmptyTitle>
-          {overview.enabled ? null : (
-            <EmptyDescription>
-              {gt`Turn on Keep a record of each thread in Settings → Threads.`}
-            </EmptyDescription>
-          )}
+          <EmptyDescription>
+            {overview.enabled
+              ? gt`This thread's record starts with your second message, or your first when it is long.`
+              : gt`Turn on Keep a record of each thread in Settings → Threads.`}
+          </EmptyDescription>
         </EmptyHeader>
       </Empty>
     );

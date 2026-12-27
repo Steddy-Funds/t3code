@@ -25,6 +25,7 @@ import { cn } from "../../lib/utils";
 import { WorkspacePageContainer, type WorkspacePageWidth } from "../WorkspacePageContainer";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
@@ -215,12 +216,14 @@ function SettingsHelp({ children, titleId }: { children: ReactNode; titleId: str
   const descriptionId = useId();
   const description = <span id={descriptionId}>{children}</span>;
   return (
-    <Tooltip open={open} onOpenChange={setOpen}>
-      <TooltipTrigger
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
         id={buttonId}
         delay={200}
-        closeOnClick={false}
-        onClick={() => setOpen(true)}
+        openOnHover
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) setOpen(true);
+        }}
         render={
           <Button
             type="button"
@@ -235,8 +238,19 @@ function SettingsHelp({ children, titleId }: { children: ReactNode; titleId: str
         }
       />
       {open ? null : <span hidden>{description}</span>}
-      <TooltipPopup role="tooltip">{open ? description : null}</TooltipPopup>
-    </Tooltip>
+      <PopoverPopup
+        side="top"
+        aria-labelledby={titleId}
+        tooltipStyle
+        initialFocus={false}
+        finalFocus={false}
+        className="max-w-[min(20rem,var(--available-width))] wrap-anywhere whitespace-normal [--glass-opacity:100%]"
+      >
+        <div className="max-h-[calc(var(--available-height)-1rem)] overflow-y-auto">
+          {open ? description : null}
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }
 

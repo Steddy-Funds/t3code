@@ -232,7 +232,6 @@ export function GatewayBudgetSection({
           />
           <SettingsRow
             title={gt`Managing thread`}
-            descriptionInline
             description={gt`The only thread that can change budgets. T3 Code messages it when one runs out or has some to spare.`}
             control={
               <div className="flex w-full min-w-0 items-center gap-1.5 sm:w-72">

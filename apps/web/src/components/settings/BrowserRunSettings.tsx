@@ -94,7 +94,6 @@ function BrowserRunForm({ environmentId }: { readonly environmentId: Environment
       <SettingsRow
         serverScoped
         title={gt`Use Cloudflare Browser Run`}
-        descriptionInline
         description={gt`Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.`}
         status={configured ? undefined : gt`Save an account ID and an API token to turn this on.`}
         control={

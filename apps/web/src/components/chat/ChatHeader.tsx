@@ -77,6 +77,7 @@ interface ChatHeaderProps {
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
   onOpenThreadDetails: () => void;
   onOpenSandbox: () => void;
+  sandboxDetailsVisible: boolean;
 }
 
 function resolveRenameCommit(input: {
@@ -104,6 +105,7 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
   onOpenThreadDetails,
   onOpenSandbox,
+  sandboxDetailsVisible,
 }: ChatHeaderProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -489,7 +491,11 @@ export const ChatHeader = memo(function ChatHeader({
             </span>
           ) : null}
           {renamingTitle === null && isServerThread ? (
-            <SandboxBadge threadRef={activeThreadRef} onOpen={onOpenSandbox} />
+            <SandboxBadge
+              threadRef={activeThreadRef}
+              onOpen={onOpenSandbox}
+              detailsVisible={sandboxDetailsVisible}
+            />
           ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger

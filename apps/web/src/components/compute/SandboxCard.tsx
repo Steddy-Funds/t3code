@@ -10,6 +10,7 @@ import {
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeSandboxRow,
   computeSharedLabel,
   computeShortName,
   computeStateLabel,
@@ -22,7 +23,6 @@ import {
   computeAdministratorLabel,
   computeLimited,
   computeMoveNote,
-  computeNextLabel,
   computeSwitchCost,
   computeSwitchNote,
 } from "@t3tools/client-runtime/state/compute-start";
@@ -63,6 +63,7 @@ import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import {
   AskAgain,
   LastSaved,
+  nextSandboxLabel,
   StartSandboxAgain,
   OtherProviders,
   SandboxMoveActions,
@@ -97,25 +98,43 @@ function hasSandboxDetails(status: ComputeBindingStatus | null, sandboxed: boole
         (!!status.switching && !status.switching.onwardTo);
 }
 
-/** The header's mark on a thread that runs in a sandbox or left it, and nothing on any other. */
-export function SandboxBadge({
-  threadRef,
-  onOpen,
-}: {
+interface SandboxBadgeProps {
   readonly threadRef: ScopedThreadRef;
   readonly onOpen: () => void;
-}) {
-  const gt = useGT();
+  readonly detailsVisible: boolean;
+}
+
+/** The header's mark on a thread that runs in a sandbox or left it, and nothing on any other. */
+export function SandboxBadge(props: SandboxBadgeProps) {
+  const { threadRef } = props;
   const status = useThreadCompute(threadRef);
   const sandboxed = useOpenThreadSandboxed(threadRef);
   if (!hasSandboxDetails(status, sandboxed)) return null;
-  if (status === null) return <UnreadCube threadRef={threadRef} onOpen={onOpen} />;
-  if (status.binding) return <BoundCube status={status} binding={status.binding} onOpen={onOpen} />;
+  if (status === null) return <UnreadCube {...props} />;
+  if (status.binding) return <BoundCube {...props} status={status} binding={status.binding} />;
+  return <MachineCube {...props} status={status} />;
+}
+
+function MachineCube({
+  threadRef,
+  status,
+  onOpen,
+  detailsVisible,
+}: MachineProps & SandboxBadgeProps) {
+  const gt = useGT();
+  const m = useMessages();
+  const machine = useSandboxHostName(threadRef.environmentId)(threadRef.environmentId);
+  const note = computeSwitchNote(status, machine, useSandboxTime(), m);
+  const label =
+    note?.kind === "machine"
+      ? gt`Works on ${{ machine: status.onMachine?.name ?? machine }}, not in a sandbox`
+      : gt`Sandbox`;
   return (
     <Cube
       tone={status.onMachine || status.switching?.problem ? "attention" : "grey"}
       machine={!!status.onMachine}
-      label={gt`Sandbox`}
+      label={label}
+      hint={detailsVisible ? null : note?.kind === "machine" ? label : (note?.title ?? label)}
       onOpen={onOpen}
     />
   );
@@ -185,39 +204,71 @@ function Cube({
   tone,
   machine,
   label,
+  hint,
   onOpen,
 }: {
   readonly tone: "quiet" | "grey" | "attention";
   readonly machine?: boolean;
   readonly label: string;
+  readonly hint: string | null;
   readonly onOpen: () => void;
 }) {
   return (
-    <Button
-      type="button"
-      size="icon-micro"
-      variant={tone === "attention" ? "ghost-warning" : tone === "quiet" ? "ghost" : "ghost-muted"}
-      aria-label={label}
-      data-sandbox-badge
-      onClick={onOpen}
+    <SharedTooltipTrigger
+      disabled={hint === null}
+      label={hint}
+      render={
+        <Button
+          type="button"
+          size="icon-micro"
+          variant={
+            tone === "attention" ? "ghost-warning" : tone === "quiet" ? "ghost" : "ghost-muted"
+          }
+          aria-label={label}
+          data-sandbox-badge
+          onClick={onOpen}
+        />
+      }
     >
       {machine ? <MonitorIcon aria-hidden /> : <BoxIcon aria-hidden />}
-    </Button>
+    </SharedTooltipTrigger>
   );
 }
 
 function BoundCube({
+  threadRef,
   status,
   binding,
   onOpen,
-}: Pick<BoundProps, "status" | "binding"> & { readonly onOpen: () => void }) {
+  detailsVisible,
+}: BoundProps & SandboxBadgeProps) {
   const gt = useGT();
   const m = useMessages();
+  const formatTime = useSandboxTime();
+  const machine = useSandboxHostName(threadRef.environmentId)(threadRef.environmentId);
   const attention = computeNeedsAttention(binding, status);
   const problem = useSaveProblem(status);
   const left = computeTimeLeft(status, useNowMinuteMs(), m);
   const state =
     problem && !attention ? m(COMPUTE_NOT_SAVED) : computeStateLabel(binding, status.connection, m);
+  const label = gt`Sandbox: ${{ state }}`;
+  const change = status.switching?.problem
+    ? computeSwitchNote(status, machine, formatTime, m)
+    : status.move?.problem
+      ? computeMoveNote(status, machine, m)
+      : null;
+  const hint = [
+    change?.title ??
+      ((status.cannotContinue || status.changedSinceSave) &&
+        computeSandboxRow(binding, status, formatTime, m)) ??
+      computeConnectionNote(binding, status, formatTime, m)?.title ??
+      label,
+    binding.failure ? computeFailureCopy(binding.failure, m) : problem,
+    left?.soon ? left.label : null,
+    left?.soon ? left.reason : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const warn =
     attention ||
     problem ||
@@ -228,7 +279,8 @@ function BoundCube({
   return (
     <Cube
       tone={warn ? "attention" : status.connection === "ready" ? "quiet" : "grey"}
-      label={gt`Sandbox: ${{ state }}`}
+      label={label}
+      hint={detailsVisible ? null : hint}
       onOpen={onOpen}
     />
   );
@@ -238,17 +290,18 @@ const useUnread = ({ environmentId, threadId }: ScopedThreadRef) =>
   useEnvironmentQuery(computeEnvironment.binding({ environmentId, input: { threadId } })).error !==
   null;
 
-function UnreadCube({
-  threadRef,
-  onOpen,
-}: {
-  readonly threadRef: ScopedThreadRef;
-  readonly onOpen: () => void;
-}) {
+function UnreadCube({ threadRef, onOpen, detailsVisible }: SandboxBadgeProps) {
   const gt = useGT();
   const failed = useUnread(threadRef);
   const label = failed ? gt`Couldn’t read the sandbox` : gt`Sandbox`;
-  return <Cube tone={failed ? "attention" : "grey"} label={label} onOpen={onOpen} />;
+  return (
+    <Cube
+      tone={failed ? "attention" : "grey"}
+      label={label}
+      hint={detailsVisible ? null : label}
+      onOpen={onOpen}
+    />
+  );
 }
 
 /** The card before the server has said anything of the sandbox, or when it can't. */
@@ -435,7 +488,7 @@ function Happened({
       </p>
     ) : null;
   const blocked = status.cannotContinue?.reason;
-  const next = computeNextLabel(status, m);
+  const next = nextSandboxLabel(status, m);
   const provider =
     blocked === "emptying" || blocked === "provider_off" || blocked === "provider_asks";
   const limited = computeLimited(status);

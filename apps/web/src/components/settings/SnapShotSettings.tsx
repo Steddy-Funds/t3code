@@ -413,7 +413,6 @@ export function SnapShotSettings() {
             <>
               <SettingsRow
                 {...setting("snap-shot-accessibility")}
-                descriptionInline
                 description={gt`Include text and controls when the app makes them available.`}
                 status={snapShotAccessibilityUnavailableMessage(state, messages)}
                 control={

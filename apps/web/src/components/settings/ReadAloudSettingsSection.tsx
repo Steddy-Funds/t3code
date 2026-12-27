@@ -312,7 +312,7 @@ function WordTimingRow({
   return (
     <SettingsRow
       title={gt`Word timing`}
-      descriptionInline={Boolean(error) || downloading}
+      descriptionInline={Boolean(error) || install.state !== "installed"}
       description={
         error ? (
           <span role="alert" className="text-destructive">

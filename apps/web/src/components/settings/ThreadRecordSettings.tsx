@@ -59,7 +59,6 @@ function ThreadRecordForm({ environmentId }: { readonly environmentId: Environme
       <SettingsRow
         serverScoped
         title={gt`Keep a record of each thread`}
-        descriptionInline
         description={gt`T3 Code writes down what you asked for, what is built and what you decided, so agents can check themselves against it. Uses your Claude plan, or Antigravity, Cursor or Codex when Claude is at its limit.`}
         control={
           <Switch
@@ -72,7 +71,6 @@ function ThreadRecordForm({ environmentId }: { readonly environmentId: Environme
       <SettingsRow
         serverScoped
         title={gt`Cloudflare account ID`}
-        descriptionInline
         description={gt`Also saves each record and its history to its own Cloudflare Artifacts repository. Optional.`}
         status={
           rejectedAccountId === null ? undefined : (

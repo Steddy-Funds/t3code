@@ -3376,7 +3376,7 @@ export default function ChatView(props: ChatViewProps) {
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const sandboxBannerItem = useSandboxBannerItem(
     isServerThread && !sandboxStartShown && !sandboxDetails.visible ? activeThreadRef : null,
-    embedded,
+    { embedded, sending: isWorking },
   );
   const composerBannerItems = (() => {
     const sandboxItems = sandboxBannerItem === null ? [] : [sandboxBannerItem];
@@ -4545,6 +4545,7 @@ export default function ChatView(props: ChatViewProps) {
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
               onOpenSandbox={sandboxDetails.open}
+              sandboxDetailsVisible={sandboxDetails.visible}
             />
           </header>
         )}

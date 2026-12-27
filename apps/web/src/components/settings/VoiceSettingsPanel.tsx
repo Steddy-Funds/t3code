@@ -534,7 +534,6 @@ function ProjectDictionaryRow() {
       settingKeys={["speechProjectCustomWords"]}
       {...setting("speech-project-dictionary")}
       title={isProjectScope ? gt`Project dictionary` : gt`Shared dictionary`}
-      descriptionInline
       description={
         isProjectScope
           ? gt`Used by everyone who dictates in ${{ label: scope.scope.label }}.`
@@ -1818,7 +1817,6 @@ export function VoiceSettingsPanel() {
         <SettingsRow
           {...setting("speech-post-processing")}
           title={gt`Clean up transcripts`}
-          descriptionInline
           description={gt`Off by default. Sends the transcript and nearby draft text, never audio, to the cleanup model.`}
           control={
             <Switch
@@ -1831,7 +1829,6 @@ export function VoiceSettingsPanel() {
         <SettingsRow
           {...setting("voice-raw-audio")}
           devicePreference
-          descriptionInline
           description={gt`Attach a recording instead of transcribing it when the model supports audio.`}
           control={
             <Switch
@@ -1929,6 +1926,9 @@ export function VoiceSettingsPanel() {
             <SettingsRow
               {...setting("speech-silence-filtering")}
               title={gt`Silence filtering`}
+              descriptionInline={
+                destination.device === true || destination.cloudProvider === "openai"
+              }
               description={
                 destination.device
                   ? gt`Apple Speech handles silence itself.`

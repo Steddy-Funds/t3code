@@ -3,7 +3,10 @@ import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  ComputeAdapterId,
   type ComputeBindingStatus,
+  ComputeTargetId,
+  ComputeWorkspaceId,
   AuthSourceControlWriteScope,
   EnvironmentId,
   ProjectId,
@@ -17,8 +20,8 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const decodeIssueLink = Schema.decodeUnknownSync(ThreadIssueLink);
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
@@ -212,6 +215,7 @@ import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout } from "./chatCanvasLayout";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
@@ -509,14 +513,33 @@ const switching = {
   switching: { clientRequestId: "switch", to: "sandbox", requestedAtMs: 10 },
 } as const satisfies ComputeBindingStatus;
 
+const bound = {
+  threadId: threadRef.threadId,
+  revision: 1,
+  binding: {
+    ...threadRef,
+    revision: 1,
+    state: "bound",
+    target: { targetId: ComputeTargetId.make("worker"), generation: 1 },
+    provider: "sbx",
+    workspaceId: ComputeWorkspaceId.make("workspace"),
+    roots: ["/work/repo"],
+    policyRevision: 1,
+    snapshotDigest: null,
+    skillDigest: null,
+  },
+} as const satisfies ComputeBindingStatus;
+
 function SandboxWindow({
   fixture,
   embedded = false,
+  sending = false,
   inline = true,
   height,
 }: {
   fixture: ReturnType<typeof setup>;
   embedded?: boolean;
+  sending?: boolean;
   inline?: boolean;
   height?: number;
 }) {
@@ -527,12 +550,16 @@ function SandboxWindow({
   const sandbox = useSandboxDetails(threadRef.threadId, open, () =>
     useRightPanelStore.getState().setThreadPanelOpen(threadRef, mode, true),
   );
-  const banner = useSandboxBannerItem(sandbox.visible ? null : threadRef, embedded);
+  const banner = useSandboxBannerItem(sandbox.visible ? null : threadRef, { embedded, sending });
   return (
     <>
       {embedded ? null : (
         <>
-          <SandboxBadge threadRef={threadRef} onOpen={sandbox.open} />
+          <SandboxBadge
+            threadRef={threadRef}
+            onOpen={sandbox.open}
+            detailsVisible={sandbox.visible}
+          />
           <Panel
             fixture={fixture}
             sandbox={sandbox}
@@ -583,6 +610,100 @@ it.each([true, false])(
     expect(getClientSettings().threadDetailsItems.sandbox).toBe(false);
   },
 );
+
+it.each([
+  ["side chat", /Sandbox ended/],
+  ["unsaved changes", /without its changes/],
+  ["paid renewal", /Next sandbox: Worker.*\$1/],
+  ["paid start", /Next sandbox: Worker.*\$1/],
+  ["free renewal", null],
+] as const)(
+  "keeps the necessary notice for an automatic sandbox renewal (%s)",
+  async (kind, notice) => {
+    using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+    const embedded = kind === "side chat";
+    state.compute = {
+      ...bound,
+      connection: "stopped",
+      continues: true,
+      ...(kind === "unsaved changes" ? { changedSinceSave: true } : {}),
+      next: {
+        adapterId: ComputeAdapterId.make("worker"),
+        name: "Worker",
+        provider: "sbx",
+        ttlSeconds: 3600,
+        maxCostMicros: kind === "paid renewal" ? 1_000_000 : 0,
+        ...(kind === "paid start" ? { maxStartMicros: 1_000_000 } : {}),
+      },
+    };
+    useRightPanelStore.getState().setThreadPanelOpen(threadRef, "inline", false);
+    await using screen = await render(
+      <SandboxWindow fixture={fixture} embedded={embedded} height={640} />,
+      { router: "/" },
+    );
+    const banner = () => screen.container.querySelector("[data-composer-banner-stack]");
+    if (!notice) {
+      expect(banner()).toBeNull();
+      return;
+    }
+    expect(banner()?.textContent).toMatch(notice);
+    if (embedded) return;
+    await screen.getByRole("button", { name: "Sandbox: Ended" }).click();
+    const section = page.getByRole("region", { name: "Sandbox" });
+    await expect.element(section).toBeVisible();
+    await expect.poll(banner).toBeNull();
+    if (kind.startsWith("paid")) expect(section.element().textContent).toMatch(notice);
+  },
+);
+
+it("explains a sandbox connection delay only while a message waits out of view of details", async () => {
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  state.compute = { ...bound, connection: "connecting" };
+  useRightPanelStore.getState().setThreadPanelOpen(threadRef, "inline", false);
+  await using screen = await render(<SandboxWindow fixture={fixture} />, { router: "/" });
+  const waiting = screen.getByText("Waiting for the sandbox");
+  await expect.element(waiting).not.toBeInTheDocument();
+  await screen.rerender(<SandboxWindow fixture={fixture} sending />);
+  await expect.element(waiting).toBeVisible();
+  await screen.getByRole("button", { name: "Sandbox: Connecting" }).click();
+  await expect.element(page.getByRole("region", { name: "Sandbox" })).toBeVisible();
+  await expect.element(waiting).not.toBeInTheDocument();
+});
+
+it("explains the sandbox warning on hover and focus only outside the visible section", async () => {
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  vi.setSystemTime(0);
+  onTestFinished(() => void vi.useRealTimers());
+  state.compute = {
+    ...bound,
+    connection: "ready",
+    saveProblem: { reason: "merge", sinceMs: 10 },
+    expiresAtMs: 120_000,
+  };
+  useRightPanelStore.getState().setThreadPanelOpen(threadRef, "inline", false);
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <SandboxWindow fixture={fixture} />
+    </SharedTooltipProvider>,
+    { router: "/" },
+  );
+  const icon = screen.getByRole("button", { name: "Sandbox: Not saved" });
+  const tip = page.getByText(/^Sandbox: Not saved ·/);
+  await userEvent.tab();
+  await expect.element(icon).toHaveFocus();
+  await expect.element(tip).toBeVisible();
+  expect(tip.element().textContent).toMatch(/Not saved.*unresolved conflicts.*min left/);
+  await expect.element(icon).toHaveAccessibleDescription(/unresolved conflicts/);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(tip).not.toBeInTheDocument();
+  await userEvent.hover(icon);
+  await expect.element(tip).toBeVisible();
+  await icon.click();
+  await expect.element(page.getByRole("region", { name: "Sandbox" })).toHaveFocus();
+  await userEvent.unhover(icon);
+  await userEvent.hover(icon);
+  await expect.element(tip).not.toBeInTheDocument();
+});
 
 it("shows a switch failure above the composer only outside the visible sandbox section", async () => {
   using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });

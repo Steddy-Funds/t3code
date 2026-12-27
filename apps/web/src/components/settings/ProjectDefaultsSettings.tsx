@@ -401,7 +401,6 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             settingKeys={["defaultRuntimeMode"]}
             mixed={mixedPermissions}
             {...searchableSetting("default-permissions")}
-            descriptionInline
             description={
               isProjectScope
                 ? gt`Permissions for new threads in this project.`
@@ -576,7 +575,6 @@ function SandboxRows() {
         settingKeys={["sandboxSize"]}
         mixed={mixedSize}
         {...searchableSetting("sandbox-size")}
-        descriptionInline
         description={m(SANDBOX_SIZE_NOTE)}
         resetAction={
           settings.sandboxSize !== DEFAULT_SERVER_SETTINGS.sandboxSize ? (
@@ -638,7 +636,6 @@ function NewThreadPlaceRow() {
       settingKeys={["newThreadPlace"]}
       mixed={mixed}
       {...searchableSetting("new-thread-place")}
-      descriptionInline
       description={m(NEW_THREAD_PLACE_NOTE)}
       resetAction={
         settings.newThreadPlace !== initial ? (

@@ -31,6 +31,7 @@ vi.mock("electron", async (importOriginal) => ({
   },
 }));
 
+import { firePanelFor } from "../fire/DesktopFirePanel.ts";
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -116,6 +117,11 @@ function makeFakeBrowserWindow() {
 
   const window = {
     close: vi.fn(),
+    destroy: vi.fn(),
+    hide: vi.fn(),
+    isFocused: vi.fn(() => false),
+    setAlwaysOnTop: vi.fn(),
+    setVisibleOnAllWorkspaces: vi.fn(),
     focus: vi.fn(),
     getBackgroundColor: vi.fn(() => "#000000"),
     getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
@@ -974,6 +980,94 @@ describe("DesktopWindow", () => {
         assert.deepEqual(answers, [false, true]);
       }).pipe(Effect.provide(layer));
     }),
+  );
+
+  it.effect(
+    "keeps the Mac renderer alive for Fire and admits only the authorized blank panel",
+    () =>
+      Effect.gen(function* () {
+        const main = makeFakeBrowserWindow();
+        const child = makeFakeBrowserWindow();
+        const onReveal = vi.fn();
+        const layer = layerTest({
+          window: main.window,
+          onReveal,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        });
+        yield* Effect.gen(function* () {
+          const desktop = yield* DesktopWindow.DesktopWindow;
+          yield* desktop.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          main.windowListeners.get("ready-to-show")?.();
+          yield* desktop.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          onReveal.mockClear();
+          const preventDefault = vi.fn();
+          main.windowListeners.get("close")?.({ preventDefault });
+          assert.equal(preventDefault.mock.calls.length, 1);
+          assert.equal(vi.mocked(main.window.hide).mock.calls.length, 1);
+          yield* desktop.dispatchRendererEvent("test-fire-key", {}, { reveal: false });
+          assert.deepEqual(main.send.mock.lastCall, ["test-fire-key", {}]);
+
+          const open = vi.mocked(main.window.webContents.setWindowOpenHandler).mock.lastCall![0];
+          const fire = firePanelFor(main.window)!;
+          const details = {
+            url: "about:blank",
+            frameName: "t3-fire-panel",
+          } as Electron.HandlerDetails;
+          assert.equal(open(details).action, "deny");
+          yield* Effect.promise(() => fire.allow(details.frameName));
+          assert.equal(open({ ...details, url: "data:text/html,wrong" }).action, "deny");
+          assert.equal(open({ ...details, frameName: "other" }).action, "deny");
+          assert.deepEqual(open(details), {
+            action: "allow",
+            overrideBrowserWindowOptions: {
+              type: "panel",
+              frame: false,
+              show: false,
+              focusable: true,
+              alwaysOnTop: true,
+              fullscreenable: false,
+              webPreferences: {
+                backgroundThrottling: false,
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: true,
+              },
+            },
+          });
+          assert.equal(open(details).action, "deny");
+          main.webContentsListeners.get("did-create-window")?.(child.window, details);
+          assert.isTrue(Option.isNone(yield* desktop.threadPopout(details.frameName)));
+          assert.deepEqual(vi.mocked(child.window.setAlwaysOnTop).mock.lastCall, [
+            true,
+            "floating",
+          ]);
+          assert.deepEqual(vi.mocked(child.window.setVisibleOnAllWorkspaces).mock.lastCall, [
+            true,
+            { visibleOnFullScreen: true, skipTransformProcessType: true },
+          ]);
+          const deny = vi.fn();
+          child.webContentsListeners.get("will-navigate")?.(
+            { preventDefault: deny },
+            "https://example.com",
+          );
+          assert.equal(deny.mock.calls.length, 1);
+          assert.equal(
+            vi.mocked(child.window.webContents.setWindowOpenHandler).mock.lastCall![0](details)
+              .action,
+            "deny",
+          );
+          assert.isTrue(yield* desktop.hideVisibleFirePanels());
+          assert.deepEqual(main.setBackgroundThrottling.mock.lastCall, [false]);
+          assert.isEmpty(onReveal.mock.calls);
+          main.webContentsListeners.get("did-navigate")?.();
+          assert.equal(vi.mocked(child.window.destroy).mock.calls.length, 1);
+          assert.deepEqual(main.setBackgroundThrottling.mock.lastCall, [true]);
+          yield* Ref.set((yield* DesktopState.DesktopState).quitting, true);
+          main.windowListeners.get("close")?.({ preventDefault });
+          assert.equal(preventDefault.mock.calls.length, 1);
+        }).pipe(Effect.provide(layer));
+      }),
   );
 
   it.effect("delivers capture completion and late errors without taking focus back", () =>

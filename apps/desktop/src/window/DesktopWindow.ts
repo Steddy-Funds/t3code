@@ -1,3 +1,4 @@
+import * as NodeOS from "node:os";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -31,6 +32,7 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
+  MAIL_PRESENCE_CHANNEL,
   MENU_ACTION_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
@@ -39,6 +41,7 @@ import {
   TRACKPAD_SCROLL_END_CHANNEL,
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
+import { watchMailPresence } from "./DesktopMailPresence.ts";
 import {
   PASSKEY_BRIDGE_ARGUMENT,
   PRIMARY_PASTE_DISABLED_ARGUMENT,
@@ -1117,6 +1120,7 @@ export const make = Effect.gen(function* () {
       }
       clearDevelopmentLoadRetry();
       developmentLoadRetryIndex = 0;
+      reportMailPresence();
       if (environment.platform === "darwin") syncMacosWindowButtons(window);
     });
     window.webContents.on(
@@ -1392,6 +1396,16 @@ export const make = Effect.gen(function* () {
     yield* dispatch;
   });
 
+  const name =
+    NodeOS.hostname()
+      .replace(/\.local$/i, "")
+      .trim()
+      .slice(0, 128) || "Desktop";
+  const reportMailPresence = yield* watchMailPresence((active) =>
+    dispatchRendererEvent(MAIL_PRESENCE_CHANNEL, { name, active }, { reveal: false }).pipe(
+      Effect.ignoreCause,
+    ),
+  );
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   yield* powerMonitor.onSimpleEvent("resume", () => {
     runFork(dispatchRendererEvent(SYSTEM_RESUME_CHANNEL, undefined, { reveal: false }));

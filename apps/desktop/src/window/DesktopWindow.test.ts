@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
@@ -55,6 +56,7 @@ import {
 } from "../preview/GuestProtocol.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
+import { watchMailPresence } from "./DesktopMailPresence.ts";
 
 const environmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
@@ -347,7 +349,11 @@ function layerTest(input: {
         layerDesktopServerExposure,
         DesktopState.layer,
         layerElectronApp,
-        Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor)({ onSimpleEvent: () => Effect.void }),
+        Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor)({
+          onSimpleEvent: () => Effect.void,
+          getSystemIdleTime: Effect.succeed(0),
+          getSystemIdleState: () => Effect.succeed("active"),
+        }),
         Layer.succeed(ElectronMenu.ElectronMenu, {
           pasteAndMatchStyle: Effect.void,
           setApplicationMenu: () => Effect.void,
@@ -395,6 +401,54 @@ const captureOne = DesktopSnapShotId.make("11111111-1111-4111-8111-111111111111"
 const captureTwo = DesktopSnapShotId.make("22222222-2222-4222-8222-222222222222");
 
 describe("DesktopWindow", () => {
+  it.effect(
+    "reports mail presence on load, idle transitions, lock, sleep and slow heartbeats",
+    () => {
+      const handlers = new Map<string, () => void>();
+      let idle = 119;
+      const power = Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor)({
+        onSimpleEvent: (name, notify) =>
+          Effect.sync(() => {
+            handlers.set(name, notify);
+          }),
+        getSystemIdleTime: Effect.sync(() => idle),
+        getSystemIdleState: () => Effect.succeed("active"),
+      });
+      return Effect.gen(function* () {
+        const reports = yield* Queue.unbounded<boolean>();
+        const loaded = yield* watchMailPresence((active) =>
+          Queue.offer(reports, active).pipe(Effect.asVoid),
+        );
+        loaded();
+        assert.isTrue(yield* Queue.take(reports));
+        idle = 120;
+        yield* TestClock.adjust("1 second");
+        assert.isFalse(yield* Queue.take(reports));
+        idle = 0;
+        yield* TestClock.adjust("5 seconds");
+        assert.isTrue(yield* Queue.take(reports));
+        yield* TestClock.adjust("29 seconds");
+        assert.strictEqual(yield* Queue.size(reports), 0);
+        yield* TestClock.adjust("1 second");
+        assert.isTrue(yield* Queue.take(reports));
+        handlers.get("lock-screen")!();
+        assert.isFalse(yield* Queue.take(reports));
+        handlers.get("suspend")!();
+        handlers.get("resume")!();
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* Queue.size(reports), 0);
+        handlers.get("unlock-screen")!();
+        assert.isTrue(yield* Queue.take(reports));
+        handlers.get("suspend")!();
+        assert.isFalse(yield* Queue.take(reports));
+        handlers.get("resume")!();
+        assert.isTrue(yield* Queue.take(reports));
+        loaded();
+        assert.isTrue(yield* Queue.take(reports));
+      }).pipe(Effect.provide(power));
+    },
+  );
+
   it("restores bounds only when the window fits within a connected display", () => {
     const persistedBounds = { x: 2040, y: 80, width: 1320, height: 880 };
     const displays = [

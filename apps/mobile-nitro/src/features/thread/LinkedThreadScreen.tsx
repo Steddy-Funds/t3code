@@ -5,6 +5,7 @@ import {
   type LinkedThreadTarget,
   linkedThreadFailure,
 } from "@t3tools/client-runtime/linked-thread";
+import { splitUserMessageQuotes } from "@t3tools/client-runtime/signed-message-ui";
 import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stopped-agents";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import {
@@ -34,13 +35,15 @@ import { Markdown } from "../markdown/Markdown.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { FiredMessageDetails, FiredViewChip, firedMessageWords } from "./FiredMessage.tsx";
 import { openThreadLink } from "./MessageMarkdown.tsx";
+import { QuoteCard } from "./QuoteCard.tsx";
 
 /** One feed entry, reading rows only: what needs the thread's environment is left out. */
-function LinkedThreadEntry(props: {
+export function LinkedThreadEntry(props: {
   readonly entry: ThreadFeedEntry;
   readonly target: LinkedThreadTarget;
 }) {
   const theme = useTheme();
+  const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const roster = useEnvironmentRoster(props.target.environmentId);
   const { entry, target } = props;
@@ -63,12 +66,21 @@ function LinkedThreadEntry(props: {
   }
   if (entry.type === "sent-message") return <Markdown text={entry.text} />;
   if (entry.type !== "message") return null;
-  const { fired } = resolveUserMessagePresentation(entry.message);
+  const viaRef = { environmentId: target.viaEnvironmentId, threadId: target.threadId };
+  const openLinkedRef = (ref: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+  }) =>
+    openThreadLink(navigation, viaRef, {
+      environmentId: ref.environmentId,
+      threadId: ref.threadId,
+    });
+  const presentation = resolveUserMessagePresentation(entry.message);
+  const { fired } = presentation;
   if (fired) {
     const words = firedMessageWords(fired.text);
     const pictureCount =
       entry.message.attachments?.filter((attachment) => attachment.type === "image").length ?? 0;
-    const viaRef = { environmentId: target.viaEnvironmentId, threadId: target.threadId };
     return (
       <View layout={{ alignSelf: "flex-end", alignItems: "flex-end", marginLeft: 40, gap: 6 }}>
         {words.trim().length > 0 ? (
@@ -93,36 +105,55 @@ function LinkedThreadEntry(props: {
           fired={fired}
           pictureCount={pictureCount}
           roster={roster}
-          onOpenFiredThread={(place) =>
-            openThreadLink(navigation, viaRef, {
-              environmentId: place.environmentId,
-              threadId: place.threadId,
-            })
-          }
+          onOpenFiredThread={openLinkedRef}
+          onOpenMessageRef={openLinkedRef}
         />
       </View>
     );
   }
+  if (entry.message.role === "user") {
+    const signedQuoteSplit = splitUserMessageQuotes(
+      entry.message.text,
+      entry.message.context?.records,
+    );
+    const text = signedQuoteSplit.text.trim();
+    if (text.length === 0 && signedQuoteSplit.quotes.length === 0) return null;
+    return (
+      <View layout={{ alignSelf: "flex-end", alignItems: "flex-end", marginLeft: 40, gap: 6 }}>
+        {presentation.attribution === "t3code" ? (
+          <Text fontSize={11} fontWeight="medium" color={theme.muted}>
+            {m(msg("Sent by T3 Code"))}
+          </Text>
+        ) : null}
+        <View
+          layout={{
+            gap: 8,
+            paddingLeft: 14,
+            paddingRight: 14,
+            paddingTop: 10,
+            paddingBottom: 10,
+          }}
+          style={{ background: theme.userBubble, cornerRadius: 18 }}
+        >
+          {text.length > 0 ? (
+            <Text fontSize={14} color={theme.userBubbleForeground} numberOfLines={0}>
+              {text}
+            </Text>
+          ) : null}
+          {signedQuoteSplit.quotes.map(({ record, start }) => (
+            <QuoteCard
+              key={`quote-${start}`}
+              environmentId={target.environmentId}
+              record={record}
+              onOpenMessageRef={openLinkedRef}
+            />
+          ))}
+        </View>
+      </View>
+    );
+  }
   if (entry.message.text.trim() === "") return null;
-  return entry.message.role === "user" ? (
-    <View
-      layout={{
-        alignSelf: "flex-end",
-        marginLeft: 40,
-        paddingLeft: 14,
-        paddingRight: 14,
-        paddingTop: 10,
-        paddingBottom: 10,
-      }}
-      style={{ background: theme.userBubble, cornerRadius: 18 }}
-    >
-      <Text fontSize={14} color={theme.userBubbleForeground} numberOfLines={0}>
-        {entry.message.text}
-      </Text>
-    </View>
-  ) : (
-    <Markdown text={entry.message.text} />
-  );
+  return <Markdown text={entry.message.text} />;
 }
 
 function FailureCard(props: {

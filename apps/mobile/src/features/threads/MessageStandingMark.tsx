@@ -705,7 +705,9 @@ export function FiredMessageDetails({
   const roster = useEnvironmentRoster(environmentId);
   const overrides = useEnvironmentOverrides(quote.source.environmentId);
   const liveOverride = overrides ? findOverrideForMessage(overrides.overrides, quote.source) : null;
+  const effectiveOverride = quote.overridden ?? overrideRecordSummary(liveOverride);
   const { display, removedKey } = resolveQuoteProofDisplay(quote, roster, { liveOverride });
+  const openReplacement = useOpenThreadLink(viaEnvironmentId);
 
   return (
     <>
@@ -735,14 +737,36 @@ export function FiredMessageDetails({
           onClose={() => setOpen(false)}
         />
       ) : null}
+      {effectiveOverride ? (
+        <Text className="font-t3-medium text-xs text-warning">
+          {effectiveOverride.how === "replaced" ? <T>Replaced</T> : <T>Withdrawn</T>}
+        </Text>
+      ) : null}
       <ProofMark
-        environmentId={environmentId}
+        environmentId={viaEnvironmentId}
         display={display}
         createdAt={quote.sentAt}
         signature={quote.signature}
-        override={quote.overridden ?? overrideRecordSummary(liveOverride)}
+        override={effectiveOverride}
         removedKey={removedKey}
       />
+      {effectiveOverride?.how === "replaced" && effectiveOverride.by ? (
+        <Pressable
+          accessibilityRole="link"
+          hitSlop={6}
+          onPress={() =>
+            openReplacement(
+              scopeThreadRef(effectiveOverride.by!.environmentId, effectiveOverride.by!.threadId),
+              null,
+              effectiveOverride.by!.messageId,
+            )
+          }
+        >
+          <Text className="font-t3-medium text-xs text-accent">
+            <T>See replacement</T>
+          </Text>
+        </Pressable>
+      ) : null}
     </>
   );
 }
@@ -765,7 +789,10 @@ function FiredDetailsSheet({
   const gt = useGT();
   const locale = useLocale();
   const insets = useSafeAreaInsets();
-  const openThreadLink = useOpenThreadLink(viaEnvironmentId);
+  const openThreadLink = useOpenThreadLink(
+    viaEnvironmentId,
+    fired.from.environmentId !== viaEnvironmentId ? [fired.from.environmentId] : [],
+  );
   const savedLabels = useSavedEnvironmentLabels();
   const via = fired.from.environmentId !== viaEnvironmentId ? viaEnvironmentId : null;
   const linkedLabels = useLinkedEnvironments(via, via ? [fired.from.environmentId] : []);

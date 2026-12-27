@@ -1,5 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
+import * as runtimeState from "@t3tools/client-runtime/state/runtime";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   ComposerContextId,
   DEFAULT_SERVER_SETTINGS,
@@ -20,8 +22,10 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { environmentPresentations } from "../../state/presentation";
 import { identityEnvironment, serverEnvironment } from "../../state/server";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { LinkedThreadEntry } from "../threads/LinkedThreadSheet";
 import { FiredMessageDetails } from "../threads/MessageStandingMark";
 import {
   ThreadInspectorNavigationContext,
@@ -316,6 +320,265 @@ describe("mobile fired message helpers and sheets", () => {
       });
     } finally {
       finishThreadMessageJump(scopedThreadKey(REMOTE_ENV_ID, THREAD_ID));
+      await act(async () => root.unmount());
+      registry.dispose();
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("resolves peer link names asynchronously before opening a linked fired thread on a cold connection", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const registry = AtomRegistry.make();
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const opened: ThreadInspectorTarget[] = [];
+    const linkedCapableConfig = {
+      environment: { capabilities: { signedMessages: true, peerLinks: true } },
+      settings: DEFAULT_SERVER_SETTINGS,
+    } as unknown as ServerConfig;
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockReturnValue(Atom.make(linkedCapableConfig));
+    using _roster = vi.spyOn(identityEnvironment, "rosterValue").mockReturnValue(Atom.make(ROSTER));
+    using _overrides = vi
+      .spyOn(identityEnvironment, "overridesValue")
+      .mockReturnValue(Atom.make(null));
+    using _presentations = vi
+      .spyOn(environmentPresentations, "presentationAtom")
+      .mockImplementation((envId: EnvironmentId) =>
+        Atom.make(
+          envId === ENV_ID
+            ? ({
+                connection: { phase: "connected" },
+                serverConfig: linkedCapableConfig,
+              } as never)
+            : null,
+        ),
+      );
+    let resolveLinks!: (value: {
+      readonly _tag: "Success";
+      readonly value: {
+        readonly links: ReadonlyArray<{
+          readonly environmentId: EnvironmentId;
+          readonly label: string;
+        }>;
+      };
+    }) => void;
+    const pendingLinks = new Promise<{
+      readonly _tag: "Success";
+      readonly value: {
+        readonly links: ReadonlyArray<{
+          readonly environmentId: EnvironmentId;
+          readonly label: string;
+        }>;
+      };
+    }>((resolve) => {
+      resolveLinks = resolve;
+    });
+    using _query = vi
+      .spyOn(runtimeState, "executeAtomQuery")
+      .mockReturnValue(pendingLinks as never);
+
+    const replacementMsgId = MessageId.make("msg-replacement-1");
+    const replacementThreadId = ThreadId.make("thread-replacement-1");
+    const record: QuoteContextRecord = {
+      version: 1,
+      contextId: ComposerContextId.make("quote_cold_peer"),
+      kind: "quote",
+      label: "Message",
+      request: { messageId: MSG_ID },
+      quote: {
+        found: "original",
+        source: { environmentId: REMOTE_ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+        text: "Move this to the other machine.",
+        author: { createdBy: "user" },
+        signer: { person: "Mara Vance", github: ["maravance"], role: "person" },
+        sentAt: "2026-12-26T18:10:00.000Z",
+        laterFromSigner: { signed: 0, unsigned: 0 },
+        overridden: {
+          how: "replaced",
+          at: "2026-12-26T18:12:00.000Z",
+          by: {
+            environmentId: ENV_ID,
+            threadId: replacementThreadId,
+            messageId: replacementMsgId,
+          },
+        },
+        signature: {
+          statement: {
+            version: 1,
+            signers: ["github:maravance"],
+            to: { environmentId: REMOTE_ENV_ID, threadId: THREAD_ID },
+            id: MSG_ID,
+            date: "2026-12-26T18:10:00.000Z",
+            kind: "message",
+            files: [],
+          },
+          armored: "-----BEGIN PGP SIGNATURE-----\nfake\n-----END PGP SIGNATURE-----",
+          fingerprint: "AABBCCDDEEFF00112233445566778899AABBCCDD",
+          verdict: { is: "valid" },
+          checkedAt: "2026-12-26T18:10:01.000Z",
+        },
+      },
+      fired: {
+        by: { environmentId: REMOTE_ENV_ID, threadId: THREAD_ID, title: "Remote fire" },
+        deliveryId: FireDeliveryId.make("del-cold-peer"),
+        screenshots: { passed: 0, of: 2 },
+        leftOut: [
+          { name: "window-1.png", sha256: "a".repeat(64) },
+          { name: "window-2.png", sha256: "b".repeat(64) },
+        ],
+      },
+    };
+    const { fired } = resolveUserMessagePresentation({
+      role: "user",
+      createdBy: "agent",
+      text: "[Message](t3-context://v1/quote/quote_cold_peer)",
+      context: { records: [record] },
+    });
+
+    try {
+      await act(async () => {
+        root.render(
+          <RegistryContext value={registry}>
+            <AppearancePreferencesProvider>
+              <ThreadInspectorNavigationContext value={(target) => opened.push(target)}>
+                <FiredMessageDetails environmentId={ENV_ID} fired={fired!} pictureCount={0} />
+              </ThreadInspectorNavigationContext>
+            </AppearancePreferencesProvider>
+          </RegistryContext>,
+        );
+      });
+
+      expect(container.textContent).toContain("Replaced");
+      const seeReplacement = Array.from(container.querySelectorAll('[role="link"]')).find((node) =>
+        node.textContent?.includes("See replacement"),
+      );
+      expect(seeReplacement).toBeDefined();
+      await act(async () => {
+        seeReplacement!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(opened.at(-1)).toMatchObject({
+        type: "thread",
+        environmentId: ENV_ID,
+        threadId: replacementThreadId,
+      });
+
+      const trigger = container.querySelector('[role="button"][aria-label="Fire and forget"]');
+      await act(async () => {
+        trigger!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      const sheet = container.querySelector("[data-form-sheet]")!;
+      const leftOutButton = Array.from(sheet.querySelectorAll('[role="button"]')).find((node) =>
+        node.textContent?.includes("Screenshots: 2 of 2 left out"),
+      );
+      expect(leftOutButton).toBeDefined();
+      const beforeTapCount = opened.length;
+      await act(async () => {
+        leftOutButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      expect(opened).toHaveLength(beforeTapCount);
+
+      await act(async () => {
+        resolveLinks({
+          _tag: "Success",
+          value: { links: [{ environmentId: REMOTE_ENV_ID, label: "Office Mac" }] },
+        });
+        await Promise.resolve();
+      });
+
+      expect(opened.at(-1)).toEqual({
+        type: "linkedThread",
+        environmentId: REMOTE_ENV_ID,
+        threadId: THREAD_ID,
+        linked: {
+          viaEnvironmentId: ENV_ID,
+          label: "Office Mac",
+          title: "Remote fire",
+        },
+      });
+    } finally {
+      finishThreadMessageJump(scopedThreadKey(REMOTE_ENV_ID, THREAD_ID));
+      finishThreadMessageJump(scopedThreadKey(ENV_ID, replacementThreadId));
+      await act(async () => root.unmount());
+      registry.dispose();
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("renders unsigned and unknown-key deliveries as QuoteCards instead of raw quote links in LinkedThreadEntry", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const registry = AtomRegistry.make();
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockReturnValue(Atom.make(SIGNED_MESSAGES_CONFIG));
+    using _roster = vi.spyOn(identityEnvironment, "rosterValue").mockReturnValue(Atom.make(ROSTER));
+    using _overrides = vi
+      .spyOn(identityEnvironment, "overridesValue")
+      .mockReturnValue(Atom.make(null));
+
+    const unknownKeyRecord: QuoteContextRecord = {
+      version: 1,
+      contextId: ComposerContextId.make("quote_unknown_key"),
+      kind: "quote",
+      label: "Quote msg-unknown",
+      request: { messageId: MSG_ID },
+      quote: {
+        found: "not_found",
+        text: "Please check this change.",
+        claimed: { environmentId: REMOTE_ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+      },
+    };
+    const unknownEntry: Extract<ThreadFeedEntry, { type: "message" }> = {
+      type: "message",
+      id: "linked-unknown-key",
+      createdAt: "2026-12-26T18:15:00.000Z",
+      message: {
+        id: MessageId.make("msg-linked-unknown"),
+        role: "user",
+        createdBy: "agent",
+        runId: null,
+        visibility: "local",
+        sourceThreadId: THREAD_ID,
+        text: "Screenshots: 2 of 3 left out\n[Quote msg-unknown](t3-context://v1/quote/quote_unknown_key)",
+        createdAt: "2026-12-26T18:15:00.000Z",
+        updatedAt: "2026-12-26T18:15:00.000Z",
+        streaming: false,
+        attachments: [],
+        context: { version: 1, records: [unknownKeyRecord] },
+      },
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          <RegistryContext value={registry}>
+            <AppearancePreferencesProvider>
+              <LinkedThreadEntry
+                entry={unknownEntry}
+                target={{
+                  viaEnvironmentId: ENV_ID,
+                  environmentId: REMOTE_ENV_ID,
+                  threadId: THREAD_ID,
+                  label: "Office Mac",
+                  title: "Linked target",
+                }}
+              />
+            </AppearancePreferencesProvider>
+          </RegistryContext>,
+        );
+      });
+
+      const rendered = container.textContent ?? "";
+      expect(rendered).toContain("Quote cannot be found");
+      expect(rendered).toContain("Please check this change.");
+      expect(rendered).not.toContain("t3-context://");
+      expect(rendered).not.toContain("Fire and forget");
+    } finally {
       await act(async () => root.unmount());
       registry.dispose();
       container.remove();

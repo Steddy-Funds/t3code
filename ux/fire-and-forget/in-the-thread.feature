@@ -18,8 +18,10 @@ Feature: A fired message in the thread that got it
   Code: apps/mobile/src/features/fire-and-forget/firedMessage.ts
   Code: apps/mobile/src/features/threads/LinkedThreadSheet.tsx
   Code: apps/mobile/src/features/threads/MessageStandingMark.tsx
+  Code: apps/mobile/src/features/threads/QuoteCard.tsx
   Code: apps/mobile/src/features/threads/ThreadFeed.tsx
   Code: apps/mobile/src/features/threads/ThreadQueueControl.tsx
+  Code: apps/mobile/src/features/threads/useOpenThreadLink.ts
   Code: apps/mobile-nitro/src/features/thread/FiredMessage.tsx
   Code: apps/mobile-nitro/src/features/thread/LinkedThreadScreen.tsx
   Code: apps/mobile-nitro/src/features/thread/QueueSheet.tsx

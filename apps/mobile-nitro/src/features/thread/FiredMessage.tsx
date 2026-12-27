@@ -386,13 +386,14 @@ export function FiredMessageDetails(props: {
   const { quote } = fired;
   const overrides = useEnvironmentOverrides(quote.source.environmentId);
   const liveOverride = overrides ? findOverrideForMessage(overrides.overrides, quote.source) : null;
+  const effectiveOverride = quote.overridden ?? overrideRecordSummary(liveOverride);
   const { display, removedKey } = resolveQuoteProofDisplay(quote, roster, { liveOverride });
   const machine = useMachineName(fired.from.environmentId, viaEnvironmentId);
   const { leftOut, total } = firedScreenshotsLeftOut(fired, pictureCount);
   const signed = signedSummary(display, fired, m);
 
   return (
-    <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+    <View layout={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
       <Pressable
         onPress={() =>
           presentFiredSheet(
@@ -432,7 +433,7 @@ export function FiredMessageDetails(props: {
               display,
               createdAt: quote.sentAt,
               signature: quote.signature,
-              override: quote.overridden ?? overrideRecordSummary(liveOverride),
+              override: effectiveOverride,
               removedKey,
               onOpenMessageRef: props.onOpenMessageRef,
             })
@@ -446,6 +447,11 @@ export function FiredMessageDetails(props: {
             height: 28,
           }}
         >
+          {effectiveOverride ? (
+            <Text fontSize={12} fontWeight="medium" color={theme.warning}>
+              {effectiveOverride.how === "replaced" ? m(msg("Replaced")) : m(msg("Withdrawn"))}
+            </Text>
+          ) : null}
           <Icon
             name={standingSymbolName(display.effectiveStanding)}
             size={13}
@@ -456,6 +462,16 @@ export function FiredMessageDetails(props: {
               {m(msg("Bad signature"))}
             </Text>
           ) : null}
+        </Pressable>
+      ) : null}
+      {effectiveOverride?.how === "replaced" && effectiveOverride.by && props.onOpenMessageRef ? (
+        <Pressable
+          onPress={() => props.onOpenMessageRef?.(effectiveOverride.by!)}
+          layout={{ paddingLeft: 4, paddingRight: 4, height: 28, justifyContent: "center" }}
+        >
+          <Text fontSize={12} fontWeight="medium" color={theme.primaryText}>
+            {m(msg("See replacement"))}
+          </Text>
         </Pressable>
       ) : null}
     </View>

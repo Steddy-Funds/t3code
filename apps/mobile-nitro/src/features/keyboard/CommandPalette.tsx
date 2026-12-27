@@ -80,6 +80,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { useThreadHasArtifacts } from "../thread/threadArtifacts.ts";
 import { useCanMoveThreadWorkspace } from "../thread/useThreadWorkspace.ts";
 import { pickTriageEnvironment } from "../triage/triageTarget.ts";
 import { startTriage } from "../triage/useStartTriage.ts";
@@ -323,6 +324,7 @@ function OpenCommandPaletteContent() {
       ? environmentThreadShells.quietThreadShellAtom(activeThreadRef)
       : NO_THREAD_SHELL,
   );
+  const hasArtifacts = useThreadHasArtifacts(activeThreadRef);
   const connectedEnvironments = useMemo(
     () => presentations.filter((entry) => entry.connection.phase === "connected"),
     [presentations],
@@ -585,6 +587,15 @@ function OpenCommandPaletteContent() {
           run: () => void changeThreadPromotion(activeThreadRef, promotion.id),
         });
       }
+      if (hasArtifacts) {
+        actions.push({
+          key: "artifacts",
+          kind: "action",
+          title: m(msg({ context: "noun, a thread's record and notes" })`Artifacts`),
+          searchTerms: ["artifacts", "record", "notes", "decisions"],
+          run: () => openTabDetail("Chats", "ThreadArtifacts", activeThreadRef),
+        });
+      }
       if (shareWithGuestAllowed) {
         actions.push({
           key: "shareWithGuest",
@@ -690,6 +701,7 @@ function OpenCommandPaletteContent() {
     canUseSandbox,
     sandboxed,
     shareWithGuestAllowed,
+    hasArtifacts,
     canTriage,
     labelByEnvironmentId,
     m,

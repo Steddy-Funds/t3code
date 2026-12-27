@@ -209,6 +209,17 @@ export type DetailRoutes = AddProjectRoutes & {
     /** A 1-based line the source opens at, selected, as a markdown file link names it. */
     readonly line?: number;
   };
+  ThreadArtifacts: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ThreadArtifact: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly note?: string;
+  };
+  ThreadArtifactHistory: DetailRoutes["ThreadArtifact"] & { readonly all?: true };
+  ThreadArtifactVersion: DetailRoutes["ThreadArtifact"] & {
+    readonly version: string;
+    readonly at: string;
+  };
   /** A file attached to one of the thread's messages. */
   ThreadAttachment: {
     readonly environmentId: EnvironmentId;

@@ -16,6 +16,7 @@ import {
   effectivePinClass,
   EnvironmentId,
   isBackgroundedThread,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -34,6 +35,7 @@ import {
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import { useThreadHasArtifacts } from "./threadArtifacts";
 import { EDIT_PIN_CLASSES_ACTION, threadPinMenu } from "./threadPinMenu";
 import { useThreadListShelfPreferences } from "./use-thread-list-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
@@ -93,6 +95,11 @@ export function ThreadHeader(props: {
   const sandboxed = useOpenThreadSandboxed(
     props.thread && !props.draft ? scopeThreadRef(environmentId, props.thread.id) : null,
   );
+  const threadRef =
+    props.draft || !props.gitControls.threadId
+      ? null
+      : scopeThreadRef(environmentId, ThreadId.make(String(props.gitControls.threadId)));
+  const hasArtifacts = useThreadHasArtifacts(threadRef);
   const triage = useThreadListActions();
   const [customFor, setCustomFor] = useState<string | null>(null);
   const listNow = useThreadListNow(thread ? [thread] : []);
@@ -238,7 +245,19 @@ export function ThreadHeader(props: {
         onPress: () => copyTextWithHaptic(branch, { target: "branch" }),
       });
   }
+  const artifactItems: AppBarMenuItem[] =
+    threadRef !== null && hasArtifacts
+      ? [
+          {
+            id: "artifacts",
+            title: gt({ context: "noun, a thread's record and notes" })`Artifacts`,
+            icon: "doc.text",
+            onPress: () => navigation.navigate("ThreadArtifacts", threadRef),
+          },
+        ]
+      : [];
   const titleMenu = [
+    { id: "artifacts-group", inline: true, items: artifactItems },
     { id: "triage", inline: true, items: triageItems },
     { id: "place", inline: true, items: placeItems },
     { id: "edit", inline: true, items: editItems },

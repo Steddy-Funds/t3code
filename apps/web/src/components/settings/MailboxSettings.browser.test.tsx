@@ -924,7 +924,7 @@ describe("mail notification devices", () => {
     },
   } as const;
 
-  it("offers browser push only with no enabled devices, and hides the owner key controls", async () => {
+  it("offers browser push only with no enabled devices while keeping the key button locked", async () => {
     const harness = createSettingsHarness([
       { ...session, scopes: [...session.scopes, AuthAccessWriteScope] },
     ]);
@@ -934,7 +934,7 @@ describe("mail notification devices", () => {
     const browser = screen.getByRole("heading", { name: "Notify me" });
     await expect.element(toggle).toBeChecked();
     await expect.element(screen.getByText("Needs a key")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Add Apple push key" }).query()).toBeNull();
+    await expect.element(screen.getByRole("button", { name: "Add Apple push key" })).toBeDisabled();
     expect(browser.query()).toBeNull();
     await userEvent.click(toggle);
     await expect.element(toggle).not.toBeChecked();
@@ -979,7 +979,7 @@ describe("mail notification devices", () => {
     await expect.element(screen.getByText("The mailbox machine can't be reached.")).toBeVisible();
   });
 
-  it("explains why a read-only connection cannot toggle a device", async () => {
+  it("explains why a read-only connection cannot toggle a device and shows no key controls", async () => {
     const harness = createSettingsHarness([
       { ...session, scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] },
     ]);
@@ -989,6 +989,107 @@ describe("mail notification devices", () => {
     await expect
       .element(screen.getByText("This connection can't change notifications on this machine."))
       .toBeVisible();
+    expect(screen.getByRole("button", { name: "Add Apple push key" }).query()).toBeNull();
+  });
+
+  it("shows Add and Replace Apple push key disabled with a reason when a required permission is missing, enabled with all three, and hidden on read-only views", async () => {
+    const reason =
+      "This connection can't change the Apple push key on this machine. Open T3 Code on the mailbox machine or use a full-access connection.";
+
+    const missingProviders = createSettingsHarness([
+      {
+        ...session,
+        scopes: [AuthOrchestrationReadScope, AuthSettingsWriteScope, AuthAccessWriteScope],
+        notifications: { hasApnsKey: false, devices: [] },
+      },
+    ]);
+    {
+      using _http = missingProviders.installHttp();
+      await using screen = await renderMailboxSettings(missingProviders);
+      await expect
+        .element(screen.getByRole("button", { name: "Add Apple push key" }))
+        .toBeDisabled();
+      const locked = screen.getByRole("group", { name: "Notification devices" });
+      await expect.element(locked).toHaveAttribute("aria-disabled", "true");
+      await expect.element(locked).toHaveAttribute("aria-description", reason);
+      await expect.element(screen.getByText(reason)).toBeVisible();
+    }
+
+    const missingSettingsReplace = createSettingsHarness([
+      {
+        ...session,
+        scopes: [AuthOrchestrationReadScope, AuthAccessWriteScope, AuthProvidersManageScope],
+        notifications: { hasApnsKey: true, devices: [] },
+      },
+    ]);
+    {
+      using _http = missingSettingsReplace.installHttp();
+      await using screen = await renderMailboxSettings(missingSettingsReplace);
+      await expect
+        .element(screen.getByRole("button", { name: "Replace Apple push key" }))
+        .toBeDisabled();
+      expect(screen.getByRole("button", { name: "Remove Apple push key" }).query()).toBeNull();
+      const locked = screen.getByRole("group", { name: "Notification devices" });
+      await expect.element(locked).toHaveAttribute("aria-disabled", "true");
+      await expect.element(locked).toHaveAttribute("aria-description", reason);
+      await expect.element(screen.getByText(reason)).toBeVisible();
+    }
+
+    const readOnlyEmpty = createSettingsHarness([
+      {
+        ...session,
+        scopes: [AuthOrchestrationReadScope],
+        notifications: { hasApnsKey: true, devices: [] },
+      },
+    ]);
+    {
+      using _http = readOnlyEmpty.installHttp();
+      await using screen = await renderMailboxSettings(readOnlyEmpty);
+      expect(screen.getByRole("heading", { name: "Notification devices" }).query()).toBeNull();
+      expect(screen.getByRole("button", { name: "Replace Apple push key" }).query()).toBeNull();
+    }
+
+    const readOnlyWithDevice = createSettingsHarness([
+      {
+        ...session,
+        scopes: [AuthOrchestrationReadScope],
+        notifications: { ...session.notifications, hasApnsKey: true },
+      },
+    ]);
+    {
+      using _http = readOnlyWithDevice.installHttp();
+      await using screen = await renderMailboxSettings(readOnlyWithDevice);
+      await expect.element(screen.getByRole("switch", { name: "Phone" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Replace Apple push key" }).query()).toBeNull();
+      expect(screen.getByText(reason).query()).toBeNull();
+    }
+
+    const fullAccess = createSettingsHarness([
+      {
+        ...session,
+        scopes: [
+          AuthOrchestrationReadScope,
+          AuthSettingsWriteScope,
+          AuthAccessWriteScope,
+          AuthProvidersManageScope,
+        ],
+        notifications: { hasApnsKey: true, devices: [] },
+      },
+    ]);
+    {
+      using _http = fullAccess.installHttp();
+      await using screen = await renderMailboxSettings(fullAccess);
+      const replace = screen.getByRole("button", { name: "Replace Apple push key" });
+      await expect.element(replace).toBeEnabled();
+      await expect
+        .element(screen.getByRole("button", { name: "Remove Apple push key" }))
+        .toBeEnabled();
+      expect(screen.getByText(reason).query()).toBeNull();
+      await userEvent.click(replace);
+      await expect
+        .element(page.getByRole("heading", { name: "Replace Apple push key" }))
+        .toBeVisible();
+    }
   });
 
   it("retries registration after 1, 2 and 4 seconds and reports a lock before the row arrives", async () => {

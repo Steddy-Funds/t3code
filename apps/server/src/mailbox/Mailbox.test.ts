@@ -1,5 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  EnvironmentId,
+  MessageId,
+  ThreadId,
   type MailFile,
   MailFileHash,
   MailFileName,
@@ -366,6 +369,57 @@ describe("announcing a mail across a restart", () => {
 });
 
 describe("what the user sends", () => {
+  it.effect("stops legacy couriers at a signed row and compares both proofs on retry", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals } = yield* withOpenMail;
+      const row = says("signed", words("Signed")).mails[0];
+      const signature = {
+        statement: {
+          version: 1,
+          kind: "mail-reply",
+          signers: ["github:reader"],
+          to: { environmentId: EnvironmentId.make("sender"), threadId: ThreadId.make("original") },
+          id: MessageId.make(`mail-reply:${row.messageId}`),
+          date: at("10:00:00"),
+          files: [],
+        },
+        armored: "opaque proof",
+      } as const;
+      const proof = {
+        ...row,
+        signature,
+        policySignature: { ...signature, armored: "private proof" },
+      };
+      const send = (input: typeof row) => mailbox.reply({ surface: "web", mails: [input] });
+      yield* mailbox.reply(says("one", words("One")));
+      const held = yield* send(proof);
+      assert.deepStrictEqual(yield* send(proof), held);
+      for (const changed of [
+        row,
+        { ...proof, signature: proof.policySignature },
+        { ...proof, policySignature: signature },
+      ]) {
+        assert.equal((yield* send(changed).pipe(Effect.flip))._tag, "MailMessageIdReusedError");
+      }
+      yield* mailbox.reply(says("three", words("Three")));
+      yield* TestClock.adjust("10 seconds");
+      const first = (yield* arrivals.answers(asked())).mails[0]!.messages;
+      assert.deepStrictEqual(
+        first.map((message) => message.reply.text),
+        ["One"],
+      );
+      const next = asked(first[0]!.seq);
+      assert.deepStrictEqual((yield* arrivals.answers(next)).mails, []);
+      const news = (yield* arrivals.answers({ ...next, takesSignatures: true })).mails[0]!.messages;
+      assert.deepStrictEqual(
+        news.map((message) => message.reply.text),
+        ["Signed", "Three"],
+      );
+      assert.deepStrictEqual(news[0]!.signature, signature);
+      assert.isFalse(Object.hasOwn(news[0]!, "policySignature"));
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("leaves after the ten seconds of Undo, to the key's holder only", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals } = yield* withOpenMail;

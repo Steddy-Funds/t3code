@@ -305,6 +305,24 @@ it.effect(
     }).pipe(Effect.provide(services)),
 );
 
+it.effect("a held submission becomes valid on admission after its signing key is pinned", () =>
+  Effect.gen(function* () {
+    const a = yield* key("ash");
+    const check = yield* Check.SignatureCheck;
+    const roster = yield* Roster.IdentityRoster;
+    yield* clock(10);
+    const sig = yield* signed(a, { kind: "mail-reply" });
+    const pending = { pendingAdmission: true };
+    expect((yield* check.check(sig, text, pending)).verdict.is).toBe("unknown_key");
+    yield* roster.pinFirst(a);
+    expect((yield* check.check(sig, text, pending)).verdict.is).toBe("valid");
+    const sql = yield* SqlClient.SqlClient;
+    expect(
+      yield* sql`SELECT verdict_is, json_extract(verdict_json, '$.is') AS verdict FROM signed_messages`,
+    ).toEqual([{ verdict_is: "valid", verdict: "valid" }]);
+  }).pipe(Effect.provide(services)),
+);
+
 it.effect("a missing or failing attachment leaves the row pending for the next recheck", () =>
   Effect.gen(function* () {
     const a = yield* key("ash");

@@ -126,3 +126,10 @@ it("keeps a recorded note and transcript when offline, but a refusal waits for R
     transcriptionModel: "configured",
   });
 });
+
+it("keeps a signing refusal visible even when the phone disconnects", () => {
+  const error = { _tag: "MessageSigningFailedError", message: "Unlock the key" };
+  const failed = fireQueueFailure(restart(siri), error, false, mSource);
+  expect(failed.status).toBe("failed");
+  expect(failed.text).toBe(siri.text);
+});

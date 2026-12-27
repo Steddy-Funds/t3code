@@ -2479,7 +2479,7 @@ describe("signed mailbox replies", () => {
           [
             { is: "bad", why: "context_changed" },
             { is: "bad", why: "wrong_address" },
-            { is: "bad", why: "context_changed" },
+            { is: "bad", why: "mismatch" },
           ],
         );
       }),

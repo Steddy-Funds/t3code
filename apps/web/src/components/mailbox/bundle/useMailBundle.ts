@@ -1103,12 +1103,18 @@ export function useMailBundle(
     });
   };
 
+  const [failed, setFailed] = useState<{
+    readonly message: string;
+    readonly mode: "normal" | "yes_all";
+    readonly snapshot: BundleSendSnapshot;
+  } | null>(null);
   const send = useStableCallback(
     async (
       text: string,
       mode: "normal" | "yes_all" = "normal",
       snapshot?: BundleSendSnapshot,
       offscreenSaved: boolean = true,
+      sendUnsigned: boolean = false,
     ) => {
       if (!mountedRef.current) {
         toastLeftBeforeSending({ title: bundle.title, areWordsKept: offscreenSaved });
@@ -1200,15 +1206,19 @@ export function useMailBundle(
       const allStayOpen = built.entries.every(({ mail, reply }) =>
         isPolicyOnlyReply(mail.messages, reply),
       );
-      settle(
-        await sendMailBatch({
-          environmentId,
-          bundleId: bundle.id,
-          entries: built.entries,
-          label: chipLabel,
-        }),
-        allStayOpen,
-      );
+      setFailed(null);
+      const result = await sendMailBatch({
+        environmentId,
+        bundleId: bundle.id,
+        entries: built.entries,
+        label: chipLabel,
+        sendUnsigned,
+      });
+      if (result.state === "signing_failed") {
+        setFailed({ message: result.message, mode, snapshot: snapshot ?? captureSendSnapshot() });
+        return;
+      }
+      settle(result, allStayOpen);
     },
   );
 
@@ -1242,6 +1252,13 @@ export function useMailBundle(
   return {
     environmentId,
     bundle,
+    signing: {
+      error: failed?.message,
+      retry: (unsigned: boolean) => {
+        if (failed) void send(composerText, failed.mode, failed.snapshot, true, unsigned);
+      },
+      dismiss: () => setFailed(null),
+    },
     rows,
     allLoaded,
     hasLoadedOnce,

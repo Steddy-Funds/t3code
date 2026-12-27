@@ -6,6 +6,7 @@ import {
   signatureProblemMessage,
   unsignedSourceMessage,
   type MessageStandingDisplay,
+  signedBodyText,
 } from "@t3tools/client-runtime/signed-message-ui";
 import type {
   ClientSurface,
@@ -221,7 +222,7 @@ export function ProofDetailsContent({
     void runLocalMessageCheck({
       ref: messageRef,
       statement: signature.statement,
-      text,
+      text: signedBodyText(text, signature),
       armored: signature.armored,
     }).then(
       () => {

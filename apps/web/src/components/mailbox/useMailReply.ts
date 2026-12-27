@@ -168,23 +168,43 @@ export function useMailReply(
       });
     }
   };
-  const send = useStableCallback(async (text: string, seen: number, chip?: MailChip) => {
-    if (!isMountedRef.current) {
-      toastLeftBeforeSending({ title: mail.title, areWordsKept: true });
-      return;
-    }
-    const { action: _ignoredAction, ...latest } = openMailReply(
-      readMailDraft(ref, mail),
-      answerableQuestions,
-    );
-    const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
-    if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
-    const newest = newestAgentSeq(mail.messages);
-    if (seen < newest) return tellMovedOn(newest);
-    settle(await sendMailReply(ref, mail, seen, typed), isPolicyOnlyReply(messages, typed));
-  });
+  const [failed, setFailed] = useState<{
+    readonly message: string;
+    readonly seen: number;
+    readonly chip: MailChip | undefined;
+  } | null>(null);
+  const send = useStableCallback(
+    async (text: string, seen: number, chip?: MailChip, sendUnsigned: boolean = false) => {
+      if (!isMountedRef.current) {
+        toastLeftBeforeSending({ title: mail.title, areWordsKept: true });
+        return;
+      }
+      const { action: _ignoredAction, ...latest } = openMailReply(
+        readMailDraft(ref, mail),
+        answerableQuestions,
+      );
+      const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
+      if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
+      const newest = newestAgentSeq(mail.messages);
+      if (seen < newest) return tellMovedOn(newest);
+      setFailed(null);
+      const result = await sendMailReply(ref, mail, seen, typed, sendUnsigned);
+      if (result.state === "signing_failed") {
+        setFailed({ message: result.message, seen, chip });
+        return;
+      }
+      settle(result, isPolicyOnlyReply(messages, typed));
+    },
+  );
 
   return {
+    signing: {
+      error: failed?.message,
+      retry: (unsigned: boolean) => {
+        if (failed) void send(reply.text, failed.seen, failed.chip, unsigned);
+      },
+      dismiss: () => setFailed(null),
+    },
     mailRef: ref,
     mail,
     agent,

@@ -579,7 +579,7 @@ const resolveAnswersForMessage = (input: {
   const peerById = new Map(
     (peerAnswers ?? []).map((candidate) => [candidate.messageId as string, candidate]),
   );
-  const statementAnswers = message.signature?.statement.answers;
+  const statementAnswers = conversationAnswers(message.signature?.statement);
   if (statementAnswers !== undefined && statementAnswers.length > 0) {
     return statementAnswers.map((answer): QuotedAnswer => {
       const answeredMessage = messageById.get(answer.id);
@@ -664,12 +664,15 @@ const resolveAnswersForMessage = (input: {
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
+const conversationAnswers = (statement: FoundSignedBlock["statement"] | undefined) =>
+  statement?.kind === "mail-reply" ? undefined : statement?.answers;
+
 const resolveAnswersFromBlock = (
   block: Pick<FoundSignedBlock, "statement">,
   localEnvId: EnvironmentId,
   peerAnswers?: ReadonlyArray<PeerAttestedQuoteAnswer>,
 ): ReadonlyArray<QuotedAnswer> => {
-  const answers = block.statement.answers;
+  const answers = conversationAnswers(block.statement);
   if (answers === undefined || answers.length === 0) return [];
   const peersById = new Map<string, PeerAttestedQuoteAnswer[]>();
   for (const candidate of peerAnswers ?? []) {
@@ -738,7 +741,7 @@ export const renderMessageBlock = Effect.fn("QuoteResolver.renderMessageBlock")(
       signedBlock.render(
         {
           statement: signature.statement,
-          text: message.text,
+          text: signature.signedText ?? message.text,
           armored: signature.armored,
         },
         format,
@@ -1023,7 +1026,7 @@ const make = Effect.gen(function* () {
       let answerMessages: ReadonlyArray<OrchestrationV2ConversationMessage> = [];
       let answerTurnItems: ReadonlyArray<OrchestrationV2TurnItem> = [];
       let itemIdByMessageId: ReadonlyMap<string, string> = new Map();
-      const statementAnswers = input.message.signature?.statement.answers;
+      const statementAnswers = conversationAnswers(input.message.signature?.statement);
       if (statementAnswers !== undefined && statementAnswers.length > 0) {
         const answerIds = statementAnswers.map((answer) => MessageId.make(answer.id));
         const loadedAnswers = yield* threads
@@ -1089,10 +1092,11 @@ const make = Effect.gen(function* () {
         input.message.signature.statement.sent !== undefined
           ? input.message.signature.statement.sent
           : DateTime.formatIso(input.message.createdAt);
+      const text = input.message.signature?.signedText ?? input.message.text;
       return {
         found: "original",
         source,
-        text: input.message.text,
+        text,
         author: {
           createdBy: input.message.createdBy,
           ...(input.message.senderThreadId === undefined
@@ -1113,7 +1117,7 @@ const make = Effect.gen(function* () {
         ...(overridden === undefined ? {} : { overridden }),
         laterFromSigner,
         ...(chips.length > 0 ? { chips } : {}),
-        ...(input.carriedText !== undefined && input.carriedText !== input.message.text
+        ...(input.carriedText !== undefined && input.carriedText !== text
           ? { carriedText: input.carriedText }
           : {}),
       };
@@ -1231,7 +1235,7 @@ const make = Effect.gen(function* () {
         const resolveReverifiedAnswers = (
           statement: FoundSignedBlock["statement"],
         ): ReadonlyArray<QuotedAnswer> => {
-          const statementAnswers = statement.answers;
+          const statementAnswers = conversationAnswers(statement);
           if (statementAnswers === undefined || statementAnswers.length === 0) return [];
           const candidateAnswers: PeerAttestedQuoteAnswer[] = [
             ...(carriedQuote.answers ?? [])
@@ -1740,8 +1744,9 @@ const make = Effect.gen(function* () {
 
       const remoteAnswers: PeerAttestedQuoteAnswer[] = [...(input.peerAnswers ?? [])];
       const haveAnswerIds = new Set(remoteAnswers.map((answer) => answer.messageId as string));
-      if (parsed?.statement.answers !== undefined && parsed.statement.answers.length > 0) {
-        const missingIds = parsed.statement.answers
+      const answers = conversationAnswers(parsed?.statement);
+      if (answers !== undefined && answers.length > 0) {
+        const missingIds = answers
           .map((answer) => answer.id)
           .filter((id) => !haveAnswerIds.has(id));
         if (missingIds.length > 0) {
@@ -2658,7 +2663,7 @@ const make = Effect.gen(function* () {
       const quote = record.quote;
       if (quote === undefined || quote.found === "not_found") continue;
       if (quote.signature === undefined) continue;
-      const statementAnswers = quote.signature.statement.answers ?? [];
+      const statementAnswers = conversationAnswers(quote.signature.statement) ?? [];
       if (statementAnswers.length === 0) continue;
       if (quote.source.environmentId === localEnvId) {
         const set = byThread.get(quote.source.threadId) ?? new Set<MessageId>();

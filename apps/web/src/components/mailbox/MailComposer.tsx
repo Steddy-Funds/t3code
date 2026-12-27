@@ -1,3 +1,4 @@
+import { MailSigningBanner } from "./MailSigningBanner";
 import { useAtomValue } from "@effect/atom-react";
 import { mailPanelForReply } from "@t3tools/client-runtime/state/composer-panel";
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
@@ -207,6 +208,11 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       ) : null}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
+          <MailSigningBanner
+            environmentId={mailRef.environmentId}
+            mails={[control.mail]}
+            signing={control.signing}
+          />
           <MailCommentStrip>{questionCount}</MailCommentStrip>
           <div className={composerMainSurfaceClassName()}>
             <form

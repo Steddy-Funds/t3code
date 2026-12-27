@@ -1,9 +1,19 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
+import { MarkedText, translatableMessage } from "../errors/translatable.ts";
+import type {
+  ActiveSigningKey,
+  MessageSigner,
+  MessageSignOptions,
+} from "../platform/messageSigner.ts";
 import * as Base64 from "effect/encoding/Base64";
 import * as Result from "effect/Result";
 import type {
   ChatAttachment,
   MessageId,
   MessageSignature,
+  SignedStatement,
   OrchestrationMessageContext,
   OrchestrationV2ConversationMessage,
   OrchestrationV2RuntimeRequest,
@@ -20,6 +30,49 @@ import {
   isOverridableMessageId,
 } from "@t3tools/shared/questionAnswers";
 import { canonicalAnswerSha256, sha256Hex } from "@t3tools/shared/signedText";
+
+export class MessageSigningFailedError extends Schema.TaggedError<MessageSigningFailedError>()(
+  "MessageSigningFailedError",
+  {
+    cause: Schema.optional(Schema.String),
+    message: Schema.String,
+    i18nMessage: Schema.optional(MarkedText),
+  },
+) {}
+
+export const isMessageSigningFailedError = Schema.is(MessageSigningFailedError);
+
+export function selectedKeySigningFailed() {
+  return new MessageSigningFailedError(
+    translatableMessage(msg("Could not sign this message with the selected key.")),
+  );
+}
+
+export const resolveSigningKey = Effect.fn("MessageSigner.resolveSigningKey")(function* (
+  signer: MessageSigner["Service"],
+  options?: MessageSignOptions,
+) {
+  const key = yield* signer.resolveKey(options);
+  if (key.is === "failed") return yield* new MessageSigningFailedError({ message: key.message });
+  return key.is === "available" ? key : undefined;
+});
+
+export const signWithKey = Effect.fn("MessageSigner.signWithKey")(function* (
+  signer: MessageSigner["Service"],
+  key: Extract<ActiveSigningKey, { is: "available" }>,
+  { statement, text }: { readonly statement: SignedStatement; readonly text: string },
+  options?: MessageSignOptions,
+) {
+  const signed = yield* signer.sign(statement, text, {
+    environmentId: statement.to.environmentId,
+    ...options,
+    fingerprint: options?.fingerprint ?? key.fingerprint,
+  });
+  if (signed.is === "failed")
+    return yield* new MessageSigningFailedError({ message: signed.message });
+  if (signed.is === "unavailable") return undefined;
+  return { statement, armored: signed.armored };
+});
 
 export { isOverridableMessageId };
 

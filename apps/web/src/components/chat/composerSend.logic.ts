@@ -60,6 +60,7 @@ export type DirectComposerSend =
       readonly images?: ReadonlyArray<ComposerImageAttachment> | undefined;
       /** The caller keeps the comments when the send does not go; they never enter the draft. */
       readonly keepOutOfDraft?: boolean | undefined;
+      readonly retrySigning?: ((sendUnsigned: boolean) => void) | undefined;
     }
   | {
       readonly kind: "quick-action";
@@ -79,7 +80,7 @@ export type ReviewSendOutcome =
   /** The thread could not take a message; nothing was sent. */
   | { readonly status: "refused"; readonly reason: string }
   /** The message was sent and the server did not accept it. */
-  | { readonly status: "failed"; readonly reason: string };
+  | { readonly status: "failed"; readonly reason: string; readonly signingBlocked?: true };
 
 /** What a review send carries in place of the composer's draft. */
 export function reviewSendContent(

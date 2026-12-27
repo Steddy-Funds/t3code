@@ -18,6 +18,7 @@ import {
   type ChatAttachment,
   type ComputeStartAccess,
   type ComputeStartPlace,
+  type FireInput,
   type IsoDateTime,
   MessageId,
   type ModelSelection,
@@ -99,7 +100,14 @@ import {
 import type { RpcSession } from "../rpc/session.ts";
 import type { QuickActionReading } from "../state/quickActions.ts";
 import { findRevertCheckpoint } from "../state/threadCheckpoints.ts";
-import { buildAttachmentHashesMap, buildSignedFiles } from "./signedMessageHelpers.ts";
+import {
+  buildAttachmentHashesMap,
+  buildSignedFiles,
+  MessageSigningFailedError,
+  resolveSigningKey,
+  selectedKeySigningFailed,
+  signWithKey,
+} from "./signedMessageHelpers.ts";
 
 interface CommandMetadata {
   readonly commandId?: CommandId;
@@ -276,7 +284,8 @@ interface StartThreadBootstrap {
   readonly runSetupScript?: boolean;
 }
 
-export interface QuickActionClickInput extends QuickActionReading {
+export interface QuickActionClickInput extends Omit<QuickActionReading, "readAt"> {
+  readonly readAt?: string;
   readonly offer: ThreadQuickActions;
   readonly actionId: string;
   readonly typed: string;
@@ -298,16 +307,7 @@ export class QuickActionStaleError extends Schema.TaggedError<QuickActionStaleEr
 
 export const isQuickActionStale = Schema.is(QuickActionStaleError);
 
-export class MessageSigningFailedError extends Schema.TaggedError<MessageSigningFailedError>()(
-  "MessageSigningFailedError",
-  {
-    cause: Schema.optional(Schema.String),
-    message: Schema.String,
-    i18nMessage: Schema.optional(MarkedText),
-  },
-) {}
-
-export const isMessageSigningFailedError = Schema.is(MessageSigningFailedError);
+export { MessageSigningFailedError, isMessageSigningFailedError } from "./signedMessageHelpers.ts";
 
 type AttachmentHashes = () => Promise<Readonly<Record<string, Sha256Hex>>>;
 type SubmissionAnswers =
@@ -1125,12 +1125,6 @@ function nextStrictlyLaterIsoDate(now: DateTime.DateTime, previousDate?: string)
   return DateTime.formatIso(now);
 }
 
-function selectedKeySigningFailed() {
-  return new MessageSigningFailedError(
-    translatableMessage(msg("Could not sign this message with the selected key.")),
-  );
-}
-
 export function createFireCommands<R, E>(runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>) {
   return {
     fireSend: createEnvironmentRpcCommand(runtime, {
@@ -1192,11 +1186,8 @@ export const signUserSubmission = Effect.fn("EnvironmentCommands.signUserSubmiss
       ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
       ...(input.signingFingerprint !== undefined ? { fingerprint: input.signingFingerprint } : {}),
     };
-    const activeKey = yield* signer.resolveKey(keyOptions);
-    if (activeKey.is === "unavailable") return yield* unsignedFallback("signer");
-    if (activeKey.is === "failed") {
-      return yield* new MessageSigningFailedError({ message: activeKey.message });
-    }
+    const activeKey = yield* resolveSigningKey(signer, keyOptions);
+    if (!activeKey) return yield* unsignedFallback("signer");
     const answers =
       typeof input.answers === "function"
         ? input.answers(input.context, input.text)
@@ -1253,18 +1244,13 @@ export const signUserSubmission = Effect.fn("EnvironmentCommands.signUserSubmiss
       files: [...signedFiles.files],
       ...(contextSha256 !== undefined ? { contextSha256 } : {}),
     };
-    const signed = yield* signer.sign(statement, input.text, {
-      ...keyOptions,
-      fingerprint: input.signingFingerprint ?? activeKey.fingerprint,
-    });
-    if (signed.is === "unavailable") return yield* unsignedFallback("signer");
-    if (signed.is === "failed") {
-      return yield* new MessageSigningFailedError({ message: signed.message });
-    }
-    return {
-      statement,
-      armored: signed.armored,
-    };
+    const signature = yield* signWithKey(
+      signer,
+      activeKey,
+      { statement, text: input.text },
+      keyOptions,
+    );
+    return signature ?? (yield* unsignedFallback("signer"));
   },
 );
 
@@ -1374,8 +1360,10 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
 
   const requestedMode = input.dispatchMode ?? "auto";
   if (input.quickAction !== undefined) {
+    const readAt = input.quickAction.readAt ?? messageDate;
     const resolvedQuickAction = quickActionMessageForClick({
       ...input.quickAction,
+      readAt,
       context,
     });
     if (resolvedQuickAction === null && input.signingFingerprint !== undefined) {
@@ -1404,6 +1392,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     return yield* sendQuickAction(
       {
         ...input.quickAction,
+        readAt,
         commandId,
         creationSource: input.creationSource ?? "web",
         threadId: input.threadId,
@@ -1730,6 +1719,25 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
     });
   },
 );
+
+export const signFireInput = Effect.fn("EnvironmentCommands.signFireInput")(function* (
+  input: FireInput,
+) {
+  if (input.signature !== undefined) return input;
+  const signer = yield* Effect.serviceOption(MessageSigner.MessageSigner);
+  if (Option.isNone(signer) || signer.value === MessageSigner.unavailable) return input;
+  const signature = yield* signUserSubmission({
+    kind: "message",
+    threadId: input.threadId,
+    messageId: input.messageId,
+    text: input.text,
+    date: input.firedAt,
+    context: input.context,
+    originalAttachments: input.attachments,
+    persistedAttachments: input.attachments,
+  }).pipe(Effect.provideService(MessageSigner.MessageSigner, signer.value));
+  return signature === undefined ? input : { ...input, signature };
+});
 
 export const signScheduledTaskUpsert = Effect.fn("EnvironmentCommands.signScheduledTaskUpsert")(
   function* (input: UpsertScheduledTaskCommandInput) {

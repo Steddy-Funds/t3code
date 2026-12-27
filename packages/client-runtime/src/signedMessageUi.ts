@@ -389,6 +389,24 @@ export function unsignedSourceMessage(
   }
 }
 
+export function signedOnlyComposerBlocker(input: {
+  readonly hasBridge: boolean;
+  readonly keysLoaded: boolean;
+  readonly hasKey: boolean;
+  readonly roster: Pick<IdentityRosterSnapshot, "keys"> | null;
+  readonly rosterKey: Pick<RosterKey, "removedAt"> | null;
+}) {
+  if (!input.hasBridge) return "unsupported";
+  if (input.keysLoaded && !input.hasKey) return "no_key";
+  if (
+    input.hasKey &&
+    input.roster?.keys.length &&
+    (!input.rosterKey || input.rosterKey.removedAt !== undefined)
+  )
+    return "unknown_key";
+  return null;
+}
+
 export function signedOnlyRejectionMessage(
   rejection: SignedOnlyRejection,
   options?: {
@@ -409,6 +427,10 @@ export function signedOnlyRejectionMessage(
   }
 }
 
+export function signedBodyText(text: string, signature: MessageSignature | undefined) {
+  return signature?.signedText ?? text;
+}
+
 export function buildSignedMessageClipboard(input: {
   readonly text: string;
   readonly signature: MessageSignature | undefined;
@@ -423,7 +445,7 @@ export function buildSignedMessageClipboard(input: {
     carried = signedBlock.render(
       {
         statement: input.signature.statement,
-        text: input.text,
+        text: signedBodyText(input.text, input.signature),
         armored: input.signature.armored,
       },
       "sig",
@@ -460,7 +482,7 @@ export function buildGpgBlock(input: {
     return signedBlock.render(
       {
         statement: input.signature.statement,
-        text: input.text,
+        text: signedBodyText(input.text, input.signature),
         armored: input.signature.armored,
       },
       "gpg",

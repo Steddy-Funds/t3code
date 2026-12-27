@@ -1,3 +1,4 @@
+import * as Equal from "effect/Equal";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveMediaSource } from "@t3tools/client-runtime/media-source";
 import {
@@ -395,6 +396,8 @@ export type SendReviewComments = (
     readonly images?: ReadonlyArray<ComposerImageAttachment>;
     readonly keepOutOfDraft?: boolean;
     readonly threadRef?: ScopedThreadRef;
+    readonly retrySigning?: (sendUnsigned: boolean) => void;
+    readonly sendUnsigned?: boolean;
   },
 ) => Promise<ReviewSendOutcome>;
 
@@ -490,13 +493,19 @@ function hasFeedback(items: PendingImageComments) {
   return items.some((item) => item.text.trim());
 }
 
-async function flushImageComments(key: string, batch: ImageCommentBatch) {
+interface SigningRetry {
+  readonly items: PendingImageComments;
+  readonly sendUnsigned: boolean;
+}
+
+async function flushImageComments(key: string, batch: ImageCommentBatch, retry?: SigningRetry) {
   // A second tab may already have sent this batch. Read after acquiring the lock.
   const items = readPending(key);
   if (!hasFeedback(items) || batch.interrupted) return;
+  if (retry && !Equal.equals(items, retry.items)) return;
   const pins = items.filter((item) => "image" in item);
   const replies = items.filter((item) => "thread" in item);
-  await sendPendingPins({
+  return sendPendingPins({
     ...batch.binding,
     pins,
     replies,
@@ -506,7 +515,14 @@ async function flushImageComments(key: string, batch: ImageCommentBatch) {
       const ids = pins.map((pin) => pin.id);
       useSendingPins.setState((current) => new Set([...current, ...ids]), true);
       try {
-        return await batch.binding.send(comments, options);
+        return await batch.binding.send(comments, {
+          ...options,
+          ...(retry?.sendUnsigned ? { sendUnsigned: true } : {}),
+          retrySigning: (sendUnsigned) => {
+            if (batches.get(key) !== batch || batch.sending) return;
+            armImageCommentBatch(key, batch, 0, { items, sendUnsigned });
+          },
+        });
       } finally {
         useSendingPins.setState(
           (current) => new Set([...current].filter((id) => !ids.includes(id))),
@@ -543,7 +559,12 @@ function clearImageCommentBatch(key: string, batch: ImageCommentBatch) {
   writeDeadline(key, null);
 }
 
-function armImageCommentBatch(key: string, batch: ImageCommentBatch, delay: number) {
+function armImageCommentBatch(
+  key: string,
+  batch: ImageCommentBatch,
+  delay: number,
+  retry?: SigningRetry,
+) {
   clearTimeout(batch.timer);
   batch.timer = setTimeout(() => {
     batch.sending = true;
@@ -554,9 +575,13 @@ function armImageCommentBatch(key: string, batch: ImageCommentBatch, delay: numb
     // A losing window retries locally. Moving the shared deadline would cancel the
     // winner's marked copy every time both timers fire together.
     let remaining = IMAGE_COMMENTS_DEBOUNCE_MS;
+    let signingBlocked = false;
     const flush = async () => {
       remaining = remainingIdleTime(key);
-      if (remaining <= 0) await flushImageComments(key, batch);
+      if (remaining <= 0) {
+        const result = await flushImageComments(key, batch, retry);
+        signingBlocked = result?.status === "failed" && result.signingBlocked === true;
+      }
     };
     const attempt = locks
       ? locks.request(key, { ifAvailable: true }, (lock) => (lock ? flush() : undefined))
@@ -567,7 +592,7 @@ function armImageCommentBatch(key: string, batch: ImageCommentBatch, delay: numb
         batch.sending = false;
         if (!hasFeedback(readPending(key))) clearImageCommentBatch(key, batch);
         else if (remaining > 0) armImageCommentBatch(key, batch, remaining);
-        else touchImageComments(key);
+        else if (!signingBlocked || batch.interrupted) touchImageComments(key);
       });
   }, delay);
 }

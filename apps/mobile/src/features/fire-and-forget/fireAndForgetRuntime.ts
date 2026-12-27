@@ -1,4 +1,7 @@
+import { signFireInput } from "@t3tools/client-runtime/operations";
+import { connectionAtomRuntime } from "../../connection/runtime";
 import {
+  createEnvironmentCommand,
   isAtomCommandOutcomeUnknown,
   runAtomCommand,
   squashAtomCommandFailure,
@@ -301,20 +304,32 @@ async function sendToScratch(environmentId: EnvironmentId, input: FireInput) {
   return true;
 }
 
+const signFire = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "mobile:fire-and-forget:sign",
+  execute: signFireInput,
+});
+
 async function sendNote(target: FireQueueTarget, input: FireInput) {
   const { environmentId } = target;
   if (target.method === "scratch") return sendToScratch(environmentId, input);
   const result = await runAtomCommand(
     appAtomRegistry,
-    sendFire,
+    signFire,
     { environmentId, input },
     { reportFailure: false },
   );
-  if (result._tag === "Failure") {
-    if (isAtomCommandOutcomeUnknown(result)) return false;
-    throw squashAtomCommandFailure(result);
+  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  const sent = await runAtomCommand(
+    appAtomRegistry,
+    sendFire,
+    { environmentId, input: result.value },
+    { reportFailure: false },
+  );
+  if (sent._tag === "Failure") {
+    if (isAtomCommandOutcomeUnknown(sent)) return false;
+    throw squashAtomCommandFailure(sent);
   }
-  return result.value.threadId === input.threadId;
+  return sent.value.threadId === input.threadId;
 }
 
 async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) {

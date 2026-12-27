@@ -405,6 +405,7 @@ export type ComposerSigningNotice =
   | {
       readonly kind: "signed_only";
       readonly rejection: SignedOnlyRejection;
+      readonly onRetry?: () => void;
     };
 
 export const composerSigningNoticeAtom = Atom.make<ReadonlyMap<string, ComposerSigningNotice>>(

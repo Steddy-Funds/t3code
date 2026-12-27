@@ -9,6 +9,8 @@ import {
   formatApprovalSignedText,
   userInputRequestAnswerValue,
 } from "@t3tools/shared/questionAnswers";
+import type { composeSignedMailReply } from "@t3tools/shared/mailReplySignedText";
+import { signedFilesMatch } from "@t3tools/shared/signatureVerify";
 import { computeContextSha256 } from "@t3tools/shared/signedText";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import {
@@ -208,6 +210,24 @@ const hashClaimedAttachments = Effect.fn("ThreadMessageIntake.hashClaimedAttachm
   return { files, hashes };
 });
 
+export type MailReplySignatureExpectation = ReturnType<typeof composeSignedMailReply>;
+
+export function mailReplyProblem(
+  { kind, contextSha256, answers, files, overrides, sent }: SignedMessageSubmission["statement"],
+  expected: MailReplySignatureExpectation,
+) {
+  if (kind !== "mail-reply" || overrides !== undefined || sent !== undefined) return "mismatch";
+  if (!signedFilesMatch(files, expected.files)) return "file_changed";
+  if (
+    contextSha256 !== expected.contextSha256 ||
+    answers?.length !== 1 ||
+    answers[0]?.id !== expected.answers[0]?.id ||
+    answers[0]?.sha256 !== expected.answers[0]?.sha256
+  )
+    return "context_changed";
+  return undefined;
+}
+
 const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSignature")(
   function* (input: {
     readonly signature: SignedMessageSubmission | undefined;
@@ -218,12 +238,13 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
     readonly context: OrchestrationMessageContext | undefined;
     readonly editing?: OrchestrationV2ConversationMessage | undefined;
     readonly enforceSignedOnly: boolean;
+    readonly mailReply?: MailReplySignatureExpectation | undefined;
     readonly commandId: CommandId;
   }) {
     if (!input.enforceSignedOnly) return undefined;
     const settings = yield* ServerSettings.ServerSettingsService;
     const required = (yield* settings.getSettings).signedMessagesOnly;
-    const { signature, threadId, messageId, text, commandId, editing } = input;
+    const { signature, threadId, messageId, text, commandId, editing, mailReply } = input;
     if (!signature) {
       if (required)
         return yield* new SignedOnlyRejectionError({ signedOnly: { reason: "unsigned" } });
@@ -240,23 +261,28 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
     }
     const { files, hashes } = yield* hashClaimedAttachments(input.attachments);
     const digest = yield* Effect.try({
-      try: () => computeContextSha256(input.context?.records ?? [], hashes),
+      try: () =>
+        mailReply?.contextSha256 ?? computeContextSha256(input.context?.records ?? [], hashes),
       catch: () => "context_changed" as const,
     }).pipe(Effect.option);
     const contextSha256 = Option.getOrUndefined(digest);
     const extraProblem =
-      files.length !== input.attachments.length
+      files.length !== input.attachments.length ||
+      (mailReply !== undefined && mailReply.files.length !== files.length)
         ? ("file_changed" as const)
-        : Option.isNone(digest)
-          ? ("context_changed" as const)
-          : signature.statement.kind !== (editing ? "edit" : "message")
-            ? ("mismatch" as const)
-            : undefined;
+        : mailReply
+          ? mailReplyProblem(signature.statement, mailReply)
+          : Option.isNone(digest)
+            ? ("context_changed" as const)
+            : signature.statement.kind !== (editing ? "edit" : "message")
+              ? ("mismatch" as const)
+              : undefined;
     const sameTarget =
       signature.statement.to.environmentId === environmentId &&
       signature.statement.to.threadId === threadId &&
       signature.statement.id === messageId;
-    const checked = yield* checker.check(signature, text, {
+    const checked = yield* checker.check(signature, mailReply?.text ?? text, {
+      pendingAdmission: mailReply !== undefined,
       expectedTo: { environmentId, threadId },
       expectedMessageId: messageId,
       files,
@@ -265,10 +291,14 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
       ...(editing?.signature ? { previousDate: editing.signature.statement.date } : {}),
       checkReplay: extraProblem === undefined || !sameTarget,
     });
-    const verified: MessageSignature =
-      checked.verdict.is === "bad" || extraProblem === undefined
-        ? checked
-        : { ...checked, verdict: { is: "bad", why: extraProblem } };
+    const verified: MessageSignature = {
+      ...checked,
+      ...(mailReply ? { signedText: mailReply.text } : {}),
+      verdict:
+        checked.verdict.is === "bad" || extraProblem === undefined
+          ? checked.verdict
+          : { is: "bad", why: extraProblem },
+    };
     if (required) {
       const { verdict } = verified;
       if (verdict.is === "bad")
@@ -531,7 +561,10 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
   incoming: OrchestrationV2Command | MessageDispatchCommand,
-  sender: { readonly managesProviders: boolean },
+  sender: {
+    readonly managesProviders: boolean;
+    readonly mailReply?: MailReplySignatureExpectation | undefined;
+  },
 ) {
   if (
     incoming.type === "delegated_task.request" &&
@@ -740,6 +773,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     const dispatch = command.type === "message.dispatch";
     const verified = yield* verifyIncomingSignature({
       commandId: command.commandId,
+      mailReply: dispatch ? sender.mailReply : undefined,
       signature: dispatch && command.guestMessageId !== undefined ? undefined : command.signature,
       text: dispatch && command.manualContinuationOfRunId !== undefined ? "" : command.text,
       threadId: command.threadId,

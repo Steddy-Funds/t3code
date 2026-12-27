@@ -22141,6 +22141,7 @@
   "d6098471463b3107": "Det är för långt för ett meddelande. Skicka det i två delar.",
   "a342226d493ca101": "Den här servern tar inte emot filer.",
   "d1a544b5c08bbcdd": "Den här filen är tom.",
+  "3051da625c571e9f": "Filen ändrades innan den kunde signeras.",
   "9f08d187cf69c56d": [["agent"], " skrev först"],
   "b82ebee3ef6fbd2b": "Inget skickades. Läs det nya meddelandet och skicka igen.",
   "7e853af046707486": "Anslutningen bröts under sändningen",

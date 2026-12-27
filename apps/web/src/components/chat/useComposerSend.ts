@@ -2065,7 +2065,11 @@ export function useComposerSend(input: ComposerSendInput) {
         if (reviewSend && !reviewSend.keepOutOfDraft) {
           const store = useComposerDraftStore.getState();
           for (const comment of reviewSend.comments) {
-            store.removeReviewComment(composerDraftTarget, comment.id);
+            const current = store
+              .getComposerDraft(threadDraftTarget)
+              ?.reviewComments.find(({ id }) => id === comment.id);
+            if (Equal.equals(current, comment))
+              store.removeReviewComment(threadDraftTarget, comment.id);
           }
         }
         if (isSkillReloadCommand(trimmed)) {
@@ -2279,35 +2283,46 @@ export function useComposerSend(input: ComposerSendInput) {
       if (!isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
         const signedOnlyRejection = extractSignedOnlyRejection(error);
+        const retryFailedSend = (sendUnsigned: boolean) => {
+          if (sendUnsigned && appAtomRegistry.get(signedMessagesOnlyAtom(environmentId))) return;
+          if (reviewSend?.retrySigning) {
+            setComposerSigningNotice(routeThreadKey, null);
+            reviewSend.retrySigning(sendUnsigned);
+            return;
+          }
+          const store = useComposerDraftStore.getState();
+          const currentDraft = store.getComposerDraft(composerDraftTarget);
+          const currentComments = store.getComposerDraft(threadDraftTarget)?.reviewComments;
+          if (
+            (cameFromComposer && (currentDraft?.prompt ?? "") !== sendSnapshot.draftText) ||
+            (reviewSend &&
+              !reviewSend.keepOutOfDraft &&
+              reviewSend.comments.some(
+                (comment) => !currentComments?.some((current) => Equal.equals(current, comment)),
+              ))
+          ) {
+            setComposerSigningNotice(routeThreadKey, null);
+            toastManager.add(
+              stackedThreadToast({
+                type: "info",
+                title: m(msg("Draft changed since signing failed. Review and send again.")),
+              }),
+            );
+            return;
+          }
+          void onSend(
+            undefined,
+            dispatchMode,
+            submissionIntent,
+            direct,
+            detachedOverride,
+            answers,
+            { sendUnsigned },
+          );
+        };
         if (isMessageSigningFailedError(error)) {
           const signedOnly = appAtomRegistry.get(signedMessagesOnlyAtom(environmentId));
           const canSendUnsigned = !signedOnly && !replacingMessage;
-          const retryFailedSend = (sendUnsigned: boolean) => {
-            if (cameFromComposer) {
-              const currentDraft = useComposerDraftStore
-                .getState()
-                .getComposerDraft(composerDraftTarget);
-              if ((currentDraft?.prompt ?? "") !== sendSnapshot.draftText) {
-                setComposerSigningNotice(routeThreadKey, null);
-                toastManager.add(
-                  stackedThreadToast({
-                    type: "info",
-                    title: m(msg("Draft changed since signing failed. Review and send again.")),
-                  }),
-                );
-                return;
-              }
-            }
-            void onSend(
-              undefined,
-              dispatchMode,
-              submissionIntent,
-              direct,
-              detachedOverride,
-              answers,
-              { sendUnsigned },
-            );
-          };
           setComposerSigningNotice(routeThreadKey, {
             kind: "signing_failed",
             message: thrownErrorMessage(error, m) ?? m(msg("Could not sign this message.")),
@@ -2319,6 +2334,7 @@ export function useComposerSend(input: ComposerSendInput) {
           setComposerSigningNotice(routeThreadKey, {
             kind: "signed_only",
             rejection: signedOnlyRejection,
+            ...(reviewSend ? { onRetry: () => retryFailedSend(false) } : {}),
           });
         } else if (isQuickActionStale(error)) {
           toastManager.add({
@@ -2367,10 +2383,18 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     if (failure !== null) {
       const error = isAtomCommandInterrupted(failure) ? null : squashAtomCommandFailure(failure);
-      const reason =
-        error instanceof Error ? error.message : m(msg("The message could not be sent."));
+      const signedOnly = extractSignedOnlyRejection(error);
+      const reason = signedOnly
+        ? m(signedOnlyRejectionMessage(signedOnly))
+        : (thrownErrorMessage(error, m) ?? m(msg("The message could not be sent.")));
       if (reviewSend) reviewSendNotices.kept(reason, reviewSend, "error");
-      return { status: "failed", reason };
+      return {
+        status: "failed",
+        reason,
+        ...(signedOnly || isMessageSigningFailedError(error)
+          ? { signingBlocked: true as const }
+          : {}),
+      };
     }
     return { status: shouldQueueBehindActiveRun ? "queued" : "dispatched" };
   };

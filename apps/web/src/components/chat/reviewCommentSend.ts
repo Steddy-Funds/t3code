@@ -92,6 +92,8 @@ export function useReviewCommentSends({
     submissionIntent: "foreground",
     direct: DirectComposerSend,
     detachedOverride?: DetachedSend,
+    answers?: undefined,
+    signingOptions?: { readonly sendUnsigned: boolean },
   ) => Promise<ReviewSendOutcome | void>;
 }) {
   const m = useMessages();
@@ -108,6 +110,8 @@ export function useReviewCommentSends({
       readonly keepOutOfDraft?: boolean;
       /** The thread the comments were written for; another thread showing now refuses them. */
       readonly threadRef?: ScopedThreadRef;
+      readonly retrySigning?: (sendUnsigned: boolean) => void;
+      readonly sendUnsigned?: boolean;
     },
     detachedOverride?: DetachedSend,
   ): Promise<ReviewSendOutcome> => {
@@ -128,8 +132,16 @@ export function useReviewCommentSends({
         composerRef.current?.getSendContext().dispatchMode ??
         "auto",
       "foreground",
-      { kind: "review-comments", comments, images: options?.images, keepOutOfDraft },
+      {
+        kind: "review-comments",
+        comments,
+        images: options?.images,
+        keepOutOfDraft,
+        retrySigning: options?.retrySigning,
+      },
       detachedOverride,
+      undefined,
+      options?.sendUnsigned ? { sendUnsigned: true } : undefined,
     );
     if (!outcome) {
       outcome = {

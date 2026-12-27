@@ -8,6 +8,7 @@ import {
   type MailWait,
   MessageId,
 } from "@t3tools/contracts";
+import { composeSignedMailReply } from "@t3tools/shared/mailReplySignedText";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -152,6 +153,16 @@ const make = Effect.gen(function* () {
         ? Effect.void
         : store.recordWait(mail.id, wait).pipe(store.change("toThread.recordWait"));
 
+    const signed = message.signature && {
+      signature: message.signature,
+      expected: composeSignedMailReply({
+        ...message,
+        scope: "sender",
+        mailId: mail.id,
+        title: mail.envelope.draft.title,
+        messages: saidBefore(said, message),
+      }),
+    };
     if ("moved" in received) {
       const { environmentId, threadId } = received.moved;
       const words = passedOn(
@@ -160,7 +171,9 @@ const make = Effect.gen(function* () {
         reception.machine,
       );
       const clientRequestId = `${MAIL_REPLY_ID}${message.id}`;
-      if (!(yield* reception.passToMovedThread(received, clientRequestId, words, noteWait))) {
+      if (
+        !(yield* reception.passToMovedThread(received, clientRequestId, words, noteWait, signed))
+      ) {
         return yield* nobody("thread_deleted");
       }
       const arrival: MailArrival = {
@@ -194,7 +207,8 @@ const make = Effect.gen(function* () {
           (yield* clock.current)?.timeZone,
         ),
         attachments: [...attached.values()],
-        quickActionClick: yield* clickIn(mail, said, next),
+        claimClick: clickIn(mail, said, next),
+        signed,
         noteWait,
       })
       .pipe(

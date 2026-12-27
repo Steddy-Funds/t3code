@@ -13,6 +13,7 @@ import {
   findOverrideForMessage,
   resolveMessageStandingDisplay,
   splitUserMessageQuotes,
+  signedBodyText,
 } from "@t3tools/client-runtime/signed-message-ui";
 import { findRevealRef } from "./markdownFindContext";
 import {
@@ -779,11 +780,12 @@ function UserTimelineRow({
           messageId: row.message.id,
         }
       : null;
+  const signedText = signedBodyText(row.message.text, row.message.signature);
   const localCheck = useLocalMessageCheck(
     messageRef,
     row.message.signature?.armored,
     row.message.signature?.statement,
-    row.message.text,
+    signedText,
   );
   const messageOverride =
     messageRef && overridesSnapshot
@@ -1329,7 +1331,7 @@ function UserTimelineRow({
         messageRef={messageRef}
         createdBy={messageCreatedBy}
         editedByAgent={row.message.context?.editedByAgent === true}
-        text={row.message.text}
+        text={signedText}
         createdAt={row.message.createdAt}
         signature={row.message.signature}
         clientSurface={row.message.clientSurface}

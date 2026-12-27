@@ -1,3 +1,4 @@
+import { hashAttachmentBytes } from "@t3tools/client-runtime/operations";
 import { translatableError } from "@t3tools/client-runtime/errors";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-uploads";
@@ -82,7 +83,13 @@ export async function uploadMailFile({
     },
     { reportFailure: false, ...(signal === undefined ? {} : { signal }) },
   );
-  if (added._tag === "Success") return added.value;
+  if (added._tag === "Success") {
+    const sha256 = await hashAttachmentBytes(new Uint8Array(await file.arrayBuffer()));
+    if (sha256 !== added.value.sha256) {
+      throw translatableError(msg("The file changed before it could be signed."));
+    }
+    return added.value;
+  }
   deletePendingAttachmentUpload({
     registry: appAtomRegistry,
     remove: attachmentEnvironment.remove,

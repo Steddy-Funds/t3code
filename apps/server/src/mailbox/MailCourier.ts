@@ -296,7 +296,14 @@ const make = Effect.gen(function* () {
       if (moving === undefined) return "until_change" as const;
       const other = others[turn++ % Math.max(1, others.length)];
       if (other !== undefined) {
-        yield* takeNews(yield* carrier.answers({ asks: other, arrivals: [], waitSeconds: 0 }));
+        yield* takeNews(
+          yield* carrier.answers({
+            takesSignatures: true,
+            asks: other,
+            arrivals: [],
+            waitSeconds: 0,
+          }),
+        );
       }
       const asked = whatIsAsked(moving);
       const asksChanged = Effect.gen(function* () {
@@ -305,6 +312,7 @@ const make = Effect.gen(function* () {
       });
       const news = yield* Effect.raceFirst(
         carrier.answers({
+          takesSignatures: true,
           asks: moving,
           arrivals: [],
           waitSeconds: MAIL_ANSWERS_WAIT_MAX_SECONDS,

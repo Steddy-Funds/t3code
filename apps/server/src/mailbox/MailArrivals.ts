@@ -227,10 +227,11 @@ const make = Effect.gen(function* () {
 
   const handOut = Effect.fn("MailArrivals.handOut")(function* (
     asks: ReadonlyArray<MailStore.MailAsk>,
+    takesSignatures: boolean,
   ) {
     const now = yield* nowIso;
     return yield* Effect.gen(function* () {
-      const news = yield* store.answers(asks, now);
+      const news = yield* store.answers(asks, now, takesSignatures);
       yield* store.markHandedOut(
         news.mails.flatMap(({ messages }) => messages.map(({ id }) => id)),
         now,
@@ -252,6 +253,7 @@ const make = Effect.gen(function* () {
     asks,
     arrivals,
     waits = [],
+    takesSignatures = false,
     waitSeconds,
   }) {
     const hashed = yield* Effect.forEach(asks, ({ key, ...ask }) =>
@@ -280,10 +282,11 @@ const make = Effect.gen(function* () {
     while (true) {
       const at = yield* nowIso;
       const { news, next } = yield* Effect.all({
-        news: store.answers(hashed, at),
+        news: store.answers(hashed, at, takesSignatures),
         next: store.nextDelivery(at),
       }).pipe(store.read("mailbox.answers"));
-      if (news.mails.length > 0) return { ...(yield* handOut(hashed)), ...tookWaits };
+      if (news.mails.length > 0)
+        return { ...(yield* handOut(hashed, takesSignatures)), ...tookWaits };
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       const left = DateTime.toEpochMillis(waitUntil) - now;
       if (news.notFound.length > 0 || left <= 0) return { ...news, ...tookWaits };

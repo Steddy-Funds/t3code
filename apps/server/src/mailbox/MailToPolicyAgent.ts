@@ -22,9 +22,14 @@ import {
   type PolicyQuestion,
   userSaidWith,
 } from "./mailRecord.ts";
-import { MAIL_REPLY_ID, type MailReplyMessage, mailReplyMessage } from "./mailReplyMessage.ts";
+import { MAIL_REPLY_ID, mailReplyMessage } from "./mailReplyMessage.ts";
 import * as MailStore from "./MailStore.ts";
-import { replyForPolicyAgent, replyForSender, talkWithPolicyAgent } from "./policyAnswer.ts";
+import {
+  composeSignedMailReply,
+  replyForPolicyAgent,
+  replyForSender,
+} from "@t3tools/shared/mailReplySignedText";
+import { talkWithPolicyAgent } from "./policyAnswer.ts";
 import {
   LINK_ACCESS_CODES,
   makeThreadReception,
@@ -39,11 +44,22 @@ const messageOf = (
   record: MailRecord,
   { question }: PolicyQuestion,
   { bundle: _, ...message }: MailUserMessage,
-): MailReplyMessage | null => {
+) => {
   const reply = replyForPolicyAgent(message.reply, question.id);
   if (reply === null) return null;
   const earlier = messagesOf(asTheUserSeesIt(record)).filter(({ seq }) => seq < message.seq);
-  return mailReplyMessage({
+  const signed = message.policySignature && {
+    signature: message.policySignature,
+    expected: composeSignedMailReply({
+      ...message,
+      scope: "policy_agent",
+      mailId: record.id,
+      title: record.envelope.draft.title,
+      question,
+      reply,
+    }),
+  };
+  const body = mailReplyMessage({
     writtenBy: "policy_agent",
     mailId: record.id,
     title: record.envelope.draft.title,
@@ -52,6 +68,7 @@ const messageOf = (
     originalPath: () => undefined,
     attached: new Map(),
   });
+  return { body, signed };
 };
 
 const make = Effect.gen(function* () {
@@ -61,7 +78,7 @@ const make = Effect.gen(function* () {
 
   const intoOneOf = Effect.fn("MailToPolicyAgent.intoOneOf")(function* (
     threadIds: ReadonlySet<ThreadId>,
-    message: MailReplyMessage,
+    { body: message, signed }: NonNullable<ReturnType<typeof messageOf>>,
     { id, surface }: MailUserMessage,
     refusals: number,
     noteWait: NoteWait,
@@ -85,6 +102,7 @@ const make = Effect.gen(function* () {
             messageId,
             surface,
             message,
+            signed,
             noteWait: noteSignedOnly,
           })
           .pipe(
@@ -100,7 +118,7 @@ const make = Effect.gen(function* () {
         reception.machine,
       );
       const isPassedOn = yield* reception
-        .passToMovedThread(received, messageId, words, noteWait)
+        .passToMovedThread(received, messageId, words, noteWait, signed)
         .pipe(
           Effect.catchTags({
             OrchestratorMcpFailure: (failure) => {
@@ -145,7 +163,7 @@ const make = Effect.gen(function* () {
     const { mailbox } = yield* settings.getSettings;
     const threadIds = new Set([
       asked.askedBy,
-      ...(mailbox.screenerThreadId === null ? [] : [mailbox.screenerThreadId]),
+      ...(message.signed || mailbox.screenerThreadId === null ? [] : [mailbox.screenerThreadId]),
     ]);
     const isOnlyForPolicyAgent = replyForSender(said.message.reply, asked.question.id) === null;
     const { policyAnswer } = said;

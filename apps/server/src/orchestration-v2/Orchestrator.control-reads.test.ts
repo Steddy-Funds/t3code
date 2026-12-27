@@ -10,6 +10,7 @@ import {
   isProviderNativeSubagentThread,
   MessageId,
   EventId,
+  FireDeliveryId,
   NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
@@ -3387,6 +3388,96 @@ it.effect("the settlement worker settles a promoted thread's quiet run and a dem
   }).pipe(Effect.scoped, Effect.provide(layerSettlementWorker)),
 );
 
+it.effect.each(["completed", "interrupted", "failed", "cancelled"] as const)(
+  "a %s fired thread waits for delivery, settles, and takes a normal follow-up",
+  (status) =>
+    Effect.gen(function* () {
+      const threads = yield* ProjectionStore.ProjectionStoreV2;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("fire");
+      const messageId = MessageId.make("original");
+      const now = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-fire"),
+        threadId,
+        projectId: ProjectId.make("project:fire"),
+        title: "Find this thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "mobile",
+        fired: { messageId, firedAt: DateTime.formatIso(now), deliveries: [] },
+        initialMessage: { messageId, text: "Find this thread", attachments: [] },
+      });
+      const before = yield* threads.getThreadProjection(threadId);
+      const run = before.runs[0]!;
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("ended-fire"),
+            threadId,
+            type: "run.updated",
+            runId: run.id,
+            occurredAt: now,
+            payload: { ...run, status, startedAt: now, completedAt: now },
+          },
+        ],
+      });
+      const worker = yield* ThreadSettlementService.make.pipe(
+        Effect.provideService(Orchestrator.OrchestratorV2, {
+          ...orchestrator,
+          streamDomainEvents: orchestrator.streamDomainEventsFrom(yield* sink.latestSequence()),
+        }),
+      );
+      yield* worker.start();
+      yield* worker.drain;
+      assert.isNull((yield* threads.getThread(threadId)).settledAt);
+      yield* orchestrator.dispatch({
+        type: "thread.fire.record",
+        threadId,
+        commandId: CommandId.make("record-fire"),
+        delivery: {
+          id: FireDeliveryId.make("delivery"),
+          to: {
+            environmentId: EnvironmentId.make("destination"),
+            threadId: ThreadId.make("target"),
+            title: "Target",
+            messageId: MessageId.make("delivered"),
+          },
+          started: false,
+          at: DateTime.formatIso(now),
+          state: "sent",
+        },
+      });
+      yield* orchestrator.streamDomainEventsFrom(0).pipe(
+        Stream.filter((event) => event.threadId === threadId && event.type === "thread.settled"),
+        Stream.runHead,
+      );
+      assert.equal((yield* threads.getThread(threadId)).settledOverride, "settled");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("write-again"),
+        threadId,
+        messageId: MessageId.make("second"),
+        createdBy: "user",
+        creationSource: "mobile",
+        text: "Why did you choose that one?",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const after = yield* threads.getThreadProjection(threadId);
+      assert.equal(after.thread.fired?.messageId, messageId);
+      assert.isNull(after.thread.settledAt);
+      assert.lengthOf(after.runs, 2);
+      assert.isUndefined(after.messages.find((message) => message.id === "second")?.fired);
+    }).pipe(Effect.scoped, Effect.provide(layerSettlementWorker)),
+);
+
 it.effect("explicit settle clears snooze atomically and stays idempotent after re-snoozing", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3606,6 +3697,34 @@ it.effect("logs each snooze with how it ended, and keeps the reason recorded aft
       ],
     );
     assert.deepStrictEqual(yield* snoozeLog.list({ limit: 1 }), entries.slice(0, 1));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps priority exclusive when a legacy client replaces high", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const { threadId } = yield* completeAndSnoozeThread("legacy-priority", 60);
+    let sequence = 0;
+    const set = (tag: string, tagged: boolean) =>
+      orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make(`legacy-priority-${++sequence}`),
+        threadId,
+        tag,
+        tagged,
+      });
+    yield* set("backgrounded", true);
+    for (const choice of ["low", "normal"]) {
+      yield* set("priority:high", true);
+      assert.deepEqual((yield* store.getThread(threadId)).tags, ["backgrounded", "priority:high"]);
+      yield* set("priority:low", choice === "low");
+      yield* set("priority:normal", choice === "normal");
+      assert.deepEqual((yield* store.getThread(threadId)).tags, [
+        "backgrounded",
+        `priority:${choice}`,
+      ]);
+    }
   }).pipe(Effect.provide(layerTest)),
 );
 

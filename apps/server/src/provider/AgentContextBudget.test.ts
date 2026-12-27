@@ -40,6 +40,7 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
+import * as Fire from "../fire/Fire.ts";
 import * as MailboxServices from "../mailbox/MailboxServices.ts";
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -347,6 +348,7 @@ const layerPeersAndHandoff = Layer.mergeAll(
   HandoffImport.layer,
   ThreadIssueService.layer,
   MailboxServices.layer.pipe(Layer.provide(CommandReceiptStore.layer)),
+  Fire.layer.pipe(Layer.provide(CommandReceiptStore.layer)),
 ).pipe(Layer.provideMerge(layerPeerForwarding));
 
 const layerMachineTools = Layer.mergeAll(

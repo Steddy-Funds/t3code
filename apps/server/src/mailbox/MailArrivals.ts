@@ -305,20 +305,25 @@ const make = Effect.gen(function* () {
       const keyHash = yield* hashOf(key);
       const now = yield* nowIso;
       return yield* Effect.gen(function* () {
-        const record = yield* store.deliverDueReply(yield* loadWithKey(mailId, keyHash, now), now);
+        const record = yield* loadWithKey(mailId, keyHash, now);
         const { standing, waitingReply } = record;
         const cancelled = waitingReply === null ? {} : { cancelledReplyId: waitingReply.id };
+        const posted =
+          waitingReplyId === undefined
+            ? undefined
+            : agentMessagesOf(record).find(({ id }) => id === waitingReplyId);
+        const postedReply = posted ? { postedReply: { seq: posted.seq, postedAt: posted.at } } : {};
         if (standing.state === "held" || standing.state === "closed") {
           if (
             waitingReply === null &&
             waitingReplyId !== undefined &&
-            !agentMessagesOf(record).some(({ id }) => id === waitingReplyId) &&
+            !posted &&
             (yield* store.scheduled(mailId, waitingReplyId)) !== null
           ) {
             return { outcome: standing.outcome, cancelledReplyId: waitingReplyId };
           }
           if (waitingReply !== null) yield* store.update(record, { waitingReply: null }, now);
-          return { outcome: standing.outcome, ...cancelled };
+          return { outcome: standing.outcome, ...cancelled, ...postedReply };
         }
         yield* store.update(
           record,
@@ -326,7 +331,7 @@ const make = Effect.gen(function* () {
           now,
         );
         yield* store.event(mailId, "withdrawn", now);
-        return { outcome: "withdrawn", ...cancelled } as const;
+        return { outcome: "withdrawn", ...cancelled, ...postedReply } as const;
       }).pipe(store.change("mailbox.withdraw"));
     },
   );

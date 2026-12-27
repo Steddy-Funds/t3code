@@ -59,6 +59,7 @@ import { SnapShotSetupDialog } from "./SnapShotSetupDialog";
 import { useSnapShotShortcutRecorder } from "./useSnapShotShortcutRecorder";
 import {
   captureSetupAccessReady,
+  captureSetupBackend,
   captureSetupInitialStep,
   captureSetupShouldDisableOnClose,
   type CaptureSetupStep,
@@ -371,6 +372,7 @@ export function SnapShotSettings() {
         <SettingsUnavailableGroup message={unavailableMessage}>
           <SettingsRow
             {...setting("snap-shot-enabled")}
+            descriptionInline={state?.mode === "portal" && captureSetupBackend(state) === "picker"}
             description={snapShotDescription(state, messages)}
             status={
               bridge

@@ -35,7 +35,11 @@ export interface ForkThreadMenuState {
   readonly pinTags?: PinTagMenuState | undefined;
   /** Undefined unless the server pauses for load and the lane is on. */
   readonly priority?:
-    | { readonly choice: ThreadPriorityChoice; readonly effective: ThreadPriority }
+    | {
+        readonly choice: ThreadPriorityChoice;
+        readonly effective: ThreadPriority;
+        readonly supportsHigh: boolean;
+      }
     | undefined;
   /** The server load-paused this thread. */
   readonly loadPaused?: boolean;
@@ -82,9 +86,11 @@ const FORK_MENU_ENTRIES: ReadonlyArray<ForkMenuEntry> = [
         : {
             id: "priority",
             label:
-              priority.effective === "low"
-                ? resolve(msg("Priority: Low"))
-                : resolve(msg("Priority: Normal")),
+              priority.effective === "high"
+                ? resolve(msg("Priority: High"))
+                : priority.effective === "low"
+                  ? resolve(msg("Priority: Low"))
+                  : resolve(msg("Priority: Normal")),
             icon: "gauge",
             children: [
               {
@@ -97,6 +103,15 @@ const FORK_MENU_ENTRIES: ReadonlyArray<ForkMenuEntry> = [
                 label: resolve(msg({ context: "thread priority" })`Normal`),
                 checked: priority.choice === "normal",
               },
+              ...(priority.supportsHigh
+                ? [
+                    {
+                      id: "priority:high" as const,
+                      label: resolve(msg({ context: "thread priority" })`High`),
+                      checked: priority.choice === "high",
+                    },
+                  ]
+                : []),
               {
                 id: "priority:default",
                 label: resolve(msg("Default (low when backgrounded)")),

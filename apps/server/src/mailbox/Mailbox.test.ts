@@ -1191,6 +1191,7 @@ describe("a reply that waits at the mailbox", () => {
       const detail = yield* mailbox.get({ mailId });
       assert.strictEqual(detail.messages.length, 2);
       assert.deepInclude(detail.messages[1], { id: messageIdOf("new"), at: at("10:00:20") });
+      assert.strictEqual(detail.queuedAt, at("10:00:00"));
       assert.strictEqual(yield* queued, 1);
     }).pipe(Effect.provide(layerMachine)),
   );
@@ -1247,6 +1248,24 @@ describe("a reply that waits at the mailbox", () => {
         seq: null,
       });
       assert.strictEqual(yield* queued, 3);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("announces one scheduled return when both clocks pass during a restart", () =>
+    Effect.gen(function* () {
+      const first = yield* started;
+      yield* first.arrivals.deliver({ envelope: envelopeOf(), key, arrivedOver: overLink });
+      yield* untilMailIs(first.mailbox, "open");
+      yield* first.mailbox.delay({ mailIds: [mailId], until: at("10:30:00") });
+      yield* first.arrivals.writeBack(later("together"));
+      yield* first.stop;
+      yield* setTime("10:30:15");
+      const { mailbox } = yield* startMailbox;
+      yield* untilMailIs(mailbox, "open");
+      const back = yield* mailbox.get({ mailId });
+      assert.strictEqual(back.queuedAt, at("10:30:00"));
+      assert.strictEqual(back.messages.length, 2);
+      assert.strictEqual(yield* queued, 2);
     }).pipe(Effect.provide(layerMachine)),
   );
 

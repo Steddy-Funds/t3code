@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import { loadPriorityControlsShown } from "@t3tools/client-runtime/state/loadPause";
+import { threadPriorityControlsShown } from "@t3tools/client-runtime/state/loadPause";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 
@@ -24,7 +24,7 @@ export function TaskManagerThreads({
   const allThreads = useAtomValue(runningThreadsAtom(environmentId));
   const threads = focus === null ? allThreads : threadsFocusedFirst(allThreads, focus);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const showPriority = loadPriorityControlsShown(config);
+  const showPriority = threadPriorityControlsShown(config);
   const running = threads.filter((thread) => !thread.loadPaused).length;
   const paused = threads.length - running;
   return (
@@ -49,9 +49,9 @@ export function TaskManagerThreads({
                 )}
               >
                 <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-                {showPriority ? (
+                {showPriority && thread.priority !== "normal" ? (
                   <span className="w-14 shrink-0 text-muted-foreground" aria-label={gt`Priority`}>
-                    {thread.priority === "low" ? gt`Low` : gt`Normal`}
+                    {thread.priority === "low" ? gt`Low` : gt`High`}
                   </span>
                 ) : null}
                 <span

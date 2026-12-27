@@ -587,10 +587,11 @@ const make = Effect.gen(function* () {
           standing,
           waitingReply: null,
           ...(quiet ? {} : { opened: false }),
-          ...(standing.state === "open" &&
+          ...(options?.announces !== false &&
+          standing.state === "open" &&
           (record.standing.state !== "open" ||
-            deliverAt !== undefined ||
-            waitingOnAgent(record) !== undefined)
+            (record.stored.state !== "delayed" &&
+              (deliverAt !== undefined || waitingOnAgent(record) !== undefined)))
             ? { queuedAt: now }
             : {}),
         },

@@ -1018,6 +1018,7 @@ function DeviceIntegrationControls({
         {...searchableSetting("device-hub")}
         serverScoped
         settingKeys={["enableDeviceSupport"]}
+        descriptionInline
         description={
           <T>
             Open simulators and emulators in the Device panel. Hub:{" "}
@@ -1057,6 +1058,7 @@ function DeviceIntegrationControls({
         {...searchableSetting("agent-device-access")}
         serverScoped
         settingKeys={["enableAgentDeviceAccess"]}
+        descriptionInline
         description={
           <T>
             New agent sessions can open and drive these devices. agent-device:{" "}
@@ -1112,6 +1114,7 @@ function AgentBrowserAccessSetting() {
       serverScoped
       settingKeys={["enableAgentBrowserAccess"]}
       {...searchableSetting("agent-browser-access")}
+      descriptionInline
       description={
         isProjectScope
           ? gt`Allow agents in this project to use the shared browser. Applies when the agent session next starts.`

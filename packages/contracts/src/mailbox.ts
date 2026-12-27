@@ -1358,6 +1358,7 @@ export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 export const MailWithdrawResponse = Schema.Struct({
   outcome: MailOutcome,
   cancelledReplyId: Schema.optionalKey(MailMessageId),
+  postedReply: Schema.optionalKey(Schema.Struct({ seq: MailSeq, postedAt: IsoDateTime })),
 });
 export type MailWithdrawResponse = typeof MailWithdrawResponse.Type;
 
@@ -1390,6 +1391,7 @@ export const MailRouteRefusal = Schema.Struct({
     "mail_not_found",
     "mail_closed",
     "message_id_reused",
+    "reply_refused",
     "file_not_found",
     "invalid_mail",
     "wrong_offset",

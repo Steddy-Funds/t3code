@@ -609,7 +609,37 @@ export function useThreadList(input: {
       });
     },
   };
-  return { layout, items, contentOnlyThreadKeys, olderSettledShelf, olderSettledFailed, created };
+  const showMore = created.active
+    ? created.hasOlder
+    : input.settledShelfExpanded && layout.hiddenSettledCount > 0;
+  const moreItem: ThreadListMoreItem | null = showMore
+    ? {
+        type: "list-show-more",
+        key: created.active ? "list-show-older" : "list-show-more",
+        hiddenCount: created.active ? 0 : layout.hiddenSettledCount,
+        older: created.active,
+        state: olderSettledShelf.loading ? "loading" : olderSettledFailed ? "failed" : undefined,
+      }
+    : null;
+  const fireScopes = searching || created.active ? [] : scopes;
+  return {
+    layout,
+    items,
+    contentOnlyThreadKeys,
+    olderSettledShelf,
+    olderSettledFailed,
+    created,
+    moreItem,
+    fireScopes,
+  };
+}
+
+export interface ThreadListMoreItem {
+  readonly type: "list-show-more";
+  readonly key: string;
+  readonly hiddenCount: number;
+  readonly state: "loading" | "failed" | undefined;
+  readonly older: boolean;
 }
 
 const EMPTY_PROJECT_SCOPES: ReadonlyMap<string, HomeProjectScope> = new Map();

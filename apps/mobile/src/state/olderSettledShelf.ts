@@ -140,10 +140,13 @@ export function readUnloadedThreadCount(
         member.environmentId === environmentId ? [member.id] : [],
       ),
     })),
-    threads: threads.filter((thread) =>
-      members.some(
-        (member) => member.environmentId === thread.environmentId && member.id === thread.projectId,
-      ),
+    threads: threads.filter(
+      (thread) =>
+        !thread.source.fired &&
+        members.some(
+          (member) =>
+            member.environmentId === thread.environmentId && member.id === thread.projectId,
+        ),
     ),
   });
 }

@@ -113,12 +113,7 @@ export function TextGeneratorsSettings({
           ) : null
         }
       >
-        {generators.length === 0 ? (
-          <SettingsRow
-            title={gt`No text generators yet`}
-            description={gt`Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.`}
-          />
-        ) : null}
+        {generators.length === 0 ? <SettingsRow title={gt`No text generators yet`} /> : null}
         {generators.map(([id, config]) => {
           const name = textGeneratorDisplayName(config, messages);
           return (
@@ -134,6 +129,7 @@ export function TextGeneratorsSettings({
                   {name}
                 </span>
               }
+              descriptionInline
               description={
                 // Indented past the icon so it lines up with the name.
                 <span className="block truncate ps-7.5">

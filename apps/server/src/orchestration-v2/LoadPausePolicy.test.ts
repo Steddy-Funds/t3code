@@ -156,6 +156,7 @@ describe("selectLoadPauseVictims", () => {
       { thread: { tags: ["priority:low", "priority:normal"] } },
       false,
     ],
+    ["backgrounded high priority", { thread: { tags: ["backgrounded", "priority:high"] } }, false],
     ["orchestrator tag", { thread: { tags: ["priority:low", "orchestrator"] } }, false],
     ["unsettled delegate child (local or remote)", { hasUnsettledDelegateChild: true }, false],
     [

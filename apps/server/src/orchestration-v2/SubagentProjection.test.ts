@@ -81,7 +81,7 @@ it.each(["provider", "mcp"] as const)(
       pinnedAt: parentCreatedAt,
       pinOrderKey: "a0",
       autoSettleDisabledAt: parentCreatedAt,
-      tags: ["autonomy:on", "pin:incident"],
+      tags: ["autonomy:on", "priority:high", "pin:incident"],
       budget: {
         id: ThreadBudgetId.make("budget:parent"),
         startedAt: parentCreatedAt,
@@ -115,7 +115,7 @@ it.each(["provider", "mcp"] as const)(
     assert.isNull(childThread.promotedAt);
     assert.isNull(childThread.pinnedAt);
     assert.isNull(childThread.pinOrderKey);
-    assert.deepEqual(childThread.tags, ["autonomy:on"]);
+    assert.deepEqual(childThread.tags, ["autonomy:on", "priority:high"]);
     assert.isNull(childThread.autoSettleDisabledAt);
     assert.isUndefined(childThread.budget);
     assert.isUndefined(childThread.budgetsAbove);

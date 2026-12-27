@@ -1,3 +1,6 @@
+import { FireShelfRow } from "../fire-and-forget/FireShelfRow";
+import type { FireShelfItem } from "../../state/fire-shelf";
+import { useFireShelf } from "../fire-and-forget/useFireShelf";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { useGT, useMessages } from "gt-react-native";
@@ -58,6 +61,7 @@ import { useWorkspaceState } from "../../state/workspace";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import {
   useThreadListProjectFolders,
+  type ThreadListMoreItem,
   useThreadList,
   useThreadListSnoozePresets,
 } from "./useThreadList";
@@ -132,14 +136,8 @@ import { useThreadListSelection } from "./ThreadListSelectionBar";
 type SidebarListItem =
   | ThreadListRowItem
   | ThreadListShelfSpacerItem
-  | {
-      readonly type: "list-show-more";
-      readonly key: string;
-      readonly hiddenCount: number;
-      readonly state?: "loading" | "failed";
-      /** The created-date view's row for threads created before the loaded range. */
-      readonly older?: boolean;
-    };
+  | ThreadListMoreItem
+  | FireShelfItem;
 
 interface ThreadNavigationSidebarProps {
   readonly width: number;
@@ -406,8 +404,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
   const {
-    layout: threadListLayout,
     items: threadListItems,
+    moreItem,
+    fireScopes,
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
@@ -451,11 +450,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     pinChipSeen,
     toggledGroupKeys,
   });
-  const olderRowState = olderSettledShelf.loading
-    ? { state: "loading" as const }
-    : olderSettledFailed
-      ? { state: "failed" as const }
-      : {};
+  const fireShelf = useFireShelf(fireScopes, tabActive && props.visible);
+  const baseListItems = [...threadListItems, ...(moreItem ? [moreItem] : []), ...fireShelf.items];
   const visibleThreads = threadListItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
@@ -473,31 +469,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       actions: threadListActions,
       onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
     });
-  const baseListItems: readonly Exclude<SidebarListItem, ThreadListShelfSpacerItem>[] =
-    created.active
-      ? created.hasOlder
-        ? [
-            ...threadListItems,
-            {
-              type: "list-show-more",
-              key: "list-show-older",
-              hiddenCount: 0,
-              older: true,
-              ...olderRowState,
-            },
-          ]
-        : threadListItems
-      : settledShelfExpanded && threadListLayout.hiddenSettledCount > 0
-        ? [
-            ...threadListItems,
-            {
-              type: "list-show-more",
-              key: "list-show-more",
-              hiddenCount: threadListLayout.hiddenSettledCount,
-              ...olderRowState,
-            },
-          ]
-        : threadListItems;
   const listItems: readonly SidebarListItem[] = insertThreadListShelfSpacer(baseListItems);
   const iosListPaddingBottom = Math.max(noticeClearance, Math.max(insets.bottom, 16) + 16);
   const androidListPaddingBottom = Math.max(
@@ -862,6 +833,18 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             expanded={item.expanded}
             onToggle={toggleSettledShelf}
             pane="sidebar"
+          />
+        );
+      case "list-fire-shelf":
+      case "list-fired-thread":
+      case "list-fire-more":
+        return (
+          <FireShelfRow
+            item={item}
+            shelf={fireShelf}
+            pane="sidebar"
+            now={now}
+            onOpenThread={props.onOpenThread}
           />
         );
       case "list-show-more":

@@ -69,6 +69,7 @@ export function UsageProviderSettings({
                 title={
                   <span dir={label === source.url ? undefined : textDirection(label)}>{label}</span>
                 }
+                descriptionInline
                 description={
                   <span className="break-all">
                     {source.enabled ? kindLabel : gt`${{ name: kindLabel }} · Disabled`}

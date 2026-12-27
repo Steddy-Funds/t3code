@@ -4,7 +4,7 @@ import { contextMenuSourceOf } from "../../contextMenuSource";
 
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { Spinner } from "~/components/ui/spinner";
-import { ArchiveIcon, ArchiveX, CheckCheckIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveX, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
@@ -34,7 +34,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
+import { PageEmptyState } from "../PageEmptyState";
 import { ProjectFavicon } from "../ProjectFavicon";
 
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -344,6 +344,7 @@ export function ArchivedThreadsPanel() {
           );
         }}
         title={<span dir={textDirection(thread.title)}>{thread.title}</span>}
+        descriptionInline
         description={
           <span className={hasMultipleEnvironments ? "block truncate" : undefined}>
             {hasMultipleEnvironments ? `${thread.environmentLabel} · ` : null}
@@ -396,24 +397,7 @@ export function ArchivedThreadsPanel() {
           variant="plain"
           className="flex flex-1 flex-col justify-center pt-20"
         >
-          <PageEmptyState
-            icon={<ArchiveIcon />}
-            title={gt`No archived threads`}
-            description={gt`Threads you archive stay here and can be restored at any time.`}
-          >
-            <PageEmptyTiles>
-              <PageEmptyTile
-                icon={<ArchiveIcon />}
-                title={gt`Archive a thread`}
-                description={gt`From its menu in the sidebar.`}
-              />
-              <PageEmptyTile
-                icon={<CheckCheckIcon />}
-                title={gt`Settled threads`}
-                description={gt`Cleared from Settled.`}
-              />
-            </PageEmptyTiles>
-          </PageEmptyState>
+          <PageEmptyState icon={<ArchiveIcon />} title={gt`No archived threads`} />
         </SettingsSection>
       ) : archivedGroups.length === 0 ? (
         <SettingsSection
@@ -433,6 +417,7 @@ export function ArchivedThreadsPanel() {
                   : gt`Could not load archived threads`}
               </span>
             }
+            descriptionInline
             description={isLoadingArchive ? gt`Checking connected environments.` : archiveError}
           />
         </SettingsSection>
@@ -490,7 +475,6 @@ export function ArchivedThreadsPanel() {
               <PageEmptyState
                 icon={<SearchIcon />}
                 title={gt`No matching archived threads`}
-                description={gt`Try another title, project, or environment.`}
                 className="py-12"
               />
             </div>

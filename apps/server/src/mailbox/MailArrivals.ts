@@ -278,16 +278,17 @@ const make = Effect.gen(function* () {
     const waitUntil = DateTime.addDuration(yield* DateTime.now, Duration.seconds(waitSeconds));
     const subscription = yield* store.changes;
     while (true) {
-      const now = yield* DateTime.now;
-      const at = DateTime.formatIso(now);
+      const at = yield* nowIso;
       const { news, next } = yield* Effect.all({
         news: store.answers(hashed, at),
         next: store.nextDelivery(at),
       }).pipe(store.read("mailbox.answers"));
       if (news.mails.length > 0) return { ...(yield* handOut(hashed)), ...tookWaits };
-      const left = DateTime.toEpochMillis(waitUntil) - DateTime.toEpochMillis(now);
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const left = DateTime.toEpochMillis(waitUntil) - now;
       if (news.notFound.length > 0 || left <= 0) return { ...news, ...tookWaits };
-      const untilNext = next === null ? left : Date.parse(next) - DateTime.toEpochMillis(now);
+      const untilNext = next === null ? left : Date.parse(next) - now;
+      if (untilNext <= 0) continue;
       yield* Effect.raceFirst(
         PubSub.take(subscription),
         Effect.sleep(Duration.millis(Math.min(left, untilNext))),

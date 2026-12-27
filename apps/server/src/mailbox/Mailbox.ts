@@ -879,14 +879,15 @@ const make = Effect.gen(function* () {
     subscription: PubSub.Subscription<void>,
     shortest: Duration.Duration,
   ) {
-    const now = yield* nowIso;
     const next = yield* store.nextWake.pipe(store.read("mailbox.nextWake"));
+    const now = yield* nowIso;
     const untilNext = next === null ? Number.POSITIVE_INFINITY : Date.parse(next) - Date.parse(now);
     const nap = Math.max(
       Duration.toMillis(shortest),
       Math.min(untilNext, Duration.toMillis(LONGEST_NAP)),
     );
-    yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(nap)));
+    if (nap > 0)
+      yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(nap)));
   });
 
   yield* forkParked(

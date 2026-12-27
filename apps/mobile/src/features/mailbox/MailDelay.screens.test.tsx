@@ -406,4 +406,31 @@ describe("MailboxScreen tablet Back and two-segment Delayed selection", () => {
     expect(firstRow?.getAttribute("aria-selected")).toBe("true");
     expect(secondRow?.getAttribute("aria-selected")).toBe("false");
   });
+
+  it("mounts a fresh scroll view when switching between Mail and Delayed so iOS starts below the top bar", async () => {
+    const registry = makeRegistry({ supportsDelay: true });
+    const dom = await renderNode(<MailboxScreen />, registry);
+    const waitingScroll = dom.querySelector("[data-scroll-view]");
+    expect(waitingScroll).not.toBeNull();
+
+    const delayedLink = Array.from(dom.querySelectorAll<HTMLElement>('[role="button"]')).find((b) =>
+      b.textContent?.includes("Delayed"),
+    );
+    await act(async () => {
+      delayedLink!.click();
+    });
+    const delayedScroll = dom.querySelector("[data-scroll-view]");
+    expect(delayedScroll).not.toBeNull();
+    expect(delayedScroll).not.toBe(waitingScroll);
+
+    const backButton = Array.from(dom.querySelectorAll<HTMLElement>('[role="button"]')).find(
+      (b) => b.textContent?.trim() === "Mail",
+    );
+    await act(async () => {
+      backButton!.click();
+    });
+    const returnedScroll = dom.querySelector("[data-scroll-view]");
+    expect(returnedScroll).not.toBeNull();
+    expect(returnedScroll).not.toBe(delayedScroll);
+  });
 });

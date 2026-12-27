@@ -3490,4 +3490,44 @@ describe("mobile mailbox bundles", () => {
     expect(harness.replyCalls).toHaveLength(0);
     expect(dom.textContent).toContain("View row 1");
   });
+
+  it("scrolls to the bundle row container when focusing a row note so its title stays clear of the top bar", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-note-scroll", title: "Long bundle" };
+    const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "Body 1", bundle }));
+    harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Body 2", bundle }));
+    installBundleRpc(harness);
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Comment for Beta"]')!.click();
+    });
+    await flush();
+
+    const rowHeaderButton = dom.querySelector<HTMLElement>(
+      '[role="button"][aria-label="Row 2, Beta"]',
+    )!;
+    const noteInput = dom.querySelector<HTMLInputElement>('input[aria-label="Note for Beta"]')!;
+    let rowRoot: HTMLElement | null = noteInput.parentElement;
+    while (rowRoot !== null && !rowRoot.contains(rowHeaderButton)) {
+      rowRoot = rowRoot.parentElement;
+    }
+    expect(rowRoot).not.toBeNull();
+    rowRoot!.dataset.layoutY = "300";
+    if (rowRoot!.parentElement) rowRoot!.parentElement.dataset.layoutY = "300";
+    let cursor: HTMLElement | null = noteInput.parentElement;
+    while (cursor !== null && cursor !== rowRoot) {
+      cursor.dataset.layoutY = "420";
+      cursor = cursor.parentElement;
+    }
+
+    const scrollView = dom.querySelector<HTMLElement>("[data-scroll-view]")!;
+    await act(async () => {
+      noteInput.blur();
+      noteInput.focus();
+    });
+    expect(scrollView.dataset.scrollY).toBe("276");
+  });
 });

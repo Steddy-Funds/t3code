@@ -524,6 +524,7 @@ function MailPage(props: {
                       ref={scrollRef}
                       className="flex-1"
                       contentInsetAdjustmentBehavior="automatic"
+                      scrollToOverflowEnabled={Platform.OS === "ios"}
                       keyboardShouldPersistTaps="handled"
                       keyboardDismissMode="interactive"
                       scrollEventThrottle={120}

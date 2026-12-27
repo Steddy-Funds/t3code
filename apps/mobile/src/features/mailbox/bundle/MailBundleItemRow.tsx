@@ -169,6 +169,7 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
   } = props;
   const mailId = row.summary.id;
   const mailRef = { environmentId, mailId };
+  const rowNodeRef = useRef<ViewInstance | null>(null);
   const sendPending = useMailVoice()?.sendPending === true;
   const editingLocked = sending || sendPending;
   const canComment = canReply && !editingLocked;
@@ -196,6 +197,7 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
       isExpanded={isExpanded}
       isCommenting={isCommenting}
       rowWidth={rowWidth}
+      rowNodeRef={rowNodeRef}
       onFocusInputNode={onFocusInputNode}
       onScrollToQuestion={onScrollToQuestion}
       onRegisterQuestionNode={onRegisterQuestionNode}
@@ -204,7 +206,10 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
 
   return (
     <View
-      ref={(node) => onRegisterNode(mailId, node)}
+      ref={(node) => {
+        rowNodeRef.current = node;
+        onRegisterNode(mailId, node);
+      }}
       collapsable={false}
       className={cn(isBlockerRow && "bg-danger/45")}
     >
@@ -273,6 +278,7 @@ function BundleItemRowContent(props: {
   readonly isExpanded: boolean;
   readonly isCommenting: boolean;
   readonly rowWidth: number;
+  readonly rowNodeRef: { readonly current: ViewInstance | null };
   readonly onFocusInputNode?: ((node: ViewInstance | null) => void) | undefined;
   readonly onScrollToQuestion?: ((mailId: MailId, questionId: string) => void) | undefined;
   readonly onRegisterQuestionNode: (
@@ -299,6 +305,7 @@ function BundleItemRowContent(props: {
     isExpanded,
     isCommenting,
     rowWidth,
+    rowNodeRef,
     onFocusInputNode,
     onScrollToQuestion,
     onRegisterQuestionNode,
@@ -648,7 +655,7 @@ function BundleItemRowContent(props: {
               cursorColorClassName="accent-focus"
               selectionHandleColorClassName="accent-focus"
               value={row.note}
-              onFocus={() => onFocusInputNode?.(noteContainerRef.current)}
+              onFocus={() => onFocusInputNode?.(rowNodeRef.current ?? noteContainerRef.current)}
               onBlur={() => onFocusInputNode?.(null)}
               onChangeText={(value) => actions.setRowNote(mailId, value)}
               className={cn(

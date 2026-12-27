@@ -898,10 +898,16 @@ describe("a reply that waits at the mailbox", () => {
         .pipe(Effect.flip);
       assert.strictEqual(reused._tag, "MailMessageIdReusedError");
       yield* TestClock.adjust("10 seconds");
-      const delayed = yield* untilMailIs(first.mailbox, "closed");
+      const delayed = yield* snapshotWhere(first.mailbox, ({ mails }) => mails.length === 0);
       assert.strictEqual(delayed.counts.open, 0);
       const waiting = { id: messageIdOf("reminder"), deliverAt: at("10:30:00") };
-      assert.deepStrictEqual(delayed.mails[0]?.waitingReply, waiting);
+      assert.deepStrictEqual(delayed.closedWithWaitingReply?.[0]?.waitingReply, waiting);
+      const liveIds = new Set(delayed.mails.map(({ id }) => id));
+      const answered = (yield* first.mailbox.closed({})).mails.filter(({ id }) => !liveIds.has(id));
+      assert.deepStrictEqual(
+        answered.map(({ id }) => id),
+        [mailId],
+      );
       const detail = yield* first.mailbox.get({ mailId });
       assert.deepStrictEqual(detail.waitingReply, waiting);
       assert.strictEqual(detail.messages.length, 2);
@@ -914,6 +920,7 @@ describe("a reply that waits at the mailbox", () => {
       const back = yield* untilMailIs(mailbox, "open");
       assert.strictEqual(back.mails[0]?.questionCount, 6);
       assert.strictEqual(back.mails[0]?.waitingReply, undefined);
+      assert.strictEqual(back.closedWithWaitingReply, undefined);
       const { messages } = yield* mailbox.get({ mailId });
       assert.strictEqual(messages.length, 3);
       assert.deepInclude(messages[2], { id: waiting.id, at: waiting.deliverAt, seq: 3 });

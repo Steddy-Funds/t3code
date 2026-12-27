@@ -132,6 +132,11 @@ export function whenVoiceOwnerIdle(ownerKey: string, release: () => void): void 
   activeVoiceInputSession.whenOwnerIdle(ownerKey, release);
 }
 
+export function isVoiceSendPendingForGroup(group: string | null): boolean {
+  if (group === null || activeVoiceInputSession === null) return false;
+  return activeVoiceInputSession.hasPendingSend(group);
+}
+
 /**
  * The app has one microphone and one dictation at a time, so the session
  * lives for the registry's lifetime rather than any screen's.
@@ -266,6 +271,11 @@ export function useVoiceInputOfferedForGroup(group: string): boolean {
   if (!voice.isAvailable) return false;
   if (!voice.isBusy) return true;
   return voice.group === group && voice.pendingSendOwnerKey === null;
+}
+
+export function useIsVoiceSendPendingForGroup(group: string | null): boolean {
+  const voice = useGlobalVoiceInput();
+  return group !== null && voice.group === group && voice.pendingSendOwnerKey !== null;
 }
 
 export function useGlobalVoiceInput() {

@@ -38,6 +38,7 @@ import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
 import { Inspector, useAdaptiveWorkspaceLayout } from "../../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
+import { useIsVoiceSendPendingForGroup } from "../../voice-input/VoiceInputProvider";
 import { MailboxAwayNotice } from "../MailboxAwayNotice";
 import { useMailBundleDelayMenu } from "../MailDelay";
 import { MailViewportProvider } from "../MailPictures";
@@ -187,6 +188,8 @@ export function OpenMailBundle(props: {
     revealBlocker();
   }, [blockerSeq, revealBlocker]);
 
+  const voiceGroup = bundleVoiceOwnerKey(environmentId, bundle.id);
+  const sendPending = useIsVoiceSendPendingForGroup(voiceGroup);
   const allUsersTurn = control.rows.every((row) => row.usersTurn);
   const delay = useMailBundleDelayMenu({
     environmentId,
@@ -194,7 +197,7 @@ export function OpenMailBundle(props: {
     mailIds: bundle.mails.map(({ id }) => id),
     title: bundle.title,
     enabled: allUsersTurn,
-    disabled: control.sending || control.awayReason !== null,
+    disabled: control.sending || sendPending || control.awayReason !== null,
     onDelayed: goOn,
   });
 
@@ -255,7 +258,7 @@ export function OpenMailBundle(props: {
         }}
       />
 
-      <MailVoiceProvider group={bundleVoiceOwnerKey(environmentId, bundle.id)}>
+      <MailVoiceProvider group={voiceGroup}>
         <ScreenContent surface="screen">
           <MailViewportProvider viewport={viewport}>
             <ScrollComponent

@@ -72,6 +72,7 @@ import { readLoadedMail } from "../mailDraft";
 import { isMailBeingAnswered } from "../mailSend";
 import { useMailTextCommentLabel } from "../MailTextComments";
 import { beginMailUploadPrep } from "../mailUploads";
+import { useMailVoice } from "../MailVoice";
 import {
   type BundleCommentEntry,
   type BundleFileEntry,
@@ -235,8 +236,9 @@ export function MailBundleComposer(props: {
     PROVIDER_SEND_TURN_MAX_FILE_BYTES;
   const supportsFiles =
     presentation?.serverConfig?.environment.capabilities.fileAttachments !== undefined;
+  const editLocked = locked || voiceInput.sendPending;
   const anyRowAttachable = rows.some((row) => row.detail !== null && row.usersTurn);
-  const attachDisabled = editorLocked || !anyRowAttachable;
+  const attachDisabled = editorLocked || voiceInput.sendPending || !anyRowAttachable;
 
   const attachRowActions: MenuAction[] = rows.map((row) => {
     const rowDisabled = locked || !row.usersTurn || row.detail === null;
@@ -377,7 +379,7 @@ export function MailBundleComposer(props: {
   };
 
   const submitDisabled =
-    locked ||
+    editLocked ||
     awayReason !== null ||
     control.uploading ||
     voiceInput.groupPreparing ||
@@ -385,7 +387,11 @@ export function MailBundleComposer(props: {
     (control.isAllEmpty && !voiceInput.groupBusy && !control.hasPendingRowComment);
 
   const actionsDisabled =
-    locked || awayReason !== null || !allLoaded || control.uploading || voiceInput.groupPreparing;
+    editLocked ||
+    awayReason !== null ||
+    !allLoaded ||
+    control.uploading ||
+    voiceInput.groupPreparing;
 
   const submit = () => {
     if (!control.settleRowComments()) return;
@@ -463,7 +469,7 @@ export function MailBundleComposer(props: {
                   environmentId={environmentId}
                   entry={entry}
                   onRemove={
-                    locked ? null : () => control.removeRowFile(entry.mailId, entry.file.name)
+                    editLocked ? null : () => control.removeRowFile(entry.mailId, entry.file.name)
                   }
                 />
               ))}
@@ -472,7 +478,9 @@ export function MailBundleComposer(props: {
                   key={`${entry.mailId}:${entry.upload.id}`}
                   name={entry.upload.file.name}
                   agent={entry.agent}
-                  onRemove={() => control.stopRowUpload(entry.mailId, entry.upload)}
+                  onRemove={
+                    editLocked ? null : () => control.stopRowUpload(entry.mailId, entry.upload)
+                  }
                 >
                   <Text textRole="caption" className="tabular-nums text-foreground-muted">
                     {gt`${{ percent: Math.round(entry.upload.part * 100) }}%`}
@@ -503,7 +511,7 @@ export function MailBundleComposer(props: {
                 ref={inputRef}
                 multiline
                 maxLength={MAIL_REPLY_MAX_CHARS}
-                editable={!editorLocked && !voiceInput.freezesEditor}
+                editable={!editorLocked && !voiceInput.sendPending && !voiceInput.freezesEditor}
                 accessibilityLabel={gt`Reply to all ${{ count: rows.length }}`}
                 placeholder={
                   canReply
@@ -644,8 +652,9 @@ function BundleCommentStrip(props: {
   }> | null>(null);
   const { control, trailing } = props;
   const { comments, canReply, sending } = control;
+  const sendPending = useMailVoice()?.sendPending === true;
   const count = comments.length;
-  const canEdit = canReply && !sending;
+  const canEdit = canReply && !sending && !sendPending;
 
   if (count > 0 && cleared !== null) setCleared(null);
 

@@ -66,6 +66,7 @@ import { isPolicyAgentHeading, OpenQuestion, QuestionSection } from "../MailQues
 import { MailText } from "../MailText";
 import { MailTextCommentsProvider, useMailTextComments } from "../MailTextComments";
 import { beginMailUploadPrep } from "../mailUploads";
+import { useMailVoice } from "../MailVoice";
 import type { BundleRowState, MailBundleControl } from "./useMailBundle";
 
 export function MailBundleItemRow(props: {
@@ -95,10 +96,14 @@ export function MailBundleItemRow(props: {
   const mailId = row.summary.id;
   const mailRef = { environmentId: control.environmentId, mailId };
   const isExpanded = control.expandedMailIds.has(mailId);
-  const canComment = control.canReply && !control.sending;
+  const sendPending = useMailVoice()?.sendPending === true;
+  const editingLocked = control.sending || sendPending;
+  const canComment = control.canReply && !editingLocked;
 
-  const updateRowDraft = (update: (reply: MailReply) => MailReply): boolean =>
-    control.changeRowDraft(mailId, update);
+  const updateRowDraft = (update: (reply: MailReply) => MailReply): boolean => {
+    if (editingLocked) return false;
+    return control.changeRowDraft(mailId, update);
+  };
 
   const flushDraft = () => {
     void saveMailDraft(mailRef);
@@ -124,14 +129,14 @@ export function MailBundleItemRow(props: {
       className={cn(isBlockerRow && "bg-danger/45")}
     >
       {row.detail !== null ? (
-        <MailCommentEditorsProvider mailId={mailId} sending={control.sending}>
+        <MailCommentEditorsProvider mailId={mailId} sending={editingLocked}>
           <MailPinsProvider
             mailRef={mailRef}
             machine={mailMachine(row.detail.origin)}
             messages={row.shownMessages}
             comments={row.draft.comments}
             canComment={canComment}
-            sending={control.sending}
+            sending={editingLocked}
             onChange={updateRowDraft}
             onFlushDraft={flushDraft}
             onRegisterEditor={registerDraftEditor}
@@ -143,7 +148,7 @@ export function MailBundleItemRow(props: {
               messages={row.shownMessages}
               comments={row.draft.comments}
               canComment={canComment}
-              sending={control.sending}
+              sending={editingLocked}
               onChange={updateRowDraft}
               onFlushDraft={flushDraft}
               onRegisterEditor={registerDraftEditor}
@@ -153,7 +158,7 @@ export function MailBundleItemRow(props: {
                 messages={row.shownMessages}
                 comments={row.draft.comments}
                 canComment={canComment}
-                sending={control.sending}
+                sending={editingLocked}
                 onChange={updateRowDraft}
                 onFlushDraft={flushDraft}
                 onRegisterEditor={registerDraftEditor}
@@ -194,8 +199,9 @@ function BundleItemRowContent(props: {
   const { row, icon, control, isExpanded, onScrollToQuestion, onRegisterQuestionNode } = props;
   const mailId = row.summary.id;
   const isCommenting = control.commentingMailIds.has(mailId);
+  const sendPending = useMailVoice()?.sendPending === true;
   const locked = !control.canReply || control.sending;
-  const disabled = locked || !row.usersTurn;
+  const disabled = locked || sendPending || !row.usersTurn;
   const { presentation } = useEnvironmentPresentation(control.environmentId);
   const maxUploadBytes =
     presentation?.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes ??
@@ -460,7 +466,7 @@ function BundleItemRowContent(props: {
                   {inlineQuestion.options.map((option, index) => {
                     const value = mailOptionValue(option);
                     const selected = isPicked(row.draft.answers[inlineQuestion.id], value);
-                    const choiceDisabled = isQuestionDisabled(inlineQuestion);
+                    const choiceDisabled = isQuestionDisabled(inlineQuestion) || sendPending;
                     return (
                       <Pressable
                         key={value}

@@ -119,14 +119,18 @@ function useDelayMenuCore(options: {
   };
 }
 
-export function useMailDelayMenu(control: MailReplyControl, onDelayed: () => void) {
+export function useMailDelayMenu(
+  control: MailReplyControl,
+  onDelayed: () => void,
+  disabled = false,
+) {
   const { mailRef, mail, usersTurn, sending, awayReason } = control;
   return useDelayMenuCore({
     environmentId: mailRef.environmentId,
     mailIds: [mailRef.mailId],
     title: mail.title,
     enabled: usersTurn,
-    itemDisabled: sending || awayReason !== null,
+    itemDisabled: sending || disabled || awayReason !== null,
     onDelayed,
   });
 }

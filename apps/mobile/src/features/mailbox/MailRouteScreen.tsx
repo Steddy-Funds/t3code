@@ -58,6 +58,10 @@ import { Inspector, useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspa
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import {
+  isVoiceSendPendingForGroup,
+  useIsVoiceSendPendingForGroup,
+} from "../voice-input/VoiceInputProvider";
+import {
   MailBundleNotice,
   useBundleNotices,
   useIsMailboxListVisible,
@@ -395,7 +399,10 @@ function MailPage(props: {
       }
     },
   });
-  const delay = useMailDelayMenu(control, goOn);
+  const voiceGroup = mailReplyVoiceOwnerKey(environmentId, mail);
+  const sendPending = useIsVoiceSendPendingForGroup(voiceGroup);
+  const editingLocked = control.sending || sendPending;
+  const delay = useMailDelayMenu(control, goOn, sendPending);
   const closed = useMailClosedMeanwhile(mail);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
 
@@ -414,7 +421,7 @@ function MailPage(props: {
   };
 
   const updateDraft = (update: (reply: MailReply) => MailReply) => {
-    if (isMailSending(mailRef)) return false;
+    if (isMailSending(mailRef) || isVoiceSendPendingForGroup(voiceGroup)) return false;
     return changeMailDraft(mailRef, update);
   };
 
@@ -468,15 +475,15 @@ function MailPage(props: {
           ],
         }}
       />
-      <MailVoiceProvider group={mailReplyVoiceOwnerKey(environmentId, mail)}>
-        <MailCommentEditorsProvider mailId={mail.id} sending={control.sending}>
+      <MailVoiceProvider group={voiceGroup}>
+        <MailCommentEditorsProvider mailId={mail.id} sending={editingLocked}>
           <MailPinsProvider
             mailRef={mailRef}
             machine={machine}
             messages={mail.messages}
             comments={control.reply.comments}
-            canComment={control.canReply && !control.sending}
-            sending={control.sending}
+            canComment={control.canReply && !editingLocked}
+            sending={editingLocked}
             onChange={updateDraft}
             onFlushDraft={flushDraft}
             onRegisterEditor={registerDraftEditor}
@@ -487,8 +494,8 @@ function MailPage(props: {
               machine={machine}
               messages={mail.messages}
               comments={control.reply.comments}
-              canComment={control.canReply && !control.sending}
-              sending={control.sending}
+              canComment={control.canReply && !editingLocked}
+              sending={editingLocked}
               onChange={updateDraft}
               onFlushDraft={flushDraft}
               onRegisterEditor={registerDraftEditor}
@@ -497,8 +504,8 @@ function MailPage(props: {
                 mailId={mail.id}
                 messages={mail.messages}
                 comments={control.reply.comments}
-                canComment={control.canReply && !control.sending}
-                sending={control.sending}
+                canComment={control.canReply && !editingLocked}
+                sending={editingLocked}
                 onChange={updateDraft}
                 onFlushDraft={flushDraft}
                 onRegisterEditor={registerDraftEditor}

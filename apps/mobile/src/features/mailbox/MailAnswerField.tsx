@@ -42,6 +42,7 @@ export function MailAnswerField(props: {
           end: Math.min(selection.end, text.length),
         };
   const canDictate = voice !== null && !disabled;
+  const sendPending = voice?.sendPending === true;
   const { ownerKey, persistentDraft, fitsAnswer } = useSpokenAnswer(asked);
   const voiceInput = useVoiceInputController({
     ownerKey: canDictate ? ownerKey : null,
@@ -90,7 +91,7 @@ export function MailAnswerField(props: {
             ref={inputRef}
             multiline
             maxLength={MAIL_COMMENT_MAX_CHARS}
-            editable={!disabled && !voiceInput.freezesEditor}
+            editable={!disabled && !sendPending && !voiceInput.freezesEditor}
             accessibilityLabel={gt`Your answer to "${{ question: question.question }}"`}
             placeholder={question.options.length > 0 ? gt`Or type an answer…` : gt`Type an answer…`}
             placeholderTextColorClassName="accent-placeholder"

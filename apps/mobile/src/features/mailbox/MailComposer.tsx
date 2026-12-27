@@ -227,9 +227,11 @@ export function MailComposer(props: {
     }
   };
 
+  const editLocked = locked || voiceInput.sendPending;
   const uploading = control.uploading === true || uploads.length > 0;
   const submitDisabled =
     sendLocked ||
+    voiceInput.sendPending ||
     uploading ||
     voiceInput.groupPreparing ||
     (control.isEmpty && !voiceInput.groupBusy && !hasPendingComment);
@@ -316,7 +318,7 @@ export function MailComposer(props: {
           actions={actions}
           clock={clock}
           onAction={handleAction}
-          disabled={sendLocked || uploading || voiceInput.groupPreparing}
+          disabled={sendLocked || voiceInput.sendPending || uploading || voiceInput.groupPreparing}
         />
 
         {dictationLevelFloats ? (
@@ -338,11 +340,11 @@ export function MailComposer(props: {
               panel={panel}
               refused={fill.refused}
               onFill={(rawFill, pick) => {
-                if (locked || isMailSending(mailRef)) return false;
+                if (editLocked || isMailSending(mailRef)) return false;
                 return fill.onFill(rawFill, pick);
               }}
               onRefused={() => {
-                if (locked || isMailSending(mailRef)) return;
+                if (editLocked || isMailSending(mailRef)) return;
                 fill.onRefused();
               }}
               maxFillChars={fill.maxFillChars}
@@ -375,14 +377,14 @@ export function MailComposer(props: {
                     key={file.name}
                     mailRef={mailRef}
                     file={file}
-                    onRemove={locked ? null : () => control.removeFile(file.name)}
+                    onRemove={editLocked ? null : () => control.removeFile(file.name)}
                   />
                 ))}
                 {uploads.map((upload) => (
                   <AttachmentTile
                     key={upload.id}
                     name={upload.file.name}
-                    onRemove={() => control.stopUpload(upload)}
+                    onRemove={editLocked ? null : () => control.stopUpload(upload)}
                   >
                     <Text textRole="caption" className="tabular-nums text-foreground-muted">
                       {gt`${{ percent: Math.round(upload.part * 100) }}%`}
@@ -396,7 +398,7 @@ export function MailComposer(props: {
               {locked ? null : (
                 <ComposerAttachmentButton
                   size={chrome.controlSize}
-                  disabled={locked}
+                  disabled={editLocked}
                   supportsFiles={supportsFiles}
                   onPickMedia={handlePickMedia}
                   onPickFiles={handlePickFiles}
@@ -408,7 +410,7 @@ export function MailComposer(props: {
                   ref={inputRef}
                   multiline
                   maxLength={MAIL_REPLY_MAX_CHARS}
-                  editable={!locked && !voiceInput.freezesEditor}
+                  editable={!editLocked && !voiceInput.freezesEditor}
                   accessibilityLabel={gt`Reply to ${{ agent }}`}
                   placeholder={
                     canReply

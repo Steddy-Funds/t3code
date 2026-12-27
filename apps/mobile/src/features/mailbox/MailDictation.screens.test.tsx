@@ -1208,4 +1208,179 @@ describe("mobile mailbox dictation", () => {
       }),
     ]);
   });
+
+  it("freezes questions, chips, comments, and files while Send waits for dictation and unlocks on cancel", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Freeze check",
+        agent: "Release Bot",
+        body: "Two questions.",
+        questions: [yesNoQuestion("q1", "Deploy API?"), yesNoQuestion("q2", "Run migrations?")],
+        combined: [{ label: "Approve all", answers: { q1: ["yes"], q2: ["yes"] } }],
+        draft: {
+          savedAt: AT,
+          reply: {
+            text: "",
+            answers: {},
+            files: [
+              {
+                sha256: "a".repeat(64) as never,
+                name: "plan.txt",
+                mimeType: "text/plain",
+                bytes: 12,
+              },
+            ],
+            comments: [
+              {
+                id: "c-freeze-1",
+                seq: 1,
+                text: "Check order",
+                on: {
+                  what: "text",
+                  file: null,
+                  quote: "Two questions.",
+                  start: 0,
+                  end: 14,
+                  prefix: "",
+                  suffix: "",
+                },
+              },
+            ],
+          },
+        },
+      }),
+    );
+    const bundle: MailBundle = { id: "b-freeze", title: "Freeze bundle" };
+    const b1 = harness.add(
+      makeMail({
+        title: "API row",
+        agent: "API Bot",
+        body: "API body.",
+        bundle,
+        questions: [yesNoQuestion("bq1", "Deploy API?")],
+      }),
+    );
+    const b2 = harness.add(
+      makeMail({
+        title: "Web row",
+        agent: "Web Bot",
+        body: "Web body.",
+        bundle,
+        questions: [
+          {
+            id: "bq2",
+            header: "Confirm",
+            question: "Deploy Web?",
+            options: [
+              { label: "Yes", value: "yes" },
+              { label: "No", value: "no" },
+            ],
+          },
+        ],
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(voice.pending).toHaveLength(1);
+    expect(dom.querySelector('[aria-label="Sending"]')).not.toBeNull();
+
+    const q2Group = dom.querySelector('[role="radiogroup"][aria-label="Run migrations?"]')!;
+    const q2Yes = [...q2Group.querySelectorAll('[role="radio"]')].find((el) =>
+      el.textContent?.includes("Yes"),
+    )!;
+    const q2Input = dom.querySelector(
+      'input[aria-label=\'Your answer to "Run migrations?"\']',
+    ) as HTMLInputElement;
+    const replyInput = dom.querySelector(
+      'input[aria-label="Reply to Release Bot"]',
+    ) as HTMLInputElement;
+
+    expect(q2Yes.getAttribute("aria-disabled")).toBe("true");
+    expect(q2Input.disabled).toBe(true);
+    expect(replyInput.disabled).toBe(true);
+    expect(dom.querySelector('[aria-label="Approve all"]')?.getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    expect(dom.querySelector('[aria-label="Remove plan.txt"]')).toBeNull();
+    expect(dom.querySelector('[aria-label="Clear"]')).toBeNull();
+
+    await click(q2Yes);
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).answers.q2).toBeUndefined();
+
+    const transcribingMic = dom.querySelector('[aria-label="Transcribing: Deploy API?"]');
+    expect(transcribingMic).not.toBeNull();
+    await act(async () => {
+      transcribingMic!.dispatchEvent(
+        new CustomEvent("t3-accessibility-action", { detail: { actionName: "cancel" } }),
+      );
+    });
+    await flush();
+
+    expect(dom.querySelector('[aria-label="Send"]')).not.toBeNull();
+    expect(q2Yes.getAttribute("aria-disabled")).toBeNull();
+    expect(q2Input.disabled).toBe(false);
+    expect(replyInput.disabled).toBe(false);
+    expect(dom.querySelector('[aria-label="Remove plan.txt"]')).not.toBeNull();
+    expect(dom.querySelector('[aria-label="Clear"]')).not.toBeNull();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(voice.pending).toHaveLength(2);
+    await click(q2Yes);
+
+    await act(async () => {
+      voice.pending[1]!.resolve("Staging only");
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(harness.replyCalls[0]!.mails[0]!.reply.answers).toEqual({
+      q1: { typed: "Staging only" },
+    });
+
+    await renderNode(mailScreen(b1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Send"]'));
+    expect(voice.pending).toHaveLength(3);
+    expect(dom.querySelector('[aria-label="Sending"]')).not.toBeNull();
+
+    const b2Group = dom.querySelector('[role="radiogroup"][aria-label="Deploy Web?"]')!;
+    const b2Yes = [...b2Group.querySelectorAll('[role="radio"]')].find((el) =>
+      el.textContent?.includes("Yes"),
+    )!;
+    expect(b2Yes.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      dom.querySelector('[aria-label="Comment for Web Bot"]')?.getAttribute("aria-disabled"),
+    ).toBe("true");
+    expect(
+      dom.querySelector('[aria-label="Attach file for Web Bot"]')?.getAttribute("aria-disabled"),
+    ).toBe("true");
+    await click(b2Yes);
+
+    await act(async () => {
+      voice.pending[2]!.resolve("After tests");
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(2);
+    expect(harness.replyCalls[1]!.mails).toEqual([
+      expect.objectContaining({
+        mailId: b1.detail.id,
+        reply: expect.objectContaining({ answers: { bq1: { typed: "After tests" } } }),
+      }),
+      expect.objectContaining({
+        mailId: b2.detail.id,
+        reply: expect.objectContaining({ answers: {} }),
+      }),
+    ]);
+  });
 });

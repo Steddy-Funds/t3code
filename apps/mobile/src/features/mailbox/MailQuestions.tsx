@@ -40,6 +40,7 @@ import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useOptionalMailCards } from "./cards/MailCardsContext";
 import { MailAnswerField } from "./MailAnswerField";
 import { type AskedInMail, useSetSpokenWordsAside } from "./mailDictation";
+import { useMailVoice } from "./MailVoice";
 import { mailboxEnvironment } from "./mailboxState";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -405,8 +406,9 @@ function QuestionRow(props: {
   const { environmentId, mailId, message, question, answer, isSaid, disabled, setAnswer } = props;
   const { fontScale } = useWindowDimensions();
   const [containerWidth, setContainerWidth] = useState(0);
+  const sendPending = useMailVoice()?.sendPending === true;
   const stackChoices = (containerWidth > 0 && containerWidth < 340) || fontScale >= 1.3;
-  const locked = disabled || isSaid;
+  const locked = disabled || isSaid || sendPending;
 
   return (
     <View
@@ -598,10 +600,12 @@ export function OpenQuestion(props: {
   const gt = useGT();
   const markdownStyles = useMarkdownPreviewStyles();
   const setSpokenWordsAside = useSetSpokenWordsAside();
+  const sendPending = useMailVoice()?.sendPending === true;
   const { asked, answer, disabled, setAnswer, onReveal } = props;
   const { question } = asked;
   const choices = choicesOf(question, answer, gt`None of these`);
   const multi = question.multiSelect === true;
+  const choiceDisabled = disabled || sendPending;
 
   return (
     <View className="mt-2 gap-1">
@@ -623,16 +627,18 @@ export function OpenQuestion(props: {
                     description === undefined ? label : `${label}. ${description}`
                   }
                   accessibilityState={
-                    multi ? { checked: isChosen, disabled } : { selected: isChosen, disabled }
+                    multi
+                      ? { checked: isChosen, disabled: choiceDisabled }
+                      : { selected: isChosen, disabled: choiceDisabled }
                   }
-                  disabled={disabled}
+                  disabled={choiceDisabled}
                   onPress={() => {
                     setSpokenWordsAside(asked);
                     setAnswer(toggled());
                   }}
                   className={cn(
                     "min-h-[44px] flex-row items-start gap-3 rounded-xl px-2 py-2 active:bg-subtle/70",
-                    disabled && "opacity-50",
+                    choiceDisabled && "opacity-50",
                   )}
                 >
                   <View className="pt-0.5">

@@ -159,8 +159,8 @@ const make = Effect.gen(function* () {
           return yield* new MailMessageIdReusedError({ mailId, messageId: message.id });
         }
         const { standing } = record;
-        const next = afterAgentMessage(standing);
-        if (next.state === "closed") {
+        const next = afterAgentMessage(standing, message);
+        if (next.state === "closed" && next.outcome !== "done") {
           return yield* new MailAlreadyClosedError({ mailId, outcome: next.outcome });
         }
         const said = asSaid(nextSeq(record));
@@ -171,8 +171,8 @@ const make = Effect.gen(function* () {
           grown,
           {
             standing: next,
-            opened: false,
-            ...(isUsersTurn(standing) || standing.state === "not_due" ? {} : { queuedAt: now }),
+            ...(next.state === "closed" || next.state === "held" ? {} : { opened: false }),
+            ...(next.state === "open" && !isUsersTurn(standing) ? { queuedAt: now } : {}),
           },
           now,
         );

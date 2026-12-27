@@ -4,6 +4,7 @@ import {
   type MailClosing,
   MailMessageId,
   MailReturnedWith,
+  type MailSaid,
   type MailStatus,
   MailSurface,
   MailWithdrawReason,
@@ -16,6 +17,9 @@ export type MailStanding =
 
 export const afterAgentMessage = <Standing extends MailStanding>(
   standing: Standing,
+  { questions = [], actions = [], deliverAt }: Pick<MailSaid, "questions" | "actions"> & {
+    readonly deliverAt?: IsoDateTime;
+  },
 ): Standing | { readonly state: "open" } => {
   switch (standing.state) {
     case "not_due":
@@ -24,9 +28,10 @@ export const afterAgentMessage = <Standing extends MailStanding>(
     case "open":
       return standing;
     case "held":
-      return { state: "open" };
     case "closed":
-      return standing.outcome === "answered" || standing.outcome === "done"
+      if (standing.outcome === "answered") return { state: "open" };
+      if (standing.outcome !== "done") return standing;
+      return deliverAt !== undefined || questions.length > 0 || actions.length > 0
         ? { state: "open" }
         : standing;
   }

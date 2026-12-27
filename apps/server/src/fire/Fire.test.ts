@@ -2,10 +2,12 @@ import { expect, it } from "@effect/vitest";
 import {
   ChatAttachmentId,
   ComposerContextId,
+  type ImageContextRecord,
   withMessageSenderNote,
   CommandId,
   EventId,
   FireDeliverResult,
+  FireDeliveryId,
   NodeId,
   ProviderSessionId,
   RuntimeRequestId,
@@ -13,7 +15,9 @@ import {
   MessageId,
   ThreadId,
 } from "@t3tools/contracts";
-import { computeContextSha256 } from "@t3tools/shared/signedText";
+import { computeContextSha256, sha256Hex } from "@t3tools/shared/signedText";
+import { ServerConfig } from "../config.ts";
+import { createPendingAttachmentId } from "../attachmentStore.ts";
 import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
@@ -362,7 +366,7 @@ it.effect.each(["user_input", "command"] as const)(
     }).pipe(Effect.provide(testLayer())),
 );
 
-it.effect("refuses attachments, reusing an id for other words and routing to another fire", () =>
+it.effect("refuses files, reused ids with other words and routing to another fire", () =>
   Effect.gen(function* () {
     const fire = yield* Fire.Fire;
     const input = fireInput();
@@ -510,4 +514,173 @@ it.effect.each(["after-accept", "before-retire", "after-retire"] as const)(
         }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(baseLayer(true))))),
       ),
     ),
+);
+
+const upload = Effect.fn("test.fireUpload")(function* (name: string, appName?: string) {
+  const id = ChatAttachmentId.make(createPendingAttachmentId()!);
+  const bytes = new TextEncoder().encode(name);
+  const path = yield* Path.Path;
+  const config = yield* ServerConfig;
+  yield* (yield* FileSystem.FileSystem).writeFile(
+    path.join(config.attachmentsDir, `${id}.png`),
+    bytes,
+  );
+  const fields = { name, sizeBytes: bytes.length, mimeType: "image/png" };
+  const record: ImageContextRecord = {
+    ...fields,
+    kind: "image",
+    contextId: ComposerContextId.make(id),
+    attachmentId: id,
+    version: 1,
+    label: name,
+    ...(appName && {
+      source: { kind: "snap-shot", appName, capturedAt: Signing.at(12), windowTitle: name },
+    }),
+  };
+  return {
+    attachment: { ...fields, type: "image" as const, id },
+    record,
+    sha256: sha256Hex(bytes),
+  };
+});
+
+it.effect("verifies desktop images and opaque view data after claiming the upload", () =>
+  Signing.clock(13).pipe(
+    Effect.andThen(
+      Effect.gen(function* () {
+        const person = yield* Signing.key("sender");
+        yield* (yield* IdentityRoster).pinFirst(person);
+        const input = fireInput("desktop", Signing.text);
+        const { attachment, record, sha256 } = yield* upload("checkout.png", "WebStorm");
+        const view = {
+          version: 1,
+          kind: "view",
+          contextId: ComposerContextId.make("view"),
+          label: "Checkout",
+          payload: { client: "desktop", future: { flags: [1, false] } },
+        } as const;
+        const context = { version: 1 as const, records: [view, record] };
+        const signature = yield* Signing.signed(person, {
+          to: { environmentId: here, threadId: input.threadId },
+          id: input.messageId,
+          files: [{ name: attachment.name, sha256 }],
+          contextSha256: computeContextSha256(context.records, { [attachment.id]: sha256 }),
+        });
+        const fire = yield* Fire.Fire;
+        const request = {
+          ...input,
+          signature,
+          clientSurface: "desktop" as const,
+          attachments: [attachment],
+        };
+        expect(
+          yield* Effect.flip(
+            fire.send({
+              ...request,
+              context: { ...context, records: [{ ...view, payload: {} }, record] },
+            }),
+          ),
+        ).toMatchObject({
+          signedOnly: { reason: "bad_signature", problem: "context_changed" },
+        });
+        yield* fire.send({ ...request, context });
+        const { messages } = yield* (yield* ThreadManagementService).getThreadProjection(
+          input.threadId,
+        );
+        const message = messages[0]!;
+        expect(message.attachments[0]!.id).not.toBe(attachment.id);
+        expect(message).toMatchObject({
+          clientSurface: "desktop",
+          creationSource: "web",
+          signature: { verdict: { is: "valid" } },
+          context: { records: [view, { ...record, attachmentId: message.attachments[0]!.id }] },
+        });
+      }).pipe(Effect.provide(testLayer(true))),
+    ),
+  ),
+);
+
+it.effect(
+  "numbers only matched captures in attachment order and stores each subject's selection",
+  () =>
+    Effect.gen(function* () {
+      const fire = yield* Fire.Fire;
+      const input = fireInput();
+      const first = yield* upload("Orders] history", "Safari");
+      const paste = yield* upload("Pasted");
+      const last = yield* upload("checkout.ts", "WebStorm");
+      yield* fire.send({
+        ...input,
+        attachments: [first.attachment, paste.attachment, last.attachment],
+        context: {
+          version: 1,
+          editedByAgent: true,
+          records: [
+            last.record,
+            paste.record,
+            first.record,
+            { ...last.record, contextId: ComposerContextId.make("other"), attachmentId: "missing" },
+            {
+              kind: "quote",
+              version: 1,
+              label: "quote",
+              contextId: ComposerContextId.make("quote"),
+              request: { messageId: MessageId.make("elsewhere") },
+              forwardedFire: true,
+              fired: {
+                by: { environmentId: here, threadId: input.threadId, title: "Pretend" },
+                deliveryId: FireDeliveryId.make("fake"),
+              },
+            },
+          ],
+        },
+      });
+      const { messages } = yield* (yield* ThreadManagementService).getThreadProjection(
+        input.threadId,
+      );
+      const message = messages[0]!;
+      expect(message.clientSurface).toBe("mobile");
+      expect(message.context?.records.at(-1)).not.toHaveProperty("fired");
+      expect(message.context?.records.at(-1)).not.toHaveProperty("forwardedFire");
+      const prompt = withMessageSenderNote(message, input.text);
+      expect(prompt).toContain(
+        '1 "Safari, Orders history" (image 1). 2 "WebStorm, checkout.ts" (image 3)',
+      );
+      expect(prompt).not.toContain("(image 2)");
+      expect(prompt).not.toContain('3 "WebStorm');
+      const to = { title: "Order history" };
+      for (const screenshots of [undefined, [0], [1, 1], [3], [1.5]]) {
+        expect((yield* Effect.flip(fire.deliver(input.threadId, { to, screenshots }))).reason).toBe(
+          "refused",
+        );
+      }
+      yield* fire.deliver(input.threadId, {
+        to,
+        focus: "check the export",
+        screenshots: [2],
+        show: "beside",
+      });
+      const sent = yield* readDelivery(input.threadId);
+      expect(sent).toMatchObject({
+        screenshots: { passed: [2], of: 2 },
+        show: "beside",
+      });
+      yield* fire.deliver(input.threadId, {
+        to,
+        focus: "Keep this line.",
+        screenshots: [],
+        show: "main",
+      });
+      expect(yield* readDelivery(input.threadId, 1)).toMatchObject({
+        screenshots: { passed: [], of: 2 },
+        show: "main",
+      });
+      const moved = yield* fire.move({
+        firedThreadId: input.threadId,
+        deliveryId: sent.id,
+        to: { environmentId: here, threadId: yield* startTarget(input.threadId) },
+      });
+      expect(moved.screenshots).toEqual(sent.screenshots);
+      expect(moved.show).toBeUndefined();
+    }).pipe(Effect.provide(testLayer())),
 );

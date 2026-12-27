@@ -1245,6 +1245,24 @@ describe("the user's message in the thread that sent the mail", () => {
     ),
   );
 
+  it.effect("keeps a reply to threadless T3 mail for the originating device", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { fromT3, mailbox, reply, arrived, turns } = yield* world.start;
+        const { id } = yield* fromT3.send({ threadId: null, key: "device", draft: inADraft });
+        yield* untilMailIs(mailbox, "open", id);
+        yield* reply(id, "answer", blue());
+        assert.deepInclude((yield* arrived(id))[0], {
+          reached: "nobody",
+          reason: "outside_client",
+        });
+        assert.deepStrictEqual(world.sent, []);
+        assert.deepStrictEqual(yield* turns, []);
+        assert.deepStrictEqual(yield* fromT3.open, []);
+      }),
+    ),
+  );
+
   it.effect("stays in the outbox of a client outside T3 Code, which reads it itself", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {

@@ -23,7 +23,7 @@ const shared = {
 const deliver = Tool.make("t3_fire_deliver", {
   ...shared,
   description:
-    "Pass the user's exact fired message to the thread it belongs in. Search each machine and read the best matches first. Never deliver to another fired thread. Use a new thread with candidates if unsure. Deliver once per subject, with an exact focus for each. T3 includes the whole message. A held delivery will arrive when the machine wakes.",
+    "Pass the user's exact fired message to the thread it belongs in. Search each machine and read the best matches first. Never deliver to another fired thread. Use a new thread with candidates if unsure. Deliver once per subject, with an exact focus for each. T3 includes the whole message. For numbered screenshots, pass only relevant numbers in screenshots, or [] for none. Use show=main only when explicitly asked to open the thread, beside to show it without switching. A held delivery will arrive when the machine wakes.",
   parameters: FireDeliverInput,
   success: FireDeliverResult,
 })

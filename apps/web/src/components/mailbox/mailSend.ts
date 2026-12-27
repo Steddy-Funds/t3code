@@ -566,6 +566,7 @@ export function sendMailBatch({
     if (isSameAgain) {
       for (const { messageId } of before.mails) sendsHere(messageId);
       const result = await postBatch(environmentId, before.mails);
+      if (result.state === "undecided") return { state: "unclear", what: "reply" };
       const undone =
         result.state === "taken" ? await anyUndoneSince(environmentId, before.mails) : false;
       if (undone === null) return { state: "unclear", what: "reply" };

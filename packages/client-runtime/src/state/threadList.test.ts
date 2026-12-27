@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -19,6 +19,24 @@ function shell(id: string, snoozedUntil: string | null): EnvironmentThreadShell 
 }
 
 describe("partitionThreadList", () => {
+  it("reserves fired threads for their own shelf, even through optimistic section overrides", () => {
+    const now = "2026-04-10T12:00:00.000Z";
+    const fired = { messageId: MessageId.make("fire"), firedAt: now, deliveries: [] };
+    const threads = (["working", "snoozed", "settled"] as const).map((section) => {
+      const item = shell(section, null);
+      return { ...item, section, source: { ...item.source, fired } };
+    });
+    const partition = partitionThreadList({
+      threads,
+      now,
+      overrideThread: (thread) => ({ section: thread.section, thread }),
+    });
+    expect(partition.visibleThreads).toEqual([]);
+    expect(partition.workingThreads).toEqual([]);
+    expect(partition.snoozedThreads).toEqual([]);
+    expect(partition.settledThreads).toEqual([]);
+  });
+
   it("orders snoozed threads by wake time, missing or invalid wakes first, ties in input order", () => {
     const partition = partitionThreadList({
       threads: [

@@ -1470,8 +1470,10 @@ export function getFallbackThreadIdAfterDelete<
     "id" | "projectId" | "createdAt" | "updatedAt" | "settledOverride" | "lineage" | "promotedAt"
   > &
     ThreadSortInput &
-    ThreadSnoozeShell &
-    Pick<Thread, "environmentId">,
+    ThreadSnoozeShell & { readonly source?: Pick<SidebarThreadSummary["source"], "fired"> } & Pick<
+      Thread,
+      "environmentId"
+    >,
 >(input: {
   threads: readonly T[];
   deletedThreadId: T["id"];
@@ -1491,6 +1493,7 @@ export function getFallbackThreadIdAfterDelete<
     newestThread(
       threads.filter(
         (thread) =>
+          thread.source?.fired === undefined &&
           thread.projectId === deletedThread.projectId &&
           thread.id !== deletedThreadId &&
           !deletedThreadIds?.has(thread.id) &&

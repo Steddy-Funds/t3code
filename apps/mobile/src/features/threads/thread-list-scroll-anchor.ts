@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import type { FireShelfItem } from "../../state/fire-shelf";
+import type { FireShelfItem } from "@t3tools/client-runtime/state/fire-shelf";
 import type { ThreadListRowItem } from "./threadList";
 import type { ThreadListShelfSpacerItem } from "./thread-list-shelf-anchor";
 

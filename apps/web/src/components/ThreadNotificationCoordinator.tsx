@@ -394,6 +394,7 @@ export function startThreadNotifications(
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
+      if (rawThread.fired !== undefined) continue;
       if (
         isShownUnderParent(
           { environmentId, threadId: rawThread.id },

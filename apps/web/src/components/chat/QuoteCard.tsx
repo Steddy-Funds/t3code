@@ -38,7 +38,7 @@ import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ProofDetailsContent, StandingMarkIcon } from "./MessageStandingMark";
-import { TimelineRowCtx } from "./timelineRowContext";
+import { TimelineRowCtx, type TimelineRowSharedState } from "./timelineRowContext";
 
 const LONG_WORDS_CHARS = 320;
 const LONG_WORDS_LINES = 5;
@@ -53,7 +53,7 @@ function isLongText(text: string, maxChars: number, maxLines: number): boolean {
   return text.split(/\r?\n/).length > maxLines;
 }
 
-function renderWithFocus(words: string, focus: string | undefined): ReactNode {
+export function renderWithFocus(words: string, focus: string | undefined): ReactNode {
   if (!focus) return words;
   const idx = words.indexOf(focus);
   if (idx < 0) return words;
@@ -97,19 +97,25 @@ function renderQuotedWordDiff(original: string, carried: string): ReactNode {
 }
 
 export function QuoteCard({
+  context,
   record,
   copyMarkdown,
   senderLabel,
   senderStanding,
   onExpand,
 }: {
+  readonly context?: Pick<
+    TimelineRowSharedState,
+    "activeThreadEnvironmentId" | "timestampFormat" | "onOpenThread" | "onOpenMessageRef"
+  >;
   readonly record: QuoteContextRecord;
   readonly copyMarkdown?: string | undefined;
   readonly senderLabel?: string | undefined;
   readonly senderStanding?: MessageStanding | undefined;
   readonly onExpand?: (() => void) | undefined;
 }) {
-  const ctx = use(TimelineRowCtx);
+  const timeline = use(TimelineRowCtx);
+  const ctx = context ?? timeline;
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();

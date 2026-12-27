@@ -75,6 +75,7 @@ export function useRightPanelSurfaceClose(input: {
     }
     if (
       surface.kind === "thread" &&
+      surface.environmentId === undefined &&
       // Only a side chat the shell still lists is thrown away with its tab; a subagent belongs to
       // its parent's work, and an unlisted side chat is already deleted.
       readThreadShell(scopeThreadRef(ref.environmentId, surface.threadId))?.lineage.sideChat ===

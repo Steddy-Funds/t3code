@@ -91,6 +91,7 @@ import {
   MessageSquareIcon,
   PaletteIcon,
   RotateCcwIcon,
+  SendIcon,
   SettingsIcon,
   MonitorIcon,
   PinIcon,
@@ -323,6 +324,9 @@ import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
+import { FiredMessagesDialog } from "~/fire/list/FiredMessagesList";
+import { FireResults } from "~/fire/results/FireResults";
+import { openFiredMessagesList } from "~/fire/list";
 import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "./ui/command";
 import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -398,6 +402,8 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   return (
     <ComposerHandleContext value={composerHandleRef}>
       <ThreadContextDragGhost />
+      <FiredMessagesDialog />
+      <FireResults />
       <CommandDialog
         open={state.open}
         onOpenChange={(open, eventDetails) => {
@@ -1137,7 +1143,10 @@ function OpenCommandPaletteDialog(props: {
     const now = new Date().toISOString();
     // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
     const openableThreads = filterSearchableThreads(readVisibleThreadShells()).filter(
-      (thread) => thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }),
+      (thread) =>
+        thread.source?.fired === undefined &&
+        thread.settledOverride !== "settled" &&
+        !effectiveSnoozed(thread, { now }),
     );
     const latestThread = groupedProjectKeys
       ? (sortThreads(
@@ -1270,7 +1279,7 @@ function OpenCommandPaletteDialog(props: {
     ? `thread:${activeThread.environmentId}:${activeThread.id}`
     : null;
   const recentThreadItems = allThreadItems
-    .filter((item) => item.value !== activeThreadValue)
+    .filter((item) => !item.fired && item.value !== activeThreadValue)
     .toSorted(
       (left, right) =>
         (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
@@ -2452,6 +2461,15 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push({
     kind: "action",
+    value: "action:fired-messages",
+    searchTerms: ["fire and forget", "fired messages", "waiting", "stuck"],
+    title: gt`Fired messages`,
+    icon: <SendIcon className={ITEM_ICON_CLASS} />,
+    run: async () => openFiredMessagesList(),
+  });
+
+  actionItems.push({
+    kind: "action",
     value: "action:settings",
     searchTerms: ["settings", "preferences", "configuration", "keybindings"],
     title: gt`Open settings`,
@@ -2772,7 +2790,8 @@ function OpenCommandPaletteDialog(props: {
       }
       const latestThread = getLatestThreadForProject(
         filterSearchableThreads(readVisibleThreadShells()).filter(
-          (thread) => thread.environmentId === existing.environmentId,
+          (thread) =>
+            thread.source?.fired === undefined && thread.environmentId === existing.environmentId,
         ),
         existing.id,
         clientSettings.sidebarThreadSortOrder,

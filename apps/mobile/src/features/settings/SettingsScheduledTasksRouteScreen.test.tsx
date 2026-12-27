@@ -20,6 +20,7 @@ const { Children, mocks } = vi.hoisted(() => ({
     upsert: vi.fn(),
     alert: vi.fn(),
     tasks: [] as ScheduledTask[],
+    signingProject: null as string | null,
     timePicker: null as {
       value: Date;
       onValueChange: (event: unknown, selected: Date) => void;
@@ -144,6 +145,20 @@ vi.mock("../../state/server", () => ({
     upsertScheduledTask: { permissionAtom: () => Atom.make(true) },
   },
 }));
+vi.mock("../../state/signedMessages", async () => ({
+  activeMobileSigningKey: (await import("../../identity/signingKeys")).activeMobileSigningKey,
+  useMobileSigningKeysLoadState: () => ({
+    status: "ready",
+    state: {
+      supported: true,
+      keys: mocks.signingProject ? [{ fingerprint: "A".repeat(40) }] : [],
+      defaultFingerprint: mocks.signingProject ? "B".repeat(40) : null,
+      projectKeyOverrides: mocks.signingProject
+        ? { [JSON.stringify(["environment", mocks.signingProject])]: "A".repeat(40) }
+        : {},
+    },
+  }),
+}));
 vi.mock("../../state/compute", () => ({ useNewThreadPlace: () => null }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: () => ({ data: { tasks: mocks.tasks, threads: [] } }),
@@ -171,6 +186,7 @@ beforeEach(() => {
   mocks.alert.mockReset();
   mocks.upsert.mockReset();
   mocks.timePicker = null;
+  mocks.signingProject = null;
   mocks.upsert.mockResolvedValue({ _tag: "Success" });
   const task: ScheduledTask = {
     id: ScheduledTaskId.make("task"),
@@ -269,6 +285,38 @@ describe("scheduled task batched edits", () => {
     expect(input).not.toHaveProperty("keepExistingSignature");
     expect(input).not.toHaveProperty("sendUnsigned");
     expect(input).not.toHaveProperty("id");
+  });
+
+  it("warns about losing the signature only on a changed prompt without a project key", () => {
+    const warning = "Saving this prompt edit from this client will drop its signature.";
+    const changePrompt = (prompt: string) =>
+      act(() =>
+        updateScheduledTaskEditor(
+          (editor) => editor && { ...editor, draft: { ...editor.draft, prompt } },
+          null,
+        ),
+      );
+    expect(container.textContent).not.toContain(warning);
+    changePrompt(" Prompt ");
+    expect(container.textContent).not.toContain(warning);
+    changePrompt("Revised");
+    expect(container.textContent).toContain(warning);
+    mocks.signingProject = "project";
+    changePrompt("Revised again");
+    expect(container.textContent).not.toContain(warning);
+  });
+
+  it("warns about a destination change without a signing key", () => {
+    act(() =>
+      updateScheduledTaskEditor(
+        (editor) =>
+          editor && { ...editor, draft: { ...editor.draft, projectId: ProjectId.make("other") } },
+        null,
+      ),
+    );
+    expect(container.textContent).toContain(
+      "This device has no signing key for the new destination.",
+    );
   });
 
   it("signs the updated prompt and keeps the edit open on signing failure", async () => {

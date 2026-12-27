@@ -24,7 +24,7 @@ import type { DraftComposerImageAttachment } from "../lib/composerImages";
 import type { QueuedRunEdit } from "./queued-run-edit";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { sendApprovalFeedback } from "@t3tools/client-runtime/state/thread-requests";
-import { DateTime } from "effect";
+import { Cause, DateTime } from "effect";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -639,6 +639,22 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).not.toHaveBeenCalled();
   });
 
+  it("alerts on a failed approval signature but stays quiet for interrupted approvals", async () => {
+    state.grantedEnvironments.add("secondary");
+    const requestId = RuntimeRequestId.make("approval");
+    const requests = useRequests();
+    state.approve.mockResolvedValueOnce(AsyncResult.failure(Cause.interrupt()));
+    await requests.onRespondToApproval(requestId, "accept");
+    expect(Alert.alert).not.toHaveBeenCalled();
+    const failure = AsyncResult.failure(Cause.fail(new Error("Signing cancelled")));
+    state.approve.mockResolvedValueOnce(failure);
+    expect(await requests.onRespondToApproval(requestId, "accept")).toBe(failure);
+    expect(Alert.alert).toHaveBeenCalledExactlyOnceWith(
+      "Failed to submit approval decision.",
+      "Signing cancelled",
+    );
+  });
+
   it("rechecks the target environment before an approval response", async () => {
     state.grantedEnvironments.add("secondary");
     const requests = useRequests();
@@ -892,12 +908,22 @@ describe("mobile task permissions", () => {
           return AsyncResult.success(undefined);
         }
         await expect(input.attachmentHashes()).rejects.toThrow();
-        return { _tag: "Failure" };
+        return AsyncResult.failure(
+          Cause.fail(new Error("Could not compute file hash for signing.")),
+        );
       });
       await useRequests().onSubmitUserInput();
       expect(state.answer).toHaveBeenCalledOnce();
       expect(state.fileHolds).toEqual([]);
-      if (scenario !== "mixed") expect(state.clearDraft).not.toHaveBeenCalled();
+      if (scenario !== "mixed") {
+        expect(state.clearDraft).not.toHaveBeenCalled();
+        expect(Alert.alert).toHaveBeenCalledExactlyOnceWith(
+          "Could not send the answer",
+          "Could not compute file hash for signing.",
+        );
+      } else {
+        expect(Alert.alert).not.toHaveBeenCalled();
+      }
       appAtomRegistry.set(composerDraftsAtom, {});
     },
   );

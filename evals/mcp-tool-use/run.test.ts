@@ -12,22 +12,30 @@ import { assert, expect, it } from "@effect/vitest";
 
 import {
   answerToolCall,
+  assertRespondingModel,
   buildBase,
+  buildDirectResponsesBase,
   buildMessages,
+  decodeMessagesResponse,
+  decodeResponsesBody,
+  directMessages,
   failedEarly,
   executeCodex,
   gradeSample,
   makeSample,
+  matchesModelFamily,
   McpToolUseCase,
   mockOutput,
   normalizeToolInput,
   normalizeToolName,
   pastedText,
   type SampleRun,
+  searchDirectTools,
   shellRequest,
   startResults,
   summarize,
   t3SystemAppend,
+  UnexpectedModelError,
   withDevices,
 } from "./run.ts";
 import { MailId } from "@t3tools/contracts";
@@ -1738,3 +1746,140 @@ it.effect("a run that is cut off keeps every finished case as whole lines", () =
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it("matches responding models by family", () => {
+  assert.isTrue(matchesModelFamily("gemini-4-neon-high", "gemini-4-neon-high"));
+  assert.isTrue(matchesModelFamily("gemini-4-neon-high", "gemini-4-neon-low"));
+  assert.isTrue(matchesModelFamily("gemini-4-neon-high", "gemini-4-neon"));
+  assert.isTrue(matchesModelFamily("claude-sonnet-5-6", "claude-sonnet-5-6-20260701"));
+  assert.isTrue(matchesModelFamily("gpt-6.3-astra", "gpt-6.3-astra"));
+  assert.isFalse(matchesModelFamily("gemini-4-neon-high", "gpt-6.3-astra"));
+  assert.isFalse(matchesModelFamily("gemini-4-neon-high", "gemini-4-neon2"));
+  assert.isFalse(matchesModelFamily("claude-sonnet-5-6", "claude-opus-5-6"));
+  assert.isFalse(matchesModelFamily("gpt-6.3-astra", "gpt-6.2-astra"));
+  assert.isFalse(matchesModelFamily("gemini-4-neon-high", ""));
+});
+
+it.effect("reads responding model from plain and streamed messages and responses bodies", () =>
+  Effect.gen(function* () {
+    const plainMessages = yield* decodeMessagesResponse(
+      JSON.stringify({
+        model: "claude-sonnet-5-6-20260701",
+        content: [
+          { type: "text", text: "Mentioning gemini-4-neon in text does not change model." },
+        ],
+        stop_reason: "end_turn",
+        usage: { input_tokens: 10, output_tokens: 5 },
+      }),
+    );
+    assert.strictEqual(plainMessages.model, "claude-sonnet-5-6-20260701");
+
+    const sseMessages = [
+      `event: message_start`,
+      `data: ${JSON.stringify({
+        type: "message_start",
+        message: {
+          model: "gemini-4-neon-low",
+          usage: { input_tokens: 12, output_tokens: 0 },
+        },
+      })}`,
+      `event: content_block_start`,
+      `data: ${JSON.stringify({
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "text", text: "" },
+      })}`,
+      `event: content_block_delta`,
+      `data: ${JSON.stringify({
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "text_delta", text: "gpt-6.3-astra" },
+      })}`,
+      `event: message_delta`,
+      `data: ${JSON.stringify({
+        type: "message_delta",
+        delta: { stop_reason: "end_turn" },
+        usage: { output_tokens: 4 },
+      })}`,
+    ].join("\n");
+    const streamedMessages = yield* decodeMessagesResponse(sseMessages);
+    assert.strictEqual(streamedMessages.model, "gemini-4-neon-low");
+    assert.strictEqual(streamedMessages.stop_reason, "end_turn");
+
+    const sseResponses = [
+      `event: response.completed`,
+      `data: ${JSON.stringify({
+        type: "response.completed",
+        response: {
+          model: "gpt-6.3-astra",
+          output: [
+            {
+              type: "message",
+              content: [{ type: "output_text", text: "gemini-4-neon-high" }],
+            },
+          ],
+          usage: { input_tokens: 20, output_tokens: 5, input_tokens_details: { cached_tokens: 0 } },
+        },
+      })}`,
+    ].join("\n");
+    const decodedResponses = yield* decodeResponsesBody(sseResponses);
+    assert.strictEqual(decodedResponses.model, "gpt-6.3-astra");
+
+    const mismatch = yield* assertRespondingModel(
+      "gemini-4-neon-high",
+      decodedResponses.model,
+    ).pipe(Effect.flip);
+    assert.instanceOf(mismatch, UnexpectedModelError);
+    assert.strictEqual(mismatch.requested, "gemini-4-neon-high");
+    assert.strictEqual(mismatch.actual, "gpt-6.3-astra");
+
+    const plainResponses = yield* decodeResponsesBody(
+      JSON.stringify({
+        model: "gemini-4-neon-high",
+        output: [{ type: "message", content: [{ type: "output_text", text: "Done." }] }],
+        usage: { input_tokens: 15, output_tokens: 3 },
+      }),
+    );
+    assert.strictEqual(plainResponses.model, "gemini-4-neon-high");
+    assert.strictEqual(
+      yield* assertRespondingModel("gemini-4-neon-high", plainResponses.model),
+      "gemini-4-neon-high",
+    );
+  }),
+);
+
+it("builds direct Responses base, prior calls, and tool search for Gemini", () => {
+  const base = buildDirectResponsesBase({ model: "gemini-4-neon-high", effort: "high" });
+  assert.isTrue(base.direct);
+  assert.strictEqual(normalizeToolName("read_file"), "Read");
+  assert.strictEqual(normalizeToolName("write_file"), "Write");
+  assert.strictEqual(normalizeToolName("edit_file"), "Edit");
+  const found = searchDirectTools(base.t3, "mail");
+  assert.isTrue(found.some((tool) => normalizeToolName(tool.name) === "t3_mail"));
+  assert.isTrue(found.some((tool) => normalizeToolName(tool.name) === "t3_mail_send"));
+  const converted = directMessages([
+    {
+      role: "assistant",
+      content: [
+        { type: "tool_use", id: "c1", name: "Bash", input: { command: "ls" } },
+        { type: "tool_use", id: "c2", name: "mcp__t3-code__t3_mail", input: { action: "list" } },
+      ],
+    },
+    {
+      role: "user",
+      content: [
+        { type: "tool_result", tool_use_id: "c1", content: "README.md" },
+        { type: "tool_result", tool_use_id: "c2", content: "{}" },
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    converted.map((item) => [item.type, item.name ?? item.call_id]),
+    [
+      ["function_call", "exec_command"],
+      ["function_call", "mcp__t3_code__t3_mail"],
+      ["function_call_output", "c1"],
+      ["function_call_output", "c2"],
+    ],
+  );
+});

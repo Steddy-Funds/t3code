@@ -5,21 +5,22 @@ import { textDirection } from "@t3tools/shared/textDirection";
 import { T, useGT } from "gt-react-native";
 import { useImperativeHandle, useRef, useState, type RefObject } from "react";
 import {
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
   type ScrollViewInstance,
+  type ViewInstance,
 } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { cn } from "../../../lib/cn";
+import { useStableCallback } from "../../../lib/useStableCallback";
 import { MailDocumentBody } from "../documents/MailDocumentBody";
 import { MailPictureViewer } from "../MailPictureViewer";
 import { useMailPins } from "../MailPins";
@@ -133,7 +134,33 @@ function MailCardLayer(props: {
   const actionsRef = useRef<MailCardOverlayActions | null>(null);
   const embeddedActionsRef = useRef<MailCardOverlayActions | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const contentRef = useRef<ViewInstance>(null);
+  const viewportHeightRef = useRef(0);
+  const focusedEditorRef = useRef<ViewInstance | null>(null);
+  const keyboardHeight = useKeyboardState((keyboard) => (keyboard.isVisible ? keyboard.height : 0));
   const [embeddedPicture, setEmbeddedPicture] = useState<EmbeddedPictureState | null>(null);
+
+  const scrollEditorIntoView = useStableCallback((node: ViewInstance) => {
+    const host = contentRef.current;
+    if (!host || typeof node.measureLayout !== "function") return;
+    node.measureLayout(
+      host,
+      (_x, y, _width, height) => {
+        const viewport = viewportHeightRef.current;
+        const target =
+          viewport > 0
+            ? Math.min(Math.max(0, y - 16), Math.max(0, y + height + 32 - viewport))
+            : Math.max(0, y - 16);
+        scrollRef.current?.scrollTo({ y: target, animated: true });
+      },
+      () => undefined,
+    );
+  });
+
+  const handleFocusEditor = useStableCallback((node: ViewInstance | null) => {
+    focusedEditorRef.current = node;
+    if (node !== null) scrollEditorIntoView(node);
+  });
 
   const openEmbeddedPicture = (
     seq: number,
@@ -226,12 +253,12 @@ function MailCardLayer(props: {
 
   return (
     <View className="flex-1">
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      <View
         pointerEvents={showingEmbeddedPicture ? "none" : "auto"}
         accessibilityElementsHidden={showingEmbeddedPicture}
         importantForAccessibility={showingEmbeddedPicture ? "no-hide-descendants" : "auto"}
         className="flex-1 bg-screen"
+        style={keyboardHeight > 0 ? { paddingBottom: keyboardHeight } : undefined}
       >
         <View
           style={{
@@ -276,17 +303,31 @@ function MailCardLayer(props: {
         <ScrollView
           ref={scrollRef}
           className="flex-1"
-          keyboardShouldPersistTaps="handled"
+          keyboardShouldPersistTaps="always"
           keyboardDismissMode="interactive"
+          onLayout={(event) => {
+            const nextHeight = event.nativeEvent.layout.height;
+            const prevHeight = viewportHeightRef.current;
+            viewportHeightRef.current = nextHeight;
+            if (
+              focusedEditorRef.current !== null &&
+              keyboardHeight > 0 &&
+              Math.abs(nextHeight - prevHeight) >= 1
+            ) {
+              scrollEditorIntoView(focusedEditorRef.current);
+            }
+          }}
           contentContainerStyle={{
             paddingTop: 16,
-            paddingBottom: Math.max(insets.bottom, 24),
+            paddingBottom: keyboardHeight > 0 ? 24 : Math.max(insets.bottom, 24),
             paddingLeft: Math.max(insets.left, 16),
             paddingRight: Math.max(insets.right, 16),
             flexGrow: isHtmlPlaceholder ? 1 : undefined,
           }}
         >
           <View
+            ref={contentRef}
+            collapsable={false}
             className={cn(
               "w-full max-w-[720px] self-center",
               isHtmlPlaceholder && "flex-1 justify-center",
@@ -319,6 +360,7 @@ function MailCardLayer(props: {
                 onScrollToRow={(y) =>
                   scrollRef.current?.scrollTo({ y: Math.max(0, y), animated: false })
                 }
+                onFocusEditor={handleFocusEditor}
                 actionsRef={actionsRef}
               />
             ) : card.full.preset === "before_after" ? (
@@ -335,7 +377,7 @@ function MailCardLayer(props: {
             )}
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
       {activeEmbeddedPicture !== null ? (
         <View style={StyleSheet.absoluteFill}>
           <MailPictureViewer

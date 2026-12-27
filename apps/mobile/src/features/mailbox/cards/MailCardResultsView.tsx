@@ -7,7 +7,7 @@ import {
 import { markdownProseDirection, textDirection } from "@t3tools/shared/textDirection";
 import { part, plural, T, useGT } from "gt-react-native";
 import { useImperativeHandle, useRef, useState, type RefObject } from "react";
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, TextInput, View, type ViewInstance } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -75,6 +75,7 @@ export function MailCardResultsView(props: {
   readonly rows: ReadonlyArray<MailResultRow>;
   readonly initialRowId?: string | undefined;
   readonly onScrollToRow?: ((y: number) => void) | undefined;
+  readonly onFocusEditor?: ((node: ViewInstance | null) => void) | undefined;
   readonly actionsRef?: RefObject<MailCardOverlayActions | null> | undefined;
 }) {
   const gt = useGT();
@@ -92,7 +93,7 @@ export function MailCardResultsView(props: {
     registerEditor,
     notifyEditorClosed,
   } = useMailCards();
-  const { seq, cardId, card, rows, initialRowId, onScrollToRow, actionsRef } = props;
+  const { seq, cardId, card, rows, initialRowId, onScrollToRow, onFocusEditor, actionsRef } = props;
   const counts = mailCardResultCounts(rows);
   const [stateFilter, setStateFilter] = useState<"all" | MailResultState>("all");
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
@@ -153,6 +154,7 @@ export function MailCardResultsView(props: {
       ),
     remove: (draft) => removeComments([draft.id]),
     onClose: () => {
+      onFocusEditor?.(null);
       setEditing(null);
       notifyEditorClosed();
     },
@@ -404,6 +406,7 @@ export function MailCardResultsView(props: {
                           text={rowEditing.text}
                           canSave={editor.canSave}
                           problemMessage={problemMessage}
+                          onFocusContainer={onFocusEditor}
                           onChangeText={(text) => setEditing({ ...rowEditing, text })}
                           onCancel={() => {
                             editor.cancel();
@@ -457,6 +460,7 @@ export function MailCardResultsView(props: {
                         text={rowEditing.text}
                         canSave={editor.canSave}
                         problemMessage={problemMessage}
+                        onFocusContainer={onFocusEditor}
                         onChangeText={(text) => setEditing({ ...rowEditing, text })}
                         onCancel={() => {
                           editor.cancel();
@@ -648,13 +652,19 @@ function ResultCommentEditor(props: {
   readonly text: string;
   readonly canSave: boolean;
   readonly problemMessage: string | null;
+  readonly onFocusContainer?: ((node: ViewInstance | null) => void) | undefined;
   readonly onChangeText: (text: string) => void;
   readonly onCancel: () => void;
   readonly onSave: () => void;
 }) {
   const gt = useGT();
+  const containerRef = useRef<ViewInstance>(null);
   return (
-    <View className="gap-2.5 rounded-xl border border-border bg-screen p-3">
+    <View
+      ref={containerRef}
+      collapsable={false}
+      className="gap-2.5 rounded-xl border border-border bg-screen p-3"
+    >
       <TextInput
         multiline
         autoFocus
@@ -665,6 +675,8 @@ function ResultCommentEditor(props: {
         cursorColorClassName="accent-focus"
         selectionHandleColorClassName="accent-focus"
         value={props.text}
+        onFocus={() => props.onFocusContainer?.(containerRef.current)}
+        onBlur={() => props.onFocusContainer?.(null)}
         onChangeText={props.onChangeText}
         className="min-h-[60px] text-sm text-foreground"
       />

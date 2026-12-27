@@ -2168,7 +2168,7 @@ describe("Review findings: overlays, blur, refusal, scroll, remount, thumbnails,
       cards: {
         "plan-doc": {
           title: "Rollout Plan",
-          preview: { preset: "document", headline: "Rollout Plan", excerpt: "Canary first" },
+          preview: { show: "bullets", bullets: ["Canary first"] },
           full: { preset: "document", file: "plan.md" },
         },
       },
@@ -2265,16 +2265,17 @@ describe("Review findings: overlays, blur, refusal, scroll, remount, thumbnails,
       heading!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     });
     expect(dom.querySelector("[data-form-sheet]")).toBeNull();
-    expect(modal.querySelector('[data-testid="mail-text-comment-modal-sheet"]')).not.toBeNull();
+    expect(modal.querySelector('[aria-label="Close Add comment"]')).not.toBeNull();
 
     const input = modal.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]')!;
+    expect(input).not.toBeNull();
     await act(async () => {
       setInputValue(input, "Check metrics after 15m");
     });
     await act(async () => {
       modal.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
     });
-    expect(modal.querySelector('[data-testid="mail-text-comment-modal-sheet"]')).toBeNull();
+    expect(modal.querySelector('[aria-label="Close Add comment"]')).toBeNull();
     expect(savedReplies.at(-1)?.comments.map((comment) => comment.text)).toEqual([
       "Check metrics after 15m",
     ]);

@@ -3226,9 +3226,8 @@ describe("mobile mailbox bundles", () => {
         });
       });
     });
-    const finishUploads: Array<
-      (result: Awaited<ReturnType<FileSystem.File["upload"]>>) => void
-    > = [];
+    const finishUploads: Array<(result: Awaited<ReturnType<FileSystem.File["upload"]>>) => void> =
+      [];
     vi.spyOn(FileSystem.File.prototype, "upload").mockImplementation(
       () =>
         new Promise((resolve) => {

@@ -7,7 +7,14 @@ import {
 import { markdownProseDirection, textDirection } from "@t3tools/shared/textDirection";
 import { part, plural, T, useGT } from "gt-react-native";
 import { useImperativeHandle, useRef, useState, type RefObject } from "react";
-import { Pressable, ScrollView, StyleSheet, TextInput, View, type ViewInstance } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+  type ViewInstance,
+} from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";

@@ -203,6 +203,7 @@ export function useMailTextCommentModalDismiss(): (() => boolean) | null {
 
 export function MailTextCommentModalHost() {
   const overlay = useContext(MailTextCommentOverlayContext);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this modal overlay host while mounted so comment sheets render inside the active card modal
   useEffect(() => {
     if (overlay === null) return;
     return overlay.registerModalHost();
@@ -287,9 +288,6 @@ function useLongPressGuardedLinkPress(
   isSheetOpen: boolean,
 ) {
   const longPressedRef = useRef(false);
-  useEffect(() => {
-    if (!isSheetOpen) longPressedRef.current = false;
-  }, [isSheetOpen]);
   const onPressIn = () => {
     longPressedRef.current = false;
   };
@@ -778,11 +776,7 @@ function EmbeddedModalSheet(props: {
   const keyboardHeight = useKeyboardState((keyboard) => (keyboard.isVisible ? keyboard.height : 0));
 
   return (
-    <View
-      testID="mail-text-comment-modal-sheet"
-      style={[StyleSheet.absoluteFill, { zIndex: 100 }]}
-      className="justify-end"
-    >
+    <View style={[StyleSheet.absoluteFill, { zIndex: 100 }]} className="justify-end">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt`Close ${{ title: props.title }}`}
@@ -1449,7 +1443,6 @@ function ProseBlockView(props: {
   readonly block: MailCommentProseBlock;
   readonly entries: ReadonlyArray<MailCommentEntry>;
   readonly canComment: boolean;
-  readonly isSheetOpen: boolean;
   readonly activeCommentId: string | null;
   readonly highlightColors: {
     readonly passive: string;
@@ -2167,7 +2160,6 @@ function StackedTableRowCard(
 function EmbeddedCommentBand(props: {
   readonly entries: ReadonlyArray<MailCommentEntry>;
   readonly canComment: boolean;
-  readonly isSheetOpen: boolean;
   readonly activeCommentId: string | null;
   readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
   readonly onRemove?: ((id: string) => void) | undefined;
@@ -2195,7 +2187,6 @@ function InlineCommentList(props: {
   readonly entries: ReadonlyArray<MailCommentEntry>;
   readonly showLabel: boolean;
   readonly canComment: boolean;
-  readonly isSheetOpen: boolean;
   readonly activeCommentId: string | null;
   readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
   readonly onRemove?: ((id: string) => void) | undefined;

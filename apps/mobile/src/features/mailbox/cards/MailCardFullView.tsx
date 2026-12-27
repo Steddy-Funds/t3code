@@ -24,10 +24,7 @@ import { useStableCallback } from "../../../lib/useStableCallback";
 import { MailDocumentBody } from "../documents/MailDocumentBody";
 import { MailPictureViewer } from "../MailPictureViewer";
 import { useMailPins } from "../MailPins";
-import {
-  MailTextCommentModalHost,
-  useMailTextCommentModalDismiss,
-} from "../MailTextComments";
+import { MailTextCommentModalHost, useMailTextCommentModalDismiss } from "../MailTextComments";
 import { MailCardBeforeAfterView } from "./MailCardBeforeAfterView";
 import { MailCardPresetIcon, MailCardPreviewCard } from "./MailCardPreview";
 import { MailCardResultsSummaryBadge, MailCardResultsView } from "./MailCardResultsView";

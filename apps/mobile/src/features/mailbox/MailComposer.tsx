@@ -14,13 +14,7 @@ import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { Image } from "expo-image";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useRef, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  TextInput,
-  type TextInputInstance,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, TextInput, type TextInputInstance, View } from "react-native";
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import {

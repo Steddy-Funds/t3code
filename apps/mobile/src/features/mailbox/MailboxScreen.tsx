@@ -146,10 +146,7 @@ export function MailboxScreen(props: {
         }}
         refreshControl={
           mailbox.state === "ready" || (mailbox.state === "unreachable" && mailbox.inThisApp) ? (
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void handleRefresh()}
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
           ) : undefined
         }
         keyboardDismissMode="on-drag"

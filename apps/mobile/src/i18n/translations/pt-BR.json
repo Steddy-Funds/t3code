@@ -18520,6 +18520,15 @@
   "bf9d7a6c162c2b33": ["Conclua ou descarte primeiro a gravação em \"", ["label"], "\""],
   "c78dc0538d1b2375": "Descartar gravação",
   "afd46d966ae7798d": "Conexão perdida com a máquina de transcrição. Tente novamente quando reconectar.",
-  "fea1904136795847": [["count","plural",{"one":["Preparando ",["count"]," arquivo"],"other":["Preparando ",["count"]," arquivos"]}]],
+  "fea1904136795847": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Preparando ", ["count"], " arquivo"],
+        "other": ["Preparando ", ["count"], " arquivos"]
+      }
+    ]
+  ],
   "09db2d15c204678b": "Outra gravação já está em andamento."
 }

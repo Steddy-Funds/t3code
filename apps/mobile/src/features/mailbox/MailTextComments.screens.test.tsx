@@ -1821,7 +1821,7 @@ describe("MailTextComments on phone", () => {
       files: [],
     } as unknown as AgentMailMessage;
 
-    await renderNode(
+    const dom = await renderNode(
       <MailCommentEditorsProvider mailId={MAIL_A} sending={false}>
         <MailTextCommentsProvider
           mailId={MAIL_A}
@@ -1861,7 +1861,9 @@ describe("MailTextComments on phone", () => {
     });
     expect(openedLinks).toEqual(["https://example.com/guide"]);
 
-    const row = dom.querySelector<HTMLElement>('[data-long-pressable="true"]:not([role="header"])')!;
+    const row = dom.querySelector<HTMLElement>(
+      '[data-long-pressable="true"]:not([role="header"])',
+    )!;
     const rowLink = row.querySelector<HTMLAnchorElement>("a")!;
     await act(async () => {
       row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));

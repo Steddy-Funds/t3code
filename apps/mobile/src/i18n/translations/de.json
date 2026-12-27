@@ -18652,6 +18652,15 @@
   "bf9d7a6c162c2b33": ["Schließe oder verwirf zuerst die Aufnahme in „", ["label"], "“"],
   "c78dc0538d1b2375": "Aufnahme verwerfen",
   "afd46d966ae7798d": "Verbindung zum Transkriptionsgerät verloren. Versuche es erneut, sobald es wieder verbunden ist.",
-  "fea1904136795847": [["count","plural",{"one":[["count"]," Datei wird vorbereitet"],"other":[["count"]," Dateien werden vorbereitet"]}]],
+  "fea1904136795847": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei wird vorbereitet"],
+        "other": [["count"], " Dateien werden vorbereitet"]
+      }
+    ]
+  ],
   "09db2d15c204678b": "Eine andere Aufnahme läuft bereits."
 }

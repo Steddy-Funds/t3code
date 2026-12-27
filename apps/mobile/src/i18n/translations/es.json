@@ -18560,6 +18560,15 @@
   "bf9d7a6c162c2b33": ["Termina o descarta primero la grabación en «", ["label"], "»"],
   "c78dc0538d1b2375": "Descartar grabación",
   "afd46d966ae7798d": "Se perdió la conexión con el equipo de transcripción. Vuelve a intentarlo cuando se reconecte.",
-  "fea1904136795847": [["count","plural",{"one":["Preparando ",["count"]," archivo"],"other":["Preparando ",["count"]," archivos"]}]],
+  "fea1904136795847": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Preparando ", ["count"], " archivo"],
+        "other": ["Preparando ", ["count"], " archivos"]
+      }
+    ]
+  ],
   "09db2d15c204678b": "Ya hay otra grabación en curso."
 }

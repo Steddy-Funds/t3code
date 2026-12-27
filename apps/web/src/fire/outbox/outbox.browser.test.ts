@@ -16,7 +16,7 @@ import { createFireCaptures } from "./captures";
 import type { FireEntryPicture } from "./database";
 import { deliverNext } from "./delivery";
 import { isLocallyFiredThread } from "./index";
-import { transcribeRecording } from "./runner";
+import { startFireOutbox, transcribeRecording } from "./runner";
 import { createFireEntries, pendingPicture } from "./store";
 import type { FireTransport } from "./submission";
 
@@ -443,4 +443,120 @@ it("exposes a server refusal to the list and clears it only when editing or retr
   expect(store.all()[0]).not.toHaveProperty("sendError");
   expect(await deliverNext(store, transport, attic, signal)).toBe("sent");
   expect(sent).toHaveLength(1);
+});
+
+it("queues through a restart, drains connected machines independently and preserves the order within each one", async () => {
+  await using disk = device();
+  const page = disk.connect();
+  const desk = EnvironmentId.make("desk");
+  const ids = [];
+  for (const machine of [attic, desk, attic]) {
+    const entry = await page.create(machine, view);
+    ids.push(entry.input.commandId);
+    await page.edit(entry.id, { text: "look", pictures: [paste] });
+    await page.fire(entry.id);
+  }
+  await page.close();
+  const entries = disk.connect();
+  const { transport, target, sent } = connection();
+  const offline = { ...target, connected: false };
+  const first = Promise.withResolvers<void>();
+  const drained = Promise.withResolvers<void>();
+  const errors: unknown[] = [];
+  const stop = entries.subscribe(() => {
+    if (entries.all().length === 2) first.resolve();
+    if (entries.all().length === 0) drained.resolve();
+  });
+  let reconnect = () => {};
+  const worker = startFireOutbox({
+    entries,
+    captures: createFireCaptures(entries, {}, () => {}, errors.push.bind(errors)),
+    transport: { ...transport, target: (machine) => (machine === attic ? offline : target) },
+    transcribe: async () => "",
+    onError: errors.push.bind(errors),
+    onWaiting: () => {},
+    connections: (wake) => {
+      reconnect = wake;
+      return () => {};
+    },
+  });
+  using _cleanup = {
+    [Symbol.dispose]: () => {
+      worker.stop();
+      stop();
+    },
+  };
+  await worker.ready;
+  await first.promise;
+  expect(sent.map((item) => item.commandId)).toEqual([ids[1]]);
+  offline.connected = true;
+  reconnect();
+  await drained.promise;
+  expect(errors).toEqual([]);
+  expect(sent.map((item) => item.commandId)).toEqual([ids[1], ids[0], ids[2]]);
+  expect(sent.every((item) => item.attachments.length === 1)).toBe(true);
+});
+
+it("keeps a capture that finishes during Undo and acknowledges only its committed bytes", async () => {
+  await using disk = device();
+  const entries = disk.connect();
+  const entry = await entries.create(attic, view, pendingPicture("aa"));
+  await entries.edit(entry.id, { text: "please check" });
+  await entries.fire(entry.id);
+  await entries.remove(entry.id);
+  const events: string[] = [];
+  const bridge = createFireCaptures(
+    entries,
+    {
+      readCapture: async (id) => ({
+        id,
+        name: "window-01.png",
+        mimeType: "image/png",
+        dataUrl: document.createElement("canvas").toDataURL(),
+        source,
+        sizeBytes: 10,
+      }),
+      acknowledgeCapture: async () => {
+        events.push("saved");
+      },
+      discardCapture: async () => {
+        events.push("discard");
+      },
+    },
+    () => {},
+    () => {},
+  );
+  await bridge.receive({ id: "aa", state: "ready" });
+  const restored = await entries.restore(entry.id);
+  expect(events).toEqual(["saved"]);
+  expect(restored?.pictures[0]?.blob.size).toBeGreaterThan(0);
+  expect(restored?.state).toBe("waiting");
+});
+
+it("never downgrades an unexpected signer failure to an unsigned automatic retry", async () => {
+  await using disk = device();
+  const entries = disk.connect();
+  const entry = await entries.create(attic, view);
+  await entries.edit(entry.id, { text: "send" });
+  await entries.fire(entry.id);
+  const { transport, sent } = connection();
+  const error = new Error("Signing device disconnected");
+  expect(
+    await deliverNext(
+      entries,
+      {
+        ...transport,
+        sign: async () => {
+          throw error;
+        },
+      },
+      attic,
+      signal,
+    ),
+  ).toBe("stuck");
+  expect(entries.all()[0]).toMatchObject({ state: "not_signed", signingError: error.message });
+  expect(
+    await deliverNext(entries, { ...transport, sign: async () => undefined }, attic, signal),
+  ).toBe("idle");
+  expect(sent).toHaveLength(0);
 });

@@ -27,6 +27,18 @@ const mail = (id: number, status: MailStatus, queuedAt = original): MailSummary 
 });
 
 describe("newWaitingMails", () => {
+  it("announces the agent's return without announcing a turn that belongs to the agent", () => {
+    const initial = newWaitingMails(null, { environmentId, mails: [] });
+    const waiting = newWaitingMails(initial.snapshot, {
+      environmentId,
+      mails: [mail(1, { ...open, waitingOnAgent: original })],
+    });
+    expect(waiting.arrived).toEqual([]);
+    const answer = mail(1, open, until);
+    const next = newWaitingMails(waiting.snapshot, { environmentId, mails: [answer] });
+    expect(next.arrived).toEqual([answer]);
+  });
+
   it("skips the initial snapshot, then reports only new turns to the user", () => {
     const incoming = { state: "incoming", waitsFor: "writer" } as const;
     const held = { state: "held", outcome: "answered", undoUntil: until } as const;

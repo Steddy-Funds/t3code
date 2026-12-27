@@ -22,7 +22,9 @@ export const announceMail = Effect.gen(function* () {
   const subscription = yield* store.changes;
 
   const waiting = store.inQueue.pipe(
-    Effect.map(({ mails }) => new Map(mails.filter(mailNeedsAttention).map((mail) => [mail.id, mail]))),
+    Effect.map(
+      ({ mails }) => new Map(mails.filter(mailNeedsAttention).map((mail) => [mail.id, mail])),
+    ),
     store.read("mailbox.waiting"),
   );
 

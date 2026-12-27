@@ -3,7 +3,12 @@ import {
   type MailNotificationSnapshot,
   newWaitingMails,
 } from "@t3tools/client-runtime/state/mailNotifications";
-import type { EnvironmentId, MailId, MailSummary } from "@t3tools/contracts";
+import {
+  mailNeedsAttention,
+  type EnvironmentId,
+  type MailId,
+  type MailSummary,
+} from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { Atom, AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-react";
@@ -120,7 +125,7 @@ export function startMailNotifications(
   const pruneNotices = (environmentId: EnvironmentId, mails: ReadonlyArray<MailSummary>) => {
     const openById = new Map<MailId, MailSummary>();
     for (const mail of mails) {
-      if (mail.status.state === "open") openById.set(mail.id, mail);
+      if (mailNeedsAttention(mail)) openById.set(mail.id, mail);
     }
     const gone = (key: string, entry: { readonly wasUnopened: boolean }) => {
       if (!key.startsWith(`${environmentId}:`)) return true;

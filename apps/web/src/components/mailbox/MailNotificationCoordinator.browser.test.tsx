@@ -148,6 +148,38 @@ function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notif
 }
 
 describe("startMailNotifications", () => {
+  it("only alerts on this desktop when it is enabled and in use", () => {
+    using _bridge = stubGlobal("desktopBridge", {
+      onMailPresence: () => () => {},
+      onNotificationBadgeClear: () => () => {},
+    });
+    using app = setup();
+    app.push(ready([], ONE, { devices: [], hasApnsKey: false }));
+    app.start();
+    const id = window.localStorage.getItem("t3.mailbox.desktopId")!;
+    expect(id).toBeTruthy();
+    const another = {
+      kind: "desktop" as const,
+      id: "00000000-0000-4000-8000-000000000003",
+      name: "Other",
+      active: true,
+      enabled: true,
+    };
+    const push = (enabled: boolean, active: boolean, title: string) => {
+      const arrived = mail(MAIL_A, title, { state: "open" });
+      const notifications = {
+        devices: [another, { ...another, id, name: "Here", enabled, active }],
+        hasApnsKey: false,
+      };
+      app.push(ready([], ONE, notifications));
+      app.push(ready([arrived], ONE, notifications));
+    };
+    push(false, true, "Disabled");
+    push(true, false, "Away");
+    push(true, true, "Here");
+    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Here"]);
+  });
+
   it("keeps browser tabs quiet while native alerts are on and never replays mail on a switch", () => {
     using app = setup();
     const desktop = {

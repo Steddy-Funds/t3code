@@ -36,8 +36,9 @@ import { resolveRuntimeMode } from "../mcp/delegatedTaskModes.ts";
 import type { StartedModes } from "../mcp/McpToolAccess.ts";
 import type { FireRetireInput } from "../mcp/toolkits/fire/tools.ts";
 import { CommandReceiptStoreV2 } from "../orchestration-v2/CommandReceiptStore.ts";
-import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
-import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
+import { EventSinkWriteError } from "../orchestration-v2/EventSink.ts";
+import { OrchestratorDispatchError, OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
+import { ThreadLaunchError, ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
 import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
@@ -60,6 +61,17 @@ export const failed = (error: { readonly message: string }) =>
     : isSignedOnly(error)
       ? new FireError({ reason: "refused", detail: error.message, signedOnly: error.signedOnly })
       : new FireError({ reason: "failed", detail: error.message });
+
+const isLaunchError = Schema.is(ThreadLaunchError);
+const isDispatchError = Schema.is(OrchestratorDispatchError);
+const isWriteError = Schema.is(EventSinkWriteError);
+
+const deliveryFailure = (error: { readonly message: string }) => {
+  const cause = isLaunchError(error) ? error.cause : error;
+  return isDispatchError(cause) && isWriteError(cause.cause)
+    ? unavailable(error.message)
+    : failed(error);
+};
 
 export interface Source {
   readonly by: ThreadPlace;
@@ -411,7 +423,7 @@ export const make = Effect.gen(function* () {
         previous.pipe(
           Effect.filterOrFail(
             (result) => result !== null,
-            () => failed(error),
+            () => deliveryFailure(error),
           ),
         ),
       ),

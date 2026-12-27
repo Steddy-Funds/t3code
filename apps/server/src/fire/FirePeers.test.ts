@@ -31,6 +31,7 @@ import { FireToolkit } from "../mcp/toolkits/fire/tools.ts";
 import { renderMessageBlock } from "../identity/QuoteResolver.ts";
 import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import { ServerActivation } from "../serverActivation.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as DeliveryOutbox from "./DeliveryOutbox.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf, linkTo, servePeer } from "../peer/PeerLinks.testkit.ts";
@@ -375,41 +376,51 @@ const parkedFire = Fire.layer.pipe(
   Layer.fresh,
 );
 
-it.effect("a linked thread that has moved refuses delivery instead of holding it forever", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const remote = yield* otherMachine();
-      const threadId = yield* Effect.gen(function* () {
-        const seed = fireInput("seed");
-        yield* (yield* Fire.Fire).send(seed);
-        const target = yield* startTarget(seed.threadId);
-        const projectId = (yield* remote.threads.getThreadShell(target))!.projectId;
-        yield* (yield* OrchestratorV2).dispatch({
-          type: "thread.handoff.update",
-          commandId: CommandId.make("moving"),
-          threadId: target,
-          expected: null,
-          handoff: {
-            state: "departing",
-            handoffId: "moved",
-            environmentId: here,
-            label: "Local",
-            projectId,
-          },
-        });
-        return target;
-      }).pipe(Effect.provide(remote.runtime));
-      const input = fireInput();
-      const fire = yield* Fire.Fire;
-      yield* fire.send(input);
-      const result = yield* fire
-        .deliver(input.threadId, { to: { environmentId: office.environmentId, threadId } })
-        .pipe(Effect.result);
-      expect(result._tag).toBe("Failure");
-      expect(yield* (yield* DeliveryOutbox.make).waiting).toEqual([]);
-      expect((yield* remote.threads.getThreadProjection(threadId)).messages).toHaveLength(0);
-    }),
-  ).pipe(Effect.provide(parkedFire.pipe(Layer.provideMerge(linkedServices)))),
+it.effect.each(["thread moved", "provider disabled"] as const)(
+  "a linked machine refuses delivery instead of holding it forever, %s",
+  (reason) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const remote = yield* otherMachine();
+        const threadId = yield* Effect.gen(function* () {
+          const seed = fireInput("seed");
+          yield* (yield* Fire.Fire).send(seed);
+          const target = yield* startTarget(seed.threadId);
+          const projectId = (yield* remote.threads.getThreadShell(target))!.projectId;
+          if (reason === "provider disabled") {
+            yield* (yield* ServerSettingsService).updateSettings({
+              projectSettingsOverrides: {
+                [projectId]: { providerInstances: { [model.instanceId]: { enabled: false } } },
+              },
+            });
+            return target;
+          }
+          yield* (yield* OrchestratorV2).dispatch({
+            type: "thread.handoff.update",
+            commandId: CommandId.make("moving"),
+            threadId: target,
+            expected: null,
+            handoff: {
+              state: "departing",
+              handoffId: "moved",
+              environmentId: here,
+              label: "Local",
+              projectId,
+            },
+          });
+          return target;
+        }).pipe(Effect.provide(remote.runtime));
+        const input = fireInput();
+        const fire = yield* Fire.Fire;
+        yield* fire.send(input);
+        const result = yield* fire
+          .deliver(input.threadId, { to: { environmentId: office.environmentId, threadId } })
+          .pipe(Effect.result);
+        expect(result._tag).toBe("Failure");
+        expect(yield* (yield* DeliveryOutbox.make).waiting).toEqual([]);
+        expect((yield* remote.threads.getThreadProjection(threadId)).messages).toHaveLength(0);
+      }),
+    ).pipe(Effect.provide(parkedFire.pipe(Layer.provideMerge(linkedServices)))),
 );
 
 it.effect.each(["none", "reply", "forwarded"] as const)(

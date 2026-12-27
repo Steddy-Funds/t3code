@@ -22,7 +22,7 @@ const failure = (error: FireError) =>
     code:
       error.reason === "not-found"
         ? "thread_not_found"
-        : error.reason === "unavailable" || error.reason === "failed"
+        : error.reason === "unavailable"
           ? "orchestration_error"
           : "invalid_request",
     message: error.detail,

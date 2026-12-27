@@ -119,6 +119,17 @@ it("keeps the key and reminder usable without requesting screen access", async (
   expect(fixture.bridge.setupSnapShot).not.toHaveBeenCalled();
 });
 
+it("offers the missing Accessibility permission beside app text once screen access is granted", async () => {
+  using fixture = setup({ macPermissions: { screenRecording: true, accessibility: false } });
+  await using screen = await renderSettings();
+  await expect.element(screen.getByText("Accessibility is off.")).toBeVisible();
+  const allow = screen.getByRole("button", { name: "Allow" });
+  expect(allow.element().closest("#fire-app-text")).not.toBeNull();
+  await userEvent.click(allow);
+  await expect.element(page.getByRole("dialog", { name: "Include app text" })).toBeVisible();
+  expect(fixture.bridge.setupSnapShot).not.toHaveBeenCalled();
+});
+
 it("opens Wayland shortcut setup without needing screenshot permission first", async () => {
   using fixture = setup({
     mode: "portal",

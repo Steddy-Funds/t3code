@@ -175,7 +175,10 @@ export function SnapShotSetupDialog({
                   description: gt`Your desktop doesn't support automatic capture. You'll choose the window to capture instead.`,
                 }
               : {
-                  title: gt`Allow screenshots`,
+                  title:
+                    macPermissions?.screenRecording && !macPermissionsReady
+                      ? gt`Include app text`
+                      : gt`Allow screenshots`,
                   description:
                     backend === "portal"
                       ? gt`Your desktop may ask for permission when you first capture.`

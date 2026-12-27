@@ -298,6 +298,16 @@ export function FireAndForgetSettings() {
   const canConfigureShortcut =
     global && state?.mode === "portal" && (needsShortcut || managedShortcut || shortcutIssue);
   const screenDenied = state?.macPermissions?.screenRecording === false;
+  const appTextDenied =
+    needsAccess && !screenDenied && state?.macPermissions?.accessibility === false;
+  const accessButton =
+    needsAccess ||
+    (state?.mode === "portal" &&
+      (state.gnomeExtension || state.kdeHelper || state.hyprlandHelper)) ? (
+      <Button size="xs" variant="outline" disabled={setupBusy} onClick={() => openSetup("access")}>
+        {needsAccess ? (state?.macPermissions ? gt`Allow` : gt`Set up`) : gt`Manage`}
+      </Button>
+    ) : null;
   const reminder = settings.fireReminderAt;
   const [lastReminder, setLastReminder] = useState(DEFAULT_CLIENT_SETTINGS.fireReminderAt);
 
@@ -394,18 +404,9 @@ export function FireAndForgetSettings() {
                     >
                       <T>Try again</T>
                     </Button>
-                  ) : needsAccess ||
-                    (state?.mode === "portal" &&
-                      (state.gnomeExtension || state.kdeHelper || state.hyprlandHelper)) ? (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={setupBusy}
-                      onClick={() => openSetup("access")}
-                    >
-                      {needsAccess ? (state?.macPermissions ? gt`Allow` : gt`Set up`) : gt`Manage`}
-                    </Button>
-                  ) : null}
+                  ) : appTextDenied ? null : (
+                    accessButton
+                  )}
                   <Switch
                     aria-label={setting("fire-screenshot").title}
                     checked={settings.fireScreenshot && !screenshotUnavailable}
@@ -420,27 +421,26 @@ export function FireAndForgetSettings() {
               status={
                 settings.fireScreenshot && textUnavailable && !screenshotUnavailable
                   ? gt`This desktop only provides a screenshot.`
-                  : settings.fireScreenshot &&
-                      settings.snapShotIncludeAccessibility &&
-                      state?.macPermissions &&
-                      !screenDenied &&
-                      !state.macPermissions.accessibility
+                  : appTextDenied
                     ? gt`Accessibility is off.`
                     : undefined
               }
               control={
-                <Switch
-                  aria-label={setting("fire-app-text").title}
-                  checked={
-                    settings.snapShotIncludeAccessibility &&
-                    !textUnavailable &&
-                    settings.fireScreenshot
-                  }
-                  disabled={setupBusy || textUnavailable || !settings.fireScreenshot}
-                  onCheckedChange={(snapShotIncludeAccessibility) =>
-                    void save({ snapShotIncludeAccessibility })
-                  }
-                />
+                <>
+                  {appTextDenied && !refreshError ? accessButton : null}
+                  <Switch
+                    aria-label={setting("fire-app-text").title}
+                    checked={
+                      settings.snapShotIncludeAccessibility &&
+                      !textUnavailable &&
+                      settings.fireScreenshot
+                    }
+                    disabled={setupBusy || textUnavailable || !settings.fireScreenshot}
+                    onCheckedChange={(snapShotIncludeAccessibility) =>
+                      void save({ snapShotIncludeAccessibility })
+                    }
+                  />
+                </>
               }
             />
           </>

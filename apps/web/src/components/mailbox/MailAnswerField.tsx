@@ -66,6 +66,8 @@ export function MailAnswerField({
         shortcutLabel={voice.shortcutLabel}
         fieldName={question.question}
         disabled={disabled || sendPending}
+        hasRecordingToRetry={owner.hasRecordingToRetry}
+        showErrorMessage={owner.wordsSetAside}
         onPrewarm={() => {
           reach();
           dictationRef.current?.prewarm();

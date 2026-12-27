@@ -5335,14 +5335,8 @@ describe("mailbox bundles", () => {
   }>([
     {
       how: "dismissing it",
-      giveUp: (_, { screen }) =>
-        screen.getByRole("button", { name: "Dismiss voice input error" }).click(),
+      giveUp: (_, { screen }) => screen.getByRole("button", { name: "Discard recording" }).click(),
       answers: { who: { typed: "Mara does" } },
-    },
-    {
-      how: "picking an option",
-      giveUp: ({ pickYesForFirst }) => pickYesForFirst(),
-      answers: { when: { picked: ["yes"] }, who: { typed: "Mara does" } },
     },
     {
       how: "typing the answer",
@@ -5376,6 +5370,7 @@ describe("mailbox bundles", () => {
     await using opened = await openBundleScreen(started.path);
     const { recordFirst, pickYesForFirst, send } = twoSpokenQuestions(env, opened);
     const transcript = Promise.withResolvers<string>();
+    void transcript.promise.catch(() => undefined);
 
     await recordFirst();
     env.setVoiceTranscript(transcript.promise);
@@ -5385,6 +5380,13 @@ describe("mailbox bundles", () => {
 
     await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
     expect(env.replyCalls()[0]!.mails[0]!.reply.answers).toEqual({ when: { picked: ["yes"] } });
+    await expect
+      .element(page.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Discard recording" }).click();
+    await expect
+      .element(page.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .not.toBeInTheDocument();
   });
 
   it("shows the words a combined answer replaces in a single mail", async () => {
@@ -5975,5 +5977,92 @@ describe("mailbox bundles", () => {
         }),
       ]);
     }
+  });
+
+  it("keeps a recording when an option is picked before or after transcription fails, retries to Copy, and discards only on click", async () => {
+    const started = startWithTwoQuestions(64);
+    using env = started.env;
+    using _microphone = stubMicrophone();
+    const copied: Array<string> = [];
+    const writeText = vi.fn(async (text: string) => {
+      copied.push(text);
+    });
+    using _clipboard = vi.spyOn(navigator.clipboard, "writeText").mockImplementation(writeText);
+    await using opened = await openBundleScreen(started.path);
+    const { screen } = opened;
+    const { first, recordFirst, pickYesForFirst } = twoSpokenQuestions(env, opened);
+
+    await recordFirst();
+    const failing = Promise.withResolvers<string>();
+    void failing.promise.catch(() => undefined);
+    env.setVoiceTranscript(failing.promise);
+    await pickYesForFirst();
+    failing.reject(new Error("offline"));
+
+    await expect
+      .element(screen.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .toBeVisible();
+    await expect
+      .element(
+        screen
+          .getByRole("group", { name: "When do we ship?" })
+          .getByRole("button", { name: "Yes", exact: true }),
+      )
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(first).toHaveValue("");
+
+    const retryWords = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryWords("Spoken before picking Yes");
+
+    await expect
+      .element(page.getByText("You picked an option, so these words weren't used"))
+      .toBeVisible();
+    await expect.element(page.getByText("Spoken before picking Yes")).toBeVisible();
+    await expect
+      .element(
+        screen
+          .getByRole("group", { name: "When do we ship?" })
+          .getByRole("button", { name: "Yes", exact: true }),
+      )
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(first).toHaveValue("");
+    await page.getByRole("button", { name: "Copy", exact: true }).click();
+    await vi.waitFor(() => expect(copied).toEqual(["Spoken before picking Yes"]));
+
+    await recordFirst();
+    const failingAgain = Promise.withResolvers<string>();
+    void failingAgain.promise.catch(() => undefined);
+    env.setVoiceTranscript(failingAgain.promise);
+    await screen.getByRole("button", { name: "Stop voice input: When do we ship?" }).click();
+    failingAgain.reject(new Error("offline again"));
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+
+    await screen
+      .getByRole("group", { name: "When do we ship?" })
+      .getByRole("button", { name: "No", exact: true })
+      .click();
+    await expect
+      .element(screen.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .toBeVisible();
+    await expect
+      .element(
+        screen
+          .getByRole("group", { name: "When do we ship?" })
+          .getByRole("button", { name: "No", exact: true }),
+      )
+      .toHaveAttribute("aria-pressed", "true");
+
+    await screen.getByRole("button", { name: "Discard recording" }).click();
+    await expect
+      .element(screen.getByText("Option kept. Retry to get your words, or dismiss to discard."))
+      .not.toBeInTheDocument();
+    await expect
+      .element(
+        screen
+          .getByRole("group", { name: "When do we ship?" })
+          .getByRole("button", { name: "No", exact: true }),
+      )
+      .toHaveAttribute("aria-pressed", "true");
   });
 });

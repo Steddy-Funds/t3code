@@ -29,6 +29,8 @@ export function VoiceInputErrorPill(props: {
   error: string | null;
   errorAction: "retry" | "settings" | null;
   errorCode?: VoiceInputErrorCode | undefined;
+  hasRecordingToRetry?: boolean | undefined;
+  showMessage?: boolean | undefined;
   disabled?: boolean;
   size?: "default" | "compact" | undefined;
   onRetry(): void;
@@ -41,7 +43,11 @@ export function VoiceInputErrorPill(props: {
   const openSettings = props.errorAction === "settings";
   const compact = props.size === "compact";
   const errorLabel = props.errorCode ? VOICE_ERROR_LABELS[props.errorCode] : undefined;
-  const headline = errorLabel ? m(errorLabel) : gt`Voice input failed`;
+  const headline = props.showMessage
+    ? message
+    : errorLabel
+      ? m(errorLabel)
+      : gt`Voice input failed`;
   const action = openSettings
     ? { label: gt`Open voice settings`, text: gt`Settings` }
     : props.errorCode === "transcription-failed"
@@ -50,6 +56,10 @@ export function VoiceInputErrorPill(props: {
           text: gt({ context: "verb, retries transcription" })`Retry`,
         }
       : { label: gt`Record again`, text: gt`Record again` };
+  const dismissLabel = props.hasRecordingToRetry ? gt`Discard recording` : gt`Dismiss`;
+  const dismissAriaLabel = props.hasRecordingToRetry
+    ? gt`Discard recording`
+    : gt`Dismiss voice input error`;
   return (
     <VoiceInputPill tone="error" size={props.size}>
       <SharedTooltipTrigger
@@ -58,7 +68,7 @@ export function VoiceInputErrorPill(props: {
             type="button"
             size={compact ? "icon-xs-pill" : "icon-sm-pill"}
             variant="ghost"
-            aria-label={gt`Dismiss voice input error`}
+            aria-label={dismissAriaLabel}
             onPointerDown={(event) => event.preventDefault()}
             onClick={props.onDismiss}
             className="shrink-0"
@@ -66,7 +76,7 @@ export function VoiceInputErrorPill(props: {
             <XIcon />
           </Button>
         }
-        label={gt`Dismiss`}
+        label={dismissLabel}
       />
       <SharedTooltipTrigger
         render={

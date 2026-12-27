@@ -115,6 +115,8 @@ export function TextFieldSpeechControls({
           state={speech.state}
           shortcutLabel={speech.shortcutLabel}
           disabled={disabled}
+          hasRecordingToRetry={speech.hasRecordingToRetry}
+          showErrorMessage={speech.wordsSetAside}
           onStart={() => void speech.start()}
           onPrewarm={speech.prewarm}
           onStop={() => void speech.stop()}

@@ -46,6 +46,10 @@ import { translatableError, translatableMessage } from "@t3tools/client-runtime/
 
 export const MAIL_TRANSCRIPTION_TIMEOUT_MS = 120_000;
 
+const DIVERTED_RETRY_FAILURE = translatableMessage(
+  msg("Option kept. Retry to get your words, or dismiss to discard."),
+);
+
 export type SpokenSubmission = {
   readonly ownerKey: string;
   readonly text: string;
@@ -99,6 +103,8 @@ export type VoiceInputSessionSnapshot = {
   readonly draftHadText: boolean;
   readonly sendPending: boolean;
   readonly nextOwnerKey: string | null;
+  readonly hasRecordingToRetry: boolean;
+  readonly wordsSetAside: boolean;
 };
 
 export type VoiceInputSessionActivity = {
@@ -123,6 +129,8 @@ const IDLE_SNAPSHOT: VoiceInputSessionSnapshot = {
   draftHadText: false,
   sendPending: false,
   nextOwnerKey: null,
+  hasRecordingToRetry: false,
+  wordsSetAside: false,
 };
 const SILENT_ACTIVITY: VoiceInputSessionActivity = { level: 0, levels: 0, preview: null };
 /** More levels than any meter draws at once, newest last. */
@@ -328,9 +336,56 @@ export class VoiceInputSession {
         if (this.disposed) return;
         this.clearPostProcessingTimer();
         if (state.phase === "error" && this.areWordsSetAside) {
-          if (this.pendingSubmission) this.pendingSubmission.text ??= "";
-          this.controller.cancel();
+          const pending = this.pendingSubmission;
+          this.pendingSubmission = null;
+          if (!this.controller.hasRecordingToRetry) {
+            this.areWordsSetAside = false;
+            this.controller.cancel();
+            if (pending !== null) {
+              if (this.target?.group != null) {
+                pending.submit(pending.text ?? "", {
+                  ownerKey: pending.ownerKey,
+                  text: pending.text ?? "",
+                  diverted: true,
+                });
+              } else {
+                pending.submit(pending.text ?? "");
+              }
+            }
+            return;
+          }
+          const divertedState: VoiceInputState = {
+            ...state,
+            error: DIVERTED_RETRY_FAILURE.message,
+            i18nMessage: DIVERTED_RETRY_FAILURE.i18nMessage,
+            errorAction: "retry",
+            errorCode: "transcription-failed",
+          };
+          this.publish({
+            ...this.snapshot,
+            state: divertedState,
+            recordingStartedAt: null,
+            sendPending: false,
+            hasRecordingToRetry: true,
+            wordsSetAside: true,
+          });
+          this.publishActivity(SILENT_ACTIVITY);
+          this.settleNext(false);
+          if (pending !== null) {
+            if (this.target?.group != null) {
+              pending.submit(pending.text ?? "", {
+                ownerKey: pending.ownerKey,
+                text: pending.text ?? "",
+                diverted: true,
+              });
+            } else {
+              pending.submit(pending.text ?? "");
+            }
+          }
           return;
+        }
+        if (state.phase === "idle" && this.pendingSubmission === null) {
+          this.areWordsSetAside = false;
         }
         const recordingStartedAt =
           state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());
@@ -339,6 +394,8 @@ export class VoiceInputSession {
           state,
           recordingStartedAt,
           sendPending: voiceInputBlocksSubmission(state) && this.pendingSubmission !== null,
+          hasRecordingToRetry: this.controller.hasRecordingToRetry,
+          wordsSetAside: this.areWordsSetAside,
         });
         if (
           state.phase === "post-processing" &&
@@ -430,6 +487,17 @@ export class VoiceInputSession {
         this.pendingSubmission === null
         ? this.startAfterCurrent(target, onSpeechStatus)
         : Promise.resolve();
+    }
+    if (
+      this.areWordsSetAside &&
+      this.target?.ownerKey === target.ownerKey &&
+      this.controller.hasRecordingToRetry &&
+      this.controller.currentState.phase === "error"
+    ) {
+      this.settleNext(false);
+      this.pendingSubmission = null;
+      this.onSpeechStatus = onSpeechStatus;
+      return this.controller.start();
     }
     if (this.target?.ownerKey !== target.ownerKey && this.revealRecordingToRetry(target.group)) {
       return Promise.resolve();
@@ -546,6 +614,7 @@ export class VoiceInputSession {
     this.clearPostProcessingTimer();
     this.settleNext(false);
     this.pendingSubmission = null;
+    this.areWordsSetAside = false;
     this.controller.cancel();
   }
 
@@ -560,7 +629,9 @@ export class VoiceInputSession {
     this.cancelNext(ownerKey);
     const { phase } = this.controller.currentState;
     if (this.target?.ownerKey !== ownerKey || phase === "idle") return;
-    if (phase === "preparing" || phase === "error") return this.cancel();
+    if (phase === "preparing" || (phase === "error" && !this.controller.hasRecordingToRetry)) {
+      return this.cancel();
+    }
     this.endedOnLeave = true;
     this.areWordsSetAside = true;
     this.target = {
@@ -568,7 +639,23 @@ export class VoiceInputSession {
       readDraft: () => ({ text: "", selection: { start: 0, end: 0 } }),
       commitDraft: keepWords,
     };
-    this.publish({ ...this.snapshot, target: this.target });
+    if (phase === "error") {
+      this.publish({
+        ...this.snapshot,
+        target: this.target,
+        state: {
+          ...this.snapshot.state,
+          error: DIVERTED_RETRY_FAILURE.message,
+          i18nMessage: DIVERTED_RETRY_FAILURE.i18nMessage,
+          errorAction: "retry",
+          errorCode: "transcription-failed",
+        },
+        hasRecordingToRetry: true,
+        wordsSetAside: true,
+      });
+      return;
+    }
+    this.publish({ ...this.snapshot, target: this.target, wordsSetAside: true });
     if (phase === "recording") void this.controller.stop();
   }
 
@@ -804,10 +891,13 @@ function snapshotOfOwner(ownerKey: string): VoiceInputSessionSnapshot {
 export function useVoiceOwner(ownerKey: string) {
   const m = useMessages();
   const snapshot = useSyncExternalStore(subscribeVoiceActivity, () => snapshotOfOwner(ownerKey));
+  const owns = snapshot.target?.ownerKey === ownerKey;
   return {
     ownerKey,
     state: resolveVoiceInputState(voiceStateOf(snapshot, ownerKey), m),
     draftHadText: snapshot.draftHadText,
+    hasRecordingToRetry: owns && snapshot.hasRecordingToRetry,
+    wordsSetAside: owns && snapshot.wordsSetAside,
   };
 }
 

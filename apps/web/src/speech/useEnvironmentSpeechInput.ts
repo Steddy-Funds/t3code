@@ -851,6 +851,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     preparing: groupState.phase === "preparing",
     busyElsewhere,
     sendPending: voiceInputBlocksSubmission(groupState) && snapshot.sendPending,
+    hasRecordingToRetry: owns && input.group != null && snapshot.hasRecordingToRetry,
+    wordsSetAside: owns && input.group != null && snapshot.wordsSetAside,
     blocksSubmission: voiceInputBlocksSubmission(groupState),
     freezesEditor:
       (voiceInputBlocksSubmission(state) && !input.allowDraftEdits) ||

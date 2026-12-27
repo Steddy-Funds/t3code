@@ -25,7 +25,7 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
   const gt = useGT();
   const m = useMessages();
   const { session } = useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
-  const { state, target } = useVoiceInputSessionSnapshot(session);
+  const { state, target, hasRecordingToRetry, wordsSetAside } = useVoiceInputSessionSnapshot(session);
   const presented = useVoiceOwnerPresented(target?.ownerKey ?? null);
   // The draft's own composer shows this note while it is on screen; off screen it shows here.
   const heardNothing = useQuietNoSpeech(
@@ -99,6 +99,8 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
               target.attachRecording && state.errorAction === "retry" ? null : state.errorAction
             }
             errorCode={state.errorCode}
+            hasRecordingToRetry={target.group != null && hasRecordingToRetry}
+            showMessage={target.group != null && wordsSetAside}
             onRetry={() => void session.start(target)}
             onDismiss={() => session.cancel()}
           />

@@ -823,7 +823,6 @@ export {
   Children as SafeAreaProvider,
   Children as ScopedTheme,
   Children as ScopedVariables,
-  Nothing as ActivityIndicator,
   Nothing as Defs,
   Nothing as LinearGradient,
   Nothing as Path,
@@ -836,6 +835,11 @@ export {
   Nothing as SvgXml,
   Nothing as Switch,
 };
+
+export function ActivityIndicator(props: HostProps & { readonly animating?: boolean }) {
+  if (props.animating === false) return null;
+  return <div data-activity-indicator="" {...hostAttributes(props)} />;
+}
 
 export function SymbolView(props: {
   readonly name?: string | { readonly ios?: string; readonly android?: string };

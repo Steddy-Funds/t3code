@@ -7661,4 +7661,178 @@ describe("mailbox bundles", () => {
       expect(env.mail(m2).detail.draft?.reply.text).toBe("Phone edit on B");
     }
   });
+
+  it("shows at most one spinner while transcribing a pending Send and swaps once actual sending starts", async () => {
+    const { m1, m2, m3, bundle } = makeCaseIds(97);
+
+    {
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Single spinner web mail",
+          agent: "Release bot",
+          body: "Confirm release.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          questions: [typedQuestion("when", "When do we ship?")],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+
+      const finishQuestion = speak(env);
+      await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+        .toBeVisible();
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+
+      const sendingButton = screen.getByRole("button", { name: "Sending", exact: true });
+      await expect.element(sendingButton).toBeDisabled();
+      expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(1);
+      expect(sendingButton.element().querySelector('svg[role="status"]')).toBeNull();
+      expect(
+        screen.container.querySelector(
+          '[aria-label="Transcribing…: When do we ship?"] svg[role="status"]',
+        ),
+      ).not.toBeNull();
+
+      await expect
+        .element(screen.getByRole("textbox", { name: "Reply to Release bot" }))
+        .toBeDisabled();
+      const releaseQuestionReply = env.holdNextReply();
+      finishQuestion("On Tuesday");
+
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(1);
+      expect(sendingButton.element().querySelector('svg[role="status"]')).not.toBeNull();
+
+      releaseQuestionReply();
+      await vi.waitFor(() =>
+        expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(0),
+      );
+    }
+
+    {
+      const { m1: singleMainId } = makeCaseIds(98);
+      using env = controller.start([
+        makeStoredMail({
+          id: singleMainId,
+          title: "Single spinner web reply",
+          agent: "Release bot",
+          body: "Confirm release.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      await using opened = await openBundleScreen(`/mailbox/${singleMainId}`);
+      const { screen } = opened;
+
+      const finishReply = speak(env);
+      await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+        .toBeVisible();
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+
+      const sendingButton = screen.getByRole("button", { name: "Sending", exact: true });
+      await expect.element(sendingButton).toBeDisabled();
+      expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(1);
+      expect(sendingButton.element().querySelector('svg[role="status"]')).toBeNull();
+      expect(
+        screen.container.querySelector('[aria-label="Transcribing…"] svg[role="status"]'),
+      ).not.toBeNull();
+
+      const releaseMainReply = env.holdNextReply();
+      finishReply("Ship main reply");
+
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(1);
+      expect(sendingButton.element().querySelector('svg[role="status"]')).not.toBeNull();
+
+      releaseMainReply();
+      await vi.waitFor(() =>
+        expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(0),
+      );
+    }
+
+    {
+      const deployBundle = bundle("Single spinner bundle");
+      using env = controller.start([
+        makeStoredMail({
+          id: m2,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "API ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: deployBundle,
+          questions: [typedQuestion("when", "When do we ship?")],
+        }),
+        makeStoredMail({
+          id: m3,
+          title: "Run CI",
+          agent: "CI watcher",
+          body: "CI ready.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+          bundle: deployBundle,
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      await using opened = await openBundleScreen(`/mailbox/${m2}`);
+      const { screen } = opened;
+
+      const finishBundleQuestion = speak(env);
+      await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+        .toBeVisible();
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+
+      const sendingButton = screen.getByRole("button", { name: "Sending", exact: true });
+      await expect.element(sendingButton).toBeDisabled();
+      expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(1);
+      expect(sendingButton.element().querySelector('svg[role="status"]')).toBeNull();
+      expect(
+        screen.container.querySelector(
+          '[aria-label="Transcribing…: When do we ship?"] svg[role="status"]',
+        ),
+      ).not.toBeNull();
+
+      await userEvent.keyboard("{Escape}");
+      await expect
+        .element(screen.getByRole("button", { name: "Send", exact: true }))
+        .toBeDisabled();
+      expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(0);
+      finishBundleQuestion("Discarded");
+
+      const finishBundle = speak(env);
+      await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+        .toBeVisible();
+      await screen.getByRole("button", { name: "Send", exact: true }).click();
+
+      await expect.element(sendingButton).toBeDisabled();
+      expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(1);
+      expect(sendingButton.element().querySelector('svg[role="status"]')).toBeNull();
+      expect(
+        screen.container.querySelector('[aria-label="Transcribing…"] svg[role="status"]'),
+      ).not.toBeNull();
+
+      const releaseBundleReply = env.holdNextReply();
+      finishBundle("Ship both");
+
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(1);
+      expect(sendingButton.element().querySelector('svg[role="status"]')).not.toBeNull();
+
+      releaseBundleReply();
+      await vi.waitFor(() =>
+        expect(screen.container.querySelectorAll('svg[role="status"]')).toHaveLength(0),
+      );
+    }
+  });
 });

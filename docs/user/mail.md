@@ -27,6 +27,14 @@ of inactivity, or as soon as you lock the screen or put the computer to sleep, i
 **Away**. If mail is still waiting when you reconnect, the app alerts you to the newest three.
 The number beside **Mail** includes the rest.
 
+On iPhone, T3 Code asks to send notifications the first time you connect to a mailbox and
+registers with every mailbox you connect to. If you said no, or removed the phone in
+**Settings → Environments → Mail → Notification devices**, you can turn **Mail notifications**
+back on in the app's **Settings → Notifications**. Add an Apple push key in
+**Settings → Environments → Mail → Notification devices** on the mailbox machine so alerts reach
+your iPhone while you're away from your desktop. Opening a mail anywhere clears its alert and
+updates the badge.
+
 When all app devices are off or the list is empty, **Notify me** lets you sign up for browser
 alerts that work even after you close T3 Code. You'll need HTTPS. On an iPhone or iPad, add
 T3 Code to the Home Screen first. Browsers you've signed up can receive alerts when no

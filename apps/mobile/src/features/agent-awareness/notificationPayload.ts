@@ -1,21 +1,104 @@
+function recordFromUnknown(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function requestFromNotificationResponse(response: unknown): Record<string, unknown> | null {
+  const root = recordFromUnknown(response);
+  if (root === null) return null;
+  const notification = recordFromUnknown(root.notification) ?? root;
+  return recordFromUnknown(notification.request);
+}
+
+function triggerPayloadFromRequest(request: Record<string, unknown>): Record<string, unknown> | null {
+  const trigger = recordFromUnknown(request.trigger);
+  return trigger === null ? null : recordFromUnknown(trigger.payload);
+}
+
 function dataFromNotificationResponse(response: unknown): Record<string, unknown> | null {
-  if (typeof response !== "object" || response === null) {
+  const request = requestFromNotificationResponse(response);
+  if (request === null) {
     return null;
   }
-  const notification = (response as { readonly notification?: unknown }).notification;
-  if (typeof notification !== "object" || notification === null) {
+  const content = recordFromUnknown(request.content);
+  const contentData = content === null ? null : recordFromUnknown(content.data);
+  const triggerPayload = triggerPayloadFromRequest(request);
+  if (contentData !== null && Object.keys(contentData).length > 0) {
+    return triggerPayload === null ? contentData : { ...triggerPayload, ...contentData };
+  }
+  if (triggerPayload !== null) {
+    const body = recordFromUnknown(triggerPayload.body);
+    return body !== null ? { ...triggerPayload, ...body } : triggerPayload;
+  }
+  return contentData;
+}
+
+export function isRemotePushNotification(notification: unknown): boolean {
+  const request = requestFromNotificationResponse(notification);
+  if (request === null) return false;
+  const trigger = recordFromUnknown(request.trigger);
+  if (trigger === null) return false;
+  return trigger.type === "push" || recordFromUnknown(trigger.payload) !== null;
+}
+
+export interface MailNotificationTarget {
+  readonly environmentId: string;
+  readonly mailId: string;
+}
+
+export function extractMailNotificationTarget(response: unknown): MailNotificationTarget | null {
+  const data = dataFromNotificationResponse(response);
+  if (data === null) return null;
+  if (
+    typeof data.environmentId === "string" &&
+    data.environmentId.length > 0 &&
+    typeof data.mailId === "string" &&
+    data.mailId.length > 0
+  ) {
+    return { environmentId: data.environmentId, mailId: data.mailId };
+  }
+  if (typeof data.deepLink === "string") {
+    const normalized = normalizeMailDeepLink(data.deepLink);
+    const parts = normalized === null ? null : mailDeepLinkParts(normalized);
+    if (parts?.environmentId) {
+      return { environmentId: parts.environmentId, mailId: parts.mailId };
+    }
+  }
+  return null;
+}
+
+export interface MailNotificationClear {
+  readonly environmentId: string;
+  readonly clearedMailIds: ReadonlyArray<string>;
+  readonly badge: number | null;
+}
+
+export function extractMailNotificationClear(response: unknown): MailNotificationClear | null {
+  const data = dataFromNotificationResponse(response);
+  if (data === null) return null;
+  if (
+    typeof data.environmentId !== "string" ||
+    data.environmentId.length === 0 ||
+    !Array.isArray(data.clearedMailIds)
+  ) {
     return null;
   }
-  const request = (notification as { readonly request?: unknown }).request;
-  if (typeof request !== "object" || request === null) {
-    return null;
-  }
-  const content = (request as { readonly content?: unknown }).content;
-  if (typeof content !== "object" || content === null) {
-    return null;
-  }
-  const data = (content as { readonly data?: unknown }).data;
-  return typeof data === "object" && data !== null ? (data as Record<string, unknown>) : null;
+  const clearedMailIds = data.clearedMailIds.filter(
+    (entry): entry is string => typeof entry === "string" && entry.length > 0,
+  );
+  const request = requestFromNotificationResponse(response);
+  const triggerPayload = request === null ? null : triggerPayloadFromRequest(request);
+  const aps = recordFromUnknown(triggerPayload?.aps ?? data.aps);
+  const content = request === null ? null : recordFromUnknown(request.content);
+  const rawBadge = aps?.badge ?? content?.badge;
+  const badge =
+    typeof rawBadge === "number" && Number.isInteger(rawBadge) && rawBadge >= 0 ? rawBadge : null;
+  return {
+    environmentId: data.environmentId,
+    clearedMailIds,
+    badge,
+  };
 }
 
 function identifierFromNotificationResponse(response: unknown): string | null {

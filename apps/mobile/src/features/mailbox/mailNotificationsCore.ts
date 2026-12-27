@@ -3,7 +3,9 @@ import { type EnvironmentId, mailNeedsAttention, type MailSummary } from "@t3too
 
 import {
   encodeMailDeepLink,
+  extractMailNotificationTarget,
   isSameNotificationDeepLink,
+  type MailNotificationClear,
 } from "../agent-awareness/notificationPayload";
 
 export interface MailArrivalNotice {
@@ -197,4 +199,58 @@ export async function deliverMailArrival(
     deepLink,
   });
   return false;
+}
+
+interface MailNotificationClearDeps {
+  readonly os: string;
+  readonly getPresentedNotifications: () => Promise<ReadonlyArray<unknown>>;
+  readonly dismissNotification: (identifier: string) => Promise<unknown>;
+  readonly setBadgeCount: (badge: number) => Promise<unknown>;
+  readonly dismissNoticeFor: (environmentId: string, mailIds: ReadonlySet<string>) => void;
+}
+
+function presentedNotificationIdentifier(notification: unknown): string | null {
+  if (typeof notification !== "object" || notification === null) return null;
+  const request = (notification as { readonly request?: unknown }).request;
+  if (typeof request !== "object" || request === null) return null;
+  const identifier = (request as { readonly identifier?: unknown }).identifier;
+  return typeof identifier === "string" && identifier.length > 0 ? identifier : null;
+}
+
+export async function clearDeliveredMailNotificationsCore(
+  deps: MailNotificationClearDeps,
+  environmentId: string,
+  mailIds: ReadonlyArray<string>,
+): Promise<void> {
+  const wanted = new Set(mailIds.filter((mailId) => mailId.length > 0));
+  if (wanted.size === 0) return;
+  deps.dismissNoticeFor(environmentId, wanted);
+  if (deps.os !== "ios" && deps.os !== "android") return;
+  try {
+    const presented = await deps.getPresentedNotifications();
+    const dismissals: Array<Promise<unknown>> = [];
+    for (const notification of presented) {
+      const target = extractMailNotificationTarget({ notification });
+      if (target === null || target.environmentId !== environmentId || !wanted.has(target.mailId)) {
+        continue;
+      }
+      const identifier = presentedNotificationIdentifier(notification);
+      if (identifier !== null) {
+        dismissals.push(deps.dismissNotification(identifier).catch(() => undefined));
+      }
+    }
+    if (dismissals.length > 0) await Promise.all(dismissals);
+  } catch {}
+}
+
+export async function handleMailClearPushCore(
+  deps: MailNotificationClearDeps,
+  clear: MailNotificationClear,
+): Promise<void> {
+  await clearDeliveredMailNotificationsCore(deps, clear.environmentId, clear.clearedMailIds);
+  if (deps.os === "ios" && clear.badge !== null) {
+    try {
+      await deps.setBadgeCount(clear.badge);
+    } catch {}
+  }
 }

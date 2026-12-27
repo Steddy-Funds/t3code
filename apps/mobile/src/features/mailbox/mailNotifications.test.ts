@@ -2,8 +2,10 @@ import { EnvironmentId, IsoDateTime, MailId, type MailSummary, ThreadId } from "
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  clearDeliveredMailNotificationsCore,
   createMailArrivalTracker,
   deliverMailArrival,
+  handleMailClearPushCore,
   isOpenBudgetMailForAlert,
   type MailArrivalNotice,
   type ScheduledMailNotification,
@@ -270,5 +272,80 @@ describe("deliverMailArrival", () => {
 
     tracker.record(ENV, mail, Promise.resolve(false));
     expect(await tracker.didBudgetMailRing(target, new Set([String(MAIL_ID)]))).toBe(false);
+  });
+});
+
+describe("clearDeliveredMailNotificationsCore and handleMailClearPushCore", () => {
+  it("clears both local and remote APNs delivered notifications for matching mails and updates badge on iOS", async () => {
+    const dismissed: Array<string> = [];
+    const badges: Array<number> = [];
+    const noticesDismissed: Array<ReadonlyArray<string>> = [];
+
+    const presented = [
+      {
+        request: {
+          identifier: "local-match",
+          content: { data: { environmentId: String(ENV), mailId: String(MAIL_ID) } },
+        },
+      },
+      {
+        request: {
+          identifier: "remote-match",
+          content: { data: {} },
+          trigger: {
+            type: "push",
+            payload: { environmentId: String(ENV), mailId: String(MAIL_ID) },
+          },
+        },
+      },
+      {
+        request: {
+          identifier: "other-mail",
+          content: { data: {} },
+          trigger: {
+            type: "push",
+            payload: { environmentId: String(ENV), mailId: "other-mail-id" },
+          },
+        },
+      },
+      {
+        request: {
+          identifier: "other-env",
+          content: { data: { environmentId: "env-other", mailId: String(MAIL_ID) } },
+        },
+      },
+    ];
+
+    const deps = {
+      os: "ios",
+      getPresentedNotifications: async () => presented,
+      dismissNotification: async (identifier: string) => {
+        dismissed.push(identifier);
+      },
+      setBadgeCount: async (badge: number) => {
+        badges.push(badge);
+      },
+      dismissNoticeFor: (_envId: string, mailIds: ReadonlySet<string>) => {
+        noticesDismissed.push([...mailIds]);
+      },
+    };
+
+    await handleMailClearPushCore(deps, {
+      environmentId: String(ENV),
+      clearedMailIds: [String(MAIL_ID)],
+      badge: 2,
+    });
+
+    expect(dismissed).toEqual(["local-match", "remote-match"]);
+    expect(badges).toEqual([2]);
+    expect(noticesDismissed).toEqual([[String(MAIL_ID)]]);
+
+    dismissed.length = 0;
+    badges.length = 0;
+    await clearDeliveredMailNotificationsCore({ ...deps, os: "android" }, String(ENV), [
+      String(MAIL_ID),
+    ]);
+    expect(dismissed).toEqual(["local-match", "remote-match"]);
+    expect(badges).toEqual([]);
   });
 });

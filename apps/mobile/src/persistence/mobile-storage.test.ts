@@ -66,4 +66,65 @@ describe("mobile device identity", () => {
       expect(setItemAsync).not.toHaveBeenCalled();
     }),
   );
+
+  it.effect("persists a separate mailbox device id, per-environment registrations, and prompt flag", () =>
+    Effect.gen(function* () {
+      const storage = yield* makeStorage;
+      const relayId = yield* storage.loadOrCreateAgentAwarenessDeviceId;
+      const mailboxId = yield* storage.loadOrCreateMailboxDeviceId;
+
+      expect(mailboxId).not.toBe(relayId);
+      expect(yield* storage.loadOrCreateMailboxDeviceId).toBe(mailboxId);
+
+      yield* Effect.all(
+        [
+          storage.saveMailboxDeviceRegistration("env-a", {
+            sessionId: "s-1",
+            token: "aabb",
+            environment: "sandbox",
+            bundleId: "com.example.app",
+            name: "iPhone",
+            registeredAt: 100,
+          }),
+          storage.saveMailboxDeviceRegistration("env-b", {
+            sessionId: "s-2",
+            token: "ccdd",
+            environment: "production",
+            bundleId: "com.example.app",
+            name: "iPhone",
+            registeredAt: 200,
+            removed: true,
+          }),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      expect(yield* storage.loadMailboxDeviceRegistrations).toEqual({
+        "env-a": {
+          sessionId: "s-1",
+          token: "aabb",
+          environment: "sandbox",
+          bundleId: "com.example.app",
+          name: "iPhone",
+          registeredAt: 100,
+        },
+        "env-b": {
+          sessionId: "s-2",
+          token: "ccdd",
+          environment: "production",
+          bundleId: "com.example.app",
+          name: "iPhone",
+          registeredAt: 200,
+          removed: true,
+        },
+      });
+
+      yield* storage.clearMailboxDeviceRegistration("env-a");
+      expect(Object.keys(yield* storage.loadMailboxDeviceRegistrations)).toEqual(["env-b"]);
+
+      expect(yield* storage.loadMailboxNotificationPrompted).toBe(false);
+      yield* storage.markMailboxNotificationPrompted;
+      expect(yield* storage.loadMailboxNotificationPrompted).toBe(true);
+    }),
+  );
 });

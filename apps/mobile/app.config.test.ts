@@ -11,6 +11,17 @@ vi.mock("../../scripts/lib/public-config.ts", () => ({
     ...(process.env.T3CODE_MOBILE_UPDATES_URL !== undefined
       ? { T3CODE_MOBILE_UPDATES_URL: process.env.T3CODE_MOBILE_UPDATES_URL }
       : {}),
+    ...(process.env.T3CODE_IOS_PERSONAL_TEAM !== undefined
+      ? { T3CODE_IOS_PERSONAL_TEAM: process.env.T3CODE_IOS_PERSONAL_TEAM }
+      : {}),
+    ...(process.env.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID !== undefined
+      ? {
+          T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID: process.env.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID,
+        }
+      : {}),
+    ...(process.env.T3CODE_IOS_APS_ENVIRONMENT !== undefined
+      ? { T3CODE_IOS_APS_ENVIRONMENT: process.env.T3CODE_IOS_APS_ENVIRONMENT }
+      : {}),
   }),
 }));
 
@@ -20,11 +31,19 @@ afterEach(() => {
 
 async function loadConfig(
   variant: string | undefined,
-  options?: { readonly updatesUrl?: string | undefined },
+  options?: {
+    readonly updatesUrl?: string | undefined;
+    readonly personalTeam?: boolean;
+    readonly personalTeamBundleId?: string;
+    readonly iosApsEnvironment?: string;
+  },
 ) {
   vi.resetModules();
   vi.stubEnv("APP_VARIANT", variant);
   vi.stubEnv("T3CODE_MOBILE_UPDATES_URL", options?.updatesUrl);
+  vi.stubEnv("T3CODE_IOS_PERSONAL_TEAM", options?.personalTeam ? "1" : undefined);
+  vi.stubEnv("T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID", options?.personalTeamBundleId);
+  vi.stubEnv("T3CODE_IOS_APS_ENVIRONMENT", options?.iosApsEnvironment);
   return (await import("./app.config.ts")).default;
 }
 
@@ -80,4 +99,60 @@ it.each([
   await expect(loadConfig("production", { updatesUrl })).rejects.toThrow(
     "T3CODE_MOBILE_UPDATES_URL must be a valid https:// URL.",
   );
+});
+
+it("keeps aps-environment and background remote notifications when T3CODE_IOS_APS_ENVIRONMENT is set on personal-team builds", async () => {
+  const withoutPush = await loadConfig("production", {
+    personalTeam: true,
+    personalTeamBundleId: "com.example.personal",
+  });
+  expect(withoutPush.extra?.iosApsEnvironment).toBeNull();
+  expect(withoutPush.plugins).toContainEqual([
+    "./plugins/withoutIosPersonalTeamCapabilities.cjs",
+    { keepPushNotifications: false },
+  ]);
+  expect(withoutPush.plugins).toContainEqual([
+    "expo-notifications",
+    expect.objectContaining({ enableBackgroundRemoteNotifications: false }),
+  ]);
+
+  const devSignedRelease = await loadConfig("production", {
+    personalTeam: true,
+    personalTeamBundleId: "com.example.personal",
+    iosApsEnvironment: "development",
+  });
+  expect(devSignedRelease.extra?.iosApsEnvironment).toBe("sandbox");
+  expect(devSignedRelease.plugins).toContainEqual([
+    "./plugins/withoutIosPersonalTeamCapabilities.cjs",
+    { keepPushNotifications: true },
+  ]);
+  expect(devSignedRelease.plugins).toContainEqual([
+    "expo-notifications",
+    expect.objectContaining({
+      mode: "development",
+      enableBackgroundRemoteNotifications: true,
+    }),
+  ]);
+
+  const distSignedRelease = await loadConfig("production", {
+    personalTeam: true,
+    personalTeamBundleId: "com.example.personal",
+    iosApsEnvironment: "production",
+  });
+  expect(distSignedRelease.extra?.iosApsEnvironment).toBe("production");
+  expect(distSignedRelease.plugins).toContainEqual([
+    "expo-notifications",
+    expect.objectContaining({
+      mode: "production",
+      enableBackgroundRemoteNotifications: true,
+    }),
+  ]);
+
+  await expect(
+    loadConfig("production", {
+      personalTeam: true,
+      personalTeamBundleId: "com.example.personal",
+      iosApsEnvironment: "sandbox",
+    }),
+  ).rejects.toThrow("T3CODE_IOS_APS_ENVIRONMENT must be development or production.");
 });

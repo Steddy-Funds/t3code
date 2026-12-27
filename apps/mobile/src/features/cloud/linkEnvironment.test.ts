@@ -94,6 +94,12 @@ function layerCloudClient() {
         clearAgentAwarenessRegistrationRecord: Effect.void,
         loadRecentThreadShortcuts: Effect.succeed([]),
         saveRecentThreadShortcuts: () => Effect.void,
+        loadOrCreateMailboxDeviceId: Effect.succeed("mailbox-device-1"),
+        loadMailboxDeviceRegistrations: Effect.succeed({}),
+        saveMailboxDeviceRegistration: () => Effect.void,
+        clearMailboxDeviceRegistration: () => Effect.void,
+        loadMailboxNotificationPrompted: Effect.succeed(false),
+        markMailboxNotificationPrompted: Effect.void,
       }),
     ),
     ManagedRelay.layer({

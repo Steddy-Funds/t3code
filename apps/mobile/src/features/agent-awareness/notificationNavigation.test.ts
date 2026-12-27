@@ -11,6 +11,8 @@ import {
   type AgentNotificationBudgetAlert,
   extractAgentNotificationBudgetAlert,
   extractAgentNotificationDeepLink,
+  extractMailNotificationClear,
+  extractMailNotificationTarget,
   isSameNotificationDeepLink,
   mailDeepLinkOnScreen,
   routeAgentNotificationResponseOnce,
@@ -21,6 +23,7 @@ const readyQueue = vi.hoisted(() => [] as Array<() => void>);
 vi.mock("expo-notifications", () => ({
   setNotificationHandler: vi.fn(),
   addNotificationResponseReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
+  addNotificationReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
   getLastNotificationResponseAsync: vi.fn(),
   clearLastNotificationResponseAsync: vi.fn(),
 }));
@@ -41,6 +44,23 @@ function responseWithData(data: Record<string, unknown>, identifier = "notificat
         identifier,
         content: {
           data,
+        },
+      },
+    },
+  };
+}
+
+function remotePushResponse(payload: Record<string, unknown>, identifier = "remote-1") {
+  return {
+    notification: {
+      request: {
+        identifier,
+        content: {
+          data: {},
+        },
+        trigger: {
+          type: "push",
+          payload,
         },
       },
     },
@@ -113,6 +133,56 @@ describe("extractAgentNotificationDeepLink", () => {
       (await foregroundNotificationBehavior(sameMailNotification, "/mailbox/mail-3", new Set()))
         .shouldShowBanner,
     ).toBe(true);
+  });
+
+  it("extracts direct APNs mail targets and silent clear payloads from trigger.payload", async () => {
+    const pushAlert = remotePushResponse({
+      aps: { alert: { title: "New mail", body: "Agent" }, badge: 3 },
+      environmentId: "env-2",
+      mailId: "mail-9",
+    });
+    expect(extractAgentNotificationDeepLink(pushAlert)).toBe("/mailbox/env-2/mail-9");
+    expect(extractMailNotificationTarget(pushAlert)).toEqual({
+      environmentId: "env-2",
+      mailId: "mail-9",
+    });
+
+    const silentClear = remotePushResponse({
+      aps: { badge: 1, "content-available": 1 },
+      environmentId: "env-2",
+      clearedMailIds: ["mail-9", "mail-10"],
+    });
+    expect(extractMailNotificationClear(silentClear)).toEqual({
+      environmentId: "env-2",
+      clearedMailIds: ["mail-9", "mail-10"],
+      badge: 1,
+    });
+    expect(
+      await foregroundNotificationBehavior(
+        silentClear.notification as Notification,
+        null,
+        new Set(),
+      ),
+    ).toEqual({
+      shouldShowBanner: false,
+      shouldShowList: false,
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+    });
+    expect(
+      await foregroundNotificationBehavior(
+        pushAlert.notification as Notification,
+        null,
+        new Set(),
+        undefined,
+        (target) => target.environmentId === "env-2",
+      ),
+    ).toEqual({
+      shouldShowBanner: false,
+      shouldShowList: false,
+      shouldPlaySound: false,
+      shouldSetBadge: true,
+    });
   });
 
   it("ignores malformed or external links", () => {
@@ -260,6 +330,81 @@ describe("installAgentNotificationNavigation", () => {
     expect(readyQueue).toHaveLength(0);
     flushReady();
     expect(consumeLaunchIntent).not.toHaveBeenCalled();
+  });
+
+  it("routes cold-start direct APNs mail taps and dispatches mail clear and suppression hooks", async () => {
+    const coldMailTap = remotePushResponse(
+      {
+        aps: { alert: { title: "New mail", body: "Agent" }, badge: 2 },
+        environmentId: "env-remote",
+        mailId: "mail-cold",
+      },
+      "apns-cold-1",
+    ) as unknown as NotificationResponse;
+    const getLastResponse = vi.mocked(Notifications.getLastNotificationResponseAsync);
+    const clearLastResponse = vi.mocked(Notifications.clearLastNotificationResponseAsync);
+    getLastResponse.mockReset().mockResolvedValue(coldMailTap);
+    clearLastResponse.mockReset().mockResolvedValue();
+
+    const navigate = vi.fn();
+    const onMailResponseOpened = vi.fn();
+    const onMailClearReceived = vi.fn();
+    const onRemoteMailPresented = vi.fn();
+    const dispose = installAgentNotificationNavigation(navigate, {
+      suppressesRemoteMail: (target) => target.environmentId === "env-connected",
+      onMailResponseOpened,
+      onMailClearReceived,
+      onRemoteMailPresented,
+    });
+
+    try {
+      await getLastResponse.mock.results[0]!.value;
+      expect(navigate).toHaveBeenCalledExactlyOnceWith("/mailbox/env-remote/mail-cold");
+      expect(onMailResponseOpened).toHaveBeenCalledExactlyOnceWith({
+        environmentId: "env-remote",
+        mailId: "mail-cold",
+      });
+
+      const handler = vi.mocked(Notifications.setNotificationHandler).mock.calls.at(-1)![0]!;
+      const suppressedBehavior = await handler.handleNotification(
+        remotePushResponse({
+          environmentId: "env-connected",
+          mailId: "mail-dup",
+        }).notification as unknown as Notification,
+      );
+      expect(suppressedBehavior.shouldShowBanner).toBe(false);
+      expect(onRemoteMailPresented).not.toHaveBeenCalled();
+
+      const shownBehavior = await handler.handleNotification(
+        remotePushResponse({
+          environmentId: "env-other",
+          mailId: "mail-shown",
+        }).notification as unknown as Notification,
+      );
+      expect(shownBehavior.shouldShowBanner).toBe(true);
+      expect(onRemoteMailPresented).toHaveBeenCalledExactlyOnceWith({
+        environmentId: "env-other",
+        mailId: "mail-shown",
+      });
+
+      const onReceived = vi
+        .mocked(Notifications.addNotificationReceivedListener)
+        .mock.calls.at(-1)![0];
+      onReceived(
+        remotePushResponse({
+          aps: { badge: 0, "content-available": 1 },
+          environmentId: "env-remote",
+          clearedMailIds: ["mail-cold"],
+        }).notification as unknown as Notification,
+      );
+      expect(onMailClearReceived).toHaveBeenCalledExactlyOnceWith({
+        environmentId: "env-remote",
+        clearedMailIds: ["mail-cold"],
+        badge: 0,
+      });
+    } finally {
+      dispose();
+    }
   });
 
   it("wires budgetAlertHandledByMailbox into the foreground notification handler", async () => {

@@ -1,8 +1,11 @@
 const { withEntitlementsPlist } = require("expo/config-plugins");
 
-module.exports = function withoutIosPersonalTeamCapabilities(config) {
+module.exports = function withoutIosPersonalTeamCapabilities(config, options = {}) {
+  const keepPushNotifications = options?.keepPushNotifications === true;
   return withEntitlementsPlist(config, (modConfig) => {
-    delete modConfig.modResults["aps-environment"];
+    if (!keepPushNotifications) {
+      delete modConfig.modResults["aps-environment"];
+    }
     delete modConfig.modResults["com.apple.developer.applesignin"];
     delete modConfig.modResults["com.apple.security.application-groups"];
     delete modConfig.modResults["com.apple.developer.associated-domains"];

@@ -12,6 +12,9 @@ const AGENT_AWARENESS_DEVICE_ID_KEY = "t3code.agent-awareness.device-id";
 const ANALYTICS_DEVICE_ID_KEY = "t3code.analytics.device-id";
 const AGENT_AWARENESS_REGISTRATION_KEY = "t3code.agent-awareness.registration";
 const RECENT_THREAD_SHORTCUTS_KEY = "t3code.recent-thread-shortcuts";
+const MAILBOX_DEVICE_ID_KEY = "t3code.mailbox.device-id";
+const MAILBOX_DEVICE_REGISTRATIONS_KEY = "t3code.mailbox.device-registrations";
+const MAILBOX_NOTIFICATION_PROMPTED_KEY = "t3code.mailbox.notification-prompted";
 const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 export class MobileStorageDecodeError extends Schema.TaggedError<MobileStorageDecodeError>()(
@@ -59,6 +62,16 @@ export interface RecentThreadShortcut {
   readonly title: string;
 }
 
+export interface MailboxDeviceRegistrationRecord {
+  readonly sessionId: string;
+  readonly token: string;
+  readonly environment: "sandbox" | "production";
+  readonly bundleId: string;
+  readonly name: string;
+  readonly registeredAt: number;
+  readonly removed?: boolean;
+}
+
 export class MobileStorage extends Context.Service<
   MobileStorage,
   {
@@ -99,12 +112,42 @@ export class MobileStorage extends Context.Service<
       void,
       MobileSecureStorage.MobileSecureStorageError | MobileStorageEncodeError
     >;
+    readonly loadOrCreateMailboxDeviceId: Effect.Effect<
+      string,
+      MobileSecureStorage.MobileSecureStorageError | MobileDeviceIdGenerationError
+    >;
+    readonly loadMailboxDeviceRegistrations: Effect.Effect<
+      Readonly<Record<string, MailboxDeviceRegistrationRecord>>,
+      MobileSecureStorage.MobileSecureStorageError
+    >;
+    readonly saveMailboxDeviceRegistration: (
+      environmentId: string,
+      record: MailboxDeviceRegistrationRecord,
+    ) => Effect.Effect<
+      void,
+      MobileSecureStorage.MobileSecureStorageError | MobileStorageEncodeError
+    >;
+    readonly clearMailboxDeviceRegistration: (
+      environmentId: string,
+    ) => Effect.Effect<
+      void,
+      MobileSecureStorage.MobileSecureStorageError | MobileStorageEncodeError
+    >;
+    readonly loadMailboxNotificationPrompted: Effect.Effect<
+      boolean,
+      MobileSecureStorage.MobileSecureStorageError
+    >;
+    readonly markMailboxNotificationPrompted: Effect.Effect<
+      void,
+      MobileSecureStorage.MobileSecureStorageError
+    >;
   }
 >()("@t3tools/mobile/persistence/mobile-storage/MobileStorage") {}
 
 export const make = Effect.fn("MobileStorage.make")(function* () {
   const secureStorage = yield* MobileSecureStorage.MobileSecureStorage;
   const deviceIdLock = yield* Semaphore.make(1);
+  const mailboxRegistrationLock = yield* Semaphore.make(1);
 
   const parseJson = <A>(key: string, raw: string): A | null => {
     if (!raw.trim()) return null;
@@ -189,6 +232,83 @@ export const make = Effect.fn("MobileStorage.make")(function* () {
     ),
   );
 
+  const loadOrCreateMailboxDeviceId = loadOrCreateRandomId(MAILBOX_DEVICE_ID_KEY);
+
+  const loadMailboxDeviceRegistrations = readJson<Record<string, unknown>>(
+    MAILBOX_DEVICE_REGISTRATIONS_KEY,
+  ).pipe(
+    Effect.map((parsed) => {
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return {};
+      }
+      const valid: Record<string, MailboxDeviceRegistrationRecord> = {};
+      for (const [environmentId, entry] of Object.entries(parsed)) {
+        if (!environmentId || !entry || typeof entry !== "object" || Array.isArray(entry)) {
+          continue;
+        }
+        const record = entry as Record<string, unknown>;
+        if (
+          typeof record.sessionId !== "string" ||
+          typeof record.token !== "string" ||
+          (record.environment !== "sandbox" && record.environment !== "production") ||
+          typeof record.bundleId !== "string" ||
+          typeof record.name !== "string" ||
+          typeof record.registeredAt !== "number" ||
+          !Number.isFinite(record.registeredAt)
+        ) {
+          continue;
+        }
+        valid[environmentId] = {
+          sessionId: record.sessionId,
+          token: record.token,
+          environment: record.environment,
+          bundleId: record.bundleId,
+          name: record.name,
+          registeredAt: record.registeredAt,
+          ...(record.removed === true ? { removed: true } : {}),
+        };
+      }
+      return valid;
+    }),
+  );
+
+  const saveMailboxDeviceRegistration = Effect.fn("MobileStorage.saveMailboxDeviceRegistration")(
+    function* (environmentId: string, record: MailboxDeviceRegistrationRecord) {
+      const current = yield* loadMailboxDeviceRegistrations;
+      yield* writeJson(MAILBOX_DEVICE_REGISTRATIONS_KEY, {
+        ...current,
+        [environmentId]: record,
+      });
+    },
+    mailboxRegistrationLock.withPermits(1),
+  );
+
+  const clearMailboxDeviceRegistration = Effect.fn("MobileStorage.clearMailboxDeviceRegistration")(
+    function* (environmentId: string) {
+      const current = yield* loadMailboxDeviceRegistrations;
+      if (!(environmentId in current)) return;
+      const next: Record<string, MailboxDeviceRegistrationRecord> = {};
+      for (const [key, value] of Object.entries(current)) {
+        if (key !== environmentId) next[key] = value;
+      }
+      if (Object.keys(next).length === 0) {
+        yield* secureStorage.setItem(MAILBOX_DEVICE_REGISTRATIONS_KEY, "");
+        return;
+      }
+      yield* writeJson(MAILBOX_DEVICE_REGISTRATIONS_KEY, next);
+    },
+    mailboxRegistrationLock.withPermits(1),
+  );
+
+  const loadMailboxNotificationPrompted = secureStorage
+    .getItem(MAILBOX_NOTIFICATION_PROMPTED_KEY)
+    .pipe(Effect.map((value) => value === "1"));
+
+  const markMailboxNotificationPrompted = secureStorage.setItem(
+    MAILBOX_NOTIFICATION_PROMPTED_KEY,
+    "1",
+  );
+
   return MobileStorage.of({
     loadOrCreateAgentAwarenessDeviceId,
     loadOrCreateAnalyticsDeviceId: loadOrCreateRandomId(ANALYTICS_DEVICE_ID_KEY),
@@ -205,6 +325,12 @@ export const make = Effect.fn("MobileStorage.make")(function* () {
     saveRecentThreadShortcuts: Effect.fn("MobileStorage.saveRecentThreadShortcuts")((threads) =>
       writeJson(RECENT_THREAD_SHORTCUTS_KEY, { threads }),
     ),
+    loadOrCreateMailboxDeviceId,
+    loadMailboxDeviceRegistrations,
+    saveMailboxDeviceRegistration,
+    clearMailboxDeviceRegistration,
+    loadMailboxNotificationPrompted,
+    markMailboxNotificationPrompted,
   });
 });
 

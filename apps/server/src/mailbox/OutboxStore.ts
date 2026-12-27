@@ -812,6 +812,7 @@ const make = Effect.gen(function* () {
           AND position > (
             SELECT position FROM mailbox_outbox_message WHERE message_id = ${messageId}
           )
+          AND (request_id IS NULL OR request_id NOT LIKE 'mail-turn:%')
         LIMIT 1
       `;
       return rows.length > 0;

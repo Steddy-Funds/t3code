@@ -50,12 +50,8 @@ const reminderCommandId = (reminder: string) =>
 const isEnd = (event: OrchestrationV2DomainEvent) =>
   event.type === "run.updated" && isTerminalRunStatus(event.payload.status);
 
-const mayBeReminded = (thread: OrchestrationV2ThreadShell) =>
-  thread.latestRunStopRequested !== true &&
-  !ENDED_BADLY.has(thread.status) &&
-  thread.archivedAt === null &&
-  thread.settledAt === null &&
-  thread.settledOverride !== "settled";
+const isSettled = (thread: OrchestrationV2ThreadShell) =>
+  thread.settledAt !== null || thread.settledOverride === "settled";
 
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;
@@ -131,6 +127,7 @@ const make = Effect.gen(function* () {
     if (resultRun.status !== "completed") return over;
 
     if (isRunning) return goesOn;
+    if ((hasQueued || hasOpenTasks) && isSettled(thread)) return over;
     const holdsUntil = DateTime.min(
       DateTime.add(resultRun.completedAt ?? now, LOOKS_AGAIN_AFTER),
       DateTime.add(run.completedAt ?? now, HOLDS_AT_MOST),
@@ -164,7 +161,14 @@ const make = Effect.gen(function* () {
   ) {
     const received = yield* reception.receive(threadId);
     if (received === "hold") return "held" as const;
-    if (received !== "nobody" && "here" in received && mayBeReminded(received.here)) {
+    const here = received !== "nobody" && "here" in received ? received.here : null;
+    if (here?.archivedAt === null && ENDED_BADLY.has(here.status)) {
+      yield* Effect.forEach(turns, (turn) => store.turnGoesOn(turn, null), { discard: true }).pipe(
+        store.change("fromTurn.waitForNextTurn"),
+      );
+      return "all_arrived" as const;
+    }
+    if (here?.archivedAt === null && here.latestRunStopRequested !== true) {
       const messageIds = new Set(turns.map(({ messageId }) => messageId));
       const text = mailReminderMessage(
         yield* Effect.forEach(mails, (mail) => wordsIn(mail, messageIds)),

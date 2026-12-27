@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 
@@ -10,6 +11,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { SettingsHelp } from "./SettingsHelp";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { useSearchableSetting } from "./settingsSearch";
@@ -64,33 +66,38 @@ export function LoadBalancingSettings({
   const m = useMessages();
   const items = preferences.map((entry) => ({ ...entry, label: m(entry.label) }));
 
+  const titleId = useId();
   if (environments.length < 2) return null;
 
   const { id, title } = searchableSetting("load-balancing");
   return (
     <FoldedSettingsSection
       id={id}
-      title={title}
+      title={<span id={titleId}>{title}</span>}
       summary={
         settings.loadBalancingEnabled
           ? summarizeLoadPreferences(environments, settings.loadBalancingWeights, m)
           : gt({ context: "load balancing is turned off" })`Off`
       }
       control={
-        <Switch
-          aria-label={gt`Automatically balance load`}
-          checked={settings.loadBalancingEnabled}
-          disabled={!settingsHydrated}
-          onCheckedChange={(loadBalancingEnabled) => updateClientSettings({ loadBalancingEnabled })}
-        />
+        <>
+          <SettingsHelp titleId={titleId}>
+            <T>
+              New threads in shared projects start on the machine with the most free CPU and memory,
+              weighted by each machine's preference.
+            </T>
+          </SettingsHelp>
+          <Switch
+            aria-label={gt`Automatically balance load`}
+            checked={settings.loadBalancingEnabled}
+            disabled={!settingsHydrated}
+            onCheckedChange={(loadBalancingEnabled) =>
+              updateClientSettings({ loadBalancingEnabled })
+            }
+          />
+        </>
       }
     >
-      <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
-        <T>
-          New threads in shared projects start on the machine with the most free CPU and memory,
-          weighted by each machine's preference.
-        </T>
-      </p>
       {environments.map((environment) => (
         <EnvironmentRow
           key={environment.environmentId}

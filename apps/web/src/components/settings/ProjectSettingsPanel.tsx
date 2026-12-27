@@ -483,13 +483,15 @@ function ProjectDetail({
     </div>
   );
   const checkoutChoices = (
-    <SettingsSection title={gt`Checkouts`}>
-      <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
+    <SettingsSection
+      title={gt`Checkouts`}
+      description={
         <T>
           Grouping rule decides how each checkout joins project groups in the sidebar. Changing it
           can move a checkout to a different project.
         </T>
-      </p>
+      }
+    >
       {Array.from(checkoutsByEnvironment, ([environmentId, members]) => {
         if (checkoutsByEnvironment.size === 1) {
           return members.map((member) => (

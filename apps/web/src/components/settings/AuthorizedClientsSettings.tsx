@@ -800,14 +800,9 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
             </label>
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-xs font-medium text-foreground">
-                    <T>Permissions</T>
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    <T>Limit what the paired client can do.</T>
-                  </p>
-                </div>
+                <h3 className="text-xs font-medium text-foreground">
+                  <T>Permissions</T>
+                </h3>
                 <div className="flex gap-1">
                   <Button
                     size="xs"

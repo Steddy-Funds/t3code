@@ -235,10 +235,6 @@ export function ReadAloudKeyDialog({
                       {source?.invalidReferenceMessage ??
                         gt`Enter an API key, not a URL or secret reference.`}
                     </p>
-                  ) : active ? (
-                    <p className="text-sm text-muted-foreground">
-                      {gt`Updating the key keeps read aloud on.`}
-                    </p>
                   ) : null}
                 </form>
               </div>

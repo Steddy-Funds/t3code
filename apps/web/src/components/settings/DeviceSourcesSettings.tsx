@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { type M, mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import * as Cause from "effect/Cause";
@@ -31,6 +31,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { SettingsHelp } from "./SettingsHelp";
 import { incompleteListings } from "../device/DeviceSetup";
 import { DeviceHostEditor } from "./DeviceHostEditor";
 import {
@@ -90,7 +91,8 @@ interface SourceRow {
   readonly key: string;
   readonly title: string;
   readonly kind?: string;
-  readonly description: ReactNode;
+  readonly description?: ReactNode;
+  readonly help?: ReactNode;
   readonly environments: ReadonlyArray<SourceEnvironment>;
   /**
    * One machine or account every environment reaches the same way (an SSH host, Expo, a Simlock
@@ -394,7 +396,7 @@ export function DeviceSourcesSettings(props: {
     key: "local",
     shared: false,
     title: gt`Local simulators`,
-    description:
+    help:
       members.length > 1
         ? gt`Simulators and emulators installed on each environment's own machine.`
         : gt`Simulators and emulators installed on this environment's machine.`,
@@ -825,6 +827,7 @@ function PlatformIcon(props: {
 function DeviceSourceRow(props: { row: SourceRow }) {
   const { row } = props;
   const several = row.environments.length > 1;
+  const titleId = useId();
   const issues = row.environments.filter(
     (environment): environment is SourceEnvironment & { status: SourceStatus } =>
       environment.status !== undefined,
@@ -835,14 +838,19 @@ function DeviceSourceRow(props: { row: SourceRow }) {
     <div className="flex items-center gap-3 border-t border-border/60 px-3 py-3 first:border-t-0 sm:px-4">
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
-          <p className="truncate text-sm font-medium">{row.title}</p>
+          <p id={titleId} className="truncate text-sm font-medium">
+            {row.title}
+          </p>
+          {row.help ? <SettingsHelp titleId={titleId}>{row.help}</SettingsHelp> : null}
           {row.kind ? (
             <span className="shrink-0 rounded border border-border px-1 text-3xs uppercase tracking-wide text-muted-foreground">
               {row.kind}
             </span>
           ) : null}
         </div>
-        <p className="break-words text-xs text-muted-foreground">{row.description}</p>
+        {row.description ? (
+          <p className="break-words text-xs text-muted-foreground">{row.description}</p>
+        ) : null}
         {problems.map((environment) => (
           <p
             key={environment.environmentId}

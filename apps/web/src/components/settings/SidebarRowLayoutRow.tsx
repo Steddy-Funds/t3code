@@ -97,7 +97,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   Dialog,
   DialogClose,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -105,6 +104,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../ui/dialog";
+import { WithSettingsHelp } from "./SettingsHelp";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -159,9 +159,6 @@ export function SidebarRowLayoutRow() {
               <DialogTitle>
                 <T>Sidebar thread rows</T>
               </DialogTitle>
-              <DialogDescription>
-                <T>Choose what each thread row shows, and where.</T>
-              </DialogDescription>
             </DialogHeader>
             <DialogPanel>
               <SidebarRowLayoutEditor sensorRef={sensorRef} />
@@ -387,9 +384,18 @@ function SidebarRowLayoutEditor({
         </section>
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">
-              <T>Layout · drag items to move them</T>
-            </span>
+            <WithSettingsHelp
+              help={
+                <T>
+                  A thread's status, such as Working or Done, shows in place of its time. With the
+                  time hidden, the status stays at the end of the top line.
+                </T>
+              }
+            >
+              <span className="text-xs text-muted-foreground">
+                <T>Layout · drag items to move them</T>
+              </span>
+            </WithSettingsHelp>
             <Button
               type="button"
               size="xs"
@@ -420,12 +426,7 @@ function SidebarRowLayoutEditor({
             ))}
           </div>
         </section>
-        <p className="-mt-3 text-muted-foreground text-xs">
-          <T>
-            A thread's status, such as Working or Done, shows in place of its time. With the time
-            hidden, the status stays at the end of the top line.
-          </T>
-        </p>
+
         <RowHeightChoice layout={layout} />
       </div>
       {/* The dialog animates with a transform, which would offset a fixed overlay inside it.

@@ -39,6 +39,7 @@ import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { WithSettingsHelp } from "./SettingsHelp";
 import { getThemeRoleLabel, ThemeColorField } from "./ThemeColorPicker";
 import { ThemeCssEditor } from "./ThemeCssEditor";
 import {
@@ -1336,26 +1337,25 @@ export function ThemeEditorPanel({
               {renderColorFields()}
             </div>
             <div className="space-y-2">
-              <Button
-                aria-expanded={cssOpen}
-                size="xs"
-                variant="ghost"
-                onClick={() => setCssOpen(!cssOpen)}
+              <WithSettingsHelp
+                help={
+                  <T>
+                    Saved with this theme and included when you export it. Web and desktop only.
+                    Rules that load remote files are ignored.
+                  </T>
+                }
               >
-                {cssOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
-                <T>Custom CSS</T>
-              </Button>
-              {cssOpen ? (
-                <>
-                  <p className="text-xs text-muted-foreground">
-                    <T>
-                      Saved with this theme and included when you export it. Web and desktop only.
-                      Rules that load remote files are ignored.
-                    </T>
-                  </p>
-                  <ThemeCssEditor value={css} onChange={setCss} />
-                </>
-              ) : null}
+                <Button
+                  aria-expanded={cssOpen}
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setCssOpen(!cssOpen)}
+                >
+                  {cssOpen ? <ChevronDownIcon /> : <ChevronRightIcon />}
+                  <T>Custom CSS</T>
+                </Button>
+              </WithSettingsHelp>
+              {cssOpen ? <ThemeCssEditor value={css} onChange={setCss} /> : null}
             </div>
           </div>
           <div className="flex items-center justify-end gap-2 border-t border-border/70 px-3 py-2">

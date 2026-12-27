@@ -30,6 +30,7 @@ import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
+import { WithSettingsHelp } from "./SettingsHelp";
 import { getMessages, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 
@@ -313,12 +314,11 @@ export function ThemeSearchSection({
   return (
     <section className="space-y-3" aria-labelledby="theme-search-heading">
       <div>
-        <h3 className="text-sm font-medium" id="theme-search-heading">
-          <T>Search community themes</T>
-        </h3>
-        <p className="mt-0.5 text-muted-foreground text-xs">
-          <T>Find open-source themes from Open VSX.</T>
-        </p>
+        <WithSettingsHelp help={<T>Find open-source themes from Open VSX.</T>}>
+          <h3 className="text-sm font-medium" id="theme-search-heading">
+            <T>Search community themes</T>
+          </h3>
+        </WithSettingsHelp>
       </div>
       <InputGroup>
         <InputGroupAddon>

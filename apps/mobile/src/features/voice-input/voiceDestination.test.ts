@@ -284,3 +284,60 @@ it.each([
     }
   },
 );
+
+it.each(["missing key", "rejected upload"])(
+  "tries another machine for a queued note without uploading twice to one provider (%s)",
+  async (failure) => {
+    chooseVoiceDestination(EnvironmentId.make("chosen"), "openai");
+    const uploaded = failure === "rejected upload";
+    mocks.fetch.mockReset().mockResolvedValueOnce(Response.json({ openai: uploaded, xai: false }));
+    if (uploaded) {
+      mocks.fetch.mockResolvedValueOnce(
+        Response.json(
+          { _tag: "CloudSpeechError", provider: "openai", reason: "rejected-key" },
+          { status: 422 },
+        ),
+      );
+    }
+    mocks.fetch
+      .mockResolvedValueOnce(Response.json({ openai: true, xai: true }))
+      .mockResolvedValueOnce(Response.json({ text: "Note" }));
+    try {
+      const provider = uploaded ? "xai" : "openai";
+      await expect(
+        transcribeFireAudio("file:///note.m4a", EnvironmentId.make("fallback")),
+      ).resolves.toEqual({ text: "Note", modelLabel: `cloud:${provider}` });
+      expect(
+        mocks.fetch.mock.calls.flatMap(([url, options]) =>
+          options?.method === "POST" ? [String(url)] : [],
+        ),
+      ).toEqual([
+        ...(uploaded ? ["https://chosen.test/api/voice/cloud/openai/transcribe"] : []),
+        `https://fallback.test/api/voice/cloud/${provider}/transcribe`,
+      ]);
+    } finally {
+      mocks.fetch.mockReset();
+      mocks.probe.mockClear();
+      appAtomRegistry.reset();
+    }
+  },
+);
+
+it("cancels a queued transcription when the Voice choice changes instead of uploading elsewhere", async () => {
+  chooseVoiceDestination(EnvironmentId.make("chosen"), "openai");
+  mocks.fetch.mockReset().mockImplementationOnce(async () => {
+    chooseVoiceDestination(null);
+    return Response.json({ openai: true, xai: true });
+  });
+  try {
+    await expect(
+      transcribeFireAudio("file:///note.m4a", EnvironmentId.make("fallback")),
+    ).rejects.toMatchObject({ code: "cancelled" });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch.mock.calls[0]?.[1]?.method).toBe("GET");
+  } finally {
+    mocks.fetch.mockReset();
+    mocks.probe.mockClear();
+    appAtomRegistry.reset();
+  }
+});

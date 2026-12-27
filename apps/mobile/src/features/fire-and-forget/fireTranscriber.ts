@@ -1,3 +1,4 @@
+import { translatableMessage } from "@t3tools/client-runtime/errors";
 import {
   DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
@@ -11,8 +12,10 @@ import {
   getEnvironmentSpeechStatus,
   transcribeCloudPcm,
   transcribeEnvironmentPcm,
+  VoiceTranscriptionError,
 } from "@t3tools/client-runtime/voice-input";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { AtomRegistry } from "effect/reactivity";
 import { getMessages, msg } from "gt-react-native";
 
@@ -29,6 +32,7 @@ import {
   voiceRouteAtom,
 } from "../voice-input/voiceDestination";
 
+const isTranscriptionError = Schema.is(VoiceTranscriptionError);
 const AUTO_CLOUD_PROVIDER_PRIORITY: ReadonlyArray<CloudSpeechProvider> = [
   "openai",
   "openrouter",
@@ -41,36 +45,52 @@ export interface FireTranscriptionResult {
   readonly modelLabel: string;
 }
 
-/**
- * Transcribes a high-quality saved voice note using the best speech model available:
- * 1. The user's configured computer/cloud voice destination (Settings -> Voice) when connected.
- * 2. Any connected operable computer's cloud speech provider or local Whisper/Parakeet model.
- * 3. On-device iOS 26 Apple Speech only if no connected environment offers speech transcription.
- */
 export async function transcribeFireAudio(
   audioUri: string,
   preferredEnvironmentId: EnvironmentId | null,
 ): Promise<FireTranscriptionResult> {
-  const controller = new AbortController();
-  const { signal } = controller;
-
-  // 1. User's explicit Voice destination (cloud or computer model), when connected.
+  const { signal } = new AbortController();
   await Effect.runPromiseExit(
     AtomRegistry.getResult(appAtomRegistry, storedGrant, { suspendOnWaiting: true }),
   );
   const grant = appAtomRegistry.get(voiceGrantAtom);
-  const configuredRoute = appAtomRegistry.get(voiceRouteAtom);
-  if (grant && configuredRoute?.transcriber) {
-    const prepared = await configuredRoute.transcriber.prepare({ signal });
-    const text = await prepared.transcribe(audioUri, { signal });
-    const label =
-      grant.destination.kind === "cloud"
-        ? `cloud:${grant.destination.provider}`
-        : `computer:${grant.destination.environmentId}`;
-    return { text: text.trim(), modelLabel: label };
+  const canSend = () => appAtomRegistry.get(voiceGrantAtom) === grant;
+  const attemptedProviders = new Set<CloudSpeechProvider>();
+  let firstFailure: unknown;
+  async function attempt<A>(run: () => Promise<A>) {
+    let result: A | null = null;
+    try {
+      result = await run();
+    } catch (error) {
+      if (isTranscriptionError(error) && error.code === "cancelled") throw error;
+      firstFailure ??= error;
+    }
+    if (!canSend()) {
+      throw new VoiceTranscriptionError({
+        code: "cancelled",
+        ...translatableMessage(msg("Your transcription choice changed.")),
+      });
+    }
+    return result;
   }
 
-  // 2. Auto-pick the best connected computer's cloud or local speech model (high-quality PCM).
+  const configured = appAtomRegistry.get(voiceRouteAtom)?.transcriber;
+  if (grant && configured) {
+    const { destination } = grant;
+    const transcript = await attempt(async () => {
+      const prepared = await configured.prepare({ signal });
+      const started = await prepared.start?.(audioUri, { signal });
+      if (destination.kind === "cloud") attemptedProviders.add(destination.provider);
+      const text = started ?? (await prepared.transcribe(audioUri, { signal }));
+      const modelLabel =
+        destination.kind === "cloud"
+          ? `cloud:${destination.provider}`
+          : `computer:${destination.environmentId}`;
+      return { text: text.trim(), modelLabel };
+    });
+    if (transcript) return transcript;
+  }
+
   const connectedEnvs = appAtomRegistry
     .get(workspaceConnections.environmentsAtom)
     .filter((env) => env.connectionState === "connected")
@@ -96,43 +116,50 @@ export async function transcribeFireAudio(
   for (const environmentId of orderedEnvIds) {
     const cloudConn = appAtomRegistry.get(cloudVoiceConnectionAtom(environmentId));
     if (cloudConn) {
-      try {
-        const keys = await runSpeech(getCloudSpeechKeys(cloudConn), signal);
-        for (const provider of AUTO_CLOUD_PROVIDER_PRIORITY) {
-          if (!keys[provider]) continue;
+      const keys = await attempt(() => runSpeech(getCloudSpeechKeys(cloudConn), signal, canSend));
+      for (const provider of AUTO_CLOUD_PROVIDER_PRIORITY) {
+        if (!keys?.[provider] || attemptedProviders.has(provider)) continue;
+        const transcript = await attempt(async () => {
           let modelId: CloudSpeechModelId | undefined;
           if (provider === "openrouter") {
-            const models = await runSpeech(getCloudSpeechModels(cloudConn), signal).catch(
+            const models = await runSpeech(getCloudSpeechModels(cloudConn), signal, canSend).catch(
               () => null,
             );
             modelId = models?.models[0]?.id ?? DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL;
           }
           const pcm = await loadPcm();
+          attemptedProviders.add(provider);
           const result = await runSpeech(
             transcribeCloudPcm(
               cloudConn,
               provider,
               { s16le: pcm },
               DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-              () => true,
+              canSend,
               modelId,
             ),
             signal,
+            canSend,
           );
           return {
             text: result.text.trim(),
             modelLabel: modelId ? `cloud:${provider}:${modelId}` : `cloud:${provider}`,
           };
-        }
-      } catch {
-        // Try local speech on this computer or the next connected computer.
+        });
+        if (transcript) return transcript;
       }
     }
 
+    if (
+      configured &&
+      grant?.destination.kind === "environment" &&
+      grant.destination.environmentId === environmentId
+    )
+      continue;
     const envConn = appAtomRegistry.get(voiceConnectionAtom(environmentId));
     if (envConn) {
-      try {
-        const status = await runSpeech(getEnvironmentSpeechStatus(envConn), signal);
+      const transcript = await attempt(async () => {
+        const status = await runSpeech(getEnvironmentSpeechStatus(envConn), signal, canSend);
         if (status.supported && status.state !== "missing-model") {
           const pcm = await loadPcm();
           const result = await runSpeech(
@@ -140,28 +167,31 @@ export async function transcribeFireAudio(
               envConn,
               { s16le: pcm },
               DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-              () => true,
+              canSend,
             ),
             signal,
+            canSend,
           );
           return {
             text: result.text.trim(),
             modelLabel: status.modelId ? `computer:${status.modelId}` : `computer:${environmentId}`,
           };
         }
-      } catch {
-        // Try next connected computer.
-      }
+        return null;
+      });
+      if (transcript) return transcript;
     }
   }
 
-  // 3. Fallback: on-device Apple Speech (iOS 26+).
-  const local = await getLocalVoiceTranscriber();
-  if (local) {
+  const device = await attempt(async () => {
+    const local = await getLocalVoiceTranscriber();
+    if (!local) return null;
     const prepared = await local.prepare({ signal });
     const text = await prepared.transcribe(audioUri, { signal });
     return { text: text.trim(), modelLabel: "ios-apple-speech" };
-  }
+  });
+  if (device) return device;
+  if (firstFailure != null) throw firstFailure;
 
   const m = await getMessages();
   throw new Error(m(msg("No speech model is available to transcribe this note.")));

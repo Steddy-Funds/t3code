@@ -30,7 +30,7 @@ import {
 export type { MailArrivalNotice };
 export const mailArrivalTracker = createMailArrivalTracker();
 
-const ARRIVAL_TOAST_MS = 6_000;
+const ARRIVAL_TOAST_MS = 4_500;
 
 let activeNotice: MailArrivalNotice | null = null;
 let dismissTimer: ReturnType<typeof setTimeout> | undefined;

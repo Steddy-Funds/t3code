@@ -9,12 +9,12 @@ import type { FireDelivery, ScopedThreadRef, ThreadPlace } from "@t3tools/contra
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useContext, useEffect, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, View, useWindowDimensions } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { Toast } from "../../components/ui/Toast";
+import { CompactToastActionButton, Toast, type ToastAction } from "../../components/ui/Toast";
 import { useAppActive } from "../../lib/appState";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { useLinkedEnvironments } from "../../state/peerLinks";
@@ -34,15 +34,17 @@ import {
   fireRoutingStatus,
 } from "@t3tools/client-runtime/fire/presentation";
 
-function FireMoveButton({
+const FIRE_RESULT_TOAST_MS = 4_500;
+
+function useFireMoveAction({
   origin,
   delivery,
   onMovingChange,
 }: {
   readonly origin: ScopedThreadRef;
-  readonly delivery: FireDelivery;
+  readonly delivery: FireDelivery | null | undefined;
   readonly onMovingChange?: (moving: boolean) => void;
-}) {
+}): ToastAction | undefined {
   const gt = useGT();
   const m = useMessages();
   const allowed = useAtomValue(moveFire.permissionAtom(origin.environmentId));
@@ -52,13 +54,17 @@ function FireMoveButton({
     ),
   );
   const move = useAtomCommand(moveFire, { reportFailure: false });
-  const [moving, setMoving] = useState(false);
+  const [movingKey, setMovingKey] = useState<string | null>(null);
+  const deliveryKey = delivery ? `${origin.environmentId}:${origin.threadId}:${delivery.id}` : null;
+  const moving = deliveryKey !== null && movingKey === deliveryKey;
+  const candidates = delivery?.candidates;
+  if (!delivery || !deliveryKey || !allowed || !candidates?.length) return undefined;
   const finish = () => onMovingChange?.(false);
   const choose = async (to: ThreadPlace) => {
     if (moving) return;
-    setMoving(true);
+    setMovingKey(deliveryKey);
     const result = await move(fireMoveRequest(origin, delivery, to));
-    setMoving(false);
+    setMovingKey((current) => (current === deliveryKey ? null : current));
     finish();
     if (result._tag === "Failure") {
       if (isAtomCommandOutcomeUnknown(result)) {
@@ -72,30 +78,48 @@ function FireMoveButton({
     }
   };
 
-  const { candidates } = delivery;
-  if (!allowed || !candidates?.length) return null;
+  return {
+    label: gt`Move to`,
+    disabled: !connected,
+    accessibilityHint: connected ? undefined : gt`Reconnect to move this note.`,
+    loading: moving,
+    onPress: () => {
+      onMovingChange?.(true);
+      Dialog.alert(
+        gt`Move to`,
+        undefined,
+        [
+          ...candidates.map((candidate) => ({
+            text: candidate.title || gt`Untitled thread`,
+            onPress: () => void choose(candidate),
+          })),
+          { text: gt`Cancel`, style: "cancel", onPress: finish },
+        ],
+        { cancelable: true, onDismiss: finish },
+      );
+    },
+  };
+}
+
+function FireMoveButton({
+  origin,
+  delivery,
+  onMovingChange,
+}: {
+  readonly origin: ScopedThreadRef;
+  readonly delivery: FireDelivery;
+  readonly onMovingChange?: (moving: boolean) => void;
+}) {
+  const action = useFireMoveAction({ origin, delivery, onMovingChange });
+  if (!action) return null;
   return (
     <Button
-      label={gt`Move to`}
+      label={action.label}
       size="compact"
-      disabled={!connected}
-      accessibilityHint={connected ? undefined : gt`Reconnect to move this note.`}
-      loading={moving}
-      onPress={() => {
-        onMovingChange?.(true);
-        Dialog.alert(
-          gt`Move to`,
-          undefined,
-          [
-            ...candidates.map((candidate) => ({
-              text: candidate.title || gt`Untitled thread`,
-              onPress: () => void choose(candidate),
-            })),
-            { text: gt`Cancel`, style: "cancel", onPress: finish },
-          ],
-          { cancelable: true, onDismiss: finish },
-        );
-      }}
+      disabled={action.disabled}
+      accessibilityHint={action.accessibilityHint}
+      loading={action.loading}
+      onPress={action.onPress}
     />
   );
 }
@@ -196,22 +220,83 @@ const nextFireResultAtom = Atom.make((get) => {
   return null;
 });
 
-export function FireResultToast(props: { readonly onOpen: (deepLink: string) => void }) {
+type FireResultEntry = NonNullable<
+  typeof nextFireResultAtom extends Atom.Atom<infer Value> ? Value : never
+>;
+
+function FireToastDeliveryRow(props: {
+  readonly origin: ScopedThreadRef;
+  readonly destination: FireDestination;
+  readonly onOpenThread: OpenThread;
+  readonly onDismiss?: () => void;
+  readonly onMovingChange?: (moving: boolean) => void;
+}) {
+  const gt = useGT();
+  const { fontScale, width } = useWindowDimensions();
+  const { label, open, movable } = props.destination;
+  const openDestination = useOpenFireDestination(
+    props.origin,
+    open,
+    props.onOpenThread,
+    props.onDismiss,
+  );
+  const moveAction = useFireMoveAction({
+    origin: props.origin,
+    delivery: movable,
+    onMovingChange: props.onMovingChange,
+  });
+  const openAction: ToastAction | undefined = open
+    ? {
+        label: gt`Open`,
+        accessibilityLabel: gt`Open ${{ title: open.title }}`,
+        onPress: openDestination,
+      }
+    : undefined;
+  const hasActions = Boolean(openAction || moveAction);
+  const inlineActions = fontScale < 1.5 && (!(openAction && moveAction) || width >= 340);
+  const buttons = hasActions ? (
+    <View className="shrink-0 flex-row items-center gap-1.5">
+      {moveAction ? <CompactToastActionButton action={moveAction} /> : null}
+      {openAction ? <CompactToastActionButton action={openAction} /> : null}
+    </View>
+  ) : null;
+  return (
+    <View className="border-t border-border/50 pt-1.5">
+      <View className="flex-row items-center gap-2">
+        <AppText
+          textRole="label"
+          className="min-w-0 flex-1 text-foreground-muted"
+          numberOfLines={2}
+        >
+          {label}
+        </AppText>
+        {inlineActions ? buttons : null}
+      </View>
+      {buttons && !inlineActions ? (
+        <View className="mt-1.5 flex-row items-center justify-end">{buttons}</View>
+      ) : null}
+    </View>
+  );
+}
+
+function FireResultBanner(props: {
+  readonly result: FireResultEntry;
+  readonly onOpen: (deepLink: string) => void;
+}) {
   const gt = useGT();
   const m = useMessages();
-  const result = useAtomValue(nextFireResultAtom);
-  const active = useAppActive();
-  const origin = result?.origin;
+  const { result } = props;
+  const { origin } = result;
   const labels = useSavedEnvironmentLabels();
   const [movingOrigin, setMovingOrigin] = useState<ScopedThreadRef | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- give each result time on screen while the app is in the foreground
   useEffect(() => {
-    if (!result || !active || result.origin === movingOrigin) return;
-    const timer = setTimeout(() => dismissFireResult(result.origin), 8_000);
+    if (result.origin === movingOrigin) return;
+    const timer = setTimeout(() => dismissFireResult(result.origin), FIRE_RESULT_TOAST_MS);
     return () => clearTimeout(timer);
-  }, [active, result, movingOrigin]);
-  const rows = fireDestinations(result?.deliveries ?? [], m);
-  const dismiss = () => origin && dismissFireResult(origin);
+  }, [result, movingOrigin]);
+  const rows = fireDestinations(result.deliveries, m);
+  const dismiss = () => dismissFireResult(origin);
   const onOpenThread: OpenThread = (target) => {
     props.onOpen(
       `/threads/${encodeURIComponent(target.environmentId)}/${encodeURIComponent(target.threadId)}`,
@@ -219,13 +304,20 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
   };
   const single = rows.length === 1 ? rows[0] : undefined;
   const openDestination = useOpenFireDestination(origin, single?.open, onOpenThread, dismiss);
-  if (!origin || !result || !active) return null;
-  const onMovingChange = (moving: boolean) => setMovingOrigin(moving ? origin : null);
+  const onMovingChange = (moving: boolean) =>
+    setMovingOrigin((current) => (moving ? origin : current === origin ? null : current));
+  const moveAction = useFireMoveAction({
+    origin,
+    delivery: single?.movable,
+    onMovingChange,
+  });
   const delivered =
     result.deliveries.some(({ state }) => state === "sent") &&
     result.deliveries.every(({ state }) => state === "sent" || state === "moved");
+  const multi = rows.length > 1;
   return (
     <Toast
+      placement="top"
       message={
         single?.label ??
         (rows.length === 0 ? fireRoutingStatus(result.thread, m) : gt`Fire and forget`)
@@ -234,24 +326,18 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
       tone={delivered ? "success" : "warning"}
       dismissMode="swipe"
       onDismiss={dismiss}
+      secondaryAction={single ? moveAction : undefined}
       action={
         rows.length <= 1 || rows.some((row) => !row.open)
           ? { label: gt`Open`, onPress: openDestination }
           : undefined
       }
-      expanded
+      expanded={multi ? true : undefined}
     >
-      {single?.movable ? (
-        <FireMoveButton
-          key={single.id}
-          origin={origin}
-          delivery={single.movable}
-          onMovingChange={onMovingChange}
-        />
-      ) : rows.length > 1 ? (
-        <ScrollView style={{ maxHeight: 224 }} contentContainerClassName="gap-2">
+      {multi ? (
+        <ScrollView style={{ maxHeight: 168 }} contentContainerClassName="gap-1.5">
           {rows.map((destination) => (
-            <FireDeliveryRow
+            <FireToastDeliveryRow
               key={destination.id}
               origin={origin}
               destination={destination}
@@ -263,5 +349,18 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
         </ScrollView>
       ) : null}
     </Toast>
+  );
+}
+
+export function FireResultToast(props: { readonly onOpen: (deepLink: string) => void }) {
+  const result = useAtomValue(nextFireResultAtom);
+  const active = useAppActive();
+  if (!result || !active) return null;
+  return (
+    <FireResultBanner
+      key={`${result.origin.environmentId}:${result.origin.threadId}`}
+      result={result}
+      onOpen={props.onOpen}
+    />
   );
 }

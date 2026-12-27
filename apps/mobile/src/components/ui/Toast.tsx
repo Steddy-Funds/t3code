@@ -1,7 +1,7 @@
 import { useGT } from "gt-react-native";
 import { cn } from "../../lib/cn";
 import { MOBILE_MOTION, MOBILE_SHAPE } from "../../lib/designTokens";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { type ReactNode, use, useCallback, useEffect, useLayoutEffect, useState } from "react";
 import {
   AccessibilityInfo,
   Platform,
@@ -23,6 +23,7 @@ import Animated, {
   withTiming,
   type EntryAnimationsValues,
 } from "react-native-reanimated";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 
 import { AppText } from "./AppText";
 import { Button } from "./Button";
@@ -32,14 +33,25 @@ import { IconButton } from "./IconButton";
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import { SymbolView } from "./AppSymbol";
 
+export type ToastAction = {
+  readonly label: string;
+  readonly accessibilityLabel?: string;
+  readonly accessibilityHint?: string;
+  readonly disabled?: boolean;
+  readonly loading?: boolean;
+  readonly onPress: () => void;
+};
+
 export type ToastProps = {
   readonly message: string;
   readonly description?: string;
   readonly singleLine?: boolean;
+  readonly placement?: "top" | "bottom";
   readonly tone?: "default" | "success" | "warning" | "danger";
   readonly busy?: boolean;
   readonly leading?: ReactNode;
-  readonly action?: { readonly label: string; readonly onPress: () => void };
+  readonly action?: ToastAction;
+  readonly secondaryAction?: ToastAction;
   /** Details a chevron beside the message reveals below it while `expanded`. */
   readonly children?: ReactNode;
   readonly expanded?: boolean;
@@ -51,6 +63,148 @@ export type ToastProps = {
   | { readonly dismissMode?: "button"; readonly onDismiss?: () => void }
 );
 
+export function CompactToastActionButton(props: { readonly action: ToastAction }) {
+  const { action } = props;
+  const disabled = Boolean(action.disabled || action.loading);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={action.accessibilityLabel ?? action.label}
+      accessibilityHint={action.accessibilityHint}
+      accessibilityState={{ disabled, busy: Boolean(action.loading) }}
+      disabled={disabled}
+      hitSlop={6}
+      onPress={action.onPress}
+      className={cn(
+        "min-h-8 shrink-0 flex-row items-center justify-center gap-1.5 rounded-full px-3 active:opacity-70",
+        disabled ? "bg-subtle-strong" : "bg-secondary",
+        action.disabled && "opacity-50",
+      )}
+    >
+      {action.loading ? (
+        <AppActivityIndicator size="small" colorClassName="accent-foreground-muted" />
+      ) : null}
+      <AppText
+        textRole="label"
+        numberOfLines={1}
+        className={cn(
+          "font-t3-semibold",
+          disabled ? "text-foreground-muted" : "text-secondary-foreground",
+        )}
+      >
+        {action.label}
+      </AppText>
+    </Pressable>
+  );
+}
+
+const SWIPE_TIMING = { duration: 160, reduceMotion: ReduceMotion.System };
+const TOP_UPWARD_RUBBER_BAND = 28;
+const TOP_UPWARD_MIN_DISTANCE = 12;
+const TOP_UPWARD_MAX_DISTANCE = 24;
+const TOP_UPWARD_DISMISS_VELOCITY = 500;
+const HORIZONTAL_DISMISS_VELOCITY = 800;
+const FALLBACK_TOAST_WIDTH = 320;
+const FALLBACK_TOAST_HEIGHT = 56;
+const ENTER_TIMING = {
+  duration: MOBILE_MOTION.enter,
+  easing: Easing.out(Easing.cubic),
+  reduceMotion: ReduceMotion.System,
+};
+const TOAST_EXITING = FadeOut.duration(MOBILE_MOTION.exit).reduceMotion(ReduceMotion.System);
+const COLLAPSE_TIMING = {
+  duration: MOBILE_MOTION.exit,
+  easing: Easing.out(Easing.cubic),
+  reduceMotion: ReduceMotion.System,
+};
+
+export type ToastSwipeRelease =
+  | { readonly kind: "dismiss-up"; readonly targetY: number }
+  | { readonly kind: "dismiss-horizontal"; readonly targetX: number }
+  | { readonly kind: "reset" };
+
+export function topToastOffset(topInset: number): number {
+  return Math.max(topInset, 8) + 4;
+}
+
+export function toastInlineAction(options: {
+  readonly isTop: boolean;
+  readonly singleLine: boolean;
+  readonly hasDescription: boolean;
+  readonly hasPairedActions: boolean;
+  readonly fontScale: number;
+  readonly windowWidth: number;
+}): boolean {
+  if (options.singleLine) return true;
+  if (options.isTop) {
+    return options.fontScale < 1.5 && (!options.hasPairedActions || options.windowWidth >= 340);
+  }
+  return !options.hasDescription && options.fontScale < 1.5;
+}
+
+export function toastEntryOriginY(options: {
+  readonly isTop: boolean;
+  readonly targetOriginY: number;
+  readonly targetHeight: number;
+}): number {
+  "worklet";
+  return options.isTop
+    ? options.targetOriginY - options.targetHeight - 12
+    : options.targetOriginY + options.targetHeight + 12;
+}
+
+export function dampDownwardDrag(translationY: number): number {
+  "worklet";
+  if (translationY <= 0) return translationY;
+  return (translationY * TOP_UPWARD_RUBBER_BAND) / (translationY + TOP_UPWARD_RUBBER_BAND);
+}
+
+export function resolveToastSwipeRelease(options: {
+  readonly isTop: boolean;
+  readonly canceled: boolean;
+  readonly translationX: number;
+  readonly translationY: number;
+  readonly velocityX: number;
+  readonly velocityY: number;
+  readonly width: number;
+  readonly height: number;
+  readonly topInset: number;
+}): ToastSwipeRelease {
+  "worklet";
+  if (options.canceled) return { kind: "reset" };
+  const effectiveWidth = options.width > 0 ? options.width : FALLBACK_TOAST_WIDTH;
+  const effectiveHeight = options.height > 0 ? options.height : FALLBACK_TOAST_HEIGHT;
+  const upwardThreshold = Math.max(
+    TOP_UPWARD_MIN_DISTANCE,
+    Math.min(effectiveHeight * 0.25, TOP_UPWARD_MAX_DISTANCE),
+  );
+  const dismissUp =
+    options.isTop &&
+    (options.translationY < -upwardThreshold ||
+      (options.velocityY < -TOP_UPWARD_DISMISS_VELOCITY && options.translationY < 0));
+  const dismissHorizontal =
+    Math.abs(options.translationX) > effectiveWidth * 0.25 ||
+    (Math.abs(options.velocityX) > HORIZONTAL_DISMISS_VELOCITY &&
+      options.translationX * options.velocityX > 0);
+  if (
+    dismissUp &&
+    (!dismissHorizontal || Math.abs(options.translationY) >= Math.abs(options.translationX))
+  ) {
+    return {
+      kind: "dismiss-up",
+      targetY: -(effectiveHeight + options.topInset + 24),
+    };
+  }
+  if (dismissHorizontal) {
+    const direction = Math.sign(options.translationX || options.velocityX);
+    return {
+      kind: "dismiss-horizontal",
+      targetX: direction * (effectiveWidth + 24),
+    };
+  }
+  return { kind: "reset" };
+}
+
 export function Toast(props: ToastProps) {
   return props.dismissMode === "swipe" ? (
     <SwipeableToast {...props} />
@@ -61,22 +215,58 @@ export function Toast(props: ToastProps) {
 
 function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
   const gt = useGT();
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width: windowWidth } = useWindowDimensions();
   const { colorScheme } = useControlTheme();
-  const borderRadius = Platform.OS === "ios" ? 28 : MOBILE_SHAPE.toast;
+  const isTop = props.placement === "top";
+  const borderRadius = isTop
+    ? Platform.OS === "ios"
+      ? 20
+      : 18
+    : Platform.OS === "ios"
+      ? 28
+      : MOBILE_SHAPE.toast;
   const { onCollapsedHeightChange } = props;
+  const hasActions = Boolean(props.action || props.secondaryAction);
+  const hasPairedActions = Boolean(props.action && props.secondaryAction);
   // Explicit single-line notices reserve the action's width and truncate the text.
-  const inlineAction = props.singleLine || (!props.description && fontScale < 1.5);
+  const inlineAction = toastInlineAction({
+    isTop,
+    singleLine: props.singleLine === true,
+    hasDescription: Boolean(props.description),
+    hasPairedActions,
+    fontScale,
+    windowWidth,
+  });
   const message =
     props.singleLine && props.description
       ? `${props.message}: ${props.description}`
       : props.message;
-  const action = props.action ? (
-    <Button
-      label={props.action.label}
-      onPress={props.action.onPress}
-      size={Platform.OS === "ios" ? "compact" : "default"}
-    />
+  const renderAction = (item: ToastAction) =>
+    isTop ? (
+      <CompactToastActionButton action={item} />
+    ) : (
+      <Button
+        label={item.label}
+        accessibilityLabel={item.accessibilityLabel}
+        accessibilityHint={item.accessibilityHint}
+        disabled={item.disabled}
+        loading={item.loading}
+        onPress={item.onPress}
+        size={Platform.OS === "ios" ? "compact" : "default"}
+      />
+    );
+  const actions = hasActions ? (
+    props.secondaryAction && props.action ? (
+      <View
+        testID="toast-actions"
+        className={cn("shrink-0 flex-row items-center", isTop ? "gap-1.5" : "gap-2")}
+      >
+        {renderAction(props.secondaryAction)}
+        {renderAction(props.action)}
+      </View>
+    ) : (
+      renderAction((props.action ?? props.secondaryAction)!)
+    )
   ) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- announces the toast message to VoiceOver through AccessibilityInfo
   useEffect(() => {
@@ -87,7 +277,15 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
       key={props.glassReady === false ? "entering" : "settled"}
       chrome={Platform.OS === "ios" && colorScheme === "dark" ? "none" : undefined}
       tintColor={Platform.OS === "ios" ? null : undefined}
-      className={Platform.OS === "ios" ? "bg-transparent p-2" : "p-3"}
+      className={
+        isTop
+          ? Platform.OS === "ios"
+            ? "bg-transparent px-3 py-2"
+            : "px-3 py-2"
+          : Platform.OS === "ios"
+            ? "bg-transparent p-2"
+            : "p-3"
+      }
       style={{ borderRadius }}
     >
       <View
@@ -101,11 +299,13 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
         }
       >
         <View
+          testID="toast-header-row"
           className={cn(
-            "flex-row items-center gap-3",
+            "flex-row items-center",
+            isTop ? "gap-2.5" : "gap-3",
             // Match the leading inset to the action label's, which sits inside the button's padding.
-            Platform.OS === "ios" && inlineAction && action && "pl-5",
-            Platform.OS === "ios" && props.onExpandedChange && "pl-3",
+            !isTop && Platform.OS === "ios" && inlineAction && actions && "pl-5",
+            !isTop && Platform.OS === "ios" && props.onExpandedChange && "pl-3",
           )}
         >
           {props.busy ? (
@@ -119,7 +319,7 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
                   ? "exclamationmark.triangle"
                   : "checkmark.circle"
               }
-              size={20}
+              size={isTop ? 18 : 20}
               tintColorClassName={
                 props.tone === "danger"
                   ? "accent-danger-foreground"
@@ -133,18 +333,22 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
             <AppText
               textRole="footnote"
               className="font-t3-semibold"
-              numberOfLines={props.singleLine ? 1 : undefined}
+              numberOfLines={props.singleLine ? 1 : isTop ? 2 : undefined}
               accessibilityLabel={props.singleLine ? message : undefined}
             >
               {message}
             </AppText>
             {props.description && !props.singleLine ? (
-              <AppText textRole="label" className="text-foreground-muted">
+              <AppText
+                textRole="label"
+                className="text-foreground-muted"
+                numberOfLines={isTop ? 1 : undefined}
+              >
                 {props.description}
               </AppText>
             ) : null}
           </View>
-          {inlineAction && action ? <View className="self-center">{action}</View> : null}
+          {inlineAction && actions ? <View className="shrink-0 self-center">{actions}</View> : null}
           {props.onExpandedChange ? (
             <Disclosure
               expanded={props.expanded === true}
@@ -159,10 +363,19 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
             />
           ) : null}
         </View>
-        {action && !inlineAction ? <View className="mt-2 self-end">{action}</View> : null}
+        {actions && !inlineAction ? (
+          <View
+            testID="toast-stacked-actions"
+            className={isTop ? "mt-1.5 flex-row items-center justify-end" : "mt-2 self-end"}
+          >
+            {actions}
+          </View>
+        ) : null}
       </View>
       {props.children ? (
-        <ToastExpansion expanded={props.expanded === true}>{props.children}</ToastExpansion>
+        <ToastExpansion expanded={props.expanded === true} compact={isTop}>
+          {props.children}
+        </ToastExpansion>
       ) : null}
     </GlassSurface>
   );
@@ -218,24 +431,15 @@ function Disclosure(props: {
   );
 }
 
-const SWIPE_TIMING = { duration: 160, reduceMotion: ReduceMotion.System };
-const ENTER_TIMING = {
-  duration: MOBILE_MOTION.enter,
-  easing: Easing.out(Easing.cubic),
-  reduceMotion: ReduceMotion.System,
-};
-const TOAST_EXITING = FadeOut.duration(MOBILE_MOTION.exit).reduceMotion(ReduceMotion.System);
-const COLLAPSE_TIMING = {
-  duration: MOBILE_MOTION.exit,
-  easing: Easing.out(Easing.cubic),
-  reduceMotion: ReduceMotion.System,
-};
-
 /**
  * Animates the clip's height every frame so the glass grows with it; a layout transition on the
  * content alone left the glass jumping to its final size. Content stays mounted until collapsed.
  */
-function ToastExpansion(props: { readonly expanded: boolean; readonly children: ReactNode }) {
+function ToastExpansion(props: {
+  readonly expanded: boolean;
+  readonly compact?: boolean;
+  readonly children: ReactNode;
+}) {
   const { expanded } = props;
   const [mounted, setMounted] = useState(expanded);
   if (expanded && !mounted) setMounted(true);
@@ -254,9 +458,10 @@ function ToastExpansion(props: { readonly expanded: boolean; readonly children: 
     <Animated.View style={[{ overflow: "hidden" }, clipStyle]}>
       {/* Absolute, so it lays out at its natural height inside the shorter clip. */}
       <View
+        testID="toast-expansion"
         className={cn(
           "absolute inset-x-0 top-0",
-          Platform.OS === "ios" ? "px-3 pt-1 pb-2" : "pt-3",
+          props.compact ? "pt-2" : Platform.OS === "ios" ? "px-3 pt-1 pb-2" : "pt-3",
         )}
         onLayout={(event) => contentHeight.set(event.nativeEvent.layout.height)}
       >
@@ -267,13 +472,23 @@ function ToastExpansion(props: { readonly expanded: boolean; readonly children: 
 }
 function SwipeableToast(props: ToastProps & { readonly onDismiss: () => void }) {
   const gt = useGT();
+  const topInset = use(SafeAreaInsetsContext)?.top ?? 0;
+  const isTop = props.placement === "top";
   const [glassReady, setGlassReady] = useState(Platform.OS !== "ios");
+  const [dismissingOverlay, setDismissingOverlay] = useState(false);
   const finishEntering = useCallback(() => setGlassReady(true), []);
+  const startDismissing = useCallback(() => setDismissingOverlay(true), []);
   // UIKit can skip glass on a moving host; remount the surface after entry so its blur installs.
   const toastEntering = (values: EntryAnimationsValues) => {
     "worklet";
     return {
-      initialValues: { originY: values.targetOriginY + values.targetHeight + 12 },
+      initialValues: {
+        originY: toastEntryOriginY({
+          isTop,
+          targetOriginY: values.targetOriginY,
+          targetHeight: values.targetHeight,
+        }),
+      },
       animations: { originY: withTiming(values.targetOriginY, ENTER_TIMING) },
       callback: (finished: boolean) => {
         if (finished) runOnJS(finishEntering)();
@@ -281,49 +496,81 @@ function SwipeableToast(props: ToastProps & { readonly onDismiss: () => void }) 
     };
   };
   const { onDismiss } = props;
-  const translation = useSharedValue(0);
+  const translationX = useSharedValue(0);
+  const translationY = useSharedValue(0);
   const width = useSharedValue(0);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the Reanimated swipe translation animation on unmount
+  const height = useSharedValue(0);
+  const dismissing = useSharedValue(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the Reanimated swipe translation animations on unmount
   useLayoutEffect(
     () => () => {
-      cancelAnimation(translation);
+      cancelAnimation(translationX);
+      cancelAnimation(translationY);
     },
-    [translation],
+    [translationX, translationY],
   );
   const gesture = usePanGesture({
     activeOffsetX: [-10, 10],
-    failOffsetY: [-12, 12],
+    activeOffsetY: isTop ? [-8, 10] : undefined,
+    failOffsetY: isTop ? undefined : [-12, 12],
     onUpdate: (event) => {
-      translation.set(event.translationX);
+      if (dismissing.value) return;
+      translationX.set(event.translationX);
+      if (isTop) {
+        translationY.set(dampDownwardDrag(event.translationY));
+      }
     },
     onDeactivate: (event) => {
-      if (
-        !event.canceled &&
-        (Math.abs(event.translationX) > width.value * 0.25 ||
-          (Math.abs(event.velocityX) > 800 && event.translationX * event.velocityX > 0))
-      ) {
-        const direction = Math.sign(event.translationX || event.velocityX);
-        translation.set(
-          withTiming(direction * (width.value + 24), SWIPE_TIMING, (finished) => {
+      if (dismissing.value) return;
+      const decision = resolveToastSwipeRelease({
+        isTop,
+        canceled: event.canceled,
+        translationX: event.translationX,
+        translationY: event.translationY,
+        velocityX: event.velocityX,
+        velocityY: event.velocityY,
+        width: width.value,
+        height: height.value,
+        topInset,
+      });
+      if (decision.kind === "dismiss-up") {
+        dismissing.set(true);
+        runOnJS(startDismissing)();
+        translationY.set(
+          withTiming(decision.targetY, SWIPE_TIMING, (finished) => {
+            if (finished) runOnJS(onDismiss)();
+          }),
+        );
+      } else if (decision.kind === "dismiss-horizontal") {
+        dismissing.set(true);
+        runOnJS(startDismissing)();
+        translationX.set(
+          withTiming(decision.targetX, SWIPE_TIMING, (finished) => {
             if (finished) runOnJS(onDismiss)();
           }),
         );
       } else {
-        translation.set(withTiming(0, SWIPE_TIMING));
+        translationX.set(withTiming(0, SWIPE_TIMING));
+        if (isTop) {
+          translationY.set(withTiming(0, SWIPE_TIMING));
+        }
       }
     },
   });
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translation.value }],
+    transform: isTop
+      ? [{ translateX: translationX.value }, { translateY: translationY.value }]
+      : [{ translateX: translationX.value }],
   }));
   return (
     <Animated.View
-      className={Platform.OS === "android" ? "overflow-hidden" : undefined}
-      pointerEvents="box-none"
+      className={Platform.OS === "android" && !isTop ? "overflow-hidden" : undefined}
+      pointerEvents={dismissingOverlay ? "none" : "box-none"}
       exiting={TOAST_EXITING}
       onAccessibilityEscape={onDismiss}
       onLayout={(event) => {
         width.set(event.nativeEvent.layout.width);
+        height.set(event.nativeEvent.layout.height);
       }}
     >
       <GestureDetector gesture={gesture}>

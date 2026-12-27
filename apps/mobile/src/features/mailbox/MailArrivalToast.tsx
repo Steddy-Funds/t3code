@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { Toast } from "../../components/ui/Toast";
+import { Toast, topToastOffset } from "../../components/ui/Toast";
 import { dismissMailArrivalNotice, useMailArrivalNotice } from "./mailNotifications";
 
 export function MailArrivalToast(props: { readonly onOpen: (deepLink: string) => void }) {
@@ -15,10 +15,12 @@ export function MailArrivalToast(props: { readonly onOpen: (deepLink: string) =>
   return (
     <View
       pointerEvents="box-none"
-      className="absolute inset-x-4 z-50"
-      style={{ top: Math.max(insets.top, 12) + 6 }}
+      className="absolute inset-x-3 z-50"
+      style={{ top: topToastOffset(insets.top) }}
     >
       <Toast
+        key={notice.id}
+        placement="top"
         message={notice.title}
         description={notice.agent}
         dismissMode="swipe"

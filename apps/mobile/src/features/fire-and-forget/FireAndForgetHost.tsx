@@ -25,7 +25,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
-import { Toast } from "../../components/ui/Toast";
+import { Toast, topToastOffset } from "../../components/ui/Toast";
 import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import {
   acquireAudioSession,
@@ -751,11 +751,13 @@ export function FireAndForgetHost(props: { readonly onOpen: (deepLink: string) =
       {!recorderOpen && !sheetOpen ? (
         <View
           pointerEvents="box-none"
-          className="absolute inset-x-4 z-50"
-          style={{ top: Math.max(insets.top, 12) + 6 }}
+          className="absolute inset-x-3 z-50"
+          style={{ top: topToastOffset(insets.top) }}
         >
           {toast ? (
             <Toast
+              key={toast.id}
+              placement="top"
               message={toast.message}
               description={toast.description}
               tone={toast.tone}

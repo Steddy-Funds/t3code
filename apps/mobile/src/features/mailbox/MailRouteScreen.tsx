@@ -47,7 +47,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Inspector, useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { MailBundleNotice } from "./bundle/MailBundleNotice";
+import { MailBundleNotice, useBundleNotices } from "./bundle/MailBundleNotice";
 import { OpenMailBundle } from "./bundle/OpenMailBundle";
 import { MailCardsProvider } from "./cards/MailCardsProvider";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
@@ -116,6 +116,22 @@ function useSyncMailRouteParams(
         mailId: String(replaceToMailId),
       });
     }, [environmentId, navigation, replaceToMailId]),
+  );
+}
+
+function MailRouteFallbackNotices() {
+  const { layout } = useAdaptiveWorkspaceLayout();
+  const composerBottomInset = useComposerBottomInset();
+  const hasGlobalNotice = useBundleNotices().some((item) => item.scopeKey === undefined);
+  if (layout.usesSplitView || !hasGlobalNotice) return null;
+  return (
+    <View
+      pointerEvents="box-none"
+      className="w-full px-3 pt-1"
+      style={{ paddingBottom: Math.max(composerBottomInset, 12) }}
+    >
+      <MailBundleNotice />
+    </View>
   );
 }
 
@@ -224,6 +240,7 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
             />
           </View>
         )}
+        <MailRouteFallbackNotices />
       </ScreenContent>
     </View>
   );

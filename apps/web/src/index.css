@@ -3749,6 +3749,134 @@ code {
   outline: none;
 }
 
+@property --chip-carousel-fade-left {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --chip-carousel-fade-right {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes chip-carousel-fade-left {
+  to {
+    --chip-carousel-fade-left: var(--chip-carousel-fade);
+  }
+}
+@keyframes chip-carousel-fade-right {
+  from {
+    --chip-carousel-fade-right: var(--chip-carousel-fade);
+  }
+}
+@keyframes chip-carousel-settle {
+  entry 0%,
+  exit 100% {
+    opacity: 0.4;
+    scale: 0.9;
+  }
+  entry 100%,
+  exit 0% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@layer components {
+  .chip-carousel {
+    --chip-carousel-fade: 1.5rem;
+    --chip-carousel-arrow-room: 0;
+    scroll-padding-inline: var(--chip-carousel-fade);
+    scrollbar-width: thin;
+  }
+  @supports selector(::scroll-button(left)) {
+    .chip-carousel {
+      scrollbar-width: none;
+      --chip-carousel-fade: 3.5rem;
+      --chip-carousel-arrow-room: 0.4;
+    }
+  }
+
+  @supports (animation-timeline: view()) {
+    .chip-carousel {
+      mask-image: linear-gradient(
+        to right,
+        transparent calc(var(--chip-carousel-fade-left) * var(--chip-carousel-arrow-room)),
+        black var(--chip-carousel-fade-left),
+        black calc(100% - var(--chip-carousel-fade-right)),
+        transparent calc(100% - var(--chip-carousel-fade-right) * var(--chip-carousel-arrow-room))
+      );
+      animation:
+        chip-carousel-fade-left linear both,
+        chip-carousel-fade-right linear both;
+      animation-timeline: scroll(self x);
+      animation-range:
+        0 var(--chip-carousel-fade),
+        calc(100% - var(--chip-carousel-fade)) 100%;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .chip-carousel-chip {
+        animation: chip-carousel-settle linear both;
+        animation-timeline: view(x 0px);
+      }
+    }
+  }
+
+  .chip-carousel::scroll-button(left),
+  .chip-carousel::scroll-button(right) {
+    --chip-carousel-arrow: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27black%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27m9 18 6-6-6-6%27/%3E%3C/svg%3E");
+    position: absolute;
+    z-index: 1;
+    inset-block: 0;
+    width: 1.75rem;
+    padding: 0;
+    border: 0;
+    background: var(--muted-foreground);
+    mask: var(--chip-carousel-arrow) center / 1rem no-repeat;
+    cursor: pointer;
+    transition: opacity 150ms ease-out;
+  }
+  .chip-carousel::scroll-button(left) {
+    content: "" / attr(data-scroll-left);
+    left: 0;
+    rotate: 180deg;
+  }
+  .chip-carousel::scroll-button(right) {
+    content: "" / attr(data-scroll-right);
+    right: 0;
+  }
+  @media (hover: hover) {
+    .chip-carousel::scroll-button(*):hover {
+      background: var(--foreground);
+    }
+  }
+  .chip-carousel::scroll-button(*):focus-visible {
+    background: var(--ring);
+    mask:
+      var(--chip-carousel-arrow) center / 1rem no-repeat,
+      url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27%3E%3Crect width=%27100%25%27 height=%27100%25%27 rx=%278%27 fill=%27none%27 stroke=%27black%27 stroke-width=%274%27/%3E%3C/svg%3E")
+        center / 100% 100% no-repeat;
+    border-radius: 0.5rem;
+    outline: none;
+  }
+  .chip-carousel::scroll-button(*):disabled,
+  .chip-carousel:has(:focus-visible)::scroll-button(*) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .chip-carousel:has(:focus-visible) {
+    scroll-padding-inline: 0.25rem;
+    mask-image: none;
+  }
+  @media (forced-colors: active) {
+    .chip-carousel::scroll-button(*) {
+      forced-color-adjust: none;
+      background: ButtonText;
+    }
+  }
+}
+
 /* Inline document diffs (```doc / ```docdiff): clean prose first, changes on demand. */
 .doc-diff {
   --doc-diff-add: var(--diff-addition);

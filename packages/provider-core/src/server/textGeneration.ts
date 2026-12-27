@@ -4,6 +4,7 @@ import type {
   MailKind,
   ModelSelection,
   ProjectId,
+  ProviderDriverKind,
   PullRequestReviewGuide,
   TextGenerationError,
   ThreadRecordChanges,
@@ -122,7 +123,7 @@ export interface TranscriptionPostProcessingInput {
   cwd: string;
   prompt: string;
   modelSelection: ModelSelection;
-  fallback?: boolean | undefined;
+  requiredDriver?: ProviderDriverKind | undefined;
 }
 
 export interface TranscriptionPostProcessingResult {

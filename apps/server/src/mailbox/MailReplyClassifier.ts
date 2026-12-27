@@ -1,4 +1,4 @@
-import { type MailReplyKind, ProviderInstanceId } from "@t3tools/contracts";
+import { type MailReplyKind, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import {
   buildMailReplyKindPrompt,
   type MailReplyKindPromptInput,
@@ -53,7 +53,7 @@ const make = Effect.gen(function* () {
       const cwd = yield* files.makeTempDirectoryScoped({ prefix: "t3-mail-reply-" });
       const result = yield* generation.generateTranscriptionPostProcessing({
         cwd,
-        fallback: false,
+        requiredDriver: ProviderDriverKind.make("codex"),
         prompt: `${system}\n\n${user}\n\nPut the label alone in the transcription field.`,
         modelSelection: createModelSelection(ProviderInstanceId.make("codex"), MODEL, [
           { id: "reasoningEffort", value: "none" },

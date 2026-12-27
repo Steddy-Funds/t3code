@@ -96,9 +96,13 @@ const layerEmptySourceControlRegistry = Layer.effect(
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-it.effect.each([true, false])(
-  "a mail verdict uses the direct generator only when it lists Luna (%s)",
-  (available) =>
+it.effect.each([
+  { id: "router", available: true },
+  { id: "router", available: false },
+  { id: "codex", available: false },
+])(
+  "a mail verdict uses the direct generator $id only when it lists Luna ($available)",
+  ({ id, available }) =>
     Effect.gen(function* () {
       const upstream = vi.fn<typeof fetch>(async (url, init) => {
         if (String(url).endsWith("/models")) {
@@ -139,7 +143,7 @@ it.effect.each([true, false])(
             Layer.provide(
               ServerSettings.layerTest({
                 textGenerators: {
-                  [ProviderInstanceId.make("router")]: {
+                  [ProviderInstanceId.make(id)]: {
                     kind: "openaiCompatible",
                     baseUrl: "https://api.test/v1",
                     apiKey: "test",
@@ -280,6 +284,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       ),
     );
     if (
+      primaryState === "ready" ||
       primaryState === "disabled" ||
       primaryState === "exhausted" ||
       primaryState === "not installed"
@@ -287,9 +292,9 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       yield* service
         .generateTranscriptionPostProcessing({
           cwd: process.cwd(),
-          modelSelection: selection,
+          modelSelection: primaryState === "ready" ? threadDefault : selection,
           prompt: "Classify the reply.",
-          fallback: false,
+          requiredDriver: ProviderDriverKind.make("codex"),
         })
         .pipe(Effect.flip);
       expect(calls).toEqual([]);

@@ -1,7 +1,12 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
@@ -90,6 +95,7 @@ export const make = Effect.gen(function* () {
     ) => Effect.Effect<A, TextGenerationError>,
     options?: {
       readonly fallback?: boolean | undefined;
+      readonly requiredDriver?: ProviderDriverKind | undefined;
       readonly excludedModelSelections?:
         | ReadonlyArray<Pick<ModelSelection, "instanceId" | "model">>
         | undefined;
@@ -100,8 +106,13 @@ export const make = Effect.gen(function* () {
         (excluded) =>
           excluded.instanceId === candidate.instanceId && excluded.model === candidate.model,
       );
-    const allowFallback = operation !== "generateThreadRecord" && options?.fallback !== false;
-    const textGenerator = yield* textGenerators.runner(selection.instanceId);
+    const requiredDriver = options?.requiredDriver;
+    const allowFallback =
+      requiredDriver === undefined &&
+      operation !== "generateThreadRecord" &&
+      options?.fallback !== false;
+    const textGenerator =
+      requiredDriver === undefined ? yield* textGenerators.runner(selection.instanceId) : undefined;
     const rejectedId = selection.instanceId;
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {
       if (isExcluded(selection)) {
@@ -132,6 +143,7 @@ export const make = Effect.gen(function* () {
     // Only a failed probe counts: a pending one is also not installed yet.
     const unusable =
       cannotInvestigate ||
+      (requiredDriver !== undefined && selected?.driver !== requiredDriver) ||
       selectedDisabled ||
       (selected?.enabled === true &&
         (!isProviderTextGenerationCapable(selected) ||
@@ -279,7 +291,7 @@ export const make = Effect.gen(function* () {
         null,
         (service, modelSelection) =>
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
-        { fallback: input.fallback },
+        { requiredDriver: input.requiredDriver },
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {

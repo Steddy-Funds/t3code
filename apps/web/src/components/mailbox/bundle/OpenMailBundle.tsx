@@ -25,7 +25,12 @@ import { MailboxShell } from "../MailboxShell";
 import { MailDelayButton } from "../MailDelay";
 import { getHeldMailIds } from "../mailSend";
 import { MailUndoNotice } from "../MailUndoNotice";
-import { nextMailAfterBundle, type OpenMailBundleSummary } from "./mailBundle.logic";
+import { MailVoiceProvider } from "../MailVoice";
+import {
+  bundleVoiceOwnerKey,
+  nextMailAfterBundle,
+  type OpenMailBundleSummary,
+} from "./mailBundle.logic";
 import { MailBundleComposer } from "./MailBundleComposer";
 import { MailBundleDetailsButton } from "./MailBundleDetailsButton";
 import { MailBundleItemRow } from "./MailBundleItemRow";
@@ -73,7 +78,7 @@ export function OpenMailBundle({
       ?.scrollIntoView({ block: "center", inline: "nearest" });
   };
 
-  return (
+  const page = (
     <MailboxShell
       header={
         <>
@@ -221,6 +226,11 @@ export function OpenMailBundle({
         </div>
       </div>
     </MailboxShell>
+  );
+  return (
+    <MailVoiceProvider group={bundleVoiceOwnerKey(environmentId, bundle.id)}>
+      {page}
+    </MailVoiceProvider>
   );
 }
 

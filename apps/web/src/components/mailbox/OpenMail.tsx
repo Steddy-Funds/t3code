@@ -41,6 +41,7 @@ import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
+import { mailReplyVoiceOwnerKey } from "./mailDictation";
 import { changeMailDraft } from "./mailDraft";
 import { MailConversation, showNewestMailMessage } from "./MailConversation";
 import { MailDelayButton, MailDelayedNotice } from "./MailDelay";
@@ -53,6 +54,7 @@ import { getHeldMailIds, isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailTextCommentsProvider, MailTextCommentViewport } from "./MailTextComments";
 import { MailUndoNotice } from "./MailUndoNotice";
+import { MailVoiceProvider } from "./MailVoice";
 import { type MailReplyControl, useMailReply } from "./useMailReply";
 
 export type WorkspaceMailCardTarget =
@@ -245,7 +247,7 @@ function MailPage({
       ? mailCardOf(workspaceAgentMessage.cards, workspaceCard.cardId)
       : undefined;
 
-  return (
+  const page = (
     <MailPinsProvider
       mailRef={mailRef}
       machine={machine}
@@ -400,6 +402,11 @@ function MailPage({
         </MailCardsProvider>
       </MailTextCommentsProvider>
     </MailPinsProvider>
+  );
+  return (
+    <MailVoiceProvider group={mailReplyVoiceOwnerKey(environmentId, mail)}>
+      {page}
+    </MailVoiceProvider>
   );
 }
 

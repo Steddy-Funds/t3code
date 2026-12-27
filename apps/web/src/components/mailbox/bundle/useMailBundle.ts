@@ -35,7 +35,8 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { stackedThreadToast, toastManager } from "../../ui/toast";
+import { toastManager } from "../../ui/toast";
+import { toastUnsavedWords, useToastLeftBeforeSending } from "../mailDictation";
 import { changeMailDraft, readMailDraft, resumeMailDraft, useLocalMailDrafts } from "../mailDraft";
 import {
   finishMailBatch,
@@ -194,14 +195,24 @@ function groupByMailId<T extends { readonly mailId: MailId }>(
   return grouped;
 }
 
-export function openBundleMailsOf(environmentId: EnvironmentId, bundleId: string) {
+export const isBundleMailTheirs = ({ status }: Pick<MailDetail, "status">): boolean =>
+  status.state === "open" || status.state === "delayed";
+
+export function openBundleMailsOf(
+  environmentId: EnvironmentId,
+  bundleId: string,
+  evenIfPutOff: ReadonlySet<MailId> = new Set(),
+) {
   const view = Option.getOrNull(
     AsyncResult.value(appAtomRegistry.get(mailboxEnvironment.mailbox(environmentId))),
   );
   if (view === null) return [];
-  return mailQueue(view.mails).filter(
+  const putOff = view.mails.filter(
+    ({ id, status }) => status.state === "delayed" && evenIfPutOff.has(id),
+  );
+  return [...mailQueue(view.mails), ...putOff].filter(
     (mail) =>
-      mail.status.state === "open" &&
+      isBundleMailTheirs(mail) &&
       mail.bundle?.id === bundleId &&
       !mailIsMoney(mail) &&
       mail.origin.claimed.origin !== "t3",
@@ -238,7 +249,7 @@ export function writeLoadedBundleSharedText({
   }> = [];
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
-    if (row.detail !== null && row.detail.status.state === "open") {
+    if (row.detail !== null && isBundleMailTheirs(row.detail)) {
       loaded.push({ mailId: row.mailId, detail: row.detail, index });
     }
   }
@@ -264,35 +275,6 @@ export function writeLoadedBundleSharedText({
   return { ok: true, writtenIds: loaded.map(({ mailId }) => mailId) };
 }
 
-export function toastUnsavedBundleWords({
-  title,
-  text,
-  copyLabel,
-}: {
-  readonly title: string;
-  readonly text: string;
-  readonly copyLabel: string;
-}): void {
-  const toastId = toastManager.add(
-    stackedThreadToast({
-      type: "warning",
-      title,
-      description: text,
-      timeout: 0,
-      actionProps: {
-        children: copyLabel,
-        onClick: () => {
-          void navigator.clipboard
-            ?.writeText(text)
-            .then(() => toastManager.close(toastId))
-            .catch(() => undefined);
-        },
-      },
-      data: { fullDescription: true },
-    }),
-  );
-}
-
 export type MailBundleControl = ReturnType<typeof useMailBundle>;
 
 export function useMailBundle(
@@ -304,6 +286,7 @@ export function useMailBundle(
   const m = useMessages();
   const attachFiles = useAttachMailFiles();
   const toastUnclear = useToastUnclearMailSend(true);
+  const toastLeftBeforeSending = useToastLeftBeforeSending();
   const registry = useContext(RegistryContext);
   const mailIds = bundle.mails.map(({ id }) => id);
   const mailIdsKey = JSON.stringify([environmentId, mailIds]);
@@ -363,7 +346,7 @@ export function useMailBundle(
       remaining.some(({ id }) => !syncedMailIdsRef.current.has(id)) &&
       !isAnyMailSending(environmentId, mailIds)
     ) {
-      toastUnsavedBundleWords({
+      toastUnsavedWords({
         title: gt`Couldn't keep shared reply`,
         text: unsaved,
         copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
@@ -1125,16 +1108,10 @@ export function useMailBundle(
       text: string,
       mode: "normal" | "yes_all" = "normal",
       snapshot?: BundleSendSnapshot,
-      offscreenSaved = true,
+      offscreenSaved: boolean = true,
     ) => {
       if (!mountedRef.current) {
-        toastManager.add({
-          type: "info",
-          title: gt`Nothing was sent`,
-          description: offscreenSaved
-            ? gt`You left "${{ bundle: bundle.title }}" before dictation finished. Your words were kept in the draft.`
-            : gt`You left "${{ bundle: bundle.title }}" before dictation finished.`,
-        });
+        toastLeftBeforeSending({ title: bundle.title, areWordsKept: offscreenSaved });
         return;
       }
       if (!canReply || awayReason !== null || uploads.length > 0) return;

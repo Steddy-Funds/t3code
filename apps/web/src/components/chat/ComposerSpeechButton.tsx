@@ -81,6 +81,7 @@ type SpeechControlsProps = {
   state: VoiceInputState;
   rawAudio?: boolean | undefined;
   shortcutLabel?: string | null | undefined;
+  fieldName?: string | undefined;
   disabled?: boolean | undefined;
   /** Compact matches the `xs` buttons beside text-field editors. */
   size?: "default" | "compact" | undefined;
@@ -141,7 +142,7 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
           type="button"
           size={props.size === "compact" ? "icon-xs" : "icon-sm"}
           variant="ghost"
-          aria-label={label}
+          aria-label={props.fieldName === undefined ? label : `${label}: ${props.fieldName}`}
           aria-busy={!idle && !recording ? true : undefined}
           aria-disabled={!idle && !recording ? true : undefined}
           disabled={idle && props.disabled}
@@ -195,7 +196,6 @@ export function ComposerSpeechControls(
         errorAction={props.state.errorAction}
         errorCode={props.state.errorCode}
         disabled={props.disabled ?? false}
-        cancelShortcutLabel="Esc"
         onRetry={props.onStart}
         onDismiss={props.onCancel}
       />
@@ -354,7 +354,6 @@ export function ComposerSpeechNotice(props: {
         errorAction={props.state.errorAction}
         errorCode={props.state.errorCode}
         disabled={props.disabled ?? false}
-        cancelShortcutLabel="Esc"
         onRetry={props.onStart}
         onDismiss={props.onCancel}
       />

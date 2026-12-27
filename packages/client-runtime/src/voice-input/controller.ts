@@ -406,6 +406,10 @@ export class VoiceInputController {
     return this.state;
   }
 
+  get hasRecordingToRetry(): boolean {
+    return this.retryRecording !== null;
+  }
+
   async start(): Promise<void> {
     if (this.state.phase !== "idle" && this.state.phase !== "error") return;
     const initiatingDraft = this.dependencies.readDraft();

@@ -44,14 +44,15 @@ import {
 } from "../../ui/menu";
 import { Spinner } from "../../ui/spinner";
 import { stackedThreadToast, toastManager } from "../../ui/toast";
+import { toastUnsavedWords } from "../mailDictation";
 import { MailIcon } from "../MailIcon";
 import { bundleVoiceOwnerKey } from "./mailBundle.logic";
 import {
   type BundleCommentEntry,
   type BundleFileEntry,
+  isBundleMailTheirs,
   type MailBundleControl,
   openBundleMailsOf,
-  toastUnsavedBundleWords,
   writeLoadedBundleSharedText,
 } from "./useMailBundle";
 
@@ -119,13 +120,14 @@ export function MailBundleComposer({
       const detail = appAtomRegistry.getNodes().has(cacheAtom)
         ? Option.getOrNull(AsyncResult.value(appAtomRegistry.get(atom)))
         : null;
-      return detail !== null && detail.status.state === "open" ? [{ mailId: mail.id, detail }] : [];
+      return detail !== null && isBundleMailTheirs(detail) ? [{ mailId: mail.id, detail }] : [];
     });
 
   const bundleOwnerKey = bundleVoiceOwnerKey(environmentId, bundle.id);
   const speech = useTextFieldSpeech({
     environmentId,
     ownerKey: hasLoadedOnce ? bundleOwnerKey : `${bundleOwnerKey}:loading`,
+    group: bundleOwnerKey,
     label: bundle.title,
     text: composerText,
     textareaRef,
@@ -135,7 +137,7 @@ export function MailBundleComposer({
       readStoredText: () => dictationSnapshotRef.current.sharedText,
       commitStoredText: (text) => {
         const { loadedMailIds, sharedText } = dictationSnapshotRef.current;
-        const openMails = openBundleMailsOf(environmentId, bundle.id);
+        const openMails = openBundleMailsOf(environmentId, bundle.id, loadedMailIds);
         const written = writeLoadedBundleSharedText({
           environmentId,
           previousShared: sharedText,
@@ -147,7 +149,7 @@ export function MailBundleComposer({
           dictationSnapshotRef.current = { loadedMailIds, sharedText: text };
           const writtenIds = new Set(written.writtenIds);
           if (text !== "" && openMails.some(({ id }) => !writtenIds.has(id))) {
-            toastUnsavedBundleWords({
+            toastUnsavedWords({
               title: gt`Couldn't keep shared reply`,
               text,
               copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
@@ -155,7 +157,7 @@ export function MailBundleComposer({
           }
           return;
         }
-        toastUnsavedBundleWords({
+        toastUnsavedWords({
           title:
             written.reason === "too_long"
               ? gt`Couldn't save dictated reply: too long for one message`
@@ -194,7 +196,8 @@ export function MailBundleComposer({
 
   const handleAction = (action: ComposerAction) => {
     if (action === doneAction) {
-      void control.finish(control.captureSendSnapshot());
+      const snapshot = control.captureSendSnapshot();
+      speech.submitAfterDictation(() => void control.finish(snapshot));
       return;
     }
     if (action === yesAllAction) {

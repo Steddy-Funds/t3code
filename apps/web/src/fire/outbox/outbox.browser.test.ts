@@ -388,3 +388,59 @@ it("acknowledges only durable captures, deduplicates consecutive screenshots, an
   expect(sent[0]!.attachments[0]).toMatchObject({ source });
   expect(readView(fireView(sent[0]!)!.payload)).toMatchObject({ inFront: false });
 });
+
+it("restores a deleted waiting message in place, with its capture, and never sends it while deleted", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const { transport, uploaded, sent } = connection();
+  const entry = await store.create(attic, view, capture);
+  await store.edit(entry.id, { text: "first" });
+  await store.fire(entry.id);
+  const order = store.record(entry.id)!.order;
+  await store.remove(entry.id);
+  expect(await deliverNext(store, transport, attic, signal)).toBe("idle");
+  expect(store.record(entry.id)?.entry.deletedAt).toBeDefined();
+  const next = await store.create(attic, view);
+  await store.edit(next.id, { text: "next" });
+  await store.fire(next.id);
+  await store.close();
+  const restart = disk.connect();
+  await restart.restore(entry.id);
+  await restart.refresh();
+  const restored = restart.record(entry.id)!;
+  expect(restored.order).toBe(order);
+  expect(restored.entry.deletedAt).toBeUndefined();
+  expect(await restored.entry.pictures[0]!.blob.text()).toBe("screen");
+  await deliverNext(restart, transport, attic, signal);
+  await deliverNext(restart, transport, attic, signal);
+  expect(sent.map((input) => input.commandId)).toEqual([
+    entry.input.commandId,
+    next.input.commandId,
+  ]);
+  expect(uploaded).toEqual(["Banking.png"]);
+});
+
+it("exposes a server refusal to the list and clears it only when editing or retrying", async () => {
+  await using disk = device();
+  const store = disk.connect();
+  const { transport, sent } = connection();
+  const entry = await store.create(attic, view);
+  await store.edit(entry.id, { text: "review" });
+  await store.fire(entry.id);
+  const refused = {
+    ...transport,
+    send: async () => {
+      throw new FireError({ reason: "refused", detail: "Attachment unavailable" });
+    },
+  };
+  expect(await deliverNext(store, refused, attic, signal)).toBe("stuck");
+  expect(store.all()[0]).toMatchObject({ sendError: "Attachment unavailable" });
+  expect(await deliverNext(store, transport, attic, signal)).toBe("idle");
+  await store.remove(entry.id);
+  const restored = await store.restore(entry.id);
+  expect(restored).toMatchObject({ sendError: "Attachment unavailable" });
+  await store.retry(entry.id);
+  expect(store.all()[0]).not.toHaveProperty("sendError");
+  expect(await deliverNext(store, transport, attic, signal)).toBe("sent");
+  expect(sent).toHaveLength(1);
+});

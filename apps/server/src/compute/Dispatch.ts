@@ -249,8 +249,13 @@ export function dispatches(
     });
     yield* environmentOf(authority);
     const onAnotherMachine = raw ? raw.environmentId !== ports.environmentId : false;
+    const mayUseApp = ({ foreign, orphaned, narrowed }: ComputeAuthority) =>
+      !foreign && !orphaned && !narrowed;
     const appVariables =
-      actor.kind === "thread" && processOperation(operation) && !onAnotherMachine
+      actor.kind === "thread" &&
+      processOperation(operation) &&
+      !onAnotherMachine &&
+      mayUseApp(authority)
         ? yield* ports.workspaces.appVariables(threadId, raw ? "this-machine" : "a-sandbox")
         : {};
     const shown = (result: ComputeDispatchResult) =>
@@ -316,7 +321,7 @@ export function dispatches(
           values = yield* readValues;
           const saved = yield* environmentOf(live.authority);
           const names = Object.keys(saved);
-          const environment = { ...appVariables, ...saved };
+          const environment = mayUseApp(live.authority) ? { ...appVariables, ...saved } : saved;
           const jobId = ComputeJobId.make(operationId);
           const now = yield* Clock.currentTimeMillis;
           const timeout =

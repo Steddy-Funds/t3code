@@ -54,6 +54,8 @@ export interface SandboxProvider {
   readonly label: string;
   /** Its sandboxes run on this host, so sending one a file is faster than having it download it. */
   readonly local: boolean;
+  /** Whether threads get a disk of their own in it, since it takes snapshots of the main one. */
+  readonly ownDisk?: boolean;
   /** Memory of each sandbox that jobs must leave free, whatever is free when its worker starts. */
   readonly ownMemoryBytes: number;
   /** Whether its client is on the host. The provider is not contacted. */

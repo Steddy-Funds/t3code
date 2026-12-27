@@ -59,15 +59,18 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
   );
   const edge = delegation({ ...authority, grants }, child, yield* Clock.currentTimeMillis);
   yield* written(yield* store.delegations.insert(edge));
-  const picked = above?.pickedAdapterId && { pickedAdapterId: above.pickedAdapterId };
+  const wishes = (above?.pickedAdapterId || above?.ownSandbox) && {
+    ...(above.pickedAdapterId && { pickedAdapterId: above.pickedAdapterId }),
+    ...(above.ownSandbox && { ownSandbox: above.ownSandbox }),
+  };
   if (!current || separate) {
-    if (picked)
+    if (wishes)
       yield* written(
         yield* store.bindings.insert({
           threadId: child.id,
           revision: 0,
           binding: null,
-          ...picked,
+          ...wishes,
         }),
       );
     return;
@@ -91,7 +94,7 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
   const status: ComputeBindingStatus = {
     threadId: child.id,
     revision: current.revision,
-    ...picked,
+    ...wishes,
     binding: {
       ...current,
       threadId: child.id,

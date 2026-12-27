@@ -31,7 +31,9 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
 import type { ComputeWorkerChannel } from "../ComputePorts.ts";
+import { OWN_DISK } from "../Core.ts";
 import { readManifest } from "../workspace/Manifest.ts";
+import { MAKE_OWN_DISK, NO_DISK } from "./Bootstrap.ts";
 import { makeFileHelper } from "./FileHelper.ts";
 import { files } from "./Files.ts";
 import { encodeFrame } from "./Frames.ts";
@@ -157,7 +159,10 @@ mount --bind "$2" /opt/t3-compute/node/bin
 printf '#!/bin/sh\necho ran as $(id -u)\n' > /opt/image/choom
 chmod 755 /opt/image/choom
 for at in home var/lib; do mount -t tmpfs t3 /$at; done
-mkdir -m 0700 /var/lib/t3-compute
+mount -t tmpfs -o size=256m,nr_inodes=8192 t3 /var/cache
+# Only the machine's own root may mount an image, so threads get the same folders without one.
+{ ${MAKE_OWN_DISK}} 2> /var/cache/said
+umask 022
 echo secret > /var/lib/t3-compute/secret
 printf '#!/bin/sh\necho skill ran as $(id -u)\n' > /opt/t3-compute/skills/run.sh
 chmod 755 /opt/t3-compute/skills/run.sh
@@ -863,10 +868,13 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
   it.effect.skipIf(!canBeRoot)("as root, keeps the threads in a sandbox apart", () =>
     Effect.gen(function* () {
       const { channel } = yield* rootWorker;
-      const [one, other] = ["t3-0000000a", "t3-0000000b"].map((name) =>
-        client(channel, `/home/${name}/project`),
-      );
-      assert(one && other);
+      // A T3 from before sandboxes had a disk for homes still asks for them where they were.
+      const [one, other, updated] = [
+        "/home/t3-0000000a",
+        `${OWN_DISK}/home/t3-0000000b`,
+        `${OWN_DISK}/home/t3-0000000a`,
+      ].map((home) => client(channel, `${home}/project`));
+      assert(one && other && updated);
       const output = Effect.fn(function* (thread: typeof one, command: string) {
         const { status } = yield* thread.exec(`{ ${command}; } 2>&1`);
         assert(status.state === "exited");
@@ -877,7 +885,15 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         { concurrency: 2 },
       );
       assert.equal(mine, "t3-0000000a\n/home/t3-0000000a t3-0000000a\n");
-      assert.equal(theirs, "t3-0000000b\n/home/t3-0000000b t3-0000000b\n");
+      assert.equal(theirs, `t3-0000000b\n${OWN_DISK}/home/t3-0000000b t3-0000000b\n`);
+      assert.equal(
+        yield* output(updated, "id -un; echo $HOME; stat -c '%U %a' ~"),
+        `t3-0000000a\n${OWN_DISK}/home/t3-0000000a\nt3-0000000a 700\n`,
+      );
+      assert.equal(
+        yield* output(other, `grep -x "${NO_DISK}" /var/cache/said; ls /var/cache`),
+        `${NO_DISK}\nsaid\nt3\nt3.lock\n`,
+      );
 
       const service = { kind: "service", cwd: one.root, port: 4311 } as const;
       const command = "echo $$ > pid; exec sleep 60";
@@ -934,19 +950,26 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.deepInclude(yield* channel.request(one.message(publish)), { content: "secret\n" });
       assert.equal((yield* Effect.flip(channel.request(other.message(publish)))).reason, "roots");
 
-      yield* output(other, `ln -s ${one.root}/a.txt link; echo x > b.txt`);
+      yield* output(
+        other,
+        `ln -s ${one.root}/a.txt link; echo x > b.txt; mkdir ../keep; echo plan > ../keep/plan.md`,
+      );
+      assert.match(yield* output(one, `ls ${OWN_DISK}/home/t3-0000000b/keep`), /denied/i);
       const at = { workspaceId: ComputeWorkspaceId.make("other") };
       const captured = yield* channel.request(
         other.message({ kind: "capture", revision: 1, leaveOut: "unapproved" }, at),
       );
       assert(captured.kind === "manifest");
-      yield* output(other, "rm -r ../project");
+      yield* output(other, "rm -r ../project ../keep");
+      const { digest } = captured;
       yield* channel.request(
-        other.message({ kind: "restore", revision: 1, manifest: captured.digest }, at),
+        other.message({ kind: "restore", revision: 1, manifest: digest, kept: digest }, at),
       );
       assert.equal(yield* output(other, "stat -c %U b.txt; ls"), "t3-0000000b\nb.txt\n");
-
-      const { digest } = captured;
+      assert.equal(
+        yield* output(other, "stat -c %U ../keep; cat ../keep/plan.md; echo 2 > ../keep/b"),
+        "t3-0000000b\nplan\n",
+      );
       yield* channel.request(
         other.message({ kind: "attach", name: "note.txt", digest, sizeBytes: 1 }, at),
       );
@@ -1001,6 +1024,22 @@ while True:
         );
         return as;
       });
+      const free = Effect.gen(function* () {
+        const sampled = yield* channel.request(other.message({ kind: "sample" }));
+        assert(sampled.kind === "sample");
+        return sampled.sample.available.diskBytes;
+      });
+      const before = yield* free;
+      for (const [fill, undo] of [
+        ["head -c 1G /dev/zero > ../full", "rm ../full"],
+        ["mkdir ../many; for i in $(seq 9000); do : > ../many/$i || break; done", "rm -r ../many"],
+      ] as const) {
+        assert.include(yield* output(other, fill), "No space left on device");
+        assert.isBelow(yield* free, 1024 ** 2, fill);
+        yield* output(other, undo);
+        assert.isAbove(yield* free, before / 2, undo);
+      }
+
       const empty = { kind: "empty", saved: null } as const;
       yield* output(other, "rm -rf ../project");
       const unused = yield* copied("unused");
@@ -1012,7 +1051,7 @@ while True:
       yield* output(other, `echo own > a.txt; ln -s ${one.root} ../link`);
       const swap = `import ctypes
 libc = ctypes.CDLL(None)
-while True: libc.renameat2(-100, b"${other.root}", -100, b"/home/t3-0000000b/link", 2)`;
+while True: libc.renameat2(-100, b"${other.root}", -100, b"${OWN_DISK}/home/t3-0000000b/link", 2)`;
       yield* other.exec(`exec python3 -c '${swap}'`, { detached: true });
       const seen = yield* Effect.forEach(
         Array.from({ length: 200 }),

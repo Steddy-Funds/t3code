@@ -105,6 +105,7 @@ export class ComputeStore extends Context.Service<
       readonly forThread: (threadId: ThreadId) => Rows<ComputeGrant>;
       /** Those to the sandboxes the setting made, until they end. */
       readonly bySetting: (nowMs: number) => Rows<ComputeGrant>;
+      readonly withGuests: (nowMs: number) => Rows<ComputeGrant>;
       /** Those given with a start (`MachineAccess.startWithMachine`) whose run still waits for it. */
       readonly beforeStart: () => Rows<ComputeGrant>;
     };
@@ -257,6 +258,8 @@ export const make = Effect.gen(function* () {
     (d) => d.threadId,
   );
   const grants = table("compute_grants", "grant_id", ComputeGrant, (g) => g.grantId);
+  const bySetting = (now: number) => sql`json_extract(record_json, '$.issuer') = 'setting'
+    AND json_extract(record_json, '$.expiresAtMs') > ${now}`;
   const budget = table("compute_budgets", "budget_id", ComputeBudget, () => 1 as const);
   const operations = table(
     "compute_operations",
@@ -385,9 +388,18 @@ export const make = Effect.gen(function* () {
     grants: {
       ...grants.mutable,
       forThread: (id) => grants.select(sql`thread_id = ${id} ORDER BY rowid`),
-      bySetting: (now) =>
-        grants.select(sql`json_extract(record_json, '$.issuer') = 'setting'
-          AND json_extract(record_json, '$.expiresAtMs') > ${now}`),
+      bySetting: (now) => grants.select(bySetting(now)),
+      withGuests: (now) =>
+        grants.select(sql`${bySetting(now)} AND EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_threads AS thread
+          WHERE thread.thread_id IN (
+            SELECT compute_grants.thread_id
+            UNION ALL
+            SELECT b.thread_id FROM compute_bindings AS b
+            WHERE b.target_id = json_extract(compute_grants.record_json, '$.scope.target.targetId')
+              AND json_extract(b.record_json, '$.binding.target.generation') =
+                json_extract(compute_grants.record_json, '$.scope.target.generation')
+          ) AND json_extract(thread.payload_json, '$.guestShare.id') IS NOT NULL)`),
       beforeStart: () =>
         grants.select(sql`json_extract(record_json, '$.revokedAtMs') IS NULL AND grant_id IN (
           SELECT json_extract(given.record_json, '$.grantId') FROM compute_operations AS given

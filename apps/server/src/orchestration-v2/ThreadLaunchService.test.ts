@@ -1379,8 +1379,8 @@ it.effect("starts a thread with what a run started with, or says before it that 
   const sources: Array<unknown> = [];
   let kept = true;
   const compute = layerStarts(
-    ({ source }) => {
-      sources.push(source);
+    ({ source, fresh }) => {
+      sources.push({ source, fresh });
       return Effect.succeed({ adapterName: "Docker Sandboxes" });
     },
     undefined,
@@ -1413,7 +1413,10 @@ it.effect("starts a thread with what a run started with, or says before it that 
       place: "sandbox",
     });
     const { turnItems: shown } = yield* awaitRunStatus(threadId, "starting");
-    assert.deepEqual(sources, [{ commit: "a".repeat(40) }, { snapshotDigest: digest }]);
+    assert.deepEqual(sources, [
+      { source: { commit: "a".repeat(40) }, fresh: false },
+      { source: { snapshotDigest: digest }, fresh: true },
+    ]);
     assert.deepInclude(shown[0], { type: "user_message", fromRun: workspaceStrategy.fromRun });
 
     const elsewhere = ProjectId.make("project:elsewhere");

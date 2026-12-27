@@ -7,11 +7,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const GIB = 1024 ** 3;
 
-/**
- * Whether threads and tasks join a sandbox that runs for another one. Off until T3's worker needs
- * the same memory however many were there. Tests turn it on.
- */
-export const SHARING = { on: false };
+/** Whether threads and tasks join a sandbox that runs for another one. */
+export const SHARING = { on: true };
 
 /** The first time it is paid for. */
 export const FIRST_TTL_SECONDS = (4 * HOUR) / 1000;

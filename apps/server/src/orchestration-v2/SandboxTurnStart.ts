@@ -235,7 +235,8 @@ export const make = Effect.gen(function* () {
     }),
     /**
      * For a turn that found its sandbox ended or got no answer from it, which it then waits for. One
-     * that was cut off begins again by itself only where the sandbox may still run.
+     * that was cut off begins again by itself only where the sandbox may still run. One that waited
+     * already waits again only for a silent sandbox, which can answer for just a moment.
      */
     waitForNext: Effect.fn("SandboxTurnStart.waitForNext")(function* (
       projection: Projection,
@@ -243,7 +244,6 @@ export const make = Effect.gen(function* () {
       driver: Driver,
       code: ComputeFailureCode | undefined,
     ) {
-      if (isPrepared(projection, run)) return false;
       const { id: threadId } = projection.thread;
       const { connection, continues, continuesIfSilent, cannotContinue, ended } = yield* compute
         .binding({ kind: "thread", threadId }, { threadId })
@@ -253,7 +253,8 @@ export const make = Effect.gen(function* () {
         (connection === "connecting" || connection === "unreachable") &&
         continuesIfSilent !== undefined;
       if (!silent && !continues && !cannotContinue) return false;
-      if (run.restartContinuationOfRunId && !silent && ended?.silentSinceMs === undefined)
+      const wasSilent = silent || ended?.silentSinceMs !== undefined;
+      if (!wasSilent && (run.restartContinuationOfRunId || isPrepared(projection, run)))
         return false;
       return yield* wait(projection, run, driver, {
         place: "sandbox",

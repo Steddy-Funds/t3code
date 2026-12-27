@@ -264,6 +264,11 @@ function createGuard(view: Window) {
         )
       : undefined;
 
+  const noteLook = (now: number) => {
+    checkedAt = now;
+    if (!mayHaveLeft(now, focusedAt)) isAway(now);
+  };
+
   const leaveWhenAway = () => {
     const now = view.performance.now();
     const unwatched = loadingUnwatched(now);
@@ -406,6 +411,7 @@ function createGuard(view: Window) {
     frame.blur();
     entering = false;
     tookFocusAt = now;
+    noteLook(now);
     if (document.hasFocus()) focusFrame(frame);
     else frame.focus({ preventScroll: true });
   };
@@ -570,10 +576,10 @@ function createGuard(view: Window) {
           if (!page.frames.has(frame)) return;
           const now = view.performance.now();
           const unwatched = loadingUnwatched(now);
-          checkedAt = now;
+          noteLook(now);
           if (unwatched === page) makeWait(page);
           if (document.activeElement === frame) {
-            tookFocusAt = checkedAt;
+            tookFocusAt = now;
             focusFrame(frame);
           }
           afterPainting(() => {

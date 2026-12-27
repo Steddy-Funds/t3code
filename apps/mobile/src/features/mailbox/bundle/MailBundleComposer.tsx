@@ -280,8 +280,8 @@ export function MailBundleComposer(props: {
       source,
       existingCount: row.draft.files.length + row.uploads.length,
       maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
-      onSelectionPicked: () => {
-        releasePrep = beginMailUploadPrep({ environmentId, mailId });
+      onSelectionPicked: (count) => {
+        releasePrep = beginMailUploadPrep({ environmentId, mailId }, count);
       },
     })
       .then((picked) => {
@@ -301,8 +301,8 @@ export function MailBundleComposer(props: {
     return pickComposerFiles({
       existingCount: row.draft.files.length + row.uploads.length,
       maxBytes: maxUploadBytes,
-      onSelectionPicked: () => {
-        releasePrep = beginMailUploadPrep({ environmentId, mailId });
+      onSelectionPicked: (count) => {
+        releasePrep = beginMailUploadPrep({ environmentId, mailId }, count);
       },
     })
       .then((picked) => {
@@ -450,6 +450,25 @@ export function MailBundleComposer(props: {
             paddingVertical: Math.max(4, chrome.paddingVertical),
           }}
         >
+          {control.preparingCount > 0 ? (
+            <View
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLiveRegion="polite"
+              className="flex-row items-center gap-2 px-2 pb-1 pt-1.5"
+            >
+              <AppActivityIndicator size="small" colorClassName="accent-icon-muted" />
+              <Text textRole="caption" className="tabular-nums text-foreground-muted">
+                {gt`${plural(
+                  { count: control.preparingCount },
+                  {
+                    one: part`Preparing ${{ count: control.preparingCount }} file`,
+                    other: part`Preparing ${{ count: control.preparingCount }} files`,
+                  },
+                )}`}
+              </Text>
+            </View>
+          ) : null}
           {files.length + uploads.length > 0 ? (
             <ScrollView
               horizontal

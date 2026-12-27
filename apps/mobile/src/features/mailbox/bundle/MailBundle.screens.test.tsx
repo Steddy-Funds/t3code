@@ -3214,24 +3214,25 @@ describe("mobile mailbox bundles", () => {
     const solo = harness.add(makeMail({ title: "Solo mail", agent: "Gamma", body: "Solo" }));
     installBundleRpc(harness);
 
-    let finishCopy: (() => void) | null = null;
+    const finishCopies: Array<() => void> = [];
     const originalCopy = FileSystem.File.prototype.copy;
     vi.spyOn(FileSystem.File.prototype, "copy").mockImplementation(function (
       this: FileSystem.File,
       destination: FileSystem.Directory | FileSystem.File,
     ) {
       return new Promise<void>((resolve) => {
-        finishCopy = () => {
+        finishCopies.push(() => {
           void originalCopy.call(this, destination).then(resolve);
-        };
+        });
       });
     });
-    let finishUpload: ((result: Awaited<ReturnType<FileSystem.File["upload"]>>) => void) | null =
-      null;
+    const finishUploads: Array<
+      (result: Awaited<ReturnType<FileSystem.File["upload"]>>) => void
+    > = [];
     vi.spyOn(FileSystem.File.prototype, "upload").mockImplementation(
       () =>
         new Promise((resolve) => {
-          finishUpload = resolve;
+          finishUploads.push(resolve);
         }),
     );
 
@@ -3264,6 +3265,7 @@ describe("mobile mailbox bundles", () => {
     });
     await flush();
 
+    expect(dom.textContent).toContain("Preparing 1 file");
     expect(
       dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled"),
     ).toBe("true");
@@ -3274,14 +3276,15 @@ describe("mobile mailbox bundles", () => {
     expect(harness.replyCalls).toHaveLength(0);
 
     await act(async () => {
-      finishCopy?.();
+      finishCopies.shift()?.();
     });
     await flush();
+    expect(dom.textContent).not.toContain("Preparing 1 file");
     expect(
       dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled"),
     ).toBe("true");
     await act(async () => {
-      finishUpload?.({ status: 200, body: "", headers: {} });
+      finishUploads.shift()?.({ status: 200, body: "", headers: {} });
     });
     await flush();
     expect(
@@ -3312,6 +3315,13 @@ describe("mobile mailbox bundles", () => {
           size: 512,
           lastModified: Date.parse(AT),
         },
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000042.mp4",
+          name: "solo2.mp4",
+          mimeType: "video/mp4",
+          size: 512,
+          lastModified: Date.parse(AT),
+        },
       ],
     });
     await act(async () => {
@@ -3323,6 +3333,7 @@ describe("mobile mailbox bundles", () => {
     });
     await flush();
 
+    expect(dom.textContent).toContain("Preparing 2 files");
     expect(
       dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled"),
     ).toBe("true");
@@ -3333,11 +3344,18 @@ describe("mobile mailbox bundles", () => {
     expect(harness.replyCalls).toHaveLength(1);
 
     await act(async () => {
-      finishCopy?.();
+      finishCopies.shift()?.();
     });
     await flush();
     await act(async () => {
-      finishUpload?.({ status: 200, body: "", headers: {} });
+      finishCopies.shift()?.();
+    });
+    await flush();
+    expect(dom.textContent).not.toContain("Preparing 2 files");
+    await act(async () => {
+      while (finishUploads.length > 0) {
+        finishUploads.shift()?.({ status: 200, body: "", headers: {} });
+      }
     });
     await flush();
     await act(async () => {
@@ -3347,6 +3365,7 @@ describe("mobile mailbox bundles", () => {
     expect(harness.replyCalls).toHaveLength(2);
     expect(harness.replyCalls[1]!.mails[0]!.reply.files.map(({ name }) => name)).toEqual([
       "solo.mp4",
+      "solo2.mp4",
     ]);
   });
 

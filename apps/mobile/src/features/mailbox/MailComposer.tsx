@@ -12,7 +12,7 @@ import {
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { Image } from "expo-image";
-import { useGT, useMessages } from "gt-react-native";
+import { part, plural, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useRef, useState } from "react";
 import {
   Platform,
@@ -228,7 +228,8 @@ export function MailComposer(props: {
   };
 
   const editLocked = locked || voiceInput.sendPending;
-  const uploading = control.uploading === true || uploads.length > 0;
+  const preparingCount = control.preparingCount ?? 0;
+  const uploading = control.uploading === true || uploads.length > 0 || preparingCount > 0;
   const submitDisabled =
     sendLocked ||
     voiceInput.sendPending ||
@@ -242,8 +243,8 @@ export function MailComposer(props: {
       source,
       existingCount: files.length + uploads.length,
       maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
-      onSelectionPicked: () => {
-        releasePrep = beginMailUploadPrep(mailRef);
+      onSelectionPicked: (count) => {
+        releasePrep = beginMailUploadPrep(mailRef, count);
       },
     })
       .then((picked) => {
@@ -261,8 +262,8 @@ export function MailComposer(props: {
     return pickComposerFiles({
       existingCount: files.length + uploads.length,
       maxBytes: maxUploadBytes,
-      onSelectionPicked: () => {
-        releasePrep = beginMailUploadPrep(mailRef);
+      onSelectionPicked: (count) => {
+        releasePrep = beginMailUploadPrep(mailRef, count);
       },
     })
       .then((picked) => {
@@ -359,6 +360,25 @@ export function MailComposer(props: {
               paddingVertical: Math.max(4, chrome.paddingVertical),
             }}
           >
+            {preparingCount > 0 ? (
+              <View
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLiveRegion="polite"
+                className="flex-row items-center gap-2 px-2 pb-1 pt-1.5"
+              >
+                <AppActivityIndicator size="small" colorClassName="accent-icon-muted" />
+                <Text textRole="caption" className="tabular-nums text-foreground-muted">
+                  {gt`${plural(
+                    { count: preparingCount },
+                    {
+                      one: part`Preparing ${{ count: preparingCount }} file`,
+                      other: part`Preparing ${{ count: preparingCount }} files`,
+                    },
+                  )}`}
+                </Text>
+              </View>
+            ) : null}
             {files.length + uploads.length > 0 ? (
               <ScrollView
                 horizontal

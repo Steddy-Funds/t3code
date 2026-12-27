@@ -18636,5 +18636,6 @@
   "0e4b2d3b2f5a4cd8": "Option conservée. Réessayez pour récupérer vos mots, ou fermez pour l'ignorer.",
   "bf9d7a6c162c2b33": ["Terminez ou supprimez d'abord l'enregistrement dans « ", ["label"], " »"],
   "c78dc0538d1b2375": "Supprimer l'enregistrement",
-  "afd46d966ae7798d": "Connexion perdue avec la machine de transcription. Réessayez lorsqu’elle se reconnectera."
+  "afd46d966ae7798d": "Connexion perdue avec la machine de transcription. Réessayez lorsqu’elle se reconnectera.",
+  "fea1904136795847": [["count","plural",{"one":["Préparation de ",["count"]," fichier"],"other":["Préparation de ",["count"]," fichiers"]}]]
 }

@@ -915,11 +915,11 @@ export function useMailBundle(
     return { seq: blockerSeq, ...rawBlocker, mailIds: mailIdsForBlocker };
   })();
 
-  const uploading =
-    uploads.length > 0 ||
-    rows.some(
-      (row) => (preparingByMail[mailKey({ environmentId, mailId: row.summary.id })] ?? 0) > 0,
-    );
+  const preparingCount = rows.reduce(
+    (sum, row) => sum + (preparingByMail[mailKey({ environmentId, mailId: row.summary.id })] ?? 0),
+    0,
+  );
+  const uploading = uploads.length > 0 || preparingCount > 0;
   const isAllEmpty =
     rows.every((row) => isMailReplyEmpty(row.draft) && row.action === undefined) && !uploading;
   const takesDone =
@@ -1560,6 +1560,7 @@ export function useMailBundle(
     comments,
     files,
     uploads,
+    preparingCount,
     uploading,
     blocker,
     dismissBlocker: clearBlocker,

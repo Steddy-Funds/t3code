@@ -63,6 +63,7 @@ import {
   releaseMailUploadFiles,
   stopMailUpload,
   useIsMailUploading,
+  useMailPreparingCount,
   useMailUploads,
 } from "./mailUploads";
 import { useMailboxAway } from "./useMailboxAway";
@@ -118,6 +119,7 @@ export function useMailReply(
     if (draftRestored) resume();
   }, [draftRestored, resume]);
   const uploads = useMailUploads(ref);
+  const preparingCount = useMailPreparingCount(ref);
   const uploading = useIsMailUploading(ref);
   const sending = useIsMailSending(ref);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(ref.environmentId));
@@ -231,6 +233,7 @@ export function useMailReply(
     reply,
     isEmpty,
     uploads,
+    preparingCount,
     uploading,
     notice,
     dismissNotice: () => setNotice(null),

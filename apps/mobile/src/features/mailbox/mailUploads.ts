@@ -43,15 +43,16 @@ const uploadsOf = (ref: MailRef) => byMail[mailKey(ref)] ?? NONE;
 const EMPTY_BY_MAIL: Readonly<Record<string, ReadonlyArray<MailUpload>>> = {};
 const EMPTY_PREPARING: Readonly<Record<string, number>> = {};
 
-export function beginMailUploadPrep(ref: MailRef): () => void {
+export function beginMailUploadPrep(ref: MailRef, fileCount = 1): () => void {
+  const count = Math.max(1, fileCount);
   const key = mailKey(ref);
-  preparingByMail = { ...preparingByMail, [key]: (preparingByMail[key] ?? 0) + 1 };
+  preparingByMail = { ...preparingByMail, [key]: (preparingByMail[key] ?? 0) + count };
   notify();
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    const nextCount = (preparingByMail[key] ?? 1) - 1;
+    const nextCount = (preparingByMail[key] ?? count) - count;
     if (nextCount > 0) {
       preparingByMail = { ...preparingByMail, [key]: nextCount };
     } else {
@@ -89,6 +90,15 @@ export function useIsMailUploading(ref: MailRef): boolean {
     subscribeUploads,
     () => (byMail[key]?.length ?? 0) > 0 || (preparingByMail[key] ?? 0) > 0,
     () => false,
+  );
+}
+
+export function useMailPreparingCount(ref: MailRef): number {
+  const key = mailKey(ref);
+  return useSyncExternalStore(
+    subscribeUploads,
+    () => preparingByMail[key] ?? 0,
+    () => 0,
   );
 }
 

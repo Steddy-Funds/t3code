@@ -371,8 +371,8 @@ function BundleItemRowContent(props: {
       source,
       existingCount: row.draft.files.length + row.uploads.length,
       maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
-      onSelectionPicked: () => {
-        releasePrep = beginMailUploadPrep({ environmentId, mailId });
+      onSelectionPicked: (count) => {
+        releasePrep = beginMailUploadPrep({ environmentId, mailId }, count);
       },
     })
       .then((picked) => {
@@ -390,8 +390,8 @@ function BundleItemRowContent(props: {
     return pickComposerFiles({
       existingCount: row.draft.files.length + row.uploads.length,
       maxBytes: maxUploadBytes,
-      onSelectionPicked: () => {
-        releasePrep = beginMailUploadPrep({ environmentId, mailId });
+      onSelectionPicked: (count) => {
+        releasePrep = beginMailUploadPrep({ environmentId, mailId }, count);
       },
     })
       .then((picked) => {

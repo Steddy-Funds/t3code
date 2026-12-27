@@ -36,11 +36,14 @@ import { serverEnvironment } from "../../state/server";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { InspectorCloseContext } from "../layout/inspector-bar-store";
 import { MailBundleDetailsPane } from "./bundle/MailBundleDetailsPane";
+import { MailBundleRow } from "./bundle/MailBundleRow";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
+import { MailboxScreen } from "./MailboxScreen";
 import { mailboxStateAtom, type MailboxState } from "./mailboxState";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailComposer } from "./MailComposer";
 import { MailDetailsPane } from "./MailDetailsPane";
+import { MailIcon } from "./MailIcon";
 import { MailFiles, MailViewportProvider, planPictureGroups } from "./MailPictures";
 import { useMailPins, type MailPins } from "./MailPins";
 import { MailPinsProvider } from "./MailPinsProvider";
@@ -599,5 +602,92 @@ describe("MailDetailsPane and MailBundleDetailsPane", () => {
     );
     expect(headerButtons().left).toEqual([]);
     expect(headerButtons().right.map((item) => item.label)).toEqual(["Close inspector"]);
+  });
+});
+
+describe("mailbox VoiceOver labels and hidden decorative views", () => {
+  it("reads bundle title and count without listing 100 senders, hides avatar letters, and omits Error from the waiting banner", async () => {
+    const senders = Array.from({ length: 100 }, (_, i) => `Agent ${i + 1}`);
+    const mails = senders.map((client, i) => ({
+      id: MailId.make(`00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`),
+      revision: 1,
+      kind: "question" as const,
+      status: { state: "open" as const },
+      title: `Ask ${i + 1}`,
+      sentAt: AT,
+      queuedAt: AT,
+      opened: false,
+      questionCount: 1,
+      fileCount: 0,
+      origin: {
+        arrivedOver: { via: "this_machine" as const, machine: "desk" },
+        claimed: {
+          environmentId: ENV,
+          machine: "desk",
+          origin: "internal" as const,
+          client,
+        },
+      },
+    }));
+
+    const bundleDom = await renderNode(
+      <MailBundleRow
+        bundle={{
+          id: "bundle-100",
+          title: "Quarterly review",
+          leadMailId: mails[0]!.id,
+          mails: mails as never,
+          senders,
+          queuedAt: AT,
+          opened: false,
+        }}
+        isOpen={false}
+        sidebar={false}
+        onPress={vi.fn()}
+      />,
+    );
+    const bundleRow = bundleDom.querySelector<HTMLElement>('[role="button"]');
+    expect(bundleRow?.getAttribute("aria-label")).toContain("Quarterly review");
+    expect(bundleRow?.getAttribute("aria-label")).toContain("100 asks");
+    expect(bundleRow?.getAttribute("aria-label")).not.toContain("Agent 1");
+    expect(bundleRow?.getAttribute("aria-label")).not.toContain("Agent 100");
+    expect(bundleDom.querySelector('[aria-hidden="true"]')).not.toBeNull();
+
+    const iconDom = await renderNode(<MailIcon icon={null} origin={origin} size={24} />);
+    const hiddenAvatar = iconDom.querySelector('[aria-hidden="true"]');
+    expect(hiddenAvatar).not.toBeNull();
+    expect(hiddenAvatar?.textContent).toBeTruthy();
+
+    const crowdMails = Array.from({ length: 21 }, (_, i) => ({
+      id: MailId.make(`00000000-0000-4000-9000-${String(i + 1).padStart(12, "0")}`),
+      revision: 1,
+      kind: "question" as const,
+      status: { state: "open" as const },
+      title: `Waiting ${i + 1}`,
+      sentAt: AT,
+      queuedAt: AT,
+      opened: false,
+      questionCount: 0,
+      fileCount: 0,
+      origin,
+    }));
+    const mailboxRegistry = makeRegistry({
+      state: "ready",
+      environmentId: ENV,
+      name: "desk",
+      away: null,
+      view: {
+        mails: crowdMails as never,
+        counts: { open: 21, delayed: 0, closed: 0 },
+        hasMoreClosed: false,
+        icons: {},
+      } as unknown as MailboxView,
+    });
+    const listDom = await renderNode(<MailboxScreen />, mailboxRegistry);
+    const banner = listDom.querySelector<HTMLElement>('[role="text"][aria-live="polite"]');
+    expect(banner).not.toBeNull();
+    expect(banner?.getAttribute("aria-label")).toContain("21 waiting");
+    expect(banner?.getAttribute("aria-label")).not.toContain("Error");
+    expect(banner?.querySelector('[aria-hidden="true"]')).not.toBeNull();
   });
 });

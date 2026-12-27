@@ -2187,4 +2187,31 @@ describe("mobile mailbox dictation", () => {
       audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
     }
   });
+
+  it("announces double tap to cancel on the Preparing dictation button and cancels on press", async () => {
+    const onStart = vi.fn();
+    const onStop = vi.fn();
+    const onCancel = vi.fn();
+
+    const dom = await renderNode(
+      <ComposerDictationButton
+        state={{ phase: "preparing", ownerKey: "mail:prep", error: null, errorCode: null }}
+        statusLabel="Preparing"
+        isAvailable
+        onStart={onStart}
+        onStop={onStop}
+        onCancel={onCancel}
+      />,
+    );
+
+    const button = dom.querySelector<HTMLElement>('[aria-label="Preparing"]');
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute("aria-description")).toBe("Double tap to cancel");
+    expect(button?.getAttribute("aria-disabled")).toBe("false");
+
+    await click(button);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onStart).not.toHaveBeenCalled();
+    expect(onStop).not.toHaveBeenCalled();
+  });
 });

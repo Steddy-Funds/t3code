@@ -171,7 +171,8 @@ function VoiceActionButton(props: {
   const { scale } = useAndroidControlSizing();
   const gt = useGT();
   const loading = props.loading === true;
-  const touchIcon = useRef<AppSymbolName | null>(null);
+  const pressKey = loading ? "loading" : props.icon;
+  const touchIcon = useRef<AppSymbolName | "loading" | null>(null);
   const iconSize = Math.round(
     (props.size === "large" ? 24 : props.size === "compact" ? 16 : 20) * scale,
   );
@@ -179,6 +180,7 @@ function VoiceActionButton(props: {
   return (
     <Pressable
       accessibilityLabel={props.accessibilityLabel}
+      accessibilityHint={loading && props.onCancel ? gt`Double tap to cancel` : undefined}
       accessibilityRole="button"
       accessibilityState={{ busy: props.loading, disabled: props.disabled && !loading }}
       className={cn(
@@ -196,12 +198,16 @@ function VoiceActionButton(props: {
       onLongPress={props.onCancel}
       disabled={props.disabled && !loading}
       onTouchStart={() => {
-        touchIcon.current = props.disabled ? null : props.icon;
+        touchIcon.current = props.disabled && !(loading && props.onCancel) ? null : pressKey;
       }}
       onPress={(event) => {
         // Keep the native button focused, but never let a cancelled Stop gesture start the mic.
-        if (typeof event.nativeEvent.identifier === "number" && touchIcon.current !== props.icon)
+        if (typeof event.nativeEvent.identifier === "number" && touchIcon.current !== pressKey)
           return;
+        if (loading && props.onCancel) {
+          props.onCancel();
+          return;
+        }
         if (!props.disabled) props.onPress();
       }}
       style={{ opacity: props.disabled && !props.loading ? 0.4 : 1 }}
@@ -280,7 +286,7 @@ export function ComposerDictationError(props: {
 
 /**
  * Single-slot dictation button: mic when idle or errored, stop while recording,
- * and a non-tappable spinner while preparing or finishing.
+ * and a spinner that cancels on tap while preparing or finishing.
  */
 export function ComposerDictationButton(props: {
   readonly size?: "compact" | "regular" | "large";

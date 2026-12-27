@@ -18328,5 +18328,6 @@
       { "one": ["Förbereder ", ["count"], " fil"], "other": ["Förbereder ", ["count"], " filer"] }
     ]
   ],
-  "09db2d15c204678b": "En annan inspelning pågår redan."
+  "09db2d15c204678b": "En annan inspelning pågår redan.",
+  "6aa142c28fc9586c": "Tryck två gånger för att avbryta"
 }

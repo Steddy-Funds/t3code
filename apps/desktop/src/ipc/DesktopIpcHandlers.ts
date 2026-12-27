@@ -1,3 +1,4 @@
+import * as FirePanel from "./methods/firePanel.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
 
@@ -210,6 +211,11 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(identityGetLocalRoster);
   yield* ipc.handle(pasteAsText);
   yield* ipc.handle(revealWindow);
+  yield* ipc.handle(FirePanel.allowFirePanel);
+  yield* ipc.handle(FirePanel.showFirePanel);
+  yield* ipc.handle(FirePanel.resizeFirePanel);
+  yield* ipc.handle(FirePanel.hideFirePanel);
+  yield* ipc.handle(FirePanel.getFireFrontmostState);
   yield* ipc.handle(allowThreadPopout);
   yield* ipc.handle(revealThreadPopout);
   yield* ipc.handle(syncHtmlFullscreen);

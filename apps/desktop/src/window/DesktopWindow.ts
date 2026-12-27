@@ -1245,6 +1245,7 @@ export const make = Effect.gen(function* () {
     }
 
     window.on("closed", () => {
+      reportMailPresence("close");
       closeThreadPopouts();
       if (!backendHasStarted) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
@@ -1402,9 +1403,7 @@ export const make = Effect.gen(function* () {
       .trim()
       .slice(0, 128) || "Desktop";
   const reportMailPresence = yield* watchMailPresence((active) =>
-    dispatchRendererEvent(MAIL_PRESENCE_CHANNEL, { name, active }, { reveal: false }).pipe(
-      Effect.ignoreCause,
-    ),
+    dispatchRendererEvent(MAIL_PRESENCE_CHANNEL, { name, active }, { reveal: false }),
   );
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   yield* powerMonitor.onSimpleEvent("resume", () => {

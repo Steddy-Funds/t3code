@@ -8,7 +8,9 @@ import { assert, describe, it } from "@effect/vitest";
 import { MailApnsKey } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
@@ -36,11 +38,12 @@ interface Request {
   readonly payload: unknown;
 }
 
-type Response = "drop" | { readonly status: number; readonly reason?: string };
+type Response = "drop" | "hang" | { readonly status: number; readonly reason?: string };
 
 const fixtureApns = Effect.fnUntraced(function* (...responses: ReadonlyArray<Response>) {
   const requests: Request[] = [];
   const hosts: string[] = [];
+  const received = yield* Queue.unbounded<number>();
   const server = NodeHttp2.createSecureServer({ cert, key: fixture("localhost-key.pem") });
   server.on("stream", (stream, headers) => {
     let body = "";
@@ -50,7 +53,9 @@ const fixtureApns = Effect.fnUntraced(function* (...responses: ReadonlyArray<Res
     });
     stream.on("end", () => {
       requests.push({ headers, payload: JSON.parse(body) });
+      Queue.offerUnsafe(received, requests.length);
       const response = responses[requests.length - 1] ?? { status: 200 };
+      if (response === "hang") return;
       if (response === "drop") {
         stream.session?.destroy();
         return;
@@ -90,7 +95,7 @@ const fixtureApns = Effect.fnUntraced(function* (...responses: ReadonlyArray<Res
     privateKey: privateKey.export({ format: "pem", type: "pkcs8" }),
   });
   yield* apns.setKey(key);
-  return { requests, hosts, apns, key, publicKey, start };
+  return { requests, hosts, received, apns, key, publicKey, start };
 });
 
 const jwt = (request: Request) => String(request.headers.authorization).replace(/^bearer /, "");
@@ -189,6 +194,35 @@ describe("mail to Apple over HTTP/2", () => {
       assert.strictEqual(yield* send, "failed");
       assert.lengthOf(requests, 5);
     }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("discards an HTTP/2 session that accepts a request and never answers it", () =>
+    Effect.gen(function* () {
+      const { apns, hosts, received } = yield* fixtureApns("hang");
+      const sending = yield* apns.send(phone, alert, Effect.succeed(true)).pipe(Effect.forkChild);
+      assert.strictEqual(yield* Queue.take(received), 1);
+      yield* TestClock.adjust("11 seconds");
+      assert.strictEqual(yield* Fiber.join(sending), "sent");
+      assert.lengthOf(hosts, 2);
+    }).pipe(Effect.scoped, Effect.provide(layerMachine)),
+  );
+
+  it.effect("ends retries after four alert attempts and never retries a stale badge", () =>
+    Effect.gen(function* () {
+      const { apns, requests, received } = yield* fixtureApns("hang", "hang", "hang", "hang", {
+        status: 429,
+      });
+      const sending = yield* apns.send(phone, alert, Effect.succeed(true)).pipe(Effect.forkChild);
+      for (const delay of [11, 12, 14, 10]) {
+        yield* Queue.take(received);
+        yield* TestClock.adjust(delay * 1000);
+      }
+      assert.strictEqual(yield* Fiber.join(sending), "failed");
+      assert.lengthOf(requests, 4);
+      const badge = { badge: 1, clearedMailIds: [mailId] };
+      assert.strictEqual(yield* apns.send(phone, badge, Effect.succeed(true)), "failed");
+      assert.lengthOf(requests, 5);
+    }).pipe(Effect.scoped, Effect.provide(layerMachine)),
   );
 
   it.live.each<Response>([{ status: 429, reason: "TooManyRequests" }, "drop"])(

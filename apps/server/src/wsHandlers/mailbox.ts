@@ -1,4 +1,5 @@
 import {
+  AuthSettingsWriteScope,
   type MailboxLogoInput,
   type MailDetail,
   type MailSaveDraftInput,
@@ -28,10 +29,12 @@ const mailNamesLogoDomain = (detail: MailDetail, domain: string): boolean => {
   );
 };
 
-type Session = Pick<EnvironmentAuth.AuthenticatedSession, "sessionId">;
+type Session = Pick<EnvironmentAuth.AuthenticatedSession, "sessionId" | "scopes">;
 
 export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (session: Session) {
   const mailbox = yield* Mailbox.Mailbox;
+  const socket = Symbol();
+  yield* Effect.addFinalizer(() => mailbox.devices.disconnect(socket));
   const push = yield* MailPush.MailPush;
   const logoIcons = yield* LogoIcons.LogoIcons;
 
@@ -69,9 +72,12 @@ export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (sessio
     [WS_METHODS.mailboxPushSubscribe]: (input) => push.subscribe(session.sessionId, input),
     [WS_METHODS.mailboxPushUnsubscribe]: (input) => push.unsubscribe(input),
     [WS_METHODS.mailboxRegisterDevice]: (input) =>
-      mailbox.devices.register(session.sessionId, input),
+      mailbox.devices.register(session.sessionId, input, {
+        socket,
+        canManage: session.scopes.includes(AuthSettingsWriteScope),
+      }),
     [WS_METHODS.mailboxDesktopPresence]: (input) =>
-      mailbox.devices.presence(session.sessionId, input),
+      mailbox.devices.presence(session.sessionId, input, socket),
     [WS_METHODS.mailboxSetDeviceEnabled]: mailbox.devices.setEnabled,
     [WS_METHODS.mailboxRemoveDevice]: mailbox.devices.remove,
     [WS_METHODS.mailboxSetApnsKey]: mailbox.devices.setApnsKey,

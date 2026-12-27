@@ -11,6 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as MailApns from "./MailApns.ts";
+import type { Mailbox } from "./Mailbox.ts";
 import {
   at,
   colour,
@@ -115,7 +116,282 @@ const registered = Effect.gen(function* () {
   return { ...kit, ...services, devices };
 });
 
+const offers = Effect.fnUntraced(function* (mailbox: Mailbox["Service"]) {
+  yield* TestClock.adjust(1);
+  return (yield* snapshotWhere(mailbox, () => true)).notifications?.desktopNotices ?? [];
+});
+
+const showOnDesk = Effect.fnUntraced(function* (mailbox: Mailbox["Service"]) {
+  const list = (yield* offers(mailbox)).filter(({ deviceId }) => deviceId === desktop.id);
+  assert.isNotEmpty(list);
+  yield* mailbox.devices.presence(desktopSession, {
+    ...desktop,
+    shown: list.map(({ eventId }) => eventId),
+  });
+});
+
 describe("mail delivery through the apps", () => {
+  it.effect("clears another phone while the first is still waiting on Apple", () =>
+    Effect.gen(function* () {
+      const { start } = yield* setup;
+      const received: MailApns.PhoneNotice[] = [];
+      const { mailbox, arrivals } = yield* start((target, notice) =>
+        target.id === phone.id
+          ? Effect.never
+          : Effect.sync(() => {
+              received.push(notice);
+              return "sent" as const;
+            }),
+      );
+      yield* mailbox.devices.register(phoneSession, phone);
+      yield* mailbox.devices.register(otherSession, otherPhone);
+      yield* arrivals.deliver(letter());
+      yield* untilMailIs(mailbox, "open");
+      yield* TestClock.adjust("1 second");
+      assert.lengthOf(received, 1);
+      yield* mailbox.opened(opened);
+      yield* TestClock.adjust("3 seconds");
+      assert.deepStrictEqual(received.slice(1), [{ badge: 1, clearedMailIds: [mailId] }]);
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("coalesces badge changes behind a slow clear without delaying other phones", () =>
+    Effect.gen(function* () {
+      const { start } = yield* setup;
+      const release = yield* Deferred.make<void>();
+      const delivered: Array<{ id: string; badge: number }> = [];
+      const { mailbox, arrivals } = yield* start((target, notice) =>
+        Effect.gen(function* () {
+          if (!("mailId" in notice)) {
+            delivered.push({ id: target.id, badge: notice.badge });
+            if (target.id === phone.id && notice.clearedMailIds.length)
+              yield* Deferred.await(release);
+          }
+          return "sent" as const;
+        }),
+      );
+      yield* mailbox.devices.register(phoneSession, phone);
+      yield* mailbox.devices.register(otherSession, otherPhone);
+      yield* arrivals.deliver(letter());
+      yield* untilMailIs(mailbox, "open");
+      yield* TestClock.adjust("1 second");
+      yield* mailbox.opened(opened);
+      yield* TestClock.adjust("3 seconds");
+      assert.lengthOf(delivered, 2);
+      yield* mailbox.done(done);
+      yield* TestClock.adjust("3 seconds");
+      assert.deepStrictEqual(delivered.slice(2), [{ id: otherPhone.id, badge: 0 }]);
+      yield* mailbox.undo({ mails: [{ mailId, messageId: null }] });
+      yield* Deferred.succeed(release, undefined);
+      yield* TestClock.adjust("3 seconds");
+      assert.deepStrictEqual(delivered.slice(3), [{ id: otherPhone.id, badge: 1 }]);
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("receipts prove presentation only on an assigned desktop, and outlive a restart", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals, pushes, devices, start, stop } = yield* registered;
+      yield* devices.register(otherSession, { ...secondDesk, active: false });
+      yield* arrivals.deliver(letter());
+      yield* untilMailIs(mailbox, "open");
+      const offered = yield* offers(mailbox);
+      assert.deepStrictEqual(
+        offered.map(({ deviceId }) => deviceId),
+        [desktop.id],
+      );
+      const eventId = offered[0]!.eventId;
+      const shown = [eventId, eventId + 10, eventId];
+      yield* devices.presence(otherSession, { id: secondDesk.id, active: false, shown });
+      assert.deepStrictEqual(yield* offers(mailbox), offered);
+      yield* devices.presence(desktopSession, { ...desktop, shown });
+      yield* devices.presence(desktopSession, { ...desktop, shown });
+      const sql = yield* SqlClient.SqlClient;
+      assert.lengthOf(yield* sql`SELECT type FROM mailbox_event WHERE type = 'notified'`, 1);
+      yield* stop;
+      const fresh = yield* start();
+      yield* fresh.mailbox.devices.register(desktopSession, desktop);
+      yield* fresh.mailbox.devices.register(otherSession, { ...secondDesk, active: false });
+      yield* TestClock.adjust("31 seconds");
+      assert.isEmpty(yield* offers(fresh.mailbox));
+      assert.strictEqual(yield* Queue.size(pushes), 0);
+      yield* fresh.mailbox.devices.presence(desktopSession, away);
+      assert.strictEqual((yield* Queue.take(pushes)).id, phone.id);
+      yield* TestClock.adjust("1 second");
+      assert.lengthOf(yield* sql`SELECT type FROM mailbox_event WHERE type = 'notified'`, 1);
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("tries the next connected desktop when the active one fails to acknowledge", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals, devices, web } = yield* registered;
+      yield* devices.setEnabled({ id: phone.id, enabled: false });
+      yield* devices.register(otherSession, { ...secondDesk, active: false });
+      yield* arrivals.deliver(letter());
+      yield* untilMailIs(mailbox, "open");
+      const offered = yield* offers(mailbox);
+      assert.deepStrictEqual(
+        offered.map(({ deviceId }) => deviceId),
+        [desktop.id],
+      );
+      yield* TestClock.adjust("30 seconds");
+      assert.deepStrictEqual(
+        (yield* offers(mailbox)).map(({ deviceId }) => deviceId),
+        [secondDesk.id],
+      );
+      assert.strictEqual(yield* Queue.size(web), 0);
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("uses the socket for idle desktops and releases active mail on close", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals, pushes, devices } = yield* registered;
+      const socket = Symbol();
+      yield* devices.register(desktopSession, { ...desktop, active: false }, { socket });
+      yield* TestClock.adjust("2 minutes");
+      const state = (yield* snapshotWhere(mailbox, () => true)).notifications;
+      assert.deepStrictEqual(state?.devices[0], {
+        ...desktop,
+        active: false,
+        enabled: true,
+        connected: true,
+      });
+      yield* devices.presence(desktopSession, desktop, socket);
+      yield* arrivals.deliver(letter());
+      yield* untilMailIs(mailbox, "open");
+      yield* showOnDesk(mailbox);
+      yield* devices.disconnect(socket);
+      yield* TestClock.adjust(1);
+      assert.strictEqual(yield* Queue.size(pushes), 1);
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("releases the token of a revoked install before the next sweep", () =>
+    Effect.gen(function* () {
+      const { repo, devices, mailbox } = yield* registered;
+      yield* repo.revoke({ sessionId: phoneSession, revokedAt: yield* DateTime.now });
+      yield* devices.register(otherSession, { ...otherPhone, token: phone.token });
+      const state = (yield* snapshotWhere(mailbox, () => true)).notifications;
+      assert.deepStrictEqual(
+        state?.devices.map(({ id }) => id),
+        [desktop.id, otherPhone.id],
+      );
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("raises the phone badge again when Done is undone after the clear", () =>
+    Effect.gen(function* () {
+      const { pushes, start } = yield* setup;
+      const { mailbox, arrivals } = yield* start();
+      yield* mailbox.devices.register(phoneSession, phone);
+      yield* arrivals.deliver(letter());
+      yield* Queue.take(pushes);
+      yield* mailbox.done(done);
+      yield* TestClock.adjust("3 seconds");
+      assert.deepStrictEqual((yield* Queue.take(pushes)).notice, {
+        badge: 0,
+        clearedMailIds: [mailId],
+      });
+      yield* mailbox.undo({ mails: [{ mailId, messageId: null }] });
+      yield* TestClock.adjust("3 seconds");
+      assert.strictEqual(yield* Queue.size(pushes), 1);
+      assert.deepStrictEqual((yield* Queue.take(pushes)).notice, { badge: 1, clearedMailIds: [] });
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("keeps an unopened alert for an idle desktop when nobody accepted it", () =>
+    Effect.gen(function* () {
+      yield* sessions;
+      const first = yield* startMailboxWith({});
+      yield* first.arrivals.deliver(letter());
+      yield* untilMailIs(first.mailbox, "open");
+      yield* TestClock.adjust("1 second");
+      yield* first.stop;
+      const { mailbox } = yield* startMailboxWith({});
+      yield* mailbox.devices.register(desktopSession, { ...desktop, active: false });
+      const list = yield* offers(mailbox);
+      assert.deepStrictEqual(
+        list.map((each) => each.mailId),
+        [mailId],
+      );
+      yield* mailbox.devices.presence(desktopSession, { ...away, shown: [list[0]!.eventId] });
+      yield* mailbox.devices.presence(desktopSession, desktop);
+      assert.isEmpty(yield* offers(mailbox));
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("offers the mail to a connected idle desktop after Apple gives up", () =>
+    Effect.gen(function* () {
+      const { start, web } = yield* setup;
+      const { mailbox, arrivals } = yield* start(() => Effect.succeed("failed"));
+      yield* mailbox.devices.register(desktopSession, { ...desktop, active: false });
+      yield* mailbox.devices.register(phoneSession, phone);
+      yield* arrivals.deliver(letter());
+      yield* untilMailIs(mailbox, "open");
+      const state = yield* snapshotWhere(
+        mailbox,
+        ({ notifications }) => notifications?.desktopNotices?.length === 1,
+      );
+      assert.deepStrictEqual(
+        state.notifications?.desktopNotices?.map((each) => each.mailId),
+        [mailId],
+      );
+      assert.strictEqual(yield* Queue.size(web), 0);
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("gives an active desktop 30 seconds to report a successful presentation", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals, pushes } = yield* registered;
+      yield* arrivals.deliver(letter());
+      yield* untilMailIs(mailbox, "open");
+      yield* TestClock.adjust("29 seconds");
+      assert.strictEqual(yield* Queue.size(pushes), 0);
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(yield* Queue.size(pushes), 1);
+      assert.isEmpty(yield* offers(mailbox));
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("holds a new pending notice after restart until a known desktop reports", () =>
+    Effect.gen(function* () {
+      const { stop, start, pushes } = yield* registered;
+      yield* stop;
+      const { mailbox, arrivals } = yield* start();
+      yield* arrivals.deliver(letter());
+      yield* untilMailIs(mailbox, "open");
+      yield* TestClock.adjust("89 seconds");
+      assert.strictEqual(yield* Queue.size(pushes), 0);
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(yield* Queue.size(pushes), 1);
+      yield* mailbox.devices.presence(desktopSession, desktop);
+      assert.isEmpty(yield* offers(mailbox));
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("keeps sending later mail to another phone when one stops answering", () =>
+    Effect.gen(function* () {
+      const { start } = yield* setup;
+      const delivered: MailId[] = [];
+      const { mailbox, arrivals } = yield* start((target, notice) =>
+        target.id === phone.id
+          ? Effect.never
+          : Effect.sync(() => {
+              if ("mailId" in notice) delivered.push(notice.mailId);
+              return "sent" as const;
+            }),
+      );
+      yield* mailbox.devices.register(phoneSession, phone);
+      yield* mailbox.devices.register(otherSession, otherPhone);
+      yield* arrivals.deliver(letter());
+      yield* untilMailIs(mailbox, "open");
+      yield* TestClock.adjust("1 second");
+      yield* arrivals.deliver(letter(secondMail));
+      yield* untilMailIs(mailbox, "open", secondMail);
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(delivered, [mailId, secondMail]);
+    }).pipe(Effect.provide(machine)),
+  );
+
   it.effect("hands unopened mail to each phone once, only after the last desktop goes away", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals, pushes, devices, web } = yield* registered;
@@ -123,6 +399,11 @@ describe("mail delivery through the apps", () => {
       yield* devices.register(otherSession, otherPhone);
       yield* arrivals.deliver(letter());
       yield* untilMailIs(mailbox, "open");
+      assert.sameMembers(
+        (yield* offers(mailbox)).map(({ deviceId }) => deviceId),
+        [desktop.id, secondDesk.id],
+      );
+      yield* showOnDesk(mailbox);
       yield* devices.presence(desktopSession, away);
       yield* TestClock.adjust("30 seconds");
       assert.strictEqual(yield* Queue.size(pushes), 0);
@@ -148,6 +429,7 @@ describe("mail delivery through the apps", () => {
       const { mailbox, arrivals, pushes, devices } = yield* registered;
       yield* arrivals.deliver(letter());
       yield* untilMailIs(mailbox, "open");
+      yield* showOnDesk(mailbox);
       yield* TestClock.adjust("60 seconds");
       yield* devices.presence(desktopSession, desktop);
       yield* TestClock.adjust("89 seconds");
@@ -169,6 +451,7 @@ describe("mail delivery through the apps", () => {
         yield* devices.presence(desktopSession, away);
         yield* stop;
         const fresh = yield* start();
+        yield* fresh.mailbox.devices.presence(desktopSession, away);
         yield* fresh.arrivals.deliver(letter(secondMail));
         assert.deepStrictEqual((yield* Queue.take(pushes)).notice, {
           mailId: secondMail,
@@ -191,6 +474,7 @@ describe("mail delivery through the apps", () => {
       yield* TestClock.adjust("60 seconds");
       assert.strictEqual(yield* Queue.size(pushes), 0);
       yield* fresh.mailbox.devices.presence(desktopSession, desktop);
+      yield* showOnDesk(fresh.mailbox);
       yield* TestClock.adjust("60 seconds");
       assert.strictEqual(yield* Queue.size(pushes), 0);
       yield* fresh.mailbox.devices.presence(desktopSession, away);
@@ -267,15 +551,17 @@ describe("mail delivery through the apps", () => {
         assert.deepStrictEqual(listed, {
           hasApnsKey: true,
           devices: [
-            { ...desktop, active: false, enabled: true },
+            { ...desktop, active: false, enabled: true, connected: true },
             { id: phone.id, name: phone.name, kind: "iphone", hasToken: true, enabled: false },
           ],
+          desktopNotices: [],
         });
         yield* arrivals.deliver(letter());
         yield* untilMailIs(mailbox, "open");
         yield* TestClock.adjust("1 second");
         assert.strictEqual(yield* Queue.size(pushes), 0);
         assert.strictEqual(yield* Queue.size(web), 0);
+        yield* mailbox.opened(opened);
         yield* devices.setEnabled({ id: phone.id, enabled: true });
         yield* arrivals.deliver(letter(secondMail));
         const delivered = yield* Queue.take(pushes);
@@ -295,6 +581,7 @@ describe("mail delivery through the apps", () => {
       for (const id of [desktop.id, phone.id]) yield* devices.setEnabled({ id, enabled: false });
       yield* stop;
       yield* repo.revoke({ sessionId: desktopSession, revokedAt: yield* DateTime.now });
+      yield* repo.revoke({ sessionId: phoneSession, revokedAt: yield* DateTime.now });
       const interim = yield* start();
       yield* TestClock.adjust("1 second");
       yield* interim.stop;
@@ -349,29 +636,59 @@ describe("mail delivery through the apps", () => {
     }).pipe(Effect.provide(machine)),
   );
 
-  it.effect(
-    "drops revoked and expired sessions and restores web delivery when no device is enabled",
-    () =>
-      Effect.gen(function* () {
-        const { repo, mailbox, arrivals, devices, pushes, web } = yield* registered;
-        const sql = yield* SqlClient.SqlClient;
-        yield* repo.revoke({ sessionId: phoneSession, revokedAt: yield* DateTime.now });
-        yield* sql`UPDATE auth_sessions SET expires_at = ${at("10:00:01")} WHERE session_id = ${desktopSession}`;
-        yield* TestClock.adjust("1 minute");
-        yield* Effect.flip(devices.register(phoneSession, phone));
-        yield* Effect.flip(devices.presence(desktopSession, desktop));
-        yield* arrivals.deliver(letter());
-        assert.strictEqual(yield* Queue.take(web), mailId);
-        assert.deepStrictEqual(
-          (yield* snapshotWhere(mailbox, () => true)).notifications?.devices,
-          [],
-        );
-        assert.deepStrictEqual(yield* sql`SELECT id FROM mailbox_device`, []);
-        assert.strictEqual(yield* Queue.size(pushes), 0);
-      }).pipe(Effect.provide(machine)),
+  it.effect("keeps an expired phone until revocation or 60 days of silence", () =>
+    Effect.gen(function* () {
+      const { repo, stop, start, pushes } = yield* registered;
+      yield* stop;
+      yield* TestClock.adjust("14 days");
+      const next = yield* start();
+      yield* next.mailbox.devices.presence(desktopSession, away);
+      yield* next.arrivals.deliver(letter());
+      yield* untilMailIs(next.mailbox, "open");
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(yield* Queue.size(pushes), 1);
+      yield* next.stop;
+      yield* repo.revoke({ sessionId: desktopSession, revokedAt: yield* DateTime.now });
+      yield* TestClock.adjust("46 days");
+      const last = yield* start();
+      assert.deepStrictEqual(
+        (yield* snapshotWhere(last.mailbox, () => true)).notifications?.devices,
+        [],
+      );
+    }).pipe(Effect.provide(machine)),
   );
 
-  it.effect("lists phones without a key, suppresses web delivery, and allows removal", () =>
+  it.effect("only a device manager can transfer a live registration to a new session", () =>
+    Effect.gen(function* () {
+      const { devices } = yield* registered;
+      yield* Effect.flip(devices.register(otherSession, desktop));
+      yield* devices.register(otherSession, desktop, { canManage: true });
+      yield* Effect.flip(devices.presence(desktopSession, away));
+      yield* devices.presence(otherSession, away);
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("drops revoked clients and restores web delivery when no device is connected", () =>
+    Effect.gen(function* () {
+      const { repo, mailbox, arrivals, devices, pushes, web } = yield* registered;
+      const sql = yield* SqlClient.SqlClient;
+      yield* repo.revoke({ sessionId: phoneSession, revokedAt: yield* DateTime.now });
+      yield* repo.revoke({ sessionId: desktopSession, revokedAt: yield* DateTime.now });
+      yield* TestClock.adjust("1 minute");
+      yield* Effect.flip(devices.register(phoneSession, phone));
+      yield* Effect.flip(devices.presence(desktopSession, desktop));
+      yield* arrivals.deliver(letter());
+      assert.strictEqual(yield* Queue.take(web), mailId);
+      assert.deepStrictEqual(
+        (yield* snapshotWhere(mailbox, () => true)).notifications?.devices,
+        [],
+      );
+      assert.deepStrictEqual(yield* sql`SELECT id FROM mailbox_device`, []);
+      assert.strictEqual(yield* Queue.size(pushes), 0);
+    }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("falls back to subscribed browsers for a phone without a key and allows removal", () =>
     Effect.gen(function* () {
       yield* sessions;
       const web = yield* Queue.unbounded<MailId>();
@@ -383,7 +700,8 @@ describe("mail delivery through the apps", () => {
       const state = yield* untilMailIs(mailbox, "open");
       assert.isFalse(state.notifications?.hasApnsKey);
       yield* TestClock.adjust("1 minute");
-      assert.strictEqual(yield* Queue.size(web), 0);
+      assert.strictEqual(yield* Queue.size(web), 1);
+      assert.strictEqual(yield* Queue.take(web), mailId);
       yield* mailbox.devices.remove({ id: phone.id });
       yield* arrivals.deliver(letter(secondMail));
       assert.strictEqual(yield* Queue.take(web), secondMail);
@@ -413,6 +731,7 @@ describe("mail delivery through the apps", () => {
       assert.isTrue((yield* mailbox.get({ mailId })).broughtBack);
       yield* devices.presence(desktopSession, away);
       yield* setTime("10:02:01");
+      assert.deepStrictEqual((yield* Queue.take(pushes)).notice, { badge: 1, clearedMailIds: [] });
       assert.strictEqual(yield* Queue.size(pushes), 0);
     }).pipe(Effect.provide(machine)),
   );

@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { DesktopSnapShotId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -401,6 +402,67 @@ const captureOne = DesktopSnapShotId.make("11111111-1111-4111-8111-111111111111"
 const captureTwo = DesktopSnapShotId.make("22222222-2222-4222-8222-222222222222");
 
 describe("DesktopWindow", () => {
+  it.effect("sends the initial mail presence when the main renderer finishes loading", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fake.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        createdWindowOptions: [],
+      });
+      yield* Effect.gen(function* () {
+        const windows = yield* DesktopWindow.DesktopWindow;
+        yield* windows.ensureMain;
+        assert.isEmpty(fake.send.mock.calls);
+        fake.webContentsListeners.get("did-finish-load")!();
+        yield* TestClock.adjust(1);
+        const sent = fake.send.mock.calls.filter(([name]) => name === "desktop:mail-presence");
+        assert.lengthOf(sent, 1);
+        assert.isTrue(sent[0]![1].active);
+        assert.isNotEmpty(sent[0]![1].name);
+        fake.windowListeners.get("closed")!();
+        yield* TestClock.adjust("1 minute");
+        assert.lengthOf(
+          fake.send.mock.calls.filter(([name]) => name === "desktop:mail-presence"),
+          1,
+        );
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("queues reloads during publication and survives a failed presence sample", () =>
+    Effect.gen(function* () {
+      const sent = yield* Queue.unbounded<boolean>();
+      const resume = yield* Deferred.make<void>();
+      let calls = 0;
+      const loaded = yield* watchMailPresence((active) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(sent, active);
+          if (++calls === 1) yield* Deferred.await(resume);
+          if (calls === 2) return yield* Effect.die("renderer unavailable");
+        }),
+      );
+      loaded();
+      assert.isTrue(yield* Queue.take(sent));
+      loaded();
+      yield* Deferred.succeed(resume, undefined);
+      yield* TestClock.adjust(1);
+      assert.strictEqual(calls, 2);
+      loaded();
+      yield* TestClock.adjust(1);
+      assert.strictEqual(calls, 3);
+    }).pipe(
+      Effect.provide(
+        Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor)({
+          onSimpleEvent: () => Effect.void,
+          getSystemIdleTime: Effect.succeed(0),
+          getSystemIdleState: () => Effect.succeed("active"),
+        }),
+      ),
+    ),
+  );
+
   it.effect(
     "reports mail presence on load, idle transitions, lock, sleep and slow heartbeats",
     () => {
@@ -424,6 +486,8 @@ describe("DesktopWindow", () => {
         idle = 120;
         yield* TestClock.adjust("1 second");
         assert.isFalse(yield* Queue.take(reports));
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(yield* Queue.size(reports), 0);
         idle = 0;
         yield* TestClock.adjust("5 seconds");
         assert.isTrue(yield* Queue.take(reports));
@@ -433,6 +497,8 @@ describe("DesktopWindow", () => {
         assert.isTrue(yield* Queue.take(reports));
         handlers.get("lock-screen")!();
         assert.isFalse(yield* Queue.take(reports));
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(yield* Queue.size(reports), 0);
         handlers.get("suspend")!();
         handlers.get("resume")!();
         yield* TestClock.adjust("1 second");
@@ -444,6 +510,11 @@ describe("DesktopWindow", () => {
         handlers.get("resume")!();
         assert.isTrue(yield* Queue.take(reports));
         loaded();
+        assert.isTrue(yield* Queue.take(reports));
+        yield* TestClock.setTime(0);
+        handlers.get("resume")!();
+        yield* TestClock.adjust(1);
+        assert.strictEqual(yield* Queue.size(reports), 1);
         assert.isTrue(yield* Queue.take(reports));
       }).pipe(Effect.provide(power));
     },

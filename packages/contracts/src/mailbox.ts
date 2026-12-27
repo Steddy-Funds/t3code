@@ -943,7 +943,11 @@ export const MailDeviceRegistration = Schema.Union([
 ]);
 export type MailDeviceRegistration = typeof MailDeviceRegistration.Type;
 
-export const MailDesktopPresence = Schema.Struct({ id: deviceIdentity.id, active: Schema.Boolean });
+export const MailDesktopPresence = Schema.Struct({
+  id: deviceIdentity.id,
+  active: Schema.Boolean,
+  shown: Schema.optionalKey(Schema.Array(PositiveInt)),
+});
 export type MailDesktopPresence = typeof MailDesktopPresence.Type;
 
 export const MailRemoveDeviceInput = Schema.Struct({ id: deviceIdentity.id });
@@ -966,13 +970,25 @@ export type MailSetApnsKeyInput = typeof MailSetApnsKeyInput.Type;
 
 const device = { ...deviceIdentity, enabled: Schema.Boolean };
 export const MailDevice = Schema.Union([
-  Schema.Struct({ ...device, kind: Schema.Literal("desktop"), active: Schema.Boolean }),
+  Schema.Struct({
+    ...device,
+    kind: Schema.Literal("desktop"),
+    active: Schema.Boolean,
+    connected: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({ ...device, kind: Schema.Literal("iphone"), hasToken: Schema.Boolean }),
 ]);
 export type MailDevice = typeof MailDevice.Type;
+export const MailDesktopNotice = Schema.Struct({
+  deviceId: deviceIdentity.id,
+  mailId: MailId,
+  eventId: PositiveInt,
+});
+export type MailDesktopNotice = typeof MailDesktopNotice.Type;
 export const MailNotifications = Schema.Struct({
   devices: Schema.Array(MailDevice),
   hasApnsKey: Schema.Boolean,
+  desktopNotices: Schema.optionalKey(Schema.Array(MailDesktopNotice)),
 });
 export type MailNotifications = typeof MailNotifications.Type;
 

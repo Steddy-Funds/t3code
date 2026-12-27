@@ -11,6 +11,7 @@ import {
   __setClientSettingsForTests,
   persistClientSettingsPatch,
 } from "~/hooks/useSettings";
+import { desktopMailShownAtom } from "~/mailboxDevices";
 import type { MailboxState } from "~/state/mailbox";
 
 import { stubGlobal } from "../../../test/render";
@@ -86,6 +87,12 @@ function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notif
   const stack = new DisposableStack();
   const registry = AtomRegistry.make();
   const mailboxAtom = Atom.make<MailboxState>({ state: "loading" }).pipe(Atom.keepAlive);
+  const shown: number[] = [];
+  stack.defer(
+    registry.subscribe(desktopMailShownAtom, (receipt) => {
+      if (receipt) shown.push(...receipt.shown);
+    }),
+  );
   const routeListeners = new Set<() => void>();
   const navigate = vi.fn(() => Promise.resolve());
   const playSound = vi.fn(async () => true);
@@ -120,6 +127,7 @@ function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notif
   } as unknown as AnyRouter;
 
   return {
+    shown,
     navigate,
     playSound,
     toastAdd,
@@ -148,7 +156,7 @@ function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notif
 }
 
 describe("startMailNotifications", () => {
-  it("only alerts on this desktop when it is enabled and in use", () => {
+  it("on a server without receipts, only alerts on this desktop when enabled and in use", () => {
     using _bridge = stubGlobal("desktopBridge", {
       onMailPresence: () => () => {},
       onNotificationBadgeClear: () => () => {},
@@ -180,7 +188,58 @@ describe("startMailNotifications", () => {
     expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Here"]);
   });
 
-  it("keeps browser tabs quiet while native alerts are on and never replays mail on a switch", () => {
+  it("on reconnect shows the newest three assigned mails once even on an idle desktop", async () => {
+    using _bridge = stubGlobal("desktopBridge", {
+      onMailPresence: () => () => {},
+      onNotificationBadgeClear: () => () => {},
+    });
+    using app = setup();
+    app.push(ready([], ONE, { devices: [], hasApnsKey: false }));
+    app.start();
+    const id = window.localStorage.getItem("t3.mailbox.desktopId")!;
+    const waiting = Array.from({ length: 6 }, (_, index) =>
+      mail(MailId.make(`00000000-0000-4000-8000-00000000000${index}`), `Mail ${index}`, {
+        state: "open",
+      }),
+    );
+    const state = ready(waiting, ONE, {
+      devices: [
+        { kind: "desktop", id, name: "Studio", enabled: true, active: false, connected: true },
+      ],
+      hasApnsKey: false,
+      desktopNotices: waiting.map(({ id: mailId }, index) => ({
+        mailId,
+        deviceId: index === 5 ? "somewhere-else" : id,
+        eventId: index + 1,
+      })),
+    });
+    app.push(state);
+    app.push({ ...state });
+    expect(TestNotification.sent.map(({ title }) => title).toSorted()).toEqual([
+      "Mail 2",
+      "Mail 3",
+      "Mail 4",
+    ]);
+    await vi.waitFor(() => expect(app.shown.toSorted()).toEqual([1, 2, 3, 4, 5]));
+    TestNotification.permission = "denied";
+    try {
+      app.push(
+        ready(waiting, ONE, {
+          devices: [
+            { kind: "desktop", id, name: "Studio", enabled: true, active: true, connected: true },
+          ],
+          hasApnsKey: false,
+          desktopNotices: [{ deviceId: id, mailId: waiting[5]!.id, eventId: 6 }],
+        }),
+      );
+      await app.patchSettings({ notificationMode: "notifications" });
+      expect(app.shown).not.toContain(6);
+    } finally {
+      TestNotification.permission = "granted";
+    }
+  });
+
+  it("keeps a tab quiet only for an active desktop, without replay on a switch", () => {
     using app = setup();
     const desktop = {
       kind: "desktop" as const,
@@ -203,7 +262,10 @@ describe("startMailNotifications", () => {
     app.push(ready([waiting], ONE, { devices: [desktop], hasApnsKey: true }));
     app.push(ready([waiting, second], ONE, { devices: [phone], hasApnsKey: true }));
     app.push(ready([waiting, second], ONE, { devices: [], hasApnsKey: false }));
-    expect(TestNotification.sent).toHaveLength(0);
+    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Phone"]);
+    app.push(ready([], ONE, { devices: [desktop], hasApnsKey: true }));
+    app.push(ready([waiting], ONE, { devices: [{ ...desktop, active: false }], hasApnsKey: true }));
+    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Phone", "Desktop"]);
     expect(app.playSound).not.toHaveBeenCalled();
     expect(app.toastAdd).not.toHaveBeenCalled();
   });

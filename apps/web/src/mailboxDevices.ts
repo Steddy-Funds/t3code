@@ -2,6 +2,7 @@ import { createEnvironmentRpcCommand, runAtomCommand } from "@t3tools/client-run
 import {
   type DesktopMailPresence,
   type EnvironmentId,
+  mailDesktopActive,
   type MailNotifications,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -48,7 +49,7 @@ export const mailDeviceSettingsAtom = Atom.make((get) => {
 const DESKTOP_ID = "t3.mailbox.desktopId";
 let desktopId: string | undefined;
 
-function getDesktopId(): string {
+export function getDesktopId(): string {
   if (desktopId) return desktopId;
   try {
     const stored = window.localStorage.getItem(DESKTOP_ID);
@@ -62,13 +63,17 @@ function getDesktopId(): string {
 
 export function shouldPresentMail(notifications: MailNotifications | undefined): boolean {
   if (!notifications) return true;
-  if (!window.desktopBridge?.onMailPresence)
-    return !notifications.devices.some((device) => device.enabled);
+  if (!window.desktopBridge?.onMailPresence) return !mailDesktopActive(notifications);
   const id = getDesktopId();
   return notifications.devices.some(
     (device) => device.kind === "desktop" && device.id === id && device.enabled && device.active,
   );
 }
+
+export const desktopMailShownAtom = Atom.make<{
+  readonly environmentId: EnvironmentId;
+  readonly shown: ReadonlyArray<number>;
+} | null>(null);
 
 const connectedMailbox = Atom.make((get) => {
   const mailbox = get(mailboxStateAtom);
@@ -77,12 +82,15 @@ const connectedMailbox = Atom.make((get) => {
   if (!get(registerDevice.permissionAtom(environmentId))) return null;
   const session = get(environmentSession.sessionStateAtom(environmentId));
   const sessionId = AsyncResult.getOrElse(session, () => null)?.sessionId;
-  return sessionId ? { environmentId, sessionId } : null;
+  const listed = mailbox.view.notifications.devices.some((device) => device.id === getDesktopId());
+  return sessionId ? { environmentId, sessionId, listed } : null;
 });
 
 interface DesktopConnection {
   readonly environmentId: EnvironmentId;
   readonly sessionId: string;
+  readonly shown: Set<number>;
+  listed: boolean;
   registered: boolean;
   sending: boolean;
   pending: boolean;
@@ -96,6 +104,13 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
   let current: DesktopConnection | null = null;
   const quiet = { reportFailure: false, reportDefect: false };
 
+  let retry: number | undefined;
+  let failures = 0;
+  const cancelRetry = () => {
+    window.clearTimeout(retry);
+    retry = undefined;
+  };
+
   const send = async () => {
     const connection = current;
     if (!connection || !latest) return;
@@ -103,39 +118,47 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
       connection.pending = true;
       return;
     }
+    cancelRetry();
     const { environmentId } = connection;
     connection.sending = true;
     do {
       connection.pending = false;
       const { name, active } = latest;
-      if (connection.registered) {
-        const mailbox = registry.get(mailboxStateAtom);
-        if (
-          mailbox.state !== "ready" ||
-          !mailbox.view.notifications?.devices.some((device) => device.id === id)
-        )
-          break;
-        await runAtomCommand(
-          registry,
-          desktopPresence,
-          { environmentId, input: { id, active } },
-          quiet,
-        );
+      const registered = connection.registered;
+      const shown = [...connection.shown];
+      const result = registered
+        ? await runAtomCommand(
+            registry,
+            desktopPresence,
+            { environmentId, input: { id, active, ...(shown.length ? { shown } : {}) } },
+            quiet,
+          )
+        : await runAtomCommand(
+            registry,
+            registerDevice,
+            { environmentId, input: { kind: "desktop", id, name, active } },
+            quiet,
+          );
+      if (current !== connection) return;
+      if (result._tag === "Success") {
+        failures = 0;
+        connection.registered = true;
+        if (registered) for (const event of shown) connection.shown.delete(event);
+        if (connection.shown.size) connection.pending = true;
       } else {
-        const result = await runAtomCommand(
-          registry,
-          registerDevice,
-          {
-            environmentId,
-            input: { kind: "desktop", id, name, active },
-          },
-          quiet,
-        );
-        connection.registered = result._tag === "Success";
+        connection.registered = false;
+        if (!connection.pending && failures < 3) {
+          retry = window.setTimeout(() => void send(), 1000 * 2 ** failures++);
+        }
       }
-    } while (current === connection && connection.pending);
+    } while (connection.pending);
     connection.sending = false;
   };
+  const unsubscribeReceipts = registry.subscribe(desktopMailShownAtom, (receipt) => {
+    if (!current || receipt?.environmentId !== current.environmentId) return;
+    for (const event of receipt.shown) current.shown.add(event);
+    void send();
+  });
   const unsubscribePresence = subscribe((presence) => {
     latest = presence;
     void send();
@@ -143,15 +166,33 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
   const unsubscribeMailbox = registry.subscribe(
     connectedMailbox,
     (next) => {
-      if (current?.environmentId === next?.environmentId && current?.sessionId === next?.sessionId)
+      if (
+        current &&
+        next &&
+        current.environmentId === next.environmentId &&
+        current.sessionId === next.sessionId
+      ) {
+        if (current.listed && !next.listed) current.registered = false;
+        current.listed = next.listed;
         return;
-      current = next && { ...next, registered: false, sending: false, pending: false };
+      }
+      cancelRetry();
+      failures = 0;
+      current = next && {
+        ...next,
+        shown: new Set(),
+        registered: false,
+        sending: false,
+        pending: false,
+      };
       void send();
     },
     { immediate: true },
   );
   return () => {
     current = null;
+    cancelRetry();
+    unsubscribeReceipts();
     unsubscribeMailbox();
     unsubscribePresence();
   };

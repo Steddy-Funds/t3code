@@ -26,6 +26,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -113,7 +114,7 @@ const AskedMailRow = Schema.Struct({
   postedAt: Schema.NullOr(IsoDateTime),
 });
 const NoticeRow = Schema.Struct({
-  phase: Schema.Literals(["pending", "desktop", "sent", "clear"]),
+  phase: Schema.Literals(["pending", "sent", "clear"]),
   eventId: Schema.Int,
   mailId: MailId,
   queuedAt: IsoDateTime,
@@ -276,7 +277,7 @@ export class MailStore extends Context.Service<
       readonly notices: Rows<ReadonlyArray<PendingNotice>>;
       readonly noticePending: (eventId: number) => Rows<boolean>;
       readonly noticeReached: (eventId: number, endpoint: string) => Rows<void>;
-      readonly holdNotice: (eventId: number, phase: "desktop" | "sent") => Rows<void>;
+      readonly noticeSent: (eventId: number) => Rows<void>;
       readonly noticeGiven: (eventId: number) => Rows<void>;
 
       readonly answers: (
@@ -543,7 +544,7 @@ const make = Effect.gen(function* () {
       standing.state === "open" &&
       !standing.broughtBack &&
       mailNeedsAttention({ status: standing });
-    if (change.opened === true || (record.stored.state === "open" && !canNotify)) {
+    if (!announces || change.opened === true || (record.stored.state === "open" && !canNotify)) {
       yield* sql`UPDATE mailbox_notice SET phase = 'clear' WHERE mail_id = ${record.id}`;
     }
     if (announces && (isBack || isQueued)) {
@@ -882,21 +883,25 @@ const make = Effect.gen(function* () {
     `.pipe(Effect.flatMap(decodeNoticeRows)),
     noticePending: Effect.fn("MailStore.noticePending")(function* (eventId) {
       const rows = yield* sql`
-        SELECT 1 FROM mailbox_notice WHERE event_id = ${eventId} AND phase IN ('pending','desktop')
+        SELECT 1 FROM mailbox_notice WHERE event_id = ${eventId} AND phase = 'pending'
       `;
       return rows.length > 0;
     }),
-    holdNotice: Effect.fn("MailStore.holdNotice")(function* (eventId, phase) {
+    noticeSent: Effect.fn("MailStore.noticeSent")(function* (eventId) {
       yield* sql`
-        UPDATE mailbox_notice SET phase = ${phase}
-        WHERE event_id = ${eventId} AND phase IN ('pending','desktop')
+        UPDATE mailbox_notice SET phase = 'sent'
+        WHERE event_id = ${eventId} AND phase = 'pending'
       `;
     }),
     noticeReached: Effect.fn("MailStore.noticeReached")(function* (eventId, endpoint) {
-      yield* sql`
+      const [receipt] = yield* sql<{ readonly mailId: MailId; readonly count: number }>`
         UPDATE mailbox_notice SET reached_json = json_insert(reached_json, '$[#]', ${endpoint})
         WHERE event_id = ${eventId}
+          AND NOT EXISTS (SELECT 1 FROM json_each(reached_json) WHERE value = ${endpoint})
+        RETURNING mail_id AS "mailId", json_array_length(reached_json) AS count
       `;
+      if (receipt?.count === 1)
+        yield* event(receipt.mailId, "notified", DateTime.formatIso(yield* DateTime.now));
     }),
     noticeGiven: Effect.fn("MailStore.noticeGiven")(function* (eventId) {
       yield* sql`DELETE FROM mailbox_notice WHERE event_id = ${eventId}`;

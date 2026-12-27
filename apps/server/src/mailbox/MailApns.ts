@@ -200,9 +200,10 @@ const make = Effect.fn("MailApns.make")(function* (
           token = jwtFor(credentials, now);
         }
         const used = token;
-        const response = yield* Effect.suspend(() =>
-          request(
-            sessionFor(phone.environment),
+        const response = yield* Effect.suspend(() => {
+          const session = sessionFor(phone.environment);
+          return request(
+            session,
             {
               ":method": "POST",
               ":path": `/3/device/${Redacted.value(phone.token)}`,
@@ -215,15 +216,20 @@ const make = Effect.fn("MailApns.make")(function* (
               ...(alert ? { "apns-collapse-id": notice.mailId } : {}),
             },
             body,
-          ),
-        ).pipe(
-          Effect.timeout("10 seconds"),
-          Effect.catchCause(() => Effect.succeed<Reply>({ status: 0 })),
-        );
+          ).pipe(
+            Effect.timeout("10 seconds"),
+            Effect.onExit((exit) =>
+              Effect.sync(() => {
+                if (exit._tag === "Failure" || exit.value.status === 0) session.destroy();
+              }),
+            ),
+          );
+        }).pipe(Effect.catchCause(() => Effect.succeed<Reply>({ status: 0 })));
         const { status, reason } = response;
         if (status === 200) return "sent" as const;
         if (status === 410 || (status === 400 && reason === "BadDeviceToken"))
           return "invalid" as const;
+        if (!alert) return "failed" as const;
         if (status === 403 && reason === "ExpiredProviderToken" && !refreshed) {
           if (used === token) token = null;
           refreshed = true;

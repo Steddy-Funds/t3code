@@ -1,6 +1,7 @@
 import {
   type AuthSessionId,
   MailboxStorageError,
+  type MailDesktopNotice,
   type MailDesktopPresence,
   type MailDevice,
   MailDeviceRegistration,
@@ -22,6 +23,11 @@ import * as MailApns from "./MailApns.ts";
 import * as MailStore from "./MailStore.ts";
 
 const SILENCE_MS = 90_000;
+export const monotonicMillis = Clock.currentTimeNanos.pipe(
+  Effect.map((now) => Number(now / 1_000_000n)),
+);
+const inactiveBefore = (now: DateTime.Utc) =>
+  DateTime.formatIso(DateTime.subtractDuration(now, "60 days"));
 const decodeRegistration = Schema.decodeUnknownEffect(MailDeviceRegistration);
 
 type Stored<A> = Effect.Effect<A, MailboxStorageError>;
@@ -29,8 +35,17 @@ type Stored<A> = Effect.Effect<A, MailboxStorageError>;
 export class MailDevices extends Context.Service<
   MailDevices,
   {
-    readonly register: (session: AuthSessionId, input: MailDeviceRegistration) => Stored<void>;
-    readonly presence: (session: AuthSessionId, input: MailDesktopPresence) => Stored<void>;
+    readonly register: (
+      session: AuthSessionId,
+      input: MailDeviceRegistration,
+      connection?: { readonly canManage?: boolean; readonly socket?: symbol },
+    ) => Stored<void>;
+    readonly presence: (
+      session: AuthSessionId,
+      input: MailDesktopPresence,
+      socket?: symbol,
+    ) => Stored<void>;
+    readonly disconnect: (socket: symbol) => Effect.Effect<void>;
     readonly setEnabled: (input: MailSetDeviceEnabledInput) => Stored<void>;
     readonly remove: (input: MailRemoveDeviceInput) => Stored<void>;
     readonly setApnsKey: (input: MailSetApnsKeyInput) => Stored<void>;
@@ -38,14 +53,17 @@ export class MailDevices extends Context.Service<
       readonly notifications: MailNotifications;
       readonly reconnecting: boolean;
       readonly badges: ReadonlyMap<string, number>;
+      readonly phoneRevision: number;
+      readonly sockets: ReadonlyMap<string, symbol>;
     }>;
+    readonly offer: (notices: ReadonlyArray<MailDesktopNotice>) => Effect.Effect<void>;
     readonly expire: Stored<void>;
-    readonly nextExpiry: Effect.Effect<number>;
+    readonly untilExpiry: Effect.Effect<number>;
     readonly send: (
       id: string,
       notice: MailApns.PhoneNotice,
       stillWanted: Stored<boolean>,
-    ) => Stored<"sent" | "skipped" | "cancelled">;
+    ) => Stored<"sent" | "failed" | "cancelled">;
   }
 >()("t3/mailbox/MailDevices") {}
 
@@ -58,72 +76,136 @@ const make = Effect.gen(function* () {
   yield* sql`
     CREATE TABLE IF NOT EXISTS mailbox_device (
       id TEXT PRIMARY KEY, session_id TEXT NOT NULL, kind TEXT NOT NULL,
-      name TEXT NOT NULL,
+      name TEXT NOT NULL, last_seen_at TEXT NOT NULL,
       token TEXT, environment TEXT, bundle_id TEXT, badge INTEGER NOT NULL DEFAULT 0,
       UNIQUE (token, environment, bundle_id)
     )
   `;
   yield* sql`CREATE TABLE IF NOT EXISTS mailbox_device_off (id TEXT PRIMARY KEY)`;
 
-  const activeUntil = new Map<string, number>();
+  const connectedDesktops = new Map<string, { socket: symbol; activeUntil: number }>();
+  let desktopNotices: ReadonlyArray<MailDesktopNotice> = [];
+  let phoneRevision = 0;
   const desktops = yield* sql<{ readonly id: string }>`
     SELECT id FROM mailbox_device WHERE kind = 'desktop'
   `;
   const awaitingHeartbeat = new Set(desktops.map(({ id }) => id));
-  const reconnectBy = (yield* Clock.currentTimeMillis) + SILENCE_MS;
+  const reconnectBy = (yield* monotonicMillis) + SILENCE_MS;
 
-  const heartbeat = Effect.fn("MailDevices.heartbeat")(function* ({
-    id,
-    active,
-  }: MailDesktopPresence) {
-    const now = yield* Clock.currentTimeMillis;
-    const wasActive = (activeUntil.get(id) ?? 0) > now;
+  const heartbeat = Effect.fn("MailDevices.heartbeat")(function* (
+    { id, active }: MailDesktopPresence,
+    socket?: symbol,
+  ) {
+    const now = yield* monotonicMillis;
+    const previous = connectedDesktops.get(id);
     const first = awaitingHeartbeat.delete(id);
-    if (active) activeUntil.set(id, now + SILENCE_MS);
-    else activeUntil.delete(id);
-    return first || wasActive !== active;
+    const connection = socket ?? previous?.socket ?? Symbol();
+    connectedDesktops.set(id, { socket: connection, activeUntil: active ? now + SILENCE_MS : 0 });
+    const wasActive = previous && previous.activeUntil > now;
+    return first || previous?.socket !== connection || wasActive !== active;
   });
 
+  const disconnect = (socket: symbol) =>
+    Effect.suspend(() => {
+      let changed = false;
+      for (const [id, current] of connectedDesktops) {
+        if (current.socket === socket) {
+          connectedDesktops.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? store.signal : Effect.void;
+    });
+
+  const forget = (id: string) => {
+    connectedDesktops.delete(id);
+    awaitingHeartbeat.delete(id);
+  };
+
+  const expire = Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const removed = yield* sql<{ readonly id: string }>`
+      DELETE FROM mailbox_device WHERE last_seen_at <= ${inactiveBefore(now)} OR NOT EXISTS (
+        SELECT 1 FROM auth_sessions WHERE session_id = mailbox_device.session_id
+          AND revoked_at IS NULL
+      ) RETURNING id
+    `;
+    for (const { id } of removed) forget(id);
+    let changed = removed.length > 0;
+    const elapsed = yield* monotonicMillis;
+    if (awaitingHeartbeat.size && elapsed >= reconnectBy) {
+      awaitingHeartbeat.clear();
+      changed = true;
+    }
+    for (const presence of connectedDesktops.values()) {
+      if (presence.activeUntil && presence.activeUntil <= elapsed) {
+        presence.activeUntil = 0;
+        changed = true;
+      }
+    }
+    if (changed) yield* store.signal;
+  }).pipe(Effect.mapError(failed("device.expire")), Effect.withSpan("MailDevices.expire"));
+
   const register: MailDevices["Service"]["register"] = Effect.fn("MailDevices.register")(
-    function* (sessionId, input) {
+    function* (sessionId, input, connection) {
+      const { canManage, socket } = connection ?? {};
       const now = DateTime.formatIso(yield* DateTime.now);
       const phone = input.kind === "iphone" ? input : null;
+      if (phone) yield* expire;
       const rows = yield* sql`
-        INSERT INTO mailbox_device (id, session_id, kind, name, token, environment, bundle_id)
-        SELECT ${input.id}, ${sessionId}, ${input.kind}, ${input.name},
+        INSERT INTO mailbox_device (id, session_id, kind, name, last_seen_at, token, environment, bundle_id)
+        SELECT ${input.id}, ${sessionId}, ${input.kind}, ${input.name}, ${now},
           ${phone && Redacted.value(phone.token).toLowerCase()},
           ${phone?.environment ?? null}, ${phone?.bundleId ?? null}
-        WHERE EXISTS (SELECT 1 FROM auth_sessions WHERE session_id = ${sessionId}
-          AND revoked_at IS NULL AND expires_at > ${now})
+        WHERE EXISTS (SELECT 1 FROM auth_sessions WHERE session_id = ${sessionId} AND revoked_at IS NULL)
         ON CONFLICT (id) DO UPDATE SET
           session_id = excluded.session_id, name = excluded.name, token = excluded.token,
-          environment = excluded.environment, bundle_id = excluded.bundle_id
+          environment = excluded.environment, bundle_id = excluded.bundle_id,
+          last_seen_at = excluded.last_seen_at
         WHERE mailbox_device.kind = excluded.kind AND
-          (mailbox_device.session_id = excluded.session_id OR NOT EXISTS (
+          (mailbox_device.session_id = excluded.session_id OR ${canManage ? 1 : 0} OR NOT EXISTS (
             SELECT 1 FROM auth_sessions WHERE session_id = mailbox_device.session_id
-              AND revoked_at IS NULL AND expires_at > ${now}
+              AND revoked_at IS NULL
           ))
         RETURNING id
       `;
       if (rows.length === 0)
         return yield* new MailboxStorageError({ operation: "device.register" });
-      if (input.kind === "desktop") yield* heartbeat(input);
+      if (input.kind === "desktop") yield* heartbeat(input, socket ?? Symbol());
+      else phoneRevision++;
       yield* store.signal;
     },
     Effect.mapError(failed("device.register")),
   );
 
   const presence: MailDevices["Service"]["presence"] = Effect.fn("MailDevices.presence")(
-    function* (sessionId, input) {
-      const now = DateTime.formatIso(yield* DateTime.now);
-      const rows = yield* sql`
-        SELECT 1 FROM mailbox_device d JOIN auth_sessions s ON d.session_id = s.session_id
-        WHERE d.id = ${input.id} AND d.kind = 'desktop' AND d.session_id = ${sessionId}
-          AND s.revoked_at IS NULL AND s.expires_at > ${now}
-      `;
-      if (rows.length === 0)
+    function* (sessionId, input, socket) {
+      const now = yield* DateTime.now;
+      const previous = connectedDesktops.get(input.id);
+      if (socket && previous && previous.socket !== socket)
         return yield* new MailboxStorageError({ operation: "device.presence" });
-      if (yield* heartbeat(input)) yield* store.signal;
+      const shown = new Set(input.shown);
+      const offers =
+        shown.size === 0
+          ? []
+          : desktopNotices.filter(
+              (offer) => offer.deviceId === input.id && shown.has(offer.eventId),
+            );
+      yield* Effect.gen(function* () {
+        const rows = yield* sql`
+          UPDATE mailbox_device SET last_seen_at = ${DateTime.formatIso(now)}
+          WHERE id = ${input.id} AND kind = 'desktop' AND session_id = ${sessionId}
+            AND last_seen_at > ${inactiveBefore(now)}
+            AND EXISTS (SELECT 1 FROM auth_sessions WHERE session_id = ${sessionId} AND revoked_at IS NULL)
+          RETURNING id
+        `;
+        if (rows.length === 0)
+          return yield* new MailboxStorageError({ operation: "device.presence" });
+        for (const { eventId } of offers)
+          yield* store.noticeReached(eventId, `desktop:${input.id}`);
+      }).pipe(store.keep("device.presence"));
+      const changed = yield* heartbeat(input, socket);
+      if (changed || offers.length) yield* store.signal;
     },
     Effect.mapError(failed("device.presence")),
   );
@@ -142,66 +224,48 @@ const make = Effect.gen(function* () {
         d.token IS NOT NULL AS "hasToken", d.badge
       FROM mailbox_device d JOIN auth_sessions s ON d.session_id = s.session_id
       LEFT JOIN mailbox_device_off disabled ON disabled.id = d.id
-      WHERE s.revoked_at IS NULL AND s.expires_at > ${DateTime.formatIso(now)}
+      WHERE s.revoked_at IS NULL AND d.last_seen_at > ${inactiveBefore(now)}
       ORDER BY d.rowid
     `;
+    const elapsed = yield* monotonicMillis;
     let reconnecting = false;
+    const sockets = new Map<string, symbol>();
     const badges = new Map<string, number>();
     const devices = rows.map(({ id, name, kind, enabled, hasToken, badge }): MailDevice => {
       if (kind === "desktop") {
-        if (enabled && awaitingHeartbeat.has(id) && now.epochMilliseconds < reconnectBy)
-          reconnecting = true;
+        if (enabled && awaitingHeartbeat.has(id) && elapsed < reconnectBy) reconnecting = true;
+        const presence = connectedDesktops.get(id);
+        if (presence && enabled) sockets.set(id, presence.socket);
         return {
           id,
           name,
           kind,
           enabled: !!enabled,
-          active: (activeUntil.get(id) ?? 0) > now.epochMilliseconds,
+          connected: !!presence,
+          active: !!presence && presence.activeUntil > elapsed,
         };
       }
       if (enabled && hasToken) badges.set(id, badge);
       return { id, name, kind, enabled: !!enabled, hasToken: !!hasToken };
     });
-    return { notifications: { devices, hasApnsKey: yield* apns.hasKey }, reconnecting, badges };
+    return {
+      notifications: { devices, desktopNotices, hasApnsKey: yield* apns.hasKey },
+      reconnecting,
+      badges,
+      phoneRevision,
+      sockets,
+    };
   }).pipe(Effect.mapError(failed("device.list")), Effect.withSpan("MailDevices.current"));
-
-  const forget = (id: string) => {
-    activeUntil.delete(id);
-    awaitingHeartbeat.delete(id);
-  };
-
-  const expire = Effect.gen(function* () {
-    const now = yield* DateTime.now;
-    const removed = yield* sql<{ readonly id: string }>`
-      DELETE FROM mailbox_device WHERE NOT EXISTS (
-        SELECT 1 FROM auth_sessions WHERE session_id = mailbox_device.session_id
-          AND revoked_at IS NULL AND expires_at > ${DateTime.formatIso(now)}
-      ) RETURNING id
-    `;
-    for (const { id } of removed) forget(id);
-    let changed = removed.length > 0;
-    if (awaitingHeartbeat.size && now.epochMilliseconds >= reconnectBy) {
-      awaitingHeartbeat.clear();
-      changed = true;
-    }
-    for (const [id, expires] of activeUntil) {
-      if (expires <= now.epochMilliseconds) {
-        activeUntil.delete(id);
-        changed = true;
-      }
-    }
-    if (changed) yield* store.signal;
-  }).pipe(Effect.mapError(failed("device.expire")), Effect.withSpan("MailDevices.expire"));
 
   const phoneFor = Effect.fn("MailDevices.phoneFor")(
     function* (id: string) {
-      const now = DateTime.formatIso(yield* DateTime.now);
+      const now = yield* DateTime.now;
       const [row] = yield* sql`
       SELECT d.id, d.name, d.kind, d.token, d.environment, d.bundle_id AS "bundleId"
       FROM mailbox_device d JOIN auth_sessions s ON d.session_id = s.session_id
       WHERE d.id = ${id} AND d.kind = 'iphone' AND d.token IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM mailbox_device_off WHERE id = d.id)
-        AND s.revoked_at IS NULL AND s.expires_at > ${now}
+        AND s.revoked_at IS NULL AND d.last_seen_at > ${inactiveBefore(now)}
     `;
       if (!row) return null;
       const phone = yield* decodeRegistration(row);
@@ -213,7 +277,7 @@ const make = Effect.gen(function* () {
   const send: MailDevices["Service"]["send"] = Effect.fn("MailDevices.send")(
     function* (id, notice, stillWanted) {
       const phone = yield* phoneFor(id);
-      if (!phone) return "skipped" as const;
+      if (!phone) return "cancelled" as const;
       const token = Redacted.value(phone.token);
       const currentTarget = Effect.gen(function* () {
         const latest = yield* phoneFor(id);
@@ -236,26 +300,48 @@ const make = Effect.gen(function* () {
         if (removed.length === 0) return "cancelled" as const;
         yield* store.signal;
       }
-      if (outcome !== "sent") return "skipped" as const;
+      if (outcome !== "sent" && "mailId" in notice) return "failed" as const;
       yield* sql`
         UPDATE mailbox_device SET badge = ${notice.badge} WHERE id = ${id} AND token = ${token}
       `.pipe(Effect.mapError(failed("device.badge")));
-      return outcome;
+      return outcome === "sent" ? ("sent" as const) : ("failed" as const);
     },
   );
 
   return MailDevices.of({
     register,
     presence,
+    disconnect,
     current,
+    offer: Effect.fn("MailDevices.offer")((notices) => {
+      if (
+        notices.length === desktopNotices.length &&
+        notices.every(
+          (notice, index) =>
+            notice.eventId === desktopNotices[index]?.eventId &&
+            notice.deviceId === desktopNotices[index]?.deviceId,
+        )
+      )
+        return Effect.void;
+      desktopNotices = notices;
+      return store.signal;
+    }),
     expire,
-    nextExpiry: Effect.sync(() =>
-      Math.min(awaitingHeartbeat.size ? reconnectBy : Infinity, ...activeUntil.values()),
+    untilExpiry: monotonicMillis.pipe(
+      Effect.map((now) => {
+        let next = awaitingHeartbeat.size ? reconnectBy : Infinity;
+        for (const { activeUntil } of connectedDesktops.values()) {
+          if (activeUntil > 0) next = Math.min(next, activeUntil);
+        }
+        return next - now;
+      }),
     ),
     send,
     setEnabled: Effect.fn("MailDevices.setEnabled")(function* ({ id, enabled }) {
-      if (enabled) yield* sql`DELETE FROM mailbox_device_off WHERE id = ${id}`;
-      else
+      if (enabled) {
+        phoneRevision++;
+        yield* sql`DELETE FROM mailbox_device_off WHERE id = ${id}`;
+      } else
         yield* sql`
           INSERT OR IGNORE INTO mailbox_device_off (id)
           SELECT id FROM mailbox_device WHERE id = ${id}
@@ -268,6 +354,7 @@ const make = Effect.gen(function* () {
     }, store.change("device.remove")),
     setApnsKey: Effect.fn("MailDevices.setApnsKey")(function* ({ key }) {
       yield* apns.setKey(key);
+      phoneRevision++;
       yield* store.signal;
     }),
   });

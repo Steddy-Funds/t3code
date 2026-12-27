@@ -118,7 +118,7 @@ export class Mailbox extends Context.Service<
     readonly changes: Stream.Stream<MailboxSnapshot, MailboxError>;
     readonly devices: Pick<
       MailDevices.MailDevices["Service"],
-      "register" | "presence" | "setEnabled" | "remove" | "setApnsKey"
+      "register" | "presence" | "disconnect" | "setEnabled" | "remove" | "setApnsKey"
     >;
     readonly get: (input: MailInput) => Effect.Effect<MailDetail, MailNotFoundError | MailboxError>;
     readonly closed: (input: MailClosedInput) => Effect.Effect<MailClosedPage, MailboxError>;
@@ -848,11 +848,7 @@ const make = Effect.gen(function* () {
     const untilNext = next === null ? Number.POSITIVE_INFINITY : Date.parse(next) - Date.parse(now);
     const nap = Math.max(
       Duration.toMillis(shortest),
-      Math.min(
-        untilNext,
-        (yield* devices.nextExpiry) - Date.parse(now),
-        Duration.toMillis(LONGEST_NAP),
-      ),
+      Math.min(untilNext, yield* devices.untilExpiry, Duration.toMillis(LONGEST_NAP)),
     );
     if (nap > 0)
       yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(nap)));

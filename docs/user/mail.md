@@ -13,28 +13,23 @@ right, shows what the agent wrote.
 
 ## Get mail alerts
 
-Open **Settings → Environments → Mail → Notification devices**. Each desktop app and each iPhone
-app that supports mail alerts appears here when it connects. Turn alerts on or off for each device.
-If you sign in again on the same device, alerts stay off until you turn them back on. Removing a
-device forgets that choice.
+Open **Settings → Environments → Mail → Notification devices** to turn alerts on or off for
+each computer. Your choice stays in place when you sign in again. If you no longer use a
+computer, disconnect it and remove it from the list to forget that choice.
 
-While you're using a computer, its desktop app alerts you according to **Settings → General →
-Notifications**. Click the alert to open the mail. If you leave it unopened, your enabled iPhones
-get an alert once you're away from every enabled desktop. Locking the screen, putting the computer
-to sleep or leaving it idle for two minutes counts as away. If the desktop disconnects, the mailbox
-waits up to 90 seconds for it to come back.
+The desktop app uses your preferences in **Settings → General → Notifications**. On a Mac,
+also turn on **Allow Notifications** for **T3 Code** in **System Settings → Notifications**.
+Click an alert to open the mail. Opening or answering it on any device clears the alert.
 
-An iPhone can receive mail alerts even when the app is closed. The alert shows the agent's name
-and keeps the mail private. Opening the mail anywhere stops a pending alert. The badge counts
-mails still waiting for you. iOS may take a little longer to clear an alert you've already seen.
+While you're using a computer with mail alerts on, browser tabs stay quiet. After two minutes
+of inactivity, or as soon as you lock the screen or put the computer to sleep, it shows as
+**Away**. If mail is still waiting when you reconnect, the app alerts you to the newest three.
+The number beside **Mail** includes the rest.
 
-If a phone says **Needs a key**, the mailbox owner can choose **Add Apple push key** and supply
-the app's Apple push notification key (`.p8`), Key ID and Team ID. The mailbox keeps these
-private. The owner can replace or remove the key here.
-
-When all app devices are off or the list is empty, **Notify me** lets you get alerts in a browser
-even after closing T3 Code. Turn it on in each browser you want to use. This needs HTTPS and, on
-an iPhone or iPad, T3 Code added to the Home Screen.
+When all app devices are off or the list is empty, **Notify me** lets you sign up for browser
+alerts that work even after you close T3 Code. A browser you signed up gets these alerts when
+no enabled app can receive them. You'll need HTTPS. On an iPhone or iPad, add T3 Code to the
+Home Screen first.
 
 ## Answer a mail
 

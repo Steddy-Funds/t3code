@@ -1,6 +1,10 @@
 import { assert, it } from "@effect/vitest";
 import {
   AuthSessionId,
+  AuthSettingsWriteScope,
+  MailDesktopPresence,
+  MailNotifications,
+  type AuthEnvironmentScope,
   type MailSaveDraftResult,
   WS_METHODS,
   WsRpcGroup,
@@ -36,8 +40,9 @@ const otherMailId = mailIdOf("other");
 const handlersOf = (
   mailbox: Mailbox.Mailbox["Service"],
   logoFor: (domain: string) => string | undefined = () => undefined,
+  scopes: ReadonlyArray<AuthEnvironmentScope> = [],
 ) =>
-  mailboxHandlers({ sessionId: AuthSessionId.make("session-1") }).pipe(
+  mailboxHandlers({ sessionId: AuthSessionId.make("session-1"), scopes }).pipe(
     Effect.provide(
       Layer.mergeAll(
         Layer.succeed(Mailbox.Mailbox, mailbox),
@@ -55,7 +60,87 @@ const saveDraftWire = Schema.toCodecJson(Rpc.exitSchema(saveDraftRpc));
 const oldSaveDraftRpc = Rpc.make(WS_METHODS.mailboxSaveDraft, {});
 const oldSaveDraftWire = Schema.toCodecJson(Rpc.exitSchema(oldSaveDraftRpc));
 
+const beforePresence = Schema.Struct({ id: Schema.String, active: Schema.Boolean });
+const beforeList = Schema.Struct({
+  hasApnsKey: Schema.Boolean,
+  devices: Schema.Array(
+    Schema.Struct({
+      ...beforePresence.fields,
+      name: Schema.String,
+      enabled: Schema.Boolean,
+      kind: Schema.Literal("desktop"),
+    }),
+  ),
+});
+const decodePresence = Schema.decodeEffect(MailDesktopPresence);
+const decodeOldPresence = Schema.decodeEffect(beforePresence);
+const decodeNotifications = Schema.decodeEffect(MailNotifications);
+const decodeOldList = Schema.decodeEffect(beforeList);
+
 it.layer(layerMachine)("mailboxHandlers", (it) => {
+  it.effect("accepts presence and device lists across the addition of desktop receipts", () =>
+    Effect.gen(function* () {
+      const previous = { id: otherMailId, active: true };
+      const previousList = {
+        hasApnsKey: false,
+        devices: [{ ...previous, kind: "desktop" as const, name: "Office", enabled: true }],
+      };
+      const presence = { ...previous, shown: [1] };
+      const list = {
+        ...previousList,
+        devices: previousList.devices.map((device) => ({ ...device, connected: true })),
+        desktopNotices: [{ deviceId: previous.id, mailId, eventId: 1 }],
+      };
+      assert.deepStrictEqual(yield* decodePresence(previous), previous);
+      assert.deepStrictEqual(yield* decodeOldPresence(presence), previous);
+      assert.deepStrictEqual(yield* decodeNotifications(previousList), previousList);
+      assert.deepStrictEqual(yield* decodeOldList(list), previousList);
+    }),
+  );
+
+  it.effect(
+    "uses only the socket session and its permissions to register and release a desktop",
+    () =>
+      Effect.gen(function* () {
+        const { mailbox } = yield* startMailbox;
+        const input = { id: otherMailId, name: "Office", kind: "desktop" as const, active: true };
+        const sockets = new Set<symbol>();
+        const permissions: boolean[] = [];
+        const observed: Mailbox.Mailbox["Service"] = {
+          ...mailbox,
+          devices: {
+            ...mailbox.devices,
+            register: (id, _, connection) =>
+              Effect.sync(() => {
+                assert.strictEqual(id, "session-1");
+                assert.isDefined(connection?.socket);
+                sockets.add(connection!.socket!);
+                permissions.push(!!connection?.canManage);
+              }),
+            presence: (id, _, socket) =>
+              Effect.sync(() => {
+                assert.strictEqual(id, "session-1");
+                assert.isTrue(sockets.has(socket!));
+              }),
+            disconnect: (socket) =>
+              Effect.sync(() => {
+                assert.isTrue(sockets.delete(socket));
+              }),
+          },
+        };
+        for (const scopes of [[], [AuthSettingsWriteScope]] as const) {
+          yield* Effect.gen(function* () {
+            const handlers = yield* handlersOf(observed, undefined, scopes);
+            yield* handlers[WS_METHODS.mailboxRegisterDevice](input);
+            yield* handlers[WS_METHODS.mailboxDesktopPresence](input);
+            assert.strictEqual(sockets.size, 1);
+          }).pipe(Effect.scoped);
+          assert.strictEqual(sockets.size, 0);
+        }
+        assert.deepStrictEqual(permissions, [false, true]);
+      }),
+  );
+
   it.effect("mailbox.saveDraft answers a page from before its result with nothing", () =>
     Effect.gen(function* () {
       yield* setTime("10:00:00");

@@ -28337,6 +28337,7 @@
   "231c32769e4ce32d": "Could not save the Apple push key. Check the file and both IDs.",
   "68aed95a6575e91a": "Key ID",
   "b3b62e7523895e07": "Team ID",
+  "e07fb2f19d19cd3d": "Each ID has 10 uppercase letters or digits.",
   "0c59ed9d7549eefc": "Notify me",
   "264d9717048d29e1": "Open T3 Code over HTTPS to turn on notifications.",
   "ada4511cb935fa89": "Add T3 Code to your Home Screen, then open it from there.",

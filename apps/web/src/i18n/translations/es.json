@@ -28835,6 +28835,7 @@
   "231c32769e4ce32d": "No se pudo guardar la clave de notificaciones de Apple. Comprueba el archivo y ambos identificadores.",
   "68aed95a6575e91a": "ID de clave",
   "b3b62e7523895e07": "ID de equipo",
+  "e07fb2f19d19cd3d": "Cada ID tiene 10 letras mayúsculas o dígitos.",
   "0c59ed9d7549eefc": "Notificarme",
   "264d9717048d29e1": "Abre T3 Code a través de HTTPS para activar las notificaciones.",
   "ada4511cb935fa89": "Añade T3 Code a tu pantalla de inicio y ábrelo desde ahí.",

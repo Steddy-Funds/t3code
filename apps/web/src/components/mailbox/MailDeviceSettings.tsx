@@ -64,6 +64,8 @@ export function MailDeviceSettings({
       id={id}
       title={title}
       managed={managed}
+      description={managed}
+      descriptionInline
       control={
         canSetKey ? (
           <ApplePushKey environmentId={environmentId} saved={notifications.hasApnsKey} />
@@ -78,7 +80,8 @@ export function MailDeviceSettings({
               environmentId={environmentId}
               device={device}
               hasKey={notifications.hasApnsKey}
-              canRemove={canRemove}
+              canRemove={canRemove && connected}
+              canToggle={canToggle && connected}
             />
           ))}
         </ul>
@@ -92,11 +95,13 @@ function DeviceRow({
   device,
   hasKey,
   canRemove,
+  canToggle,
 }: {
   readonly environmentId: EnvironmentId;
   readonly device: MailDevice;
   readonly hasKey: boolean;
   readonly canRemove: boolean;
+  readonly canToggle: boolean;
 }) {
   const gt = useGT();
   const toggle = useAtomCommand(setDeviceEnabled, { reportFailure: false });
@@ -135,23 +140,27 @@ function DeviceRow({
         <Switch
           aria-label={name}
           checked={device.enabled}
-          disabled={busy}
+          disabled={busy || !canToggle}
           onCheckedChange={(enabled) => void change(enabled)}
         />
-        <SharedTooltipTrigger
-          label={removeLabel}
-          render={
-            <Button
-              aria-label={removeLabel}
-              size="icon-sm"
-              variant="ghost-destructive"
-              disabled={!canRemove || busy}
-              onClick={() => void change(null)}
-            >
-              <Trash2Icon />
-            </Button>
-          }
-        />
+        {device.kind === "desktop" && device.connected ? (
+          <span className="size-7" />
+        ) : (
+          <SharedTooltipTrigger
+            label={removeLabel}
+            render={
+              <Button
+                aria-label={removeLabel}
+                size="icon-sm"
+                variant="ghost-destructive"
+                disabled={!canRemove || busy}
+                onClick={() => void change(null)}
+              >
+                <Trash2Icon />
+              </Button>
+            }
+          />
+        )}
       </div>
     </li>
   );
@@ -230,6 +239,11 @@ function KeyDialog({
   const update = useAtomCommand(setApnsKey, { reportFailure: false, reportDefect: false });
   const save = async (form: HTMLFormElement) => {
     if (!file || saving) return;
+    if (file.size > 8192) {
+      setFailed(true);
+      return;
+    }
+    setFailed(false);
     setSaving(true);
     const fields = new FormData(form);
     const content = await settlePromise(() => file.text());
@@ -262,6 +276,7 @@ function KeyDialog({
       <DialogPopup>
         <form
           className="contents"
+          onChange={() => setFailed(false)}
           onSubmit={(event) => {
             event.preventDefault();
             void save(event.currentTarget);
@@ -284,7 +299,10 @@ function KeyDialog({
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => {
                   event.preventDefault();
-                  if (!saving) setFile(event.dataTransfer.files.item(0));
+                  if (!saving) {
+                    setFailed(false);
+                    setFile(event.dataTransfer.files.item(0));
+                  }
                 }}
               >
                 <input
@@ -346,6 +364,9 @@ function KeyDialog({
                   />
                 </label>
               </div>
+              <p className="text-xs text-muted-foreground">
+                <T>Each ID has 10 uppercase letters or digits.</T>
+              </p>
             </div>
           </DialogPanel>
           <DialogFooter>

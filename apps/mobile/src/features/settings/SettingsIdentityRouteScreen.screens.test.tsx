@@ -309,6 +309,15 @@ function nativeInputs() {
 }
 
 describe("Settings Identity", () => {
+  it("shows unsigned messages by default and labels each host when there are several", async () => {
+    await using single = await open({ roster: pinned(key) });
+    expect(single.text().match(/Unsigned messages/g)).toHaveLength(1);
+    expect(single.text()).not.toContain("Unsigned messages —");
+    await using multiple = await open({ roster: pinned(key), linuxRoster: pinned(other) });
+    expect(multiple.text()).toContain("Unsigned messages — Mac");
+    expect(multiple.text()).toContain("Unsigned messages — Linux");
+  });
+
   it.each(["loading", "error"] as const)(
     "does not offer creation for a %s key store",
     async (state) => {
@@ -363,7 +372,7 @@ describe("Settings Identity", () => {
         keys: [key, other],
         projectKeyOverrides: {
           [mobileSigningProjectKey(mac, projectId)]: other.fingerprint,
-          [mobileSigningProjectKey(linux, projectId)]: key.fingerprint,
+          [projectId]: key.fingerprint,
         },
       },
     });

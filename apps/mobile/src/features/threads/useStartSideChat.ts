@@ -2,6 +2,10 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
 import {
+  extractSignedOnlyRejection,
+  signedOnlyRejectionMessage,
+} from "@t3tools/client-runtime/signed-message-ui";
+import {
   isAtomCommandInterrupted,
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
@@ -94,7 +98,13 @@ export function useStartSideChat() {
   ) => {
     if (isAtomCommandInterrupted(failure)) return;
     const error = squashAtomCommandFailure(failure);
-    Dialog.alert(gt`Side chat not started`, errorDisplayMessage(error, m) ?? fallback);
+    const rejection = extractSignedOnlyRejection(error);
+    Dialog.alert(
+      gt`Side chat not started`,
+      rejection
+        ? m(signedOnlyRejectionMessage(rejection, { isMobile: true }))
+        : (errorDisplayMessage(error, m) ?? fallback),
+    );
   };
 
   const start = async (

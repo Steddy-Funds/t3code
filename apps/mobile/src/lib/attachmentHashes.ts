@@ -49,7 +49,7 @@ function checkSize(actual: number | null, expected: number) {
 }
 
 interface OriginalMessageAttachments {
-  readonly attachments: ReadonlyArray<Pick<ChatAttachment, "id">>;
+  readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly signature?:
     | {
         readonly verdict: SignatureVerdict;
@@ -147,6 +147,7 @@ export function createMobileAttachmentHasher(sources: AttachmentSources) {
     environmentId: EnvironmentId,
     attachment: ChatAttachment,
     draft: DraftComposerAttachment,
+    requireLocalBytes: boolean,
   ) {
     if (draft.fileUri !== undefined) {
       const files = await sources.files();
@@ -158,6 +159,7 @@ export function createMobileAttachmentHasher(sources: AttachmentSources) {
     if (draft.type === "image" && draft.dataUrl !== undefined) {
       return hashDataUrl(draft.dataUrl, attachment.sizeBytes);
     }
+    if (requireLocalBytes) throw new Error("Missing attachment bytes");
     return hashRemote(environmentId, attachment);
   }
 
@@ -165,6 +167,7 @@ export function createMobileAttachmentHasher(sources: AttachmentSources) {
     readonly environmentId: EnvironmentId;
     readonly draftAttachments: ReadonlyArray<DraftComposerAttachment>;
     readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
+    readonly requireLocalBytes?: boolean;
     readonly retainedAttachments?: ReadonlyArray<ChatAttachment & { readonly sha256?: Sha256Hex }>;
   }) {
     return async (): Promise<Readonly<Record<string, Sha256Hex>>> => {
@@ -197,16 +200,36 @@ export function createMobileAttachmentHasher(sources: AttachmentSources) {
         ) {
           throw new Error("The uploaded attachment has changed.");
         }
-        hashes.set(attachment.id, await hashUploaded(environmentId, attachment, draft));
+        hashes.set(
+          attachment.id,
+          await hashUploaded(environmentId, attachment, draft, input.requireLocalBytes === true),
+        );
       }
       return Object.fromEntries(hashes);
     };
   }
 
-  return { hashMobileAttachmentBytes, mobileAttachmentHashes };
+  function localSetupAttachments(
+    environmentId: EnvironmentId,
+    setupMessage: OriginalMessageAttachments,
+  ) {
+    const uploadedAttachments = setupMessage.attachments;
+    if (uploadedAttachments.length === 0) return { uploadedAttachments };
+    return {
+      uploadedAttachments,
+      attachmentHashes: mobileAttachmentHashes({
+        environmentId,
+        draftAttachments: [],
+        attachments: [],
+        retainedAttachments: retainedSigningAttachments(uploadedAttachments, setupMessage),
+      }),
+    };
+  }
+
+  return { hashMobileAttachmentBytes, mobileAttachmentHashes, localSetupAttachments };
 }
 
-export const { hashMobileAttachmentBytes, mobileAttachmentHashes } = createMobileAttachmentHasher({
+const hasher = createMobileAttachmentHasher({
   async digest(bytes) {
     const { CryptoDigestAlgorithm, digest } = await import("expo-crypto");
     return digest(CryptoDigestAlgorithm.SHA256, bytes);
@@ -245,3 +268,5 @@ export const { hashMobileAttachmentBytes, mobileAttachmentHashes } = createMobil
     return fetch(url);
   },
 });
+
+export const { hashMobileAttachmentBytes, mobileAttachmentHashes, localSetupAttachments } = hasher;

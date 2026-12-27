@@ -95,13 +95,19 @@ vi.mock("expo-file-system", () => ({
   Paths: { document: { uri: "file:///documents" } },
   FileMode: { ReadOnly: "r" },
   File: class {
-    open() {
-      const chunks = [new Uint8Array([97, 98]), new Uint8Array([99])];
-      return { readBytes: async () => chunks.shift() ?? new Uint8Array(), close() {} };
+    exists = true;
+    size = 3;
+    async bytes() {
+      return new Uint8Array([97, 98, 99]);
     }
   },
 }));
-vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
+vi.mock("expo-crypto", () => ({
+  randomUUID: () => "uuid",
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  digest: (algorithm: string, bytes: Uint8Array<ArrayBuffer>) =>
+    crypto.subtle.digest(algorithm, bytes),
+}));
 vi.mock("gt-react-native", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react-native")>();
   // The testing entry renders the English source with no provider and no React.

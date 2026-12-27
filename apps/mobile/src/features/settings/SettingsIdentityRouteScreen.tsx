@@ -55,6 +55,7 @@ import {
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { UnsignedMessagesSection } from "./components/UnsignedMessagesSection";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import {
   resolveMobileSettingsTargets,
@@ -219,7 +220,11 @@ function KeyChoices({
           <Picker
             label={projectOptions.length === 1 ? current.title : gt`Project key`}
             options={[{ id: "default", title: gt`Use default` }, ...choices]}
-            value={state.projectKeyOverrides[current.id] ?? "default"}
+            value={
+              state.projectKeyOverrides[current.id] ??
+              state.projectKeyOverrides[current.project.id] ??
+              "default"
+            }
             disabled={disabled}
             onPick={(id) =>
               action.run(() =>
@@ -992,13 +997,11 @@ export function SettingsIdentityRouteScreen({
   const insets = useSafeAreaInsets();
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const load = useMobileSigningKeysLoadState();
-  const [loaded, setLoaded] = useState(load.state);
-  if (load.status !== "loading" && load.state !== loaded) setLoaded(load.state);
+  const state = load.state;
   const hosts = useAtomValue(mobileRosterHostsAtom);
   const { availableTargets } = useSettingsEnvironmentFilter();
   const targets = resolveMobileSettingsTargets(availableTargets, null);
   const action = useIdentityAction();
-  const state = load.status === "loading" ? loaded : load.state;
   const history = collectAllSignedEntries(hosts.map((host) => host.snapshot));
   const { people, removed } = aggregateRosterPeople({
     machineRosters: hosts,
@@ -1014,7 +1017,7 @@ export function SettingsIdentityRouteScreen({
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        {load.status === "loading" && !state ? (
+        {load.status === "loading" ? (
           <SettingsSection>
             <ListRowLayout label={gt`Loading signing keys…`} />
           </SettingsSection>
@@ -1092,7 +1095,15 @@ export function SettingsIdentityRouteScreen({
             ))}
           </SettingsSection>
         ) : null}
-        {unsignedMessagesSlot}
+        {unsignedMessagesSlot === undefined
+          ? hosts.map((host) => (
+              <UnsignedMessagesSection
+                key={host.environmentId}
+                environmentId={host.environmentId}
+                hostLabel={hosts.length > 1 ? host.label : undefined}
+              />
+            ))
+          : unsignedMessagesSlot}
       </ScrollView>
     </SettingsScreen>
   );

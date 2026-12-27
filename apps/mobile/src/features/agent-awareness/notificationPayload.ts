@@ -195,6 +195,22 @@ export function extractAgentNotificationDeepLink(response: unknown): string | nu
   return null;
 }
 
+export function extractAgentNotificationThreadRef(
+  response: unknown,
+): { readonly environmentId: string; readonly threadId: string } | null {
+  const deepLink = extractAgentNotificationDeepLink(response);
+  if (deepLink === null) return null;
+  const parts = deepLink.split("/");
+  if (parts.length !== 4 || parts[0] !== "" || parts[1] !== "threads") return null;
+  try {
+    const environmentId = decodeURIComponent(parts[2] ?? "");
+    const threadId = decodeURIComponent(parts[3] ?? "");
+    return environmentId.length > 0 && threadId.length > 0 ? { environmentId, threadId } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function routeAgentNotificationResponseOnce(input: {
   readonly handledResponseIds: Set<string>;
   readonly response: unknown;

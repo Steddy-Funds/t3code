@@ -49,13 +49,26 @@ export function setThreadsRingingHere(
  * thread already on screen, and taps (including the cold-start tap) open the
  * notification's deep link through `navigate`.
  */
-export function installAgentNotificationNavigation(navigate: (href: string) => void): () => void {
+export function installAgentNotificationNavigation(
+  navigate: (href: string) => void,
+  options?: {
+    readonly budgetAlertHandledByMailbox?: (thread: {
+      readonly environmentId: string;
+      readonly threadId: string;
+    }) => boolean;
+  },
+): () => void {
   let disposed = false;
   const handledResponseIds = new Set<string>();
   Notifications.setNotificationHandler({
     handleNotification: (notification) =>
       Promise.resolve(
-        foregroundNotificationBehavior(notification, deepLinkOnScreen, deepLinksRingingHere),
+        foregroundNotificationBehavior(
+          notification,
+          deepLinkOnScreen,
+          deepLinksRingingHere,
+          options?.budgetAlertHandledByMailbox,
+        ),
       ),
   });
 

@@ -75,7 +75,7 @@ const threadShell = (id: string, phase: "working" | "asking", snoozedUntil?: num
   snoozedAt: snoozedUntil === undefined ? null : AT,
 });
 
-function setup() {
+function setup(options?: { readonly connectedMailboxEnvironmentId?: () => EnvironmentId | null }) {
   const registry = AtomRegistry.make();
   const preferencesAtom = Atom.make({ enabled: true, backgroundedShelfEnabled: true });
   const shellAtom = Atom.make(OFFLINE).pipe(Atom.keepAlive);
@@ -147,6 +147,7 @@ function setup() {
     },
     stopSounds: () => {},
     setThreadsRingingHere: ringingHere,
+    connectedMailboxEnvironmentId: options?.connectedMailboxEnvironmentId,
   });
   return phone;
 }
@@ -283,4 +284,38 @@ it("gives the notifications their sound back while a player or recorder has the 
   expect(phone.ringingHere).toHaveBeenLastCalledWith([]);
   phone.takeAudio(false);
   expect(phone.ringingHere).toHaveBeenLastCalledWith([{ environmentId: ENV, threadId: "a" }]);
+});
+
+it("leaves a pinned thread's budget alert ring to Mail when connected to that mailbox", async () => {
+  let mailbox: EnvironmentId | null = ENV;
+  using phone = setup({ connectedMailboxEnvironmentId: () => mailbox });
+  phone.threads(threadShell("a", "working"));
+  await settle();
+
+  const alerted = (destination: EnvironmentId) =>
+    ({
+      ...threadShell("a", "working"),
+      budget: {
+        alerts: {
+          over: { key: destination, at: DateTime.makeUnsafe("2026-09-13T08:01:00.000Z"), mailbox: destination },
+        },
+      },
+    }) as ReturnType<typeof threadShell>;
+
+  phone.threads(alerted(ENV));
+  expect(phone.sounds).toEqual([]);
+
+  phone.threads(alerted(OTHER));
+  expect(phone.sounds).toEqual(["alarm"]);
+
+  mailbox = null;
+  phone.threads({
+    ...threadShell("a", "working"),
+    budget: {
+      alerts: {
+        late: { key: "late-1", at: DateTime.makeUnsafe("2026-09-13T08:02:00.000Z"), mailbox: ENV },
+      },
+    },
+  } as ReturnType<typeof threadShell>);
+  expect(phone.sounds).toEqual(["alarm", "alarm"]);
 });

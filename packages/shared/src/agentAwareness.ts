@@ -212,6 +212,19 @@ const BUDGET_ALERT_HEADLINES: Record<ThreadBudgetAlert["kind"], string> = {
   stopped: "Stopped by its budget",
 };
 
+/**
+ * The unseen budget alert that currently owns this thread's relay push, or null when another wait
+ * or a newer run result owns the push instead.
+ */
+export function activeBudgetAlertForAwareness(
+  thread: ProjectThreadAwarenessV2Input["thread"],
+  pendingSubagentRequest?: SubagentRequestAwareness | null,
+): ThreadBudgetAlert | null {
+  if (thread.fired || !isListedAppThread(thread, false)) return null;
+  const waitOrWorkPhase = resolveThreadAwarenessPhaseV2(thread, pendingSubagentRequest ?? null);
+  return budgetAlertOver(waitOrWorkPhase, thread);
+}
+
 function budgetAlertOver(
   phase: AgentAwarenessPhase | null,
   thread: ProjectThreadAwarenessV2Input["thread"],

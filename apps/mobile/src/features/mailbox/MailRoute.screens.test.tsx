@@ -13,7 +13,9 @@ import {
   type MailFileView,
   MailId,
   MailMessageId,
+  ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import {
   NavigationContext,
   NavigationRouteContext,
@@ -33,6 +35,9 @@ import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
+import { environmentShell } from "../../state/shell";
+import { environmentThreadShells } from "../../state/threads";
+import { isForegroundThreadBudgetAlertHandledByMailbox } from "../agent-awareness/budgetAlertMailbox";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { InspectorCloseContext } from "../layout/inspector-bar-store";
 import { MailBundleDetailsPane } from "./bundle/MailBundleDetailsPane";
@@ -689,5 +694,80 @@ describe("mailbox VoiceOver labels and hidden decorative views", () => {
     expect(banner?.getAttribute("aria-label")).toContain("21 waiting");
     expect(banner?.getAttribute("aria-label")).not.toContain("Error");
     expect(banner?.querySelector('[aria-hidden="true"]')).not.toBeNull();
+  });
+});
+
+describe("isForegroundThreadBudgetAlertHandledByMailbox", () => {
+  it("checks the live thread shell and ready connected mailbox on appAtomRegistry", () => {
+    const threadId = ThreadId.make("budget-thread-1");
+    const alertAt = DateTime.makeUnsafe("2026-12-27T10:00:00.000Z");
+    const shellThread = {
+      id: threadId,
+      title: "Budget task",
+      status: "running",
+      activityRunStatus: null,
+      budget: { alerts: { over: { key: "over-1", at: alertAt, mailbox: ENV } } },
+      budgetStop: null,
+      fired: false,
+      delegatedFrom: null,
+      promotedAt: null,
+      lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+      lastVisitedAt: null,
+      latestRunBackgroundWake: false,
+      latestRunCompletedAt: null,
+      latestRunQuiet: false,
+      latestRunStopRequested: false,
+      modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+      pendingBackgroundTasks: [],
+      pendingRuntimeRequest: null,
+      settledOverride: null,
+      updatedAt: alertAt,
+    };
+
+    const makeCase = (
+      shellStatus: "live" | "cached",
+      away: Extract<MailboxState, { readonly state: "ready" }>["away"],
+    ) => {
+      const registry = makeRegistry({
+        state: "ready",
+        environmentId: ENV,
+        name: "desk",
+        away,
+        view: {
+          mails: [],
+          counts: { open: 0, delayed: 0, closed: 0 },
+          hasMoreClosed: false,
+          icons: {},
+        } as unknown as MailboxView,
+      });
+      const hold = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
+        registry.ensureNode(atom).setInitialValue(value);
+        registry.mount(atom);
+      };
+      hold(environmentThreadShells.pendingSubagentRequestsAtom(ENV), new Map());
+      hold(environmentShell.stateValueAtom(ENV), {
+        status: shellStatus,
+        snapshot: Option.some({ threads: [shellThread] }),
+        error: Option.none(),
+        generation: 1,
+        removedAt: new Map(),
+        commandHistory: [],
+      } as never);
+      return registry;
+    };
+
+    const ref = { environmentId: String(ENV), threadId: String(threadId) };
+    const readyLive = makeCase("live", null);
+    const awayLive = makeCase("live", "reconnecting");
+    const readyCached = makeCase("cached", null);
+    try {
+      expect(isForegroundThreadBudgetAlertHandledByMailbox(ref, readyLive)).toBe(true);
+      expect(isForegroundThreadBudgetAlertHandledByMailbox(ref, awayLive)).toBe(false);
+      expect(isForegroundThreadBudgetAlertHandledByMailbox(ref, readyCached)).toBe(false);
+    } finally {
+      readyLive.dispose();
+      awayLive.dispose();
+      readyCached.dispose();
+    }
   });
 });

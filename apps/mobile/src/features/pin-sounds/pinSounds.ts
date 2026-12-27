@@ -85,6 +85,8 @@ export interface PinSoundsInput {
   readonly setThreadsRingingHere: (
     threads: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly threadId: ThreadId }>,
   ) => void;
+  /** Connected mailbox on this client; budget alerts routed there ring through Mail instead. */
+  readonly connectedMailboxEnvironmentId?: () => EnvironmentId | null;
 }
 
 /** Rings for pinned threads from now until disposed; what already waits stays silent until a reminder. */
@@ -154,6 +156,12 @@ function startRinging(input: PinSoundsInput): () => void {
   const ring = (state: PinnedThreadState, kind: ThreadNotificationKind, caughtUp: boolean) => {
     const pinClass = pinClassOf(state.thread);
     if (pinClass === null || pinClass.alert === "quiet" || isSilenced(state)) return;
+    if (kind === "input" && state.budgetAlert !== null) {
+      const destination = state.raw.budget?.alerts?.[state.budgetAlert]?.mailbox;
+      if (destination !== undefined && destination === input.connectedMailboxEnvironmentId?.()) {
+        return;
+      }
+    }
     const sound = resolveThreadAlertSound(kind, pinClass.sound);
     if (sound === null) return;
     const now = Date.now();

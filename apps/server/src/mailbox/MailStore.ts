@@ -46,7 +46,7 @@ import {
   type UserSaid,
 } from "./mailRecord.ts";
 import {
-  afterAgentMessage,
+  afterWriteBack,
   backSince,
   closingKnownToSender,
   incomingOf,
@@ -563,7 +563,7 @@ const make = Effect.gen(function* () {
 
   const postReply: MailStore["Service"]["postReply"] = Effect.fn("MailStore.postReply")(
     function* (record, reply, now, options) {
-      const standing = afterAgentMessage(record.standing, reply);
+      const standing = afterWriteBack(record.standing, reply);
       const { deliverAt, ...content } = reply;
       const seq = nextSeq(record);
       const message: MailAgentMessage = {

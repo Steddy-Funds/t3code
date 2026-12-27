@@ -933,6 +933,28 @@ describe("a reply that waits at the mailbox", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect.each(["done", "answered"] as const)(
+    "Undo restores a delay if a timed reply came back while %s could still be undone",
+    (outcome) =>
+      Effect.gen(function* () {
+        const { mailbox, arrivals } = yield* started;
+        yield* arrivals.deliver({ envelope: envelopeOf(), key, arrivedOver: overLink });
+        yield* untilMailIs(mailbox, "open");
+        yield* mailbox.delay({ mailIds: [mailId], until: at("11:00:00") });
+        yield* arrivals.writeBack(later("later", "10:00:05"));
+        if (outcome === "done") yield* mailbox.done(done);
+        else yield* mailbox.reply(answer);
+        yield* TestClock.adjust("5 seconds");
+        yield* untilMailIs(mailbox, "open");
+        yield* mailbox.undo(undone(outcome === "done" ? null : "answer"));
+        const detail = yield* mailbox.get({ mailId });
+        assert.deepStrictEqual(detail.status, { state: "delayed", until: at("11:00:00") });
+        assert.strictEqual(detail.messages.at(-1)?.id, messageIdOf("later"));
+        yield* setTime("11:00:00");
+        yield* untilMailIs(mailbox, "open");
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("only brings back the current reply early, even after Done", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals } = yield* started;

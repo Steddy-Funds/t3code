@@ -535,6 +535,12 @@ const make = Effect.gen(function* () {
 
   const undoDone = Effect.fn("Mailbox.undoDone")(function* (record: MailRecord, now: IsoDateTime) {
     const { id: mailId, standing } = record;
+    if (standing.state === "open" && standing.undoDelay?.by === null) {
+      const { until, undoUntil } = standing.undoDelay;
+      if (undoUntil <= now) return yield* new MailUndoTooLateError({ mailId });
+      yield* store.update(record, { standing: { state: "delayed", until } }, now);
+      return yield* store.event(mailId, "undone", now);
+    }
     const doneUnder = (each: StoredStanding): boolean =>
       each.state === "held"
         ? each.outcome === "done" || doneUnder(each.before)
@@ -562,11 +568,13 @@ const make = Effect.gen(function* () {
     const doneSince = standing.state === "held" && standing.outcome === "done";
     if (!isNewest || doneSince) return yield* new MailUndoNotNewestError({ mailId });
     const undone = yield* store.markUndone(record, messageId, now);
-    yield* store.update(
-      undone,
-      standing.state === "held" && standing.by === messageId ? { standing: standing.before } : {},
-      now,
-    );
+    const before =
+      standing.state === "held" && standing.by === messageId
+        ? standing.before
+        : standing.state === "open" && standing.undoDelay?.by === messageId
+          ? ({ state: "delayed", until: standing.undoDelay.until } as const)
+          : standing;
+    yield* store.update(undone, { standing: before }, now);
     if ((yield* store.draft(mailId)) === null) {
       yield* store.putDraft(mailId, draftWithoutClick(said.message.reply, now));
     }

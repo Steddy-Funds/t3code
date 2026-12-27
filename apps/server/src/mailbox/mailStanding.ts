@@ -47,7 +47,16 @@ const Incoming = Schema.Struct({
   waitsFor: Schema.Literals(["writer", "screener"]),
   until: Schema.NullOr(IsoDateTime),
 });
-const Open = Schema.Struct({ state: Schema.Literal("open") });
+const Open = Schema.Struct({
+  state: Schema.Literal("open"),
+  undoDelay: Schema.optionalKey(
+    Schema.Struct({
+      by: Schema.NullOr(MailMessageId),
+      undoUntil: IsoDateTime,
+      until: IsoDateTime,
+    }),
+  ),
+});
 const Delayed = Schema.Struct({ state: Schema.Literal("delayed"), until: IsoDateTime });
 const closedAs = { state: Schema.Literal("closed"), closedAt: IsoDateTime };
 const Closed = Schema.Union([
@@ -83,6 +92,22 @@ export type StoredStanding =
   | typeof Delayed.Type
   | typeof Closed.Type
   | HeldStanding;
+
+export const afterWriteBack = (
+  standing: StoredStanding,
+  reply: Parameters<typeof afterAgentMessage>[1],
+): StoredStanding => {
+  const next = afterAgentMessage(standing, reply);
+  if (next.state !== "open" || standing.state !== "held" || standing.before.state !== "delayed") {
+    return next;
+  }
+  const {
+    by,
+    undoUntil,
+    before: { until },
+  } = standing;
+  return { state: "open", undoDelay: { by, undoUntil, until } };
+};
 
 export const StoredStanding: Schema.Codec<StoredStanding, unknown> = Schema.Union([
   NotDue,
@@ -170,6 +195,7 @@ export const mailStatusOf = (standing: StoredStanding): MailStatus | null => {
     case "incoming":
       return { state: "incoming", waitsFor: standing.waitsFor };
     case "open":
+      return { state: "open" };
     case "delayed":
       return standing;
     case "held":

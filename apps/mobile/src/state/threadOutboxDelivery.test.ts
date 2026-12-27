@@ -647,18 +647,21 @@ describe("durable mobile signing", () => {
           signingFingerprint: fingerprint,
           threadId: message.threadId,
           createdAt: message.createdAt,
-          answers: [{ id: "earlier", sha256: canonicalAnswerSha256("The original answer") }],
         },
       });
       expect(attempt.input.sendUnsigned).toBeUndefined();
     }
-    expect(attempts[0]?.input).toMatchObject({
-      message: { messageId: "retry:compact", text: "/compact" },
-      dispatchMode: "queue",
-    });
+    for (const attempt of [attempts[0], attempts[2]]) {
+      expect(attempt?.input).toMatchObject({
+        message: { messageId: "retry:compact", text: "/compact" },
+        dispatchMode: "queue",
+      });
+      expect(attempt?.input.answers).toBeUndefined();
+    }
     for (const attempt of [attempts[1], attempts[3]]) {
       expect(attempt?.input).toMatchObject({
         message: { messageId: message.messageId, text: message.text, context },
+        answers: [{ id: "earlier", sha256: canonicalAnswerSha256("The original answer") }],
         commandId: message.commandId,
         dispatchMode: "steer",
       });
@@ -721,6 +724,42 @@ describe("durable mobile signing", () => {
     expect(remainingMessages()).toEqual([message]);
     expect(harness.start).toHaveBeenCalledOnce();
     expect(isComposerAttachmentFileRetained(fileUri)).toBe(false);
+  });
+
+  it("restores the draft after an inactive biometric failure without prompting again", async () => {
+    const message = signedMessage("biometric-failure");
+    harness.start.mockImplementationOnce(() => {
+      harness.appState = "inactive";
+      return Effect.fail({
+        _tag: "MessageSigningFailedError",
+        message: "Biometric authentication failed.",
+      });
+    });
+    await harness.manager.enqueue(message);
+    await drainSigningDelivery();
+    expect(harness.foreground.size).toBe(0);
+    expect(remainingMessages()).toEqual([]);
+    const draftKey = scopedThreadKey(message.environmentId, message.threadId);
+    expect(composerDrafts.getComposerDraftSnapshot(draftKey).text).toBe(message.text);
+    foreground();
+    expect(harness.start).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a send pending when the app backgrounds during signing", async () => {
+    const message = signedMessage("background-failure");
+    harness.start.mockImplementationOnce(() => {
+      harness.appState = "background";
+      return Effect.fail({
+        _tag: "MessageSigningFailedError",
+        message: "Could not sign with this key.",
+      });
+    });
+    await harness.manager.enqueue(message);
+    await drainSigningDelivery();
+    expect(remainingMessages()).toEqual([message]);
+    await drainSigningDelivery(foreground);
+    expect(harness.start).toHaveBeenCalledTimes(2);
+    expect(remainingMessages()).toEqual([]);
   });
 
   it("holds a background send and then a locked Keychain failure until foreground events", async () => {

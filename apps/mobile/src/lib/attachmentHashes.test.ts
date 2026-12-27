@@ -1,4 +1,5 @@
 import * as NodeCrypto from "node:crypto";
+import * as Base64 from "effect/encoding/Base64";
 import { buildAttachmentHashesMap, buildSignedFiles } from "@t3tools/client-runtime/operations";
 import { EnvironmentId, type ChatAttachment } from "@t3tools/contracts";
 import { encodeSpeechWav } from "@t3tools/shared/speech";
@@ -102,6 +103,25 @@ describe("mobile attachment signing", () => {
     const bytes = Uint8Array.of(99, 97, 98, 99, 42);
     expect(await hashMobileAttachmentBytes(bytes.subarray(1, 4))).toBe(digest("abc"));
     expect(native.digest).toHaveBeenCalledOnce();
+  });
+
+  it("uses the asynchronous native digest for a large decoded image already in memory", async () => {
+    const bytes = new Uint8Array(1024 * 1024 + 1).fill(129);
+    const dataUrl = "data:image/png;base64," + Base64.encode(bytes);
+    const image = {
+      type: "image" as const,
+      name: "large.png",
+      mimeType: "image/png",
+      sizeBytes: bytes.byteLength,
+    };
+    const hashes = mobileAttachmentHashes({
+      environmentId,
+      draftAttachments: [{ ...image, id: "draft", previewUri: dataUrl, dataUrl }],
+      attachments: [{ ...image, id: "uploaded" }],
+    });
+    expect(await hashes()).toEqual({ uploaded: digest(bytes) });
+    expect(native.digest).toHaveBeenCalledOnce();
+    expect(native.read).not.toHaveBeenCalled();
   });
 
   it("includes the exact WAV header and samples, lazily under the upload ID", async () => {
@@ -236,17 +256,26 @@ describe("mobile attachment signing", () => {
     expect(native.fetch).not.toHaveBeenCalled();
   });
 
-  it("does not read an unowned path or sign a mismatched list", async () => {
-    const bytes = Uint8Array.of(97, 98, 99);
-    const prepared = preparedWav(bytes);
-    native.files.set("file:///outside.txt", bytes);
-    native.refreshAssetUrl.mockResolvedValue(null);
-    await expect(
-      mobileAttachmentHashes({
-        ...prepared,
-        draftAttachments: [{ ...file(3), fileUri: "file:///outside.txt" }],
-      })(),
-    ).rejects.toThrow();
+  it.each(["file:///outside.txt", fileUri])(
+    "rejects an unowned or missing local file %s without fetching a substitute",
+    async (uri) => {
+      const bytes = Uint8Array.of(97, 98, 99);
+      native.files.set("file:///outside.txt", bytes);
+      native.fetch.mockResolvedValue(new Response("abc"));
+      await expect(
+        mobileAttachmentHashes({
+          ...preparedWav(bytes),
+          draftAttachments: [{ ...file(3), fileUri: uri }],
+        })(),
+      ).rejects.toThrow();
+      expect(native.refreshAssetUrl).not.toHaveBeenCalled();
+      expect(native.fetch).not.toHaveBeenCalled();
+      expect(native.download).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects a mismatched attachment list", async () => {
+    const prepared = preparedWav(Uint8Array.of(97, 98, 99));
     await expect(mobileAttachmentHashes({ ...prepared, draftAttachments: [] })()).rejects.toThrow();
   });
 });

@@ -182,6 +182,17 @@ describe("composer signing", () => {
     );
   });
 
+  it("blocks sending quietly while keys load on permissive hosts", () => {
+    expect(resolveSigningSendState({ ...permissive, key: "loading" })).toMatchObject({
+      status: "blocked",
+      showAlert: false,
+    });
+    expect(resolveSigningSendState({ ...strict, key: "loading" })).toMatchObject({
+      status: "blocked",
+      showAlert: true,
+    });
+  });
+
   it("never treats loading, storage errors or a stale key selection as no key", () => {
     for (const unavailable of [
       "loading",

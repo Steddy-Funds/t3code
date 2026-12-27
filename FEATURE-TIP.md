@@ -234,6 +234,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Fire and forget, server: a quiet thread finds where a fired message belongs, on this or a linked machine, and passes on the user's exact words; it can be moved (builds on #457)                                                              | #462                                                             | 7ae625a |
 | Fire and forget, phone: voice notes from Siri, the Action Button or the app go to the right thread, wait while offline, and show where they landed (needs #462 on the server)                                                                 | #459                                                             | 03929a6 |
 | Typing goes to the place you last clicked or moved to with the keyboard, with a notice when T3 Code holds letters back; spoken words arrive without moving the keyboard (builds on #409, #456)                                                | #466                                                             | b3c6d84 |
+| Mobile signs prompts, edited dictation, recorded WAVs, attachments, queued edits, approvals, side chats and schedules with PGP keys managed in Settings → Identity, with roster sync and Sign this back-signing (builds on #365)              | #467                                                             | 28892e9 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

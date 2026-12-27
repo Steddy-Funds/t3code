@@ -67,9 +67,8 @@ export function createFireCaptures(
   const owner = (id: DesktopSnapShotId) =>
     entries.all().find((entry) => entry.pictures.some((picture) => picture.captureId === id));
 
-  async function discard(id: DesktopSnapShotId) {
-    early.delete(id);
-    dropped.add(id);
+  async function discard(id: DesktopSnapShotId, pending = false) {
+    if (!early.delete(id) && pending) dropped.add(id);
     await bridge.discardCapture?.(id);
   }
 
@@ -96,15 +95,17 @@ export function createFireCaptures(
             .catch(() => undefined)
         : undefined;
     if (!picture) {
-      await entries.updatePictures(entry.id, (pictures) =>
-        pictures.filter((item) => item.captureId !== id),
+      await entries.updatePictures(
+        entry.id,
+        (pictures) => pictures.filter((item) => item.captureId !== id),
+        "capture",
       );
       status(
         entry.id,
-        event.reason === "disabled"
-          ? undefined
-          : event.reason === "permission"
-            ? "permission"
+        event.reason === "permission"
+          ? "permission"
+          : event.reason === "disabled" || event.state === "off"
+            ? undefined
             : "failed",
       );
       return;
@@ -116,16 +117,20 @@ export function createFireCaptures(
     const following = pictures[index + 1];
     const duplicate = await identical(picture, previous);
     const repeat = await identical(picture, following);
-    const saved = await entries.updatePictures(entry.id, (latest) => {
-      const position = latest.findIndex((item) => item.captureId === id);
-      if (position < 0) return latest;
-      if (duplicate && latest[position - 1]?.id === previous?.id)
-        return latest.filter((item) => item.captureId !== id);
-      const next = latest.slice();
-      next[position] = picture;
-      if (repeat && next[position + 1]?.id === following?.id) next.splice(position + 1, 1);
-      return next;
-    });
+    const saved = await entries.updatePictures(
+      entry.id,
+      (latest) => {
+        const position = latest.findIndex((item) => item.captureId === id);
+        if (position < 0) return latest;
+        if (duplicate && latest[position - 1]?.id === previous?.id)
+          return latest.filter((item) => item.captureId !== id);
+        const next = latest.slice();
+        next[position] = picture;
+        if (repeat && next[position + 1]?.id === following?.id) next.splice(position + 1, 1);
+        return next;
+      },
+      "capture",
+    );
     if (saved?.pictures.some((item) => item.captureId === id && !item.pendingCapture)) {
       await bridge.acknowledgeCapture?.(id);
     } else await discard(id);
@@ -162,13 +167,14 @@ export function createFireCaptures(
       await entries.updatePictures(entryId, (pictures) =>
         pictures.filter((item) => item.id !== picture.id),
       );
-      if (picture.captureId) await discard(picture.captureId);
+      if (picture.captureId) await discard(picture.captureId, picture.pendingCapture);
     },
     async expire(entryId: string, now: number) {
       const row = entries.record(entryId);
       if (
         !row ||
         row.order === undefined ||
+        row.entry.deletedAt ||
         row.editing ||
         now < Date.parse(row.entry.input.firedAt) + 4_000
       )
@@ -179,7 +185,7 @@ export function createFireCaptures(
       const state = row.entry.state === "capturing" ? "waiting" : row.entry.state;
       const saved = await entries.commit(row, { ...row, entry: { ...row.entry, pictures, state } });
       if (saved)
-        await Promise.all(pending.map((item) => item.captureId && discard(item.captureId)));
+        await Promise.all(pending.map((item) => item.captureId && discard(item.captureId, true)));
     },
   };
 }

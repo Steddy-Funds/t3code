@@ -53,7 +53,13 @@ async function seal(
   let committed: FireRecord | undefined;
   try {
     const latest = transport.target(entry.environmentId);
-    if (!latest.connected || latest.desktop !== target.desktop || signal.aborted) return;
+    if (
+      !latest.connected ||
+      latest.desktop !== target.desktop ||
+      latest.signedOnly !== target.signedOnly ||
+      signal.aborted
+    )
+      return;
     committed = await entries.commit(row, { ...row, entry: { ...entry, state: "sending" }, wire });
     return committed;
   } finally {
@@ -100,7 +106,7 @@ export async function deliverNext(
             : { signedOnly: error.signedOnly! }),
         },
       });
-    } else if (isFireError(error) && error.reason === "refused") {
+    } else if (isFireError(error) && error.reason !== "unavailable") {
       await entries.commit(row, {
         ...row,
         wire: undefined,

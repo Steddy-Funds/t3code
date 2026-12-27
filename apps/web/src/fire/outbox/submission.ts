@@ -1,5 +1,8 @@
 import { FireError } from "@t3tools/contracts";
-import { MessageSigningFailedError } from "@t3tools/client-runtime/operations";
+import {
+  isMessageSigningFailedError,
+  MessageSigningFailedError,
+} from "@t3tools/client-runtime/operations";
 import type {
   ChatImageAttachment,
   EnvironmentId,
@@ -93,9 +96,19 @@ export async function prepareSubmission(
     }
     signal.throwIfAborted();
     const input = fireSubmission(entry, options.desktop, attachments);
-    const signature = options.unsigned
-      ? undefined
-      : await transport.sign(environmentId, input, pictures);
+    let signature: SignedMessageSubmission | undefined;
+    if (!options.unsigned) {
+      try {
+        signature = await transport.sign(environmentId, input, pictures);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (isMessageSigningFailedError(error) || !transport.target(environmentId).connected)
+          throw error;
+        throw new MessageSigningFailedError({
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
     if (!signature && options.mustSign && !options.unsigned) {
       if (typeof options.mustSign === "string")
         throw new MessageSigningFailedError({ message: options.mustSign });

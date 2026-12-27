@@ -102,9 +102,15 @@ export function createFireEntries(name = FIRE_DATABASE) {
   const change = (id: string, update: (row: FireRecord) => FireRecord | undefined) =>
     db.change(id, (row) => (row ? update(row) : undefined));
 
-  async function revise(id: string, update: (row: FireRecord) => FireRecord) {
+  async function revise(
+    id: string,
+    update: (row: FireRecord) => FireRecord,
+    source: "edit" | "capture" = "edit",
+  ) {
     const next = await change(id, (row) =>
-      row.entry.state === "sending" || row.entry.deletedAt ? row : update(row),
+      row.entry.state === "sending" || (row.entry.deletedAt && source !== "capture")
+        ? row
+        : update(row),
     );
     return next?.entry;
   }
@@ -283,17 +289,22 @@ export function createFireEntries(name = FIRE_DATABASE) {
     updatePictures(
       id: string,
       update: (current: readonly FireEntryPicture[]) => readonly FireEntryPicture[],
+      source: "edit" | "capture" = "edit",
     ) {
-      return revise(id, (row) => {
-        const { entry } = row;
-        const pictures = update(entry.pictures);
-        if (pictures === entry.pictures) return row;
-        const state =
-          entry.state === "capturing" && !pictures.some((picture) => picture.pendingCapture)
-            ? "waiting"
-            : entry.state;
-        return { ...row, entry: { ...entry, state, rev: entry.rev + 1, pictures } };
-      });
+      return revise(
+        id,
+        (row) => {
+          const { entry } = row;
+          const pictures = update(entry.pictures);
+          if (pictures === entry.pictures) return row;
+          const state =
+            entry.state === "capturing" && !pictures.some((picture) => picture.pendingCapture)
+              ? "waiting"
+              : entry.state;
+          return { ...row, entry: { ...entry, state, rev: entry.rev + 1, pictures } };
+        },
+        source,
+      );
     },
     shelve(id: string) {
       return revise(id, (row) => {

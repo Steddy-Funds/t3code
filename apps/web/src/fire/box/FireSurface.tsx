@@ -25,7 +25,7 @@ type PanelSession = {
 
 let panel: PanelSession | undefined;
 
-export async function prepareFirePanel(): Promise<PanelSession | undefined> {
+export async function prepareFirePanel(title: string): Promise<PanelSession | undefined> {
   const bridge = window.desktopBridge;
   if (
     !bridge?.allowFirePanel ||
@@ -34,11 +34,15 @@ export async function prepareFirePanel(): Promise<PanelSession | undefined> {
     !bridge.hideFirePanel
   )
     return;
-  if (panel && !panel.child.closed) return panel;
+  if (panel && !panel.child.closed) {
+    panel.child.document.title = title;
+    return panel;
+  }
   try {
     await bridge.allowFirePanel(PANEL_NAME);
     const child = window.open("about:blank", PANEL_NAME);
     if (!child) return;
+    child.document.title = title;
     makeNodesWithThisDocument(child.document);
     const stopStyles = mirrorDocumentStyles(child.document);
     const stopKeys = listenForFireKeys(child.document);

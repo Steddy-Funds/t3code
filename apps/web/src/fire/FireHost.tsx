@@ -8,7 +8,7 @@ import { FireSession, type OpenBox } from "./box/FireSession";
 import { prepareFirePanel } from "./box/FireSurface";
 import { useFireNotices } from "./box/notices";
 import { fireEntries, resolveFireEnvironmentId, useFireEntries } from "./outbox";
-import { createFireCaptures } from "./outbox/captures";
+import { createFireCaptures, type CaptureStatus } from "./outbox/captures";
 import { fireTransport, watchFireConnections } from "./outbox/client";
 import { startFireOutbox } from "./outbox/runner";
 import { pendingPicture } from "./outbox/store";
@@ -19,6 +19,7 @@ export function FireHost() {
   const router = useRouter();
   const entries = useFireEntries();
   const [box, setBox] = useState<OpenBox>();
+  const [capture, setCapture] = useState<{ id: string; status: CaptureStatus }>();
   const openId = useRef<string | undefined>(undefined);
   const transcribe = useFireTranscriber();
   const { onError, onWaiting } = useFireNotices();
@@ -26,7 +27,7 @@ export function FireHost() {
     createFireCaptures(
       fireEntries,
       window.desktopBridge ?? {},
-      (id, status) => setBox((active) => (active?.id === id ? { ...active, status } : active)),
+      (id, status) => setCapture({ id, status }),
       onError,
     ),
   );
@@ -34,8 +35,10 @@ export function FireHost() {
   const present = useStableCallback(
     async (request: Required<Pick<FireBoxRequest, "view">> & FireBoxRequest) => {
       const { entryId, captureId, view } = request;
+      setCapture(undefined);
       const picture = captureId ? pendingPicture(captureId, request.app) : undefined;
-      const current = openId.current && fireEntries.record(openId.current)?.entry;
+      const prior = openId.current && fireEntries.record(openId.current)?.entry;
+      const current = prior && !prior.deletedAt && prior.state !== "sending" ? prior : undefined;
       if (current && (!entryId || entryId === current.id)) {
         if (picture)
           await fireEntries.updatePictures(current.id, (items) =>
@@ -64,7 +67,7 @@ export function FireHost() {
         if (captureId) await window.desktopBridge?.discardCapture?.(captureId);
         return;
       }
-      const panel = prepareFirePanel();
+      const panel = prepareFirePanel(gt`Fire and forget`);
       const entry = resume
         ? await fireEntries.open(resume)
         : await fireEntries.create(environmentId!, view, picture);
@@ -118,7 +121,7 @@ export function FireHost() {
   return box && entry && !entry.deletedAt ? (
     <FireSession
       key={entry.id}
-      box={box}
+      box={capture?.id === entry.id ? { ...box, status: capture.status } : box}
       entry={entry}
       captures={captures}
       onError={onError}

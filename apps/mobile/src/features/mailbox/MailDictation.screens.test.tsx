@@ -981,7 +981,7 @@ describe("mobile mailbox dictation", () => {
       "Option kept. Retry to get your words, or dismiss to discard.",
     );
 
-    await click(dom.querySelector('[aria-label="Dismiss voice input error"]'));
+    await click(dom.querySelector('[aria-label="Discard recording"]'));
     expect(dom.textContent).not.toContain("Option kept.");
   });
 
@@ -1060,6 +1060,89 @@ describe("mobile mailbox dictation", () => {
     expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).answers.q1).toEqual({
       picked: ["no"],
     });
+  });
+
+  it("points to a failed recording in another mail instead of deleting it when tapping a new mic", async () => {
+    const harness = createHarness();
+    const mailA = harness.add(
+      makeMail({
+        title: "Deploy API",
+        agent: "API Bot",
+        body: "First mail.",
+        questions: [yesNoQuestion("q1", "Deploy API?")],
+      }),
+    );
+    const mailB = harness.add(
+      makeMail({
+        title: "Run CI",
+        agent: "CI Bot",
+        body: "Second mail.",
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(mailA.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Stop voice input: Deploy API?"]'));
+    await act(async () => {
+      voice.pending[0]!.reject(new Error("offline"));
+    });
+    await flush();
+
+    await renderNode(mailScreen(mailB.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    expect(voice.prepareCalls()).toBe(1);
+    expect(voice.transcribeCalls()).toBe(1);
+    expect(dom.textContent).toContain('Finish or discard the recording in "Deploy API" first');
+    expect(dom.querySelector('[aria-label="Retry dictation"]')).not.toBeNull();
+    expect(dom.querySelector('[aria-label="Discard recording"]')).not.toBeNull();
+
+    await click(dom.querySelector('[aria-label="Retry dictation"]'));
+    expect(voice.prepareCalls()).toBe(1);
+    expect(voice.transcribeCalls()).toBe(2);
+    await act(async () => {
+      voice.pending[1]!.resolve("Recovered for mail A");
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: mailA.detail.id }).answers.q1).toEqual({
+      typed: "Recovered for mail A",
+    });
+    expect(readMailDraft({ environmentId: ENV, mailId: mailB.detail.id }).text).toBe("");
+
+    await renderNode(mailScreen(mailA.detail.id));
+    await flush();
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    await click(dom.querySelector('[aria-label="Stop voice input: Deploy API?"]'));
+    await act(async () => {
+      voice.pending[2]!.reject(new Error("offline again"));
+    });
+    await flush();
+
+    await renderNode(mailScreen(mailB.detail.id));
+    await flush();
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    expect(voice.prepareCalls()).toBe(2);
+    expect(dom.textContent).toContain('Finish or discard the recording in "Deploy API" first');
+
+    await click(dom.querySelector('[aria-label="Discard recording"]'));
+    expect(dom.textContent).not.toContain("Finish or discard the recording");
+
+    await click(dom.querySelector('[aria-label="Start dictation"]'));
+    expect(voice.prepareCalls()).toBe(3);
+    await click(dom.querySelector('[aria-label="Stop voice input"]'));
+    await act(async () => {
+      voice.pending[3]!.resolve("Fresh for mail B");
+    });
+    await flush();
+    expect(readMailDraft({ environmentId: ENV, mailId: mailB.detail.id }).text).toBe(
+      "Fresh for mail B",
+    );
   });
 
   it("surfaces Copy warnings when a dictated reply is too long or its mail was withdrawn", async () => {

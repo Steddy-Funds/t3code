@@ -47,6 +47,7 @@ export type VoiceInputSnapshot = {
   readonly group: string | null;
   readonly nextOwnerKey: string | null;
   readonly hasRecordingToRetry: boolean;
+  readonly waitingRecordingPromptCount: number;
   readonly label: string | null;
   readonly elapsedSeconds: number;
   readonly focusedOwners: ReadonlySet<string>;
@@ -146,6 +147,7 @@ export class VoiceInputSession {
     group: null,
     nextOwnerKey: null,
     hasRecordingToRetry: false,
+    waitingRecordingPromptCount: 0,
     label: null,
     elapsedSeconds: 0,
     focusedOwners: new Set(),
@@ -453,9 +455,16 @@ export class VoiceInputSession {
     ) {
       this.settleNext(false);
       this.pendingSend = null;
+      this.publish({ ...this.snapshot, waitingRecordingPromptCount: 0 });
       return this.controller.start();
     }
-    if (this.target?.ownerKey !== target.ownerKey && this.revealRecordingToRetry(target.group)) {
+    if (this.target?.ownerKey !== target.ownerKey && this.controller.hasRecordingToRetry) {
+      if (!this.revealField()) {
+        this.publish({
+          ...this.snapshot,
+          waitingRecordingPromptCount: this.snapshot.waitingRecordingPromptCount + 1,
+        });
+      }
       return Promise.resolve();
     }
     this.settleNext(false);
@@ -470,6 +479,7 @@ export class VoiceInputSession {
       ...this.snapshot,
       ownerKey: target.ownerKey,
       group: target.group ?? null,
+      waitingRecordingPromptCount: 0,
       rawAudio,
       draftHadText: (draft?.text.trim().length ?? 0) > 0,
     });
@@ -575,6 +585,10 @@ export class VoiceInputSession {
       ownerKey: this.ownerKey,
       group: this.group,
       hasRecordingToRetry: this.controller.hasRecordingToRetry,
+      waitingRecordingPromptCount:
+        state.phase === "error" && this.controller.hasRecordingToRetry
+          ? this.snapshot.waitingRecordingPromptCount
+          : 0,
       label: this.label,
       elapsedSeconds,
       pendingSendOwnerKey: this.pendingSend?.ownerKey ?? null,

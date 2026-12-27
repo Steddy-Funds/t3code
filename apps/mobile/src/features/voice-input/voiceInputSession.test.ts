@@ -613,6 +613,61 @@ describe("global voice input", () => {
     expect(session.getSnapshot().hasRecordingToRetry).toBe(false);
   });
 
+  it("keeps a failed recording in another group until retried or discarded", async () => {
+    const { session, recorder, deleteRecording, prepare } = createSession({
+      retryFailedRecording: true,
+    });
+    const transcribeA = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error("offline"));
+    const transcribeB = vi.fn<() => Promise<string>>().mockResolvedValueOnce("mail B words");
+    prepare
+      .mockResolvedValueOnce({ locale: "en-US", transcribe: transcribeA })
+      .mockResolvedValueOnce({ locale: "en-US", transcribe: transcribeB });
+
+    let mailB = "";
+    const targetA: VoiceInputTarget = {
+      ...createVoiceInputTarget("mail-a:q1", () => "", vi.fn(), { start: 0, end: 0 }),
+      group: "mail-a",
+      label: "Mail A",
+    };
+    const targetB: VoiceInputTarget = {
+      ...createVoiceInputTarget(
+        "mail-b:reply",
+        () => mailB,
+        (text) => {
+          mailB = text;
+        },
+        { start: 0, end: 0 },
+      ),
+      group: "mail-b",
+      label: "Mail B",
+    };
+
+    await session.start(targetA);
+    await session.controller.stop();
+    expect(session.getSnapshot().state.phase).toBe("error");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+    expect(session.getSnapshot().waitingRecordingPromptCount).toBe(0);
+
+    await session.start(targetB);
+    expect(recorder.record).toHaveBeenCalledTimes(1);
+    expect(deleteRecording).not.toHaveBeenCalled();
+    expect(session.getSnapshot().ownerKey).toBe("mail-a:q1");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+    expect(session.getSnapshot().waitingRecordingPromptCount).toBe(1);
+
+    session.cancel("mail-a:q1");
+    expect(deleteRecording).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot().state.phase).toBe("idle");
+    expect(session.getSnapshot().waitingRecordingPromptCount).toBe(0);
+
+    await session.start(targetB);
+    await session.controller.stop();
+    expect(recorder.record).toHaveBeenCalledTimes(2);
+    expect(mailB).toBe("mail B words");
+  });
+
   it.each(["transcript", "error"] as const)(
     "diverts spoken words and still lets a queued send proceed on %s",
     async (outcome) => {

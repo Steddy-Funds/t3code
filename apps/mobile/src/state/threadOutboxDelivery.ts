@@ -38,6 +38,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Latch from "effect/Latch";
@@ -762,6 +763,18 @@ const deliveryCommand = <W, A, E>(
 const MOBILE_SIGNING_LOCKED_MESSAGE = "Unlock the device to sign this message.";
 const MOBILE_SIGNING_CANCELLED_MESSAGE = "Signing was canceled.";
 
+function sameQueuedSubmission(previous: QueuedThreadMessage, current: QueuedThreadMessage) {
+  if (previous === current) return true;
+  const withoutUploadReferences = (message: QueuedThreadMessage) => ({
+    ...message,
+    attachments: message.attachments.map(
+      ({ uploadedAttachmentId: _id, uploadEnvironmentId: _environment, ...attachment }) =>
+        attachment,
+    ),
+  });
+  return Equal.equals(withoutUploadReferences(previous), withoutUploadReferences(current));
+}
+
 function signingIdentity(message: QueuedThreadMessage, projectId: ProjectId) {
   return {
     projectId: message.projectId ?? projectId,
@@ -918,7 +931,11 @@ export function createThreadOutboxDelivery(): {
   });
 
   const foregroundWaits = new Map<MessageId, ReturnType<typeof AppState.addEventListener>>();
-  const signingFailures = new WeakMap<QueuedThreadMessage, string>();
+  const signingFailures = new Map<
+    MessageId,
+    { readonly message: QueuedThreadMessage; readonly reason: string }
+  >();
+  const completedCompactions = new Map<MessageId, number>();
 
   function waitForForeground(messageId: MessageId) {
     if (disposed || foregroundWaits.has(messageId)) return;
@@ -936,13 +953,13 @@ export function createThreadOutboxDelivery(): {
     reason: string,
   ) {
     if (
-      reason === MOBILE_SIGNING_LOCKED_MESSAGE ||
+      (reason === MOBILE_SIGNING_LOCKED_MESSAGE && AppState.currentState !== "active") ||
       (reason !== MOBILE_SIGNING_CANCELLED_MESSAGE && AppState.currentState === "background")
     ) {
       waitForForeground(message.messageId);
       return;
     }
-    signingFailures.set(message, reason);
+    signingFailures.set(message.messageId, { message, reason });
     yield* restoreQueuedMessage(message, reason);
   });
 
@@ -980,9 +997,11 @@ export function createThreadOutboxDelivery(): {
     }
     const roster =
       strict && key.is === "available"
-        ? yield* awaitAtomResult(appAtomRegistry, identityEnvironment.roster(environmentId)).pipe(
-            Effect.catch(() => retryDelivery),
-          )
+        ? yield* awaitAtomResult(
+            appAtomRegistry,
+            identityEnvironment.getRoster({ environmentId, input: {} }),
+            { refresh: true },
+          ).pipe(Effect.catch(() => retryDelivery))
         : null;
     if (!isQueuedMessagePayloadCurrent(message, revision) || isEditingQueuedMessage(messageId))
       return false;
@@ -997,16 +1016,18 @@ export function createThreadOutboxDelivery(): {
       return false;
     }
     if (signing.status !== "unsigned" && signingFingerprint === undefined) {
-      yield* Effect.promise(() =>
-        updateThreadOutboxMessage(
-          {
-            ...message,
-            projectId,
-            signingFingerprint: signing.signingFingerprint,
-          },
-          revision,
-        ),
-      );
+      yield* Effect.tryPromise({
+        try: () =>
+          updateThreadOutboxMessage(
+            {
+              ...message,
+              projectId,
+              signingFingerprint: signing.signingFingerprint,
+            },
+            revision,
+          ),
+        catch: () => new DeliveryRetry(),
+      });
       return false;
     }
     return true;
@@ -1168,7 +1189,10 @@ export function createThreadOutboxDelivery(): {
       settings,
       currentConfig.providers,
     );
-    if (queuedMessage.compactBeforeSend === true) {
+    if (
+      queuedMessage.compactBeforeSend === true &&
+      completedCompactions.get(queuedMessage.messageId) !== deliveryRevision
+    ) {
       if (!hasAccess()) return;
       // Queued, since steering a running turn with a compaction is rejected.
       const compactionResult = yield* startQueuedTurn(
@@ -1206,6 +1230,7 @@ export function createThreadOutboxDelivery(): {
       if (compactionFailure?.action === "restore") {
         return yield* restoreQueuedMessage(persistedMessage, compactionFailure.message);
       }
+      completedCompactions.set(queuedMessage.messageId, deliveryRevision);
       if (!isQueuedMessagePayloadCurrent(persistedMessage, deliveryRevision)) return;
     }
     if (!hasAccess()) return;
@@ -1532,12 +1557,12 @@ export function createThreadOutboxDelivery(): {
     if (retryNotBefore(messageId) > Date.now()) {
       return { _tag: "Wait", until: retryNotBefore(messageId) };
     }
-    const recovery = signingFailures.get(nextQueuedMessage);
-    if (recovery !== undefined) {
+    const recovery = signingFailures.get(messageId);
+    if (recovery && sameQueuedSubmission(recovery.message, nextQueuedMessage)) {
       return {
         _tag: "Dispatch",
         messageId,
-        run: restoreQueuedMessage(nextQueuedMessage, recovery),
+        run: restoreQueuedMessage(nextQueuedMessage, recovery.reason),
       };
     }
     let thread = findThread(threads, nextQueuedMessage);
@@ -1817,21 +1842,29 @@ export function createThreadOutboxDelivery(): {
     }
     readyEnvironmentIds = ready;
 
-    const queuedMessageIds = new Set(queued.map((message) => message.messageId));
+    const queuedById = new Map(queued.map((message) => [message.messageId, message]));
+    for (const [messageId, failure] of signingFailures) {
+      const current = queuedById.get(messageId);
+      if (!current || !sameQueuedSubmission(failure.message, current))
+        signingFailures.delete(messageId);
+    }
+    for (const messageId of completedCompactions.keys()) {
+      if (!queuedById.has(messageId)) completedCompactions.delete(messageId);
+    }
     for (const [messageId, subscription] of foregroundWaits) {
-      if (!queuedMessageIds.has(messageId)) {
+      if (!queuedById.has(messageId)) {
         subscription.remove();
         foregroundWaits.delete(messageId);
       }
     }
     for (const messageId of acknowledgedExistingThreadMessageIds) {
-      if (!queuedMessageIds.has(messageId)) acknowledgedExistingThreadMessageIds.delete(messageId);
+      if (!queuedById.has(messageId)) acknowledgedExistingThreadMessageIds.delete(messageId);
     }
     for (const messageId of launchedCreations.keys()) {
-      if (!queuedMessageIds.has(messageId)) launchedCreations.delete(messageId);
+      if (!queuedById.has(messageId)) launchedCreations.delete(messageId);
     }
     for (const [messageId, release] of familyMounts) {
-      if (!queuedMessageIds.has(messageId)) {
+      if (!queuedById.has(messageId)) {
         release();
         familyMounts.delete(messageId);
       }
@@ -1888,6 +1921,8 @@ export function createThreadOutboxDelivery(): {
       retries.clear();
       for (const subscription of foregroundWaits.values()) subscription.remove();
       foregroundWaits.clear();
+      signingFailures.clear();
+      completedCompactions.clear();
       appAtomRegistry.set(retryingQueuedMessageIdsAtom, {});
       for (const blocked of blockedRecoveries.values()) blocked.unsubscribe();
       blockedRecoveries.clear();

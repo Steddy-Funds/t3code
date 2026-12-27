@@ -18,6 +18,7 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -275,6 +276,8 @@ vi.mock("./thread-outbox", async () => {
 import * as Option from "effect/Option";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
+import { mobileSigningKeysStateAtom } from "./signedMessages";
+import { readComposerSigning, sideChatStartErrorMessage } from "./use-thread-composer-state";
 import { pendingThreadCreationOutcomesAtom } from "./pending-thread-creation";
 import { threadComposerErrorsAtom } from "./thread-composer-error";
 import {
@@ -612,16 +615,20 @@ const signedMessage = (id: string): QueuedThreadMessage => {
   };
 };
 
-function drainSigningDelivery(trigger?: () => void, afterStart = false) {
+async function drainSigningDelivery(trigger?: () => unknown, afterStart = false) {
   const settled = Promise.withResolvers<void>();
   const release = appAtomRegistry.subscribe(dispatchingQueuedMessageIdsAtom, (ids) => {
     if (Object.keys(ids).length === 0 && (!afterStart || harness.start.mock.calls.length > 0)) {
       settled.resolve();
     }
   });
-  if (trigger) trigger();
-  else harness.delivery = createThreadOutboxDelivery();
-  return settled.promise.finally(release);
+  try {
+    if (trigger) await trigger();
+    else harness.delivery = createThreadOutboxDelivery();
+    await settled.promise;
+  } finally {
+    release();
+  }
 }
 
 function foreground() {
@@ -661,7 +668,14 @@ describe("durable mobile signing", () => {
     harness.streamRoster.mockImplementationOnce((_id, finish: () => void) =>
       streamRead.resolve(finish),
     );
-    const refresh = vi.spyOn(appAtomRegistry, "refresh");
+    const { Atom, AsyncResult } = await import("effect/reactivity");
+    let online = false;
+    const query = Atom.make(() =>
+      online ? AsyncResult.success(harness.roster) : AsyncResult.fail({ _tag: "Offline" }),
+    ).pipe(Atom.keepAlive);
+    expect(AsyncResult.isFailure(appAtomRegistry.get(query))).toBe(true);
+    harness.queryRoster.mockReturnValue(query);
+    online = true;
     await harness.manager.enqueue(message);
     const sent = drainSigningDelivery();
     const finishStream = await Promise.race([sent, streamRead.promise]);
@@ -672,15 +686,15 @@ describe("durable mobile signing", () => {
       environmentId: message.environmentId,
       input: {},
     });
-    expect(refresh).toHaveBeenCalled();
+    expect(AsyncResult.isSuccess(appAtomRegistry.get(query))).toBe(true);
     expect(harness.start).toHaveBeenCalledOnce();
     expect(remainingMessages()).toEqual([]);
   });
 
   it("awaits cold signing keys and the host roster for commands outside the composer", async () => {
-    const { readComposerSigning } = await import("./use-thread-composer-state");
     harness.config.settings.signedMessagesOnly = true;
     const { environmentId } = signedMessage("goal");
+    appAtomRegistry.refresh(mobileSigningKeysStateAtom);
     expect(await readComposerSigning({ environmentId, projectId })).toEqual({
       status: "signed",
       signingFingerprint: fingerprint,
@@ -690,11 +704,11 @@ describe("durable mobile signing", () => {
   });
 
   it("blocks a cold strict command when its roster cannot be loaded", async () => {
-    const { readComposerSigning } = await import("./use-thread-composer-state");
     const { Atom } = await import("effect/reactivity");
     const m = await getMessages();
     harness.config.settings.signedMessagesOnly = true;
     harness.queryRoster.mockReturnValueOnce(Atom.make(Effect.fail({ _tag: "RosterUnavailable" })));
+    appAtomRegistry.refresh(mobileSigningKeysStateAtom);
     const state = await readComposerSigning({
       environmentId: EnvironmentId.make("roster-unavailable"),
       projectId,
@@ -705,9 +719,7 @@ describe("durable mobile signing", () => {
       expect(m(state.reason)).toBe("Could not verify the signing key with this server.");
   });
 
-  it("blocks a cold permissive command on key storage failure", async () => {
-    const { readComposerSigning } = await import("./use-thread-composer-state");
-    const { mobileSigningKeysStateAtom } = await import("./signedMessages");
+  it("blocks a permissive command when the key index refresh fails", async () => {
     const m = await getMessages();
     vi.mocked(mobileSigningKeys.getKeysState).mockRejectedValue(new Error("Unavailable"));
     appAtomRegistry.refresh(mobileSigningKeysStateAtom);
@@ -722,7 +734,6 @@ describe("durable mobile signing", () => {
   });
 
   it("shows actionable mobile signing advice for a rejected side chat", async () => {
-    const { sideChatStartErrorMessage } = await import("./use-thread-composer-state");
     const m = await getMessages();
     expect(sideChatStartErrorMessage({ cause: { signedOnly: { reason: "unsigned" } } }, m)).toBe(
       "This server requires a trusted signing key. Check Identity in Settings.",
@@ -909,6 +920,54 @@ describe("durable mobile signing", () => {
     },
   );
 
+  it("keeps a canceled send blocked through an upload until the draft has room", async () => {
+    const file = queuedMessage({
+      messageId: "full-draft",
+      text: "",
+      fileUri: "file:///documents/t3-composer-attachments/report.pdf",
+    }).attachments[0]!;
+    const message = { ...signedMessage("full-draft"), attachments: [file] };
+    const key = scopedThreadKey(message.environmentId, message.threadId);
+    const full = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }, (_, i) => ({
+      ...file,
+      id: "existing-" + i,
+    }));
+    appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+      [key]: { text: "New draft", attachments: full },
+    });
+    harness.start.mockReturnValueOnce(
+      Effect.fail({
+        _tag: "MessageSigningFailedError",
+        message: "Signing was canceled.",
+      }),
+    );
+    await harness.manager.enqueue(message);
+    await drainSigningDelivery();
+    expect(remainingMessages()).toEqual([message]);
+    await drainSigningDelivery(() =>
+      harness.manager.modify(message.messageId, (current) => ({
+        ...current,
+        attachments: [
+          { ...file, uploadedAttachmentId: "uploaded", uploadEnvironmentId: current.environmentId },
+        ],
+      })),
+    );
+    expect(harness.start).toHaveBeenCalledOnce();
+    expect(remainingMessages()).toHaveLength(1);
+    await drainSigningDelivery(() =>
+      appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+        [key]: { text: "New draft", attachments: full.slice(1) },
+      }),
+    );
+    expect(remainingMessages()).toEqual([]);
+    expect(harness.start).toHaveBeenCalledOnce();
+    expect(composerDrafts.getComposerDraftSnapshot(key).attachments).toContainEqual({
+      ...file,
+      uploadedAttachmentId: "uploaded",
+      uploadEnvironmentId: message.environmentId,
+    });
+  });
+
   it("releases the extra signing hold between failed transport attempts", async () => {
     const fileUri = "file:///documents/t3-composer-attachments/retry.pdf";
     const message = {
@@ -923,24 +982,30 @@ describe("durable mobile signing", () => {
     expect(isComposerAttachmentFileRetained(fileUri)).toBe(false);
   });
 
-  it("restores the draft after an inactive biometric failure without prompting again", async () => {
-    const message = signedMessage("biometric-failure");
-    harness.start.mockImplementationOnce(() => {
-      harness.appState = "inactive";
-      return Effect.fail({
-        _tag: "MessageSigningFailedError",
-        message: "Biometric authentication failed.",
+  it.each([
+    { state: "inactive", reason: "Biometric authentication failed." },
+    { state: "background", reason: "Signing was canceled." },
+  ])(
+    "restores the draft on $reason while $state without prompting again",
+    async ({ state, reason }) => {
+      const message = signedMessage("biometric-failure");
+      harness.start.mockImplementationOnce(() => {
+        harness.appState = state;
+        return Effect.fail({
+          _tag: "MessageSigningFailedError",
+          message: reason,
+        });
       });
-    });
-    await harness.manager.enqueue(message);
-    await drainSigningDelivery();
-    expect(harness.foreground.size).toBe(0);
-    expect(remainingMessages()).toEqual([]);
-    const draftKey = scopedThreadKey(message.environmentId, message.threadId);
-    expect(composerDrafts.getComposerDraftSnapshot(draftKey).text).toBe(message.text);
-    foreground();
-    expect(harness.start).toHaveBeenCalledOnce();
-  });
+      await harness.manager.enqueue(message);
+      await drainSigningDelivery();
+      expect(harness.foreground.size).toBe(0);
+      expect(remainingMessages()).toEqual([]);
+      const draftKey = scopedThreadKey(message.environmentId, message.threadId);
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey).text).toBe(message.text);
+      foreground();
+      expect(harness.start).toHaveBeenCalledOnce();
+    },
+  );
 
   it("keeps a send pending when the app backgrounds during signing", async () => {
     const message = signedMessage("background-failure");

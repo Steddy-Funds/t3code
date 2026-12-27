@@ -48,24 +48,27 @@ function checkSize(actual: number | null, expected: number) {
   }
 }
 
+interface OriginalMessageAttachments {
+  readonly attachments: ReadonlyArray<Pick<ChatAttachment, "id">>;
+  readonly signature?:
+    | {
+        readonly verdict: SignatureVerdict;
+        readonly statement: Pick<SignedStatement, "files">;
+      }
+    | undefined;
+}
+
 export function retainedSigningAttachments(
   keptAttachments: ReadonlyArray<ChatAttachment>,
-  original:
-    | {
-        readonly attachments: ReadonlyArray<Pick<ChatAttachment, "id">>;
-        readonly signature?:
-          | {
-              readonly verdict: SignatureVerdict;
-              readonly statement: Pick<SignedStatement, "files">;
-            }
-          | undefined;
-      }
-    | undefined,
+  original: OriginalMessageAttachments | undefined,
 ) {
+  if (original?.signature?.verdict.is !== "valid") return keptAttachments;
+  const { files } = original.signature.statement;
+  if (files.length !== original.attachments.length) return keptAttachments;
   return keptAttachments.map((attachment) => {
-    const index = original?.attachments.findIndex((item) => item.id === attachment.id);
-    const file = index === undefined ? undefined : original?.signature?.statement.files[index];
-    return file ? { ...attachment, sha256: file.sha256 } : attachment;
+    const index = original.attachments.findIndex((item) => item.id === attachment.id);
+    const file = files[index];
+    return file?.name === attachment.name ? { ...attachment, sha256: file.sha256 } : attachment;
   });
 }
 
@@ -117,7 +120,9 @@ export function createMobileAttachmentHasher(sources: AttachmentSources) {
       try {
         return await hashFile(await file.download(url), size);
       } finally {
-        file.remove();
+        try {
+          file.remove();
+        } catch {}
       }
     }
     const response = await sources.fetch(url);
@@ -181,9 +186,8 @@ export function createMobileAttachmentHasher(sources: AttachmentSources) {
           throw new Error("The uploaded attachment has changed.");
         }
         if ("dataUrl" in attachment) {
-          if (attachment.id !== undefined) {
-            hashes.set(attachment.id, await hashDataUrl(attachment.dataUrl, attachment.sizeBytes));
-          }
+          const hash = await hashDataUrl(attachment.dataUrl, attachment.sizeBytes);
+          if (attachment.id !== undefined) hashes.set(attachment.id, hash);
           continue;
         }
         if (

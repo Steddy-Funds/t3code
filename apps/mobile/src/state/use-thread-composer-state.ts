@@ -125,7 +125,11 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { Atom } from "effect/reactivity";
 import { AsyncResult } from "effect/reactivity";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  awaitAtomResult,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
 import { mobileAttachmentHashes, retainedSigningAttachments } from "../lib/attachmentHashes";
 import { DEFAULT_FOLLOW_UP_BEHAVIOR } from "../lib/followUpBehavior";
@@ -243,7 +247,10 @@ export function useThreadDraftForThread(input: {
 }
 
 export function sideChatStartErrorMessage(error: unknown, m: M) {
-  return errorDisplayMessage(error, m) ?? m(msg("Could not start a side chat."));
+  const rejection = extractSignedOnlyRejection(error);
+  return rejection
+    ? m(signedOnlyRejectionMessage(rejection, { isMobile: true }))
+    : (errorDisplayMessage(error, m) ?? m(msg("Could not start a side chat.")));
 }
 
 export async function readComposerSigning(thread: {
@@ -259,16 +266,34 @@ export async function readComposerSigning(thread: {
     signedMessagesOnlyAtom,
   } = await import("./signedMessages");
   const keys = appAtomRegistry.get(mobileSigningKeysStateAtom);
+  const state =
+    AsyncResult.isInitial(keys) || keys.waiting
+      ? await Effect.runPromise(
+          awaitAtomResult(appAtomRegistry, mobileSigningKeysStateAtom).pipe(
+            Effect.orElseSucceed(() => null),
+          ),
+        )
+      : AsyncResult.isSuccess(keys)
+        ? keys.value
+        : null;
+  const offersSignedMessages = appAtomRegistry.get(offersSignedMessagesAtom(environmentId));
+  const signedMessagesOnly = appAtomRegistry.get(signedMessagesOnlyAtom(environmentId));
+  let roster = appAtomRegistry.get(environmentRosterAtom(environmentId));
+  if (offersSignedMessages && signedMessagesOnly && roster === null) {
+    const { identityEnvironment } = await import("./server");
+    roster = await Effect.runPromise(
+      awaitAtomResult(
+        appAtomRegistry,
+        identityEnvironment.getRoster({ environmentId, input: {} }),
+        { refresh: true },
+      ).pipe(Effect.orElseSucceed(() => null)),
+    );
+  }
   return resolveSigningSendState({
-    offersSignedMessages: appAtomRegistry.get(offersSignedMessagesAtom(environmentId)),
-    signedMessagesOnly: appAtomRegistry.get(signedMessagesOnlyAtom(environmentId)),
-    roster: appAtomRegistry.get(environmentRosterAtom(environmentId)),
-    key:
-      keys.waiting || AsyncResult.isInitial(keys)
-        ? "loading"
-        : AsyncResult.isSuccess(keys)
-          ? resolveMobileSigningKey(keys.value, { environmentId, projectId })
-          : "error",
+    offersSignedMessages,
+    signedMessagesOnly,
+    roster,
+    key: state === null ? "error" : resolveMobileSigningKey(state, { environmentId, projectId }),
   });
 }
 

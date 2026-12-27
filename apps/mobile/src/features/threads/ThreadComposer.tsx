@@ -723,7 +723,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       ? props.composerPanel
       : null;
   const composerPanelKey =
-    composerPanel === null || props.isDraft
+    composerPanel == null || props.isDraft
       ? null
       : {
           owner: { environmentId: props.environmentId, id: props.selectedThread.id },

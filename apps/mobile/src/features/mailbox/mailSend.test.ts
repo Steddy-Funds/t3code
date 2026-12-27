@@ -195,10 +195,17 @@ describe("sendMailReply after a lost connection", () => {
 
     const third = await reloaded.sender.sendMailReply(ref, mail, 1, typed);
     await reloaded.kept.flush();
-    expect(third).toEqual({ state: "sent" });
+    expect(third).toEqual({ state: "unclear", what: "reply" });
+    expect(backing.raw).not.toBeNull();
+    expect(cleared).toBe(0);
+
+    const fourth = await reloaded.sender.sendMailReply(ref, mail, 1, typed);
+    await reloaded.kept.flush();
+    expect(fourth).toEqual({ state: "sent" });
     expect(cleared).toBe(1);
-    expect(posted).toHaveLength(3);
+    expect(posted).toHaveLength(4);
     expect(posted.map((entry) => entry.messageId)).toEqual([
+      MailMessageId.make(uuidOf(10)),
       MailMessageId.make(uuidOf(10)),
       MailMessageId.make(uuidOf(10)),
       MailMessageId.make(uuidOf(10)),

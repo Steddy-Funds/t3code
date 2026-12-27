@@ -162,7 +162,9 @@ describe("global voice input", () => {
       createVoiceInputTarget(
         targetKey,
         () => drafts.get(targetKey) ?? null,
-        (text) => drafts.set(targetKey, text),
+        (text) => {
+          drafts.set(targetKey, text);
+        },
         { start: 15, end: 15 },
       ),
     );
@@ -377,7 +379,9 @@ describe("global voice input", () => {
         createVoiceInputTarget(
           "first",
           () => draft,
-          (text) => (draft = text),
+          (text) => {
+            draft = text;
+          },
           {
             start: 5,
             end: 5,
@@ -506,11 +510,25 @@ describe("global voice input", () => {
     let q1 = "";
     let q2 = "";
     const target1: VoiceInputTarget = {
-      ...createVoiceInputTarget("q1", () => q1, (text) => (q1 = text), { start: 0, end: 0 }),
+      ...createVoiceInputTarget(
+        "q1",
+        () => q1,
+        (text) => {
+          q1 = text;
+        },
+        { start: 0, end: 0 },
+      ),
       group: "mail-1",
     };
     const target2: VoiceInputTarget = {
-      ...createVoiceInputTarget("q2", () => q2, (text) => (q2 = text), { start: 0, end: 0 }),
+      ...createVoiceInputTarget(
+        "q2",
+        () => q2,
+        (text) => {
+          q2 = text;
+        },
+        { start: 0, end: 0 },
+      ),
       group: "mail-1",
     };
 
@@ -558,7 +576,14 @@ describe("global voice input", () => {
     const revealQ1 = vi.fn();
     session.registerFieldRevealer("q1", revealQ1);
     const target1: VoiceInputTarget = {
-      ...createVoiceInputTarget("q1", () => q1, (text) => (q1 = text), { start: 0, end: 0 }),
+      ...createVoiceInputTarget(
+        "q1",
+        () => q1,
+        (text) => {
+          q1 = text;
+        },
+        { start: 0, end: 0 },
+      ),
       group: "mail-1",
     };
     const target2: VoiceInputTarget = {

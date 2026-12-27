@@ -94,6 +94,7 @@ const yesNoQuestion = (id: string, question: string): OpenMailQuestion => ({
   id,
   header: "Confirm",
   question,
+  allowCustomAnswer: true,
   options: [
     { label: "Yes", value: "yes" },
     { label: "No", value: "no" },
@@ -610,7 +611,6 @@ async function armTranscriber(): Promise<ControlledTranscriber> {
   await flush(4);
   const controlled = makeControlledTranscriber();
   await act(async () => {
-    appAtomRegistry.set(mobilePreferencesAtom, AsyncResult.success({ dictationEnabled: true }));
     appAtomRegistry.set(localVoiceTranscriberAtom, controlled.transcriber);
   });
   await flush(4);
@@ -929,7 +929,7 @@ describe("mobile mailbox dictation", () => {
           {
             id: "approve-all",
             label: "Approve all",
-            answers: { q1: { picked: ["yes"] } },
+            answers: { q1: ["yes"] },
           },
         ],
       }),

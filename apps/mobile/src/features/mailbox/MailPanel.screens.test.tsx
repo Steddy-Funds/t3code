@@ -238,9 +238,10 @@ async function installAppRpc(options: {
               [WS_METHODS.mailboxReply]: (
                 input: Parameters<NonNullable<RpcHandlers["reply"]>>[0],
               ) =>
-                Effect.tryPromise(() =>
-                  Promise.resolve(activeAppRpc.current!.reply?.(input) ?? HELD_RESULT),
-                ),
+                Effect.tryPromise({
+                  try: () => Promise.resolve(activeAppRpc.current!.reply?.(input) ?? HELD_RESULT),
+                  catch: (cause) => cause,
+                }),
               [WS_METHODS.mailboxSaveDraft]: (
                 input: Parameters<NonNullable<RpcHandlers["saveDraft"]>>[0],
               ) =>
@@ -1495,7 +1496,7 @@ describe("MailRouteScreen agent panel", () => {
             files: [],
             comments: [],
           },
-          delivery: { reached: "delivered" },
+          delivery: { reached: "not_yet" },
           undoUntil: null,
         },
       ],

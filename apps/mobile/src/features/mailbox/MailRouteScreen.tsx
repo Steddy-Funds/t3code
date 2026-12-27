@@ -92,7 +92,7 @@ import { type MailReplyControl, useMailReply } from "./useMailReply";
 const MAIL_CONTENT_MAX_WIDTH = 720;
 const MAIL_VIEWPORT_BUFFER_PX = 400;
 const MAIL_SCROLL_BAND_PX = 200;
-const EMPTY_MAILBOX_RESULT = Atom.make(AsyncResult.initial<MailboxView, unknown>(true));
+const EMPTY_MAILBOX_RESULT = Atom.make(AsyncResult.initial<MailboxView, never>(true));
 
 const isGone = (failure: unknown): boolean =>
   typeof failure === "object" &&

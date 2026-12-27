@@ -2246,7 +2246,7 @@ describe("mobile mailbox bundles", () => {
     const harness = createHarness();
     const bundle: MailBundle = { id: "b-release-copy", title: "Release copies" };
     const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "One", bundle }));
-    const m2 = harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Two", bundle }));
+    harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Two", bundle }));
     installBundleRpc(harness);
 
     const externalOriginal = new FileSystem.File("file:///external/user-docs/report.pdf");
@@ -2256,7 +2256,7 @@ describe("mobile mailbox bundles", () => {
     const originalCopy = FileSystem.File.prototype.copy;
     vi.spyOn(FileSystem.File.prototype, "copy").mockImplementation(async function (
       this: FileSystem.File,
-      destination: FileSystem.File,
+      destination: FileSystem.Directory | FileSystem.File,
     ) {
       copiedUris.push(destination.uri);
       return originalCopy.call(this, destination);
@@ -3214,7 +3214,7 @@ describe("mobile mailbox bundles", () => {
     const harness = createHarness();
     const bundle: MailBundle = { id: "b-prep-gate", title: "Prep gate" };
     const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "One", bundle }));
-    const m2 = harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Two", bundle }));
+    harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Two", bundle }));
     const solo = harness.add(makeMail({ title: "Solo mail", agent: "Gamma", body: "Solo" }));
     installBundleRpc(harness);
 
@@ -3222,7 +3222,7 @@ describe("mobile mailbox bundles", () => {
     const originalCopy = FileSystem.File.prototype.copy;
     vi.spyOn(FileSystem.File.prototype, "copy").mockImplementation(function (
       this: FileSystem.File,
-      destination: FileSystem.File,
+      destination: FileSystem.Directory | FileSystem.File,
     ) {
       return new Promise<void>((resolve) => {
         finishCopy = () => {
@@ -3290,7 +3290,7 @@ describe("mobile mailbox bundles", () => {
     await flush();
     expect(
       dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled"),
-    ).toBe("false");
+    ).toBeNull();
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
     });

@@ -23,7 +23,10 @@ import {
 import { EMPTY_MAIL_REPLY } from "./mailReply.ts";
 
 const ENV_ID = EnvironmentId.make("mail-dictation-env");
-const MAIL_ID = MailId.make("mail-dictation-1");
+const MAIL_ID = MailId.make("00000000-0000-4000-8000-000000000001");
+const MSG_1 = MailMessageId.make("00000000-0000-4000-8000-000000000011");
+const MSG_2 = MailMessageId.make("00000000-0000-4000-8000-000000000012");
+const MSG_3 = MailMessageId.make("00000000-0000-4000-8000-000000000013");
 const AT = "2026-12-27T10:00:00.000Z";
 
 const customQuestion = (id = "reason", question = "Why?"): OpenMailQuestion => ({
@@ -37,39 +40,50 @@ const customQuestion = (id = "reason", question = "Why?"): OpenMailQuestion => (
   ],
 });
 
-const makeMail = (overrides?: Partial<MailDetail>): MailDetail => ({
-  id: MAIL_ID,
-  revision: 1,
-  kind: "decision",
-  title: "Ship release",
-  originalTitle: "Ship release",
-  origin: {
-    arrivedOver: { via: "this_machine", machine: "Desk" },
-    claimed: {
-      environmentId: ENV_ID,
-      machine: "Desk",
-      origin: "internal",
-      client: "Builder",
+const makeMail = (overrides?: Partial<MailDetail>): MailDetail =>
+  ({
+    id: MAIL_ID,
+    revision: 1,
+    kind: "decision",
+    title: "Ship release",
+    originalTitle: "Ship release",
+    origin: {
+      arrivedOver: { via: "this_machine", machine: "Desk" },
+      claimed: {
+        environmentId: ENV_ID,
+        machine: "Desk",
+        origin: "internal",
+        client: "Builder",
+      },
     },
-  },
-  sentAt: AT,
-  queuedAt: AT,
-  status: { state: "open" },
-  opened: true,
-  draft: null,
-  messages: [
-    {
-      id: MailMessageId.make("msg-1"),
-      seq: 1,
-      at: AT,
-      by: "agent",
-      body: "Need a call",
-      questions: [customQuestion()],
-      files: [],
-    },
-  ],
-  ...overrides,
-});
+    sentAt: AT,
+    queuedAt: AT,
+    status: { state: "open" },
+    opened: true,
+    questionCount: 1,
+    fileCount: 0,
+    written: null,
+    questions: [customQuestion()],
+    combined: [],
+    actions: [],
+    panel: null,
+    predictions: {},
+    draft: null,
+    messages: [
+      {
+        id: MSG_1,
+        seq: 1,
+        at: AT,
+        by: "agent",
+        body: "Need a call",
+        questions: [customQuestion()],
+        files: [],
+      },
+    ],
+    about: [],
+    closing: null,
+    ...overrides,
+  }) as unknown as MailDetail;
 
 const askedFor = (seq = 1, question = customQuestion()): AskedInMail => ({
   mailRef: { environmentId: ENV_ID, mailId: MAIL_ID },
@@ -111,8 +125,17 @@ describe("mailDictation", () => {
     expect(
       isBundleMailTheirs({ status: { state: "delayed", until: "2026-12-28T10:00:00.000Z" } }),
     ).toBe(true);
-    expect(isBundleMailTheirs({ status: { state: "waiting_for_agent" } })).toBe(false);
-    expect(isBundleMailTheirs({ status: { state: "closed", at: AT } })).toBe(false);
+    expect(isBundleMailTheirs({ status: { state: "incoming" } })).toBe(false);
+    expect(
+      isBundleMailTheirs({
+        status: { state: "held", outcome: "answered", undoUntil: AT },
+      }),
+    ).toBe(false);
+    expect(
+      isBundleMailTheirs({
+        status: { state: "closed", outcome: "answered", closedAt: AT },
+      }),
+    ).toBe(false);
   });
 
   it("reads typed answer drafts only while the recorded seq is still the newest ask", () => {
@@ -120,7 +143,7 @@ describe("mailDictation", () => {
     const mail = makeMail({
       messages: [
         {
-          id: MailMessageId.make("msg-1"),
+          id: MSG_1,
           seq: 1,
           at: AT,
           by: "agent",
@@ -129,7 +152,7 @@ describe("mailDictation", () => {
           files: [],
         },
         {
-          id: MailMessageId.make("msg-2"),
+          id: MSG_2,
           seq: 2,
           at: AT,
           by: "agent",
@@ -181,7 +204,7 @@ describe("mailDictation", () => {
     const movedOnSingle = makeMail({
       messages: [
         {
-          id: MailMessageId.make("msg-1"),
+          id: MSG_1,
           seq: 1,
           at: AT,
           by: "agent",
@@ -190,17 +213,17 @@ describe("mailDictation", () => {
           files: [],
         },
         {
-          id: MailMessageId.make("msg-2"),
+          id: MSG_2,
           seq: 2,
           at: AT,
           by: "user",
           lastSeen: 1,
           surface: "mobile",
           reply: { ...EMPTY_MAIL_REPLY, answers: { reason: { picked: ["approve"] } } },
-          delivery: { reached: "delivered", at: AT },
+          delivery: { reached: "not_yet" },
         },
         {
-          id: MailMessageId.make("msg-3"),
+          id: MSG_3,
           seq: 3,
           at: AT,
           by: "agent",
@@ -235,7 +258,9 @@ describe("mailDictation", () => {
   });
 
   it("rejects spoken answers and replies when unloaded, sending, no longer user's turn, or too long", () => {
-    const closed = makeMail({ status: { state: "closed", at: AT } });
+    const closed = makeMail({
+      status: { state: "closed", outcome: "answered", closedAt: AT },
+    });
 
     expect(
       resolveSpokenAnswerWrite({

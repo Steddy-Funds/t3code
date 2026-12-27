@@ -196,7 +196,6 @@ export function ComposerSpeechControls(
         errorAction={props.state.errorAction}
         errorCode={props.state.errorCode}
         disabled={props.disabled ?? false}
-        cancelShortcutLabel="Esc"
         onRetry={props.onStart}
         onDismiss={props.onCancel}
       />
@@ -355,7 +354,6 @@ export function ComposerSpeechNotice(props: {
         errorAction={props.state.errorAction}
         errorCode={props.state.errorCode}
         disabled={props.disabled ?? false}
-        cancelShortcutLabel="Esc"
         onRetry={props.onStart}
         onDismiss={props.onCancel}
       />

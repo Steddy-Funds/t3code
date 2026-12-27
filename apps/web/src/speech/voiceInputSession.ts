@@ -150,6 +150,7 @@ export class VoiceInputSession {
   } | null = null;
   private snapshot = IDLE_SNAPSHOT;
   private endedOnLeave = false;
+  private areWordsSetAside = false;
   private activity = SILENT_ACTIVITY;
   // Kept here, not in a meter, so a meter that remounts (a thread switch) draws the same recording.
   private readonly levelHistory = new Float32Array(VOICE_LEVEL_HISTORY);
@@ -314,6 +315,11 @@ export class VoiceInputSession {
       },
       onStateChange: (state) => {
         if (this.disposed) return;
+        if (state.phase === "error" && this.areWordsSetAside) {
+          if (this.pendingSubmission) this.pendingSubmission.text ??= "";
+          this.controller.cancel();
+          return;
+        }
         const recordingStartedAt =
           state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());
         this.publish({
@@ -400,6 +406,7 @@ export class VoiceInputSession {
     this.settleNext(false);
     this.pendingSubmission = null;
     this.endedOnLeave = false;
+    this.areWordsSetAside = false;
     this.target = target;
     this.onSpeechStatus = onSpeechStatus;
     this.levelHistory.fill(0);
@@ -495,17 +502,18 @@ export class VoiceInputSession {
 
   divertWords(ownerKey: string, keepWords: (words: string) => void): void {
     this.cancelNext(ownerKey);
-    const { currentState } = this.controller;
-    if (this.target?.ownerKey !== ownerKey || !voiceInputBlocksSubmission(currentState)) return;
-    if (currentState.phase === "preparing") return this.cancel();
+    const { phase } = this.controller.currentState;
+    if (this.target?.ownerKey !== ownerKey || phase === "idle") return;
+    if (phase === "preparing" || phase === "error") return this.cancel();
     this.endedOnLeave = true;
+    this.areWordsSetAside = true;
     this.target = {
       ...this.target,
       readDraft: () => ({ text: "", selection: { start: 0, end: 0 } }),
       commitDraft: keepWords,
     };
     this.publish({ ...this.snapshot, target: this.target });
-    if (currentState.phase === "recording") void this.controller.stop();
+    if (phase === "recording") void this.controller.stop();
   }
 
   skipPostProcessing(): void {

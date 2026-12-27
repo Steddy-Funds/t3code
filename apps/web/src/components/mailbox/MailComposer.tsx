@@ -3,7 +3,12 @@ import { mailPanelForReply } from "@t3tools/client-runtime/state/composer-panel"
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { newestReplySeq } from "@t3tools/client-runtime/state/mailQuestions";
-import { type ComposerAction, MAIL_REPLY_MAX_CHARS, type MailFile } from "@t3tools/contracts";
+import {
+  type ComposerAction,
+  MAIL_REPLY_MAX_CHARS,
+  type MailFile,
+  type MailReply,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, FileIcon, XIcon } from "lucide-react";
 import { type ClipboardEvent, type KeyboardEvent, type ReactNode, useRef } from "react";
@@ -33,7 +38,7 @@ import { ComposerPanel, useComposerPanelFill } from "../composer/ComposerPanel";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { MailCommentStrip } from "./MailCommentStrip";
-import { useSpokenReply } from "./mailDictation";
+import { useSetSpokenWordsAside, useSpokenReply } from "./mailDictation";
 import { readMailDraft, type MailRef } from "./mailDraft";
 import { MailQuestionCount } from "./MailQuestionCount";
 import { useMailTextCommentsSettlement } from "./MailTextComments";
@@ -99,11 +104,28 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
 
   const done: ComposerAction = { id: "t3-done", label: gt({ context: "closes a mail" })`Done` };
   const takesDone = control.takesDone && !speech.blocksSubmission;
+  const setSpokenWordsAside = useSetSpokenWordsAside();
+  const setAsideWordsFor = (answers: MailReply["answers"]) => {
+    for (const message of control.messages) {
+      if (message.by !== "agent") continue;
+      for (const question of message.questions ?? []) {
+        if (question.id in answers) {
+          setSpokenWordsAside({
+            mailRef,
+            mailTitle: control.mail.title,
+            seq: message.seq,
+            question,
+          });
+        }
+      }
+    }
+  };
   const act = (action: ComposerAction) => {
     if (action === done) return speech.submitAfterDictation(() => void control.finish());
     const chip = chips.find((each) => each.action === action);
     if (chip) {
-      if (!textComments.settleBeforeSend()) return;
+      if (speech.preparing || !textComments.settleBeforeSend()) return;
+      if (chip.kind === "combined") setAsideWordsFor(chip.answers);
       speech.submitAfterDictation((said) => void send(said, seen, chip));
     }
   };

@@ -93,7 +93,10 @@ export function MailAnswerField({
           placeholder={question.options.length > 0 ? gt`Or type an answer…` : gt`Type an answer…`}
           value={text}
           onFocus={() => useFieldInUse.setState({ focused: ownerKey })}
-          onChange={({ target: { value } }) => write(value)}
+          onChange={({ target: { value } }) => {
+            if (isNotice) dictationRef.current?.cancel();
+            write(value);
+          }}
           end={isNotice ? null : controls}
         />
       </TextFieldDictationCover>

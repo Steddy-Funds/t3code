@@ -102,22 +102,32 @@ export async function transcribeFireAudio(
       : connectedEnvs;
 
   let decodedPcm: Uint8Array | null = null;
+  let decodeFailed = false;
   const loadPcm = async () => {
     if (decodedPcm !== null) return decodedPcm;
-    const pcm = await decodeRecording(audioUri);
-    if (!pcm.length || pcm.length % 2) {
-      const m = await getMessages();
-      throw new Error(m(msg("Could not read the recording.")));
+    try {
+      const pcm = await decodeRecording(audioUri);
+      if (!pcm.length || pcm.length % 2) {
+        throw new VoiceTranscriptionError({
+          code: "transcription-failed",
+          ...translatableMessage(msg("This recording couldn’t be read. Try recording again.")),
+        });
+      }
+      decodedPcm = pcm;
+      return pcm;
+    } catch (error) {
+      decodeFailed = true;
+      throw error;
     }
-    decodedPcm = pcm;
-    return pcm;
   };
 
   for (const environmentId of orderedEnvIds) {
+    if (decodeFailed) break;
     const cloudConn = appAtomRegistry.get(cloudVoiceConnectionAtom(environmentId));
     if (cloudConn) {
       const keys = await attempt(() => runSpeech(getCloudSpeechKeys(cloudConn), signal, canSend));
       for (const provider of AUTO_CLOUD_PROVIDER_PRIORITY) {
+        if (decodeFailed) break;
         if (!keys?.[provider] || attemptedProviders.has(provider)) continue;
         const transcript = await attempt(async () => {
           let modelId: CloudSpeechModelId | undefined;
@@ -150,6 +160,7 @@ export async function transcribeFireAudio(
       }
     }
 
+    if (decodeFailed) break;
     if (
       configured &&
       grant?.destination.kind === "environment" &&

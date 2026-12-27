@@ -2188,6 +2188,53 @@ describe("mobile mailbox dictation", () => {
     }
   });
 
+  it("finalizes a system-paused fire recorder via stop() and refuses to queue an empty recording", async () => {
+    const audioModule = AudioModule as unknown as {
+      AudioRecorder: unknown;
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRecorder = audioModule.AudioRecorder;
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+    const stopSpy = vi.fn(async () => {});
+    const { File } = await import("expo-file-system");
+    const sizeSpy = vi.spyOn(File.prototype, "size", "get").mockReturnValue(0);
+
+    class SystemPausedEmptyRecorder {
+      uri = "file:///fire-paused-empty.m4a";
+      async prepareToRecordAsync() {}
+      record() {}
+      getStatus() {
+        return { isRecording: false, durationMillis: 0, metering: undefined, url: this.uri };
+      }
+      stop = stopSpy;
+      release() {}
+    }
+
+    audioModule.AudioRecorder = SystemPausedEmptyRecorder;
+    audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+
+    try {
+      const dom = await renderNode(<FireAndForgetHost onOpen={vi.fn()} />);
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flush();
+
+      await click(
+        dom.querySelector('[aria-label="Save"], [aria-label="Save offline"], [aria-label="Fire"]'),
+      );
+      await flush();
+
+      expect(stopSpy).toHaveBeenCalledTimes(1);
+      expect(dom.textContent).toContain("This recording couldn’t be read. Try recording again.");
+    } finally {
+      sizeSpy.mockRestore();
+      closeFireVoiceRecorder();
+      audioModule.AudioRecorder = originalRecorder;
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+    }
+  });
+
   it("announces double tap to cancel on Preparing only, and ignores ordinary taps while transcribing or post-processing", async () => {
     const onStart = vi.fn();
     const onStop = vi.fn();

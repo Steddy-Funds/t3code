@@ -26,6 +26,7 @@ import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { effectiveSpeechLanguage } from "@t3tools/shared/speech";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import { requireOptionalNativeModule } from "expo";
 import { fetch as expoFetch } from "expo/fetch";
@@ -95,13 +96,23 @@ const native = requireOptionalNativeModule<{
 }>("T3VoiceTranscription");
 export const hasEnvironmentVoiceCapture = typeof native?.decodeRecording === "function";
 
-export function decodeRecording(uri: string) {
+const isTranscriptionError = Schema.is(VoiceTranscriptionError);
+
+export async function decodeRecording(uri: string) {
   if (!native?.decodeRecording)
     throw new VoiceTranscriptionError({
       code: "unavailable",
       ...translatableMessage(msg("Update T3 Code to transcribe on an environment.")),
     });
-  return native.decodeRecording(uri);
+  try {
+    return await native.decodeRecording(uri);
+  } catch (error) {
+    if (isTranscriptionError(error)) throw error;
+    throw new VoiceTranscriptionError({
+      code: "transcription-failed",
+      ...translatableMessage(msg("This recording couldn’t be read. Try recording again.")),
+    });
+  }
 }
 
 const voiceConnections = (capability: "voiceTranscription" | "cloudVoiceTranscription") =>

@@ -155,6 +155,16 @@ export async function startFireRecorderSession(options?: {
   }
 }
 
+function hasRecordedAudio(uri: string): boolean {
+  try {
+    const size = new File(uri).size;
+    if (typeof size !== "number") return false;
+    return size > (uri.toLowerCase().endsWith(".wav") ? 44 : 0);
+  } catch {
+    return false;
+  }
+}
+
 async function stopAndReleaseRecorder(
   recorder: InstanceType<typeof AudioModule.AudioRecorder> | null,
   token: ReturnType<typeof acquireAudioSession> | null,
@@ -162,14 +172,12 @@ async function stopAndReleaseRecorder(
   deleteTempFile: boolean,
 ): Promise<{ readonly uri: string | null; readonly durationMs: number }> {
   let uri: string | null = null;
-  let durationMs = Math.max(0, Date.now() - startedAt);
+  let durationMs = startedAt > 0 ? Math.max(0, Date.now() - startedAt) : 0;
   if (recorder) {
     try {
       const status = recorder.getStatus();
       if (status.durationMillis > 0) durationMs = status.durationMillis;
-      if (status.isRecording) {
-        await recorder.stop();
-      }
+      await recorder.stop();
       uri = recorder.uri ?? status.url ?? null;
     } catch {
       uri = recorder.uri ?? null;
@@ -181,7 +189,7 @@ async function stopAndReleaseRecorder(
   if (token) {
     await releaseAudioSession(token).catch(() => {});
   }
-  if (deleteTempFile && uri) {
+  if (uri && (deleteTempFile || !hasRecordedAudio(uri))) {
     try {
       new File(uri).delete();
     } catch {}
@@ -230,15 +238,19 @@ function FireVoiceRecorderModal() {
     return stopAndReleaseRecorder(recorder, token, startedAtRef.current, deleteTempFile);
   }
 
-  async function handleSaveRecording() {
+  async function handleSaveRecording(options?: { readonly fromBackground?: boolean }) {
     if (finalizedRef.current) return;
     finalizedRef.current = true;
     setPhase("saving");
     const { uri, durationMs } = await releaseResources(false);
     const recording = unsaved ?? (uri ? { recordingUri: uri, durationMs } : null);
     if (!recording) {
+      if (options?.fromBackground) {
+        closeFireVoiceRecorder();
+        return;
+      }
       finalizedRef.current = false;
-      setErrorText(gt`Could not read the recording.`);
+      setErrorText(gt`This recording couldn’t be read. Try recording again.`);
       setPhase("error");
       return;
     }
@@ -293,7 +305,14 @@ function FireVoiceRecorderModal() {
     () => phase === "starting" && !finalizedRef.current && !startCancelledRef.current,
   );
   const saveOnBackground = useEffectEvent(() => {
-    void handleSaveRecording();
+    void handleSaveRecording({ fromBackground: true });
+  });
+  const failActiveRecording = useEffectEvent((message?: string | null) => {
+    if (finalizedRef.current) return;
+    startCancelledRef.current = true;
+    void releaseResources(true);
+    setErrorText(message || gt`This recording couldn’t be read. Try recording again.`);
+    setPhase("error");
   });
 
   const showRecorderError = useEffectEvent(
@@ -313,6 +332,7 @@ function FireVoiceRecorderModal() {
   useEffect(() => {
     let cancelled = false;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let statusSub: { remove(): void } | null = null;
     const isCancelled = () => cancelled || startCancelledRef.current || finalizedRef.current;
     const appStateSub = AppState.addEventListener("change", (nextState) => {
       if (
@@ -339,7 +359,7 @@ function FireVoiceRecorderModal() {
         if (started.ok) {
           if (recorderRef.current === started.recorder) recorderRef.current = null;
           if (audioTokenRef.current === started.token) audioTokenRef.current = null;
-          void stopAndReleaseRecorder(started.recorder, started.token, Date.now(), true);
+          void stopAndReleaseRecorder(started.recorder, started.token, 0, true);
         }
         return;
       }
@@ -352,6 +372,12 @@ function FireVoiceRecorderModal() {
       recorderRef.current = started.recorder;
       audioTokenRef.current = started.token;
       startedAtRef.current = Date.now();
+      statusSub =
+        started.recorder.addListener?.("recordingStatusUpdate", (event) => {
+          if (event.hasError || event.mediaServicesDidReset) {
+            failActiveRecording(event.error);
+          }
+        }) ?? null;
       setPhase("recording");
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 
@@ -373,6 +399,7 @@ function FireVoiceRecorderModal() {
       cancelled = true;
       startCancelledRef.current = true;
       appStateSub.remove();
+      statusSub?.remove();
       if (pollTimer !== null) clearInterval(pollTimer);
       if (!finalizedRef.current) {
         const recorder = recorderRef.current;

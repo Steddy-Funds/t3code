@@ -511,9 +511,12 @@ describe("DesktopWindow", () => {
         assert.isTrue(yield* Queue.take(reports));
         loaded();
         assert.isTrue(yield* Queue.take(reports));
+        yield* TestClock.adjust("28 seconds");
         yield* TestClock.setTime(0);
         handlers.get("resume")!();
-        yield* TestClock.adjust(1);
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* Queue.size(reports), 0);
+        yield* TestClock.adjust("1 second");
         assert.strictEqual(yield* Queue.size(reports), 1);
         assert.isTrue(yield* Queue.take(reports));
       }).pipe(Effect.provide(power));

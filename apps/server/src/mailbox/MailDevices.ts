@@ -23,12 +23,17 @@ import * as MailApns from "./MailApns.ts";
 import * as MailStore from "./MailStore.ts";
 
 const SILENCE_MS = 90_000;
-export const monotonicMillis = Clock.currentTimeNanos.pipe(
+export const monotonicMillis = Clock.monotonicTimeNanos.pipe(
   Effect.map((now) => Number(now / 1_000_000n)),
 );
 const inactiveBefore = (now: DateTime.Utc) =>
   DateTime.formatIso(DateTime.subtractDuration(now, "60 days"));
 const decodeRegistration = Schema.decodeUnknownEffect(MailDeviceRegistration);
+
+interface DesktopVisit {
+  readonly active: boolean;
+  readonly visit: symbol;
+}
 
 type Stored<A> = Effect.Effect<A, MailboxStorageError>;
 
@@ -54,7 +59,7 @@ export class MailDevices extends Context.Service<
       readonly reconnecting: boolean;
       readonly badges: ReadonlyMap<string, number>;
       readonly phoneRevision: number;
-      readonly sockets: ReadonlyMap<string, symbol>;
+      readonly desktops: ReadonlyMap<string, DesktopVisit>;
     }>;
     readonly offer: (notices: ReadonlyArray<MailDesktopNotice>) => Effect.Effect<void>;
     readonly expire: Stored<void>;
@@ -83,13 +88,16 @@ const make = Effect.gen(function* () {
   `;
   yield* sql`CREATE TABLE IF NOT EXISTS mailbox_device_off (id TEXT PRIMARY KEY)`;
 
-  const connectedDesktops = new Map<string, { socket: symbol; activeUntil: number }>();
+  const connectedDesktops = new Map<
+    string,
+    { socket: symbol; activeUntil: number; visit: symbol }
+  >();
   let desktopNotices: ReadonlyArray<MailDesktopNotice> = [];
   let phoneRevision = 0;
-  const desktops = yield* sql<{ readonly id: string }>`
+  const knownDesktops = yield* sql<{ readonly id: string }>`
     SELECT id FROM mailbox_device WHERE kind = 'desktop'
   `;
-  const awaitingHeartbeat = new Set(desktops.map(({ id }) => id));
+  const awaitingHeartbeat = new Set(knownDesktops.map(({ id }) => id));
   const reconnectBy = (yield* monotonicMillis) + SILENCE_MS;
 
   const heartbeat = Effect.fn("MailDevices.heartbeat")(function* (
@@ -100,8 +108,14 @@ const make = Effect.gen(function* () {
     const previous = connectedDesktops.get(id);
     const first = awaitingHeartbeat.delete(id);
     const connection = socket ?? previous?.socket ?? Symbol();
-    connectedDesktops.set(id, { socket: connection, activeUntil: active ? now + SILENCE_MS : 0 });
     const wasActive = previous && previous.activeUntil > now;
+    const visit =
+      previous?.socket === connection && (!active || wasActive) ? previous.visit : Symbol();
+    connectedDesktops.set(id, {
+      socket: connection,
+      visit,
+      activeUntil: active ? now + SILENCE_MS : 0,
+    });
     return first || previous?.socket !== connection || wasActive !== active;
   });
 
@@ -229,20 +243,21 @@ const make = Effect.gen(function* () {
     `;
     const elapsed = yield* monotonicMillis;
     let reconnecting = false;
-    const sockets = new Map<string, symbol>();
+    const desktops = new Map<string, DesktopVisit>();
     const badges = new Map<string, number>();
     const devices = rows.map(({ id, name, kind, enabled, hasToken, badge }): MailDevice => {
       if (kind === "desktop") {
         if (enabled && awaitingHeartbeat.has(id) && elapsed < reconnectBy) reconnecting = true;
         const presence = connectedDesktops.get(id);
-        if (presence && enabled) sockets.set(id, presence.socket);
+        const active = !!presence && presence.activeUntil > elapsed;
+        if (presence && enabled) desktops.set(id, { active, visit: presence.visit });
         return {
           id,
           name,
           kind,
           enabled: !!enabled,
           connected: !!presence,
-          active: !!presence && presence.activeUntil > elapsed,
+          active,
         };
       }
       if (enabled && hasToken) badges.set(id, badge);
@@ -253,7 +268,7 @@ const make = Effect.gen(function* () {
       reconnecting,
       badges,
       phoneRevision,
-      sockets,
+      desktops,
     };
   }).pipe(Effect.mapError(failed("device.list")), Effect.withSpan("MailDevices.current"));
 

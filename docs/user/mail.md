@@ -27,9 +27,9 @@ of inactivity, or as soon as you lock the screen or put the computer to sleep, i
 The number beside **Mail** includes the rest.
 
 When all app devices are off or the list is empty, **Notify me** lets you sign up for browser
-alerts that work even after you close T3 Code. A browser you signed up gets these alerts when
-no enabled app can receive them. You'll need HTTPS. On an iPhone or iPad, add T3 Code to the
-Home Screen first.
+alerts that work even after you close T3 Code. Browsers you've signed up can receive these
+alerts when no enabled desktop is connected. You'll need HTTPS. On an iPhone or iPad, add
+T3 Code to the Home Screen first.
 
 ## Answer a mail
 

@@ -17,7 +17,7 @@ const BADGE_DELAY = 3_000;
 const CLEARS_PER_PUSH = 64;
 
 interface Delivery {
-  readonly desktops: Map<string, { socket: symbol; until: number; active: boolean }>;
+  readonly desktops: Map<string, { visit: symbol; until: number }>;
   readonly failed: Map<string, number>;
   readonly cleared: Set<string>;
   attemptedWeb: boolean;
@@ -39,11 +39,11 @@ function availablePhones({ notifications, badges, phoneRevision }: Targets, deli
 }
 
 function awaitingDesktop(targets: Targets, delivery: Delivery, now: number) {
-  return targets.notifications.devices.some((device) => {
-    if (device.kind !== "desktop" || !device.enabled || !device.active) return false;
-    const attempt = delivery.desktops.get(device.id);
-    return !attempt || attempt.socket !== targets.sockets.get(device.id) || attempt.until > now;
-  });
+  for (const [id, { active, visit }] of targets.desktops) {
+    const attempt = delivery.desktops.get(id);
+    if (active && (attempt?.visit !== visit || attempt.until > now)) return true;
+  }
+  return false;
 }
 
 export const announceMail = Effect.gen(function* () {
@@ -151,7 +151,11 @@ export const announceMail = Effect.gen(function* () {
     const { eventId } = notice;
     const stillWanted = Effect.gen(function* () {
       const targets = yield* devices.current;
-      if (targets.reconnecting || targets.sockets.size || availablePhones(targets, delivery).length)
+      if (
+        targets.reconnecting ||
+        targets.desktops.size ||
+        availablePhones(targets, delivery).length
+      )
         return false;
       return yield* store.noticePending(eventId).pipe(store.read("mailbox.noticePending"));
     }).pipe(Effect.orElseSucceed(() => false));
@@ -168,15 +172,16 @@ export const announceMail = Effect.gen(function* () {
     else delivery.attemptedWeb = yield* stillWanted;
   });
 
-  let clearAt: number | null = null;
+  const clearAt = new Map<string, number>();
   const scan = Effect.gen(function* () {
     const reserved = new Map(busy);
+    const inFlight = new Set(reserved.values());
     const notices = yield* store.notices.pipe(store.read("mailbox.notices"));
     const targets = yield* devices.current;
-    const { notifications, badges, sockets, phoneRevision } = targets;
+    const { notifications, badges, desktops, phoneRevision } = targets;
     if (!notices.length && (!notifications.hasApnsKey || !badges.size)) {
       deliveries.clear();
-      clearAt = null;
+      clearAt.clear();
       yield* devices.offer([]);
       return null;
     }
@@ -189,9 +194,6 @@ export const announceMail = Effect.gen(function* () {
     let next = Infinity;
     const clears: MailStore.PendingNotice[] = [];
     const phonesWaiting = new Set<string>();
-    const desktops = notifications.devices.filter(
-      (device) => device.kind === "desktop" && device.enabled && device.connected,
-    );
     for (const notice of notices) {
       const { eventId, mailId, reached } = notice;
       const delivery = deliveries.get(eventId) ?? newDelivery();
@@ -207,13 +209,12 @@ export const announceMail = Effect.gen(function* () {
       const webReached = reached.some((target) => target.startsWith("https:"));
       const webId = `web:${eventId}`;
       if (reserved.has(webId)) continue;
-      const offer = (id: string, active: boolean) => {
-        const socket = sockets.get(id);
-        if (!socket || reached.includes(`desktop:${id}`)) return false;
+      const offer = (id: string, visit: symbol) => {
+        if (inFlight.has(eventId) || reached.includes(`desktop:${id}`)) return false;
         let attempt = delivery.desktops.get(id);
-        if (!attempt || attempt.socket !== socket || (active && !attempt.active)) {
+        if (attempt?.visit !== visit) {
           if (desktopReached) return false;
-          attempt = { socket, active, until: now + RECEIPT_WAIT };
+          attempt = { visit, until: now + RECEIPT_WAIT };
           delivery.desktops.set(id, attempt);
         }
         if (attempt.until <= now) return false;
@@ -227,9 +228,9 @@ export const announceMail = Effect.gen(function* () {
       for (const id of phones) phonesWaiting.add(id);
       if (!phoneReached && !webReached) {
         let waitingOnMac = false;
-        for (const desktop of desktops) {
-          if (desktop.kind !== "desktop" || !desktop.active) continue;
-          if (offer(desktop.id, true) || desktopReached) waitingOnMac = true;
+        for (const [id, { active, visit }] of desktops) {
+          if (active && (offer(id, visit) || desktopReached || inFlight.has(eventId)))
+            waitingOnMac = true;
         }
         if (waitingOnMac || targets.reconnecting) continue;
       }
@@ -248,11 +249,11 @@ export const announceMail = Effect.gen(function* () {
       if (phoneReached) {
         yield* store.noticeSent(eventId).pipe(store.keep("mailbox.phoneGiven"));
       } else if (!desktopReached) {
-        if (sockets.size) {
+        if (desktops.size) {
           if (webReached) yield* store.noticeGiven(eventId).pipe(store.keep("mailbox.webGiven"));
           else
-            for (const desktop of desktops) {
-              if (desktop.kind === "desktop" && !desktop.active && offer(desktop.id, false)) break;
+            for (const [id, { active, visit }] of desktops) {
+              if (!active && offer(id, visit)) break;
             }
         } else if (!delivery.attemptedWeb) {
           yield* launch(webId, eventId, sendWeb(notice, delivery, mails.size));
@@ -261,8 +262,9 @@ export const announceMail = Effect.gen(function* () {
     }
     yield* devices.offer(offers);
 
-    const hold = new Set(reserved.values());
-    let needBadge = false;
+    const hold = new Set(inFlight);
+    for (const id of clearAt.keys())
+      if (!badges.has(id) || !notifications.hasApnsKey) clearAt.delete(id);
     if (notifications.hasApnsKey) {
       for (const [id, previous] of badges) {
         const unsent = clears.filter(
@@ -271,15 +273,18 @@ export const announceMail = Effect.gen(function* () {
         );
         for (const notice of unsent) hold.add(notice.eventId);
         const badge = mails.size;
-        if (!unsent.length && (previous === badge || (previous < badge && phonesWaiting.has(id))))
+        if (!unsent.length && (previous === badge || (previous < badge && phonesWaiting.has(id)))) {
+          clearAt.delete(id);
           continue;
-        needBadge = true;
-        clearAt ??= now + BADGE_DELAY;
-        if (now < clearAt) {
-          next = Math.min(next, clearAt);
+        }
+        const due = clearAt.get(id) ?? now + BADGE_DELAY;
+        clearAt.set(id, due);
+        if (now < due) {
+          next = Math.min(next, due);
           continue;
         }
         if (reserved.has(id)) continue;
+        clearAt.delete(id);
         const batch = unsent.slice(0, CLEARS_PER_PUSH);
         const clearedMailIds = batch.map(({ mailId }) => mailId);
         yield* launch(
@@ -293,7 +298,6 @@ export const announceMail = Effect.gen(function* () {
         );
       }
     }
-    if (!needBadge) clearAt = null;
     const done = clears.filter(({ eventId }) => !hold.has(eventId));
     if (done.length)
       yield* Effect.forEach(done, ({ eventId }) => store.noticeGiven(eventId), {

@@ -37,18 +37,14 @@ export const watchMailPresence = Effect.fn("desktop.window.watchMailPresence")(f
   });
 
   const sample = Effect.gen(function* () {
-    const now = Number((yield* Clock.currentTimeNanos) / 1_000_000n);
+    const now = Number((yield* Clock.monotonicTimeNanos) / 1_000_000n);
     const idle = yield* power.getSystemIdleTime;
     const active =
       !locked &&
       !suspended &&
       idle < IDLE_SECONDS &&
       (yield* power.getSystemIdleState(IDLE_SECONDS)) !== "locked";
-    if (
-      !last ||
-      active !== last.active ||
-      (active && (now < last.at || now - last.at >= HEARTBEAT_MS))
-    ) {
+    if (!last || active !== last.active || (active && now - last.at >= HEARTBEAT_MS)) {
       yield* publish(active);
       last = { active, at: now };
     }

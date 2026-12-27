@@ -160,6 +160,80 @@ describe("environment voice input", () => {
     expect(harness.deleted).toEqual(["file:///voice.m4a"]);
   });
 
+  it("keeps failed audio on disk when start() returns null before transcribe() fails", async () => {
+    const start = vi.fn(async () => null);
+    const transcribe = vi
+      .fn<PreparedVoiceTranscription["transcribe"]>()
+      .mockRejectedValueOnce(new Error("inference failed"))
+      .mockResolvedValueOnce("recovered after start");
+    const harness = createHarness({
+      retryFailedRecording: true,
+      getTranscriber: () => ({
+        prepare: async () => ({ locale: "en-US", start, transcribe }),
+      }),
+    });
+    await harness.controller.start();
+    await harness.controller.stop();
+    expect(harness.controller.currentState.phase).toBe("error");
+    expect(harness.controller.hasRecordingToRetry).toBe(true);
+    expect(harness.deleted).toEqual([]);
+
+    await harness.controller.start();
+    expect(harness.recorder.record).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(harness.commits[0]?.text).toBe("hello recovered after start");
+    expect(harness.deleted).toEqual(["file:///voice.m4a"]);
+  });
+
+  it("keeps audio on disk when start() rejects mid-recording and re-prepares on retry", async () => {
+    const live = deferred<string | null>();
+    const transcribe = vi.fn<PreparedVoiceTranscription["transcribe"]>(
+      async () => "recovered from live failure",
+    );
+    const prepare = vi
+      .fn<() => Promise<PreparedVoiceTranscription>>()
+      .mockResolvedValueOnce({
+        locale: "en-US",
+        start: () => live.promise,
+        transcribe: async () => {
+          throw new Error("stale prepared transcription");
+        },
+      })
+      .mockResolvedValueOnce({
+        locale: "en-US",
+        start: async () => null,
+        transcribe,
+      });
+    const errored = deferred<void>();
+    const harness = createHarness({
+      retryFailedRecording: true,
+      getTranscriber: () => ({ prepare }),
+      onStateChange: (state) => {
+        if (state.phase === "error") errored.resolve();
+      },
+    });
+    await harness.controller.start();
+    live.reject(
+      new VoiceTranscriptionError({
+        code: "transcription-failed",
+        message: "Speech service interrupted.",
+      }),
+    );
+    await errored.promise;
+    expect(harness.controller.hasRecordingToRetry).toBe(true);
+    expect(harness.deleted).toEqual([]);
+
+    await harness.controller.start();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(harness.recorder.record).toHaveBeenCalledOnce();
+    expect(transcribe).toHaveBeenCalledWith("file:///voice.m4a", {
+      signal: expect.any(AbortSignal),
+    });
+    expect(harness.commits[0]?.text).toBe("hello recovered from live failure");
+    expect(harness.deleted).toEqual(["file:///voice.m4a"]);
+  });
+
   it("flushes capture before finishing a stream and commits once without a file", async () => {
     const events: string[] = [];
     const harness = createHarness({

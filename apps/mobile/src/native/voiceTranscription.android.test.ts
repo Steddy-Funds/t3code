@@ -5,6 +5,9 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn<(id: number) => Promise<{ locale: string; mode: number }>>(),
   transcribe: vi.fn<(id: number, uri: string, locale: string, mode: number) => Promise<string>>(),
   cancel: vi.fn<(id: number) => Promise<void>>(),
+  startLive: undefined as
+    | ((id: number, uri: string, locale: string, mode: number) => Promise<string>)
+    | undefined,
   LiveVoiceRecorder: class {
     readonly uri = "file:///live.pcm";
   },
@@ -19,7 +22,13 @@ vi.mock("react-native", () => ({
 }));
 
 vi.mock("expo", () => ({
-  requireOptionalNativeModule: () => ({ isAvailable: () => true, ...mocks }),
+  requireOptionalNativeModule: () => ({
+    isAvailable: () => true,
+    ...mocks,
+    get startLive() {
+      return mocks.startLive;
+    },
+  }),
 }));
 
 import {
@@ -92,4 +101,66 @@ it.each([
   expect(draft.text).toBe("Preserved draft.");
   expect(controller.currentState.error).toMatch(expected);
   expect(prepareToRecordAsync).toHaveBeenCalledTimes(phase === "preparation" ? 0 : 1);
+});
+
+it("keeps audio on disk when Android live transcription fails and retries with transcribe()", async () => {
+  vi.resetAllMocks();
+  resetVoiceInputGlobalsForTests();
+  const startLive = vi.fn<(id: number, uri: string, locale: string, mode: number) => Promise<string>>();
+  mocks.startLive = startLive;
+  try {
+    mocks.checkAvailability.mockResolvedValue(true);
+    mocks.prepare.mockResolvedValue({ locale: "en-US", mode: 0 });
+    mocks.cancel.mockResolvedValue(undefined);
+    const live = Promise.withResolvers<string>();
+    startLive.mockReturnValueOnce(live.promise);
+    mocks.transcribe.mockResolvedValueOnce("Recovered on Android.");
+    const transcriber = await getLocalVoiceTranscriber();
+    const commits: string[] = [];
+    const deleted: string[] = [];
+    const record = vi.fn();
+    const controller = new VoiceInputController({
+      recorder: {
+        uri: "file:///live.pcm",
+        prepareToRecordAsync: async () => {},
+        record,
+        stop: async () => {},
+      },
+      retryFailedRecording: true,
+      getTranscriber: () => transcriber,
+      requestPermission: async () => ({ granted: true, canAskAgain: true }),
+      configureRecording: async () => {},
+      releaseRecording: async () => {},
+      deleteRecording: (uri) => deleted.push(uri),
+      readDraft: () => ({
+        ownerKey: "mail:android",
+        text: "",
+        selection: { start: 0, end: 0 },
+      }),
+      commitDraft: (text) => commits.push(text),
+      onStateChange: () => {},
+    });
+
+    await controller.start();
+    const stopping = controller.stop();
+    live.reject(Object.assign(new Error("Quota reached"), { code: "quota" }));
+    await stopping;
+
+    expect(controller.currentState.phase).toBe("error");
+    expect(controller.hasRecordingToRetry).toBe(true);
+    expect(deleted).toEqual([]);
+
+    await controller.start();
+    expect(record).toHaveBeenCalledOnce();
+    expect(mocks.transcribe).toHaveBeenCalledWith(
+      expect.any(Number),
+      "file:///live.pcm",
+      "en-US",
+      0,
+    );
+    expect(commits).toEqual(["Recovered on Android."]);
+    expect(deleted).toEqual(["file:///live.pcm"]);
+  } finally {
+    mocks.startLive = undefined;
+  }
 });

@@ -189,4 +189,38 @@ class LivePcmCaptureTest {
       }
     }
   }
+
+  @Test fun overflowIncludesTheFinalWrittenChunkInTheWavHeader() = runTest {
+    val gate = CompletableDeferred<Unit>()
+    val source = Source()
+    val output = Output(gate)
+    val file = File.createTempFile("live-capture-overflow-", ".wav")
+    val chunk = ByteArray(3200) { (it % 251).toByte() }
+    val finalChunk = ByteArray(3200) { ((it + 17) % 251).toByte() }
+    val capture = LivePcmCapture(source, file, output, testScheduler.timeSource)
+    try {
+      capture.start(this, 300.0) {}
+      source.chunks.send(chunk)
+      output.writing.await()
+      repeat(100) { source.chunks.send(chunk) }
+      source.chunks.send(finalChunk)
+
+      val error = runCatching { capture.awaitFinished() }.exceptionOrNull()
+      assertEquals("audio-overflow", (error as VoiceTranscriptionException).code)
+
+      val expectedBytes = 102L * 3200L
+      assertEquals(expectedBytes, capture.bytes)
+      assertEquals(WAV_HEADER_BYTES + expectedBytes, file.length())
+      val written = file.readBytes()
+      assertArrayEquals(wavHeader(expectedBytes), written.copyOfRange(0, WAV_HEADER_BYTES))
+      assertArrayEquals(
+        finalChunk,
+        written.copyOfRange(written.size - finalChunk.size, written.size)
+      )
+    } finally {
+      gate.complete(Unit)
+      capture.cancel()
+      file.delete()
+    }
+  }
 }

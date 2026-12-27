@@ -186,6 +186,7 @@ internal class LivePcmCapture(
             }
           }
           raf.write(buffer, 0, count)
+          bytes += count
           // Keep draining the microphone while inference starts or applies backpressure.
           if (!chunks.trySend(buffer.copyOf(count)).isSuccess) {
             throw VoiceTranscriptionException(
@@ -193,7 +194,6 @@ internal class LivePcmCapture(
               "Speech recognition fell behind capture."
             )
           }
-          bytes += count
           var peak = 0
           for (i in 0 until count step 2) {
             val sample = ((buffer[i].toInt() and 255) or (buffer[i + 1].toInt() shl 8)).toShort()

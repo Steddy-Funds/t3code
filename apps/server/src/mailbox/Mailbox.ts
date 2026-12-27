@@ -20,6 +20,7 @@ import {
   type MailInput,
   MailMessageIdReusedError,
   MailMovedOnError,
+  mailNeedsAttention,
   MailNotFoundError,
   MailNotYourTurnError,
   mailOpenAsks,
@@ -83,7 +84,9 @@ import {
   senderKindOf,
   standsStill,
   userSaidWith,
+  waitingOnAgent,
 } from "./mailRecord.ts";
+import { answered, makeReplyKinds, UNDO_TIME } from "./mailReplyKinds.ts";
 import * as MailScreener from "./MailScreener.ts";
 import { screenerChatOf } from "./mailScreenerChat.ts";
 import { incomingOf, isUsersTurn, type StoredStanding, withIncoming } from "./mailStanding.ts";
@@ -92,7 +95,6 @@ import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 import { replyForPolicyAgent, replyForSender } from "./policyAnswer.ts";
 
-const UNDO_TIME = Duration.seconds(10);
 const WRITER_TIME = Duration.seconds(90);
 const WAKE_TIME = Duration.seconds(30);
 const SCREENER_TIME = Duration.minutes(5);
@@ -220,6 +222,7 @@ const sameFile = (left: MailFile, right: MailFile) =>
 const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const store = yield* MailStore.MailStore;
+  const replyKinds = yield* makeReplyKinds;
   const files = yield* MailFiles.MailFiles;
   const outbox = yield* OutboxStore.OutboxStore;
   const writer = yield* MailWriter.MailWriter;
@@ -256,14 +259,15 @@ const make = Effect.gen(function* () {
     for (const iconId of Object.keys(newIcons)) sentIcons.add(iconId);
     const mails = all.filter(({ status }) => status.state !== "closed");
     const closedWithWaitingReply = all.filter(({ status }) => status.state === "closed");
-    const counted = (state: MailboxSnapshot["mails"][number]["status"]["state"]) =>
-      mails.filter(({ status }) => status.state === state).length;
     return {
       now,
       mails,
       ...(closedWithWaitingReply.length === 0 ? {} : { closedWithWaitingReply }),
       newIcons,
-      counts: { open: counted("open"), incoming: counted("incoming") },
+      counts: {
+        open: mails.filter(mailNeedsAttention).length,
+        incoming: mails.filter(({ status }) => status.state === "incoming").length,
+      },
       closedRevision,
       stuck,
     } satisfies MailboxSnapshot;
@@ -318,7 +322,7 @@ const make = Effect.gen(function* () {
   }, store.read("mailbox.closed"));
 
   const takeReply = Effect.fn("Mailbox.takeReply")(function* (
-    { mailId, messageId, lastSeen, reply }: MailReplyInput["mails"][number],
+    { mailId, messageId, lastSeen, reply, kind }: MailReplyInput["mails"][number],
     {
       now,
       bundleId,
@@ -330,7 +334,13 @@ const make = Effect.gen(function* () {
   ) {
     const record = yield* shown(mailId, now);
     const known = userSaidWith(record, messageId);
-    if (known !== undefined && Equal.equals(known.message.reply, reply)) return known.deliverAfter;
+    if (
+      known !== undefined &&
+      Equal.equals(known.message.reply, reply) &&
+      Equal.equals(known.submittedKind ?? known.message.kind, kind)
+    ) {
+      return { undoUntil: known.deliverAfter, afterSend: Effect.void };
+    }
     if (known !== undefined || (yield* store.mailOfMessage(messageId)) !== null) {
       return yield* new MailMessageIdReusedError({ mailId, messageId });
     }
@@ -382,6 +392,7 @@ const make = Effect.gen(function* () {
       lastSeen,
       ...sentFrom,
       reply,
+      ...(kind === undefined ? {} : { kind }),
     };
     const said = yield* store.addUserMessage(record, message, undoUntil);
     if (policyQuestionId !== null && replyForPolicyAgent(reply, policyQuestionId) !== null) {
@@ -392,67 +403,68 @@ const make = Effect.gen(function* () {
       forSender === null ||
       (standing.state === "closed" &&
         (standing.outcome === "withdrawn" || standing.outcome === "returned"));
+    const chat = !goesToSeveral && kind?.is === "chat" && senderKindOf(record) !== "t3";
     yield* store.update(
       said,
-      staysAsItIs
-        ? {}
-        : {
-            standing: {
-              state: "held",
-              outcome: "answered",
-              by: messageId,
-              since: now,
-              surface: sentFrom.surface,
-              undoUntil,
-              before: standing,
-            },
-          },
+      staysAsItIs || chat ? {} : { standing: answered(record, message, undoUntil) },
       now,
     );
+    const afterSend = yield* replyKinds.forSend(record, message);
     yield* store.putDraft(mailId, null);
     yield* store.event(mailId, "replied", now, { surface: sentFrom.surface, messageId });
-    return undoUntil;
+    return { undoUntil, afterSend };
   });
 
-  const reply: Mailbox["Service"]["reply"] = Effect.fn("Mailbox.reply")(function* ({
-    mails,
-    surface,
-  }) {
-    const now = yield* nowIso;
-    const { bundle } = yield* shown(mails[0].mailId, now);
-    const held = yield* Effect.forEach(mails, (send, index) =>
-      takeReply(send, {
+  const reply: Mailbox["Service"]["reply"] = Effect.fn("Mailbox.reply")(
+    function* ({ mails, surface }) {
+      const now = yield* nowIso;
+      const { bundle } = yield* shown(mails[0].mailId, now);
+      const held = yield* Effect.forEach(mails, (send, index) =>
+        takeReply(send, {
+          now,
+          bundleId: bundle?.id ?? null,
+          surface,
+          ...(mails.length > 1 ? { bundle: { mails: mails.length, row: index + 1 } } : {}),
+        }),
+      );
+      return {
         now,
-        bundleId: bundle?.id ?? null,
-        surface,
-        ...(mails.length > 1 ? { bundle: { mails: mails.length, row: index + 1 } } : {}),
-      }),
-    );
-    return {
-      now,
-      undoUntil: held.reduce((latest, until) => (until > latest ? until : latest)),
-    };
-  }, store.change("mailbox.reply"));
+        undoUntil: held
+          .map(({ undoUntil }) => undoUntil)
+          .reduce((latest, until) => (until > latest ? until : latest)),
+        afterSend: held.map(({ afterSend }) => afterSend),
+      };
+    },
+    store.change("mailbox.reply"),
+    Effect.flatMap(({ afterSend, ...result }) =>
+      Effect.all(afterSend, { discard: true }).pipe(Effect.as(result)),
+    ),
+  );
 
-  const saveDraft: Mailbox["Service"]["saveDraft"] = Effect.fn("Mailbox.saveDraft")(function* ({
-    mailId,
-    newest,
-    reply,
-    basedOn,
-  }) {
-    const now = yield* nowIso;
-    const record = yield* shown(mailId, now);
-    const current = yield* store.draft(mailId);
-    if (messagesOf(record).some(({ by, seq }) => by === "user" && seq > newest)) {
-      return { outcome: "already_sent", draft: current } satisfies MailSaveDraftResult;
-    }
-    if (basedOn !== undefined && current !== null && current.savedAt !== basedOn) {
-      return { outcome: "newer_draft", draft: current } satisfies MailSaveDraftResult;
-    }
-    const draft = draftWithoutClick(reply, now);
-    yield* store.putDraft(mailId, draft);
-    return { outcome: "saved", draft } satisfies MailSaveDraftResult;
-  }, store.keep("mailbox.saveDraft"));
+  const saveDraft: Mailbox["Service"]["saveDraft"] = Effect.fn("Mailbox.saveDraft")(
+    function* ({ mailId, newest, reply, basedOn, predictKind }) {
+      const now = yield* nowIso;
+      const record = yield* shown(mailId, now);
+      const current = yield* store.draft(mailId);
+      if (messagesOf(record).some(({ by, seq }) => by === "user" && seq > newest)) {
+        return Effect.succeed<MailSaveDraftResult>({
+          outcome: "already_sent",
+          draft: current,
+        });
+      }
+      if (basedOn !== undefined && current !== null && current.savedAt !== basedOn) {
+        return Effect.succeed<MailSaveDraftResult>({
+          outcome: "newer_draft",
+          draft: current,
+        });
+      }
+      const draft = draftWithoutClick(reply, now);
+      yield* store.putDraft(mailId, draft);
+      return replyKinds.forDraft(record, draft, predictKind === true);
+    },
+    store.keep("mailbox.saveDraft"),
+    Effect.flatten,
+  );
 
   const delayOne = Effect.fn("Mailbox.delayOne")(function* (
     mailId: MailId,
@@ -775,7 +787,7 @@ const make = Effect.gen(function* () {
     const askedAt = yield* nowIso;
     const open = yield* Effect.gen(function* () {
       const { mails } = yield* store.inQueue;
-      const ids = mails.flatMap(({ id, status }) => (status.state === "open" ? [id] : []));
+      const ids = mails.filter(mailNeedsAttention).map(({ id }) => id);
       return yield* Effect.forEach(ids, (id) => store.load(id, askedAt));
     }).pipe(store.read("mailbox.screen"));
     const isScreening = yield* screener
@@ -818,10 +830,10 @@ const make = Effect.gen(function* () {
       const { mails } = yield* store.inQueue;
       return {
         record: yield* store.load(mailId, now),
-        openCount: mails.filter(({ status }) => status.state === "open").length,
+        openCount: mails.filter(mailNeedsAttention).length,
       };
     }).pipe(store.read("mailbox.notify"));
-    if (record.standing.state !== "open") return false;
+    if (record.standing.state !== "open" || waitingOnAgent(record) !== undefined) return false;
     const { kind, title } = record.envelope.draft;
     const agentMessages = agentMessagesOf(record);
     const body =

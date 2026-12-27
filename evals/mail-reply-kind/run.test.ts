@@ -2,11 +2,12 @@ import { mailReplyProblem } from "@t3tools/contracts";
 import {
   buildMailReplyKindPrompt,
   formatMailReplyKindInput,
+  mailReplyVerdict,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { cases } from "./cases.ts";
-import { costAndLatency, draftComparison, grade, type Row, verdictOf } from "./grade.ts";
+import { costAndLatency, draftComparison, grade, type Row } from "./grade.ts";
 
 const sample = (overrides: Partial<Row> = {}): Row => ({
   id: "example",
@@ -72,8 +73,8 @@ describe("mail reply examples", () => {
 
 describe("mail reply grading", () => {
   it("separates wrong dismissals, unnecessary keeps and invalid responses, failing ties", () => {
-    expect(verdictOf(" CHAT\n")).toBe("chat");
-    expect(verdictOf("answer or chat")).toBeNull();
+    expect(mailReplyVerdict(" CHAT\n")).toBe("chat");
+    expect(mailReplyVerdict("answer or chat")).toBeNull();
     expect(
       grade([
         sample(),

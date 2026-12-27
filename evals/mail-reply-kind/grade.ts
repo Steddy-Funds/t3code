@@ -17,11 +17,6 @@ export const Row = Schema.Struct({
 });
 export type Row = typeof Row.Type;
 
-export function verdictOf(text: string): Row["verdict"] {
-  const word = text.trim().toLowerCase();
-  return word === "chat" || word === "answer" ? word : null;
-}
-
 export function grade(rows: ReadonlyArray<Row>) {
   const chats = rows.filter((row) => row.expected === "chat");
   const answers = rows.filter((row) => row.expected === "answer");

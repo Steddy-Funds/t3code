@@ -36,6 +36,7 @@ import * as MailCarriers from "./MailCarriers.ts";
 import * as Mailbox from "./Mailbox.ts";
 import * as MailFiles from "./MailFiles.ts";
 import * as MailPush from "./MailPush.ts";
+import * as MailReplyClassifier from "./MailReplyClassifier.ts";
 import * as MailScreener from "./MailScreener.ts";
 import * as MailScreening from "./MailScreening.ts";
 import * as MailStore from "./MailStore.ts";
@@ -43,6 +44,7 @@ import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
 interface Helpers {
+  readonly classify?: MailReplyClassifier.Classify;
   readonly wake?: MailScreener.MailScreener["Service"]["wake"];
   readonly write?: MailWriter.MailWriter["Service"]["write"];
   readonly userWords?: MailCarrier["userWords"];
@@ -51,6 +53,7 @@ interface Helpers {
 }
 
 const layerMailbox = ({
+  classify = () => Effect.succeed(null),
   wake = () => Effect.succeed(false),
   write = () => Effect.succeed(null),
   userWords = () => Effect.succeed({ found: "no_message" }),
@@ -61,6 +64,7 @@ const layerMailbox = ({
     Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
     Layer.provide(
       Layer.mergeAll(
+        Layer.succeed(MailReplyClassifier.MailReplyClassifier, classify),
         Layer.succeed(MailWriter.MailWriter, MailWriter.MailWriter.of({ write })),
         Layer.succeed(MailScreener.MailScreener, MailScreener.MailScreener.of({ wake })),
         Layer.succeed(MailCarriers.MailCarriers, {

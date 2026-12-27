@@ -3,7 +3,7 @@ import {
   type MailAgentMessage,
   type MailArrival,
   type MailId,
-  type MailReply,
+  mailReplyHasWords,
   type MailUserMessage,
   type MailWait,
   MessageId,
@@ -92,11 +92,6 @@ const messageFrom = (
 const whatWasAnswered = (mail: OutboxStore.OutgoingMail) =>
   isFromT3(mail) ? "a mail that T3 Code sent about this thread" : "a mail that this thread sent";
 
-const hasWords = ({ text, comments, answers }: MailReply) =>
-  text.trim() !== "" ||
-  comments.length > 0 ||
-  Object.values(answers).some((answer) => "typed" in answer);
-
 const awaitsAnAnswer = (
   mail: OutboxStore.OutgoingMail,
   { message }: OutboxStore.ReceivedSaid,
@@ -104,7 +99,8 @@ const awaitsAnAnswer = (
 ) =>
   reached === "thread" &&
   !isFromT3(mail) &&
-  (hasWords(message.reply) || (message.bundle === undefined && message.kind?.is === "chat"));
+  (mailReplyHasWords(message.reply) ||
+    (message.bundle === undefined && message.kind?.is === "chat"));
 
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;

@@ -423,10 +423,7 @@ const openingOf = ({
           kind.is === "chat"
             ? "Always answer them in this mail with `t3_mail`, action `reply`, even if you answered in this thread. Address what they wrote. Do what they clearly decided, their picks count. The rest is still open: don't act on it. No receipt or progress update."
             : `Do what they asked first. ${whenToReply(timeZone)}`;
-        return [
-          `The user wrote in your mail ${mail}.`,
-          `${replyKindLine(kind)} ${guidance}`,
-        ];
+        return [`The user wrote in your mail ${mail}.`, `${replyKindLine(kind)} ${guidance}`];
       }
       return [
         `The user answered your mail ${mail}.`,

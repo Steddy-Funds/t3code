@@ -5,6 +5,7 @@ import {
   type MailClosedPage,
   type MailDetail,
   type MailId,
+  mailNeedsAttention,
   type MailOrigin,
   type MailProjectIcon,
   type MailStuck,
@@ -168,7 +169,9 @@ export function mailToOpenNext(
   queue: ReadonlyArray<MailSummary>,
   from: MailSummary,
 ): MailSummary | null {
-  const others = queue.filter(({ id }) => id !== from.id);
+  const others = queue.filter(
+    (mail) => mail.id !== from.id && (mail.status.state === "incoming" || mailNeedsAttention(mail)),
+  );
   const older = others.find((mail) => mailQueueTime(mail) < mailQueueTime(from));
   return older ?? others.at(-1) ?? null;
 }
@@ -198,7 +201,7 @@ export interface MailCrowd {
 }
 
 export function mailCrowd(queue: ReadonlyArray<MailSummary>): MailCrowd | null {
-  const counted = queue.filter(({ status }) => status.state === "open");
+  const counted = queue.filter(mailNeedsAttention);
   if (counted.length < CROWDED_QUEUE) return null;
   const byAgent = new Map<string, number>();
   for (const { origin } of counted) {

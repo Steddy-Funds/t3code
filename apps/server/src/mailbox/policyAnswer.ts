@@ -6,7 +6,11 @@ import type {
   OpenMailQuestion,
 } from "@t3tools/contracts";
 
-import { saysNothing } from "./mailRecord.ts";
+export const saysNothing = ({ text, answers, comments, files }: MailReply) =>
+  text.trim() === "" &&
+  Object.keys(answers).length === 0 &&
+  comments.length === 0 &&
+  files.length === 0;
 
 const isOn =
   (questionId: string) =>

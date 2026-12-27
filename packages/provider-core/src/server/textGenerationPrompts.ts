@@ -6,6 +6,7 @@ import {
   type ChatAttachment,
   type MailKind,
   type MailReply,
+  type MailReplyKind,
   type OpenMailQuestion,
   ThreadRecordChanges,
 } from "@t3tools/contracts";
@@ -632,11 +633,16 @@ export function buildThreadRecordPrompt(input: {
   return { prompt, outputSchema: ThreadRecordChanges };
 }
 
-interface MailReplyKindPromptInput {
+export interface MailReplyKindPromptInput {
   readonly title: string;
   readonly body: string;
   readonly questions: ReadonlyArray<OpenMailQuestion>;
   readonly reply: Pick<MailReply, "answers" | "text">;
+}
+
+export function mailReplyVerdict(text: string): MailReplyKind["is"] | null {
+  const word = text.trim().toLowerCase();
+  return word === "chat" || word === "answer" ? word : null;
 }
 
 export function formatMailReplyKindInput(input: MailReplyKindPromptInput) {

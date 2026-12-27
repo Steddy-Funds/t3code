@@ -2808,6 +2808,36 @@ describe("an answer the agent gave only in its thread", () => {
 });
 
 describe("the reminder of a reply that the agent didn't answer in its mail", () => {
+  it.effect.each(["user", "t3"] as const)(
+    "keeps the source of a chat from %s in the turn and reminder",
+    (by) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          yield* world.startTurn();
+          const { send, mailbox, arrived, settled } = yield* world.start;
+          const id = yield* send();
+          const [mail] = says("chat", words("I worry the blue will fade."), 1, id).mails;
+          yield* mailbox.reply({ surface: "web", mails: [{ ...mail, kind: { is: "chat", by } }] });
+          yield* TestClock.adjust("10 seconds");
+          yield* arrived(id);
+          const { messages } = yield* world.orchestrator.getThreadProjection(threadId);
+          const source =
+            by === "user" ? "The user chose to keep this mail open." : "T3 reads this as chat.";
+          const delivered = messages.find(({ id }) => id.startsWith("mail-reply:"))!;
+          assert.include(delivered.text, source);
+          assert.include(delivered.text, "Always answer them in this mail");
+          assert.notInclude(delivered.text, "The user answered");
+          yield* world.endTurn("The dye is lightfast.");
+          yield* settled();
+          const [reminder, ...more] = yield* world.reminded;
+          assert.deepStrictEqual(more, []);
+          assert.include(reminder!.text, source);
+          assert.include(reminder!.text, "You still owe them an answer in this mail.");
+          assert.notInclude(reminder!.text, "Carry out a change or decision silently");
+        }),
+      ),
+  );
+
   const steeredIn = Effect.fnUntraced(function* (world: World) {
     yield* world.startTurn();
     const services = yield* world.start;

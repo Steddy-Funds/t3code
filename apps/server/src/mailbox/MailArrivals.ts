@@ -45,6 +45,7 @@ import {
   senderKindOf,
   standsStill,
   userSaidWith,
+  waitingOnAgent,
 } from "./mailRecord.ts";
 import * as MailStore from "./MailStore.ts";
 
@@ -204,8 +205,11 @@ const make = Effect.gen(function* () {
     const comesBack =
       isThreadGone(arrival) &&
       !record.said.some((each) => each.by === "user" && isThreadGone(each.arrival)) &&
-      (standing.state === "held" || standing.state === "closed") &&
-      standing.outcome === "answered";
+      (((standing.state === "held" || standing.state === "closed") &&
+        standing.outcome === "answered") ||
+        (standing.state === "open" &&
+          waitingOnAgent(record) !== undefined &&
+          waitingOnAgent(recorded) === undefined));
     yield* store.update(
       recorded,
       comesBack ? { standing: { state: "open" }, queuedAt: now, opened: false } : {},

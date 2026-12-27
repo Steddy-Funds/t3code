@@ -20,6 +20,7 @@ import {
   type MailOrigin,
   type MailReply,
   type MailReplyDraft,
+  type MailReplyKind,
   MailSaid,
   type MailSummary,
   MailWaitingReply,
@@ -40,6 +41,7 @@ import {
   type StoredStanding,
   withIncoming,
 } from "./mailStanding.ts";
+import { replyForSender, saysNothing } from "./policyAnswer.ts";
 
 export interface AgentSaid {
   readonly by: "agent";
@@ -49,6 +51,7 @@ export interface AgentSaid {
 export interface UserSaid {
   readonly by: "user";
   readonly message: MailUserMessage;
+  readonly submittedKind?: MailReplyKind | null;
   readonly deliverAfter: IsoDateTime;
   readonly handedOutAt: IsoDateTime | null;
   readonly undoneAt: IsoDateTime | null;
@@ -114,6 +117,7 @@ export const admitted = (record: MailRecord, now: IsoDateTime) => ({
 
 export const MailRowSummary = Schema.Struct({
   waitingReply: Schema.optionalKey(MailWaitingReply),
+  waitingOnAgent: Schema.optionalKey(IsoDateTime),
   kind: MailKind,
   title: Schema.String,
   questionCount: NonNegativeInt,
@@ -206,11 +210,24 @@ export const userSaidWith = ({ said }: Pick<MailRecord, "said">, id: MailMessage
 export const isPastUndo = (said: UserSaid, now: IsoDateTime) =>
   said.handedOutAt !== null || said.deliverAfter <= now;
 
-export const saysNothing = ({ text, answers, comments, files }: MailReply) =>
-  text.trim() === "" &&
-  Object.keys(answers).length === 0 &&
-  comments.length === 0 &&
-  files.length === 0;
+export const waitingOnAgent = ({
+  said,
+  policyQuestion,
+}: Pick<MailRecord, "said" | "policyQuestion">) => {
+  const last = said.findLast(
+    (each) =>
+      each.by === "agent" ||
+      (each.undoneAt === null &&
+        replyForSender(each.message.reply, policyQuestion?.question.id ?? null) !== null),
+  );
+  return last?.by === "user" &&
+    last.message.kind?.is === "chat" &&
+    last.message.bundle === undefined &&
+    last.arrival?.reached !== "nobody" &&
+    last.arrival?.reached !== "moved_thread"
+    ? last.message.at
+    : undefined;
+};
 
 export const draftWithoutClick = (
   reply: MailReply,
@@ -227,8 +244,10 @@ export const rowSummaryOf = (
   >,
 ): typeof MailRowSummary.Type => {
   const { kind, title, risk, amount } = record.envelope.draft;
+  const waitingSince = waitingOnAgent(record);
   return {
     kind,
+    ...(waitingSince === undefined ? {} : { waitingOnAgent: waitingSince }),
     ...(record.waitingReply === null
       ? {}
       : { waitingReply: { id: record.waitingReply.id, deliverAt: record.waitingReply.deliverAt } }),
@@ -259,7 +278,7 @@ export const mailSummaryOf = ({
   opened,
   origin,
   sentAt,
-  summary,
+  summary: { waitingOnAgent, ...summary },
 }: Pick<MailRecord, "id" | "revision" | "standing" | "queuedAt" | "opened" | "origin"> & {
   readonly sentAt: IsoDateTime;
   readonly summary: typeof MailRowSummary.Type;
@@ -273,7 +292,10 @@ export const mailSummaryOf = ({
     sentAt,
     opened,
     ...summary,
-    status,
+    status:
+      status.state === "open" && waitingOnAgent !== undefined
+        ? { ...status, waitingOnAgent }
+        : status,
     ...(queuedAt === null ? {} : { queuedAt }),
   };
 };

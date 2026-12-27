@@ -204,6 +204,7 @@ it("counts replies separately from reads of the same mail", () => {
   const run = (...actions: string[]) => ({
     calls: actions.map((action, step) => ({ tool: "t3_mail", step, input: { action } })),
     text: "",
+    stopReason: "end_turn",
   });
   assert.deepEqual(failed(expect, run("read", "reply", "read")), []);
   assert.isTrue(failedEarly(expect, run("reply", "read", "reply")));

@@ -1,4 +1,10 @@
-import type { EnvironmentId, MailId, MailStatus, MailSummary } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type MailId,
+  mailNeedsAttention,
+  type MailStatus,
+  type MailSummary,
+} from "@t3tools/contracts";
 
 interface MailNotificationState {
   readonly status: MailStatus;
@@ -27,10 +33,15 @@ export function newWaitingMails(
     return { snapshot, arrived: [] };
   }
   const arrived = next.mails.filter((mail) => {
-    if (mail.status.state !== "open") return false;
+    if (!mailNeedsAttention(mail)) return false;
     const before = previous.states.get(mail.id);
     if (before?.status.state === "delayed") return mail.queuedAt === before.status.until;
-    if (before?.status.state === "held") return mail.queuedAt !== before.queuedAt;
+    if (
+      before?.status.state === "held" ||
+      (before?.status.state === "open" && !mailNeedsAttention(before))
+    ) {
+      return mail.queuedAt !== before.queuedAt;
+    }
     return before?.status.state !== "open";
   });
   return { snapshot, arrived };

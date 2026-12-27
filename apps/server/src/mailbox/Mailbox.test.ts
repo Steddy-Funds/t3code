@@ -5,6 +5,7 @@ import {
   MailFileName,
   type MailId,
   MailNotYourTurnError,
+  type MailReplyKind,
   type MailSaid,
   type MailWritten,
 } from "@t3tools/contracts";
@@ -361,6 +362,220 @@ describe("announcing a mail across a restart", () => {
     Effect.gen(function* () {
       yield* stoppedWhileAnnouncing(beforeStop);
       yield* announcesOnlyTheNextMail;
+    }).pipe(Effect.provide(layerMachine)),
+  );
+});
+
+describe("an answer or a chat", () => {
+  const chat = { is: "chat", by: "user" } as const;
+  const guess = { is: "chat", by: "t3" } as const;
+  const answer = { is: "answer", by: "user" } as const;
+  const waiting = { state: "open", waitingOnAgent: at("10:00:00") } as const;
+  const pick = words("Does it come in gloss?", { answers: { colour: { picked: ["Blue"] } } });
+  const send = (id: string, kind: MailReplyKind, reply = pick) => {
+    const [mail] = says(id, reply).mails;
+    return { surface: "web", mails: [{ ...mail, kind }] } as const;
+  };
+  const done = { mails: [{ mailId, lastSeen: 1 }] as const, surface: "web" as const };
+  const open = Effect.fnUntraced(function* (helpers: Parameters<typeof startMailboxWith>[0]) {
+    yield* setTime("10:00:00");
+    const services = yield* startMailboxWith(helpers);
+    yield* services.arrivals.deliver({
+      envelope: envelopeOf(mailId, { questions: [colour] }),
+      key,
+      arrivedOver: overLink,
+    });
+    yield* untilMailIs(services.mailbox, "open");
+    return services;
+  });
+
+  it.effect(
+    "keeps a chat in the queue across a restart, counts the pick and announces the answer",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* withOpenMail;
+        yield* first.mailbox.reply(send("chat", chat));
+        const snapshot = yield* untilMailIs(first.mailbox, "open");
+        assert.strictEqual(snapshot.counts.open, 0);
+        assert.deepInclude(snapshot.mails[0], { status: waiting, questionCount: 0 });
+        assert.deepStrictEqual((yield* first.arrivals.answers(asked())).mails, []);
+        yield* first.stop;
+        yield* TestClock.adjust("10 seconds");
+        const { mailbox, arrivals } = yield* startMailbox;
+        const detail = yield* mailbox.get({ mailId });
+        assert.deepStrictEqual(detail.status, waiting);
+        assert.deepInclude(detail.messages.at(-1), { kind: chat, reply: pick });
+        assert.deepInclude((yield* arrivals.answers(asked())).mails[0]?.messages[0], {
+          kind: chat,
+          reply: pick,
+        });
+        yield* mailbox.reply(send("also", chat, words("And matte?")));
+        yield* mailbox.undo(undone("also"));
+        assert.deepStrictEqual((yield* mailbox.get({ mailId })).status, waiting);
+        yield* arrivals.writeBack(writesBack("yes"));
+        const back = yield* untilMailIs(mailbox, "open");
+        assert.strictEqual(back.counts.open, 1);
+        assert.deepInclude(back.mails[0], {
+          status: { state: "open" },
+          opened: false,
+          queuedAt: at("10:00:10"),
+        });
+        assert.strictEqual((yield* eventsOf).filter((type) => type === "queued").length, 2);
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect(
+    "undoes either kind, rejects a changed kind on retry and never revises a user flip",
+    () =>
+      Effect.gen(function* () {
+        let calls = 0;
+        const { mailbox, arrivals } = yield* open({
+          classify: () => {
+            calls++;
+            return Effect.succeed("answer");
+          },
+        });
+        yield* mailbox.reply(send("first", chat));
+        assert.strictEqual(
+          (yield* mailbox.reply(send("first", guess)).pipe(Effect.flip))._tag,
+          "MailMessageIdReusedError",
+        );
+        yield* mailbox.undo(undone("first"));
+        assert.strictEqual((yield* untilMailIs(mailbox, "open")).counts.open, 1);
+        yield* mailbox.reply(send("second", answer));
+        assert.strictEqual((yield* mailbox.get({ mailId })).status.state, "held");
+        yield* mailbox.undo(undone("second"));
+        const restored = yield* mailbox.get({ mailId });
+        assert.deepStrictEqual(restored.draft?.reply, pick);
+        assert.strictEqual(restored.questionCount, 1);
+        yield* mailbox.reply(send("last", chat));
+        yield* TestClock.adjust("10 seconds");
+        assert.strictEqual(calls, 0);
+        assert.deepStrictEqual(
+          (yield* arrivals.answers(asked())).mails[0]?.messages.map(({ kind }) => kind),
+          [chat],
+        );
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect(
+    "shares the saved draft's call without holding Send, and remembers the submitted kind on retry",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const finish = yield* Deferred.make<void>();
+        let calls = 0;
+        const { mailbox, arrivals } = yield* open({
+          classify: () =>
+            Effect.gen(function* () {
+              calls++;
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(finish);
+              return "answer" as const;
+            }),
+        });
+        const saved = yield* mailbox
+          .saveDraft({ mailId, newest: 1, reply: pick, predictKind: true })
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        assert.deepStrictEqual((yield* mailbox.get({ mailId })).draft?.reply, pick);
+        const request = send("quick", guess);
+        const receipt = yield* mailbox.reply(request);
+        assert.deepStrictEqual((yield* mailbox.get({ mailId })).status, waiting);
+        yield* TestClock.adjust("9 seconds");
+        yield* Deferred.succeed(finish, undefined);
+        yield* Fiber.join(saved);
+        yield* untilMailIs(mailbox, "held");
+        assert.strictEqual(calls, 1);
+        assert.strictEqual((yield* mailbox.reply(request)).undoUntil, receipt.undoUntil);
+        assert.strictEqual(
+          (yield* mailbox.reply(send("quick", { is: "answer", by: "t3" })).pipe(Effect.flip))._tag,
+          "MailMessageIdReusedError",
+        );
+        yield* TestClock.adjust("1 second");
+        const message = (yield* arrivals.answers(asked())).mails[0]?.messages[0];
+        assert.deepStrictEqual(message?.kind, { is: "answer", by: "t3" });
+        assert.notProperty(message!, "submittedKind");
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect(
+    "asks again on an edit, and delivers the final words as chat when the model fails",
+    () =>
+      Effect.gen(function* () {
+        const seen: string[] = [];
+        const { mailbox, arrivals } = yield* open({
+          classify: ({ reply }) => {
+            seen.push(reply.text);
+            return reply.text === "Yes" ? Effect.succeed("answer") : Effect.die("model failed");
+          },
+        });
+        const saved = yield* mailbox.saveDraft({
+          mailId,
+          newest: 1,
+          reply: words("Yes"),
+          predictKind: true,
+        });
+        assert.strictEqual(saved.verdict, "answer");
+        yield* mailbox.reply(send("edited", guess, words("Yes, but how much?")));
+        yield* TestClock.adjust("10 seconds");
+        assert.deepStrictEqual(seen, ["Yes", "Yes, but how much?"]);
+        assert.deepStrictEqual((yield* mailbox.get({ mailId })).status, waiting);
+        assert.deepStrictEqual(
+          (yield* arrivals.answers(asked())).mails[0]?.messages[0]?.kind,
+          guess,
+        );
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("ignores a verdict past Undo and a verdict for a message already undone", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals } = yield* open({
+        classify: ({ reply }) =>
+          Effect.sleep(reply.text === "Later" ? "11 seconds" : "2 seconds").pipe(
+            Effect.as("answer" as const),
+          ),
+      });
+      yield* mailbox.reply(send("retracted", guess));
+      yield* mailbox.undo(undone("retracted"));
+      yield* TestClock.adjust("3 seconds");
+      assert.deepStrictEqual((yield* mailbox.get({ mailId })).status, { state: "open" });
+      yield* mailbox.reply(send("late", guess, words("Later")));
+      yield* TestClock.adjust("12 seconds");
+      assert.deepStrictEqual(
+        (yield* arrivals.answers(asked())).mails[0]?.messages.map(({ kind }) => kind),
+        [guess],
+      );
+      assert.deepStrictEqual((yield* mailbox.get({ mailId })).status, {
+        state: "open",
+        waitingOnAgent: at("10:00:03"),
+      });
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
+  it.effect("keeps a scheduled reply and a delay, and restores the chat on Undo Done", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals } = yield* withOpenMail;
+      yield* mailbox.reply(send("chat", chat));
+      const later = writesBack("later");
+      yield* arrivals.writeBack({
+        ...later,
+        message: { ...later.message, deliverAt: at("10:30:00") },
+      });
+      assert.deepStrictEqual((yield* mailbox.get({ mailId })).status, waiting);
+      yield* mailbox.done(done);
+      yield* mailbox.undo(undone(null));
+      assert.deepStrictEqual((yield* mailbox.get({ mailId })).status, waiting);
+      yield* mailbox.delay({ mailIds: [mailId], until: at("10:20:00") });
+      yield* setTime("10:20:00");
+      const before = yield* untilMailIs(mailbox, "open");
+      assert.strictEqual(before.counts.open, 0);
+      assert.deepStrictEqual(before.mails[0]?.status, waiting);
+      assert.strictEqual(before.mails[0]?.waitingReply?.id, messageIdOf("later"));
+      yield* setTime("10:30:00");
+      const after = yield* snapshotWhere(mailbox, ({ counts }) => counts.open === 1);
+      assert.isUndefined(after.mails[0]?.waitingReply);
+      assert.strictEqual((yield* eventsOf).filter((type) => type === "queued").length, 2);
     }).pipe(Effect.provide(layerMachine)),
   );
 });

@@ -27,6 +27,21 @@ const mail = (id: number, status: MailStatus, queuedAt = original): MailSummary 
 });
 
 describe("newWaitingMails", () => {
+  it("announces the agent's reply but neither a chat nor an Undo", () => {
+    const waiting = { ...open, waitingOnAgent: original };
+    const before = newWaitingMails(null, { environmentId, mails: [mail(1, open), mail(2, open)] });
+    const sent = newWaitingMails(before.snapshot, {
+      environmentId,
+      mails: [mail(1, waiting), mail(2, waiting)],
+    });
+    expect(sent.arrived).toEqual([]);
+    const after = newWaitingMails(sent.snapshot, {
+      environmentId,
+      mails: [mail(1, open, until), mail(2, open)],
+    });
+    expect(after.arrived).toEqual([mail(1, open, until)]);
+  });
+
   it("skips the initial snapshot, then reports only new turns to the user", () => {
     const incoming = { state: "incoming", waitsFor: "writer" } as const;
     const held = { state: "held", outcome: "answered", undoUntil: until } as const;

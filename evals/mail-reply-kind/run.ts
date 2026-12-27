@@ -6,6 +6,7 @@ import { ProviderInstanceId } from "@t3tools/contracts";
 import {
   buildMailReplyKindPrompt,
   formatMailReplyKindInput,
+  mailReplyVerdict,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
@@ -25,7 +26,7 @@ import * as ServerSettings from "../../apps/server/src/serverSettings.ts";
 import * as TextGenerators from "../../apps/server/src/textGeneration/TextGenerators.ts";
 import type { TextGeneratorStreamRequest } from "../../apps/server/src/textGeneration/textGeneratorDrivers.ts";
 import { cases, type ReplyCase } from "./cases.ts";
-import { Row, routes, rowKey, summary, verdictOf } from "./grade.ts";
+import { Row, routes, rowKey, summary } from "./grade.ts";
 
 const generatorId = ProviderInstanceId.make("mail-eval");
 const blindInstruction = [
@@ -206,7 +207,7 @@ export const run = Effect.fn("MailReplyEval.run")(function* ({
         }).pipe(
           Effect.map(({ text, tokens, truncated }) => {
             if (truncated) return { verdict: null, tokens, error: "truncated" };
-            const verdict = verdictOf(text);
+            const verdict = mailReplyVerdict(text);
             return { verdict, tokens, error: verdict === null ? "invalid verdict" : null };
           }),
           Effect.catch((error) => Effect.succeed({ error, verdict: null, tokens: null })),

@@ -669,6 +669,11 @@ export const mailOpenAsks = <Question extends AskedQuestion>(
 export const mailReplyTakesTurn = ({ action, answers }: MailReply) =>
   action !== undefined || Object.keys(answers).length > 0;
 
+export const mailReplyHasWords = ({ text, comments, answers }: MailReply) =>
+  text.trim() !== "" ||
+  comments.length > 0 ||
+  Object.values(answers).some((answer) => "typed" in answer && answer.typed.trim() !== "");
+
 const answerProblem = (question: AskedQuestion, answer: MailAnswer): string | null => {
   if ("picked" in answer) return pickedProblem(question, answer.picked);
   if (question.allowCustomAnswer !== true)
@@ -1010,6 +1015,7 @@ export const MailSaveDraftInput = Schema.Struct({
   mailId: MailId,
   newest: MailSeq,
   reply: MailReply,
+  predictKind: Schema.optionalKey(Schema.Literal(true)),
   basedOn: Schema.optionalKey(Schema.NullOr(MailReplyDraft.fields.savedAt)),
 });
 export type MailSaveDraftInput = typeof MailSaveDraftInput.Type;
@@ -1017,6 +1023,7 @@ export type MailSaveDraftInput = typeof MailSaveDraftInput.Type;
 export const MailSaveDraftResult = Schema.Struct({
   outcome: Schema.Literals(["saved", "newer_draft", "already_sent"]),
   draft: Schema.NullOr(MailReplyDraft),
+  verdict: Schema.optionalKey(MailReplyKind.fields.is),
 });
 export type MailSaveDraftResult = typeof MailSaveDraftResult.Type;
 

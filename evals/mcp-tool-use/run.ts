@@ -4144,7 +4144,10 @@ export const gradeSample = (
   for (const [t, n] of Object.entries(expect.maxCalls ?? {}))
     add(`maxCalls ${t} <= ${n}`, (t === "*" ? attempted.length : count(t)) <= n);
   for (const match of expect.maxMatchingCalls ?? [])
-    add(`maxCalls ${label(match)} <= ${match.max}`, calls.filter((call) => found(match, [call])).length <= match.max);
+    add(
+      `maxCalls ${label(match)} <= ${match.max}`,
+      calls.filter((call) => found(match, [call])).length <= match.max,
+    );
   if (expect.newThreads !== undefined) {
     const requests = newThreadRequests(calls);
     add(

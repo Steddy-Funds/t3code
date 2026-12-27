@@ -804,7 +804,7 @@ function ThreadRouteContent(
   });
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
-  const requests = useSelectedThreadRequests();
+  const requests = useSelectedThreadRequests(selectedThread);
   useThreadStatusAnnouncements({
     threadKey:
       selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)

@@ -1,4 +1,4 @@
-import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -20,6 +20,7 @@ function setup(options: { readonly startTurnFails?: boolean } = {}) {
     thread: {
       environmentId: EnvironmentId.make("env"),
       id: ThreadId.make("thread"),
+      projectId: ProjectId.make("project"),
       runtimeMode: "full-access",
       interactionMode: "default",
     },
@@ -44,6 +45,7 @@ describe("resumeThread", () => {
     expect(result._tag).toBe("Success");
     expect(calls.map((call) => call.command)).toEqual(["startTurn", "resumeQueue"]);
     expect(calls[0]?.input).toMatchObject({
+      projectId: base.thread.projectId,
       manualContinuationOfRunId: runId,
       dispatchMode: "start",
     });

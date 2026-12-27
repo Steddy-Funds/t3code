@@ -67,9 +67,11 @@ import { mailKey } from "../mailStorage";
 import type { LocalMailUploadFile } from "../mailUpload";
 import {
   addMailFiles,
+  isAnyMailUploading,
   type MailUpload,
   releaseMailUploadFiles,
   stopMailUpload,
+  useMailPreparingByMail,
   useMailUploadsByMail,
 } from "../mailUploads";
 import { useMailboxAway } from "../useMailboxAway";
@@ -329,6 +331,7 @@ export function useMailBundle(
   const localDrafts = useLocalMailDrafts();
   const storedRowActions = useBundleRowActions(environmentId, bundle.id);
   const uploadsByMail = useMailUploadsByMail();
+  const preparingByMail = useMailPreparingByMail();
   const sending = useIsAnyMailSending(environmentId, mailIds);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(environmentId));
   const awayReason = useMailboxAway(environmentId)?.says ?? null;
@@ -468,7 +471,10 @@ export function useMailBundle(
       detail,
       draft,
       knownSeq ?? agentSeq,
-      isMailReplyEmpty(draft) && !hasLiveAction && uploads.length === 0,
+      isMailReplyEmpty(draft) &&
+        !hasLiveAction &&
+        uploads.length === 0 &&
+        (preparingByMail[key] ?? 0) === 0,
     );
     const offeredActions = offeredBundleRowActions(detail, turn.messages, turn.answerableQuestions);
     const action =
@@ -806,9 +812,11 @@ export function useMailBundle(
     return { seq: blockerSeq, ...rawBlocker, mailIds: mailIdsForBlocker };
   })();
 
+  const uploading =
+    uploads.length > 0 ||
+    rows.some((row) => (preparingByMail[mailKey({ environmentId, mailId: row.summary.id })] ?? 0) > 0);
   const isAllEmpty =
-    rows.every((row) => isMailReplyEmpty(row.draft) && row.action === undefined) &&
-    uploads.length === 0;
+    rows.every((row) => isMailReplyEmpty(row.draft) && row.action === undefined) && !uploading;
   const takesDone =
     allLoaded &&
     isAllEmpty &&
@@ -1212,7 +1220,14 @@ export function useMailBundle(
   const send = useStableCallback(
     async (text?: string, mode: "normal" | "yes_all" = "normal", snapshot?: BundleSendSnapshot) => {
       const effectiveText = text ?? composerTextRef.current;
-      if (!mountedRef.current || !canReply || awayReason !== null || uploads.length > 0) return;
+      if (
+        !mountedRef.current ||
+        !canReply ||
+        awayReason !== null ||
+        isAnyMailUploading(environmentId, mailIds)
+      ) {
+        return;
+      }
       if (snapshot !== undefined) {
         const drift = bundleSnapshotDrift(snapshot, rows);
         if (drift !== null) {
@@ -1311,7 +1326,14 @@ export function useMailBundle(
   );
 
   const finish = useStableCallback(async (snapshot?: BundleSendSnapshot) => {
-    if (!mountedRef.current || !canReply || awayReason !== null) return;
+    if (
+      !mountedRef.current ||
+      !canReply ||
+      awayReason !== null ||
+      isAnyMailUploading(environmentId, mailIds)
+    ) {
+      return;
+    }
     if (snapshot !== undefined) {
       const drift = bundleSnapshotDrift(snapshot, rows);
       if (drift !== null) {
@@ -1361,6 +1383,7 @@ export function useMailBundle(
     comments,
     files,
     uploads,
+    uploading,
     blocker,
     dismissBlocker: clearBlocker,
     expandedMailIds,

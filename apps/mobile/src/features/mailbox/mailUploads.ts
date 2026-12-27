@@ -3,6 +3,7 @@ import {
   mailFileNamesInUse,
   type MailMessages,
 } from "@t3tools/client-runtime/state/mailReply";
+import type { EnvironmentId, MailId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { useSyncExternalStore } from "react";
 
@@ -23,6 +24,7 @@ const AT_ONCE = 3;
 const NONE: ReadonlyArray<MailUpload> = [];
 
 let byMail: Readonly<Record<string, ReadonlyArray<MailUpload>>> = {};
+let preparingByMail: Readonly<Record<string, number>> = {};
 const listeners = new Set<() => void>();
 
 const notify = () => {
@@ -39,6 +41,38 @@ const subscribeUploads = (listener: () => void) => {
 const uploadsOf = (ref: MailRef) => byMail[mailKey(ref)] ?? NONE;
 
 const EMPTY_BY_MAIL: Readonly<Record<string, ReadonlyArray<MailUpload>>> = {};
+const EMPTY_PREPARING: Readonly<Record<string, number>> = {};
+
+export function beginMailUploadPrep(ref: MailRef): () => void {
+  const key = mailKey(ref);
+  preparingByMail = { ...preparingByMail, [key]: (preparingByMail[key] ?? 0) + 1 };
+  notify();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const nextCount = (preparingByMail[key] ?? 1) - 1;
+    if (nextCount > 0) {
+      preparingByMail = { ...preparingByMail, [key]: nextCount };
+    } else {
+      const { [key]: _removed, ...rest } = preparingByMail;
+      preparingByMail = rest;
+    }
+    notify();
+  };
+}
+
+export function isMailUploading(ref: MailRef): boolean {
+  const key = mailKey(ref);
+  return (byMail[key]?.length ?? 0) > 0 || (preparingByMail[key] ?? 0) > 0;
+}
+
+export function isAnyMailUploading(
+  environmentId: EnvironmentId,
+  mailIds: ReadonlyArray<MailId>,
+): boolean {
+  return mailIds.some((mailId) => isMailUploading({ environmentId, mailId }));
+}
 
 export function useMailUploads(ref: MailRef): ReadonlyArray<MailUpload> {
   const key = mailKey(ref);
@@ -49,11 +83,28 @@ export function useMailUploads(ref: MailRef): ReadonlyArray<MailUpload> {
   );
 }
 
+export function useIsMailUploading(ref: MailRef): boolean {
+  const key = mailKey(ref);
+  return useSyncExternalStore(
+    subscribeUploads,
+    () => (byMail[key]?.length ?? 0) > 0 || (preparingByMail[key] ?? 0) > 0,
+    () => false,
+  );
+}
+
 export function useMailUploadsByMail(): Readonly<Record<string, ReadonlyArray<MailUpload>>> {
   return useSyncExternalStore(
     subscribeUploads,
     () => byMail,
     () => EMPTY_BY_MAIL,
+  );
+}
+
+export function useMailPreparingByMail(): Readonly<Record<string, number>> {
+  return useSyncExternalStore(
+    subscribeUploads,
+    () => preparingByMail,
+    () => EMPTY_PREPARING,
   );
 }
 

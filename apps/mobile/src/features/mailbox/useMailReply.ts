@@ -49,8 +49,10 @@ import type { MailRef } from "./mailStorage";
 import type { LocalMailUploadFile } from "./mailUpload";
 import {
   addMailFiles,
+  isMailUploading,
   releaseMailUploadFiles,
   stopMailUpload,
+  useIsMailUploading,
   useMailUploads,
 } from "./mailUploads";
 import { useMailboxAway } from "./useMailboxAway";
@@ -106,17 +108,13 @@ export function useMailReply(
     if (draftRestored) resume();
   }, [draftRestored, resume]);
   const uploads = useMailUploads(ref);
+  const uploading = useIsMailUploading(ref);
   const sending = useIsMailSending(ref);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(ref.environmentId));
   const awayReason = useMailboxAway(ref.environmentId)?.says ?? null;
   const [notice, setNotice] = useState<MailReplyNotice | null>(null);
   const [shownBefore, setShownSeq] = useState(() => newestAgentSeq(mail.messages));
-  const turn = readMailTurn(
-    mail,
-    draft,
-    shownBefore,
-    isMailReplyEmpty(draft) && uploads.length === 0,
-  );
+  const turn = readMailTurn(mail, draft, shownBefore, isMailReplyEmpty(draft) && !uploading);
   if (turn.shownSeq !== shownBefore) setShownSeq(turn.shownSeq);
 
   const { messages, seen, waiting, usersTurn, questions, answerableQuestions, reply } = turn;
@@ -176,7 +174,7 @@ export function useMailReply(
       !canReply ||
       awayReason !== null ||
       isMailSending(ref) ||
-      uploads.length > 0 ||
+      isMailUploading(ref) ||
       isMailReplyEmpty(typed)
     ) {
       return;
@@ -204,11 +202,12 @@ export function useMailReply(
     reply,
     isEmpty,
     uploads,
+    uploading,
     notice,
     dismissNotice: () => setNotice(null),
     setNoticeError: (message: string) => setNotice({ tone: "danger", message }),
     chips: usersTurn ? mailChips(messages) : [],
-    takesDone: isEmpty && uploads.length === 0 && mailTakesDone({ status: mail.status, messages }),
+    takesDone: isEmpty && !uploading && mailTakesDone({ status: mail.status, messages }),
     setText: (text: string) => change((before) => ({ ...before, text })),
     setAnswer: (questionId: string, answer: MailAnswer | null) =>
       change((before) => withMailAnswer(before, questionId, answer)),
@@ -245,7 +244,7 @@ export function useMailReply(
     stopUpload: (upload: (typeof uploads)[number]) => stopMailUpload(ref, upload),
     send,
     finish: async () => {
-      if (!canReply || awayReason !== null || isMailSending(ref)) return;
+      if (!canReply || awayReason !== null || isMailSending(ref) || isMailUploading(ref)) return;
       setNotice(null);
       settle(await finishMail(ref, seen));
     },

@@ -3037,4 +3037,148 @@ describe("mobile mailbox bundles", () => {
       params: { environmentId: String(OFFICE_ENV), mailId: String(a2.detail.id) },
     });
   });
+
+  it("blocks Send from the moment the picker closes while picked files are still being prepared", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-prep-gate", title: "Prep gate" };
+    const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "One", bundle }));
+    const m2 = harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Two", bundle }));
+    const solo = harness.add(makeMail({ title: "Solo mail", agent: "Gamma", body: "Solo" }));
+    installBundleRpc(harness);
+
+    let finishCopy: (() => void) | null = null;
+    const originalCopy = FileSystem.File.prototype.copy;
+    vi.spyOn(FileSystem.File.prototype, "copy").mockImplementation(function (
+      this: FileSystem.File,
+      destination: FileSystem.File,
+    ) {
+      return new Promise<void>((resolve) => {
+        finishCopy = () => {
+          void originalCopy.call(this, destination).then(resolve);
+        };
+      });
+    });
+    let finishUpload: ((result: Awaited<ReturnType<FileSystem.File["upload"]>>) => void) | null =
+      null;
+    vi.spyOn(FileSystem.File.prototype, "upload").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishUpload = resolve;
+        }),
+    );
+
+    const docPicker = vi.spyOn(DocumentPicker, "getDocumentAsync");
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    await setInputValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!,
+      "See video",
+    );
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000040.mp4",
+          name: "big.mp4",
+          mimeType: "video/mp4",
+          size: 512,
+          lastModified: Date.parse(AT),
+        },
+      ],
+    });
+    await act(async () => {
+      dom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Attach file for Beta"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+
+    expect(
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled"),
+    ).toBe("true");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(harness.replyCalls).toHaveLength(0);
+
+    await act(async () => {
+      finishCopy?.();
+    });
+    await flush();
+    expect(
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled"),
+    ).toBe("true");
+    await act(async () => {
+      finishUpload?.({ status: 200, body: "", headers: {} });
+    });
+    await flush();
+    expect(
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled"),
+    ).toBe("false");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(harness.replyCalls).toHaveLength(1);
+    expect(harness.replyCalls[0]!.mails[1]!.reply.files.map(({ name }) => name)).toEqual([
+      "big.mp4",
+    ]);
+
+    await renderNode(openRoute(solo.detail.id).element);
+    await flush();
+    await setInputValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label="Reply to Gamma"]')!,
+      "Solo file",
+    );
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000041.mp4",
+          name: "solo.mp4",
+          mimeType: "video/mp4",
+          size: 512,
+          lastModified: Date.parse(AT),
+        },
+      ],
+    });
+    await act(async () => {
+      dom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Add attachment"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+
+    expect(
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled"),
+    ).toBe("true");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(harness.replyCalls).toHaveLength(1);
+
+    await act(async () => {
+      finishCopy?.();
+    });
+    await flush();
+    await act(async () => {
+      finishUpload?.({ status: 200, body: "", headers: {} });
+    });
+    await flush();
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(harness.replyCalls).toHaveLength(2);
+    expect(harness.replyCalls[1]!.mails[0]!.reply.files.map(({ name }) => name)).toEqual([
+      "solo.mp4",
+    ]);
+  });
 });

@@ -42,6 +42,7 @@ import { useComposerCamera } from "../../threads/ComposerCamera";
 import { useReaderClock } from "../../threads/useMessageTimeFormatter";
 import { toUploadFiles } from "../MailComposer";
 import { useMailTextCommentLabel } from "../MailTextComments";
+import { beginMailUploadPrep } from "../mailUploads";
 import type { BundleCommentEntry, BundleFileEntry, MailBundleControl } from "./useMailBundle";
 
 const SHOWN_COMMENTS_AT_FIRST = 2;
@@ -122,26 +123,42 @@ export function MailBundleComposer(props: {
   const handleAttachMedia = async (mailId: MailId, source: ComposerMediaSource) => {
     const row = rows.find(({ summary }) => summary.id === mailId);
     if (row?.detail == null || !row.usersTurn) return;
-    const picked = await pickComposerMedia({
-      source,
-      existingCount: row.draft.files.length + row.uploads.length,
-      maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
-    });
-    const ready = toUploadFiles(picked.attachments);
-    if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
-    else if (picked.error) control.setNoticeError(picked.error);
+    let releasePrep: (() => void) | null = null;
+    try {
+      const picked = await pickComposerMedia({
+        source,
+        existingCount: row.draft.files.length + row.uploads.length,
+        maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
+        onSelectionPicked: () => {
+          releasePrep = beginMailUploadPrep({ environmentId, mailId });
+        },
+      });
+      const ready = toUploadFiles(picked.attachments);
+      if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
+      else if (picked.error) control.setNoticeError(picked.error);
+    } finally {
+      releasePrep?.();
+    }
   };
 
   const handleAttachFiles = async (mailId: MailId) => {
     const row = rows.find(({ summary }) => summary.id === mailId);
     if (row?.detail == null || !row.usersTurn) return;
-    const picked = await pickComposerFiles({
-      existingCount: row.draft.files.length + row.uploads.length,
-      maxBytes: maxUploadBytes,
-    });
-    const ready = toUploadFiles(picked.files);
-    if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
-    else if (picked.error) control.setNoticeError(picked.error);
+    let releasePrep: (() => void) | null = null;
+    try {
+      const picked = await pickComposerFiles({
+        existingCount: row.draft.files.length + row.uploads.length,
+        maxBytes: maxUploadBytes,
+        onSelectionPicked: () => {
+          releasePrep = beginMailUploadPrep({ environmentId, mailId });
+        },
+      });
+      const ready = toUploadFiles(picked.files);
+      if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
+      else if (picked.error) control.setNoticeError(picked.error);
+    } finally {
+      releasePrep?.();
+    }
   };
 
   const handleAttachMenuAction = (eventId: string) => {
@@ -208,11 +225,11 @@ export function MailBundleComposer(props: {
   const submitDisabled =
     locked ||
     awayReason !== null ||
-    uploads.length > 0 ||
+    control.uploading ||
     !allLoaded ||
     (control.isAllEmpty && !control.hasPendingRowComment);
 
-  const actionsDisabled = locked || awayReason !== null || !allLoaded || uploads.length > 0;
+  const actionsDisabled = locked || awayReason !== null || !allLoaded || control.uploading;
 
   const submit = () => {
     if (!control.settleRowComments()) return;

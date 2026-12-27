@@ -64,6 +64,7 @@ import { MailPinsProvider } from "../MailPinsProvider";
 import { isPolicyAgentHeading, OpenQuestion, QuestionSection } from "../MailQuestions";
 import { MailText } from "../MailText";
 import { MailTextCommentsProvider, useMailTextComments } from "../MailTextComments";
+import { beginMailUploadPrep } from "../mailUploads";
 import type { BundleRowState, MailBundleControl } from "./useMailBundle";
 
 export function MailBundleItemRow(props: {
@@ -244,24 +245,40 @@ function BundleItemRowContent(props: {
     (inlineCard !== undefined && inlineQuestion !== null);
 
   const handlePickMedia = async (source: ComposerMediaSource) => {
-    const picked = await pickComposerMedia({
-      source,
-      existingCount: row.draft.files.length + row.uploads.length,
-      maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
-    });
-    const ready = toUploadFiles(picked.attachments);
-    if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
-    else if (picked.error) control.setNoticeError(picked.error);
+    let releasePrep: (() => void) | null = null;
+    try {
+      const picked = await pickComposerMedia({
+        source,
+        existingCount: row.draft.files.length + row.uploads.length,
+        maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
+        onSelectionPicked: () => {
+          releasePrep = beginMailUploadPrep({ environmentId, mailId });
+        },
+      });
+      const ready = toUploadFiles(picked.attachments);
+      if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
+      else if (picked.error) control.setNoticeError(picked.error);
+    } finally {
+      releasePrep?.();
+    }
   };
 
   const handlePickFiles = async () => {
-    const picked = await pickComposerFiles({
-      existingCount: row.draft.files.length + row.uploads.length,
-      maxBytes: maxUploadBytes,
-    });
-    const ready = toUploadFiles(picked.files);
-    if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
-    else if (picked.error) control.setNoticeError(picked.error);
+    let releasePrep: (() => void) | null = null;
+    try {
+      const picked = await pickComposerFiles({
+        existingCount: row.draft.files.length + row.uploads.length,
+        maxBytes: maxUploadBytes,
+        onSelectionPicked: () => {
+          releasePrep = beginMailUploadPrep({ environmentId, mailId });
+        },
+      });
+      const ready = toUploadFiles(picked.files);
+      if (ready.length > 0) control.addRowFiles(mailId, ready, picked.error);
+      else if (picked.error) control.setNoticeError(picked.error);
+    } finally {
+      releasePrep?.();
+    }
   };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the per-row note input when toggled open

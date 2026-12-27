@@ -50,6 +50,7 @@ import { MailCommentStrip } from "./MailCommentStrip";
 import { readMailDraft, type MailRef } from "./mailDraft";
 import { isMailSending } from "./mailSend";
 import type { LocalMailUploadFile } from "./mailUpload";
+import { beginMailUploadPrep } from "./mailUploads";
 import type { MailReplyControl } from "./useMailReply";
 
 export function toUploadFiles(
@@ -136,28 +137,44 @@ export function MailComposer(props: {
     if (chip) void send(text, seen, chip);
   };
 
-  const submitDisabled =
-    sendLocked || uploads.length > 0 || (control.isEmpty && !hasPendingComment);
+  const uploading = control.uploading === true || uploads.length > 0;
+  const submitDisabled = sendLocked || uploading || (control.isEmpty && !hasPendingComment);
 
   const handlePickMedia = async (source: ComposerMediaSource) => {
-    const picked = await pickComposerMedia({
-      source,
-      existingCount: files.length + uploads.length,
-      maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
-    });
-    const ready = toUploadFiles(picked.attachments);
-    if (ready.length > 0) control.addFiles(ready, picked.error);
-    else if (picked.error) control.setNoticeError(picked.error);
+    let releasePrep: (() => void) | null = null;
+    try {
+      const picked = await pickComposerMedia({
+        source,
+        existingCount: files.length + uploads.length,
+        maxVideoBytes: supportsFiles ? maxUploadBytes : undefined,
+        onSelectionPicked: () => {
+          releasePrep = beginMailUploadPrep(mailRef);
+        },
+      });
+      const ready = toUploadFiles(picked.attachments);
+      if (ready.length > 0) control.addFiles(ready, picked.error);
+      else if (picked.error) control.setNoticeError(picked.error);
+    } finally {
+      releasePrep?.();
+    }
   };
 
   const handlePickFiles = async () => {
-    const picked = await pickComposerFiles({
-      existingCount: files.length + uploads.length,
-      maxBytes: maxUploadBytes,
-    });
-    const ready = toUploadFiles(picked.files);
-    if (ready.length > 0) control.addFiles(ready, picked.error);
-    else if (picked.error) control.setNoticeError(picked.error);
+    let releasePrep: (() => void) | null = null;
+    try {
+      const picked = await pickComposerFiles({
+        existingCount: files.length + uploads.length,
+        maxBytes: maxUploadBytes,
+        onSelectionPicked: () => {
+          releasePrep = beginMailUploadPrep(mailRef);
+        },
+      });
+      const ready = toUploadFiles(picked.files);
+      if (ready.length > 0) control.addFiles(ready, picked.error);
+      else if (picked.error) control.setNoticeError(picked.error);
+    } finally {
+      releasePrep?.();
+    }
   };
 
   const textDir = markdownProseDirection(text);
@@ -203,7 +220,7 @@ export function MailComposer(props: {
           actions={actions}
           clock={clock}
           onAction={handleAction}
-          disabled={sendLocked || uploads.length > 0}
+          disabled={sendLocked || uploading}
         />
 
         <View>

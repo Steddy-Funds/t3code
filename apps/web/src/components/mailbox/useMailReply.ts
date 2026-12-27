@@ -23,15 +23,18 @@ import {
   type MailDetail,
   mailOpenAsks,
   type MailReply,
+  type MailReplyKind,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import {
+  activeVoiceOwnerInGroup,
   isVoiceSendPending,
   type SpokenSubmission,
   useIsVoiceSendPending,
+  whenVoiceOwnerIdle,
   withdrawVoiceSubmissions,
 } from "~/speech/voiceInputSession";
 import { mailboxEnvironment } from "~/state/mailbox";
@@ -52,6 +55,7 @@ import {
   mailKindAtSend,
   readLoadedMail,
   readMailDraft,
+  restoreMailDraftKind,
   resumeMailDraft,
   useExternalMailDraftVersion,
   useMailDraft,
@@ -64,6 +68,7 @@ import { useMailboxAway } from "./useMailboxAway";
 
 export interface MailSendSnapshot {
   readonly reply: MailReply;
+  readonly kind: MailReplyKind | undefined;
   readonly outsideBaseline: MailDraftOutsideBaseline;
 }
 
@@ -150,7 +155,7 @@ export function useMailReply(
   const toastDraftChangedElsewhere = useToastDraftChangedElsewhere();
   const divertOutsidePickedQuestion = useDivertOutsidePickedQuestion();
   const isMountedRef = useRef(false);
-  const waitingSendBaselineRef = useRef<MailDraftOutsideBaseline | null>(null);
+  const waitingSendRef = useRef<MailSendSnapshot | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a send that waits for dictation has to know whether they left the mail
   useEffect(() => {
     isMountedRef.current = true;
@@ -201,22 +206,32 @@ export function useMailReply(
   const voiceGroup = mailReplyVoiceOwnerKey(ref.environmentId, mail);
   const voiceSendPending = useIsVoiceSendPending(voiceGroup);
   const externalDraftVersion = useExternalMailDraftVersion(ref);
+  const withdrawSend = (snapshot: MailSendSnapshot) => {
+    waitingSendRef.current = null;
+    const chosen = snapshot.kind;
+    if (chosen?.by === "user") {
+      const owner = activeVoiceOwnerInGroup(voiceGroup);
+      restoreMailDraftKind(ref, chosen);
+      if (owner !== null) whenVoiceOwnerIdle(owner, () => restoreMailDraftKind(ref, chosen));
+    }
+    toastDraftChangedElsewhere();
+  };
   const checkOutsideDraftChange = useStableCallback(
     (liveMail: MailDetail | null = readLoadedMail(ref), liveExternalVersion?: number): boolean => {
-      const baseline = waitingSendBaselineRef.current;
-      if (baseline === null || !isVoiceSendPending(voiceGroup)) return false;
-      if (!hasOutsideDraftChange(ref, baseline, liveMail, liveExternalVersion)) return false;
-      waitingSendBaselineRef.current = null;
+      const snapshot = waitingSendRef.current;
+      if (snapshot === null || !isVoiceSendPending(voiceGroup)) return false;
+      if (!hasOutsideDraftChange(ref, snapshot.outsideBaseline, liveMail, liveExternalVersion))
+        return false;
+      withdrawSend(snapshot);
       divertOutsidePickedQuestion(voiceGroup);
       withdrawVoiceSubmissions(new Set([voiceGroup]));
-      toastDraftChangedElsewhere();
       return true;
     },
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- withdraws a waiting dictated Send when another device changes this mail's draft
   useEffect(() => {
     if (!voiceSendPending) {
-      waitingSendBaselineRef.current = null;
+      waitingSendRef.current = null;
       return;
     }
     checkOutsideDraftChange(mail, externalDraftVersion);
@@ -227,8 +242,9 @@ export function useMailReply(
       answerableQuestions,
     );
     const outsideBaseline = captureMailDraftOutsideBaseline(ref, mail);
-    waitingSendBaselineRef.current = outsideBaseline;
-    return { reply: captured, outsideBaseline };
+    const snapshot = { reply: captured, kind, outsideBaseline };
+    waitingSendRef.current = snapshot;
+    return snapshot;
   };
   const send = useStableCallback(
     async (
@@ -246,13 +262,10 @@ export function useMailReply(
         snapshot !== undefined &&
         hasOutsideDraftChange(ref, snapshot.outsideBaseline, readLoadedMail(ref))
       ) {
-        if (waitingSendBaselineRef.current === snapshot.outsideBaseline) {
-          waitingSendBaselineRef.current = null;
-          toastDraftChangedElsewhere();
-        }
+        if (waitingSendRef.current === snapshot) withdrawSend(snapshot);
         return;
       }
-      waitingSendBaselineRef.current = null;
+      waitingSendRef.current = null;
       const base =
         snapshot?.reply ??
         (() => {
@@ -281,9 +294,10 @@ export function useMailReply(
       if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
       const newest = newestAgentSeq(mail.messages);
       if (seen < newest) return tellMovedOn(newest);
-      const kind =
-        mailKindAtSend(ref, mail, merged) ?? (chip ? mailKindAtSend(ref, mail, typed) : undefined);
-      settle(await sendMailReply(ref, mail, seen, typed, kind));
+      const sendKind =
+        mailKindAtSend(ref, mail, merged, snapshot?.kind) ??
+        (chip ? mailKindAtSend(ref, mail, typed) : undefined);
+      settle(await sendMailReply(ref, mail, seen, typed, sendKind));
     },
   );
 

@@ -5343,6 +5343,57 @@ describe("mailbox bundles", () => {
     return { env, path: `/mailbox/${m1}` };
   };
 
+  it.each([
+    { caseId: 77, outcome: "sent", flip: false },
+    { caseId: 78, outcome: "sent", flip: true },
+    { caseId: 79, outcome: "withdrawn", flip: true },
+  ])(
+    "keeps the choice when a Send waiting for dictation is $outcome (flip $flip)",
+    async ({ caseId, outcome, flip }) => {
+      const { m1 } = makeCaseIds(caseId);
+      const started = startWithTwoQuestions(caseId);
+      using env = started.env;
+      const mail = env.mail(m1);
+      mail.detail = { ...mail.detail, supportsReplyKind: true };
+      const draft = { text: "", answers: { who: { picked: ["yes"] } }, comments: [], files: [] };
+      env.draftElsewhere(m1, draft);
+      using _microphone = stubMicrophone();
+      await using opened = await openBundleScreen(started.path);
+      const { screen } = opened;
+      const { first, recordFirst, send } = twoSpokenQuestions(env, opened);
+      if (flip) await screen.getByRole("button", { name: "Leaves when sent" }).click();
+      const finish = await recordFirst();
+      const choice = screen.getByRole("button", { name: flip ? "Stays open" : "Leaves when sent" });
+      await expect.element(choice).toBeVisible();
+      await send();
+      await expect
+        .element(screen.getByRole("button", { name: "Sending", exact: true }))
+        .toBeDisabled();
+      if (outcome === "withdrawn") {
+        env.draftElsewhere(m1, { ...draft, text: "From the phone" }, { bumpRevision: true });
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+        await expect.element(choice).toBeVisible();
+      }
+      finish("Monday");
+      if (outcome === "withdrawn") {
+        await expect.element(first).toHaveValue("Monday");
+        expect(env.replyCalls()).toHaveLength(0);
+        await expect.element(choice).toBeVisible();
+        await send();
+      }
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]).toMatchObject({
+        kind: flip ? { is: "chat", by: "user" } : { is: "answer", by: "t3" },
+        reply: {
+          text: outcome === "sent" ? "" : "From the phone",
+          answers: { who: { picked: ["yes"] }, when: { typed: "Monday" } },
+        },
+      });
+    },
+  );
+
   it("holds the next answer and Send until a failed recording is retried", async () => {
     const started = startWithTwoQuestions(53);
     using env = started.env;

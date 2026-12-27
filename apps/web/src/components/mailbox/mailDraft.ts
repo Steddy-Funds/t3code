@@ -145,8 +145,10 @@ function kindOf(
   mail: MailDetail,
   reply: MailReply,
   sending: boolean,
+  shown?: MailReplyKind,
 ): MailReplyKind | undefined {
   if (!takesKind(ref, mail, reply) || isMailReplyEmpty(reply)) return undefined;
+  if (shown !== undefined) return shown;
   if (
     local?.kind !== undefined &&
     local.newest === newestMailSeq(mail.messages) &&
@@ -164,8 +166,22 @@ function kindOf(
   return sending ? { is: "chat", by: "t3" } : undefined;
 }
 
-export const mailKindAtSend = (ref: MailRef, mail: MailDetail, reply: MailReply) =>
-  kindOf(ref, readLocal(ref), mail, reply, true);
+export const mailKindAtSend = (
+  ref: MailRef,
+  mail: MailDetail,
+  reply: MailReply,
+  shown?: MailReplyKind,
+) => kindOf(ref, readLocal(ref), mail, reply, true, shown);
+
+export function restoreMailDraftKind(ref: MailRef, kind: MailReplyKind) {
+  const mail = readLoadedMail(ref);
+  if (mail === null) return;
+  const local = readLocal(ref);
+  const draft = editedMailDraft(local, mail, (reply) => reply);
+  if (isMailReplyEmpty(draft.reply) || !takesKind(ref, mail, draft.reply)) return;
+  const unsaved = local?.unsaved === true && localMailDraftStands(local, mail);
+  writeLocal(ref, { ...draft, unsaved, kind });
+}
 
 export function useMailDraftKind(ref: MailRef, mail: MailDetail, reply: MailReply) {
   const local = useLocalDrafts(({ drafts }) => drafts[mailKey(ref)]);

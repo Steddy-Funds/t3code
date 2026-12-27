@@ -85,15 +85,21 @@ it.layer(layerMachine)("mailboxHandlers", (it) => {
         hasApnsKey: false,
         devices: [{ ...previous, kind: "desktop" as const, name: "Office", enabled: true }],
       };
-      const presence = { ...previous, shown: [1] };
+      const presence = { ...previous, shown: [1], unable: [2], alertsBlocked: true };
       const list = {
         ...previousList,
-        devices: previousList.devices.map((device) => ({ ...device, connected: true })),
+        devices: previousList.devices.map((device) => ({
+          ...device,
+          connected: true,
+          alertsBlocked: true,
+        })),
         desktopNotices: [{ deviceId: previous.id, mailId, eventId: 1 }],
       };
       assert.deepStrictEqual(yield* decodePresence(previous), previous);
+      assert.deepStrictEqual(yield* decodePresence(presence), presence);
       assert.deepStrictEqual(yield* decodeOldPresence(presence), previous);
       assert.deepStrictEqual(yield* decodeNotifications(previousList), previousList);
+      assert.deepStrictEqual(yield* decodeNotifications(list), list);
       assert.deepStrictEqual(yield* decodeOldList(list), previousList);
     }),
   );

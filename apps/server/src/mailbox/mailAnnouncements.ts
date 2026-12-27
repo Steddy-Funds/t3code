@@ -42,7 +42,7 @@ function pauseAfter(now: number, previous: Pause | undefined, quiet = false): Pa
 }
 
 interface Delivery {
-  readonly desktops: Map<string, { visit: symbol; until: number }>;
+  readonly desktops: Map<string, { visit: symbol; until: number; unable?: boolean }>;
   readonly phones: Map<string, PhonePause>;
   readonly cleared: Set<string>;
   web?: Pause;
@@ -61,11 +61,31 @@ function phonePause(delivery: Delivery, id: string, revision: number) {
   return pause?.revision === revision ? pause : undefined;
 }
 
-function awaitingDesktop(targets: Targets, delivery: Delivery, now: number) {
+function isDesktopUnable(
+  targets: Targets,
+  delivery: Delivery,
+  eventId: number,
+  id: string,
+  visit: symbol,
+) {
+  if (targets.desktops.get(id)?.unable.has(eventId)) return true;
+  const attempt = delivery.desktops.get(id);
+  return attempt?.visit === visit && attempt.unable === true;
+}
+
+function awaitingDesktop(targets: Targets, delivery: Delivery, eventId: number, now: number) {
   if (targets.reconnecting) return true;
   for (const [id, { active, visit }] of targets.desktops) {
+    if (!active || isDesktopUnable(targets, delivery, eventId, id, visit)) continue;
     const attempt = delivery.desktops.get(id);
-    if (active && (attempt?.visit !== visit || attempt.until > now)) return true;
+    if (attempt?.visit !== visit || attempt.until > now) return true;
+  }
+  return false;
+}
+
+function hasCapableDesktop(targets: Targets, delivery: Delivery, eventId: number) {
+  for (const [id, { visit }] of targets.desktops) {
+    if (!isDesktopUnable(targets, delivery, eventId, id, visit)) return true;
   }
   return false;
 }
@@ -161,7 +181,12 @@ export const announceMail = Effect.gen(function* () {
         return false;
       return (
         notice.reached.some((endpoint) => endpoint.startsWith("iphone:")) ||
-        !awaitingDesktop(yield* devices.current, delivery, yield* MailDevices.monotonicMillis)
+        !awaitingDesktop(
+          yield* devices.current,
+          delivery,
+          eventId,
+          yield* MailDevices.monotonicMillis,
+        )
       );
     });
     const previous = phonePause(delivery, id, revision);
@@ -191,7 +216,7 @@ export const announceMail = Effect.gen(function* () {
       const now = yield* MailDevices.monotonicMillis;
       if (
         targets.reconnecting ||
-        targets.desktops.size ||
+        hasCapableDesktop(targets, delivery, eventId) ||
         (targets.notifications.hasApnsKey &&
           Array.from(targets.badges.keys()).some(
             (id) => (phonePause(delivery, id, targets.phoneRevision)?.at ?? 0) <= now,
@@ -249,13 +274,23 @@ export const announceMail = Effect.gen(function* () {
       }
       const mail = mails.get(mailId);
       if (!mail || mail.opened || mail.broughtBack) continue;
+      for (const [id, { visit, unable }] of desktops) {
+        if (unable.has(eventId)) {
+          delivery.desktops.set(id, { visit, until: 0, unable: true });
+        }
+      }
       const phoneReached = reached.some((target) => target.startsWith("iphone:"));
       const desktopReached = reached.some((target) => target.startsWith("desktop:"));
       const webReached = reached.some((target) => target.startsWith("https:"));
       const webId = `web:${eventId}`;
       if (reserved.has(webId)) continue;
       const offer = (id: string, visit: symbol) => {
-        if (inFlight.has(eventId) || reached.includes(`desktop:${id}`)) return false;
+        if (
+          inFlight.has(eventId) ||
+          reached.includes(`desktop:${id}`) ||
+          isDesktopUnable(targets, delivery, eventId, id, visit)
+        )
+          return false;
         let attempt = delivery.desktops.get(id);
         if (attempt?.visit !== visit) {
           if (desktopReached) return false;
@@ -284,7 +319,11 @@ export const announceMail = Effect.gen(function* () {
       if (!phoneReached && !webReached) {
         let waitingOnMac = false;
         for (const [id, { active, visit }] of desktops) {
-          if (active && (offer(id, visit) || desktopReached || inFlight.has(eventId)))
+          if (
+            active &&
+            !isDesktopUnable(targets, delivery, eventId, id, visit) &&
+            (offer(id, visit) || desktopReached || inFlight.has(eventId))
+          )
             waitingOnMac = true;
         }
         if (waitingOnMac || targets.reconnecting) continue;
@@ -312,7 +351,7 @@ export const announceMail = Effect.gen(function* () {
       if (phoneReached) {
         if (!phoneRetry) yield* store.noticeSent(eventId).pipe(store.keep("mailbox.phoneGiven"));
       } else if (!desktopReached) {
-        if (desktops.size) {
+        if (hasCapableDesktop(targets, delivery, eventId)) {
           if (webReached) yield* store.noticeGiven(eventId).pipe(store.keep("mailbox.webGiven"));
           else
             for (const [id, { active, visit }] of desktops) {
@@ -325,7 +364,7 @@ export const announceMail = Effect.gen(function* () {
         }
       }
     }
-    yield* devices.offer(offers);
+    yield* devices.offer(offers, pendingIds);
 
     const hold = new Set(inFlight);
     for (const id of clearAt.keys())

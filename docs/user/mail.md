@@ -17,10 +17,15 @@ Open **Settings → Environments → Mail → Notification devices** to turn ale
 each device. Your choice stays in place when you sign in again. Remove a device you no longer
 use to forget that choice — an app that is still in use registers itself again when it connects.
 
-The desktop app uses your preferences in **Settings → General → Notifications**. On a Mac,
-also turn on **Allow Notifications** for **T3 Code** in **System Settings → Notifications**.
-You can close the Mac window and still get alerts while T3 Code is running. Click an alert
-to bring the window back and open that mail. Opening or answering it clears the alert.
+For a registered desktop app, its switch in **Notification devices** decides whether new mail
+alerts appear: as an in-app toast when T3 Code is in front on another page, and as a system alert
+when it isn't. **Settings → General → Notifications** still controls thread alerts, mail sounds,
+and alerts in browser tabs. On a Mac, also turn on **Allow Notifications** for **T3 Code** in
+**System Settings → Notifications**. If T3 Code can't show a system alert on a computer, the
+device list flags it and mail alerts move on to another desktop, your phones, or browsers with
+**Notify me** on. You can close the Mac window and still get alerts while T3 Code is running.
+Click an alert to bring the window back and open that mail. Opening or answering it clears the
+alert.
 
 While you're using a computer with mail alerts on, browser tabs stay quiet. After two minutes
 of inactivity, or as soon as you lock the screen or put the computer to sleep, it shows as
@@ -37,10 +42,10 @@ still in use comes back the next time it connects. Add an Apple push key in
 your iPhone while you're away from your desktop. Opening a mail anywhere clears its alert and
 updates the badge.
 
-When all app devices are off or the list is empty, **Notify me** lets you sign up for browser
-alerts that work even after you close T3 Code. You'll need HTTPS. On an iPhone or iPad, add
-T3 Code to the Home Screen first. Browsers you've signed up can receive alerts when no
-enabled desktop is connected and no phone can take them. You can turn browser alerts off
+When no app device can show alerts or the list is empty, **Notify me** lets you sign up for
+browser alerts that work even after you close T3 Code. You'll need HTTPS. On an iPhone or iPad,
+add T3 Code to the Home Screen first. Browsers you've signed up can receive alerts when no
+enabled desktop can show them and no phone can take them. You can turn browser alerts off
 here even while app alerts are on.
 
 ## Answer a mail

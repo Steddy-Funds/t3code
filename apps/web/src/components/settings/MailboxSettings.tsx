@@ -258,7 +258,9 @@ export function MailboxSettings({
         <MailPushSetting
           {...notifySetting}
           existingOnly={
-            deviceSettings?.notifications.devices.some((device) => device.enabled) ?? false
+            deviceSettings?.notifications.devices.some(
+              (device) => device.enabled && !(device.kind === "desktop" && device.alertsBlocked),
+            ) ?? false
           }
           environmentId={chosen}
           connected={mailboxMachine?.connected === true}

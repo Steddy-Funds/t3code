@@ -96,6 +96,8 @@ export const desktopMailShownAtom = Atom.make<{
   readonly environmentId: EnvironmentId;
   readonly shown: ReadonlyArray<number>;
   readonly opened?: ReadonlyArray<number>;
+  readonly unable?: ReadonlyArray<number>;
+  readonly alertsBlocked?: boolean;
 } | null>(null);
 
 const connectedMailbox = Atom.make((get) => {
@@ -114,6 +116,7 @@ interface DesktopConnection {
   readonly sessionId: string;
   readonly shown: Set<number>;
   readonly opened: Set<number>;
+  readonly unable: Set<number>;
   listed: boolean;
   registered: boolean;
   sending: Promise<void> | null;
@@ -126,7 +129,11 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
   const id = getDesktopId();
   let latest: DesktopMailPresence | undefined;
   let current: DesktopConnection | null = null;
+  let runtimeAlertsBlocked = false;
+  let sentAlertsBlocked: boolean | undefined;
   const quiet = { reportFailure: false, reportDefect: false };
+  const notificationsDenied = () =>
+    typeof Notification === "undefined" || Notification.permission === "denied";
 
   let retry: number | undefined;
   let failures = 0;
@@ -145,6 +152,10 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
       const registered = connection.registered;
       const shown = [...connection.shown];
       const opened = [...connection.opened];
+      const unable = [...connection.unable];
+      const blocked = runtimeAlertsBlocked || notificationsDenied();
+      const includeBlocked =
+        blocked || (sentAlertsBlocked !== undefined && sentAlertsBlocked !== blocked);
       const result = registered
         ? await runAtomCommand(
             registry,
@@ -156,6 +167,8 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
                 active,
                 ...(shown.length ? { shown } : {}),
                 ...(opened.length ? { opened } : {}),
+                ...(unable.length ? { unable } : {}),
+                ...(includeBlocked ? { alertsBlocked: blocked } : {}),
               },
             },
             quiet,
@@ -163,18 +176,29 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
         : await runAtomCommand(
             registry,
             registerDevice,
-            { environmentId, input: { kind: "desktop", id, name, active } },
+            {
+              environmentId,
+              input: {
+                kind: "desktop",
+                id,
+                name,
+                active,
+                ...(blocked ? { alertsBlocked: true } : {}),
+              },
+            },
             quiet,
           );
       if (current !== connection) return;
       if (result._tag === "Success") {
         failures = 0;
         connection.registered = true;
+        sentAlertsBlocked = blocked;
         if (registered) {
           for (const event of shown) connection.shown.delete(event);
           for (const event of opened) connection.opened.delete(event);
+          for (const event of unable) connection.unable.delete(event);
         }
-        if (connection.shown.size) connection.pending = true;
+        if (connection.shown.size || connection.unable.size) connection.pending = true;
       } else {
         connection.registered = false;
         if (!connection.pending && failures < 3) {
@@ -197,8 +221,17 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
   };
   const unsubscribeReceipts = registry.subscribe(desktopMailShownAtom, (receipt) => {
     if (!current || receipt?.environmentId !== current.environmentId) return;
-    for (const event of receipt.shown) current.shown.add(event);
+    for (const event of receipt.shown) {
+      current.shown.add(event);
+      current.unable.delete(event);
+    }
     for (const event of receipt.opened ?? []) current.opened.add(event);
+    for (const event of receipt.unable ?? []) {
+      if (!current.shown.has(event)) current.unable.add(event);
+    }
+    if (receipt.alertsBlocked !== undefined) {
+      runtimeAlertsBlocked = receipt.alertsBlocked;
+    }
     void send();
   });
   const unsubscribePresence = subscribe((presence) => {
@@ -220,10 +253,12 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
       }
       cancelRetry();
       failures = 0;
+      sentAlertsBlocked = undefined;
       current = next && {
         ...next,
         shown: new Set(),
         opened: new Set(),
+        unable: new Set(),
         registered: false,
         sending: null,
         pending: false,

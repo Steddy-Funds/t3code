@@ -23,7 +23,7 @@ import { type DesktopMailAccess, desktopMailShownAtom, getDesktopId } from "~/ma
 import type { MailboxState } from "~/state/mailbox";
 import { environmentSession } from "~/state/session";
 
-import { stubGlobal } from "../../../test/render";
+import { fakeTimers, stubGlobal } from "../../../test/render";
 import { toastManager } from "../ui/toast";
 import { startMailNotifications } from "./MailNotificationCoordinator";
 
@@ -81,6 +81,8 @@ function ready(
 
 class TestNotification extends EventTarget {
   static permission = "granted";
+  static autoShow = true;
+  static throwOnConstruct = false;
   static sent: Array<TestNotification> = [];
   close = vi.fn();
   constructor(
@@ -88,7 +90,13 @@ class TestNotification extends EventTarget {
     readonly options: NotificationOptions,
   ) {
     super();
+    if (TestNotification.throwOnConstruct) throw new Error("notifications unavailable");
     TestNotification.sent.push(this);
+    if (TestNotification.autoShow) {
+      queueMicrotask(() => {
+        if (this.close.mock.calls.length === 0) this.dispatchEvent(new Event("show"));
+      });
+    }
   }
 }
 
@@ -121,10 +129,14 @@ function setup(
   const mailboxAtom = Atom.make<MailboxState>({ state: "loading" }).pipe(Atom.keepAlive);
   const shown: number[] = [];
   const opened: number[] = [];
+  const unable: number[] = [];
+  const alertsBlocked: boolean[] = [];
   stack.defer(
     registry.subscribe(desktopMailShownAtom, (receipt) => {
       if (receipt) shown.push(...receipt.shown);
       if (receipt?.opened) opened.push(...receipt.opened);
+      if (receipt?.unable) unable.push(...receipt.unable);
+      if (receipt?.alertsBlocked !== undefined) alertsBlocked.push(receipt.alertsBlocked);
     }),
   );
   const routeListeners = new Set<() => void>();
@@ -134,6 +146,8 @@ function setup(
   let openMailId: MailId | undefined;
   let focused = false;
   TestNotification.sent = [];
+  TestNotification.autoShow = true;
+  TestNotification.throwOnConstruct = false;
 
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, ...initialSettings });
   stack.defer(() => __resetClientSettingsPersistenceForTests());
@@ -163,6 +177,8 @@ function setup(
   return {
     shown,
     opened,
+    unable,
+    alertsBlocked,
     navigate,
     playSound,
     toastAdd,
@@ -614,5 +630,188 @@ describe("startMailNotifications", () => {
     expect(TestNotification.sent).toHaveLength(2);
     expect(TestNotification.sent[0]?.options.tag).toMatch(/^m-[0-9a-f]{16}-1$/);
     expect(TestNotification.sent[1]?.options.tag).toMatch(/^m-[0-9a-f]{16}-2$/);
+  });
+
+  it("uses only the desktop device switch for registered desktop mail alerts, keeping mode for sound and non-registered clients", async () => {
+    {
+      using _bridge = stubGlobal("desktopBridge", bridge);
+      using app = setup({ notificationMode: "off", inAppNotificationsEnabled: false });
+      app.start();
+      app.setFocused(true);
+      app.push(assigned(1));
+      await vi.waitFor(() => expect(app.shown).toEqual([1]));
+      expect(app.toastAdd).toHaveBeenCalledTimes(1);
+      expect(app.playSound).not.toHaveBeenCalled();
+      expect(app.alertsBlocked).toEqual([]);
+      await app.patchSettings({ notificationMode: "off", inAppNotificationsEnabled: false });
+      expect(app.toastClose).not.toHaveBeenCalled();
+
+      app.setFocused(false);
+      app.push(assigned(2));
+      await vi.waitFor(() => expect(app.shown).toEqual([1, 2]));
+      expect(TestNotification.sent).toHaveLength(1);
+      expect(app.playSound).not.toHaveBeenCalled();
+      await app.patchSettings({ notificationMode: "sound" });
+      expect(TestNotification.sent[0]?.close).not.toHaveBeenCalled();
+
+      app.push(assigned(3));
+      await vi.waitFor(() => expect(app.shown).toEqual([1, 2, 3]));
+      expect(TestNotification.sent).toHaveLength(2);
+      expect(app.playSound).toHaveBeenCalledTimes(1);
+    }
+
+    {
+      using _bridge = stubGlobal("desktopBridge", bridge);
+      using app = setup({ notificationMode: "off", inAppNotificationsEnabled: false }, "denied");
+      const notifications = { devices: [], hasApnsKey: false, desktopNotices: [] };
+      app.push(ready([], ONE, notifications));
+      app.start();
+      app.setFocused(true);
+      app.push(ready([mail(MAIL_A, "Denied desktop", { state: "open" })], ONE, notifications));
+      expect(app.toastAdd).not.toHaveBeenCalled();
+      app.setFocused(false);
+      app.push(
+        ready(
+          [
+            mail(MAIL_A, "Denied desktop", { state: "open" }),
+            mail(MAIL_B, "Denied background", { state: "open" }),
+          ],
+          ONE,
+          notifications,
+        ),
+      );
+      expect(TestNotification.sent).toHaveLength(0);
+    }
+  });
+
+  it("shows nothing and clears pending notices when the registered desktop switch is off", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using app = setup({
+      notificationMode: "notifications-and-sound",
+      inAppNotificationsEnabled: true,
+    });
+    const id = getDesktopId();
+    const state = (enabled: boolean, eventId: number) =>
+      ready([mail(MAIL_A, "Switch test", { state: "open" })], ONE, {
+        devices: [{ kind: "desktop", id, name: "Studio", enabled, active: true, connected: true }],
+        hasApnsKey: false,
+        desktopNotices: [{ deviceId: id, mailId: MAIL_A, eventId }],
+      });
+    app.start();
+    app.setFocused(true);
+    app.push(state(false, 1));
+    await Promise.resolve();
+    expect(app.toastAdd).not.toHaveBeenCalled();
+    expect(app.playSound).not.toHaveBeenCalled();
+    expect(app.shown).toEqual([]);
+
+    app.setFocused(false);
+    app.push(state(false, 2));
+    await Promise.resolve();
+    expect(TestNotification.sent).toHaveLength(0);
+    expect(app.shown).toEqual([]);
+
+    app.setFocused(true);
+    app.push(state(true, 3));
+    await vi.waitFor(() => expect(app.shown).toEqual([3]));
+    expect(app.toastAdd).toHaveBeenCalledTimes(1);
+
+    app.setFocused(false);
+    app.push(state(true, 4));
+    await vi.waitFor(() => expect(app.shown).toEqual([3, 4]));
+    expect(TestNotification.sent).toHaveLength(1);
+
+    app.push(state(false, 4));
+    expect(app.toastClose).toHaveBeenCalledWith("toast-1");
+    expect(TestNotification.sent[0]?.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for show before sending a receipt and reports unable on error, close, throw, denied permission, or silence", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using _timers = fakeTimers();
+    using app = setup({ notificationMode: "off", inAppNotificationsEnabled: false });
+    TestNotification.autoShow = false;
+    app.start();
+
+    app.push(assigned(10));
+    expect(TestNotification.sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(app.shown).toEqual([]);
+    expect(app.unable).toEqual([]);
+    TestNotification.sent[0]?.dispatchEvent(new Event("show"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(app.shown).toEqual([10]);
+    expect(app.unable).toEqual([]);
+    expect(app.alertsBlocked).toEqual([false]);
+
+    app.push(assigned(11));
+    expect(TestNotification.sent).toHaveLength(2);
+    TestNotification.sent[1]?.dispatchEvent(new Event("error"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(app.shown).toEqual([10]);
+    expect(app.unable).toEqual([11]);
+    expect(app.alertsBlocked).toEqual([false, true]);
+
+    app.push(assigned(12));
+    expect(TestNotification.sent).toHaveLength(3);
+    TestNotification.sent[2]?.dispatchEvent(new Event("close"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(app.shown).toEqual([10]);
+    expect(app.unable).toEqual([11, 12]);
+
+    app.push(assigned(13));
+    expect(TestNotification.sent).toHaveLength(4);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(app.shown).toEqual([10]);
+    expect(app.unable).toEqual([11, 12]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(TestNotification.sent[3]?.close).toHaveBeenCalledTimes(1);
+    expect(app.shown).toEqual([10]);
+    expect(app.unable).toEqual([11, 12, 13]);
+
+    TestNotification.permission = "denied";
+    try {
+      app.push(assigned(14));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(app.unable).toEqual([11, 12, 13, 14]);
+    } finally {
+      TestNotification.permission = "granted";
+    }
+
+    TestNotification.throwOnConstruct = true;
+    try {
+      app.push(assigned(15));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(app.unable).toEqual([11, 12, 13, 14, 15]);
+    } finally {
+      TestNotification.throwOnConstruct = false;
+    }
+
+    app.push(assigned(16));
+    TestNotification.sent[4]?.dispatchEvent(new Event("show"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(app.shown).toEqual([10, 16]);
+    expect(app.alertsBlocked.at(-1)).toBe(false);
+  });
+
+  it("alerts in a browser tab when the only active desktop has blocked notifications", () => {
+    using app = setup();
+    const blockedDesktop = {
+      kind: "desktop" as const,
+      id: "00000000-0000-4000-8000-000000000003",
+      name: "Studio",
+      active: true,
+      enabled: true,
+      alertsBlocked: true,
+    };
+    app.push(ready([], ONE, { devices: [blockedDesktop], hasApnsKey: false }));
+    app.start();
+    app.push(
+      ready([mail(MAIL_A, "Blocked Mac fallback", { state: "open" })], ONE, {
+        devices: [blockedDesktop],
+        hasApnsKey: false,
+      }),
+    );
+    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Blocked Mac fallback"]);
   });
 });

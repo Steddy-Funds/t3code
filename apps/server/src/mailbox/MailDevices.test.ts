@@ -1160,4 +1160,89 @@ describe("mail delivery through the apps", () => {
         });
       }).pipe(Effect.provide(machine)),
   );
+
+  it.effect(
+    "hands off immediately to another desktop, phone, and web push when a desktop reports unable",
+    () =>
+      Effect.gen(function* () {
+        const { mailbox, arrivals, devices, pushes, web } = yield* registered;
+        yield* devices.register(otherSession, secondDesk);
+        yield* arrivals.deliver(letter());
+        yield* untilMailIs(mailbox, "open");
+        const firstOffers = yield* offers(mailbox);
+        assert.sameMembers(
+          firstOffers.map(({ deviceId }) => deviceId),
+          [desktop.id, secondDesk.id],
+        );
+        const firstEventId = firstOffers[0]!.eventId;
+
+        yield* devices.presence(desktopSession, {
+          ...desktop,
+          unable: [firstEventId],
+          alertsBlocked: true,
+        });
+        yield* TestClock.adjust(1);
+        assert.strictEqual(yield* Queue.size(pushes), 0);
+        assert.deepStrictEqual(
+          (yield* offers(mailbox)).map(({ deviceId }) => deviceId),
+          [secondDesk.id],
+        );
+        const blockedList = (yield* snapshotWhere(mailbox, () => true)).notifications?.devices;
+        const blockedDesktop = blockedList?.find((device) => device.id === desktop.id);
+        assert.isTrue(blockedDesktop?.kind === "desktop" && blockedDesktop.alertsBlocked === true);
+
+        yield* devices.presence(otherSession, {
+          ...secondDesk,
+          unable: [firstEventId],
+          alertsBlocked: true,
+        });
+        yield* TestClock.adjust(1);
+        assert.strictEqual((yield* Queue.take(pushes)).id, phone.id);
+        assert.isEmpty(yield* offers(mailbox));
+        assert.strictEqual(yield* Queue.size(web), 0);
+
+        yield* devices.setEnabled({ id: phone.id, enabled: false });
+        yield* devices.presence(otherSession, {
+          ...secondDesk,
+          active: false,
+          alertsBlocked: false,
+        });
+        yield* arrivals.deliver(letter(secondMail));
+        yield* untilMailIs(mailbox, "open", secondMail);
+        const secondOffers = yield* offers(mailbox);
+        assert.deepStrictEqual(
+          secondOffers.map(({ deviceId }) => deviceId),
+          [desktop.id],
+        );
+        const secondEventId = secondOffers[0]!.eventId;
+
+        yield* devices.presence(desktopSession, {
+          ...desktop,
+          unable: [secondEventId],
+          alertsBlocked: true,
+        });
+        yield* TestClock.adjust(1);
+        assert.deepStrictEqual(
+          (yield* offers(mailbox)).map(({ deviceId }) => deviceId),
+          [secondDesk.id],
+        );
+        assert.strictEqual(yield* Queue.size(web), 0);
+
+        yield* devices.presence(otherSession, {
+          ...secondDesk,
+          active: false,
+          unable: [secondEventId],
+          alertsBlocked: true,
+        });
+        yield* TestClock.adjust(1);
+        assert.strictEqual(yield* Queue.take(web), secondMail);
+        assert.isEmpty(yield* offers(mailbox));
+
+        yield* devices.presence(desktopSession, { ...desktop, alertsBlocked: false });
+        const cleared = (yield* snapshotWhere(mailbox, () => true)).notifications?.devices.find(
+          (device) => device.id === desktop.id,
+        );
+        assert.isTrue(cleared?.kind === "desktop" && cleared.alertsBlocked === undefined);
+      }).pipe(Effect.provide(machine)),
+  );
 });

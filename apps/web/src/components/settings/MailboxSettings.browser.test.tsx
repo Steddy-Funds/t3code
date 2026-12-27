@@ -69,7 +69,12 @@ import "~/index.css";
 import { APP_VERSION } from "~/branding";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import * as Runtime from "~/lib/runtime";
-import { desktopMailShownAtom, removeDevice, startDesktopMailSync } from "~/mailboxDevices";
+import {
+  desktopMailShownAtom,
+  getDesktopId,
+  removeDevice,
+  startDesktopMailSync,
+} from "~/mailboxDevices";
 import {
   base64UrlToBytes,
   bytesToBase64Url,
@@ -1095,6 +1100,7 @@ describe("mail notification devices", () => {
   it("retries registration after 1, 2 and 4 seconds and reports a lock before the row arrives", async () => {
     const harness = createSettingsHarness([session], { refuse: 3, skipEcho: true });
     using _http = harness.installHttp();
+    using _notification = stubGlobal("Notification", { permission: "granted" });
     await using screen = await renderMailboxSettings(harness);
     await expect.element(screen.getByRole("switch", { name: "Phone" })).toBeEnabled();
     let report = (_presence: DesktopMailPresence) => {};
@@ -1166,6 +1172,7 @@ describe("mail notification devices", () => {
   it("registers the install once and sends only presence on the next heartbeat", async () => {
     const harness = createSettingsHarness([session]);
     using _http = harness.installHttp();
+    using _notification = stubGlobal("Notification", { permission: "granted" });
     await using screen = await renderMailboxSettings(harness);
     let report = (_presence: DesktopMailPresence) => {};
     const presence = { name: "Studio", active: true };
@@ -1204,8 +1211,127 @@ describe("mail notification devices", () => {
       await expect.element(screen.getByRole("switch", { name: "Studio" })).toBeChecked();
       expect(harness.registrations).toHaveLength(2);
       expect(harness.registrations[1]).toEqual(harness.registrations[0]);
+
+      screen.registry.set(desktopMailShownAtom, {
+        environmentId: DESK,
+        shown: [],
+        unable: [7],
+        alertsBlocked: true,
+      });
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: true,
+          unable: [7],
+          alertsBlocked: true,
+        }),
+      );
+      report({ ...presence, active: false });
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: false,
+          alertsBlocked: true,
+        }),
+      );
+      screen.registry.set(desktopMailShownAtom, {
+        environmentId: DESK,
+        shown: [8],
+        alertsBlocked: false,
+      });
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: false,
+          shown: [8],
+          alertsBlocked: false,
+        }),
+      );
+      report(presence);
+      await vi.waitFor(() => expect(harness.heartbeats.at(-1)).toEqual({ id, active: true }));
     } finally {
       stop();
+    }
+  });
+
+  it("reports alertsBlocked immediately on registration when browser notifications are denied", async () => {
+    const harness = createSettingsHarness([session]);
+    using _http = harness.installHttp();
+    using _notification = stubGlobal("Notification", { permission: "denied" });
+    await using screen = await renderMailboxSettings(harness);
+    const presence = { name: "Studio", active: true };
+    using _bridge = stubGlobal("desktopBridge", {
+      onMailPresence: (listener: (value: DesktopMailPresence) => void) => {
+        listener(presence);
+        return () => {};
+      },
+    });
+    const stop = startDesktopMailSync(screen.registry);
+    try {
+      await expect.element(screen.getByRole("switch", { name: "Studio" })).toBeChecked();
+      const id = harness.registrations[0]!.id;
+      expect(harness.registrations).toEqual([
+        { kind: "desktop", id, ...presence, alertsBlocked: true },
+      ]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("explains when notifications are off on this Mac, opens System Settings, and keeps browser push available remotely", async () => {
+    const id = getDesktopId();
+    const blockedMac = {
+      id,
+      kind: "desktop" as const,
+      name: "Work Mac",
+      active: true,
+      connected: true,
+      enabled: true,
+      alertsBlocked: true,
+    };
+
+    {
+      const openSystemSettings = vi.fn(async () => true);
+      using _bridge = stubGlobal("desktopBridge", {
+        onMailPresence: () => () => {},
+        getClientPlatform: () => "darwin",
+        openSystemSettings,
+      });
+      const harness = createSettingsHarness([
+        { ...session, notifications: { hasApnsKey: false, devices: [blockedMac] } },
+      ]);
+      using _http = harness.installHttp();
+      await using screen = await renderMailboxSettings(harness);
+      await expect.element(screen.getByText("Notifications off")).toBeVisible();
+      await expect
+        .element(
+          screen.getByText(
+            "Notifications are off for T3 on this Mac. Turn on Allow Notifications for T3 Code in System Settings → Notifications.",
+          ),
+        )
+        .toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Open System Settings" }));
+      expect(openSystemSettings).toHaveBeenCalledWith("notifications");
+      await userEvent.click(screen.getByRole("switch", { name: "Work Mac" }));
+      expect(screen.getByText("Notifications off").query()).toBeNull();
+    }
+
+    {
+      const harness = createSettingsHarness([
+        { ...session, notifications: { hasApnsKey: false, devices: [blockedMac] } },
+      ]);
+      using _http = harness.installHttp();
+      await using screen = await renderMailboxSettings(harness, makePushEnv().env);
+      await expect.element(screen.getByText("Notifications off")).toBeVisible();
+      await expect
+        .element(
+          screen.getByText(
+            "Notifications are off for T3 on this computer. Allow notifications for T3 Code in its system settings.",
+          ),
+        )
+        .toBeVisible();
+      expect(screen.getByRole("button", { name: "Open System Settings" }).query()).toBeNull();
+      await expect.element(screen.getByRole("heading", { name: "Notify me" })).toBeVisible();
     }
   });
 });

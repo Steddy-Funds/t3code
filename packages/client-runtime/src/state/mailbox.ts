@@ -26,15 +26,18 @@ import {
 
 export type MailIcons = Readonly<Record<string, MailProjectIcon | null>>;
 
-export interface MailboxView extends Omit<MailboxSnapshot, "newIcons"> {
+export interface MailboxView extends Omit<MailboxSnapshot, "newIcons" | "closedWithWaitingReply"> {
   readonly icons: MailIcons;
 }
 
 export const nextMailboxView = (
   known: MailIcons,
-  { newIcons, ...snapshot }: MailboxSnapshot,
+  { newIcons, closedWithWaitingReply, ...snapshot }: MailboxSnapshot,
 ): MailboxView => ({
   ...snapshot,
+  mails: closedWithWaitingReply?.length
+    ? [...snapshot.mails, ...closedWithWaitingReply]
+    : snapshot.mails,
   icons: Object.keys(newIcons).length === 0 ? known : { ...known, ...newIcons },
 });
 

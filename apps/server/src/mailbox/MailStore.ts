@@ -581,8 +581,10 @@ const make = Effect.gen(function* () {
           standing,
           waitingReply: null,
           ...(quiet ? {} : { opened: false }),
-          ...(standing.state === "open" &&
-          (record.standing.state !== "open" || deliverAt !== undefined)
+          ...(options?.announces !== false &&
+          standing.state === "open" &&
+          (record.standing.state !== "open" ||
+            (deliverAt !== undefined && record.stored.state !== "delayed"))
             ? { queuedAt: now }
             : {}),
         },

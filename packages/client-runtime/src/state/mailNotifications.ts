@@ -29,9 +29,9 @@ export function newWaitingMails(
   const arrived = next.mails.filter((mail) => {
     if (mail.status.state !== "open") return false;
     const before = previous.states.get(mail.id);
-    if (before?.status.state === "delayed") return mail.queuedAt === before.status.until;
-    if (before?.status.state === "held") return mail.queuedAt !== before.queuedAt;
-    return before?.status.state !== "open";
+    if (before === undefined || before.status.state === "incoming") return true;
+    if (before.status.state === "delayed") return mail.queuedAt === before.status.until;
+    return mail.queuedAt !== before.queuedAt;
   });
   return { snapshot, arrived };
 }

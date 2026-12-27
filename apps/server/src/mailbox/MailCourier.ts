@@ -40,7 +40,12 @@ const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const whatIsAsked = (asks: MailAnswersRequest["asks"]) =>
   asks
     .slice(0, ASKS_PER_REQUEST)
-    .map(({ mailId, after, closedAt }) => ({ mailId, after, closedAt }));
+    .map(({ mailId, after, closedAt, waitingReplyId }) => ({
+      mailId,
+      after,
+      closedAt,
+      waitingReplyId,
+    }));
 
 interface FileOnItsWay {
   readonly offset: number;
@@ -95,15 +100,19 @@ const make = Effect.gen(function* () {
     { id: messageId, mailId, message }: OutboxStore.OutgoingSaid,
   ) {
     const now = yield* nowIso;
-    const mail = yield* store.startSending(mailId, now).pipe(store.keep("courier.startSending"));
+    const mail = yield* store
+      .startSending(mailId, messageId, now)
+      .pipe(store.keep("courier.startSending"));
     if (mail === null) return;
     const { envelope, key } = mail;
     const { by: _, files: attached, ...said } = message;
-    const { seq } =
+    const result =
       messageId === MailMessageId.make(mailId)
         ? { ...(yield* carrier.deliver({ envelope, key })), seq: 1 }
         : yield* carrier.writeBack({ mailId, key, message: said, files: attached });
-    yield* store.delivered(messageId, seq, yield* nowIso).pipe(store.change("courier.delivered"));
+    yield* store
+      .delivered(messageId, result, yield* nowIso)
+      .pipe(store.change("courier.delivered"));
   });
 
   const afterRefusal = Effect.fn("MailCourier.afterRefusal")(function* (

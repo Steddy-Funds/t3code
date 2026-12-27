@@ -109,6 +109,7 @@ const AskedMailRow = Schema.Struct({
   askedHash: Schema.String,
   settledId: Schema.NullOr(MailMessageId),
   settledSeq: Schema.NullOr(Schema.Int),
+  postedAt: Schema.NullOr(IsoDateTime),
 });
 const NoticeRow = Schema.Struct({
   eventId: Schema.Int,
@@ -884,7 +885,8 @@ const make = Effect.gen(function* () {
           json_extract(ask.value, '$.after') AS "after",
           json_extract(ask.value, '$.closedAt') AS "closedAt",
           json_extract(ask.value, '$.keyHash') AS "askedHash",
-          finished.message_id AS "settledId", posted.seq AS "settledSeq"
+          finished.message_id AS "settledId", posted.seq AS "settledSeq",
+          json_extract(posted.message_json, '$.at') AS "postedAt"
         FROM json_each(${asked}) ask
         JOIN mailbox_mail mail ON mail.mail_id = json_extract(ask.value, '$.mailId')
         LEFT JOIN mailbox_scheduled_reply finished ON finished.mail_id = mail.mail_id
@@ -913,30 +915,40 @@ const make = Effect.gen(function* () {
       const knownIds = new Set(known.map(({ id }) => id));
       return {
         notFound: [...new Set(asks.map(({ mailId }) => mailId))].filter((id) => !knownIds.has(id)),
-        mails: known.flatMap(({ id, standing, summarized, closedAt, settledId, settledSeq }) => {
-          const news = messages.filter(({ mailId }) => mailId === id);
-          const held = news.findIndex(({ deliverAfter }) => deliverAfter > now);
-          const ready = (held === -1 ? news : news.slice(0, held)).flatMap(
-            ({ message, policyQuestionId }) => {
-              const reply = replyForSender(message.reply, policyQuestionId);
-              return reply === null ? [] : [{ ...message, reply }];
-            },
-          );
-          const closing = closingKnownToSender(settledAt(standing, now));
-          return settledId !== null || ready.length > 0 || (closing?.closedAt ?? null) !== closedAt
-            ? [
-                {
-                  mailId: id,
-                  messages: ready,
-                  closing,
-                  ...(settledId === null
-                    ? {}
-                    : { settledReply: { id: settledId, seq: settledSeq } }),
-                  ...(summarized ? { summarized: true } : {}),
-                },
-              ]
-            : [];
-        }),
+        mails: known.flatMap(
+          ({ id, standing, summarized, closedAt, settledId, settledSeq, postedAt }) => {
+            const news = messages.filter(({ mailId }) => mailId === id);
+            const held = news.findIndex(({ deliverAfter }) => deliverAfter > now);
+            const ready = (held === -1 ? news : news.slice(0, held)).flatMap(
+              ({ message, policyQuestionId }) => {
+                const reply = replyForSender(message.reply, policyQuestionId);
+                return reply === null ? [] : [{ ...message, reply }];
+              },
+            );
+            const closing = closingKnownToSender(settledAt(standing, now));
+            return settledId !== null ||
+              ready.length > 0 ||
+              (closing?.closedAt ?? null) !== closedAt
+              ? [
+                  {
+                    mailId: id,
+                    messages: ready,
+                    closing,
+                    ...(settledId === null
+                      ? {}
+                      : {
+                          settledReply: {
+                            id: settledId,
+                            seq: settledSeq,
+                            ...(postedAt === null ? {} : { postedAt }),
+                          },
+                        }),
+                    ...(summarized ? { summarized: true } : {}),
+                  },
+                ]
+              : [];
+          },
+        ),
       };
     }),
     markHandedOut: Effect.fn("MailStore.markHandedOut")(function* (messages, now) {

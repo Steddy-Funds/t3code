@@ -920,7 +920,7 @@ describe("a reply that waits at the mailbox", () => {
       assert.strictEqual((yield* arrivals.writeBack(wait)).seq, 3);
       assert.deepStrictEqual(
         (yield* arrivals.answers(askAbout("reminder"))).mails[0]?.settledReply,
-        { id: waiting.id, seq: 3 },
+        { id: waiting.id, seq: 3, postedAt: waiting.deliverAt },
       );
       assert.strictEqual(yield* queued, 2);
     }).pipe(Effect.provide(layerMachine)),

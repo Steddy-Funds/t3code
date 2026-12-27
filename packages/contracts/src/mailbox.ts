@@ -1260,6 +1260,7 @@ export type MailReplyDisposition = typeof MailReplyDisposition.Type;
 export const MailWriteBackResponse = Schema.Struct({
   seq: Schema.NullOr(MailSeq),
   disposition: Schema.optionalKey(MailReplyDisposition),
+  postedAt: Schema.optionalKey(IsoDateTime),
   files: Schema.Array(MailFileProgress),
 });
 export type MailWriteBackResponse = typeof MailWriteBackResponse.Type;
@@ -1314,6 +1315,7 @@ export const MailAnswersResponse = Schema.Struct({
         Schema.Struct({
           id: MailMessageId,
           seq: Schema.NullOr(MailSeq),
+          postedAt: Schema.optionalKey(IsoDateTime),
         }),
       ),
       summarized: Schema.optionalKey(Schema.Boolean),

@@ -38,7 +38,13 @@ const answersUnknownMessage = (
   const isMissingOne = lastSeen > Math.max(0, ...known.filter((each) => each < seq));
   return (
     isMissingOne &&
-    said.some((each) => each.by === "agent" && each.seq === null && each.refusedAt === null)
+    said.some(
+      (each) =>
+        each.by === "agent" &&
+        each.seq === null &&
+        each.refusedAt === null &&
+        each.disposition !== "cancelled",
+    )
   );
 };
 

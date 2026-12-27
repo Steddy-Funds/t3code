@@ -151,7 +151,7 @@ const make = Effect.gen(function* () {
           const known = replies.find((said) => said.id === id);
           const scheduled = yield* store.scheduled(mailId, id);
           if (scheduled !== null && Equal.equals(scheduled, reply)) {
-            if (known !== undefined) return { seq: known.seq };
+            if (known !== undefined) return { seq: known.seq, postedAt: known.at };
             return {
               seq: null,
               disposition: record.waitingReply?.id === id ? "waiting" : "cancelled",
@@ -185,7 +185,7 @@ const make = Effect.gen(function* () {
           if (reply.deliverAt > now) return { seq: null, disposition: "waiting" } as const;
         }
         const { seq, disposition } = yield* store.postReply(current, reply, now);
-        return { seq, disposition };
+        return { seq, disposition, ...(reply.deliverAt === undefined ? {} : { postedAt: now }) };
       }).pipe(store.change("mailbox.writeBack"));
       return { ...result, files: yield* files.progressOf(mailId, attached) };
     },

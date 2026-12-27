@@ -146,7 +146,9 @@ const make = Effect.gen(function* () {
       mailId,
       title: envelope.draft.title,
       questions: said.flatMap((each) =>
-        each.by === "agent" ? (each.message.questions ?? []) : [],
+        each.by === "agent" && OutboxStore.inConversation(each)
+          ? (each.message.questions ?? [])
+          : [],
       ),
       replies: said.flatMap((each) =>
         each.by === "user" && messageIds.has(each.id) ? [each.message.reply] : [],

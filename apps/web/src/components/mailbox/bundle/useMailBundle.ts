@@ -54,6 +54,7 @@ import {
   captureMailDraftOutsideBaseline,
   changeMailDraft,
   hasOutsideDraftChange,
+  mailDraftBasedOn,
   type MailDraftOutsideBaseline,
   readLoadedMail,
   readMailDraft,
@@ -1425,7 +1426,15 @@ export function useMailBundle(
       const result = await sendMailBatch({
         environmentId,
         bundleId: bundle.id,
-        entries: built.entries,
+        entries: built.entries.map((entry) => ({
+          ...entry,
+          basedOn: mailDraftBasedOn(
+            { environmentId, mailId: entry.mail.id },
+            snapshot !== undefined && !retry
+              ? (readLoadedMail({ environmentId, mailId: entry.mail.id }) ?? entry.mail)
+              : entry.mail,
+          ),
+        })),
         label: chipLabel,
         sendUnsigned: retry?.unsigned ?? false,
       });

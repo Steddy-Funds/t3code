@@ -52,6 +52,7 @@ import {
   captureMailDraftOutsideBaseline,
   changeMailDraft,
   hasOutsideDraftChange,
+  mailDraftBasedOn,
   type MailDraftOutsideBaseline,
   mailKindAtSend,
   readLoadedMail,
@@ -272,9 +273,10 @@ export function useMailReply(
         toastLeftBeforeSending({ title: mail.title, areWordsKept: true });
         return;
       }
+      const liveMail = readLoadedMail(ref);
       if (
         snapshot !== undefined &&
-        hasOutsideDraftChange(ref, snapshot.outsideBaseline, readLoadedMail(ref))
+        hasOutsideDraftChange(ref, snapshot.outsideBaseline, liveMail)
       ) {
         if (waitingSendRef.current === snapshot) withdrawSend(snapshot);
         return;
@@ -310,7 +312,15 @@ export function useMailReply(
         mailKindAtSend(ref, mail, merged, snapshot?.kind) ??
         (chip ? mailKindAtSend(ref, mail, typed) : undefined);
       setFailed(null);
-      const result = await sendMailReply(ref, mail, seen, typed, sendKind, retry?.unsigned);
+      const result = await sendMailReply(
+        ref,
+        mail,
+        seen,
+        typed,
+        sendKind,
+        retry?.unsigned,
+        mailDraftBasedOn(ref, snapshot !== undefined ? (liveMail ?? mail) : mail),
+      );
       if (result.state === "signing_failed") {
         if (snapshot?.kind?.by === "user") restoreMailDraftKind(ref, snapshot.kind);
         setFailed({ message: result.message, seen, chip, draft: { ...current, ...merged } });

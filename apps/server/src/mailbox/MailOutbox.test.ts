@@ -175,8 +175,55 @@ describe("mail over a link", () => {
             command.type === "message.dispatch" ? command.text : "",
             '"Which colour?": "Blue"',
           );
-          const read = yield* next.outbox.read(ref);
+          const read = yield* next.until(
+            next.outbox.read(ref),
+            (mail) => mail.waitingReply?.atMailbox === true,
+          );
           assert.deepStrictEqual(saidIn(read.messages), ["1 agent", "2 agent", "3 user"]);
+          assert.deepInclude(read.messages[1], { body: "The door is ready.", at: at("10:05:00") });
+          assert.strictEqual(read.waitingReply?.deliverAt, at("11:00:00"));
+        }),
+      ),
+  );
+
+  it.effect(
+    "does not claim to take back a reply the user already answered after a lost receipt",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const { desk, laptop } = yield* linkedMachines;
+          const { outbox, until } = yield* laptop.start;
+          const { id: mailId } = yield* outbox.send({ caller: agent, draft: picksAColour });
+          const ref = { caller: agent, mailId };
+          yield* untilMailIs(desk.mailbox, "open", mailId);
+          yield* until(outbox.read(ref), isState("open"));
+          laptop.wire.state = "loses_the_reply";
+          const sent = yield* outbox.reply({
+            ...ref,
+            said: { body: "Both are in stock.", deliverAt: at("10:05:00") },
+            waitForMailbox: true,
+          });
+          assert.strictEqual(sent.waitingReply?.atMailbox, false);
+          assert.isDefined((yield* desk.mailbox.get(ref)).waitingReply);
+          laptop.wire.state = "down";
+          yield* setTime("10:05:00");
+          yield* desk.mailbox.reply(says("answer", blue, 2, mailId));
+          yield* TestClock.adjust("10 seconds");
+          assert.strictEqual((yield* outbox.read(ref)).waitingReply?.atMailbox, false);
+          laptop.wire.state = "up";
+          const late = yield* outbox.withdraw(ref).pipe(Effect.flip);
+          assert.strictEqual(late._tag, "MailAlreadyClosedError");
+          const read = yield* outbox.read(ref);
+          assert.strictEqual(read.waitingReply, undefined);
+          assert.deepInclude(read.messages[1], {
+            seq: 2,
+            at: at("10:05:00"),
+            body: "Both are in stock.",
+          });
+          assert.deepInclude((yield* desk.mailbox.get(ref)).status, {
+            state: "closed",
+            outcome: "answered",
+          });
         }),
       ),
   );

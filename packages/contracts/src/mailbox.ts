@@ -1337,6 +1337,7 @@ export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 export const MailWithdrawResponse = Schema.Struct({
   outcome: MailOutcome,
   cancelledReplyId: Schema.optionalKey(MailMessageId),
+  postedReply: Schema.optionalKey(Schema.Struct({ seq: MailSeq, postedAt: IsoDateTime })),
 });
 export type MailWithdrawResponse = typeof MailWithdrawResponse.Type;
 

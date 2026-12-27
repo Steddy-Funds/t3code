@@ -21,6 +21,7 @@ import {
   type MailUserMessage,
   MailWithdrawReason,
   type MailWithdrawRequest,
+  type MailWithdrawResponse,
   mailWriteBackProblem,
   OrchestratorMcpClientRequestId,
   type ThreadId,
@@ -478,7 +479,7 @@ const make = Effect.gen(function* () {
           Effect.catchTags({
             MailRefusedError: ({ refused }) =>
               refused === "mail_not_found" && deliveredAt === null
-                ? Effect.succeed({ outcome: "withdrawn" as const, cancelledReplyId: undefined })
+                ? Effect.succeed({ outcome: "withdrawn" as const })
                 : Effect.fail(new MailboxUnreachableError({ environmentId: mailbox })),
             MailboxAwayError: (cause) =>
               Effect.fail(new MailboxUnreachableError({ environmentId: mailbox, cause })),
@@ -491,17 +492,24 @@ const make = Effect.gen(function* () {
         said: store.said(mailId),
       }).pipe(store.read("outbox.withdraw"));
       const last = OutboxStore.lastAgentMessage(said);
-      if (last?.disposition === "cancelled" && mail.closing?.outcome !== "returned") return last.id;
       const waiting = OutboxStore.waitingReplyOf(said);
+      const waitingId = waiting?.id ?? (last?.disposition === "cancelled" ? last.id : undefined);
       if (mail.closing?.outcome === "withdrawn") return;
-      if (mail.closing !== null && waiting === undefined) {
+      if (
+        mail.closing !== null &&
+        (waitingId === undefined || mail.closing.outcome === "returned")
+      ) {
         return yield* new MailAlreadyClosedError({ mailId, outcome: mail.closing.outcome });
       }
-      const { outcome, cancelledReplyId } =
-        mail.attemptedAt === null
-          ? { outcome: "withdrawn" as const, cancelledReplyId: undefined }
-          : yield* atMailbox(mail, waiting?.id);
-      const cancelled = cancelledReplyId ?? (waiting?.atMailbox === false ? waiting.id : undefined);
+      const { outcome, cancelledReplyId, postedReply }: MailWithdrawResponse =
+        mail.attemptedAt === null ? { outcome: "withdrawn" } : yield* atMailbox(mail, waitingId);
+      if (postedReply && waitingId) {
+        yield* store
+          .delivered(waitingId, { ...postedReply, files: [] }, yield* nowIso)
+          .pipe(store.change("outbox.posted"));
+      }
+      const cancelled =
+        cancelledReplyId ?? (!postedReply && waiting?.atMailbox === false ? waiting.id : undefined);
       if (outcome !== "withdrawn" && cancelled === undefined) {
         return yield* new MailAlreadyClosedError({ mailId, outcome });
       }

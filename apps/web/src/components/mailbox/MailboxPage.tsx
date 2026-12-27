@@ -115,12 +115,14 @@ export function MailboxPage({
       );
     }
     const targetMailId = resolved?.target.mailId ?? mailId;
+    const fallbackTitle = mailbox.view.mails.find(({ id }) => id === targetMailId)?.title;
     return (
       <OpenMail
         key={targetMailId}
         environmentId={mailbox.environmentId}
         mailId={targetMailId}
         queue={queue}
+        fallbackTitle={fallbackTitle}
         workspaceCard={workspaceCard}
       />
     );

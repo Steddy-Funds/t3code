@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { MailboxStorageError, MailMessageId, type MailDetail } from "@t3tools/contracts";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -7,8 +8,9 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -535,6 +537,352 @@ describe("MailAnswered", () => {
 
     stepShortcut("]");
     expect(router.state.location.pathname).toBe(`/mailbox/${waitingMail.id}`);
+  });
+
+  it("keeps an older Working row in its slot when its agent closes it while open", async () => {
+    const workingNewer = mail(
+      "00000000-0000-4000-8000-000000000051",
+      "Deploy API",
+      { state: "open", waitingOnAgent: "2026-12-25T12:10:00.000Z" },
+      { queuedAt: "2026-12-25T11:40:00.000Z" },
+    );
+    const workingOlder = mail(
+      "00000000-0000-4000-8000-000000000052",
+      "Audit billing",
+      { state: "open", waitingOnAgent: "2026-12-25T12:02:00.000Z" },
+      { queuedAt: "2026-12-25T11:50:00.000Z" },
+    );
+    const olderMessages: MailDetail["messages"] = [
+      {
+        by: "agent",
+        id: MailMessageId.make("00000000-0000-4000-8000-000000000092"),
+        seq: 1,
+        at: "2026-12-25T11:50:00.000Z",
+        body: "Ready to audit billing.",
+        files: [],
+      },
+      {
+        by: "user",
+        id: MailMessageId.make("00000000-0000-4000-8000-000000000093"),
+        seq: 2,
+        at: "2026-12-25T12:02:00.000Z",
+        lastSeen: 1,
+        surface: "web",
+        kind: { is: "chat", by: "user" },
+        reply: { text: "Run the check.", answers: {}, comments: [], files: [] },
+        delivery: { reached: "thread", at: "2026-12-25T12:02:00.000Z" },
+      },
+    ];
+    let currentOlderDetail: MailDetail = {
+      ...workingOlder,
+      originalTitle: workingOlder.title,
+      written: null,
+      questions: [],
+      combined: [],
+      actions: [],
+      panel: null,
+      predictions: {},
+      draft: null,
+      about: [],
+      closing: null,
+      messages: olderMessages,
+    };
+    using harness = createMailboxHarness(
+      {
+        mails: [workingOlder, workingNewer],
+        counts: { open: 0, incoming: 0 },
+        closedRevision: 1,
+      },
+      [],
+      {
+        onGet: () => Effect.sync(() => currentOlderDetail),
+      },
+    );
+
+    const rootRoute = createRootRoute({
+      component: () => (
+        <SidebarProvider>
+          <SidebarMailPane />
+          <Outlet />
+        </SidebarProvider>
+      ),
+    });
+    const chatRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      id: "_chat",
+      component: () => <Outlet />,
+    });
+    const indexRoute = createRoute({
+      getParentRoute: () => chatRoute,
+      path: "/mailbox",
+      component: () => <MailboxPage />,
+    });
+    const mailRoute = createRoute({
+      getParentRoute: () => chatRoute,
+      path: "/mailbox/$mailId",
+      component: function DetailRoute() {
+        const { mailId } = mailRoute.useParams();
+        return <MailboxPage mailId={mailId as typeof workingOlder.id} />;
+      },
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([chatRoute.addChildren([indexRoute, mailRoute])]),
+      history: createMemoryHistory({ initialEntries: [`/mailbox/${workingOlder.id}`] }),
+      disableGlobalCatchBoundary: true,
+    });
+    await router.load();
+
+    await using screen = await render(
+      <RegistryContext.Provider value={harness.registry}>
+        <RouterProvider router={router} />
+      </RegistryContext.Provider>,
+      { router: false },
+    );
+
+    const workingList = screen.getByRole("list", { name: "Working mail" });
+    await expect.element(workingList.getByText("With agent")).toBeVisible();
+    expect([...workingList.element().querySelectorAll("a")].map((el) => el.textContent)).toEqual([
+      expect.stringContaining("Deploy API"),
+      expect.stringContaining("Audit billing"),
+    ]);
+
+    currentOlderDetail = {
+      ...currentOlderDetail,
+      revision: 2,
+      status: {
+        state: "closed",
+        outcome: "answered",
+        closedAt: "2026-12-25T12:20:00.000Z",
+        closedBy: "agent",
+      },
+    };
+    harness.pushSnapshot({
+      mails: [workingNewer],
+      counts: { open: 0, incoming: 0 },
+      closedRevision: 2,
+    });
+
+    await expect.element(workingList.getByText("Closed by agent")).toBeVisible();
+    const afterLinks = [...workingList.element().querySelectorAll("a")].map((el) => el.textContent);
+    expect(afterLinks[0]).toContain("Deploy API");
+    expect(afterLinks[1]).toContain("Audit billing");
+  });
+
+  it("keeps keyboard focus when a focused Working row moves into the top queue or joins a bundle, without stealing focus after blur", async () => {
+    const waitingMail = mail(
+      "00000000-0000-4000-8000-000000000053",
+      "Approve staging",
+      { state: "open" },
+      { queuedAt: "2026-12-25T12:00:00.000Z" },
+    );
+    const workingStandalone = mail(
+      "00000000-0000-4000-8000-000000000054",
+      "Audit billing",
+      { state: "open", waitingOnAgent: "2026-12-25T12:02:00.000Z" },
+      { queuedAt: "2026-12-25T11:50:00.000Z" },
+    );
+    const bundleOpen = mail(
+      "00000000-0000-4000-8000-000000000055",
+      "Cart totals",
+      { state: "open" },
+      {
+        queuedAt: "2026-12-25T11:55:00.000Z",
+        bundle: { id: "checkout", title: "Checkout" },
+      },
+    );
+    const workingBundled = mail(
+      "00000000-0000-4000-8000-000000000056",
+      "Tax rules",
+      { state: "open", waitingOnAgent: "2026-12-25T12:04:00.000Z" },
+      {
+        queuedAt: "2026-12-25T11:45:00.000Z",
+        bundle: { id: "checkout", title: "Checkout" },
+      },
+    );
+    const workingBlurred = mail(
+      "00000000-0000-4000-8000-000000000057",
+      "Clean cache",
+      { state: "open", waitingOnAgent: "2026-12-25T12:01:00.000Z" },
+      { queuedAt: "2026-12-25T11:30:00.000Z" },
+    );
+    using harness = createMailboxHarness({
+      mails: [waitingMail, bundleOpen, workingStandalone, workingBundled, workingBlurred],
+      counts: { open: 2, incoming: 0 },
+      closedRevision: 0,
+    });
+
+    await using screen = await render(
+      <RegistryContext.Provider value={harness.registry}>
+        <SidebarProvider>
+          <SidebarMailPane />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: "/mailbox" },
+    );
+
+    const topList = screen.getByRole("list", { name: "Mail waiting for you" });
+    const workingList = screen.getByRole("list", { name: "Working mail" });
+
+    const standaloneInWorking = workingList.getByRole("link", { name: /Audit billing/ });
+    await expect.element(standaloneInWorking).toBeVisible();
+    (standaloneInWorking.element() as HTMLElement).focus();
+    expect(document.activeElement).toBe(standaloneInWorking.element());
+
+    const repliedStandalone = mail(
+      workingStandalone.id,
+      "Audit billing",
+      { state: "open" },
+      { queuedAt: "2026-12-25T12:15:00.000Z" },
+    );
+    harness.pushSnapshot({
+      mails: [waitingMail, bundleOpen, repliedStandalone, workingBundled, workingBlurred],
+      counts: { open: 3, incoming: 0 },
+      closedRevision: 0,
+    });
+
+    const movedStandalone = topList.getByRole("link", { name: /Audit billing/ });
+    await expect.element(movedStandalone).toBeVisible();
+    expect(document.activeElement).toBe(movedStandalone.element());
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(
+      topList.getByRole("link", { name: /Approve staging/ }).element(),
+    );
+
+    const bundledInWorking = workingList.getByRole("link", { name: /Tax rules/ });
+    (bundledInWorking.element() as HTMLElement).focus();
+    expect(document.activeElement).toBe(bundledInWorking.element());
+
+    const repliedBundled = mail(
+      workingBundled.id,
+      "Tax rules",
+      { state: "open" },
+      {
+        queuedAt: "2026-12-25T12:12:00.000Z",
+        bundle: { id: "checkout", title: "Checkout" },
+      },
+    );
+    harness.pushSnapshot({
+      mails: [waitingMail, bundleOpen, repliedStandalone, repliedBundled, workingBlurred],
+      counts: { open: 4, incoming: 0 },
+      closedRevision: 0,
+    });
+
+    const bundleRow = topList.getByRole("link", { name: /Checkout/ });
+    await expect.element(bundleRow).toBeVisible();
+    expect(document.activeElement).toBe(bundleRow.element());
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(
+      topList.getByRole("link", { name: /Approve staging/ }).element(),
+    );
+
+    const blurredInWorking = workingList.getByRole("link", { name: /Clean cache/ });
+    (blurredInWorking.element() as HTMLElement).focus();
+    (blurredInWorking.element() as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+
+    const repliedBlurred = mail(
+      workingBlurred.id,
+      "Clean cache",
+      { state: "open" },
+      { queuedAt: "2026-12-25T12:20:00.000Z" },
+    );
+    harness.pushSnapshot({
+      mails: [waitingMail, bundleOpen, repliedStandalone, repliedBundled, repliedBlurred],
+      counts: { open: 5, incoming: 0 },
+      closedRevision: 0,
+    });
+
+    await expect.element(topList.getByRole("link", { name: /Clean cache/ })).toBeVisible();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("keeps the header title and narrow Mail back link while an uncached Working mail loads or fails", async () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    const workingMail = mail(
+      "00000000-0000-4000-8000-000000000058",
+      "Migrate schema",
+      { state: "open", waitingOnAgent: "2026-12-25T12:05:00.000Z" },
+      { queuedAt: "2026-12-25T11:40:00.000Z" },
+    );
+
+    await page.viewport(1280, 800);
+    {
+      using harness = createMailboxHarness(
+        { mails: [workingMail], counts: { open: 0, incoming: 0 }, closedRevision: 0 },
+        [],
+        { onGet: () => Effect.never },
+      );
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen>
+            <MailboxPage mailId={workingMail.id} />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: `/mailbox/${workingMail.id}` },
+      );
+
+      await expect.element(screen.getByText("Migrate schema")).toBeVisible();
+    }
+
+    {
+      using harness = createMailboxHarness(
+        { mails: [workingMail], counts: { open: 0, incoming: 0 }, closedRevision: 0 },
+        [],
+        { onGet: () => Effect.fail(new MailboxStorageError({ operation: "get" })) },
+      );
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen>
+            <MailboxPage mailId={workingMail.id} />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: `/mailbox/${workingMail.id}` },
+      );
+
+      await expect.element(screen.getByText("This mail couldn't be opened")).toBeVisible();
+      await expect.element(screen.getByText("Migrate schema")).toBeVisible();
+    }
+
+    await page.viewport(390, 844);
+    {
+      using harness = createMailboxHarness(
+        { mails: [workingMail], counts: { open: 0, incoming: 0 }, closedRevision: 0 },
+        [],
+        { onGet: () => Effect.never },
+      );
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen={false}>
+            <MailboxPage mailId={workingMail.id} />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: `/mailbox/${workingMail.id}` },
+      );
+
+      await expect.element(screen.getByRole("link", { name: "Mail", exact: true })).toBeVisible();
+    }
+
+    {
+      using harness = createMailboxHarness(
+        { mails: [workingMail], counts: { open: 0, incoming: 0 }, closedRevision: 0 },
+        [],
+        { onGet: () => Effect.fail(new MailboxStorageError({ operation: "get" })) },
+      );
+      await using screen = await render(
+        <RegistryContext.Provider value={harness.registry}>
+          <SidebarProvider defaultOpen={false}>
+            <MailboxPage mailId={workingMail.id} />
+          </SidebarProvider>
+        </RegistryContext.Provider>,
+        { router: `/mailbox/${workingMail.id}` },
+      );
+
+      await expect.element(screen.getByText("This mail couldn't be opened")).toBeVisible();
+      await expect.element(screen.getByRole("link", { name: "Mail", exact: true })).toBeVisible();
+    }
   });
 });
 

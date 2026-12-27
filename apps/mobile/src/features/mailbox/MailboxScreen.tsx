@@ -20,7 +20,7 @@ import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contr
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { part, plural, T, useGT, useMessages } from "gt-react-native";
-import { use, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -54,7 +54,7 @@ import {
   useMailboxSupportsDelay,
   useStuckMail,
 } from "./mailboxState";
-import { agentClosedInView, isAgentClosed, useWaitingInView } from "./mailChat";
+import { agentClosedInView, isAgentClosed, rememberWaiting, useWaitingInView } from "./mailChat";
 import { BringBackMail, mailReturnTime } from "./MailDelay";
 import { MailIcon } from "./MailIcon";
 import { isSelectedMailKey, selectedMailIdFor } from "./mailRouteParams";
@@ -362,6 +362,24 @@ function useMailQueueSections(
       ? null
       : mailboxEnvironment.mail({ environmentId, input: { mailId: waiting.mailId } }),
   );
+  const selectedSummary =
+    selectedMailId === null ? undefined : view.mails.find(({ id }) => id === selectedMailId);
+  const selectedWaitingAt =
+    selectedSummary?.status.state === "open"
+      ? selectedSummary.status.waitingOnAgent
+      : data?.status.state === "open"
+        ? data.status.waitingOnAgent
+        : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the open mail's waitingOnAgent timestamp in the shared mailChat store so an agent close keeps its slot in Working
+  useEffect(() => {
+    if (
+      waiting !== null &&
+      selectedWaitingAt !== undefined &&
+      waiting.waitingAt !== selectedWaitingAt
+    ) {
+      rememberWaiting(waiting, selectedWaitingAt);
+    }
+  }, [waiting, selectedWaitingAt]);
   const baseQueue = mailQueue(view.mails);
   const baseWorking = mailWorking(view.mails);
   const holdingWaiting =
@@ -377,9 +395,20 @@ function useMailQueueSections(
     !baseWorking.some(({ id }) => id === data.id)
   ) {
     const current = view.mails.find(({ id }) => id === data.id);
+    const retained = current ?? data;
+    const retainedTime =
+      retained.status.state === "open" && retained.status.waitingOnAgent !== undefined
+        ? retained.status.waitingOnAgent
+        : (waiting?.waitingAt ??
+          data.messages.findLast((message) => message.by === "user")?.at ??
+          mailRowTime(retained));
     return {
       queue: baseQueue,
-      working: [...baseWorking, current ?? data].sort(compareWorkingMails),
+      working: [...baseWorking, retained].sort((left, right) =>
+        compareWorkingMails(left, right, (mail) =>
+          mail.id === data.id ? retainedTime : mailRowTime(mail),
+        ),
+      ),
       ...(current ? {} : { keptIcon: { id: data.id, icon: data.icon } }),
     };
   }

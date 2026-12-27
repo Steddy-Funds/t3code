@@ -2497,4 +2497,166 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
     expect(dom.textContent).toContain("Mailbox empty");
     expect(dom.querySelector('[aria-label="Working mail"]')).toBeNull();
   });
+
+  it("keeps an older Working row below newer Working rows when its agent closes it while open", async () => {
+    const newerId = MailId.make("00000000-0000-4000-8000-000000000421");
+    const olderId = MailId.make("00000000-0000-4000-8000-000000000422");
+    const newerWaitingAt = IsoDateTime.make("2026-12-25T20:10:00.000Z");
+    const olderWaitingAt = IsoDateTime.make("2026-12-25T20:02:00.000Z");
+    const closedLaterAt = IsoDateTime.make("2026-12-25T20:20:00.000Z");
+    const newerSummary = {
+      id: newerId,
+      revision: 1,
+      kind: "decision" as const,
+      title: "Deploy API",
+      origin,
+      sentAt: AT,
+      queuedAt: IsoDateTime.make("2026-12-25T19:40:00.000Z"),
+      status: { state: "open" as const, waitingOnAgent: newerWaitingAt },
+      opened: true,
+      questionCount: 0,
+      fileCount: 0,
+    };
+    let currentOlder: MailDetail = makeMailDetail({
+      id: olderId,
+      title: "Audit billing",
+      queuedAt: IsoDateTime.make("2026-12-25T19:50:00.000Z"),
+      status: { state: "open", waitingOnAgent: olderWaitingAt },
+      supportsReplyKind: true,
+      messages: [
+        {
+          id: msgId(11),
+          seq: 1,
+          at: IsoDateTime.make("2026-12-25T19:50:00.000Z"),
+          by: "agent",
+          body: "Ready to audit billing.",
+          files: [],
+          questions: [],
+        },
+        {
+          id: msgId(12),
+          seq: 2,
+          at: olderWaitingAt,
+          by: "user",
+          lastSeen: 1,
+          surface: "mobile",
+          kind: { is: "chat", by: "user" },
+          reply: { text: "Run the check.", answers: {}, comments: [], files: [] },
+          delivery: { reached: "thread", at: olderWaitingAt },
+        },
+      ],
+    });
+    const olderSummary = {
+      id: olderId,
+      revision: 1,
+      kind: "decision" as const,
+      title: currentOlder.title,
+      origin: currentOlder.origin,
+      sentAt: AT,
+      queuedAt: IsoDateTime.make("2026-12-25T19:50:00.000Z"),
+      status: currentOlder.status,
+      opened: true,
+      questionCount: 0,
+      fileCount: 0,
+    };
+
+    await installAppRpc({
+      mail: currentOlder,
+      handlers: {
+        getMail: () => currentOlder,
+        reply: () => HELD_RESULT,
+        undo: () => undefined,
+      },
+    });
+    appAtomRegistry.ensureNode(mailboxStateAtom).setInitialValue({
+      state: "ready",
+      environmentId: ENV,
+      name: "desk",
+      away: null,
+      view: {
+        mails: [olderSummary, newerSummary],
+        counts: { open: 0, incoming: 0 },
+        icons: {},
+        closedRevision: 1,
+        stuck: [],
+      } as unknown as MailboxView,
+    });
+
+    const nav = makeTestNavigation({
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(olderId) } },
+        ],
+      },
+    });
+
+    const mailAtom = mailboxEnvironment.mail({ environmentId: ENV, input: { mailId: olderId } });
+    const dom = await renderNode(
+      <NavigationContext value={nav}>
+        <MailboxScreen sidebar selectedMailKey={`${ENV}:${olderId}`} />
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-older-working-closed",
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(olderId) },
+            } as never
+          }
+        />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+
+    const beforeWorking = dom.querySelector('[aria-label="Working mail"]')?.textContent ?? "";
+    expect(beforeWorking.indexOf("Deploy API")).toBeGreaterThanOrEqual(0);
+    expect(beforeWorking.indexOf("Audit billing")).toBeGreaterThan(
+      beforeWorking.indexOf("Deploy API"),
+    );
+
+    currentOlder = {
+      ...currentOlder,
+      revision: 2,
+      status: {
+        state: "closed",
+        outcome: "answered",
+        closedAt: closedLaterAt,
+        closedBy: "agent",
+      },
+    };
+    await act(async () => {
+      appAtomRegistry.ensureNode(mailboxStateAtom).setInitialValue({
+        state: "ready",
+        environmentId: ENV,
+        name: "desk",
+        away: null,
+        view: {
+          mails: [newerSummary],
+          counts: { open: 0, incoming: 0 },
+          icons: {},
+          closedRevision: 2,
+          stuck: [],
+        } as unknown as MailboxView,
+      });
+      appAtomRegistry.refresh(mailAtom);
+    });
+    await flushMicrotasks(10);
+
+    const afterWorking = dom.querySelector('[aria-label="Working mail"]')?.textContent ?? "";
+    expect(afterWorking).toContain("Closed by agent");
+    expect(afterWorking.indexOf("Deploy API")).toBeGreaterThanOrEqual(0);
+    expect(afterWorking.indexOf("Audit billing")).toBeGreaterThan(
+      afterWorking.indexOf("Deploy API"),
+    );
+
+    await renderNode(
+      <NavigationContext value={nav}>
+        <MailboxScreen sidebar selectedMailKey={null} />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+  });
 });

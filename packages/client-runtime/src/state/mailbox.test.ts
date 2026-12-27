@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   chosenMailbox,
+  compareWorkingMails,
   isMailDelayed,
   isMailWaitingForUser,
   isMailWorking,
@@ -315,6 +316,26 @@ it("keeps waiting-on-agent mails out of the top queue", () => {
   expect(mailWorking(mails).map(({ id }) => id)).toEqual([
     workingNewer.id,
     workingOlder.id,
+    workingTieOlder.id,
+  ]);
+  const closedOlder = summary(
+    workingOlder.id,
+    {
+      state: "closed",
+      outcome: "answered",
+      closedAt: "2026-12-25T12:20:00.000Z",
+      closedBy: "agent",
+    },
+    "2026-12-25T11:40:00.000Z",
+  );
+  const keptOrder = [closedOlder, workingNewer, workingTieOlder].sort((left, right) =>
+    compareWorkingMails(left, right, (mail) =>
+      mail.id === closedOlder.id ? "2026-12-25T11:55:00.000Z" : mailRowTime(mail),
+    ),
+  );
+  expect(keptOrder.map(({ id }) => id)).toEqual([
+    workingNewer.id,
+    closedOlder.id,
     workingTieOlder.id,
   ]);
 });

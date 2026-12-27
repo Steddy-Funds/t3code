@@ -220,13 +220,17 @@ export const mailQueue = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<Mail
     .filter(isMailWaitingForUser)
     .sort((left, right) => mailQueueTime(right).localeCompare(mailQueueTime(left)));
 
-export const compareWorkingMails = (left: MailSummary, right: MailSummary): number =>
-  compareInstants(mailRowTime(right), mailRowTime(left)) ||
+export const compareWorkingMails = (
+  left: MailSummary,
+  right: MailSummary,
+  timeOf: (mail: MailSummary) => string = mailRowTime,
+): number =>
+  compareInstants(timeOf(right), timeOf(left)) ||
   mailQueueTime(right).localeCompare(mailQueueTime(left)) ||
   left.id.localeCompare(right.id);
 
 export const mailWorking = (mails: ReadonlyArray<MailSummary>): ReadonlyArray<MailSummary> =>
-  mails.filter(isMailWorking).sort(compareWorkingMails);
+  mails.filter(isMailWorking).sort((left, right) => compareWorkingMails(left, right));
 
 export function mailToOpenNext(
   queue: ReadonlyArray<MailSummary>,

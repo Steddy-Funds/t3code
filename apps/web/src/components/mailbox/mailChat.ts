@@ -12,6 +12,7 @@ import type { MailRef } from "./mailStorage";
 type ChatInView = MailRef & {
   readonly messageIds: ReadonlySet<MailMessageId>;
   readonly sawWaiting: boolean;
+  readonly waitingAt: string | null;
 };
 const useChat = create<{ readonly chat: ChatInView | null }>(() => ({ chat: null }));
 
@@ -34,15 +35,22 @@ export function rememberChat(ref: MailRef, messageId: MailMessageId) {
       ...ref,
       messageIds: new Set(previous?.messageIds).add(messageId),
       sawWaiting: true,
+      waitingAt: previous?.waitingAt ?? null,
     },
   });
 }
 
-export function rememberWaiting(ref: MailRef) {
+export function rememberWaiting(ref: MailRef, waitingAt?: string) {
   const previous = chatFor(useChat.getState().chat, ref.environmentId, ref.mailId);
-  if (previous?.sawWaiting) return;
+  const nextWaitingAt = waitingAt ?? previous?.waitingAt ?? null;
+  if (previous?.sawWaiting && previous.waitingAt === nextWaitingAt) return;
   useChat.setState({
-    chat: { ...ref, messageIds: previous?.messageIds ?? new Set(), sawWaiting: true },
+    chat: {
+      ...ref,
+      messageIds: previous?.messageIds ?? new Set(),
+      sawWaiting: true,
+      waitingAt: nextWaitingAt,
+    },
   });
 }
 

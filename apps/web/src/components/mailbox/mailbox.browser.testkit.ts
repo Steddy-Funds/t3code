@@ -121,10 +121,13 @@ export type MailboxDelayTestError =
   | MailboxError
   | RpcClientError.RpcClientError;
 
+export type MailboxGetTestError = MailNotFoundError | MailboxError | RpcClientError.RpcClientError;
+
 export interface MailboxHarnessOptions {
   readonly mailboxDelay?: boolean;
   readonly scopes?: ReadonlyArray<string>;
   readonly onDelay?: (input: MailDelayInput) => Effect.Effect<void, MailboxDelayTestError>;
+  readonly onGet?: (input: MailInput) => Effect.Effect<MailDetail, MailboxGetTestError>;
   readonly messages?: Readonly<
     Record<string, readonly [MailMessageView, ...Array<MailMessageView>]>
   >;
@@ -174,6 +177,8 @@ export function createMailboxHarness(
   let nextDelayEffect:
     | ((input: MailDelayInput) => Effect.Effect<void, MailboxDelayTestError>)
     | null = options.onDelay ?? null;
+  let nextGetEffect: ((input: MailInput) => Effect.Effect<MailDetail, MailboxGetTestError>) | null =
+    options.onGet ?? null;
   const client = {
     [WS_METHODS.assetsCreateUrl]: ({ resource }: AssetCreateUrlInput) =>
       Effect.sync(() => ({
@@ -205,8 +210,10 @@ export function createMailboxHarness(
           }) satisfies MailHeldResult,
       ),
     [WS_METHODS.mailboxUndo]: () => Effect.void,
-    [WS_METHODS.mailboxGet]: ({ mailId }: MailInput) =>
-      Effect.sync(() => {
+    [WS_METHODS.mailboxGet]: (input: MailInput) => {
+      if (nextGetEffect !== null) return nextGetEffect(input);
+      const { mailId } = input;
+      return Effect.sync(() => {
         const item =
           currentSnapshot.mails.find(({ id }) => id === mailId) ??
           currentSnapshot.closedWithWaitingReply?.find(({ id }) => id === mailId);
@@ -238,7 +245,8 @@ export function createMailboxHarness(
           closing: null,
           messages,
         } satisfies MailDetail;
-      }),
+      });
+    },
     [WS_METHODS.mailboxDelay]: (input: MailDelayInput) => {
       delays.push(input);
       if (nextDelayEffect !== null) return nextDelayEffect(input);
@@ -349,6 +357,11 @@ export function createMailboxHarness(
       handler: ((input: MailDelayInput) => Effect.Effect<void, MailboxDelayTestError>) | null,
     ) {
       nextDelayEffect = handler;
+    },
+    setGetHandler(
+      handler: ((input: MailInput) => Effect.Effect<MailDetail, MailboxGetTestError>) | null,
+    ) {
+      nextGetEffect = handler;
     },
     holdDelayAnswer() {
       const { promise, resolve } = Promise.withResolvers<void>();

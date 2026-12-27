@@ -8,11 +8,17 @@ import {
   mailWorking,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
-import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contracts";
+import type { EnvironmentId, MailId, MailProjectIcon, MailSummary } from "@t3tools/contracts";
 import { Link, useMatch } from "@tanstack/react-router";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
-import type { KeyboardEvent, ReactNode } from "react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
 import { cn } from "~/lib/utils";
 import { mailboxEnvironment, useMailboxState, useStuckMail } from "~/state/mailbox";
@@ -148,13 +154,62 @@ export function useMailQueueSections(
     !baseQueue.some(({ id }) => id === data.id) &&
     !baseWorking.some(({ id }) => id === data.id)
   ) {
+    const retained = current ?? data;
+    const retainedTime =
+      retained.status.state === "open" && retained.status.waitingOnAgent !== undefined
+        ? retained.status.waitingOnAgent
+        : (chat?.waitingAt ??
+          data.messages.findLast((message) => message.by === "user")?.at ??
+          mailRowTime(retained));
     return {
       queue: baseQueue,
-      working: [...baseWorking, current ?? data].sort(compareWorkingMails),
+      working: [...baseWorking, retained].sort((left, right) =>
+        compareWorkingMails(left, right, (mail) =>
+          mail.id === data.id ? retainedTime : mailRowTime(mail),
+        ),
+      ),
       ...(current ? {} : { keptIcon: { id: data.id, icon: data.icon } }),
     };
   }
   return { queue: baseQueue, working: baseWorking };
+}
+
+type RowLocation = {
+  readonly rowKey: string;
+  readonly targetId: MailId;
+};
+
+function collectRowLocations(
+  rows: ReturnType<typeof mailQueueRows>,
+  working: ReadonlyArray<MailSummary>,
+  workingExpanded: boolean,
+): ReadonlyMap<MailId, RowLocation> {
+  const locations = new Map<MailId, RowLocation>();
+  for (const row of rows) {
+    if (row.kind === "bundle") {
+      const location: RowLocation = {
+        rowKey: `bundle:${row.bundle.id}`,
+        targetId: row.leadMailId,
+      };
+      for (const mail of row.bundle.mails) {
+        locations.set(mail.id, location);
+      }
+    } else {
+      locations.set(row.mail.id, {
+        rowKey: `queue:${row.mail.id}`,
+        targetId: row.mail.id,
+      });
+    }
+  }
+  if (workingExpanded) {
+    for (const mail of working) {
+      locations.set(mail.id, {
+        rowKey: `working:${mail.id}`,
+        targetId: mail.id,
+      });
+    }
+  }
+  return locations;
 }
 
 function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view: MailboxView }) {
@@ -167,6 +222,75 @@ function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view:
   const rows = mailQueueRows(queue);
   const crowd = mailCrowd(queue);
   const hasVisibleSections = rows.length > 0 || working.length > 0;
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusedMailIdRef = useRef<MailId | null>(null);
+  const previousRowsRef = useRef<ReadonlyMap<MailId, RowLocation>>(new Map());
+
+  const handleRowFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    const rowId =
+      typeof target?.closest === "function"
+        ? target.closest<HTMLElement>("[data-mail-row-id]")?.dataset.mailRowId
+        : undefined;
+    focusedMailIdRef.current = rowId === undefined ? null : (rowId as MailId);
+  };
+
+  const handleRowBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget as Node | null;
+    if (next !== null) {
+      if (!event.currentTarget.contains(next)) focusedMailIdRef.current = null;
+      return;
+    }
+    if (
+      event.target.isConnected &&
+      event.currentTarget.ownerDocument.activeElement !== event.target
+    ) {
+      focusedMailIdRef.current = null;
+    }
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores DOM focus onto a mail row link after React remounts it in the other queue section
+  useLayoutEffect(() => {
+    const currentRows = collectRowLocations(rows, working, workingExpanded);
+    const previousRows = previousRowsRef.current;
+    previousRowsRef.current = currentRows;
+    const list = listRef.current;
+    if (list === null) {
+      focusedMailIdRef.current = null;
+      return;
+    }
+    const doc = list.ownerDocument;
+    const active = doc.activeElement;
+    if (active !== null && list.contains(active)) {
+      const activeRowId =
+        "closest" in active
+          ? (active as HTMLElement).closest<HTMLElement>("[data-mail-row-id]")?.dataset.mailRowId
+          : undefined;
+      focusedMailIdRef.current = activeRowId === undefined ? null : (activeRowId as MailId);
+      return;
+    }
+    const focusedId = focusedMailIdRef.current;
+    if (focusedId === null) return;
+    const previous = previousRows.get(focusedId);
+    const next = currentRows.get(focusedId);
+    if (
+      previous !== undefined &&
+      next !== undefined &&
+      previous.rowKey !== next.rowKey &&
+      (active === null || active === doc.body)
+    ) {
+      const target = [...list.querySelectorAll<HTMLElement>("a[data-mail-row-id]")].find(
+        (el) => el.dataset.mailRowId === next.targetId,
+      );
+      if (target !== undefined) {
+        target.focus();
+        focusedMailIdRef.current = next.targetId;
+        return;
+      }
+    }
+    focusedMailIdRef.current = null;
+  }, [rows, working, workingExpanded]);
+
   const iconOf = (mail: MailSummary) =>
     mail.iconId === undefined
       ? keptIcon?.id === mail.id
@@ -194,7 +318,13 @@ function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view:
         </p>
       ) : null}
       {hasVisibleSections ? (
-        <div className="flex flex-col gap-0.5" onKeyDown={moveBetweenRows}>
+        <div
+          ref={listRef}
+          className="flex flex-col gap-0.5"
+          onKeyDown={moveBetweenRows}
+          onFocus={handleRowFocus}
+          onBlur={handleRowBlur}
+        >
           {rows.length > 0 ? (
             <ul aria-label={gt`Mail waiting for you`} className="flex flex-col gap-0.5">
               {rows.map((row) =>
@@ -280,6 +410,7 @@ export function MailRow({
         to="/mailbox/$mailId"
         params={{ mailId: mail.id }}
         aria-current={isOpen ? "page" : undefined}
+        data-mail-row-id={mail.id}
         onClick={() => {
           if (isMobile) setOpenMobile(false);
         }}

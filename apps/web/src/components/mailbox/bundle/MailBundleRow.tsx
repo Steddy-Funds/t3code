@@ -32,6 +32,7 @@ export function MailBundleRow({
         to="/mailbox/$mailId"
         params={{ mailId: bundle.leadMailId }}
         aria-current={isOpen ? "page" : undefined}
+        data-mail-row-id={bundle.leadMailId}
         data-mail-bundle-row={bundle.id}
         onClick={() => {
           if (isMobile) setOpenMobile(false);

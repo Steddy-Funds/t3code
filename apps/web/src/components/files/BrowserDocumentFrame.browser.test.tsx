@@ -1416,6 +1416,38 @@ describe("an agent's page in the chat", () => {
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "a"]));
   });
 
+  it("waits for a click when a file's new version opens after a standstill", async () => {
+    const src = URL.createObjectURL(new Blob([FORM + REPORT_KEYS], { type: "text/html" }));
+    using _src = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const version = (number: number) => (
+      <div className="flex h-50 w-100">
+        <BrowserDocumentFrame
+          src={`${src}#${number}`}
+          title="Report"
+          pdf={false}
+          documentKey={`report:${number}`}
+          documentId="report"
+        />
+      </div>
+    );
+    await using screen = await render(version(1));
+    const livePage = () => screen.container.querySelector<HTMLIFrameElement>(LIVE_PAGE);
+    openFile(screen.container);
+    await vi.waitFor(() => expect(document.activeElement).toBe(livePage()));
+    const first = livePage();
+    const now = performance.now.bind(performance);
+    using _standstill = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => now() + (first?.isConnected === true ? 0 : 600));
+    await screen.rerender(version(2));
+    await vi.waitFor(() => expect(first?.isConnected).toBe(false));
+    await vi.waitFor(() =>
+      expect(document.activeElement?.hasAttribute("data-waiting-page")).toBe(true),
+    );
+    openFile(screen.container);
+    expect(document.activeElement).toBe(livePage());
+  });
+
   it("is a copy again once the reader switches to another window", async () => {
     await using chat = await openChat("");
     await userEvent.click(chat.open);

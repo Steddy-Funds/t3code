@@ -322,10 +322,10 @@ function createGuard(view: Window) {
     if (contentWindow !== null) postMessageFrom(view, contentWindow, PAGE_ENTERED_MESSAGE);
   };
 
-  const focusFrame = (frame: HTMLIFrameElement) => {
+  const focusFrame = (frame: HTMLIFrameElement, isLook = true) => {
     entering = true;
     frame.blur();
-    noteLook(view.performance.now());
+    if (isLook) noteLook(view.performance.now());
     frame.focus({ preventScroll: true });
     frame.contentWindow?.focus();
     tellEntered(frame);
@@ -572,7 +572,7 @@ function createGuard(view: Window) {
       attach: (frame, isIncoming = false) => {
         page.frames.add(frame);
         loadingFrames.add(frame);
-        if (page.handsFocusOver && !isIncoming) focusFrame(frame);
+        if (page.handsFocusOver && !isIncoming) focusFrame(frame, false);
         const show = () => {
           if (!page.frames.has(frame)) return;
           const now = view.performance.now();

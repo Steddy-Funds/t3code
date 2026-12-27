@@ -116,9 +116,10 @@ const make = Effect.gen(function* () {
         "a question that this thread put to them in a mail",
         message,
         reception.machine,
+        surface,
       );
       const isPassedOn = yield* reception
-        .passToMovedThread(received, messageId, words, noteWait, signed)
+        .passToMovedThread(received, messageId, words, noteWait, signed, surface)
         .pipe(
           Effect.catchTags({
             OrchestratorMcpFailure: (failure) => {

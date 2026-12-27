@@ -179,10 +179,18 @@ const make = Effect.gen(function* () {
         whatWasAnswered(mail),
         messageFrom(mail, said, paths, message, new Map(), (yield* clock.current)?.timeZone),
         reception.machine,
+        message.surface,
       );
       const clientRequestId = `${MAIL_REPLY_ID}${message.id}`;
       if (
-        !(yield* reception.passToMovedThread(received, clientRequestId, words, noteWait, signed))
+        !(yield* reception.passToMovedThread(
+          received,
+          clientRequestId,
+          words,
+          noteWait,
+          signed,
+          message.surface,
+        ))
       ) {
         return yield* nobody("thread_deleted");
       }

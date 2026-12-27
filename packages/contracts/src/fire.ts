@@ -187,6 +187,7 @@ export const FireReceiveInput = Schema.Struct({
   records: Schema.optional(Schema.Array(Schema.Union([ViewContextRecord, ImageContextRecord]))),
   fired: QuoteFired,
   firedAt: Schema.optional(IsoDateTime),
+  clientSurface: ForwardCompatibleOptional(FireClientSurface),
   pictures: Schema.Array(ChatAttachmentId),
   deliveryId: FireDeliveryId,
 }).check(

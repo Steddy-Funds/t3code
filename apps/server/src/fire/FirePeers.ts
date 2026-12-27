@@ -109,10 +109,17 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
       source.message.signature === undefined
         ? undefined
         : (yield* renderMessageBlock(source.message, "sig").pipe(Effect.mapError(failed))).block;
+    const fireSurface =
+      source.message.clientSurface === "desktop" ||
+      source.message.clientSurface === "web" ||
+      source.message.clientSurface === "mobile"
+        ? source.message.clientSurface
+        : undefined;
     const unsigned: PeerAttestedQuote = {
       source: quote.source,
       text: quote.text,
       author: quote.author,
+      ...(quote.clientSurface !== undefined && { clientSurface: quote.clientSurface }),
       sentAt: quote.sentAt,
       ...(focus && { focus }),
     };
@@ -197,6 +204,7 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
             to: target,
             fired: selected.fired,
             firedAt: source.fired.firedAt,
+            ...(fireSurface !== undefined && { clientSurface: fireSurface }),
             chips: capabilities.fireDesktop ? selected.chips : [],
             pictures,
             ...(records.length && { records }),
@@ -224,7 +232,8 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
     ]
       .filter(Boolean)
       .join("\n");
-    const prefix = `The user fired this message. Take the quoted words as their request here.${focus ? " Work only on the focus." : ""}${note ? `\n${note}` : ""}`;
+    const origin = fireSurface ? ` from ${fireSurface}` : "";
+    const prefix = `The user fired this message${origin}. Take the quoted words as their request here.${focus ? " Work only on the focus." : ""}${note ? `\n${note}` : ""}`;
     const message = asQuote ? prefix : `${prefix}\n\n${formatQuoteAsPlainFallback(quote)}`;
     const result = yield* peers
       .call({
@@ -242,6 +251,20 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
           ...(asQuote &&
             carried && { quotes: [{ ...quote.source, carried, ...(focus && { focus }) }] }),
         },
+        ...(asQuote &&
+          carried && {
+            peerSignedQuotesMeta: [
+              {
+                messageId: quote.source.messageId,
+                isOriginal: quote.found === "original",
+                author: quote.author,
+                ...(quote.clientSurface === undefined
+                  ? {}
+                  : { clientSurface: quote.clientSurface }),
+                laterFromSigner: quote.laterFromSigner,
+              },
+            ],
+          }),
         ...(asQuote && !carried && { peerAttestedQuotes: [unsigned] }),
         success: legacyResult,
       })

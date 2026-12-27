@@ -720,6 +720,9 @@ function formatComposerContextProviderPayload(
         lines.push("origin: carried copy (original not reachable)");
       }
       lines.push(`sentAt: ${inlineField(quote.sentAt)}`);
+      if (quote.clientSurface !== undefined) {
+        lines.push(`sentFrom: ${inlineField(quote.clientSurface)}`);
+      }
       if (quote.signedAt !== undefined) {
         lines.push(
           signature?.statement.kind === "confirm"

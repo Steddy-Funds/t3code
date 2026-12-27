@@ -2195,7 +2195,7 @@ describe("mobile mailbox dictation", () => {
 
     const dom = await renderNode(
       <ComposerDictationButton
-        state={{ phase: "preparing", error: null }}
+        state={{ phase: "preparing", error: null, errorAction: null }}
         statusLabel="Preparing"
         isAvailable
         onStart={onStart}

@@ -575,6 +575,7 @@ describe("MailDetailsPane and MailBundleDetailsPane", () => {
           environmentId={ENV}
           rows={[
             {
+              index: 0,
               summary: {
                 id: MAIL_A,
                 revision: 1,
@@ -588,17 +589,20 @@ describe("MailDetailsPane and MailBundleDetailsPane", () => {
                 fileCount: 0,
                 origin,
               } as never,
+              agent: "Desk",
               detail,
-              loading: false,
-              error: null,
-              usersTurn: true,
-              reply: EMPTY_MAIL_REPLY,
-              uploads: [],
-              chips: [],
+              isLoading: false,
+              hasError: false,
+              shownMessages: detail.messages,
+              waitingCount: 0,
               seen: 1,
-              hasOwnContent: false,
-              hasSharedText: false,
-              isEmpty: true,
+              openQuestions: [],
+              draft: EMPTY_MAIL_REPLY,
+              action: undefined,
+              note: "",
+              noteLimitError: null,
+              uploads: [],
+              usersTurn: true,
             },
           ]}
         />,

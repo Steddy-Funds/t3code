@@ -122,7 +122,7 @@ internal class LiveVoiceRecorder(
           "isFinished" to true,
           "hasError" to (error != null),
           "error" to error?.message,
-          "url" to Uri.fromFile(recording.file).toString()
+          "url" to if (recording.bytes > 0L) Uri.fromFile(recording.file).toString() else null
         )
       )
     }

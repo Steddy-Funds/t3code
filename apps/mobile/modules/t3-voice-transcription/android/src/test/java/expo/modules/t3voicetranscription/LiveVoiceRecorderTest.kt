@@ -28,12 +28,17 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [31])
 class LiveVoiceRecorderTest {
-  private class Source(private val failStop: Boolean = false) : PcmCaptureSource {
+  private class Source(
+    private val failStart: Boolean = false,
+    private val failStop: Boolean = false
+  ) : PcmCaptureSource {
     override val capacityBytes = 32000
     val chunks = Channel<ByteArray>(Channel.UNLIMITED)
     val reading = Channel<Unit>(Channel.UNLIMITED)
 
-    override fun start() = Unit
+    override fun start() {
+      check(!failStart) { "The microphone could not start." }
+    }
 
     override suspend fun read(buffer: ByteArray, blocking: Boolean): Int {
       reading.send(Unit)
@@ -68,7 +73,7 @@ class LiveVoiceRecorderTest {
     withAppContext { context, appContext ->
       for (phase in listOf("prepared", "recording", "draining", "prepared-failure")) {
         val started = phase == "recording" || phase == "draining"
-        val source = Source(phase == "prepared-failure")
+        val source = Source(failStop = phase == "prepared-failure")
         val pipe = PcmPipe.open()
         val reader = ReflectionHelpers.getField<ParcelFileDescriptor.AutoCloseInputStream>(
           pipe,
@@ -138,6 +143,29 @@ class LiveVoiceRecorderTest {
       } finally {
         capture.cancel()
         pipe.close()
+        file.delete()
+      }
+    }
+  }
+
+  @Test fun failingBeforeAnySamplesLeavesEmptyFileAndOmitsUrlFromStatus() = runTest {
+    withAppContext { context, appContext ->
+      val source = Source(failStart = true)
+      val pipe = PcmPipe.open()
+      val file = File.createTempFile("recorder-empty-start-", ".wav", context.cacheDir)
+      val capture = LivePcmCapture(source, file, pipe, testScheduler.timeSource)
+      val recorder = LiveVoiceRecorder(context, appContext, this) {}
+      ReflectionHelpers.setField(recorder, "capture", capture)
+      ReflectionHelpers.setField(recorder, "pipe", pipe)
+      try {
+        recorder.record()
+        capture.awaitMicrophoneStopped()
+        assertEquals(0L, capture.bytes)
+        assertEquals(0L, file.length())
+        assertTrue(runCatching { capture.awaitFinished() }.isFailure)
+      } finally {
+        capture.cancel()
+        recorder.sharedObjectDidRelease()
         file.delete()
       }
     }

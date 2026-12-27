@@ -241,6 +241,15 @@ export const voiceInputAtom = Atom.make((get) => {
       audioToken = null;
     },
     deleteRecording: (uri) => new File(uri).delete(),
+    hasRecordedAudio: (uri) => {
+      try {
+        const size = new File(uri).size;
+        if (typeof size !== "number") return false;
+        return size > (uri.toLowerCase().endsWith(".wav") ? 44 : 0);
+      } catch {
+        return false;
+      }
+    },
     sampleRecording: () => {
       const status = recorder.getStatus();
       return status?.isRecording

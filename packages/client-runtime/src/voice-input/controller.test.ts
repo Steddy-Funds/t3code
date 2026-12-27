@@ -726,4 +726,39 @@ describe("VoiceInputController", () => {
     expect(harness.commits[0]?.text).toBe("hello recovered after stop failure");
     expect(harness.deleted).toEqual(["file:///voice.m4a"]);
   });
+
+  it("does not retain an empty recording when native reports no audio url or zero samples", async () => {
+    const start = vi.fn(() => Promise.resolve(null));
+    const transcribe = vi.fn(async () => "should not retry empty");
+    const prepare = vi.fn(async () => ({
+      locale: "en-US",
+      start,
+      transcribe,
+    }));
+
+    const nullUrlHarness = createHarness({
+      retryFailedRecording: true,
+      getTranscriber: () => ({ prepare }),
+    });
+    await nullUrlHarness.controller.start();
+    await nullUrlHarness.controller.handleRecorderStatus({
+      isFinished: true,
+      hasError: true,
+      error: "The microphone could not start.",
+      url: null,
+    });
+    expect(nullUrlHarness.controller.hasRecordingToRetry).toBe(false);
+    expect(nullUrlHarness.deleted).toEqual(["file:///voice.m4a"]);
+
+    const emptyFileHarness = createHarness({
+      retryFailedRecording: true,
+      hasRecordedAudio: () => false,
+      getTranscriber: () => ({ prepare }),
+    });
+    await emptyFileHarness.controller.start();
+    await emptyFileHarness.controller.appMovedToBackground();
+    expect(emptyFileHarness.controller.hasRecordingToRetry).toBe(false);
+    expect(emptyFileHarness.deleted).toEqual(["file:///voice.m4a"]);
+    expect(transcribe).not.toHaveBeenCalled();
+  });
 });

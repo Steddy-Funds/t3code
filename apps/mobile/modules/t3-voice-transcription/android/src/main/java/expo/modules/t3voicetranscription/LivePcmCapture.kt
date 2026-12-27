@@ -205,6 +205,8 @@ internal class LivePcmCapture(
         if (bytes > 0L) {
           raf.seek(0L)
           raf.write(wavHeader(bytes))
+        } else {
+          raf.setLength(0L)
         }
       }
     }

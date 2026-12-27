@@ -5,6 +5,7 @@ import {
   FireInput,
   readView,
   type SnapShotSource,
+  ThreadId,
   type ViewContextRecord,
 } from "@t3tools/contracts";
 import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
@@ -115,6 +116,44 @@ function connection() {
   };
   return { transport, target, uploaded, signed, sent, released };
 }
+
+it("leaves delivery notices with the firing tab until pagehide and accepts older records", async () => {
+  await using disk = device();
+  const key = "t3:fire:origin-threads";
+  const elsewhere = ThreadId.make("elsewhere");
+  const legacy = ThreadId.make("legacy");
+  const stale = ThreadId.make("stale");
+  const writer = disk.connect();
+  const entry = await writer.create(attic, view);
+  const now = Date.parse(entry.createdAt);
+  const foreign = { at: now, tabId: randomUUID() };
+  localStorage.setItem(
+    key,
+    JSON.stringify({ elsewhere: foreign, legacy: now, stale: now - 86_400_001 }),
+  );
+  const { threadId } = entry.input;
+  await writer.edit(entry.id, { text: "look" });
+  const at = now - 10_000;
+  await writer.fire(entry.id, new Date(at).toISOString());
+  expect(isLocallyFiredThread(threadId)).toBe(true);
+  expect(isLocallyFiredThread(elsewhere)).toBe(false);
+  expect(isLocallyFiredThread(legacy)).toBe(true);
+  expect(isLocallyFiredThread(stale)).toBe(false);
+  const tabId = sessionStorage.getItem("t3:fire:tab-id");
+  expect(tabId).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem(key)!)[threadId]).toEqual({ at, tabId });
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  const after = JSON.parse(localStorage.getItem(key)!);
+  expect(after[threadId]).toEqual({ at });
+  expect(after[elsewhere]).toEqual(foreign);
+  expect(sessionStorage.getItem("t3:fire:tab-id")).toBe(tabId);
+  const next = disk.connect();
+  await next.refresh();
+  const { transport } = connection();
+  expect(await deliverNext(next, transport, attic, signal)).toBe("sent");
+  expect(isLocallyFiredThread(threadId)).toBe(true);
+  expect(JSON.parse(localStorage.getItem(key)!)[threadId]).toEqual({ at });
+});
 
 it("keeps hidden bytes on disk through an offline restart, but never uploads or signs their metadata", async () => {
   await using disk = device();

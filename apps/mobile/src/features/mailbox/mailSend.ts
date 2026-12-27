@@ -246,3 +246,5 @@ export const delayMail = sender.delayMail;
 export const delayMailBatch = sender.delayMailBatch;
 
 export const undoMail = (held: UndoableMail): Promise<Marked | null> => sender.undoMail(held);
+
+export const unclearMessageIdsFor = sender.unclearMessageIdsFor;

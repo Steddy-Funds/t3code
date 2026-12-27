@@ -46,7 +46,7 @@ import { MailUndoNotice } from "../MailUndoNotice";
 import { MailBundleComposer } from "./MailBundleComposer";
 import { MailBundleDetailsPane } from "./MailBundleDetailsPane";
 import { MailBundleItemRow } from "./MailBundleItemRow";
-import { bundleNoticeScopeKey, MailBundleNotice } from "./MailBundleNotice";
+import { MailBundleNotice, useIsMailboxListVisible } from "./MailBundleNotice";
 import { useMailBundle } from "./useMailBundle";
 
 const BUNDLE_CONTENT_MAX_WIDTH = 720;
@@ -66,6 +66,7 @@ export function OpenMailBundle(props: {
   const tabActivity = use(NativeWorkspaceTabActivityContext);
   const selectDetail = useSelectWorkspaceDetail();
   const { layout, showInspector } = useAdaptiveWorkspaceLayout();
+  const listVisible = useIsMailboxListVisible();
   const deviceType = useDeviceType();
   const { height: windowHeight } = useWindowDimensions();
   const contentTopInset = useContentTopInset();
@@ -446,11 +447,8 @@ export function OpenMailBundle(props: {
               style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
             >
               <MailboxAwayNotice environmentId={environmentId} />
-              <MailBundleNotice
-                scopeKey={bundleNoticeScopeKey(environmentId, bundle.id)}
-                includeGlobal={!layout.usesSplitView}
-              />
-              {layout.usesSplitView ? null : (
+              {listVisible ? null : <MailBundleNotice />}
+              {listVisible ? null : (
                 <MailUndoNotice openMailKey={`${environmentId}:${bundle.leadMailId}`} />
               )}
             </View>

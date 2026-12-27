@@ -68,12 +68,19 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../../connection/catalog";
 import { connectionAtomRuntime } from "../../../connection/runtime";
-import { deriveLayout } from "../../../lib/layout";
+import {
+  deriveFileInspectorPaneLayout,
+  deriveLayout,
+  deriveWorkspacePaneLayout,
+} from "../../../lib/layout";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { serverEnvironment } from "../../../state/server";
 import { environmentSession } from "../../../state/session";
-import { AdaptiveWorkspaceContext } from "../../layout/adaptive-workspace-context";
+import {
+  AdaptiveWorkspaceContext,
+  WorkspacePaneStateContext,
+} from "../../layout/adaptive-workspace-context";
 import { AppearancePreferencesProvider } from "../../settings/appearance/AppearancePreferencesProvider";
 import { MailboxScreen } from "../MailboxScreen";
 import { mailboxEnvironment } from "../mailboxState";
@@ -2548,60 +2555,83 @@ describe("mobile mailbox bundles", () => {
     expect(dom.textContent).toContain("Shared note not on U3");
   });
 
-  it("scopes connection-cut notices to their bundle, replaces repeats, clears on settle, and uses plural wording on unclear Done", async () => {
+  it("shows connection-cut notices in the list, replaces repeats, clears on settle or delivery, and uses plural wording on unclear Done", async () => {
     const harness = createHarness();
     const bundle: MailBundle = { id: "b-scoped-notice", title: "Scoped cut" };
     const m1 = harness.add(makeMail({ title: "S1", agent: "Alpha", body: "1", bundle }));
     harness.add(makeMail({ title: "S2", agent: "Beta", body: "2", bundle }));
-    const other = harness.add(makeMail({ title: "Other mail", agent: "Other", body: "Solo" }));
     harness.nextReplyMode = "cut_before";
     installBundleRpc(harness);
 
-    const dom = await renderNode(
-      <>
-        <div data-pane="bundle">{openRoute(m1.detail.id).element}</div>
-        <div data-pane="list">
-          <NavigationContext value={makeTestNavigation()}>
-            <MailboxScreen />
-          </NavigationContext>
-        </div>
-        <div data-pane="other">{openRoute(other.detail.id).element}</div>
-      </>,
-    );
+    const dom = await renderNode(openRoute(m1.detail.id).element);
     await flush();
 
-    const bundlePane = dom.querySelector('[data-pane="bundle"]')!;
-    const listPane = dom.querySelector('[data-pane="list"]')!;
-    const otherPane = dom.querySelector('[data-pane="other"]')!;
     await setInputValue(
-      bundlePane.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!,
+      dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!,
       "Try send",
     );
     await act(async () => {
-      bundlePane.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
     });
     await flush();
+    expect(dom.textContent).toContain("Lost the connection while sending");
 
-    expect(bundlePane.textContent).toContain("Lost the connection while sending");
-    expect(listPane.textContent).not.toContain("Lost the connection while sending");
-    expect(otherPane.textContent).not.toContain("Lost the connection while sending");
-
-    // Second cut replaces the first notice instead of stacking a duplicate.
     harness.nextReplyMode = "cut_before";
     await act(async () => {
-      bundlePane.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
     });
     await flush();
-    expect(bundlePane.textContent?.match(/Lost the connection while sending/g)).toHaveLength(1);
+    expect(dom.textContent?.match(/Lost the connection while sending/g)).toHaveLength(1);
 
-    // Retry settles -> notice clears.
+    await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailboxScreen />
+      </NavigationContext>,
+    );
+    await flush();
+    expect(dom.textContent).toContain("Lost the connection while sending");
+
+    await renderNode(openRoute(m1.detail.id).element);
+    await flush();
     await act(async () => {
-      bundlePane.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
     });
     await flush();
-    expect(bundlePane.textContent).not.toContain("Lost the connection while sending");
+    expect(dom.textContent).not.toContain("Lost the connection while sending");
 
-    // Unclear Done uses plural wording ("These mails may be closed already.").
+    const deliveredBundle: MailBundle = { id: "b-cut-after-clear", title: "Cut after clear" };
+    const c1 = harness.add(
+      makeMail({ title: "C1", agent: "Alpha", body: "1", bundle: deliveredBundle }),
+    );
+    harness.add(makeMail({ title: "C2", agent: "Beta", body: "2", bundle: deliveredBundle }));
+    harness.nextReplyMode = "cut_after";
+    harness.publish();
+    await renderNode(openRoute(c1.detail.id).element);
+    await flush();
+    await setInputValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!,
+      "Went through",
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+    expect(dom.textContent).toContain("Lost the connection while sending");
+
+    await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailboxScreen />
+      </NavigationContext>,
+    );
+    await flush();
+    expect(dom.textContent).toContain("Lost the connection while sending");
+
+    await act(async () => {
+      harness.publish();
+    });
+    await flush();
+    expect(dom.textContent).not.toContain("Lost the connection while sending");
+
     const doneBundle: MailBundle = { id: "b-scoped-done", title: "Done cut" };
     const d1 = harness.add(
       makeMail({ title: "D1", agent: "Alpha", body: "1", bundle: doneBundle }),
@@ -2727,7 +2757,7 @@ describe("mobile mailbox bundles", () => {
     expect(announceSpy).toHaveBeenCalledTimes(2);
   });
 
-  it("renders global bundle notices once in split view while keeping bundle-scoped notices on the bundle page", async () => {
+  it("shows every mailbox notice once, in the list when visible and on the page when the tablet list is closed", async () => {
     const harness = createHarness();
     const bundle: MailBundle = { id: "b-split-notice", title: "Split notices" };
     const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "1", bundle }));
@@ -2753,32 +2783,56 @@ describe("mobile mailbox bundles", () => {
       nativeInspectorWidth: 0,
       setNativeInspectorWidth: () => undefined,
     };
+    const makePaneState = (primarySidebarPreferredVisible: boolean) => ({
+      panes: deriveWorkspacePaneLayout({
+        layout: splitLayout,
+        viewportWidth: 1180,
+        primarySidebarPreferredVisible,
+        auxiliaryPanePreferredVisible: false,
+      }),
+      fileInspector: deriveFileInspectorPaneLayout({
+        layout: splitLayout,
+        viewportWidth: 1180,
+      }),
+      primarySidebarSearchQuery: "",
+      sidebarToggleable: true,
+      sidebarByOrientation: null,
+    });
 
-    pushBundleNotice({ tone: "default", title: "Global split alert" });
+    pushBundleNotice({
+      tone: "warning",
+      title: "Couldn't keep shared reply",
+      description: "Saved tablet words",
+      copyText: "Saved tablet words",
+      copyLabel: "Copy",
+    });
+
     const dom = await renderNode(
       <AdaptiveWorkspaceContext value={workspaceValue}>
-        <div data-pane="list">
-          <NavigationContext value={makeTestNavigation()}>
-            <MailboxScreen />
-          </NavigationContext>
-        </div>
-        <div data-pane="bundle">{openRoute(m1.detail.id).element}</div>
-        <div data-pane="solo">{openRoute(solo.detail.id).element}</div>
+        <WorkspacePaneStateContext value={makePaneState(true)}>
+          <div data-pane="list">
+            <NavigationContext value={makeTestNavigation()}>
+              <MailboxScreen sidebar />
+            </NavigationContext>
+          </div>
+          <div data-pane="bundle">{openRoute(m1.detail.id).element}</div>
+          <div data-pane="solo">{openRoute(solo.detail.id).element}</div>
+        </WorkspacePaneStateContext>
       </AdaptiveWorkspaceContext>,
     );
     await flush();
 
-    // Global notice renders only in MailboxScreen, not duplicated in OpenMailBundle or MailPage.
-    expect(dom.textContent?.match(/Global split alert/g)).toHaveLength(1);
-    expect(dom.querySelector('[data-pane="list"]')!.textContent).toContain("Global split alert");
+    expect(dom.textContent?.match(/Couldn't keep shared reply/g)).toHaveLength(1);
+    expect(dom.querySelector('[data-pane="list"]')!.textContent).toContain(
+      "Couldn't keep shared reply",
+    );
     expect(dom.querySelector('[data-pane="bundle"]')!.textContent).not.toContain(
-      "Global split alert",
+      "Couldn't keep shared reply",
     );
     expect(dom.querySelector('[data-pane="solo"]')!.textContent).not.toContain(
-      "Global split alert",
+      "Couldn't keep shared reply",
     );
 
-    // Bundle-scoped unclear-send notice still renders on OpenMailBundle in split view.
     const bundlePane = dom.querySelector('[data-pane="bundle"]')!;
     await setInputValue(
       bundlePane.querySelector<HTMLInputElement>('input[aria-label="Reply to all 2"]')!,
@@ -2788,7 +2842,125 @@ describe("mobile mailbox bundles", () => {
       bundlePane.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
     });
     await flush();
-    expect(bundlePane.textContent).toContain("Lost the connection while sending");
+    expect(dom.textContent?.match(/Lost the connection while sending/g)).toHaveLength(1);
+    expect(dom.querySelector('[data-pane="list"]')!.textContent).toContain(
+      "Lost the connection while sending",
+    );
+
+    await renderNode(
+      <AdaptiveWorkspaceContext value={workspaceValue}>
+        <WorkspacePaneStateContext value={makePaneState(false)}>
+          <div data-pane="list">
+            <NavigationContext value={makeTestNavigation()}>
+              <MailboxScreen sidebar />
+            </NavigationContext>
+          </div>
+          <div data-pane="bundle">{openRoute(m1.detail.id).element}</div>
+        </WorkspacePaneStateContext>
+      </AdaptiveWorkspaceContext>,
+    );
+    await flush();
+
+    expect(dom.querySelector('[data-pane="list"]')!.textContent).not.toContain(
+      "Couldn't keep shared reply",
+    );
+    expect(dom.querySelector('[data-pane="bundle"]')!.textContent).toContain(
+      "Couldn't keep shared reply",
+    );
+    expect(dom.querySelector('[data-pane="bundle"]')!.textContent).toContain("Saved tablet words");
+    expect(dom.querySelector('[data-pane="bundle"]')!.textContent).toContain(
+      "Lost the connection while sending",
+    );
+  });
+
+  it("shows upload failure notices in the list when a bundle or single-mail upload fails after leaving the page", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-leave-upload", title: "Upload after leave" };
+    const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "1", bundle }));
+    harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "2", bundle }));
+    const solo = harness.add(makeMail({ title: "Solo upload", agent: "Gamma", body: "Solo" }));
+    installBundleRpc(harness);
+
+    let finishUpload: ((result: Awaited<ReturnType<FileSystem.File["upload"]>>) => void) | null =
+      null;
+    vi.spyOn(FileSystem.File.prototype, "upload").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishUpload = resolve;
+        }),
+    );
+    const docPicker = vi.spyOn(DocumentPicker, "getDocumentAsync");
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000050.pdf",
+          name: "late-row.pdf",
+          mimeType: "application/pdf",
+          size: 256,
+          lastModified: Date.parse(AT),
+        },
+      ],
+    });
+    await act(async () => {
+      dom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Attach file for Beta"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+
+    await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailboxScreen />
+      </NavigationContext>,
+    );
+    await flush();
+    await act(async () => {
+      finishUpload?.({ status: 500, body: "", headers: {} });
+    });
+    await flush();
+    expect(dom.textContent).toContain('"late-row.pdf" couldn\'t be attached');
+
+    clearBundleNotices();
+    await renderNode(openRoute(solo.detail.id).element);
+    await flush();
+    docPicker.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: "file:///sandbox/Cache/DocumentPicker/00000000-0000-4000-8000-000000000051.pdf",
+          name: "late-solo.pdf",
+          mimeType: "application/pdf",
+          size: 256,
+          lastModified: Date.parse(AT),
+        },
+      ],
+    });
+    await act(async () => {
+      dom
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Add attachment"] [data-menu-action="files"]',
+        )!
+        .click();
+    });
+    await flush();
+
+    await renderNode(
+      <NavigationContext value={makeTestNavigation()}>
+        <MailboxScreen />
+      </NavigationContext>,
+    );
+    await flush();
+    await act(async () => {
+      finishUpload?.({ status: 500, body: "", headers: {} });
+    });
+    await flush();
+    expect(dom.textContent).toContain('"late-solo.pdf" couldn\'t be attached');
   });
 
   it("keeps pull-to-refresh active while bundle mail refreshes are in flight", async () => {

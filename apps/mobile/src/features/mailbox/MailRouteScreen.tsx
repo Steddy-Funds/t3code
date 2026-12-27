@@ -55,7 +55,11 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Inspector, useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useAndroidWorkspaceBack } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { MailBundleNotice, useBundleNotices } from "./bundle/MailBundleNotice";
+import {
+  MailBundleNotice,
+  useBundleNotices,
+  useIsMailboxListVisible,
+} from "./bundle/MailBundleNotice";
 import { OpenMailBundle } from "./bundle/OpenMailBundle";
 import { MailCardsProvider } from "./cards/MailCardsProvider";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
@@ -129,10 +133,10 @@ function useSyncMailRouteParams(
 }
 
 function MailRouteFallbackNotices() {
-  const { layout } = useAdaptiveWorkspaceLayout();
+  const listVisible = useIsMailboxListVisible();
   const composerBottomInset = useComposerBottomInset();
-  const hasGlobalNotice = useBundleNotices().some((item) => item.scopeKey === undefined);
-  if (layout.usesSplitView || !hasGlobalNotice) return null;
+  const hasNotice = useBundleNotices().length > 0;
+  if (listVisible || !hasNotice) return null;
   return (
     <View
       pointerEvents="box-none"
@@ -311,6 +315,7 @@ function MailPage(props: {
   const tabActivity = use(NativeWorkspaceTabActivityContext);
   const selectDetail = useSelectWorkspaceDetail();
   const { layout, showInspector } = useAdaptiveWorkspaceLayout();
+  const listVisible = useIsMailboxListVisible();
   const deviceType = useDeviceType();
   const { height: windowHeight } = useWindowDimensions();
   const contentTopInset = useContentTopInset();
@@ -568,8 +573,8 @@ function MailPage(props: {
                       style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
                     >
                       <MailboxAwayNotice environmentId={environmentId} />
-                      {layout.usesSplitView ? null : <MailBundleNotice />}
-                      {layout.usesSplitView ? null : (
+                      {listVisible ? null : <MailBundleNotice />}
+                      {listVisible ? null : (
                         <MailUndoNotice openMailKey={`${environmentId}:${mail.id}`} />
                       )}
                     </View>

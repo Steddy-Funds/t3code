@@ -41,7 +41,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
-import { MailBundleNotice } from "./bundle/MailBundleNotice";
+import { MailBundleNotice, useIsMailboxListVisible } from "./bundle/MailBundleNotice";
 import { MailBundleRow } from "./bundle/MailBundleRow";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import {
@@ -66,6 +66,8 @@ export function MailboxScreen(props: {
   const primaryColumn = use(NativePrimaryColumnContext);
   const paneRole = usePaneRole();
   const sidebar = props.sidebar === true || (primaryColumn !== null && paneRole === "sidebar");
+  const listVisible = useIsMailboxListVisible();
+  const showNotices = !sidebar || listVisible;
   const selectedKey = props.selectedMailKey ?? primaryColumn?.selectedMailKey ?? null;
   const mailbox = useMailboxState();
   const supportsDelay = useMailboxSupportsDelay();
@@ -155,16 +157,18 @@ export function MailboxScreen(props: {
           <MailboxAway mailbox={mailbox} />
         )}
       </ScrollComponent>
-      <View
-        pointerEvents="box-none"
-        className="absolute inset-x-4 z-50 gap-2"
-        style={{ bottom: noticeBottom }}
-        onLayout={(event) => setNoticeHeight(event.nativeEvent.layout.height)}
-      >
-        <MailboxAwayNotice />
-        <MailBundleNotice />
-        <MailUndoNotice openMailKey={selectedKey} />
-      </View>
+      {showNotices ? (
+        <View
+          pointerEvents="box-none"
+          className="absolute inset-x-4 z-50 gap-2"
+          style={{ bottom: noticeBottom }}
+          onLayout={(event) => setNoticeHeight(event.nativeEvent.layout.height)}
+        >
+          <MailboxAwayNotice />
+          <MailBundleNotice />
+          <MailUndoNotice openMailKey={selectedKey} />
+        </View>
+      ) : null}
     </View>
   );
 }

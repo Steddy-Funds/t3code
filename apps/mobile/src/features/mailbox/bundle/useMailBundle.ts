@@ -61,6 +61,7 @@ import {
   MAIL_SURFACE,
   type MailSendResult,
   sendMailBatch,
+  unclearMessageIdsFor,
   useIsAnyMailSending,
 } from "../mailSend";
 import { mailKey } from "../mailStorage";
@@ -83,10 +84,13 @@ import {
   useBundleRowActions,
 } from "./bundleRowActions";
 import {
-  bundleNoticeScopeKey,
-  clearScopedBundleNotice,
+  bundleNoticeKey,
+  clearDeliveredUnclearNotices,
+  clearKeyedBundleNotice,
+  hasUnclearNoticeFor,
+  isUnclearNoticeDelivered,
   pushBundleNotice,
-  setScopedBundleNotice,
+  setKeyedBundleNotice,
 } from "./MailBundleNotice";
 
 export interface BundleRowState {
@@ -322,7 +326,7 @@ export function useMailBundle(
   const gt = useGT();
   const m = useMessages();
   const registry = useContext(RegistryContext);
-  const noticeScopeKey = bundleNoticeScopeKey(environmentId, bundle.id);
+  const noticeKey = bundleNoticeKey(environmentId, bundle.id);
   const mailIds = bundle.mails.map(({ id }) => id);
   const mailIdsKey = JSON.stringify([environmentId, mailIds]);
   const detailResults = useAtomValue(
@@ -519,6 +523,12 @@ export function useMailBundle(
     note:
       hasLoadedOnce && row.detail !== null ? stripSharedSuffix(row.draft.text, composerText) : "",
   }));
+  if (hasUnclearNoticeFor(environmentId, mailIds)) {
+    const loadedDetails = rows.flatMap((row) => (row.detail === null ? [] : [row.detail]));
+    if (isUnclearNoticeDelivered(environmentId, loadedDetails)) {
+      queueMicrotask(() => clearDeliveredUnclearNotices(environmentId, loadedDetails));
+    }
+  }
   if (builtRows.some(({ seqUpdate }) => seqUpdate !== null)) {
     const nextSeqs: Record<string, number> = { ...shownSeqByMail };
     for (const { row, seqUpdate } of builtRows) {
@@ -1035,11 +1045,10 @@ export function useMailBundle(
     clearBlockerForMail(mailId);
     addMailFiles({ environmentId, mailId }, row.detail.messages, filesToAdd, (file, error) => {
       const detail = errorDisplayMessage(error, m);
-      setNotice({
+      pushBundleNotice({
         tone: "danger",
-        message: detail
-          ? `${gt`"${{ name: file.name }}" couldn't be attached`}: ${detail}`
-          : gt`"${{ name: file.name }}" couldn't be attached`,
+        title: gt`"${{ name: file.name }}" couldn't be attached`,
+        ...(detail ? { description: detail } : {}),
       });
     });
   };
@@ -1140,7 +1149,7 @@ export function useMailBundle(
   const settle = (result: MailSendResult, staysOpen = false) => {
     if (result.state === "sent") {
       clearBlocker();
-      clearScopedBundleNotice(noticeScopeKey);
+      clearKeyedBundleNotice(noticeKey);
       if (!staysOpen) {
         composerTextRef.current = "";
         setComposerTextState("");
@@ -1149,23 +1158,30 @@ export function useMailBundle(
       return;
     }
     if (result.state === "moved_on") {
-      clearScopedBundleNotice(noticeScopeKey);
+      clearKeyedBundleNotice(noticeKey);
       reportMovedOn(result.mailId ?? null, result.newest);
       return;
     }
     if (result.state === "unclear") {
-      setScopedBundleNotice(noticeScopeKey, {
+      setKeyedBundleNotice(noticeKey, {
         tone: "warning",
         title: gt`Lost the connection while sending`,
         description:
           result.what === "done"
             ? gt`These mails may be closed already.`
             : gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`,
+        unclearTrack: {
+          environmentId,
+          mailIds,
+          ...(result.what === "reply"
+            ? { messageIds: unclearMessageIdsFor(environmentId, mailIds, bundle.id) }
+            : {}),
+        },
       });
       return;
     }
     if (result.state === "refused") {
-      clearScopedBundleNotice(noticeScopeKey);
+      clearKeyedBundleNotice(noticeKey);
       const mailId = result.mailId ?? null;
       const row = rowInfoOf(mailId);
       if (mailId !== null) refreshMail(mailId);

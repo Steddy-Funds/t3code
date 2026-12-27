@@ -30,6 +30,15 @@ import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 
 import { useStableCallback } from "../../lib/useStableCallback";
+import {
+  clearDeliveredUnclearNotices,
+  clearKeyedBundleNotice,
+  hasUnclearNoticeFor,
+  isUnclearNoticeDelivered,
+  mailNoticeKey,
+  pushBundleNotice,
+  setKeyedBundleNotice,
+} from "./bundle/MailBundleNotice";
 import { mailboxEnvironment } from "./mailboxState";
 import {
   changeMailDraft,
@@ -43,6 +52,7 @@ import {
   isMailSending,
   type MailSendResult,
   sendMailReply,
+  unclearMessageIdsFor,
   useIsMailSending,
 } from "./mailSend";
 import type { MailRef } from "./mailStorage";
@@ -112,8 +122,15 @@ export function useMailReply(
   const sending = useIsMailSending(ref);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(ref.environmentId));
   const awayReason = useMailboxAway(ref.environmentId)?.says ?? null;
+  const noticeKey = mailNoticeKey(ref);
   const [notice, setNotice] = useState<MailReplyNotice | null>(null);
   const [shownBefore, setShownSeq] = useState(() => newestAgentSeq(mail.messages));
+  if (
+    hasUnclearNoticeFor(ref.environmentId, [ref.mailId]) &&
+    isUnclearNoticeDelivered(ref.environmentId, [mail])
+  ) {
+    queueMicrotask(() => clearDeliveredUnclearNotices(ref.environmentId, [mail]));
+  }
   const turn = readMailTurn(mail, draft, shownBefore, isMailReplyEmpty(draft) && !uploading);
   if (turn.shownSeq !== shownBefore) setShownSeq(turn.shownSeq);
 
@@ -142,24 +159,36 @@ export function useMailReply(
   const settle = (result: MailSendResult, staysOpen = false) => {
     if (result.state === "sent") {
       setNotice(null);
+      clearKeyedBundleNotice(noticeKey);
       onSent(staysOpen);
       return;
     }
     if (result.state === "moved_on") {
+      clearKeyedBundleNotice(noticeKey);
       tellMovedOn(result.newest);
       return;
     }
     if (result.state === "unclear") {
-      setNotice({
-        tone: "default",
-        message:
+      setNotice(null);
+      setKeyedBundleNotice(noticeKey, {
+        tone: "warning",
+        title: gt`Lost the connection while sending`,
+        description:
           result.what === "done"
-            ? `${gt`Lost the connection while sending`}. ${gt`This mail may be closed already.`}`
-            : `${gt`Lost the connection while sending`}. ${gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`}`,
+            ? gt`This mail may be closed already.`
+            : gt`Your reply may have gone already. If it's still in the composer, send it again: it won't go twice.`,
+        unclearTrack: {
+          environmentId: ref.environmentId,
+          mailIds: [ref.mailId],
+          ...(result.what === "reply"
+            ? { messageIds: unclearMessageIdsFor(ref.environmentId, [ref.mailId]) }
+            : {}),
+        },
       });
       return;
     }
     if (result.state === "refused") {
+      clearKeyedBundleNotice(noticeKey);
       setNotice({
         tone: "danger",
         message: `${gt`"${{ mail: mail.title }}": not sent`}. ${m(result.why)}`,
@@ -233,11 +262,10 @@ export function useMailReply(
       setNotice(pickerError ? { tone: "danger", message: pickerError } : null);
       addMailFiles(ref, mail.messages, files, (file, error) => {
         const detail = errorDisplayMessage(error, m);
-        setNotice({
+        pushBundleNotice({
           tone: "danger",
-          message: detail
-            ? `${gt`"${{ name: file.name }}" couldn't be attached`}: ${detail}`
-            : gt`"${{ name: file.name }}" couldn't be attached`,
+          title: gt`"${{ name: file.name }}" couldn't be attached`,
+          ...(detail ? { description: detail } : {}),
         });
       });
     },

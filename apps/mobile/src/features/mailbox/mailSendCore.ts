@@ -890,6 +890,35 @@ export function createMailSender(deps: MailSenderDeps) {
   const isAnySending = (environmentId: EnvironmentId, mailIds: ReadonlyArray<MailId>): boolean =>
     mailIds.some((mailId) => sendingMailKeys.has(mailKey({ environmentId, mailId })));
 
+  const unclearMessageIdsFor = (
+    environmentId: EnvironmentId,
+    mailIds: ReadonlyArray<MailId>,
+    bundleId?: string,
+  ): Readonly<Record<string, MailMessageId>> => {
+    const wanted = new Set<MailId>(mailIds);
+    const found: Record<string, MailMessageId> = {};
+    if (deps.unclearBatchSends !== undefined) {
+      const batchKey =
+        bundleId !== undefined
+          ? bundleStorageKey(environmentId, bundleId)
+          : mailIds.length === 1
+            ? mailKey({ environmentId, mailId: mailIds[0]! })
+            : null;
+      const batch = batchKey === null ? undefined : deps.unclearBatchSends.read()[batchKey];
+      if (batch !== undefined) {
+        for (const entry of batch.mails) {
+          if (wanted.has(entry.mailId)) found[entry.mailId] = entry.messageId;
+        }
+      }
+    }
+    for (const mailId of mailIds) {
+      if (found[mailId] !== undefined) continue;
+      const legacy = deps.unclearSends.read()[mailKey({ environmentId, mailId })];
+      if (legacy !== undefined) found[mailId] = legacy.message.messageId;
+    }
+    return found;
+  };
+
   return {
     sendMailReply,
     sendMailBatch,
@@ -906,5 +935,6 @@ export function createMailSender(deps: MailSenderDeps) {
     subscribeSending: subscribe(sendingListeners),
     isSending: (ref: MailRef) => sendingMailKeys.has(mailKey(ref)),
     isAnySending,
+    unclearMessageIdsFor,
   };
 }

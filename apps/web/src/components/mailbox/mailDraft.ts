@@ -68,8 +68,8 @@ const useLocalDrafts = create<{
 }));
 
 const ownSavedAts = new Map<string, Set<string>>();
-const inFlightSaves = new Map<string, MailReply>();
-const ownClearedDraft = new Set<string>();
+const inFlightSaves = new Map<string, { readonly reply: MailReply; readonly basedOn: string | null }>();
+const ownClearedFrom = new Map<string, string | null>();
 
 function recordOwnSavedAt(key: string, savedAt: string): void {
   let seen = ownSavedAts.get(key);
@@ -78,7 +78,7 @@ function recordOwnSavedAt(key: string, savedAt: string): void {
     ownSavedAts.set(key, seen);
   }
   seen.add(savedAt);
-  ownClearedDraft.delete(key);
+  if (ownClearedFrom.get(key) !== savedAt) ownClearedFrom.delete(key);
 }
 
 function bumpExternalChange(key: string): void {
@@ -230,7 +230,6 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   const local = savingMailDraft(unsaved);
   writeLocal(ref, local);
   saving.add(key);
-  inFlightSaves.set(key, local.reply);
   const save = {
     newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
     reply: local.reply,
@@ -243,6 +242,7 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
       ? { predictKind: true as const }
       : {}),
   };
+  inFlightSaves.set(key, { reply: local.reply, basedOn: save.basedOn });
   const result = await runAtomCommand(
     appAtomRegistry,
     mailboxEnvironment.saveDraft,
@@ -268,7 +268,7 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
     if (result.value.draft !== null) {
       recordOwnSavedAt(key, result.value.draft.savedAt);
     } else if (isMailReplyEmpty(save.reply)) {
-      ownClearedDraft.add(key);
+      ownClearedFrom.set(key, save.basedOn);
     } else {
       const latestDraft = readLoadedMail(ref)?.draft;
       if (latestDraft != null && Equal.equals(save.reply, serverDraftReply(latestDraft))) {
@@ -318,7 +318,6 @@ const isMailGone = (error: unknown) =>
   error._tag === "MailNotFoundError";
 
 export function changeMailDraft(ref: MailRef, change: (reply: MailReply) => MailReply): void {
-  ownClearedDraft.delete(mailKey(ref));
   writeLocal(ref, editedMailDraft(readLocal(ref), readLoadedMail(ref), change));
   saveIn(ref, SAVE_AFTER_MS);
 }
@@ -357,7 +356,7 @@ export function clearSentMailDraft(
   const key = mailKey(ref);
   clearTimeout(timers.get(key));
   ownSavedAts.delete(key);
-  ownClearedDraft.add(key);
+  ownClearedFrom.delete(key);
   const sent = sentMailDraft(mail);
   writeLocal(ref, basedOn === undefined ? sent : { ...sent, basedOn });
 }
@@ -373,7 +372,9 @@ export function captureMailDraftOutsideBaseline(
 ): MailDraftOutsideBaseline {
   const key = mailKey(ref);
   const serverDraft = mail?.draft ?? null;
-  if (serverDraft !== null) ownClearedDraft.delete(key);
+  if (serverDraft !== null && ownClearedFrom.get(key) !== serverDraft.savedAt) {
+    ownClearedFrom.delete(key);
+  }
   return {
     serverDraft,
     externalVersion: useLocalDrafts.getState().externalChanges[key] ?? 0,
@@ -394,13 +395,24 @@ export function hasOutsideDraftChange(
   const nextDraft = mail.draft;
   if (Equal.equals(baseline.serverDraft, nextDraft)) return false;
   if (nextDraft === null) {
-    if (ownClearedDraft.has(key)) return false;
+    const baselineSavedAt = baseline.serverDraft?.savedAt ?? null;
+    if (baselineSavedAt !== null && ownClearedFrom.get(key) === baselineSavedAt) {
+      return false;
+    }
     const inFlight = inFlightSaves.get(key);
-    return inFlight === undefined || !isMailReplyEmpty(inFlight);
+    if (
+      inFlight !== undefined &&
+      isMailReplyEmpty(inFlight.reply) &&
+      inFlight.basedOn === baselineSavedAt
+    ) {
+      ownClearedFrom.set(key, baselineSavedAt);
+      return false;
+    }
+    return true;
   }
   if (ownSavedAts.get(key)?.has(nextDraft.savedAt)) return false;
   const inFlight = inFlightSaves.get(key);
-  if (inFlight !== undefined && Equal.equals(inFlight, serverDraftReply(nextDraft))) {
+  if (inFlight !== undefined && Equal.equals(inFlight.reply, serverDraftReply(nextDraft))) {
     recordOwnSavedAt(key, nextDraft.savedAt);
     return false;
   }

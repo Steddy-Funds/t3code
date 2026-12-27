@@ -387,6 +387,11 @@ function createBundleController() {
   let movedOnOnce: { readonly mailId: MailId; readonly newBody: string } | null = null;
   let refusedOnce: { readonly mailId: MailId; readonly problem: string } | null = null;
   let nextReplyGate: Promise<void> | null = null;
+  let nextSaveDraftControl: {
+    readonly gate: Promise<void>;
+    readonly dropAck?: boolean;
+    readonly publishOnSave?: boolean;
+  } | null = null;
   let nextUndoGate: Promise<void> | null = null;
   let undoTooLateOnce: MailId | null = null;
   const failGetIds = new Set<MailId>();
@@ -681,21 +686,26 @@ function createBundleController() {
           publish();
         }),
       [WS_METHODS.mailboxSaveDraft]: (input: MailSaveDraftInput) =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           const stored = mails.get(input.mailId);
           if (stored === undefined) {
-            return Effect.fail(new MailNotFoundError({ mailId: input.mailId }));
+            return yield* new MailNotFoundError({ mailId: input.mailId });
           }
           saveDraftCalls.push(input);
+          const control = nextSaveDraftControl;
+          if (control !== null) {
+            nextSaveDraftControl = null;
+            yield* Effect.promise(() => control.gate);
+          }
           const lastUserSeq = stored.detail.messages
             .filter((msg) => msg.by === "user")
             .reduce((max, { seq }) => Math.max(max, seq), 0);
           const { draft: current } = stored.detail;
           const answered = (outcome: MailSaveDraftResult["outcome"]) =>
-            Effect.succeed({
+            ({
               outcome,
               draft: stored.detail.draft,
-            } satisfies MailSaveDraftResult);
+            }) satisfies MailSaveDraftResult;
           if (input.newest < lastUserSeq) return answered("already_sent");
           if (
             input.basedOn !== undefined &&
@@ -705,13 +715,28 @@ function createBundleController() {
             return answered("newer_draft");
           }
           saveCounter += 1;
+          const empty =
+            input.reply.text.trim() === "" &&
+            Object.keys(input.reply.answers).length === 0 &&
+            input.reply.comments.length === 0 &&
+            input.reply.files.length === 0;
           stored.detail = {
             ...stored.detail,
-            draft: {
-              reply: stripAction(input.reply),
-              savedAt: `2026-12-26T10:10:${String(saveCounter).padStart(2, "0")}.000Z`,
-            },
+            draft: empty
+              ? null
+              : {
+                  reply: stripAction(input.reply),
+                  savedAt: `2026-12-26T10:10:${String(saveCounter).padStart(2, "0")}.000Z`,
+                },
           };
+          if (control?.publishOnSave) {
+            stored.revision += 1;
+            stored.detail = { ...stored.detail, revision: stored.revision };
+            publish();
+          }
+          if (control?.dropAck) {
+            return yield* lostTransportError();
+          }
           return answered("saved");
         }),
       [WS_METHODS.attachmentsCreateUploadUrl]: (input: AttachmentCreateUploadUrlInput) =>
@@ -1011,6 +1036,7 @@ function createBundleController() {
       movedOnOnce = null;
       refusedOnce = null;
       nextReplyGate = null;
+      nextSaveDraftControl = null;
       nextUndoGate = null;
       undoTooLateOnce = null;
       voiceStreaming = null;
@@ -1096,6 +1122,24 @@ function createBundleController() {
             release = resolve;
           });
           return release;
+        },
+        holdNextSaveDraft: (options?: {
+          readonly dropAck?: boolean;
+          readonly publishOnSave?: boolean;
+        }) => {
+          let release!: () => void;
+          const gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          nextSaveDraftControl = { gate, ...options };
+          return release;
+        },
+        publishMail: (mailId: MailId) => {
+          const stored = mails.get(mailId);
+          if (stored === undefined) return;
+          stored.revision += 1;
+          stored.detail = { ...stored.detail, revision: stored.revision };
+          publish();
         },
         holdNextUndo: () => {
           let release!: () => void;
@@ -7049,5 +7093,52 @@ describe("mailbox bundles", () => {
           .toHaveValue("Phone draft after click");
       }
     }
+  });
+
+  it("does not withdraw a dictated Send when an acknowledged local draft clear lands before the transcript commits", async () => {
+    const { m1 } = makeCaseIds(79);
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Cleared locally",
+        agent: "Release bot",
+        body: "Review plan.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        draft: {
+          savedAt: "2026-12-26T10:02:00.000Z",
+          reply: { text: "Old saved draft", answers: {}, comments: [], files: [] },
+        },
+      }),
+    ]);
+    chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const { screen } = opened;
+    const composer = screen.getByRole("textbox", { name: "Reply to Release bot" });
+    await expect.element(composer).toHaveValue("Old saved draft");
+
+    const releaseClearSave = env.holdNextSaveDraft({ publishOnSave: true });
+    await composer.fill("");
+    await vi.waitFor(() => expect(env.saveDraftCalls()).toHaveLength(1));
+
+    const finish = speak(env);
+    await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+
+    releaseClearSave();
+    await vi.waitFor(() => expect(env.mail(m1).detail.draft).toBeNull());
+
+    finish("Fresh spoken reply");
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails[0]!.reply.text).toBe("Fresh spoken reply");
+    expect(
+      page.getByText("Your answer changed on another device, so it wasn't sent.").query(),
+    ).toBeNull();
   });
 });

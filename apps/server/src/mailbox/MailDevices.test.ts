@@ -390,6 +390,33 @@ describe("mail delivery through the apps", () => {
     }).pipe(Effect.provide(machine)),
   );
 
+  it.effect("does not hand off a pending alert after the user brings a timed reply back", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals, devices, pushes } = yield* registered;
+      yield* arrivals.deliver(letter());
+      yield* untilMailIs(mailbox, "open");
+      yield* TestClock.adjust("1 second");
+      const id = messageIdOf("later");
+      yield* arrivals.writeBack({
+        mailId,
+        key,
+        message: {
+          id,
+          at: at("10:00:01"),
+          deliverAt: at("10:02:00"),
+          body: "One more question",
+          questions: [colour],
+        },
+        files: [],
+      });
+      yield* mailbox.delay({ mailIds: [mailId], until: null, waitingReplyId: id });
+      assert.isTrue((yield* mailbox.get({ mailId })).broughtBack);
+      yield* devices.presence(desktopSession, away);
+      yield* setTime("10:02:01");
+      assert.strictEqual(yield* Queue.size(pushes), 0);
+    }).pipe(Effect.provide(machine)),
+  );
+
   it.effect("announces only when mail, timed replies and put-off mail actually come due", () =>
     Effect.gen(function* () {
       const { start, pushes } = yield* setup;

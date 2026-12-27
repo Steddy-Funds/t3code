@@ -9,6 +9,7 @@ import {
   MailId,
   type MailKeyHash,
   MailMessageId,
+  mailNeedsAttention,
   MailNotFoundError,
   MailOrigin,
   MailProjectIcon,
@@ -538,17 +539,23 @@ const make = Effect.gen(function* () {
       (next.queuedAt !== record.queuedAt ||
         (standing.state === "open" &&
           (record.standing.state === "closed" || record.standing.state === "held")));
-    if (change.opened === true || (record.stored.state === "open" && standing.state !== "open")) {
+    const canNotify =
+      standing.state === "open" &&
+      !standing.broughtBack &&
+      mailNeedsAttention({ status: standing });
+    if (change.opened === true || (record.stored.state === "open" && !canNotify)) {
       yield* sql`UPDATE mailbox_notice SET phase = 'clear' WHERE mail_id = ${record.id}`;
     }
     if (announces && (isBack || isQueued)) {
       yield* event(record.id, "queued", now);
-      yield* sql`
-        INSERT OR REPLACE INTO mailbox_notice (mail_id, event_id, queued_at)
-        SELECT mail_id, event_id, at FROM mailbox_event
-        WHERE mail_id = ${record.id} AND type = 'queued'
-        ORDER BY event_id DESC LIMIT 1
-      `;
+      if (canNotify && !next.opened) {
+        yield* sql`
+          INSERT OR REPLACE INTO mailbox_notice (mail_id, event_id, queued_at)
+          SELECT mail_id, event_id, at FROM mailbox_event
+          WHERE mail_id = ${record.id} AND type = 'queued'
+          ORDER BY event_id DESC LIMIT 1
+        `;
+      }
     }
     return { ...next, stored: standing };
   });

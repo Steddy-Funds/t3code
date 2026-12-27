@@ -392,6 +392,7 @@ export const make = Effect.gen(function* () {
       linkIdentitySync: true,
       signedMessages: true,
       fire: true,
+      fireDesktop: true,
       threadImport: true,
       runScopedThreadWait: true,
       mcpApprovalCodes: true,

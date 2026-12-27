@@ -91,6 +91,7 @@ import {
   MessageSquareIcon,
   PaletteIcon,
   RotateCcwIcon,
+  SendIcon,
   SettingsIcon,
   MonitorIcon,
   PinIcon,
@@ -140,6 +141,8 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
+import { consumeFireFocusHandoff, openFireBoxFromPalette } from "../fire/box";
+import { SnapShotShortcutKeys } from "./desktop/SnapShotShortcutKeys";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
@@ -323,6 +326,9 @@ import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
+import { FiredMessagesDialog } from "~/fire/list/FiredMessagesList";
+import { FireResults } from "~/fire/results/FireResults";
+import { openFiredMessagesList } from "~/fire/list";
 import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "./ui/command";
 import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -398,6 +404,8 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   return (
     <ComposerHandleContext value={composerHandleRef}>
       <ThreadContextDragGhost />
+      <FiredMessagesDialog />
+      <FireResults />
       <CommandDialog
         open={state.open}
         onOpenChange={(open, eventDetails) => {
@@ -484,6 +492,7 @@ function CommandPaletteDialog(props: {
       data-palette-mode={props.mode}
       data-testid="command-palette"
       finalFocus={() => {
+        if (consumeFireFocusHandoff()) return false;
         if (restoreWorkspaceFocusFromPalette()) return false;
         const returnFocus = getCommandPaletteReturnFocus();
         if (runJumpFromPalette()) {
@@ -600,6 +609,7 @@ function OpenCommandPaletteDialog(props: {
     setHighlightedItemValue(null);
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const fireShortcut = useClientSettings((settings) => settings.snapShotShortcut);
   const boringSidebarEnabled = useClientSettings((settings) =>
     settings.labsWarningAccepted ? settings.boringSidebarEnabled : null,
   );
@@ -1137,7 +1147,10 @@ function OpenCommandPaletteDialog(props: {
     const now = new Date().toISOString();
     // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
     const openableThreads = filterSearchableThreads(readVisibleThreadShells()).filter(
-      (thread) => thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }),
+      (thread) =>
+        thread.source?.fired === undefined &&
+        thread.settledOverride !== "settled" &&
+        !effectiveSnoozed(thread, { now }),
     );
     const latestThread = groupedProjectKeys
       ? (sortThreads(
@@ -1270,7 +1283,7 @@ function OpenCommandPaletteDialog(props: {
     ? `thread:${activeThread.environmentId}:${activeThread.id}`
     : null;
   const recentThreadItems = allThreadItems
-    .filter((item) => item.value !== activeThreadValue)
+    .filter((item) => !item.fired && item.value !== activeThreadValue)
     .toSorted(
       (left, right) =>
         (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
@@ -2385,6 +2398,16 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push({
     kind: "action",
+    value: "action:fire-and-forget",
+    searchTerms: ["fire", "fire and forget", "dictate", "screenshot"],
+    title: gt`Fire and forget`,
+    titleTrailingContent: <SnapShotShortcutKeys shortcut={fireShortcut} />,
+    icon: <SendIcon className={ITEM_ICON_CLASS} />,
+    run: openFireBoxFromPalette,
+  });
+
+  actionItems.push({
+    kind: "action",
     value: "action:mailbox",
     searchTerms: ["mail", "mailbox", "inbox", "questions", "answers", "agents waiting"],
     title: gt`Open mail`,
@@ -2449,6 +2472,15 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:fired-messages",
+    searchTerms: ["fire and forget", "fired messages", "waiting", "stuck"],
+    title: gt`Fired messages`,
+    icon: <SendIcon className={ITEM_ICON_CLASS} />,
+    run: async () => openFiredMessagesList(),
+  });
 
   actionItems.push({
     kind: "action",
@@ -2772,7 +2804,8 @@ function OpenCommandPaletteDialog(props: {
       }
       const latestThread = getLatestThreadForProject(
         filterSearchableThreads(readVisibleThreadShells()).filter(
-          (thread) => thread.environmentId === existing.environmentId,
+          (thread) =>
+            thread.source?.fired === undefined && thread.environmentId === existing.environmentId,
         ),
         existing.id,
         clientSettings.sidebarThreadSortOrder,

@@ -58,6 +58,7 @@ import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
 import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
+import { leaveChat, stillReadingAnswer } from "./mailChat";
 import { getHeldMailIds, isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailTextCommentsProvider, MailTextCommentViewport } from "./MailTextComments";
@@ -179,9 +180,10 @@ function useTellMailIsOpen(environmentId: EnvironmentId, mailId: MailId, canTell
     window.addEventListener("pagehide", tellLeft);
     return () => {
       window.removeEventListener("pagehide", tellLeft);
+      leaveChat(environmentId, mailId);
       tellLeft();
     };
-  }, [canTell, tell]);
+  }, [canTell, environmentId, mailId, tell]);
 }
 
 function useGoOn(mail: MailDetail, queue: ReadonlyArray<MailSummary>) {
@@ -227,12 +229,18 @@ function MailPage({
   const control = useMailReply(mailRef, mail, {
     refresh,
     onSent: (staysOpen) =>
-      !staysOpen && control.usersTurn ? goOn() : void showNewestMailMessage(),
+      !staysOpen && (control.usersTurn || stillReadingAnswer(mailRef, mail))
+        ? goOn()
+        : void showNewestMailMessage(),
   });
   const voiceGroup = mailReplyVoiceOwnerKey(environmentId, mail);
   const sendPending = useIsVoiceSendPending(voiceGroup);
   const editingLocked = control.sending || sendPending;
   const canDelay = useCanDelayMail(environmentId);
+  const due =
+    mail.status.state === "open" && mail.status.waitingOnAgent !== undefined
+      ? mail.waitingReply
+      : replyBringingMailBack(mail);
   const machine = mailMachine(mail.origin);
   const closed = useMailClosedMeanwhile(mail);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
@@ -361,12 +369,12 @@ function MailPage({
                         {closed ? (
                           <MailClosedNotice mail={mail} closed={closed} onDismiss={goOn} />
                         ) : null}
-                        {isMailDelayed(mail) ? (
+                        {isMailDelayed(mail) || due !== undefined ? (
                           <MailDelayedNotice
                             mailRef={mailRef}
                             mailTitle={mail.title}
-                            until={mailRowTime(mail)}
-                            waitingReplyId={replyBringingMailBack(mail)?.id}
+                            until={due?.deliverAt ?? mailRowTime(mail)}
+                            waitingReplyId={due?.id}
                             canDelay={canDelay}
                           />
                         ) : null}

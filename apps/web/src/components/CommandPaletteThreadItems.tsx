@@ -15,7 +15,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
-import { MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon, SendIcon } from "lucide-react";
 import { createContext, use, useState } from "react";
 import { useGT, useMessages } from "gt-react";
 
@@ -171,6 +171,7 @@ function useThreadActionItems(input: {
       ...(activeThread ? { activeThread } : {}),
       projectByKey,
       icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+      firedIcon: <SendIcon className={ITEM_ICON_CLASS} />,
       renderLeadingContent: (thread) => <ThreadRowLeadingStatus thread={thread} />,
       renderTrailingContent: (thread) => (
         <>
@@ -277,35 +278,37 @@ export function useCommandPaletteThreadItems(input: {
     foldSearchQuery(threadSearchQuery),
     now,
     { withoutTitleMatches: true },
-  ).flatMap((match) => {
-    const item = itemForMatch(match);
-    if (!item) return [];
-    // The snippet replaces the project line, so a message row is as tall as a title row.
-    const { description: _description, ...rest } = item;
-    return [
-      {
-        ...rest,
-        // When the matching message was written, not when the thread last moved.
-        ...(match.messageCreatedAt
-          ? { timestamp: formatRelativeTimeLabel(match.messageCreatedAt, undefined, messages) }
-          : {}),
-        threadContentMatch: {
-          source: match.source,
-          snippet: match.snippet,
-          query: messageSearch.query,
-          quality: match.quality,
+  )
+    .flatMap((match) => {
+      const item = itemForMatch(match);
+      if (!item) return [];
+      // The snippet replaces the project line, so a message row is as tall as a title row.
+      const { description: _description, ...rest } = item;
+      return [
+        {
+          ...rest,
+          // When the matching message was written, not when the thread last moved.
+          ...(match.messageCreatedAt
+            ? { timestamp: formatRelativeTimeLabel(match.messageCreatedAt, undefined, messages) }
+            : {}),
+          threadContentMatch: {
+            source: match.source,
+            snippet: match.snippet,
+            query: messageSearch.query,
+            quality: match.quality,
+          },
+          // Opens the thread with find on the word at the matched message, so it is in view.
+          run: async () => {
+            await item.run();
+            openThreadFindOnQuery(
+              scopedThreadKey(scopeThreadRef(match.environmentId, match.threadId)),
+              findForMessageMatch(match, messageSearch.query),
+            );
+          },
         },
-        // Opens the thread with find on the word at the matched message, so it is in view.
-        run: async () => {
-          await item.run();
-          openThreadFindOnQuery(
-            scopedThreadKey(scopeThreadRef(match.environmentId, match.threadId)),
-            findForMessageMatch(match, messageSearch.query),
-          );
-        },
-      },
-    ];
-  });
+      ];
+    })
+    .sort((a, b) => Number(!!a.fired) - Number(!!b.fired));
 
   const order = nextShownOrder(
     shownOrder,

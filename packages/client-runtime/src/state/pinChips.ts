@@ -104,6 +104,7 @@ function chipOrder(
 
 function isPinChipMember(thread: EnvironmentThreadShell, hiddenThreadKeys: ReadonlySet<string>) {
   return (
+    thread.source?.fired === undefined &&
     thread.pinnedAt !== null &&
     thread.settledOverride !== "settled" &&
     thread.archivedAt === null &&

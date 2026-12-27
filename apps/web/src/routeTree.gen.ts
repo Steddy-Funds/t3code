@@ -47,6 +47,7 @@ import { Route as ChatSettingsKeybindingsRouteImport } from './routes/_chat.sett
 import { Route as ChatSettingsIntegrationsRouteImport } from './routes/_chat.settings.integrations'
 import { Route as ChatSettingsIdentityRouteImport } from './routes/_chat.settings.identity'
 import { Route as ChatSettingsGeneralRouteImport } from './routes/_chat.settings.general'
+import { Route as ChatSettingsFireAndForgetRouteImport } from './routes/_chat.settings.fire-and-forget'
 import { Route as ChatSettingsDiffsRouteImport } from './routes/_chat.settings.diffs'
 import { Route as ChatSettingsDiagnosticsRouteImport } from './routes/_chat.settings.diagnostics'
 import { Route as ChatSettingsDevicesRouteImport } from './routes/_chat.settings.devices'
@@ -260,6 +261,12 @@ const ChatSettingsGeneralRoute = ChatSettingsGeneralRouteImport.update({
   path: '/general',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatSettingsFireAndForgetRoute =
+  ChatSettingsFireAndForgetRouteImport.update({
+    id: '/fire-and-forget',
+    path: '/fire-and-forget',
+    getParentRoute: () => ChatSettingsRoute,
+  } as any)
 const ChatSettingsDiffsRoute = ChatSettingsDiffsRouteImport.update({
   id: '/diffs',
   path: '/diffs',
@@ -388,6 +395,7 @@ export interface FileRoutesByFullPath {
   '/settings/devices': typeof ChatSettingsDevicesRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/diffs': typeof ChatSettingsDiffsRoute
+  '/settings/fire-and-forget': typeof ChatSettingsFireAndForgetRoute
   '/settings/general': typeof ChatSettingsGeneralRoute
   '/settings/identity': typeof ChatSettingsIdentityRoute
   '/settings/integrations': typeof ChatSettingsIntegrationsRoute
@@ -445,6 +453,7 @@ export interface FileRoutesByTo {
   '/settings/devices': typeof ChatSettingsDevicesRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/diffs': typeof ChatSettingsDiffsRoute
+  '/settings/fire-and-forget': typeof ChatSettingsFireAndForgetRoute
   '/settings/general': typeof ChatSettingsGeneralRoute
   '/settings/identity': typeof ChatSettingsIdentityRoute
   '/settings/integrations': typeof ChatSettingsIntegrationsRoute
@@ -504,6 +513,7 @@ export interface FileRoutesById {
   '/_chat/settings/devices': typeof ChatSettingsDevicesRoute
   '/_chat/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/_chat/settings/diffs': typeof ChatSettingsDiffsRoute
+  '/_chat/settings/fire-and-forget': typeof ChatSettingsFireAndForgetRoute
   '/_chat/settings/general': typeof ChatSettingsGeneralRoute
   '/_chat/settings/identity': typeof ChatSettingsIdentityRoute
   '/_chat/settings/integrations': typeof ChatSettingsIntegrationsRoute
@@ -563,6 +573,7 @@ export interface FileRouteTypes {
     | '/settings/devices'
     | '/settings/diagnostics'
     | '/settings/diffs'
+    | '/settings/fire-and-forget'
     | '/settings/general'
     | '/settings/identity'
     | '/settings/integrations'
@@ -620,6 +631,7 @@ export interface FileRouteTypes {
     | '/settings/devices'
     | '/settings/diagnostics'
     | '/settings/diffs'
+    | '/settings/fire-and-forget'
     | '/settings/general'
     | '/settings/identity'
     | '/settings/integrations'
@@ -678,6 +690,7 @@ export interface FileRouteTypes {
     | '/_chat/settings/devices'
     | '/_chat/settings/diagnostics'
     | '/_chat/settings/diffs'
+    | '/_chat/settings/fire-and-forget'
     | '/_chat/settings/general'
     | '/_chat/settings/identity'
     | '/_chat/settings/integrations'
@@ -985,6 +998,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsGeneralRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
+    '/_chat/settings/fire-and-forget': {
+      id: '/_chat/settings/fire-and-forget'
+      path: '/fire-and-forget'
+      fullPath: '/settings/fire-and-forget'
+      preLoaderRoute: typeof ChatSettingsFireAndForgetRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
     '/_chat/settings/diffs': {
       id: '/_chat/settings/diffs'
       path: '/diffs'
@@ -1127,6 +1147,7 @@ interface ChatSettingsRouteChildren {
   ChatSettingsDevicesRoute: typeof ChatSettingsDevicesRoute
   ChatSettingsDiagnosticsRoute: typeof ChatSettingsDiagnosticsRoute
   ChatSettingsDiffsRoute: typeof ChatSettingsDiffsRoute
+  ChatSettingsFireAndForgetRoute: typeof ChatSettingsFireAndForgetRoute
   ChatSettingsGeneralRoute: typeof ChatSettingsGeneralRoute
   ChatSettingsIdentityRoute: typeof ChatSettingsIdentityRoute
   ChatSettingsIntegrationsRoute: typeof ChatSettingsIntegrationsRoute
@@ -1162,6 +1183,7 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsDevicesRoute: ChatSettingsDevicesRoute,
   ChatSettingsDiagnosticsRoute: ChatSettingsDiagnosticsRoute,
   ChatSettingsDiffsRoute: ChatSettingsDiffsRoute,
+  ChatSettingsFireAndForgetRoute: ChatSettingsFireAndForgetRoute,
   ChatSettingsGeneralRoute: ChatSettingsGeneralRoute,
   ChatSettingsIdentityRoute: ChatSettingsIdentityRoute,
   ChatSettingsIntegrationsRoute: ChatSettingsIntegrationsRoute,

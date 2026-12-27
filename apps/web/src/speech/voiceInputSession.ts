@@ -78,6 +78,7 @@ export type VoiceRecordingContext = {
 };
 
 export type VoiceInputTarget = {
+  readonly onRecording?: (recording: Blob) => Promise<void>;
   readonly attachRecording?: VoiceRecordingHandler | null;
   readonly ownerKey: string;
   /** Names the draft in the indicator shown while its editor is off screen. */
@@ -293,6 +294,14 @@ export class VoiceInputSession {
       canStart: () => !this.target?.attachRecording || readRawAudioChoice() === true,
       getRecordingHandler: () => {
         const target = this.target;
+        const persist = target?.onRecording;
+        if (persist) {
+          return async (uri, { signal }) => {
+            const recording = await (await fetch(uri, { signal })).blob();
+            signal.throwIfAborted();
+            await persist(recording);
+          };
+        }
         const attach = target?.attachRecording;
         if (!target || !attach) return null;
         return async (uri, options) => {

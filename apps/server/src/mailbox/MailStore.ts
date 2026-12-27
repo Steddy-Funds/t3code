@@ -14,6 +14,7 @@ import {
   MailProjectIcon,
   MailReply,
   type MailReplyDraft,
+  MailReplyKind,
   type MailReplyDisposition,
   type MailSummary,
   type MailSurface,
@@ -44,6 +45,7 @@ import {
   ScheduledReply,
   nextSeq,
   type UserSaid,
+  waitingOnAgent,
 } from "./mailRecord.ts";
 import {
   afterWriteBack,
@@ -79,6 +81,7 @@ const SaidRow = Schema.Union([
   Schema.Struct({
     by: Schema.Literal("user"),
     message: Schema.fromJsonString(MailUserMessage),
+    submittedKind: Schema.NullOr(Schema.fromJsonString(MailReplyKind)),
     deliverAfter: IsoDateTime,
     handedOutAt: Schema.NullOr(IsoDateTime),
     undoneAt: Schema.NullOr(IsoDateTime),
@@ -239,6 +242,7 @@ export class MailStore extends Context.Service<
         message: MailUserMessage,
         deliverAfter: IsoDateTime,
       ) => Rows<MailRecord>;
+      readonly markAnswered: (record: MailRecord, said: UserSaid) => Rows<MailRecord>;
       readonly markUndone: (
         record: MailRecord,
         messageId: MailMessageId,
@@ -443,6 +447,7 @@ const make = Effect.gen(function* () {
     const { standing: stored, visible, summary, ...mail } = yield* decodeMailRow(row);
     const said = yield* sql`
       SELECT author AS "by", message_json AS "message", deliver_after AS "deliverAfter",
+        json_extract(message_json, '$.submittedKind') AS "submittedKind",
         handed_out_at AS "handedOutAt", undone_at AS "undoneAt", arrival_json AS "arrival",
         (SELECT wait_json FROM mailbox_message_wait held
           WHERE held.message_id = mailbox_message.message_id) AS "wait"
@@ -540,10 +545,11 @@ const make = Effect.gen(function* () {
       (next.queuedAt !== record.queuedAt ||
         (standing.state === "open" &&
           (record.standing.state === "closed" || record.standing.state === "held")));
-    if (change.opened === true) {
+    const waiting = waitingOnAgent(next) !== undefined;
+    if (change.opened === true || waiting) {
       yield* sql`DELETE FROM mailbox_notice WHERE mail_id = ${record.id}`;
     }
-    if (announces && (isBack || isQueued)) {
+    if (announces && !waiting && (isBack || isQueued)) {
       yield* event(record.id, "queued", now);
       yield* sql`
         INSERT OR REPLACE INTO mailbox_notice (mail_id, event_id, queued_at)
@@ -629,7 +635,9 @@ const make = Effect.gen(function* () {
       const requeue =
         standing.state === "open" &&
         (record.standing.state !== "open" ||
-          (!broughtBack && deliverAt !== undefined && record.stored.state !== "delayed"));
+          (!broughtBack &&
+            record.stored.state !== "delayed" &&
+            (deliverAt !== undefined || waitingOnAgent(record) !== undefined)));
       const updated = yield* update(
         { ...record, said: [...record.said, said] },
         {
@@ -776,6 +784,21 @@ const make = Effect.gen(function* () {
         return { ...record, said: [...record.said, said] };
       },
     ),
+    markAnswered: Effect.fn("MailStore.markAnswered")(function* (record, said) {
+      const message: MailUserMessage = { ...said.message, kind: { is: "answer", by: "t3" } };
+      yield* sql`
+        UPDATE mailbox_message
+        SET message_json = json_set(message_json,
+          '$.submittedKind', json_extract(message_json, '$.kind'), '$.kind.is', 'answer')
+        WHERE message_id = ${message.id}
+      `;
+      return {
+        ...record,
+        said: record.said.map((each) =>
+          each === said ? { ...said, message, submittedKind: said.message.kind ?? null } : each,
+        ),
+      };
+    }),
     markUndone: Effect.fn("MailStore.markUndone")(function* (record, messageId, now) {
       yield* sql`UPDATE mailbox_message SET undone_at = ${now} WHERE message_id = ${messageId}`;
       yield* policyQuestions.dropForPolicyAgent(messageId);
@@ -807,7 +830,9 @@ const make = Effect.gen(function* () {
       return {
         ...record,
         said: record.said.map((said) =>
-          said.by === "user" && said.message.id === messageId ? { ...said, arrival } : said,
+          said.by === "user" && said.message.id === messageId
+            ? { ...said, arrival, wait: null }
+            : said,
         ),
       };
     }),

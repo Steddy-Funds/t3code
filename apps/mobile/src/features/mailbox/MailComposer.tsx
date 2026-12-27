@@ -51,6 +51,7 @@ import { useVoiceInputController } from "../voice-input/useVoiceInputController"
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import { useMailCommentSettlement } from "./mailCommentEditor";
 import { MailCommentStrip } from "./MailCommentStrip";
+import { MailSigningBanner } from "./MailSigningBanner";
 import {
   useNotifyLeftBeforeSending,
   useSetSpokenWordsAside,
@@ -307,6 +308,29 @@ export function MailComposer(props: {
             onDismiss={control.dismissNotice}
           />
         ) : null}
+
+        <MailSigningBanner
+          environmentId={mailRef.environmentId}
+          mails={[control.mail]}
+          disabled={
+            sendLocked ||
+            voiceInput.groupBusy ||
+            voiceInput.groupPreparing ||
+            voiceInput.sendPending ||
+            uploading
+          }
+          signing={
+            control.signing === undefined
+              ? undefined
+              : {
+                  ...control.signing,
+                  retry: (unsigned) => {
+                    if (!settleBeforeSend()) return;
+                    control.signing.retry(unsigned);
+                  },
+                }
+          }
+        />
 
         <MailCommentStrip />
 

@@ -13,7 +13,7 @@ import * as Scope from "effect/Scope";
 import { createModelSelection } from "@t3tools/shared/model";
 import { expect } from "vite-plus/test";
 
-import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
+import { CodexSettings, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
@@ -279,6 +279,35 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
               modelSelection: createModelSelection(ProviderInstanceId.make("codex"), selectedModel),
             });
             expect(result.title).toBe("Live title");
+          }),
+      ),
+  );
+
+  it.effect.each([true, false])(
+    "dispatches a mail verdict only when the login lists Luna (%s)",
+    (listed) =>
+      withFakeCodexEnv(
+        {
+          output: JSON.stringify({ transcription: "answer" }),
+          models: [listed ? "gpt-6-luna" : "gpt-5.6-luna", "gpt-6-astra"],
+          defaultModel: "gpt-6-astra",
+          requireArg: "--model gpt-6-luna",
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const request = textGeneration.generateTranscriptionPostProcessing({
+              cwd: process.cwd(),
+              prompt: "Classify the reply.",
+              modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-luna"),
+              requiredDriver: ProviderDriverKind.make("codex"),
+            });
+            if (listed) {
+              expect(yield* request).toEqual({ transcription: "answer" });
+            } else {
+              expect((yield* Effect.flip(request)).detail).toBe(
+                "This Codex login does not list gpt-6-luna.",
+              );
+            }
           }),
       ),
   );

@@ -17,6 +17,8 @@ import {
 import { ChatAttachment, ChatAttachmentId } from "./chatAttachment.ts";
 import {
   FireClientSurface,
+  ImageContextRecord,
+  ViewContextRecord,
   OrchestrationMessageContext,
   QuoteFired,
   ThreadPlace,
@@ -182,6 +184,7 @@ export const FireReceiveInput = Schema.Struct({
   unsigned: Schema.optional(PeerAttestedQuote),
   focus: Schema.optional(TrimmedNonEmptyString),
   chips: Schema.Array(QuotedChipSummary),
+  records: Schema.optional(Schema.Array(Schema.Union([ViewContextRecord, ImageContextRecord]))),
   fired: QuoteFired,
   firedAt: Schema.optional(IsoDateTime),
   pictures: Schema.Array(ChatAttachmentId),

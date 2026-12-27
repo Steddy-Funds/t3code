@@ -118,16 +118,34 @@ describe("double Shift", () => {
     ).toEqual([false, false, true, false, false]);
   });
 
-  it("is on by default and off while SnapShot captures with both Shift keys", () => {
-    expect(isDoubleShiftSearchOn(DEFAULT_CLIENT_SETTINGS)).toBe(true);
-    expect(
-      isDoubleShiftSearchOn({ ...DEFAULT_CLIENT_SETTINGS, doubleShiftSearchEnabled: false }),
-    ).toBe(false);
-    const snapShot = (snapShotEnabled: boolean, snapShotShortcut: SnapShotShortcut) =>
-      isDoubleShiftSearchOn({ ...DEFAULT_CLIENT_SETTINGS, snapShotEnabled, snapShotShortcut });
-    expect(snapShot(true, { kind: "both-shift-keys" })).toBe(false);
-    expect(snapShot(true, { kind: "modifier-pair", modifier: "shift" })).toBe(false);
-    expect(snapShot(true, { kind: "modifier-pair", modifier: "meta" })).toBe(true);
-    expect(snapShot(false, { kind: "both-shift-keys" })).toBe(true);
+  it("reserves both Shift keys for fire and forget even with screenshots and global shortcuts off", () => {
+    expect(isDoubleShiftSearchOn(DEFAULT_CLIENT_SETTINGS)).toBe(false);
+    const local = {
+      ...DEFAULT_CLIENT_SETTINGS,
+      snapShotEnabled: false,
+      fireFromOtherApps: false,
+      fireScreenshot: false,
+    };
+    const searchWith = (snapShotShortcut: SnapShotShortcut) =>
+      isDoubleShiftSearchOn({ ...local, snapShotShortcut });
+    expect(searchWith({ kind: "both-shift-keys" })).toBe(false);
+    expect(searchWith({ kind: "modifier-pair", modifier: "shift" })).toBe(false);
+    expect(searchWith({ kind: "modifier-pair", modifier: "meta" })).toBe(true);
+  });
+
+  it("restores the user's double Shift preference after a different shortcut is saved", () => {
+    const settings = {
+      ...DEFAULT_CLIENT_SETTINGS,
+      snapShotShortcut: {
+        ctrlKey: true,
+        shiftKey: true,
+        key: "2",
+        altKey: false,
+        metaKey: false,
+        modKey: false,
+      },
+    };
+    expect(isDoubleShiftSearchOn(settings)).toBe(true);
+    expect(isDoubleShiftSearchOn({ ...settings, doubleShiftSearchEnabled: false })).toBe(false);
   });
 });

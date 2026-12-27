@@ -81,6 +81,7 @@
       "locked": true
     },
     "favorites": { "value": null, "locked": true },
+    "fire": { "value": { "modelSelection": null }, "locked": true },
     "ghqCloneLayout": { "value": false, "locked": true },
     "githubStarPromptDismissed": { "value": false, "locked": true },
     "guestSharingEnabled": { "value": false, "locked": true },

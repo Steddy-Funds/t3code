@@ -9,30 +9,23 @@ import { useState, type ReactNode } from "react";
 import { MacAccessibilityIcon, MacScreenRecordingIcon } from "../Icons";
 import { CaptureShortcutConfig } from "./CaptureShortcutConfig";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Dialog, DialogDescription } from "../ui/dialog";
-import { WizardSteps, WizardPopup, WizardHeader, WizardPanel, WizardFooter } from "../ui/wizard";
+import { WizardPopup, WizardHeader, WizardPanel, WizardFooter } from "../ui/wizard";
 import {
   captureSetupAccessReady,
   captureSetupBackend,
   captureSetupCheckMessage,
-  captureSetupDesktopName,
   captureSetupInitialStep,
   captureSetupShortcutReady,
   type CaptureSetupStep,
 } from "./SnapShotSetupDialog.logic";
 import { msg, T, useGT, useMessages } from "gt-react";
 
-const SETUP_STEPS = [
-  { id: "access", label: msg({ context: "setup step: capture permissions" })`Access` },
-  { id: "shortcut", label: msg({ context: "setup step: keyboard shortcut" })`Shortcut` },
-] as const;
-
 const GNOME_ACCESS_COPY = {
   "not-installed": {
     title: msg("Install the extension"),
-    description: msg(
-      "The T3 Code GNOME extension lets you capture other windows and bring them into your draft. Sign out once after installing.",
-    ),
+    description: msg("Sign out and back in after installing the T3 Code extension."),
   },
   "restart-required": {
     title: msg("Extension installed"),
@@ -48,26 +41,25 @@ const GNOME_ACCESS_COPY = {
   },
   disabled: {
     title: msg("Enable the extension"),
-    description: msg("Enable T3 Code SnapShots to start capturing windows."),
+    description: msg("Enable the T3 Code extension in GNOME Extensions."),
   },
   enabled: {
     title: msg("Capture is ready"),
-    description: msg("Next, choose your shortcut."),
+    description: null,
   },
   unsupported: {
     title: msg("Automatic capture isn't available"),
-    description: msg("Use Take snapshot from the command palette to choose a window."),
+    description: msg("Choose a window each time you open Fire and forget."),
   },
   error: {
     title: msg("Couldn't set up the extension"),
-    description: msg("Check T3 Code SnapShots in GNOME Extensions, then try again."),
+    description: msg("Check the T3 Code extension in GNOME Extensions, then try again."),
   },
 };
 
 export function SnapShotSetupDialog({
   state,
   initialStep,
-  wasEnabled,
   includeAccessibility,
   busy: actionBusy,
   error,
@@ -80,11 +72,9 @@ export function SnapShotSetupDialog({
   onAction,
   onRefresh,
   onClose,
-  onLeaveStep,
 }: {
   state: DesktopSnapShotState;
   initialStep: CaptureSetupStep;
-  wasEnabled: boolean;
   includeAccessibility: boolean;
   busy: boolean;
   error: string | null;
@@ -96,19 +86,17 @@ export function SnapShotSetupDialog({
   onEnable: () => Promise<boolean>;
   onAction: (action: DesktopSnapShotSetupAction) => Promise<void>;
   onRefresh: () => Promise<DesktopSnapShotState | undefined>;
-  onClose: (completed: boolean) => Promise<void>;
-  onLeaveStep: () => void;
+  onClose: () => void;
 }) {
   const messages = useMessages();
   const gt = useGT();
-  const [step, setStep] = useState(() => captureSetupInitialStep(state, initialStep));
+  const step = captureSetupInitialStep(state, initialStep);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState(false);
   const [configBusy, setConfigBusy] = useState(false);
   const busy = actionBusy || checking || configBusy;
   const backend = captureSetupBackend(state);
   const configShortcut = backend === "niri" || backend === "hyprland";
-  const desktop = captureSetupDesktopName(state);
   const extension = state.gnomeExtension;
   const helper = backend === "hyprland" ? state.hyprlandHelper : state.kdeHelper;
   const helperBackend = backend === "kde" || backend === "hyprland";
@@ -133,11 +121,6 @@ export function SnapShotSetupDialog({
   const shortcutReady = captureSetupShortcutReady(state, shortcutChanged);
   const install = extension?.status === "not-installed" || extension?.status === "update-required";
   const enable = extension?.status === "disabled";
-  const changeStep = (next: CaptureSetupStep) => {
-    onLeaveStep();
-    setChecked(false);
-    setStep(next);
-  };
   const checkAgain = async () => {
     if (busy) return;
     setChecking(true);
@@ -149,7 +132,7 @@ export function SnapShotSetupDialog({
     state.message && !macPermissions
       ? {
           title: gt`Let's try that again`,
-          description: gt`Couldn't check snapshots. Try again to continue.`,
+          description: gt`Couldn't check screenshot access. Try again.`,
         }
       : backend === "gnome" && extension
         ? extension.status === "enabled" && !accessReady
@@ -159,13 +142,16 @@ export function SnapShotSetupDialog({
             }
           : {
               title: messages(GNOME_ACCESS_COPY[extension.status].title),
-              description: messages(GNOME_ACCESS_COPY[extension.status].description),
+              description:
+                extension.status === "enabled"
+                  ? null
+                  : messages(GNOME_ACCESS_COPY[extension.status].description),
             }
         : helperBackend
           ? helper?.status === "ready"
             ? {
                 title: gt`Capture is ready`,
-                description: gt`Next, choose your shortcut.`,
+                description: null,
               }
             : helper?.status === "error"
               ? {
@@ -176,13 +162,13 @@ export function SnapShotSetupDialog({
                   title:
                     helper?.status === "update-required"
                       ? gt`Update the capture helper`
-                      : gt`Allow snapshots`,
-                  description: gt`T3 Code's capture helper lets you capture other apps and return to your draft. It's included with T3 Code.`,
+                      : gt`Allow screenshots`,
+                  description: gt`Install the bundled helper to take screenshots of other apps.`,
                 }
           : backend === "niri"
             ? {
                 title: gt`Capture is ready`,
-                description: gt`Next, choose your shortcut.`,
+                description: null,
               }
             : backend === "picker"
               ? {
@@ -190,29 +176,24 @@ export function SnapShotSetupDialog({
                   description: gt`Your desktop doesn't support automatic capture. You'll choose the window to capture instead.`,
                 }
               : {
-                  title: gt`Allow snapshots`,
+                  title:
+                    macPermissions?.screenRecording && !macPermissionsReady
+                      ? gt`Include app text`
+                      : gt`Allow screenshots`,
                   description:
                     backend === "portal"
                       ? gt`Your desktop may ask for permission when you first capture.`
                       : macPermissions
                         ? macPermissionsReady
-                          ? gt`Test a snapshot of the current window. If macOS asks to bypass its window picker, choose Allow. The test image is discarded.`
-                          : gt`Allow each permission, then continue.`
+                          ? gt`If macOS asks to bypass its window picker, choose Allow.`
+                          : null
                         : gt`Allow access when prompted to start capturing windows.`,
                 };
-  const title = step === "access" ? accessCopy.title : gt`Choose your shortcut`;
-  const description =
-    step === "access"
-      ? accessCopy.description
-      : configShortcut
-        ? gt`Click the shortcut, then press the keys you want.`
-        : state.mode === "portal"
-          ? gt`Choose your keys, then approve the permission prompt if asked.`
-          : gt`Use both Shift keys, or record a different shortcut.`;
+  const title = step === "access" ? accessCopy.title : gt`Shortcut for other apps`;
+  const description = step === "access" ? accessCopy.description : null;
   const canDisableExtension =
     step === "access" && backend === "gnome" && extension?.status === "enabled";
   const canRemoveHelper = step === "access" && helperBackend && helper?.status !== "not-installed";
-  const stepIndex = SETUP_STEPS.findIndex(({ id }) => id === step);
   const details = [
     ...new Set(
       [
@@ -235,29 +216,14 @@ export function SnapShotSetupDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) void onClose(false);
+        if (!open && !busy) onClose();
       }}
     >
       <WizardPopup showCloseButton={!busy}>
-        <WizardHeader
-          title={desktop ? gt`Set up snapshots for ${{ desktop }}` : gt`Set up snapshots`}
-        >
-          <WizardSteps
-            steps={SETUP_STEPS.map((item) => messages(item.label))}
-            currentStep={stepIndex}
-            isStepDisabled={(index) => busy || index > stepIndex}
-            onStepChange={(index) => {
-              const next = SETUP_STEPS[index];
-              if (next && next.id !== step) changeStep(next.id);
-            }}
-          />
-        </WizardHeader>
+        <WizardHeader title={title} />
         <WizardPanel>
           <div className="space-y-4 text-sm">
-            <div className="space-y-2" aria-live="polite">
-              <h3 className="flex items-center gap-2 font-medium">{title}</h3>
-              <DialogDescription>{description}</DialogDescription>
-            </div>
+            {description ? <DialogDescription>{description}</DialogDescription> : null}
             {step === "access" ? (
               <>
                 <p
@@ -277,17 +243,15 @@ export function SnapShotSetupDialog({
                         id: "screenRecording",
                         icon: <MacScreenRecordingIcon className="size-8 shrink-0 drop-shadow-sm" />,
                         title: gt`Screen Recording`,
-                        description: gt`Capture the window you're using.`,
                         granted: macPermissions.screenRecording,
                         onAllow: () => void onAction("allow-screen-recording"),
                       },
                       {
                         id: "accessibility",
                         icon: <MacAccessibilityIcon className="size-8 shrink-0 drop-shadow-sm" />,
-                        title: gt`Accessibility`,
-                        description: includeAccessibility
-                          ? gt`Include text and controls from the captured app.`
-                          : gt`Optional. Include text and controls from the captured app.`,
+                        title: includeAccessibility
+                          ? gt`Accessibility`
+                          : gt`Accessibility (optional)`,
                         granted: macPermissions.accessibility,
                         onAllow: () => void onAction("allow-accessibility"),
                       },
@@ -313,10 +277,10 @@ export function SnapShotSetupDialog({
             ) : configShortcut ? (
               <CaptureShortcutConfig
                 state={state}
-                disabled={actionBusy || checking || !accessReady}
+                disabled={actionBusy || checking}
                 onBusyChange={setConfigBusy}
                 onSaved={onRefresh}
-                onComplete={() => onClose(true)}
+                onComplete={async () => onClose()}
               />
             ) : (
               <div className="space-y-3">
@@ -342,11 +306,6 @@ export function SnapShotSetupDialog({
                 ) : null}
               </div>
             )}
-            {step === "shortcut" && !accessReady ? (
-              <p role="alert" className="text-destructive">
-                <T>Capture needs attention. Go back to check access.</T>
-              </p>
-            ) : null}
             {error ? (
               <p role="alert" className="text-destructive">
                 <T>Couldn't finish this step. Try again or check Advanced for help.</T>
@@ -390,13 +349,8 @@ export function SnapShotSetupDialog({
           </div>
         </WizardPanel>
         <WizardFooter>
-          {step !== "access" ? (
-            <Button variant="ghost" disabled={busy} onClick={() => changeStep("access")}>
-              <T>Back</T>
-            </Button>
-          ) : null}
-          <Button variant="ghost" disabled={busy} onClick={() => void onClose(false)}>
-            {wasEnabled ? gt`Close` : gt`Finish later`}
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
+            <T>Close</T>
           </Button>
           {step === "access" ? (
             helperBackend && !accessReady && helper?.status !== "ready" ? (
@@ -446,34 +400,44 @@ export function SnapShotSetupDialog({
                         : gt`Check again`}
               </Button>
             ) : (
-              <PermissionContinueButton
-                ready={macPermissionsReady}
-                busy={busy}
-                onClick={async () => {
-                  if (await onEnable()) changeStep("shortcut");
-                }}
+              <SharedTooltipTrigger
+                render={
+                  <span className="inline-flex" tabIndex={macPermissionsReady ? undefined : 0} />
+                }
+                disabled={macPermissionsReady}
+                label={
+                  macPermissions?.screenRecording
+                    ? gt`Allow Accessibility to test with app text.`
+                    : gt`Allow Screen Recording to test a screenshot.`
+                }
               >
-                {busy
-                  ? gt`Working…`
-                  : macPermissions
-                    ? gt`Test capture and continue`
-                    : backend === "direct"
-                      ? gt`Allow capture`
-                      : !accessReady && !macPermissions
-                        ? gt`Try again`
-                        : gt`Continue`}
-              </PermissionContinueButton>
+                <PermissionContinueButton
+                  ready={macPermissionsReady}
+                  busy={busy}
+                  onClick={async () => {
+                    if (await onEnable()) onClose();
+                  }}
+                >
+                  {busy
+                    ? gt`Working…`
+                    : macPermissions
+                      ? gt`Test screenshot`
+                      : backend === "direct"
+                        ? gt`Allow capture`
+                        : !accessReady && !macPermissions
+                          ? gt`Try again`
+                          : gt`Done`}
+                </PermissionContinueButton>
+              </SharedTooltipTrigger>
             )
           ) : !configShortcut ? (
             <Button
-              disabled={
-                busy || !accessReady || (shortcutChanged ? !canSaveShortcut : !shortcutReady)
-              }
+              disabled={busy || (shortcutChanged ? !canSaveShortcut : !shortcutReady)}
               onClick={async () => {
-                if (!shortcutChanged || (await onSaveShortcut())) await onClose(true);
+                if (!shortcutChanged || (await onSaveShortcut())) onClose();
               }}
             >
-              {busy ? gt`Saving…` : shortcutChanged ? gt`Save and finish` : gt`Done`}
+              {busy ? gt`Saving…` : shortcutChanged ? gt`Save` : gt`Done`}
             </Button>
           ) : null}
         </WizardFooter>

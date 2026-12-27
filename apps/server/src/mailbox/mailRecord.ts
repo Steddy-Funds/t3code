@@ -20,6 +20,7 @@ import {
   type MailOrigin,
   type MailReply,
   type MailReplyDraft,
+  type MailReplyKind,
   MailSaid,
   type MailSummary,
   MailWaitingReply,
@@ -31,7 +32,7 @@ import {
   type ThreadId,
   withoutPrediction,
 } from "@t3tools/contracts";
-import { saysNothing } from "@t3tools/shared/mailReplySignedText";
+import { replyForSender, saysNothing } from "@t3tools/shared/mailReplySignedText";
 import * as Schema from "effect/Schema";
 
 import {
@@ -50,6 +51,7 @@ export interface AgentSaid {
 export interface UserSaid {
   readonly by: "user";
   readonly message: MailUserMessage;
+  readonly submittedKind?: MailReplyKind | null;
   readonly deliverAfter: IsoDateTime;
   readonly handedOutAt: IsoDateTime | null;
   readonly undoneAt: IsoDateTime | null;
@@ -96,8 +98,6 @@ export interface MailRecord {
   readonly said: ReadonlyArray<Said>;
 }
 
-export const isMoney = ({ envelope }: Pick<MailRecord, "envelope">) => mailIsMoney(envelope.draft);
-
 export const senderKindOf = ({ envelope, origin }: MailRecord) => {
   const claimed = envelope.from.origin;
   return claimed === "t3" && origin.arrivedOver.via === "link" ? "internal" : claimed;
@@ -115,6 +115,7 @@ export const admitted = (record: MailRecord, now: IsoDateTime) => ({
 
 export const MailRowSummary = Schema.Struct({
   waitingReply: Schema.optionalKey(MailWaitingReply),
+  waitingOnAgent: Schema.optionalKey(IsoDateTime),
   kind: MailKind,
   title: Schema.String,
   questionCount: NonNegativeInt,
@@ -207,6 +208,31 @@ export const userSaidWith = ({ said }: Pick<MailRecord, "said">, id: MailMessage
 export const isPastUndo = (said: UserSaid, now: IsoDateTime) =>
   said.handedOutAt !== null || said.deliverAfter <= now;
 
+export const waitingOnAgent = ({
+  said,
+  policyQuestion,
+}: Pick<MailRecord, "said" | "policyQuestion">) => {
+  const last = said.findLast(
+    (each) =>
+      each.by === "agent" ||
+      (each.undoneAt === null &&
+        replyForSender(each.message.reply, policyQuestion?.question.id ?? null) !== null),
+  );
+  return last?.by === "user" &&
+    last.message.kind?.is === "chat" &&
+    last.message.bundle === undefined &&
+    last.wait?.reason !== "signed_only" &&
+    !(last.arrival?.reached === "nobody" && last.arrival.reason === "thread_deleted") &&
+    last.arrival?.reached !== "moved_thread"
+    ? last.message.at
+    : undefined;
+};
+
+export const mayShareRow = (record: MailRecord) =>
+  !mailIsMoney(record.envelope.draft) &&
+  senderKindOf(record) !== "t3" &&
+  waitingOnAgent(record) === undefined;
+
 export const draftWithoutClick = (
   reply: MailReply,
   savedAt: IsoDateTime,
@@ -222,8 +248,10 @@ export const rowSummaryOf = (
   >,
 ): typeof MailRowSummary.Type => {
   const { kind, title, risk, amount } = record.envelope.draft;
+  const waitingSince = waitingOnAgent(record);
   return {
     kind,
+    ...(waitingSince === undefined ? {} : { waitingOnAgent: waitingSince }),
     ...(record.waitingReply === null
       ? {}
       : { waitingReply: { id: record.waitingReply.id, deliverAt: record.waitingReply.deliverAt } }),
@@ -254,7 +282,7 @@ export const mailSummaryOf = ({
   opened,
   origin,
   sentAt,
-  summary,
+  summary: { waitingOnAgent, ...summary },
 }: Pick<MailRecord, "id" | "revision" | "standing" | "queuedAt" | "opened" | "origin"> & {
   readonly sentAt: IsoDateTime;
   readonly summary: typeof MailRowSummary.Type;
@@ -268,7 +296,10 @@ export const mailSummaryOf = ({
     sentAt,
     opened,
     ...summary,
-    status,
+    status:
+      status.state === "open" && waitingOnAgent !== undefined
+        ? { ...status, waitingOnAgent }
+        : status,
     ...(standing.state === "open" && standing.broughtBack ? { broughtBack: true } : {}),
     ...(queuedAt === null ? {} : { queuedAt }),
   };
@@ -336,6 +367,7 @@ export const mailDetailOf = (
   const returnedWith = returnedWithOf(standing);
   return {
     ...shown,
+    supportsReplyKind: true,
     ...(icon === undefined ? {} : { icon }),
     originalTitle: title,
     ...(record.policyQuestion === null

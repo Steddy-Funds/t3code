@@ -1,3 +1,6 @@
+import { FireAttentionRow } from "~/fire/list/FireAttentionRow";
+import { FireShelf } from "~/fire/list/FireShelf";
+import { useFireShelf } from "~/fire/list/useFireShelf";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -645,11 +648,13 @@ function useSidebarThreads(input: {
   } = partition;
   const workingThreads = forkShelves.sortWorking(partition.workingThreads);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
+  const scopes = resolveOlderSettledScopes({
+    environmentIds: [...serverConfigs.keys()],
+    scopedProjectKeys,
+  });
+  const fireShelf = useFireShelf(scopes);
   const olderSettledShelf = useOlderSettledShelf({
-    scopes: resolveOlderSettledScopes({
-      environmentIds: [...serverConfigs.keys()],
-      scopedProjectKeys,
-    }),
+    scopes,
     expanded: settledShelfExpanded || createdView.active,
     visibleCount: createdView.active ? createdView.visibleCount : settledVisibleCount,
     createdView: createdView.active,
@@ -770,6 +775,7 @@ function useSidebarThreads(input: {
     settledVisibleCount,
     settledCount,
     olderSettledShelf,
+    fireShelf,
     olderSettledFailed,
     hiddenSettledCount,
     showMoreSettled: () =>
@@ -1562,6 +1568,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledVisibleCount,
     settledCount,
     olderSettledShelf,
+    fireShelf,
     olderSettledFailed,
     hiddenSettledCount,
     showMoreSettled,
@@ -2563,6 +2570,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showThreadList &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
+    fireShelf.items.length === 0 &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
     (settledCount === 0 || scopedProjectGroups.length > 0);
@@ -3931,6 +3939,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               if (showRecentSearches) setSearchHighlightKey(null);
             }}
           >
+            <FireAttentionRow />
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
               projectScope={
@@ -4210,7 +4219,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   className={cn(
                     "relative flex flex-col gap-px",
                     // The created view's days follow the pinned section instead of the shelves.
-                    sidebarListItems.length > 0 && !createdView.active && "flex-1",
+                    (sidebarListItems.length > 0 || fireShelf.items.length > 0) &&
+                      !createdView.active &&
+                      "flex-1",
                     actionSweep !== null && "**:pointer-events-none",
                     // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
                     // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.
@@ -4707,6 +4718,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )}`}
                       </button>
                     </li>
+                  ) : null}
+                  {!createdView.active ? (
+                    <FireShelf
+                      shelf={fireShelf}
+                      first={firstShelfMarker === undefined}
+                      routeKey={routeRowThreadKey}
+                      onOpen={navigateToThread}
+                    />
                   ) : null}
                 </ul>
               </SidebarSortableContext>

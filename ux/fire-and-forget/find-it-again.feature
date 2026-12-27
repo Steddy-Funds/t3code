@@ -4,6 +4,36 @@ Feature: Find a fired message again
 
   Sources: REQUEST.md, its lines as intent-<line>; the wireframes, groups find, section and keys; DESIGN.md v7
   Approved: 2026-12-26, "Go — start building"
+  Code: apps/web/src/components/CommandPalette.tsx
+  Code: apps/web/src/components/CommandPalette.logic.ts
+  Code: apps/web/src/components/CommandPaletteThreadItems.tsx
+  Code: apps/web/src/components/Sidebar.tsx
+  Code: apps/web/src/components/Sidebar.logic.ts
+  Code: apps/web/src/components/mailbox/SidebarMailPane.tsx
+  Code: apps/web/src/components/BackgroundThreadAnnouncer.tsx
+  Code: apps/web/src/components/ThreadNotificationCoordinator.tsx
+  Code: apps/web/src/components/recentThreads/RecentThreadSwitcher.tsx
+  Code: apps/web/src/fire/list/index.ts
+  Code: apps/web/src/fire/list/FireAttentionRow.tsx
+  Code: apps/web/src/fire/list/FireShelf.tsx
+  Code: apps/web/src/fire/list/FiredMessagesList.tsx
+  Code: apps/web/src/fire/list/LocalFireRow.tsx
+  Code: apps/web/src/fire/list/attention.ts
+  Code: apps/web/src/fire/list/outboxAdapter.ts
+  Code: apps/web/src/fire/list/useFireShelf.ts
+  Code: apps/web/src/fire/results/MoveFire.tsx
+  Code: apps/web/src/fire/results/useFireTarget.ts
+  Code: packages/client-runtime/src/fire/firePresentation.ts
+  Code: packages/client-runtime/src/state/fire-shelf.ts
+  Code: packages/client-runtime/src/state/olderSettledThreads.ts
+  Code: packages/client-runtime/src/state/pinChips.ts
+  Code: packages/client-runtime/src/state/threadList.ts
+  Code: packages/client-runtime/src/state/threadSelection.ts
+  Code: packages/client-runtime/src/state/threadStatus.ts
+  Code: apps/mobile/src/features/fire-and-forget/FireDelivery.tsx
+  Code: apps/mobile/src/features/fire-and-forget/FireShelfRow.tsx
+  Code: apps/mobile/src/features/fire-and-forget/useFireShelf.ts
+  Code: apps/mobile/src/features/threads/ThreadNavigationSidebar.tsx
 
   Background:
     Given "The photo picker should remember the last album." went to "Photo upload"

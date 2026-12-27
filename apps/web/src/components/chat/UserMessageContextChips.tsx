@@ -56,6 +56,7 @@ import {
   reviewCommentContextLabel,
 } from "~/lib/composerContextRecords";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { FireViewChip } from "~/fire/results/FireViewChip";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextChip";
 import { createContextPresentationRegistry } from "../contextPresentationRegistry";
 import type { ChatMarkdownContextReference } from "../ChatMarkdown";
@@ -386,7 +387,12 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
   handlers: [
     {
       kind: "view",
-      render: (_record, context) => <UnavailableUserMessageContextChip {...context} />,
+      render: (record, context) =>
+        record.kind === "view" ? (
+          <FireViewChip view={record} copyMarkdown={context.copyMarkdown} />
+        ) : (
+          <UnavailableUserMessageContextChip {...context} />
+        ),
     },
     {
       kind: "mention",

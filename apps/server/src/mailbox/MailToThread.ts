@@ -1,10 +1,9 @@
 import {
   CommandId,
-  type MailAgentMessage,
   type MailArrival,
   type MailId,
   type MailMessageId,
-  type MailReply,
+  mailReplyHasWords,
   type MailUserMessage,
   type MailWait,
   MessageId,
@@ -20,7 +19,14 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { forkParked } from "../serverActivation.ts";
 import * as UserClock from "../userClock/UserClock.ts";
 import { keepDelivering } from "./deliveryLoop.ts";
-import { clickedAction, MAIL_REPLY_ID, mailReplyMessage } from "./mailReplyMessage.ts";
+import {
+  clickedAction,
+  isMailChat,
+  MAIL_REPLY_ID,
+  mailReplyMessage,
+  type MailReplyMessageInput,
+  openChats,
+} from "./mailReplyMessage.ts";
 import { mailReturnedMessage } from "./mailReturnedMessage.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 import * as ReplyAttachments from "./ReplyAttachments.ts";
@@ -52,8 +58,8 @@ const answersUnknownMessage = (
 
 const saidBefore = (said: ReadonlyArray<OutboxStore.OutboxSaid>, { seq }: MailUserMessage) =>
   said
-    .flatMap<MailAgentMessage | MailUserMessage>((each) => {
-      if (each.by === "user") return [each.message];
+    .flatMap<MailReplyMessageInput["earlier"][number]>((each) => {
+      if (each.by === "user") return [{ ...each.message, answered: each.answered }];
       return each.seq === null ? [] : [{ ...each.message, seq: each.seq }];
     })
     .filter((each) => each.seq < seq);
@@ -93,16 +99,17 @@ const messageFrom = (
 const whatWasAnswered = (mail: OutboxStore.OutgoingMail) =>
   isFromT3(mail) ? "a mail that T3 Code sent about this thread" : "a mail that this thread sent";
 
-const hasWords = ({ text, comments, answers }: MailReply) =>
-  text.trim() !== "" ||
-  comments.length > 0 ||
-  Object.values(answers).some((answer) => "typed" in answer);
-
 const awaitsAnAnswer = (
   mail: OutboxStore.OutgoingMail,
   { message }: OutboxStore.ReceivedSaid,
   { reached }: MailArrival,
-) => reached === "thread" && !isFromT3(mail) && hasWords(message.reply);
+  said: ReadonlyArray<OutboxStore.OutboxSaid>,
+) =>
+  reached === "thread" &&
+  !isFromT3(mail) &&
+  (mailReplyHasWords(message.reply) ||
+    isMailChat(message) ||
+    openChats(saidBefore(said, message)).length > 0);
 
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;
@@ -326,7 +333,9 @@ const make = Effect.gen(function* () {
         .recordArrival(next.id, arrival)
         .pipe(
           Effect.andThen(
-            awaitsAnAnswer(mail, next, arrival) ? store.awaitTurn(mailId, next.id) : Effect.void,
+            awaitsAnAnswer(mail, next, arrival, said)
+              ? store.awaitTurn(mailId, next.id)
+              : Effect.void,
           ),
           store.change("toThread.recordArrival"),
         );

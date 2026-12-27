@@ -156,6 +156,7 @@ export function canMarkThreadUnread(
     run?.completedAt != null &&
     run.status !== "interrupted" &&
     run.status !== "cancelled" &&
+    thread.source.fired === undefined &&
     thread.source.latestRunQuiet !== true &&
     threadRuntimeCanArchive(thread.runtime)
   );

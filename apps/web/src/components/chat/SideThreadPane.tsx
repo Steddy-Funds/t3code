@@ -148,15 +148,16 @@ export default function SideThreadPane(props: {
 }) {
   const { parentRef, surface } = props;
   const { threadId } = surface;
+  const environmentId = surface.environmentId ?? parentRef.environmentId;
   const gt = useGT();
   const m = useMessages();
-  const threadRef = scopeThreadRef(parentRef.environmentId, threadId);
+  const threadRef = scopeThreadRef(environmentId, threadId);
   const poppedOut = useThreadPopout(threadRef) !== undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the parent panel as host in the panel store, and closes this side chat's find with its pane
   useEffect(() => {
     // A popped-out thread is not shown here, so its panel actions stay its own.
     if (poppedOut) return;
-    const ref = scopeThreadRef(parentRef.environmentId, threadId);
+    const ref = scopeThreadRef(environmentId, threadId);
     const unhost = hostRightPanel(ref, parentRef);
     return () => {
       unhost();
@@ -165,14 +166,14 @@ export default function SideThreadPane(props: {
         if (rightPanelHostRef(ref) === ref) closeThreadFindIn(scopedThreadKey(ref));
       });
     };
-  }, [parentRef, poppedOut, threadId]);
+  }, [environmentId, parentRef, poppedOut, threadId]);
   const shell = useQuietThreadShell(threadRef);
   const bootstrapComplete = isThreadRouteSnapshotAuthoritative(
-    useEnvironmentShellStatus(parentRef.environmentId),
+    useEnvironmentShellStatus(environmentId),
   );
   // The shell can leave an idle subagent out, so its own detail says whether it still exists.
   const unlistedDetail = useEnvironmentThread(
-    shell === null ? parentRef.environmentId : null,
+    shell === null ? environmentId : null,
     shell === null ? threadId : null,
   );
   useOpenThreadFamily(threadRef, bootstrapComplete && shell === null);
@@ -189,22 +190,22 @@ export default function SideThreadPane(props: {
     unlistedDetail.error,
   );
   const projection = useQuietThreadProjection(threadRef)?.projection;
-  const providers = useAtomValue(providersIgnoringCheckedAtAtom(parentRef.environmentId));
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const thread = shell ?? projection?.thread ?? null;
   // `EnvironmentThreadShell` omits `creationSource`; read the underlying wire shell or projection thread.
   const threadMeta = shell?.source ?? projection?.thread ?? null;
   const ownerParentId = thread?.lineage.parentThreadId ?? null;
   const ownerParentRef =
     ownerParentId !== null && ownerParentId !== threadId
-      ? scopeThreadRef(parentRef.environmentId, ownerParentId)
+      ? scopeThreadRef(environmentId, ownerParentId)
       : parentRef;
   const ownerParentProjection = useQuietThreadProjection(ownerParentRef)?.projection;
-  // A tab opens for side chats and subagents only, so an unloaded one is still one of them.
-  const kind = sideThreadKindOf(threadMeta) ?? "subagent";
+  const kind =
+    surface.environmentId !== undefined ? "thread" : (sideThreadKindOf(threadMeta) ?? "subagent");
   const isSideChat = kind === "side-chat";
-  const canOperate = useEnvironmentScope(parentRef.environmentId, AuthOrchestrationOperateScope);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateWorkflow = useAtomValue(
-    orchestrationEnvironment.stopWorkflow.permissionAtom(parentRef.environmentId),
+    orchestrationEnvironment.stopWorkflow.permissionAtom(environmentId),
   );
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
@@ -248,7 +249,7 @@ export default function SideThreadPane(props: {
     }
     setDeleting(true);
     const result = await deleteThread({
-      environmentId: parentRef.environmentId,
+      environmentId: environmentId,
       input: { threadId },
     });
     setDeleting(false);
@@ -271,24 +272,26 @@ export default function SideThreadPane(props: {
     }
   };
 
-  const matchedSubagent = isSideChat
-    ? undefined
-    : selectLatestSubagentsByChildThread(ownerParentProjection?.subagents ?? []).get(threadId);
+  const matchedSubagent =
+    kind !== "subagent"
+      ? undefined
+      : selectLatestSubagentsByChildThread(ownerParentProjection?.subagents ?? []).get(threadId);
   const timingSource = shell?.source ?? projectionToTimingSource(projection);
   const reconciledSubagent =
     matchedSubagent === undefined
       ? null
       : reconcileProjectedSubagentWithShell(matchedSubagent, timingSource);
-  const subagentStatus = isSideChat
-    ? null
-    : reconciledSubagent !== null
-      ? normalizeSubagentStatus(reconciledSubagent.status)
-      : timingSource !== null
-        ? normalizeSubagentStatus(
-            timingSource.activityRunStatus ??
-              (timingSource.status === "queued" ? "pending" : timingSource.status),
-          )
-        : null;
+  const subagentStatus =
+    kind !== "subagent"
+      ? null
+      : reconciledSubagent !== null
+        ? normalizeSubagentStatus(reconciledSubagent.status)
+        : timingSource !== null
+          ? normalizeSubagentStatus(
+              timingSource.activityRunStatus ??
+                (timingSource.status === "queued" ? "pending" : timingSource.status),
+            )
+          : null;
   const subagentRunning = subagentStatus !== null && isOrchestrationV2WorkActive(subagentStatus);
   const subagentProviderInstanceId =
     thread?.modelSelection.instanceId ?? matchedSubagent?.providerInstanceId;
@@ -296,16 +299,17 @@ export default function SideThreadPane(props: {
     (entry) => entry.instanceId === subagentProviderInstanceId,
   );
   const subagentDriver = subagentProvider?.driver ?? matchedSubagent?.driver;
-  const stopTarget = isSideChat
-    ? null
-    : resolvePanelSubagentStopTarget({
-        subagent: matchedSubagent,
-        childThreadId: threadId,
-        childThread: threadMeta,
-        active: subagentRunning,
-        canOperate,
-        canOperateWorkflow,
-      });
+  const stopTarget =
+    kind !== "subagent"
+      ? null
+      : resolvePanelSubagentStopTarget({
+          subagent: matchedSubagent,
+          childThreadId: threadId,
+          childThread: threadMeta,
+          active: subagentRunning,
+          canOperate,
+          canOperateWorkflow,
+        });
 
   const stopSubagent = async () => {
     if (stopTarget === null || stopping) return;
@@ -313,10 +317,10 @@ export default function SideThreadPane(props: {
     const result =
       stopTarget.kind === "workflow"
         ? await stopWorkflowCommand({
-            environmentId: parentRef.environmentId,
+            environmentId: environmentId,
             input: stopTarget.input,
           })
-        : await interruptTurn({ environmentId: parentRef.environmentId, input: stopTarget.input });
+        : await interruptTurn({ environmentId: environmentId, input: stopTarget.input });
     setStopping(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({
@@ -362,7 +366,13 @@ export default function SideThreadPane(props: {
       data-testid="side-thread-pane"
       className="flex h-full min-h-0 flex-col"
     >
-      {isSideChat ? (
+      {kind === "thread" ? (
+        <SubagentPaneHeader
+          title={thread?.title ?? gt`Thread`}
+          onOpenInMainView={props.onOpenInMainView}
+          onClose={props.onClose}
+        />
+      ) : isSideChat ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
           <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
             {title}
@@ -493,7 +503,7 @@ export default function SideThreadPane(props: {
         <BackgroundThreadContext value>
           <ComposerHandleContext value={null}>
             <ChatView
-              environmentId={parentRef.environmentId}
+              environmentId={environmentId}
               threadId={threadId}
               routeKind="server"
               embedded={props.parentPanel}

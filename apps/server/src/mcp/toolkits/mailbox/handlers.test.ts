@@ -225,10 +225,11 @@ it("advertises card shapes once and still validates cards on replies", () => {
 });
 
 it.layer(NodeServices.layer)("mail tools", (it) => {
-  it.effect("a timed reply keeps the offset and reports the mailbox that accepted it", () =>
+  it.effect("names the mailbox and shows the reply time on the user's clock", () =>
     Effect.gen(function* () {
       const deliverAt = "2026-12-28T13:00:00.000Z";
       const { call } = yield* harness({
+        timeZone: "America/Chicago",
         outbox: {
           reply: ({ said, waitForMailbox }) => {
             expect(said).toEqual({ body: "Still a good time?", deliverAt });
@@ -249,7 +250,9 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       } as const;
       expect(yield* call("t3_mail", reply)).toMatchObject({
         mail: { mailbox: "Desk", status: { state: "waiting", atMailbox: true, deliverAt } },
-        next: expect.stringContaining("Desk"),
+        next: expect.stringContaining(
+          "Desk holds this reply until 2026-12-28T07:00:00.000-06:00[America/Chicago]",
+        ),
       });
     }),
   );

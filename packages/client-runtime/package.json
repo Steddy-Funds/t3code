@@ -1117,6 +1117,14 @@
       "types": "./src/state/codeIntel.ts",
       "default": "./src/state/codeIntel.ts"
     },
+    "./state/fire-shelf": {
+      "types": "./src/state/fire-shelf.ts",
+      "default": "./src/state/fire-shelf.ts"
+    },
+    "./fire/presentation": {
+      "types": "./src/fire/firePresentation.ts",
+      "default": "./src/fire/firePresentation.ts"
+    },
     "./state/thread-shelves": {
       "types": "./src/state/threadShelves.ts",
       "default": "./src/state/threadShelves.ts"

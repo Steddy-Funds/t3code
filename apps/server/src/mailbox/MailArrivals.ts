@@ -46,6 +46,7 @@ import {
   senderKindOf,
   standsStill,
   userSaidWith,
+  waitingOnAgent,
 } from "./mailRecord.ts";
 import * as MailStore from "./MailStore.ts";
 
@@ -223,14 +224,23 @@ const make = Effect.gen(function* () {
     if (said === undefined || said.arrival !== null) return;
     const recorded = yield* store.recordArrival(record, messageId, arrival);
     const { standing } = record;
+    const endedChat =
+      standing.state === "open" &&
+      waitingOnAgent(record) !== undefined &&
+      waitingOnAgent(recorded) === undefined;
     const comesBack =
       isThreadGone(arrival) &&
       !record.said.some((each) => each.by === "user" && isThreadGone(each.arrival)) &&
-      (standing.state === "held" || standing.state === "closed") &&
-      standing.outcome === "answered";
+      (((standing.state === "held" || standing.state === "closed") &&
+        standing.outcome === "answered") ||
+        endedChat);
     yield* store.update(
       recorded,
-      comesBack ? { standing: { state: "open" }, queuedAt: now, opened: false } : {},
+      comesBack
+        ? { standing: { state: "open" }, queuedAt: now, opened: false }
+        : endedChat && arrival.reached === "moved_thread"
+          ? { standing: { state: "closed", outcome: "answered", closedAt: now } }
+          : {},
       now,
     );
     yield* store.event(mailId, "delivered", now, { messageId });
@@ -242,9 +252,11 @@ const make = Effect.gen(function* () {
     now: IsoDateTime,
   ) {
     const record = yield* loadWithKey(mailId, keyHash, now);
-    if (userSaidWith(record, messageId)?.arrival !== null) return;
+    const held = userSaidWith(record, messageId);
+    if (held?.arrival !== null) return;
     yield* store.recordWait(messageId, wait);
-    yield* store.update(record, {}, now);
+    const said = record.said.map((each) => (each === held ? { ...held, wait } : each));
+    yield* store.update({ ...record, said }, {}, now);
   });
 
   const handOut = Effect.fn("MailArrivals.handOut")(function* (

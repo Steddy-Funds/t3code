@@ -252,6 +252,7 @@ export interface CommandPaletteItem {
   readonly timestamp?: string;
   /** Thread rows rank by this, with use history, instead of by `searchTerms`. */
   readonly threadSearch?: ThreadSearchSubject;
+  readonly fired?: boolean;
   readonly threadRef?: ScopedThreadRef;
   /** Shown in place of the description when the match is not in the title. */
   readonly matchHint?: SearchMatchHint;
@@ -497,6 +498,7 @@ export type BuildThreadActionItemsThread = Pick<
       | "pinnedAt"
     >
   > & {
+    readonly source?: Pick<SidebarThreadSummary["source"], "fired">;
     updatedAt: string;
   };
 
@@ -506,6 +508,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
     activeThread?: Pick<Thread, "environmentId" | "id">;
     projectByKey: ReadonlyMap<string, Pick<Project, "title"> & { readonly isScratch?: boolean }>;
     icon: ReactNode;
+    firedIcon?: ReactNode;
     renderLeadingContent?: (thread: TThread) => ReactNode;
     renderTrailingContent?: (thread: TThread) => ReactNode;
     renderDescription?: (thread: TThread, meta: { projectTitle: string | undefined }) => ReactNode;
@@ -537,8 +540,9 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
       descriptionParts.push(resolve(msg("Current thread")));
     }
 
-    const leadingContent = input.renderLeadingContent?.(thread);
-    const trailingContent = input.renderTrailingContent?.(thread);
+    const fired = thread.source?.fired !== undefined;
+    const leadingContent = fired ? null : input.renderLeadingContent?.(thread);
+    const trailingContent = fired ? null : input.renderTrailingContent?.(thread);
     const description = input.renderDescription
       ? input.renderDescription(thread, { projectTitle })
       : descriptionParts.join(` · `);
@@ -559,11 +563,15 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
         description,
         descriptionBelow: true,
         timestamp: formatRelativeTimeLabel(
-          thread.latestUserMessageAt ?? thread.updatedAt ?? thread.createdAt,
+          thread.source?.fired?.firedAt ??
+            thread.latestUserMessageAt ??
+            thread.updatedAt ??
+            thread.createdAt,
           undefined,
           resolve,
         ),
-        icon: input.icon,
+        icon: fired ? (input.firedIcon ?? input.icon) : input.icon,
+        ...(fired && { fired: true }),
       },
       leadingContent ? { titleLeadingContent: leadingContent } : {},
       trailingContent ? { titleTrailingContent: trailingContent } : {},
@@ -690,8 +698,15 @@ export function filterCommandPaletteGroups(
       searchableGroups.push({
         value: "threads-search",
         label: resolve(msg("Threads")),
-        items: input.threadSearchItems,
+        items: input.threadSearchItems.filter((item) => !item.fired),
       });
+      const fired = input.threadSearchItems.filter((item) => item.fired);
+      if (fired.length)
+        searchableGroups.push({
+          value: "fired-threads",
+          label: resolve(msg("Fire and forget")),
+          items: fired,
+        });
     }
     if (input.projectSearchItems.length > 0) {
       searchableGroups.push({
@@ -709,7 +724,8 @@ export function filterCommandPaletteGroups(
     }
   }
 
-  const messageItems = searchesEverything ? (input.threadMessageItems ?? []) : [];
+  const matches = searchesEverything ? (input.threadMessageItems ?? []) : [];
+  const messageItems = matches.filter((item) => !item.fired);
   const currentQuery = searchQuery.trim();
   const phraseItems = messageItems.filter(
     (item) =>
@@ -734,9 +750,14 @@ export function filterCommandPaletteGroups(
     (item, options) => rankPaletteItem(item, normalizedQuery, now, options),
   );
   const threadsMatch = ranked.some(({ group }) => group.value === "threads-search");
+  const firedItems: PaletteItem[] = [];
   const wholeNames: CommandPaletteGroup[] = [];
   const groups: CommandPaletteGroup[] = [];
   for (const { group, ranked: entries } of ranked) {
+    if (group.value === "fired-threads") {
+      for (const { item } of entries.slice(0, PALETTE_THREAD_LIMIT)) firedItems.push(item);
+      continue;
+    }
     // Secondary items stay below the rest; the sort is stable, so score order holds.
     const limit =
       group.value === "threads-search"
@@ -763,7 +784,15 @@ export function filterCommandPaletteGroups(
     if (items.length > 0) groups.push({ ...group, items });
   }
 
-  if (messageItems.length === 0) return groups;
+  for (const match of matches) {
+    if (match.fired && !firedItems.some((item) => item.value === match.value))
+      firedItems.push(match);
+  }
+  const firedGroup =
+    firedItems.length > 0
+      ? [{ value: "fired-threads", label: resolve(msg("Fire and forget")), items: firedItems }]
+      : [];
+  if (messageItems.length === 0) return [...groups, ...firedGroup];
   const listed = new Set(
     [...wholeNames, ...groups].flatMap((group) => group.items.map((item) => item.value)),
   );
@@ -779,6 +808,7 @@ export function filterCommandPaletteGroups(
     ...(otherMessages.length > 0
       ? [{ value: "threads-messages", label, items: otherMessages }]
       : []),
+    ...firedGroup,
   ];
 }
 

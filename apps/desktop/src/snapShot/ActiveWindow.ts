@@ -62,11 +62,17 @@ const decodeMacActiveWindowLookup = Schema.decodeUnknownSync(
 const MAC_LOOKUP_SCRIPT = `
 ObjC.import("CoreGraphics");
 ObjC.import("AppKit");
-function run() {
+function run(argv) {
   const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
   if (app.isNil()) return "";
   const pid = app.processIdentifier;
   let ownerName = String(app.localizedName.js || "");
+  if (argv[0] === "app") {
+    return JSON.stringify({
+      owner: { name: ownerName, processId: pid, path: "", bundleId: "" },
+      windows: [],
+    });
+  }
   const list = $.CGWindowListCopyWindowInfo(
     $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements,
     $.kCGNullWindowID,
@@ -100,11 +106,11 @@ function run() {
   });
 }`;
 
-function runMacLookup(): Promise<string> {
+function runMacLookup(includeWindow: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
     NodeChildProcess.execFile(
       "/usr/bin/osascript",
-      ["-l", "JavaScript", "-e", MAC_LOOKUP_SCRIPT],
+      ["-l", "JavaScript", "-e", MAC_LOOKUP_SCRIPT, includeWindow ? "window" : "app"],
       { timeout: MAC_LOOKUP_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
       (error, stdout) => {
         if (error) reject(error);
@@ -114,10 +120,18 @@ function runMacLookup(): Promise<string> {
   });
 }
 
-async function macActiveWindow(): Promise<ActiveWindow | undefined> {
-  const output = (await runMacLookup()).trim();
+export async function macCaptureTarget(includeWindow: boolean) {
+  const output = (await runMacLookup(includeWindow)).trim();
   if (!output) return undefined;
   const lookup = decodeMacActiveWindowLookup(output);
+  return {
+    inFront: lookup.owner.processId === process.pid,
+    app: lookup.owner.name,
+    active: includeWindow ? macWindow(lookup) : undefined,
+  };
+}
+
+function macWindow(lookup: typeof MacActiveWindowLookup.Type): ActiveWindow | undefined {
   const visible = lookup.windows.filter(
     (window) => window.alpha > 0 && window.bounds.width > 0 && window.bounds.height > 0,
   );
@@ -186,7 +200,7 @@ async function windowsActiveWindow(): Promise<ActiveWindow | undefined> {
 }
 
 export function activeWindow(platform: NodeJS.Platform): Promise<ActiveWindow | undefined> {
-  if (platform === "darwin") return macActiveWindow();
+  if (platform === "darwin") return macCaptureTarget(true).then((target) => target?.active);
   if (platform === "win32") return windowsActiveWindow();
   return Promise.resolve(undefined);
 }

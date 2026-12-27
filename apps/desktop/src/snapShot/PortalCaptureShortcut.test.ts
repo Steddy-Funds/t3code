@@ -64,7 +64,7 @@ class FakeBus extends NodeEvents.EventEmitter {
         [
           this.boundId,
           {
-            description: new Variant("s", "Capture a window"),
+            description: new Variant("s", "Fire and forget"),
             trigger_description: new Variant("s", this.actualLabel),
           },
         ],
@@ -144,7 +144,7 @@ it("accepts Hyprland's action-only binding without claiming the keys are reserve
   });
   expect(bus.boundId).toBe("capture-window");
   expect(bus.calls.find((call) => call.member === "BindShortcuts")?.body[1]).toEqual([
-    ["capture-window", { description: new Variant("s", "Capture a window") }],
+    ["capture-window", { description: new Variant("s", "Fire and forget") }],
   ]);
   bus.activate("wrong");
   bus.activate(bus.boundId, bus.session, ":1.999");
@@ -197,7 +197,7 @@ it("binds only the requested shortcut with a stable ID across sessions", async (
     [
       bus.boundId,
       {
-        description: new Variant("s", "Capture a window"),
+        description: new Variant("s", "Fire and forget"),
         preferred_trigger: new Variant("s", "CTRL+SHIFT+2"),
       },
     ],
@@ -218,7 +218,7 @@ it("replaces a binding without restarting the application and stops the old call
     [
       next.bus.boundId,
       {
-        description: new Variant("s", "Capture a window"),
+        description: new Variant("s", "Fire and forget"),
         preferred_trigger: new Variant("s", "CTRL+SHIFT+8"),
       },
     ],

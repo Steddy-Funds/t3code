@@ -96,7 +96,7 @@ function useQueueWhileReading(
       : mailboxEnvironment.mail({ environmentId, input: { mailId: chat.mailId } }),
   );
   const current = chat && view.mails.find(({ id }) => id === chat.mailId);
-  const late = data && lateAnswerInView(data, chat?.messageId);
+  const late = data && lateAnswerInView(data, chat);
   if (
     data !== null &&
     late &&

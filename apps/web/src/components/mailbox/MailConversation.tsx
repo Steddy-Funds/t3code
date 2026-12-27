@@ -60,9 +60,7 @@ export function MailConversation({
   if (later.length === 0) return null;
   const newestOfUser = later.findLast(({ by }) => by === "user");
   const waitingSince =
-    mail.status.state === "open"
-      ? mail.status.waitingOnAgent
-      : lateAnswerInView(mail, chat?.messageId)?.at;
+    mail.status.state === "open" ? mail.status.waitingOnAgent : lateAnswerInView(mail, chat)?.at;
   const waiting =
     waitingSince === undefined
       ? undefined

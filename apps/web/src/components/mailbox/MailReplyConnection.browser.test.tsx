@@ -1000,6 +1000,26 @@ describe("chat and answers in one mail", () => {
     expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toBeUndefined();
   });
 
+  it("leaves the kind off a retry after reconnecting to an older mailbox", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000036");
+    using mailbox = mailboxController.start(mailId);
+    mailbox.setVerdict("chat");
+    await using opened = await openMailPage(mailId);
+    await opened.composer().fill("Why did it change?");
+    const stays = opened.screen.getByRole("button", { name: "Stays open" });
+    await expect.element(stays).toBeVisible();
+    mailbox.setNextReplyBehavior("cut_before");
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    mailbox.update(({ supportsReplyKind: _support, ...mail }) => mail);
+    mailbox.reconnect();
+    await vi.waitFor(() => expect(stays.query()).toBeNull());
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
+    expect(mailbox.replyCalls()[1]?.input.mails[0].kind).toBeUndefined();
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+  });
+
   it("offers an answer for files alone, including a mail left on its own from a bundle", async () => {
     const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000024");
     using mailbox = mailboxController.start(mailId);
@@ -1221,10 +1241,17 @@ describe("chat and answers in one mail", () => {
     }));
     mailbox.setVerdict("chat");
     await opened.composer().fill("What time?");
-    await expect.element(opened.screen.getByRole("button", { name: "Stays open" })).toBeVisible();
+    const stays = opened.screen.getByRole("button", { name: "Stays open" });
+    await expect.element(stays).toBeVisible();
+    mailbox.setNextReplyBehavior("cut_before");
     await opened.sendButton().click();
     await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
-    expect(mailbox.replyCalls()[1]?.input.mails[0].kind).toEqual({ is: "chat", by: "t3" });
+    mailbox.reconnect();
+    await expect.element(row.getByText("With agent")).toBeVisible();
+    await expect.element(stays).toBeVisible();
+    await opened.sendButton().click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(3));
+    expect(mailbox.replyCalls()[2]?.input.mails[0].kind).toEqual({ is: "chat", by: "t3" });
     mailbox.update((mail) => ({
       ...mail,
       waitingReply: {

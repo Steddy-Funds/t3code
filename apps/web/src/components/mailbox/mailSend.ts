@@ -464,7 +464,7 @@ async function postBatch(
     return { state: "refused", mailId: null, why: msg("There is nothing to send.") };
   }
   if (first.kind?.is === "chat") {
-    rememberChat({ environmentId, mailId: first.mailId, messageId: first.messageId });
+    rememberChat({ environmentId, mailId: first.mailId }, first.messageId);
   }
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -582,7 +582,7 @@ export function sendMailBatch({
       Equal.equals(before.typed, typed) &&
       entries.every(
         ({ mail, kind }, index) =>
-          (kind?.by !== "user" || Equal.equals(kind, before.mails[index]?.kind)) &&
+          (kind?.by === "t3" || Equal.equals(kind, before.mails[index]?.kind)) &&
           !mail.messages.some(({ id }) => id === before.mails[index]?.messageId),
       );
     if (isSameAgain) {

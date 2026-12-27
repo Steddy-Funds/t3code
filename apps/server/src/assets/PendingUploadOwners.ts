@@ -35,6 +35,13 @@ const make = Effect.sync(() => {
       const entry = owners.get(id);
       return entry?.owner === owner ? entry.upload : undefined;
     },
+    lookup: (id: string, owner: string) => {
+      const entry = owners.get(id);
+      if (!entry) return { status: "missing" as const };
+      return entry.owner === owner
+        ? { status: "owned" as const, upload: entry.upload }
+        : { status: "other" as const };
+    },
     forget: (id: string) =>
       Effect.sync(() => {
         owners.delete(id);

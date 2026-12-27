@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import { computeContextSha256, sha256Hex, signedBlock } from "@t3tools/shared/signedText";
 import * as AssetSigner from "../assets/AssetSigner.ts";
+import { PendingUploadOwners } from "../assets/PendingUploadOwners.ts";
 import * as AttachmentHandlers from "../mcp/toolkits/attachment/handlers.ts";
 import { AttachmentToolkit } from "../mcp/toolkits/attachment/tools.ts";
 import {
@@ -1056,6 +1057,26 @@ it.effect(
               },
               "image record",
             );
+            yield* reject(
+              {
+                pictures: [yield* upload(file.name, "photo")],
+                records: [view, view],
+              },
+              "unique ids",
+            );
+            yield* reject({ pictures: ["thread-other-1"] }, "uploaded by this link");
+            const otherOwnedId = yield* upload(file.name, "photo");
+            yield* Context.get(remote.runtime, PendingUploadOwners).record(
+              otherOwnedId,
+              "client:other-session",
+              { type: "image", name: file.name, mimeType: "image/png", sizeBytes: 5 },
+            );
+            yield* reject({ pictures: [otherOwnedId] }, "uploaded by this link");
+            const forgottenId = yield* upload(file.name, "photo");
+            yield* Context.get(remote.runtime, PendingUploadOwners).forget(forgottenId);
+            expect(yield* Effect.flip(call({ pictures: [forgottenId] }))).toMatchObject({
+              code: "orchestration_error",
+            });
             const accepted = yield* call({
               pictures: [yield* upload(file.name, "photo"), yield* upload(file.name, "photo")],
               carried: duplicate,
@@ -1156,6 +1177,103 @@ it.effect(
                 quote: { signature: { verdict: { is: "valid" } } },
               },
             ]);
+          }).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
+        ),
+      ),
+    ),
+);
+
+it.effect.each([true, false])(
+  "pre-fire peers refuse deliveries with pictures and note deselected screenshots, supports quotes = %s",
+  (signedMessages) =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const remote = yield* otherMachine(
+              descriptorOf("env-remote", "Legacy", { signedMessages }),
+            );
+            const { items, input } = yield* pictured();
+            const fire = yield* Fire.Fire;
+            const to = { environmentId: office.environmentId, title: "Legacy pictures" };
+            yield* fire.send(input);
+            expect(
+              (yield* Effect.flip(fire.deliver(input.threadId, { to, screenshots: [1] }))).reason,
+            ).toBe("refused");
+            expect(
+              (yield* Effect.flip(fire.deliver(input.threadId, { to, screenshots: [] }))).reason,
+            ).toBe("refused");
+            const shotOnly = fireInput("shot-only", Signing.text);
+            const shotId = ChatAttachmentId.make(createPendingAttachmentId());
+            const shotBytes = new TextEncoder().encode("only-shot");
+            const shotAttachment = {
+              ...items[0]!.attachment,
+              id: shotId,
+              sizeBytes: shotBytes.length,
+            };
+            const shotRecord: ImageContextRecord = {
+              ...items[0]!.record,
+              attachmentId: shotId,
+              sizeBytes: shotBytes.length,
+            };
+            yield* (yield* FileSystem.FileSystem).writeFile(
+              resolveAttachmentPath({
+                attachmentsDir: (yield* ServerConfig).attachmentsDir,
+                attachment: shotAttachment,
+              })!,
+              shotBytes,
+            );
+            yield* fire.send({
+              ...shotOnly,
+              attachments: [shotAttachment],
+              context: { version: 1, records: [shotRecord] },
+            });
+            expect(
+              (yield* Effect.flip(fire.deliver(shotOnly.threadId, { to, screenshots: [1] })))
+                .reason,
+            ).toBe("refused");
+            expect((yield* fire.deliver(shotOnly.threadId, { to, screenshots: [] })).state).toBe(
+              "sent",
+            );
+            const delivery = yield* readDelivery(shotOnly.threadId);
+            const target = yield* remote.threads.getThreadProjection(delivery.to.threadId);
+            expect(target.messages[0]?.text).toContain("Screenshots: 1 of 1 left out");
+          }).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "an unknown signer key still notes left-out screenshots without claiming the user's bubble",
+  () =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const remote = yield* otherMachine(desktop);
+            const { input } = yield* pictured();
+            const fire = yield* Fire.Fire;
+            yield* fire.send(input);
+            expect(
+              (yield* fire.deliver(input.threadId, {
+                to: { environmentId: desktop.environmentId, title: "Unknown key" },
+                screenshots: [2],
+              })).state,
+            ).toBe("sent");
+            const delivery = yield* readDelivery(input.threadId);
+            const [message] = (yield* remote.threads.getThreadProjection(delivery.to.threadId))
+              .messages;
+            const record = decodeQuoteRecord(message!.context!.records[0]);
+            expect(record.fired).toBeUndefined();
+            expect(record.forwardedFire).toBeUndefined();
+            expect(message!.attachments.map((item) => item.name)).toEqual([
+              "pasted.png",
+              "window-2.png",
+            ]);
+            expect(messageTextForProvider(message!, { reviewReplies: false })).toContain(
+              "Screenshots: 2 of 3 left out",
+            );
           }).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
         ),
       ),

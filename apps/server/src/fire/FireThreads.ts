@@ -2,6 +2,7 @@ import {
   ChatAttachmentId,
   ChatImageAttachment,
   CommandId,
+  COMPOSER_CONTEXT_MAX_RECORDS,
   firedScreenshots,
   getProviderAttachmentLimitError,
   ImageContextRecord,
@@ -28,7 +29,7 @@ import {
   type ThreadPlace,
   TurnItemId,
 } from "@t3tools/contracts";
-import { stripClientQuoteRecords } from "@t3tools/shared/composerContextReferences";
+import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { computeContextSha256, sha256Hex, signedBlock } from "@t3tools/shared/signedText";
@@ -44,7 +45,12 @@ import * as Schema from "effect/Schema";
 
 import { PendingUploadOwners } from "../assets/PendingUploadOwners.ts";
 import { deletePendingAttachment } from "../assets/AttachmentUpload.ts";
-import { createAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
+import {
+  createAttachmentId,
+  parseThreadSegmentFromAttachmentId,
+  PENDING_ATTACHMENT_THREAD_SEGMENT,
+  resolveAttachmentPath,
+} from "../attachmentStore.ts";
 import { ServerConfig } from "../config.ts";
 import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import {
@@ -236,8 +242,17 @@ export const make = Effect.gen(function* () {
       if (omitted.has(attachment.id)) leftOut.push(picture.file);
       else pictures.push(picture);
     }
-    if (message.signature && !matchesFiles(message.signature.statement.files, pictures, leftOut))
-      return yield* refused("The pictures do not match the signed files.");
+    if (message.signature && !matchesFiles(message.signature.statement.files, pictures, leftOut)) {
+      const omittedKeys = new Set(leftOut.map((file) => JSON.stringify([file.sha256, file.name])));
+      const overlap = pictures.some(({ file }) =>
+        omittedKeys.has(JSON.stringify([file.sha256, file.name])),
+      );
+      return yield* refused(
+        overlap
+          ? "Pass all copies of an identical screenshot or leave all of them out."
+          : "The pictures do not match the signed files.",
+      );
+    }
     const kept = new Set(pictures.map((picture) => picture.attachment.id));
     const records = (message.context?.records ?? []).filter(
       (record): record is ImageContextRecord | ViewContextRecord =>
@@ -262,6 +277,10 @@ export const make = Effect.gen(function* () {
     caller: LinkedCall,
   ) {
     const records = input.records ?? [];
+    if (records.length + 1 > COMPOSER_CONTEXT_MAX_RECORDS)
+      return yield* refused("Too many context records on a fired delivery.");
+    if (new Set(records.map((record) => record.contextId)).size !== records.length)
+      return yield* refused("Context records must have unique ids.");
     const images = new Map<string, ImageContextRecord>();
     for (const record of records) {
       if (record.kind !== "image") continue;
@@ -273,9 +292,13 @@ export const make = Effect.gen(function* () {
       return yield* refused("A picture was supplied twice.");
     const attachments: ChatImageAttachment[] = [];
     for (const id of input.pictures) {
-      const upload = owners.uploadFor(id, `client:${caller.sessionId}`);
-      if (!upload || upload.type === "file")
+      if (parseThreadSegmentFromAttachmentId(id) !== PENDING_ATTACHMENT_THREAD_SEGMENT)
         return yield* refused("Only pictures uploaded by this link can be delivered.");
+      const found = owners.lookup(id, `client:${caller.sessionId}`);
+      if (found.status === "missing") return yield* unavailable("Upload the pictures again.");
+      if (found.status !== "owned" || !found.upload || found.upload.type === "file")
+        return yield* refused("Only pictures uploaded by this link can be delivered.");
+      const upload = found.upload;
       const image = images.get(id);
       if (
         image &&
@@ -383,13 +406,15 @@ export const make = Effect.gen(function* () {
       return yield* refused(
         "Fire and forget only accepts text and pictures. Send other files in a thread.",
       );
+    if (input.context?.records.some((record) => !isView(record) && !isImage(record)))
+      return yield* refused("Fire and forget only accepts view and picture context.");
     const title = initialTitle(input.text);
     if (!title) return yield* refused("Write a message before sending it.");
     const { threadId, messageId, firedAt, text, signature } = input;
     const clientSurface = input.clientSurface ?? "mobile";
     const context = input.context && {
       version: input.context.version,
-      records: stripClientQuoteRecords(input.context.records),
+      records: input.context.records,
       ...(input.context.typedLength !== undefined && { typedLength: input.context.typedLength }),
     };
     const commandId = CommandId.make(`server:fire:send:${keyOf(input.commandId)}`);
@@ -601,16 +626,27 @@ export const make = Effect.gen(function* () {
     const replay = yield* previous;
     if (replay) return replay;
     const { record, pictures, records } = yield* delivery;
-    const details = record.fired ?? (record.forwardedFire ? fired : undefined);
+    const screenshots = record.fired ?? fired;
     const note = [
       record.forwardedFire && fired.note && `Routing agent's note: ${fired.note}`,
-      details?.leftOut?.length &&
-        details.screenshots &&
-        `Screenshots: ${details.leftOut.length} of ${details.screenshots.of} left out (in the fired thread)`,
+      screenshots.leftOut?.length &&
+        screenshots.screenshots &&
+        `Screenshots: ${screenshots.leftOut.length} of ${screenshots.screenshots.of} left out (in the fired thread)`,
     ]
       .filter(Boolean)
       .join("\n");
-    const { text, context } = appendQuoteReferences(note, [record]);
+    const usedIds = new Set<string>(records.map((item) => item.contextId));
+    let quoteRecord = record;
+    if (usedIds.has(quoteRecord.contextId)) {
+      let suffix = 2;
+      let nextId = toKindScopedComposerContextId("quote", `${quoteRecord.contextId}_${suffix}`);
+      while (usedIds.has(nextId)) {
+        suffix += 1;
+        nextId = toKindScopedComposerContextId("quote", `${quoteRecord.contextId}_${suffix}`);
+      }
+      quoteRecord = { ...quoteRecord, contextId: nextId };
+    }
+    const { text, context } = appendQuoteReferences(note, [quoteRecord]);
     const attachments: ChatImageAttachment[] = [];
     const paths: string[] = [];
     const cleanup = Effect.forEach(
@@ -673,11 +709,16 @@ export const make = Effect.gen(function* () {
     return yield* write.pipe(
       Effect.catch((error) =>
         previous.pipe(
-          Effect.tap((result) => (result === null ? cleanup : Effect.void)),
           Effect.filterOrFail(
             (result) => result !== null,
             () => deliveryFailure(error),
           ),
+        ),
+      ),
+      Effect.onError(() =>
+        previous.pipe(
+          Effect.tap((result) => (result === null ? cleanup : Effect.void)),
+          Effect.ignore,
         ),
       ),
     );

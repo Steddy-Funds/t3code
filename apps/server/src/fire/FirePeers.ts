@@ -132,7 +132,17 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
       if (!capabilities.fireDesktop && selected.fired.screenshots) {
         return yield* refused("Update the linked server to deliver a message with screenshots.");
       }
-      const pictures = yield* Effect.forEach(selected.pictures, ({ attachment, bytes }) =>
+      const pictures: ChatAttachmentId[] = [];
+      const discard = (attachmentId: ChatAttachmentId) =>
+        peers
+          .call({
+            ...peer,
+            tool: "t3_attachment_discard",
+            arguments: { attachmentId },
+            success: Schema.Unknown,
+          })
+          .pipe(Effect.ignore);
+      yield* Effect.forEach(selected.pictures, ({ attachment, bytes }) =>
         Effect.gen(function* () {
           const { type, name, mimeType, sizeBytes } = attachment;
           const prepared = yield* peers
@@ -143,6 +153,7 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
               success: AttachmentCreateUploadUrlResult,
             })
             .pipe(Effect.mapError(peerError));
+          const id = ChatAttachmentId.make(prepared.attachmentId);
           const response = yield* httpClient
             .execute(
               HttpClientRequest.post(`${url}${prepared.relativeUrl}`).pipe(
@@ -150,17 +161,22 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
               ),
             )
             .pipe(
+              Effect.tapError(() => discard(id)),
               Effect.mapError(() =>
                 unavailable("The linked server stopped answering during picture upload."),
               ),
             );
-          if (response.status >= 500)
+          if (response.status >= 500) {
+            yield* discard(id);
             return yield* unavailable("The linked server could not store the picture.");
-          if (response.status !== 204)
+          }
+          if (response.status !== 204) {
+            yield* discard(id);
             return yield* refused("The linked server refused the picture.");
-          return ChatAttachmentId.make(prepared.attachmentId);
+          }
+          pictures.push(id);
         }),
-      );
+      ).pipe(Effect.onError(() => Effect.forEach(pictures, discard, { discard: true })));
       const records = capabilities.fireDesktop
         ? remapPictures(selected.records, selected.pictures, pictures)
         : [];
@@ -191,13 +207,24 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
         })
         .pipe(Effect.mapError(peerError));
     }
+    const selected = yield* threads.selectPictures(source, attempt.screenshots, fired);
+    if (selected.pictures.length > 0) {
+      return yield* refused("Update the linked server to deliver a message with pictures.");
+    }
     const place =
       "threadId" in to
         ? yield* destination(environmentId, to.threadId, attempt.incarnation)
         : undefined;
     const asQuote = attempt.protocol === "quote";
-    const note = fired.note ? `\nRouting agent's note: ${fired.note}` : "";
-    const prefix = `The user fired this message. Take the quoted words as their request here.${focus ? " Work only on the focus." : ""}${note}`;
+    const note = [
+      fired.note && `Routing agent's note: ${fired.note}`,
+      selected.fired.leftOut?.length &&
+        selected.fired.screenshots &&
+        `Screenshots: ${selected.fired.leftOut.length} of ${selected.fired.screenshots.of} left out (in the fired thread)`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const prefix = `The user fired this message. Take the quoted words as their request here.${focus ? " Work only on the focus." : ""}${note ? `\n${note}` : ""}`;
     const message = asQuote ? prefix : `${prefix}\n\n${formatQuoteAsPlainFallback(quote)}`;
     const result = yield* peers
       .call({

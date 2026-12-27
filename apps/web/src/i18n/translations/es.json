@@ -561,6 +561,11 @@
   "a5d0450a81e31cfa": "Pega el secreto",
   "5b9acf8a434c232e": "Guardado de forma segura y privada",
   "383ec0d25615ca90": ["Usa una referencia de 1Password como ", ["example"], "."],
+  "897901a9c1446434": "This server requires a trusted signing key.",
+  "e81e6778bd373429": "Loading signing keys…",
+  "a6c2c87282b95535": "Could not access the selected signing key.",
+  "0405d98ddc83d540": "This server does not trust the selected signing key.",
+  "cbaf0279d15ea7d9": "Could not verify the signing key with this server.",
   "bd2380a09a89996f": "No se pudo leer la firma.",
   "5a3199383b33a5d9": "El texto o la firma cambió después de firmar",
   "76f495b505cb33de": "Firmado para otro hilo o servidor.",
@@ -584,7 +589,7 @@
   "1487e84c43224b5b": "Enviado por un agente, según indica",
   "8229f20f53ade866": "Enviado por el servidor, según indica",
   "101e6795aaed2724": "Origen desconocido",
-  "4304f3ced19b36b9": "Este servidor solo acepta mensajes firmados. Envía desde la app de Mac para firmar.",
+  "b78089f367f799c4": "This server requires a trusted signing key. Check Identity in Settings.",
   "58fa4651274543f5": "Este servidor solo acepta mensajes firmados.",
   "cdc35d2f14abaed2": "Tu clave de firma no está fijada en este servidor.",
   "08d3a1bd16f4c921": "Cita",
@@ -3177,6 +3182,7 @@
   "6fe2a1d2cdd2b639": "Puede que esté sobrecargado, en reposo o fuera de la red.",
   "8926458a96d123cb": "Esa acción rápida ya no se ofrece. No se ha enviado nada.",
   "94bf1f38fc8b649e": [["host"], " no confirmó el mensaje en 60 segundos."],
+  "2367b0c70e0caa36": "Could not sign this message with the selected key.",
   "43f8b64a91308514": "URL de Git",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Introduce el nombre completo propietario/repositorio.",
@@ -7395,6 +7401,7 @@
   "bc426d9d8f686f71": "Aún no hay turnos completados.",
   "2c7dd1701c1e4878": "El proveedor registró el contenido del archivo sin un diff.",
   "7af7238975f15a8f": "Cargando código...",
+  "d7f062d278bebcdc": "Haz clic donde quieras escribir",
   "0b9f7b7a24d4faf3": ["Máquina, ", ["label"]],
   "6f06b922ea9c03e7": "Máquina que no está en esta app",
   "ad68fc61081a248e": "VM en la nube",
@@ -10531,6 +10538,7 @@
   "6a15ab9d4cc9d3ec": "Texto copiado",
   "c6897ec42f74d0ff": "No se pudo preparar el mensaje para firmarlo.",
   "78b1d51a9ff5c383": "El servidor devolvió un mensaje distinto al que se muestra en pantalla. Se canceló la firma.",
+  "e9be5ee3eb967461": "This message changed. Refresh to review it again.",
   "edd7b87a2f992c82": "No se pudo firmar este mensaje.",
   "bf9777ec72358bba": "No se pudo guardar la firma en este servidor.",
   "6ce23518d5bae6ea": "Mensaje firmado",
@@ -16522,7 +16530,6 @@
     ["environment"],
     ", en sus Ajustes → Compartir y acceso o con `t3 auth pairing create`, e introdúcelo aquí."
   ],
-  "b8202934a70c3f04": "Empareja otro entorno con este cliente.",
   "6376c778fad07067": "Introduce un host de backend y un código de emparejamiento.",
   "b9ef8b708adba03c": "Usa la configuración SSH local, el agente y los túneles para el backend.",
   "e147ee6a5a38e6cd": "Host",
@@ -16769,7 +16776,6 @@
   "1565dfce5dec4b82": "Crear enlace de emparejamiento",
   "b40e476b23c85e10": "Genera un enlace de un solo uso que otro dispositivo puede usar para emparejarse con este backend como cliente autorizado.",
   "f9688fef8cc2ff10": "Etiqueta del cliente (opcional)",
-  "f65d50129cd76fd7": "Limita lo que puede hacer el cliente emparejado.",
   "4e3d361728cb9b37": "Solo lectura",
   "e9b142be5c4b1e9a": "Selecciona al menos un permiso.",
   "3ac47fc45cfe7327": "Este cliente puede crear o revocar el acceso de otros dispositivos.",
@@ -16809,7 +16815,6 @@
   "d35e3d78db4d3e28": "Avanzado (un entorno)",
   "e0bb6906c1845d91": "Configurar la actividad en segundo plano avanzada",
   "af663e8520bb5888": "Actividad en segundo plano",
-  "26684694c93ae9bd": "Ajusta la política de energía compartida y los intervalos en segundo plano que la alimentan.",
   "e05df18a60c4310e": "Política compartida",
   "1a242d5421628927": "Controla si el trabajo en segundo plano puede ejecutarse cuando vence un intervalo suscrito.",
   "77fdf9a4e5c0285d": "Actualiza en segundo plano el estado de las ramas remotas.",
@@ -16971,7 +16976,6 @@
     "."
   ],
   "2860d54cde04d33f": "Importando cookies",
-  "81149d282e60295a": "Puede tardar un momento.",
   "f207560eef7a6e83": "Importando…",
   "cc8e87df9bd2d18f": [
     "Comprobando ",
@@ -17115,7 +17119,6 @@
   "0dc44541671c825b": ["Referencia de la clave de API de ", ["company"]],
   "3bb51add3e84fb82": "Introduce la clave de API",
   "715783d9968a9d2d": "Introduce una clave de API, no una URL ni una referencia a un secreto.",
-  "8edea18701ee8b41": "Actualizar la clave mantiene el dictado activado.",
   "92c8d5032c9246f6": "Déjalo en blanco para conservar la clave guardada.",
   "822380c2ff0a8309": ["¿Quitar la clave de ", ["company"], "?"],
   "4be7d75a16e7a2a4": ["Gestionar la clave de ", ["company"]],
@@ -18781,7 +18784,6 @@
   "29095c755b4a1320": "Existe un t3.json en este checkout, pero no se puede analizar, así que se ignoran todas las acciones e iconos que declara. Revisa la sintaxis JSON y los valores de los iconos.",
   "df4cf566c6d08a4b": "Importar scripts",
   "2aaeffe4fe3d29d7": "Importar de t3.json",
-  "84f1752d64c3152e": "Añade las acciones que declara este checkout sin editarlas antes.",
   "7802c1a28d81ded4": "Este proveedor no está disponible en este entorno.",
   "ac497701853768ee": [["provider"], " está desactivado."],
   "200ff55eaf23c2f1": [["provider"], " no está disponible."],
@@ -18850,7 +18852,6 @@
   "226f216d4807b637": "Emoji personalizado",
   "38961df1c9b91935": "Pega un emoji",
   "19fd1473d84aba97": "Elegir icono del proyecto",
-  "c2bc67f3ce7ee110": "Elige un icono, un emoji o un monograma.",
   "9aea02b654162049": "Iconos",
   "78f6d1e1dbb5b986": "Emoji",
   "094ddd39c2536c8d": "Monograma",
@@ -19927,7 +19928,6 @@
       "v": "v"
     }
   ],
-  "9bb9879a90bfb76d": "Solicitudes recientes a la URL de webhook de esta tarea.",
   "53f3f42caf314bb9": "Cargando entrega…",
   "f906d0b2fa139ae0": "Firma verificada",
   "5cc9980a293fe634": "Cargando entregas…",
@@ -20604,7 +20604,6 @@
   "51b6768e2444e508": "Ajustar a cada hilo",
   "d2bbafbd1f0b3c3f": "Personalizar",
   "d09966287c279086": "Filas de hilos de la barra lateral",
-  "7d30d1a52baa9b9e": "Elige qué muestra cada fila de hilo y dónde.",
   "6d49999f19231b80": "Restablecer",
   "5a0b65cefe9ba43f": "Disposición · arrastra los elementos para moverlos",
   "7a867ef413c4517b": "Espaciador",
@@ -20806,7 +20805,6 @@
   "065d4e8c98bf7fd1": "Reinstalar asistente",
   "96f626130ea0ccc5": "La captura requiere atención. Vuelve atrás para comprobar el acceso.",
   "435b1ca4e061c17d": "No se pudo terminar este paso. Inténtalo de nuevo o consulta Avanzado para obtener ayuda.",
-  "cb2d986e3d65b30a": "Incluido con T3 Code. No hace falta descargar nada.",
   "e67452f247cc5272": "Desactivar extensión",
   "199401965e68b97b": "Quitar asistente de captura",
   "1da20f6040c60f86": [
@@ -20887,25 +20885,6 @@
     },
     " ",
     "en el host del servidor y vuelve a escanear para elegir cuentas aquí."
-  ],
-  "420e82a6bb74e4f0": [
-    "Elige qué inicio de sesión de",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "usa cada host de ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    ", o desactiva un host."
   ],
   "9e8b725de0072098": "Sesión iniciada como",
   "ecb9684abcb07322": [
@@ -24626,7 +24605,6 @@
   "afbadb4e8f9cf280": "Termina de iniciar sesión en OpenRouter y luego vuelve aquí.",
   "394673f8222519ae": "o pega una clave de API",
   "06b1ecea7b15828d": ["¿Leer las respuestas en voz alta con ", ["name"], "?"],
-  "bee4ec4cd3cfddf7": "Actualizar la clave mantiene activada la lectura en voz alta.",
   "d714166664a03cf0": [
     "Todas las personas que usan ",
     {
@@ -24941,7 +24919,6 @@
   "eaf3beb8101eccd9": "Ninguna opción seleccionada",
   "6a1d62b29c4562f0": "Las funciones de Labs no son estables",
   "d35a2f7b216acf35": "Todo lo que hay en Labs sigue en desarrollo. Estas funciones pueden cambiar, fallar o desaparecer en cualquier actualización, y algunas actúan sobre tus hilos y máquinas.",
-  "66825eec862c9c1c": "Activa solo lo que quieras probar. Puedes desactivar cualquiera de ellas aquí más adelante.",
   "454bb336dd9f898e": "Volver",
   "0cba1f5dd57f69fe": "Entendido",
   "7fb7ec3e37bcad13": "No se pudo guardar. Inténtalo de nuevo.",
@@ -25177,7 +25154,6 @@
   "aaa9c9ba42349d8f": ["Quitar anulación de ", ["name"]],
   "a53fb5c2c4ea1862": "Cuenta predeterminada",
   "db7510b9fd01d062": "Anulaciones",
-  "4b0d04596075e4c8": "Todos los repositorios usan la cuenta predeterminada. Añade una anulación para usar otro inicio de sesión en un propietario o repositorio.",
   "1c62629150f90c20": "Todos los repositorios de este propietario",
   "d474542c17ada902": "Añadir anulación",
   "ba80d9c0b16586dc": ["Every ", ["unit"]],
@@ -26300,7 +26276,6 @@
   "a362aad61a8d65a2": "Any",
   "1d33e1f4145f6407": "Runs once, then waits for this before it can run again. Off: when the condition stops holding.",
   "8b6109221d71e961": "Clear when",
-  "deef7832461c4c42": "Run a prompt automatically on an interval, at a fixed time, once at a set date, when a webhook is called, or when this machine's load crosses a threshold.",
   "166f3f1dff2a75c0": "On load",
   "e74492ca70b1b99c": "Clear condition",
   "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",

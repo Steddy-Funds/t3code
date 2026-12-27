@@ -1,3 +1,4 @@
+import "~/index.css";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ProjectId, WS_METHODS } from "@t3tools/contracts";
@@ -79,7 +80,7 @@ it("starting without a project moves focus to the newly mounted No project trigg
 
 it("lays a right-to-left project name out right to left in the project tooltip", async () => {
   const rtlProjectId = ProjectId.make("project-rtl");
-  const projectTitle = "مشروع لوحة التحكم الرئيسية (النسخة 2)";
+  const projectTitle = "مشروع لوحة التحكم الرئيسية (النسخة 2) ".repeat(6).trim();
   using _environment = installFakeEnvironment([], {
     extraProjects: [{ id: rtlProjectId, title: projectTitle }],
   });

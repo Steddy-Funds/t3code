@@ -35,7 +35,6 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
   Dialog,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -44,6 +43,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { WithSettingsHelp } from "./SettingsHelp";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const NO_TRACKED_FOLDERS: ReadonlyArray<ProjectTrackedFolder> = [];
@@ -65,7 +65,16 @@ export function ProjectRepositoriesSettings({
   const gt = useGT();
   if (checkouts.length === 0) return null;
   return (
-    <SettingsSection id="project-repositories" title={gt`Repositories`}>
+    <SettingsSection
+      id="project-repositories"
+      title={gt`Repositories`}
+      description={
+        <T>
+          Repositories inside this folder are part of the project as soon as they are there. Add a
+          folder to bring in one from somewhere else.
+        </T>
+      }
+    >
       {checkouts.map((member) => (
         <CheckoutRepositories key={member.physicalProjectKey} member={member} />
       ))}
@@ -161,53 +170,44 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
           </Button>
         }
       />
-      {folders.length === 0 ? (
-        <p className="px-3 py-2 text-base text-muted-foreground sm:px-4 sm:text-sm">
-          <T>
-            Repositories inside this folder are part of the project as soon as they are there. Add a
-            folder to bring in one from somewhere else.
-          </T>
-        </p>
-      ) : (
-        folders.map((folder) => (
-          <SettingsRow
-            key={folder.path}
-            className="py-2"
-            title={
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 truncate" dir={textDirection(folder.name)}>
-                  {folder.name}
-                </span>
-                {folder.state ? (
-                  <Badge size="sm" variant={folder.state === "missing" ? "warning" : "outline"}>
-                    {m(FOLDER_STATE_LABELS[folder.state])}
-                  </Badge>
-                ) : null}
+      {folders.map((folder) => (
+        <SettingsRow
+          key={folder.path}
+          className="py-2"
+          title={
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="min-w-0 truncate" dir={textDirection(folder.name)}>
+                {folder.name}
               </span>
-            }
-            descriptionInline
-            description={
-              <code className="block max-w-full truncate font-mono">
-                {trackedFolderDisplayPath(folder.path, member.workspaceRoot)}
-              </code>
-            }
-            control={
-              // A repository inside the project folder is there for as long as it is on disk.
-              folder.discovered === true ? null : (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={disabled}
-                  aria-label={gt`Remove ${{ name: folder.name }} from the project`}
-                  onClick={() => void save({ untrack: folder.path }, gt`Failed to remove folder`)}
-                >
-                  <T>Remove</T>
-                </Button>
-              )
-            }
-          />
-        ))
-      )}
+              {folder.state ? (
+                <Badge size="sm" variant={folder.state === "missing" ? "warning" : "outline"}>
+                  {m(FOLDER_STATE_LABELS[folder.state])}
+                </Badge>
+              ) : null}
+            </span>
+          }
+          descriptionInline
+          description={
+            <code className="block max-w-full truncate font-mono">
+              {trackedFolderDisplayPath(folder.path, member.workspaceRoot)}
+            </code>
+          }
+          control={
+            // A repository inside the project folder is there for as long as it is on disk.
+            folder.discovered === true ? null : (
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={disabled}
+                aria-label={gt`Remove ${{ name: folder.name }} from the project`}
+                onClick={() => void save({ untrack: folder.path }, gt`Failed to remove folder`)}
+              >
+                <T>Remove</T>
+              </Button>
+            )
+          }
+        />
+      ))}
       {suggested.map((folder) => (
         <SettingsRow
           key={folder.path}
@@ -321,17 +321,20 @@ function AddTrackedFolderDialog(props: {
           }}
         >
           <DialogHeader>
-            <DialogTitle>
-              <T>Add folder</T>
-            </DialogTitle>
-            <DialogDescription>
-              <T>Track a repository or folder anywhere on this project's machine.</T>
-            </DialogDescription>
+            <WithSettingsHelp
+              help={<T>Track a repository or folder anywhere on this project's machine.</T>}
+            >
+              <DialogTitle>
+                <T>Add folder</T>
+              </DialogTitle>
+            </WithSettingsHelp>
+
             <div className="flex flex-col gap-2 pt-1">
               <Label htmlFor={inputId}>
                 <T>Folder path</T>
               </Label>
               <Input
+                autoFocus
                 id={inputId}
                 font="mono"
                 autoComplete="off"

@@ -24,6 +24,7 @@ import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
 import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
+import type { ThreadWorkspaceControls } from "./useThreadWorkspaceControls";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
@@ -97,6 +98,7 @@ interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
   "anchor" | "handle"
 > {
+  workspaceControls?: ThreadWorkspaceControls | undefined;
   revealSandbox?: boolean;
   sandboxRef?: ComponentProps<typeof ThreadDetailsSandbox>["ref"];
   forceNewWorktree?: boolean;
@@ -223,7 +225,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
       anchor={props.anchor}
       handle={props.handle}
-      contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
+      contentKey={`${props.workspaceControls?.pinned ?? false}:${order.join()}:${THREAD_DETAILS_ITEMS.filter(
+        (item) => visible[item.id],
+      )
         .map((item) => item.id)
         .join()}`}
       onContextMenu={(event) => {
@@ -247,10 +251,18 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     >
       {(density) => {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
+        const controls = props.workspaceControls;
+        const showWorkspace =
+          density === "full" &&
+          visible.workspace &&
+          !sandboxed &&
+          (!controls ||
+            (!controls.pinned &&
+              (!controls.hasBranch || (offersGit && folderIsRepo && visible.branch))));
         const show = {
           environment: !props.isServerThread && density === "full" && visible.environment,
           // A sandboxed thread works in neither a checkout nor a worktree here; its own block says where.
-          workspace: density === "full" && visible.workspace && !sandboxed,
+          workspace: showWorkspace,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
           branch: offersGit && folderIsRepo && visible.branch,
@@ -293,6 +305,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <BranchToolbar
               {...runContextProps}
               panelSection="workspace"
+              controlRef={controls?.workspaceRef}
+              controlHidden={controls !== undefined && !controls.inCard}
               machineRowHidden={!show.environment}
             />
           ) : null,
@@ -328,7 +342,15 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             show.branch || show.pullRequests ? (
               <>
                 {show.branch ? (
-                  <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
+                  <BranchToolbar
+                    layout="panel"
+                    panelSection="branch"
+                    {...branchToolbarProps}
+                    ref={controls?.inCard ? controls.toolbarRef : undefined}
+                    controlRef={controls?.branchRef}
+                    controlHidden={controls !== undefined && !controls.inCard}
+                    linksOnly={controls !== undefined && !showWorkspace}
+                  />
                 ) : null}
                 {show.pullRequests ? (
                   <>
@@ -431,7 +453,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
-            <div className="group/details-items">
+            <div
+              className={cn(
+                "group/details-items [overflow-anchor:none]",
+                controls && show.workspace && !controls.inCard && (show.branch ? "pb-16" : "pb-8"),
+              )}
+            >
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
 
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}

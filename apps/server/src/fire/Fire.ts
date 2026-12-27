@@ -241,10 +241,10 @@ const make = Effect.gen(function* () {
   ) {
     const { to, focus, note } = input;
     const { threadId } = source.by;
+    if ("sameAsFiredThreadId" in to)
+      return yield* refused("Same-target follow is not implemented yet.");
     const environmentId = to.environmentId ?? here;
     yield* checkFocus(source.message.text, focus);
-    if ("threadId" in to && input.candidates !== undefined)
-      return yield* refused("Only new threads take candidates.");
     const id = FireDeliveryId.make(
       keyOf(
         here,

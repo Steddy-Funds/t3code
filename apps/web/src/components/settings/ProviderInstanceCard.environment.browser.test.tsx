@@ -23,6 +23,8 @@ describe("ProviderEnvironmentSection saved secrets", () => {
       name: "Mark environment variable FAKE_API_KEY as sensitive",
     });
 
+    const replacement = screen.getByText(/Enter a new value to rename a saved one/);
+    await expect.element(replacement).toBeVisible();
     await expect.element(name).toBeDisabled();
     await expect.element(lock).toBeDisabled();
     await userEvent.fill(value, "unused-draft");
@@ -37,6 +39,7 @@ describe("ProviderEnvironmentSection saved secrets", () => {
     expect(onChange).toHaveBeenLastCalledWith([
       { ...savedSecret, value: "fake-replacement", valueRedacted: false },
     ]);
+    await expect.element(replacement).not.toBeInTheDocument();
     await expect.element(name).toBeEnabled();
     await expect.element(lock).toBeEnabled();
     await userEvent.fill(name, "RENAMED_KEY");

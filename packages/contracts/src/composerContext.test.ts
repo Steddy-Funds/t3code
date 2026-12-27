@@ -6,6 +6,7 @@ import {
   COMPOSER_CONTEXT_KINDS,
   ComposerContextRecord,
   OrchestrationMessageContext,
+  readView,
 } from "./composerContext.ts";
 
 const decodeRecord = Schema.decodeUnknownOption(ComposerContextRecord);
@@ -14,6 +15,7 @@ const decodeContext = Schema.decodeUnknownSync(OrchestrationMessageContext);
 const base = { version: 1, contextId: "ctx_1" } as const;
 
 const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<string, unknown>> = {
+  view: { ...base, kind: "view", label: "View", payload: { page: "mailbox" } },
   image: {
     ...base,
     kind: "image",
@@ -148,6 +150,48 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
 };
 
 describe("ComposerContextRecord", () => {
+  it("keeps the full view on the wire and reads supported fields independently", () => {
+    const place = { environmentId: "here", threadId: "thread", title: "Build" };
+    const visible = { ...place, where: "side" };
+    const view = {
+      takenAt: "2026-12-27T00:00:00.000Z",
+      client: "desktop",
+      page: "thread",
+      inFront: false,
+      thread: { ...place, atEnd: false, messageIds: ["a"], startsWith: "Hello" },
+      mail: { mailId: "ce2d24d7-0c76-4409-8314-869079a5e3dd", title: "Hello", from: place },
+      side: null,
+      lastLink: {
+        url: "https://example.com",
+        at: "now",
+        in: { environmentId: "here", threadId: "thread" },
+      },
+      threadsInView: [visible],
+      leftOut: ["terminal"],
+    };
+    const payload = {
+      ...view,
+      focus: "future",
+      threadsInView: [visible, { ...place, where: "new" }],
+      future: { nested: 1 },
+    };
+    const record = { ...knownRecords.view, payload };
+    expect(decodeContext({ version: 1, records: [record] }).records).toEqual([record]);
+    expect(readView(payload)).toStrictEqual(view);
+    expect(readView({ focus: null, terminal: { focused: false }, thread: 42 })).toStrictEqual({
+      focus: null,
+      terminal: { focused: false },
+    });
+    expect(readView(null)).toEqual({});
+  });
+
+  it("applies the opaque JSON limit to views", () => {
+    const view = (payload: unknown) => decodeRecord({ ...knownRecords.view, payload });
+    expect(Option.isSome(view("a".repeat(63_998)))).toBe(true);
+    expect(Option.isNone(view("a".repeat(63_999)))).toBe(true);
+    expect(Option.isNone(view({ page: undefined }))).toBe(true);
+  });
+
   it("keeps unknown kinds with their payload", () => {
     const decoded = decodeRecord({
       ...base,

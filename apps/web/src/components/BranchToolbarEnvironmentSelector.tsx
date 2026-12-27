@@ -101,7 +101,11 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
       </span>
     );
     return (
-      <SharedTooltipTrigger render={lockedRow} label={activeEnvironment?.label ?? gt`Run on`} />
+      <SharedTooltipTrigger
+        onlyWhenTruncated
+        render={lockedRow}
+        label={activeEnvironment?.label ?? gt`Run on`}
+      />
     );
   }
 
@@ -124,6 +128,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
       items={environmentItems}
     >
       <SharedTooltipTrigger
+        onlyWhenTruncated={!shortcutLabel && !!triggerLabel}
         render={
           <ComposerSelectControl
             size="xs"

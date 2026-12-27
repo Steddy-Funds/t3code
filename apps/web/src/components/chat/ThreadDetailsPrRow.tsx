@@ -327,16 +327,8 @@ export function ThreadDetailsPrRow({
   const rowTooltip =
     detail === null || statePresentation === null
       ? {
-          label:
-            status?.tooltip ??
-            gt`${select(
-              { term },
-              {
-                mr: "Merge request",
-                cr: "Change request",
-                other: "Pull request",
-              },
-            )} #${{ number }}`,
+          label: status?.tooltip ?? label,
+          onlyWhenTruncated: !status?.tooltip || status.tooltip === label,
         }
       : ({
           align: "start",
@@ -347,7 +339,7 @@ export function ThreadDetailsPrRow({
             <div className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
               <div className="flex min-w-0 items-baseline gap-1.5 text-xs leading-none">
                 <span
-                  className="min-w-0 truncate font-medium text-foreground"
+                  className="min-w-0 wrap-anywhere font-medium text-foreground"
                   dir={textDirection(detail.title)}
                 >
                   {detail.title}

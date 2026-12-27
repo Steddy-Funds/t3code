@@ -22,31 +22,41 @@ export class MobileSecureStorageError extends Schema.TaggedError<MobileSecureSto
 export class MobileSecureStorage extends Context.Service<
   MobileSecureStorage,
   {
-    readonly getItem: (key: string) => Effect.Effect<string | null, MobileSecureStorageError>;
-    readonly setItem: (key: string, value: string) => Effect.Effect<void, MobileSecureStorageError>;
-    readonly removeItem: (key: string) => Effect.Effect<void, MobileSecureStorageError>;
+    readonly getItem: (
+      key: string,
+      options?: SecureStore.SecureStoreOptions,
+    ) => Effect.Effect<string | null, MobileSecureStorageError>;
+    readonly setItem: (
+      key: string,
+      value: string,
+      options?: SecureStore.SecureStoreOptions,
+    ) => Effect.Effect<void, MobileSecureStorageError>;
+    readonly removeItem: (
+      key: string,
+      options?: SecureStore.SecureStoreOptions,
+    ) => Effect.Effect<void, MobileSecureStorageError>;
   }
 >()("@t3tools/mobile/persistence/mobile-secure-storage/MobileSecureStorage") {}
 
-const make = MobileSecureStorage.of({
-  getItem: Effect.fn("MobileSecureStorage.getItem")((key) =>
+export const secureStorage = MobileSecureStorage.of({
+  getItem: Effect.fn("MobileSecureStorage.getItem")((key, options) =>
     Effect.tryPromise({
-      try: () => SecureStore.getItemAsync(key),
+      try: () => SecureStore.getItemAsync(key, options),
       catch: (cause) => new MobileSecureStorageError({ operation: "read", key, cause }),
     }),
   ),
-  setItem: Effect.fn("MobileSecureStorage.setItem")((key, value) =>
+  setItem: Effect.fn("MobileSecureStorage.setItem")((key, value, options) =>
     Effect.tryPromise({
-      try: () => SecureStore.setItemAsync(key, value),
+      try: () => SecureStore.setItemAsync(key, value, options),
       catch: (cause) => new MobileSecureStorageError({ operation: "write", key, cause }),
     }),
   ),
-  removeItem: Effect.fn("MobileSecureStorage.removeItem")((key) =>
+  removeItem: Effect.fn("MobileSecureStorage.removeItem")((key, options) =>
     Effect.tryPromise({
-      try: () => SecureStore.deleteItemAsync(key),
+      try: () => SecureStore.deleteItemAsync(key, options),
       catch: (cause) => new MobileSecureStorageError({ operation: "delete", key, cause }),
     }),
   ),
 });
 
-export const layer = Layer.succeed(MobileSecureStorage, make);
+export const layer = Layer.succeed(MobileSecureStorage, secureStorage);

@@ -207,7 +207,6 @@ export function HostedBrowserWebview(props: {
       }, recovery.delayMs);
     };
     // Guest clicks never reach this document, so replay a pointerdown to dismiss host popups.
-    // The guest preload reports each press, since the guest does not always take focus.
     const dismissHostPopups = () => {
       webview.dispatchEvent(
         new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }),

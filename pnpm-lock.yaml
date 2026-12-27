@@ -686,6 +686,9 @@ importers:
       '@material/material-color-utilities':
         specifier: 0.3.0
         version: 0.3.0
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 1.8.0
       '@pierre/diffs':
         specifier: 1.7.0-beta.4
         version: 1.7.0-beta.4(patch_hash=e8375b1369dfddf23d9ee2c2f241a0d0d5a11646f8415b5ed780cdb74b5de027)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -857,6 +860,9 @@ importers:
       gt-react-native:
         specifier: 12.0.0-samsara.21
         version: 12.0.0-samsara.21(@types/react@19.3.0)(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(typescript@6.0.3)
+      openpgp:
+        specifier: 'catalog:'
+        version: 6.3.3
       pele:
         specifier: 'catalog:'
         version: 1.8.0

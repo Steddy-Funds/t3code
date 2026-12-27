@@ -551,6 +551,11 @@
   "a5d0450a81e31cfa": "Klistra in hemligheten",
   "5b9acf8a434c232e": "Sparad säkert och hålls privat",
   "383ec0d25615ca90": ["Använd en 1Password-referens som ", ["example"], "."],
+  "897901a9c1446434": "This server requires a trusted signing key.",
+  "e81e6778bd373429": "Loading signing keys…",
+  "a6c2c87282b95535": "Could not access the selected signing key.",
+  "0405d98ddc83d540": "This server does not trust the selected signing key.",
+  "cbaf0279d15ea7d9": "Could not verify the signing key with this server.",
   "bd2380a09a89996f": "Signaturen kunde inte läsas.",
   "5a3199383b33a5d9": "Texten eller signaturen ändrades efter signering",
   "76f495b505cb33de": "Signerat för en annan tråd eller server.",
@@ -574,7 +579,7 @@
   "1487e84c43224b5b": "Skickat från en agent, enligt egen uppgift",
   "8229f20f53ade866": "Skickat av servern, enligt egen uppgift",
   "101e6795aaed2724": "Okänt ursprung",
-  "4304f3ced19b36b9": "Den här servern tar bara emot signerade meddelanden. Skicka från Mac-appen för att signera.",
+  "b78089f367f799c4": "This server requires a trusted signing key. Check Identity in Settings.",
   "58fa4651274543f5": "Den här servern tar bara emot signerade meddelanden.",
   "cdc35d2f14abaed2": "Din signeringsnyckel är inte fäst på den här servern.",
   "08d3a1bd16f4c921": "Citat",
@@ -3165,6 +3170,7 @@
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
   "8926458a96d123cb": "Den snabbåtgärden erbjuds inte längre. Inget skickades.",
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
+  "2367b0c70e0caa36": "Could not sign this message with the selected key.",
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Ange hela namnet ägare/repo.",
@@ -7314,6 +7320,7 @@
   "bc426d9d8f686f71": "Inga slutförda omgångar än.",
   "2c7dd1701c1e4878": "Leverantören sparade filinnehåll utan diff.",
   "7af7238975f15a8f": "Läser in kod...",
+  "d7f062d278bebcdc": "Klicka där du vill skriva",
   "0b9f7b7a24d4faf3": ["Dator, ", ["label"]],
   "6f06b922ea9c03e7": "Datorn finns inte i den här appen",
   "ad68fc61081a248e": "Moln-VM",
@@ -10472,6 +10479,7 @@
   "6a15ab9d4cc9d3ec": "Text kopierad",
   "c6897ec42f74d0ff": "Det gick inte att förbereda meddelandet för signering.",
   "78b1d51a9ff5c383": "Servern returnerade ett annat meddelande än det på skärmen. Signeringen avbröts.",
+  "e9be5ee3eb967461": "This message changed. Refresh to review it again.",
   "edd7b87a2f992c82": "Det gick inte att signera det här meddelandet.",
   "bf9777ec72358bba": "Det gick inte att spara signaturen på den här servern.",
   "6ce23518d5bae6ea": "Meddelande signerat",
@@ -16422,7 +16430,6 @@
     ["environment"],
     ", i dess Inställningar → Delning och åtkomst eller med `t3 auth pairing create`, och ange den här."
   ],
-  "b8202934a70c3f04": "Parkoppla en annan miljö med den här klienten.",
   "6376c778fad07067": "Ange en backend-värd och en parkopplingskod.",
   "b9ef8b708adba03c": "Använd lokal SSH-konfiguration, agent och tunnlar för backenden.",
   "e147ee6a5a38e6cd": "Värd",
@@ -16669,7 +16676,6 @@
   "1565dfce5dec4b82": "Skapa parkopplingslänk",
   "b40e476b23c85e10": "Generera en engångslänk som en annan enhet kan använda för att parkoppla med den här backenden som auktoriserad klient.",
   "f9688fef8cc2ff10": "Klientetikett (valfritt)",
-  "f65d50129cd76fd7": "Begränsa vad den parkopplade klienten kan göra.",
   "4e3d361728cb9b37": "Endast läsning",
   "e9b142be5c4b1e9a": "Välj minst en behörighet.",
   "3ac47fc45cfe7327": "Den här klienten kan skapa eller återkalla åtkomst för andra enheter.",
@@ -16709,7 +16715,6 @@
   "d35e3d78db4d3e28": "Avancerat (en miljö)",
   "e0bb6906c1845d91": "Konfigurera avancerad bakgrundsaktivitet",
   "af663e8520bb5888": "Bakgrundsaktivitet",
-  "26684694c93ae9bd": "Finjustera den delade energipolicyn och bakgrundsintervallen som matar den.",
   "e05df18a60c4310e": "Delad policy",
   "1a242d5421628927": "Styr om bakgrundsarbete får köras efter att ett prenumererat intervall har utlösts.",
   "77fdf9a4e5c0285d": "Uppdatera status för fjärrgrenar i bakgrunden.",
@@ -16871,7 +16876,6 @@
     "."
   ],
   "2860d54cde04d33f": "Importerar cookies",
-  "81149d282e60295a": "Det här kan ta en stund.",
   "f207560eef7a6e83": "Importerar…",
   "cc8e87df9bd2d18f": [
     "Kontrollerar ",
@@ -17011,7 +17015,6 @@
   "0dc44541671c825b": ["Referens till API-nyckel för ", ["company"]],
   "3bb51add3e84fb82": "Ange API-nyckel",
   "715783d9968a9d2d": "Ange en API-nyckel, inte en URL eller en hemlighetsreferens.",
-  "8edea18701ee8b41": "Om du uppdaterar nyckeln förblir diktering aktiverad.",
   "92c8d5032c9246f6": "Lämna tomt för att behålla den sparade nyckeln.",
   "822380c2ff0a8309": ["Ta bort nyckeln för ", ["company"], "?"],
   "4be7d75a16e7a2a4": ["Hantera nyckel för ", ["company"]],
@@ -18652,7 +18655,6 @@
   "29095c755b4a1320": "Det finns en t3.json i den här utcheckningen men den kan inte tolkas, så alla åtgärder och ikoner den deklarerar ignoreras. Kontrollera JSON-syntaxen och ikonvärdena.",
   "df4cf566c6d08a4b": "Importera skript",
   "2aaeffe4fe3d29d7": "Importera från t3.json",
-  "84f1752d64c3152e": "Lägg till åtgärder som den här utcheckningen deklarerar utan att redigera dem först.",
   "7802c1a28d81ded4": "Leverantören är inte tillgänglig i den här miljön.",
   "ac497701853768ee": [["provider"], " är avstängd."],
   "200ff55eaf23c2f1": [["provider"], " är inte tillgänglig."],
@@ -18721,7 +18723,6 @@
   "226f216d4807b637": "Anpassad emoji",
   "38961df1c9b91935": "Klistra in en emoji",
   "19fd1473d84aba97": "Välj projektikon",
-  "c2bc67f3ce7ee110": "Välj en ikon, emoji eller ett monogram.",
   "9aea02b654162049": "Ikoner",
   "78f6d1e1dbb5b986": "Emoji",
   "094ddd39c2536c8d": "Monogram",
@@ -19793,7 +19794,6 @@
       "v": "v"
     }
   ],
-  "9bb9879a90bfb76d": "Senaste begäranden till uppgiftens webhook-URL.",
   "53f3f42caf314bb9": "Läser in leverans…",
   "f906d0b2fa139ae0": "Signaturen verifierad",
   "5cc9980a293fe634": "Läser in leveranser…",
@@ -20470,7 +20470,6 @@
   "51b6768e2444e508": "Anpassa efter varje tråd",
   "d2bbafbd1f0b3c3f": "Anpassa",
   "d09966287c279086": "Sidofältets trådrader",
-  "7d30d1a52baa9b9e": "Välj vad varje trådrad visar, och var.",
   "6d49999f19231b80": "Återställ",
   "5a0b65cefe9ba43f": "Layout · dra objekt för att flytta dem",
   "7a867ef413c4517b": "Mellanrum",
@@ -20672,7 +20671,6 @@
   "065d4e8c98bf7fd1": "Installera om hjälpen",
   "96f626130ea0ccc5": "Skärmfångsten behöver åtgärdas. Gå tillbaka för att kontrollera åtkomsten.",
   "435b1ca4e061c17d": "Kunde inte slutföra det här steget. Försök igen eller se Avancerat för hjälp.",
-  "cb2d986e3d65b30a": "Ingår i T3 Code. Ingen nedladdning behövs.",
   "e67452f247cc5272": "Inaktivera tillägget",
   "199401965e68b97b": "Ta bort fångsthjälpen",
   "1da20f6040c60f86": [
@@ -20753,25 +20751,6 @@
     },
     " ",
     "på servervärden och sök sedan igen för att välja konton här."
-  ],
-  "420e82a6bb74e4f0": [
-    "Välj vilken",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    "-",
-    "inloggning varje ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "-värd använder, eller stäng av en värd."
   ],
   "9e8b725de0072098": "Inloggad som",
   "ecb9684abcb07322": [
@@ -24438,7 +24417,6 @@
   "afbadb4e8f9cf280": "Slutför inloggningen hos OpenRouter och kom sedan tillbaka hit.",
   "394673f8222519ae": "eller klistra in en API-nyckel",
   "06b1ecea7b15828d": ["Läsa upp svar med ", ["name"], "?"],
-  "bee4ec4cd3cfddf7": "Uppläsningen förblir på när du uppdaterar nyckeln.",
   "d714166664a03cf0": [
     "Alla som använder ",
     {
@@ -24753,7 +24731,6 @@
   "eaf3beb8101eccd9": "Inget valt",
   "6a1d62b29c4562f0": "Labs-funktioner är inte stabila",
   "d35a2f7b216acf35": "Allt i Labs är fortfarande under utveckling. Funktionerna här kan ändras, sluta fungera eller försvinna i vilken uppdatering som helst, och vissa påverkar dina trådar och datorer.",
-  "66825eec862c9c1c": "Slå bara på det du vill prova. Du kan stänga av dem här senare.",
   "454bb336dd9f898e": "Tillbaka",
   "0cba1f5dd57f69fe": "Jag förstår",
   "7fb7ec3e37bcad13": "Det gick inte att spara. Försök igen.",
@@ -24985,7 +24962,6 @@
   "aaa9c9ba42349d8f": ["Ta bort åsidosättning för ", ["name"]],
   "a53fb5c2c4ea1862": "Standardkonto",
   "db7510b9fd01d062": "Åsidosättningar",
-  "4b0d04596075e4c8": "Alla repon använder standardkontot. Lägg till en åsidosättning för att använda en annan inloggning för en ägare eller ett repo.",
   "1c62629150f90c20": "Alla repon som ägaren har",
   "d474542c17ada902": "Lägg till åsidosättning",
   "ba80d9c0b16586dc": ["Every ", ["unit"]],
@@ -26099,7 +26075,6 @@
   "a362aad61a8d65a2": "Any",
   "1d33e1f4145f6407": "Runs once, then waits for this before it can run again. Off: when the condition stops holding.",
   "8b6109221d71e961": "Clear when",
-  "deef7832461c4c42": "Run a prompt automatically on an interval, at a fixed time, once at a set date, when a webhook is called, or when this machine's load crosses a threshold.",
   "166f3f1dff2a75c0": "On load",
   "e74492ca70b1b99c": "Clear condition",
   "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",

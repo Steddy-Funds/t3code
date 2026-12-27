@@ -1,3 +1,4 @@
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -857,30 +858,38 @@ export function CodexManagedRuntimeFields({
         title={gt`Binary path`}
         description={gt`Selected by T3 Code.`}
         control={
-          <div className="w-full sm:w-80">
+          <SharedTooltipTrigger
+            onlyWhenTruncated
+            disabled={!executablePath}
+            label={executablePath}
+            render={<div className="w-full sm:w-80" />}
+          >
             <Input
               aria-label={gt`Codex binary path`}
               value={executablePath}
-              title={executablePath}
               placeholder={installation.error ? gt`Could not read runtime path` : gt`Not installed`}
               disabled
             />
-          </div>
+          </SharedTooltipTrigger>
         }
       />
       <SettingsRow
         title={gt`CODEX_HOME path`}
         description={gt`Shared Codex config, sessions, and state.`}
         control={
-          <div className="w-full sm:w-80">
+          <SharedTooltipTrigger
+            onlyWhenTruncated
+            disabled={!provider?.runtimePaths?.homePath}
+            label={provider?.runtimePaths?.homePath}
+            render={<div className="w-full sm:w-80" />}
+          >
             <Input
               aria-label={gt`Codex home path`}
               value={provider?.runtimePaths?.homePath ?? ""}
-              title={provider?.runtimePaths?.homePath}
               placeholder={gt({ context: "path cannot be read" })`Unavailable`}
               disabled
             />
-          </div>
+          </SharedTooltipTrigger>
         }
       />
       <SettingsRow
@@ -892,11 +901,15 @@ export function CodexManagedRuntimeFields({
             : gt`This instance uses the shared Codex home directly.`
         }
         control={
-          <div className="w-full sm:w-80">
+          <SharedTooltipTrigger
+            onlyWhenTruncated
+            disabled={!provider?.runtimePaths?.shadowHomePath}
+            label={provider?.runtimePaths?.shadowHomePath}
+            render={<div className="w-full sm:w-80" />}
+          >
             <Input
               aria-label={gt`Codex shadow home path`}
               value={provider?.runtimePaths?.shadowHomePath ?? ""}
-              title={provider?.runtimePaths?.shadowHomePath ?? undefined}
               placeholder={
                 provider?.runtimePaths
                   ? gt`Not used`
@@ -904,7 +917,7 @@ export function CodexManagedRuntimeFields({
               }
               disabled
             />
-          </div>
+          </SharedTooltipTrigger>
         }
       />
     </>

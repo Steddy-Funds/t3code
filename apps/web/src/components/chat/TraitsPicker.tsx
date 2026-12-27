@@ -569,6 +569,7 @@ export const TraitsPicker = memo(function TraitsPicker({
       }}
     >
       <SharedTooltipTrigger
+        onlyWhenTruncated
         render={
           <MenuTrigger
             render={

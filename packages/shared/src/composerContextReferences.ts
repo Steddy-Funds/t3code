@@ -6,10 +6,12 @@ import {
   type ComposerContextRecord,
   type ElementContextDetails,
   type EnvironmentId,
-  type KnownComposerContextRecord,
+  readView,
   type ScopedThreadRef,
   type EnvironmentContextRecord,
   type ThreadContextRecord,
+  type UnknownContextRecord,
+  type ViewContextRecord,
 } from "@t3tools/contracts";
 
 import * as DateTime from "effect/DateTime";
@@ -471,10 +473,19 @@ interface ProviderProjectionOptions {
   readonly reviewReplies?: boolean | undefined;
 }
 
+export function formatContextPayloadForProvider(
+  record: ViewContextRecord | UnknownContextRecord,
+): string {
+  return JSON.stringify(record.kind === "view" ? readView(record.payload) : record.payload);
+}
+
 function formatComposerContextProviderPayload(
-  record: KnownComposerContextRecord,
+  record: ComposerContextRecord,
   options: ProviderProjectionOptions,
 ): string {
+  if ("payload" in record) {
+    return formatContextPayloadForProvider(record);
+  }
   switch (record.kind) {
     case "image":
     case "file":
@@ -773,10 +784,7 @@ function formatEnvelopeEntry(
 ): string {
   const open = `<${CONTEXT_ENTRY_TAG} kind="${escapeAttribute(kind)}" id="${escapeAttribute(contextId)}"`;
   if (!record) return `${open} unavailable="true"/>`;
-  const body =
-    "payload" in record
-      ? JSON.stringify(record.payload)
-      : formatComposerContextProviderPayload(record, options);
+  const body = formatComposerContextProviderPayload(record, options);
   return `${open}>\n${escapeComposerContextPayloadText(body)}\n</${CONTEXT_ENTRY_TAG}>`;
 }
 

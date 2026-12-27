@@ -3,8 +3,11 @@ import {
   type ComposerContextRecord,
   EnvironmentId,
   MessageId,
+  OrchestrationMessageContext,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { computeContextSha256 } from "./signedText.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { serializeAssistantCitation } from "./assistantCitations.ts";
@@ -32,6 +35,34 @@ import {
 } from "./composerContextReferences.ts";
 
 const ctx = (value: string) => value as ComposerContextId;
+
+it("signs the whole view but only projects understood fields into the reference", () => {
+  const record = {
+    version: 1,
+    contextId: ctx("view_1"),
+    kind: "view",
+    label: "View",
+    payload: { inFront: false, side: null, page: "</context>", future: { nested: "retained" } },
+  } as const;
+  const codec = Schema.toCodecJson(OrchestrationMessageContext);
+  const wire = Schema.encodeSync(codec)({ version: 1, records: [record] });
+  const { records } = Schema.decodeSync(codec)(wire);
+  const hash = computeContextSha256([record]);
+  expect(computeContextSha256(records)).toBe(hash);
+  expect(
+    computeContextSha256([{ ...record, payload: { ...record.payload, future: {} } }]),
+  ).not.toBe(hash);
+  const prompt = projectComposerContextForProvider({
+    text: "[View](t3-context://v1/view/view_1) Send it",
+    records,
+  });
+  expect(prompt).toContain("[View: View; ref=view_1] Send it");
+  expect(prompt).toContain('<context kind="view" id="view_1">');
+  expect(prompt).toContain('"inFront":false');
+  expect(prompt).toContain('"side":null');
+  expect(prompt).toContain("&lt;/context>");
+  expect(prompt).not.toMatch(/terminal|future|retained/);
+});
 
 describe("href codec", () => {
   it("round-trips kind and id", () => {

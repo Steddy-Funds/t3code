@@ -153,6 +153,7 @@ export function PullRequestDetailCrumbs({
           <>
             {onBack ? <BackButton onBack={onBack} focusable /> : null}
             <SharedTooltipTrigger
+              onlyWhenTruncated={!repositoryUrl}
               render={
                 repositoryUrl ? (
                   <button
@@ -212,6 +213,7 @@ export function PullRequestDetailCrumbs({
               focusable={condensed}
             />
             <SharedTooltipTrigger
+              onlyWhenTruncated
               render={
                 <span
                   className="min-w-0 truncate font-medium text-foreground"

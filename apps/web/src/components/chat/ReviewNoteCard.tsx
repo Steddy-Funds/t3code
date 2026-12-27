@@ -24,7 +24,7 @@ import {
 } from "../diffs/useReviewCommentDrafts";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { TimelineRowCtx } from "./timelineRowContext";
 
 /** The agent's note and question, always as plain text: an agent's markup is never rendered. */
@@ -83,23 +83,22 @@ function IconAction({
   children: ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost-muted"
-            aria-label={label}
-            onClick={onClick}
-          />
-        }
-      >
-        {children}
-        {wideLabel ? <span className="hidden @[28rem]/review-note:inline">{label}</span> : null}
-      </TooltipTrigger>
-      <TooltipPopup side="top">{label}</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      label={label}
+      onlyWhenTruncated={wideLabel}
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          aria-label={label}
+          onClick={onClick}
+        />
+      }
+    >
+      {children}
+      {wideLabel ? <span className="hidden @[28rem]/review-note:inline">{label}</span> : null}
+    </SharedTooltipTrigger>
   );
 }
 
@@ -129,12 +128,13 @@ function ReviewNoteFrame({
     >
       <div className="flex items-center justify-between gap-2 px-3 pt-2">
         <div className="flex min-w-0 items-center gap-2 text-xs">
-          <Tooltip>
-            <TooltipTrigger render={<span className="truncate font-mono text-foreground" />}>
-              {note.path}
-            </TooltipTrigger>
-            <TooltipPopup side="top">{note.path}</TooltipPopup>
-          </Tooltip>
+          <SharedTooltipTrigger
+            onlyWhenTruncated
+            label={note.path}
+            render={<span className="truncate font-mono text-foreground" />}
+          >
+            {note.path}
+          </SharedTooltipTrigger>
           <span className="shrink-0 text-muted-foreground">{reviewNoteRangeLabel(note)}</span>
           {answeredIds.has(note.id) ? (
             <Badge variant="success" size="sm" className="shrink-0">
@@ -272,12 +272,13 @@ export function ReviewReplyCard({ reply }: { reply: ReviewReply }) {
         <div className="flex items-center justify-between gap-2 px-3 pt-2">
           <div className="flex min-w-0 items-center gap-2 text-xs">
             <BotMessageSquareIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
-            <Tooltip>
-              <TooltipTrigger render={<span className="truncate font-mono text-foreground" />}>
-                {comment.filePath}
-              </TooltipTrigger>
-              <TooltipPopup side="top">{comment.filePath}</TooltipPopup>
-            </Tooltip>
+            <SharedTooltipTrigger
+              onlyWhenTruncated
+              label={comment.filePath}
+              render={<span className="truncate font-mono text-foreground" />}
+            >
+              {comment.filePath}
+            </SharedTooltipTrigger>
             <span className="shrink-0 text-muted-foreground">{comment.rangeLabel}</span>
           </div>
           {threadRef && reviewThread?.pathBase === "workspace" ? (

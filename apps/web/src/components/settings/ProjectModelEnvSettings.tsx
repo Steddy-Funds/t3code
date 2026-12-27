@@ -29,7 +29,6 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
   Dialog,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -40,6 +39,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
+import { WithSettingsHelp } from "./SettingsHelp";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 interface Variable {
@@ -70,10 +70,11 @@ export function ProjectModelEnvSettings({
   });
   if (checkouts.length === 0) return null;
   return (
-    <SettingsSection id="project-model-env" title={gt`Variables for apps`}>
-      <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
-        {m(MODEL_ENV_DESCRIPTION)}
-      </p>
+    <SettingsSection
+      id="project-model-env"
+      title={gt`Variables for apps`}
+      description={m(MODEL_ENV_DESCRIPTION)}
+    >
       {checkouts.map((checkout) => (
         <CheckoutModelEnv key={checkout.member.physicalProjectKey} {...checkout} />
       ))}
@@ -250,18 +251,17 @@ function VariableDialog({
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            {variable === null ? (
-              <T>Add a variable</T>
-            ) : (
-              <T>
-                Change <Var>{variable.name}</Var>
-              </T>
-            )}
-          </DialogTitle>
-          <DialogDescription>
-            <T>Threads get it the next time their agent starts.</T>
-          </DialogDescription>
+          <WithSettingsHelp help={<T>Threads get it the next time their agent starts.</T>}>
+            <DialogTitle>
+              {variable === null ? (
+                <T>Add a variable</T>
+              ) : (
+                <T>
+                  Change <Var>{variable.name}</Var>
+                </T>
+              )}
+            </DialogTitle>
+          </WithSettingsHelp>
         </DialogHeader>
         <DialogPanel>
           <form
@@ -305,7 +305,7 @@ function VariableDialog({
                 value={kind}
                 onValueChange={(next) => next !== null && setKind(next)}
               >
-                <SelectTrigger aria-label={gt`Value`}>
+                <SelectTrigger autoFocus={variable !== null} aria-label={gt`Value`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>

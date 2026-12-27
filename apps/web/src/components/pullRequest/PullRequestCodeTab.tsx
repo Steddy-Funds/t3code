@@ -1701,6 +1701,7 @@ function PullRequestCodeTab({
                   <DropdownMenuRadioItem key={entry.oid} value={entry.oid} closeOnClick>
                     <span className="flex items-center gap-2">
                       <SharedTooltipTrigger
+                        onlyWhenTruncated
                         render={
                           <span
                             className="min-w-0 truncate"
@@ -2231,6 +2232,7 @@ function PullRequestCodeTab({
                   <div key={path}>
                     <SharedTooltipTrigger
                       render={<p className="truncate px-3 text-xs text-muted-foreground">{path}</p>}
+                      onlyWhenTruncated
                       label={<TooltipPath>{path}</TooltipPath>}
                     />
                     <div className="mt-1 space-y-2">

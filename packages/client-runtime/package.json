@@ -1109,6 +1109,10 @@
       "types": "./src/state/pinChips.ts",
       "default": "./src/state/pinChips.ts"
     },
+    "./back-signing": {
+      "types": "./src/backSigning.ts",
+      "default": "./src/backSigning.ts"
+    },
     "./signed-message-ui": {
       "types": "./src/signedMessageUi.ts",
       "default": "./src/signedMessageUi.ts"

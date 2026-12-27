@@ -734,6 +734,7 @@ describe("mail delivery through the apps", () => {
         mailId,
         sender: letter().envelope.from.machine,
         badge: 1,
+        queuedAt: at("10:00:00"),
       });
       yield* devices.presence(desktopSession, desktop);
       yield* devices.presence(desktopSession, away);
@@ -776,6 +777,7 @@ describe("mail delivery through the apps", () => {
           mailId: secondMail,
           sender: letter().envelope.from.machine,
           badge: action === "opened" ? 2 : 1,
+          queuedAt: at("10:00:00"),
         });
         yield* TestClock.adjust("2 minutes");
         assert.strictEqual(yield* Queue.size(pushes), 0);
@@ -890,6 +892,7 @@ describe("mail delivery through the apps", () => {
           mailId: secondMail,
           sender: letter().envelope.from.machine,
           badge: 2,
+          queuedAt: at("10:00:01"),
         });
       }).pipe(Effect.provide(machine)),
   );
@@ -1104,6 +1107,7 @@ describe("mail delivery through the apps", () => {
         mailId,
         badge: 1,
         sender: letter().envelope.from.machine,
+        queuedAt: at("10:04:00"),
       });
     }).pipe(Effect.provide(machine)),
   );
@@ -1120,6 +1124,7 @@ describe("mail delivery through the apps", () => {
           mailId,
           badge: 1,
           sender: letter().envelope.from.machine,
+          queuedAt: at("10:00:00"),
         });
         const [first] = says("chat", words("Could you check the fee?")).mails;
         yield* mailbox.reply({
@@ -1151,6 +1156,7 @@ describe("mail delivery through the apps", () => {
           mailId,
           badge: 1,
           sender: letter().envelope.from.machine,
+          queuedAt: DateTime.formatIso(yield* DateTime.now),
         });
       }).pipe(Effect.provide(machine)),
   );

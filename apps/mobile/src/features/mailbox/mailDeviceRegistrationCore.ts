@@ -5,7 +5,6 @@ import type { IosApsEnvironment } from "./iosApsEnvironment";
 import type { ConnectedMailboxMachine } from "./mailboxState";
 
 export const MAIL_DEVICE_REFRESH_INTERVAL_MS = 15 * 24 * 60 * 60 * 1000;
-export const MAIL_DEVICE_EXPIRY_MS = 60 * 24 * 60 * 60 * 1000;
 
 const APNS_TOKEN_PATTERN = /^(?:[a-fA-F0-9]{2})+$/;
 const BUNDLE_ID_PATTERN = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/;
@@ -76,24 +75,14 @@ type MailDeviceSyncDecision =
   | { readonly kind: "noop" }
   | {
       readonly kind: "register";
-      readonly reason:
-        | "initial"
-        | "updated"
-        | "missing-token"
-        | "expired"
-        | "new-session"
-        | "forced";
-    }
-  | { readonly kind: "mark-removed" }
-  | { readonly kind: "clear-removed" };
+      readonly reason: "initial" | "updated" | "missing-token" | "missing" | "forced";
+    };
 
 export function decideMailDeviceSyncAction(input: {
   readonly deviceId: string;
   readonly sessionId: string;
-  readonly isRelayConnection: boolean;
   readonly notifications: MailNotifications;
   readonly saved: MailboxDeviceRegistrationRecord | null;
-  readonly wasListedInMemory: boolean | null;
   readonly awaitingServerListing: boolean;
   readonly desired: DesiredMailDeviceRegistration;
   readonly lastSentForMissingToken: string | null;
@@ -103,10 +92,8 @@ export function decideMailDeviceSyncAction(input: {
   const {
     deviceId,
     sessionId,
-    isRelayConnection,
     notifications,
     saved,
-    wasListedInMemory,
     awaitingServerListing,
     desired,
     lastSentForMissingToken,
@@ -142,26 +129,86 @@ export function decideMailDeviceSyncAction(input: {
     if (changed) {
       return { kind: "register", reason: "updated" };
     }
-    return saved.removed === true ? { kind: "clear-removed" } : { kind: "noop" };
+    return { kind: "noop" };
   }
 
   if (awaitingServerListing) {
     return { kind: "noop" };
   }
-  if (saved === null) {
-    return { kind: "register", reason: "initial" };
+  return { kind: "register", reason: saved === null ? "initial" : "missing" };
+}
+
+export interface MailDeviceServerTarget {
+  readonly environmentId: EnvironmentId;
+  readonly enabled: boolean | null;
+  readonly canToggle: boolean;
+}
+
+type MailNotificationPermissionStatus = "checking" | "enabled" | "disabled" | "unsupported";
+
+export interface MailNotificationsSwitchState {
+  readonly value: boolean | null;
+  readonly disabled: boolean;
+  readonly actionOnToggleOn: "request-permission" | "enable-server" | "register-only" | "noop";
+  readonly actionOnToggleOff: "disable-server" | "noop";
+  readonly toggleEnvironmentIds: ReadonlyArray<EnvironmentId>;
+}
+
+export function resolveMailNotificationsSwitchState(input: {
+  readonly notificationStatus: MailNotificationPermissionStatus;
+  readonly targets: ReadonlyArray<MailDeviceServerTarget>;
+  readonly syncing: boolean;
+  readonly updating: boolean;
+}): MailNotificationsSwitchState {
+  const { notificationStatus, targets, syncing, updating } = input;
+  if (notificationStatus === "checking" || notificationStatus === "unsupported") {
+    return {
+      value: false,
+      disabled: true,
+      actionOnToggleOn: "noop",
+      actionOnToggleOff: "noop",
+      toggleEnvironmentIds: [],
+    };
   }
-  if (!isRelayConnection && saved.sessionId !== sessionId) {
-    return { kind: "register", reason: "new-session" };
+  const writableIds = targets
+    .filter((target) => target.canToggle)
+    .map((target) => target.environmentId);
+  if (notificationStatus === "disabled") {
+    return {
+      value: false,
+      disabled: syncing || updating,
+      actionOnToggleOn: "request-permission",
+      actionOnToggleOff: "noop",
+      toggleEnvironmentIds: writableIds,
+    };
   }
-  if (saved.removed === true) {
-    return { kind: "noop" };
+  if (targets.length === 0) {
+    return {
+      value: false,
+      disabled: true,
+      actionOnToggleOn: "noop",
+      actionOnToggleOff: "noop",
+      toggleEnvironmentIds: [],
+    };
   }
-  if (wasListedInMemory === true) {
-    return { kind: "mark-removed" };
+  const listed = targets.filter((target) => target.enabled !== null);
+  if (listed.length === 0) {
+    return {
+      value: false,
+      disabled: syncing || updating,
+      actionOnToggleOn: writableIds.length > 0 ? "enable-server" : "register-only",
+      actionOnToggleOff: "noop",
+      toggleEnvironmentIds: writableIds,
+    };
   }
-  if (now - saved.registeredAt >= MAIL_DEVICE_EXPIRY_MS) {
-    return { kind: "register", reason: "expired" };
-  }
-  return { kind: "mark-removed" };
+  const allOn = listed.every((target) => target.enabled === true);
+  const allOff = listed.every((target) => target.enabled === false);
+  const value = allOn ? true : allOff ? false : null;
+  return {
+    value,
+    disabled: syncing || updating || writableIds.length === 0,
+    actionOnToggleOn: writableIds.length > 0 ? "enable-server" : "noop",
+    actionOnToggleOff: writableIds.length > 0 ? "disable-server" : "noop",
+    toggleEnvironmentIds: writableIds,
+  };
 }

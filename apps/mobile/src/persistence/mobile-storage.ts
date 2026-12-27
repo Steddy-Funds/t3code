@@ -69,7 +69,6 @@ export interface MailboxDeviceRegistrationRecord {
   readonly bundleId: string;
   readonly name: string;
   readonly registeredAt: number;
-  readonly removed?: boolean;
 }
 
 export class MobileStorage extends Context.Service<
@@ -265,7 +264,6 @@ export const make = Effect.fn("MobileStorage.make")(function* () {
           bundleId: record.bundleId,
           name: record.name,
           registeredAt: record.registeredAt,
-          ...(record.removed === true ? { removed: true } : {}),
         };
       }
       return valid;

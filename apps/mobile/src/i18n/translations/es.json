@@ -13445,6 +13445,7 @@
   "99d18c196f32dd0e": ["Ocultar ", ["tab"]],
   "93e4cb5e21ff0d3c": ["Subir ", ["tab"]],
   "4f64e3b547e31a00": ["Bajar ", ["tab"]],
+  "02a0a5a65e076509": "No se pudieron actualizar las notificaciones de correo.",
   "2e6a07a7d9171845": [
     "Las notificaciones requieren ",
     ["product"],

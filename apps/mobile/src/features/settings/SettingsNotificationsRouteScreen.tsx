@@ -65,9 +65,13 @@ import { useSavedRemoteConnections } from "../../state/use-remote-environment-re
 import { resolveIosMailApsEnvironment } from "../mailbox/iosApsEnvironment";
 import {
   refreshMailDeviceRegistration,
+  setMailDeviceEnabledOnConnectedMailboxes,
   useMailDeviceRegistrationState,
 } from "../mailbox/mailDeviceRegistration";
-import { mailDeviceRegistrationSupport } from "../mailbox/mailDeviceRegistrationCore";
+import {
+  mailDeviceRegistrationSupport,
+  resolveMailNotificationsSwitchState,
+} from "../mailbox/mailDeviceRegistrationCore";
 import { PinSoundsSection } from "./components/PinSoundsSection";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -206,21 +210,49 @@ function MailNotificationsSection() {
   const support = mailDeviceRegistrationSupport(Platform.OS, resolveIosMailApsEnvironment());
   if (!support.supported) return null;
 
+  const switchState = resolveMailNotificationsSwitchState({
+    notificationStatus,
+    targets: mailRegistration.targets,
+    syncing: mailRegistration.syncing,
+    updating: mailRegistration.updating,
+  });
+
+  const showUpdateError = (error: unknown) => {
+    Dialog.alert(
+      gt`Couldn't update notifications`,
+      error instanceof Error
+        ? (errorDisplayMessage(error, m) ?? error.message)
+        : gt`Could not update mail notifications.`,
+    );
+  };
+
   const handleMailNotificationsChange = async (enabled: boolean) => {
     if (!enabled) {
-      Dialog.alert(
-        gt`Disable notifications`,
-        gt`Open system Settings to disable notifications for ${{ product: "T3 Code" }}.`,
-        [
-          { text: gt`Cancel`, style: "cancel" },
-          { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
-        ],
-      );
+      if (switchState.actionOnToggleOff === "disable-server") {
+        const update = await setMailDeviceEnabledOnConnectedMailboxes(
+          false,
+          switchState.toggleEnvironmentIds,
+        );
+        if (!update.ok) showUpdateError(update.error);
+      }
       return;
     }
 
-    if (notificationStatus === "enabled") {
+    if (switchState.actionOnToggleOn === "enable-server") {
+      const update = await setMailDeviceEnabledOnConnectedMailboxes(
+        true,
+        switchState.toggleEnvironmentIds,
+      );
+      if (!update.ok) showUpdateError(update.error);
+      return;
+    }
+
+    if (switchState.actionOnToggleOn === "register-only") {
       await refreshMailDeviceRegistration({ force: true });
+      return;
+    }
+
+    if (switchState.actionOnToggleOn !== "request-permission") {
       return;
     }
 
@@ -250,6 +282,13 @@ function MailNotificationsSection() {
     if (result.value.type === "granted") {
       setNotificationStatus("enabled");
       await refreshMailDeviceRegistration({ force: true });
+      if (switchState.toggleEnvironmentIds.length > 0) {
+        const update = await setMailDeviceEnabledOnConnectedMailboxes(
+          true,
+          switchState.toggleEnvironmentIds,
+        );
+        if (!update.ok) showUpdateError(update.error);
+      }
       return;
     }
     if (result.value.type === "unsupported") {
@@ -280,8 +319,8 @@ function MailNotificationsSection() {
       <SettingsSwitchRow
         icon="tray.fill"
         label={gt`Mail notifications`}
-        disabled={notificationStatus === "checking" || mailRegistration.syncing}
-        value={notificationStatus === "enabled" && !mailRegistration.anyRemovedOnServer}
+        disabled={switchState.disabled}
+        value={switchState.value}
         onValueChange={(enabled) => void handleMailNotificationsChange(enabled)}
       />
     </SettingsSection>

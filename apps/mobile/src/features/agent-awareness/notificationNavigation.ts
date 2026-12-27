@@ -22,7 +22,7 @@ interface AgentNotificationNavigationOptions {
   readonly budgetAlertHandledByMailbox?: (
     alert: AgentNotificationBudgetAlert,
   ) => boolean | Promise<boolean>;
-  readonly suppressesRemoteMail?: (target: MailNotificationTarget) => boolean;
+  readonly suppressesRemoteMail?: (target: MailNotificationTarget) => boolean | Promise<boolean>;
   readonly onRemoteMailPresented?: (target: MailNotificationTarget) => void;
   readonly onMailClearReceived?: (clear: MailNotificationClear) => void;
   readonly onMailResponseOpened?: (target: MailNotificationTarget) => void;

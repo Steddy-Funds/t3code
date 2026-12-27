@@ -4,9 +4,12 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   clearDeliveredMailNotificationsCore,
   createMailArrivalTracker,
+  createMailPushDeduplicator,
   deliverMailArrival,
+  deliverMailArrivalOutcome,
   handleMailClearPushCore,
   isOpenBudgetMailForAlert,
+  mailMessageVersion,
   type MailArrivalNotice,
   type ScheduledMailNotification,
 } from "./mailNotificationsCore";
@@ -347,5 +350,91 @@ describe("clearDeliveredMailNotificationsCore and handleMailClearPushCore", () =
     ]);
     expect(dismissed).toEqual(["local-match", "remote-match"]);
     expect(badges).toEqual([]);
+  });
+});
+
+describe("createMailPushDeduplicator", () => {
+  it("suppresses only remote pushes for messages locally delivered and lets second replies ring within two minutes", async () => {
+    const firstAt = "2026-12-25T20:00:00.000Z";
+    const secondAt = "2026-12-25T20:00:30.000Z";
+    let now = Date.parse(firstAt);
+    const dedup = createMailPushDeduplicator(() => now);
+
+    expect(
+      await dedup.shouldSuppressRemotePush({
+        environmentId: String(ENV),
+        mailId: String(MAIL_ID),
+        queuedAt: firstAt,
+      }),
+    ).toBe(false);
+
+    let resolveSchedule!: (ok: boolean) => void;
+    const pendingDelivery = new Promise<boolean>((resolve) => {
+      resolveSchedule = resolve;
+    });
+    dedup.recordLocalDelivery(String(ENV), String(MAIL_ID), firstAt, pendingDelivery);
+
+    const pendingCheck = dedup.shouldSuppressRemotePush({
+      environmentId: String(ENV),
+      mailId: String(MAIL_ID),
+      queuedAt: firstAt,
+    });
+    expect(pendingCheck).toBeInstanceOf(Promise);
+    resolveSchedule(true);
+    expect(await pendingCheck).toBe(true);
+
+    now += 30_000;
+    expect(
+      await dedup.shouldSuppressRemotePush({
+        environmentId: String(ENV),
+        mailId: String(MAIL_ID),
+        queuedAt: secondAt,
+      }),
+    ).toBe(false);
+
+    const failedOutcome = await deliverMailArrivalOutcome(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: true, ios: { allowsSound: true } }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => {
+          throw new Error("schedule failed");
+        },
+        showNotice: () => undefined,
+      },
+      ENV,
+      mailSummary(MAIL_ID, "Failed local"),
+    );
+    expect(failedOutcome).toEqual({ notified: false, audible: false });
+    dedup.recordLocalDelivery(String(ENV), String(MAIL_ID), secondAt, Promise.resolve(false));
+    expect(
+      await dedup.shouldSuppressRemotePush({
+        environmentId: String(ENV),
+        mailId: String(MAIL_ID),
+        queuedAt: secondAt,
+      }),
+    ).toBe(false);
+
+    dedup.recordRemotePresented({
+      environmentId: String(ENV),
+      mailId: String(MAIL_ID),
+      queuedAt: firstAt,
+    });
+    expect(dedup.wasRemotePresented(String(ENV), String(MAIL_ID), firstAt)).toBe(true);
+    expect(dedup.wasRemotePresented(String(ENV), String(MAIL_ID), secondAt)).toBe(false);
+
+    const legacy = createMailPushDeduplicator(() => now);
+    legacy.recordRemotePresented({ environmentId: String(ENV), mailId: String(MAIL_ID) });
+    legacy.observeInitialSnapshot(String(ENV), [
+      { id: MAIL_ID, sentAt: IsoDateTime.make(firstAt), queuedAt: IsoDateTime.make(firstAt) },
+    ]);
+    expect(legacy.wasRemotePresented(String(ENV), String(MAIL_ID), secondAt)).toBe(false);
+    expect(
+      mailMessageVersion({
+        sentAt: IsoDateTime.make(firstAt),
+        queuedAt: IsoDateTime.make(secondAt),
+      }),
+    ).toBe(secondAt);
   });
 });

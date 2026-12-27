@@ -23,6 +23,7 @@ import {
   type NavigationState,
   type ParamListBase,
 } from "@react-navigation/native";
+import * as Notifications from "expo-notifications";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -33,6 +34,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import {
@@ -49,6 +51,11 @@ import { mailboxStateAtom, type MailboxState } from "./mailboxState";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailComposer } from "./MailComposer";
 import { MailDetailsPane } from "./MailDetailsPane";
+import {
+  installMailNotifications,
+  rememberPresentedRemoteMail,
+  suppressesRemoteMailPush,
+} from "./mailNotifications";
 import { createMailArrivalTracker, deliverMailArrival } from "./mailNotificationsCore";
 import { MailIcon } from "./MailIcon";
 import { MailFiles, MailViewportProvider, planPictureGroups } from "./MailPictures";
@@ -844,6 +851,91 @@ describe("isBudgetAlertRingingByMail", () => {
       openReady.dispose();
       screenedReady.dispose();
       openAway.dispose();
+    }
+  });
+
+  it("only suppresses remote mail pushes that were locally delivered and announces a second reply within two minutes", async () => {
+    let markScheduled!: () => void;
+    const scheduled = new Promise<void>((resolve) => {
+      markScheduled = resolve;
+    });
+    vi.spyOn(Notifications, "getPermissionsAsync").mockResolvedValue({
+      granted: true,
+      ios: { allowsSound: true },
+    } as never);
+    const scheduleNotification = vi
+      .spyOn(Notifications, "scheduleNotificationAsync")
+      .mockImplementation(async () => {
+        markScheduled();
+        return "local-1";
+      });
+    const firstAt = IsoDateTime.make("2026-12-25T20:00:00.000Z");
+    const secondAt = IsoDateTime.make("2026-12-25T20:00:30.000Z");
+    const makeReady = (queuedAt: IsoDateTime): MailboxState => ({
+      state: "ready",
+      environmentId: ENV,
+      name: "desk",
+      away: null,
+      view: {
+        mails: [
+          {
+            id: MAIL_A,
+            revision: 1,
+            kind: "question",
+            status: { state: "open" },
+            title: "Approve spend",
+            sentAt: firstAt,
+            queuedAt,
+            opened: false,
+            questionCount: 1,
+            fileCount: 0,
+            origin,
+          } as unknown as MailSummary,
+        ],
+        icons: {},
+        now: firstAt,
+        counts: { open: 1, incoming: 0 },
+        stuck: [],
+        closedRevision: 0,
+      },
+    });
+    const mailNode = appAtomRegistry.ensureNode(mailboxStateAtom);
+    mailNode.setInitialValue(makeReady(firstAt));
+    const unmountMail = appAtomRegistry.mount(mailboxStateAtom);
+    const dispose = installMailNotifications();
+
+    try {
+      expect(scheduleNotification).not.toHaveBeenCalled();
+      expect(
+        await suppressesRemoteMailPush({ environmentId: String(ENV), mailId: String(MAIL_A) }),
+      ).toBe(false);
+
+      rememberPresentedRemoteMail({
+        environmentId: String(ENV),
+        mailId: String(MAIL_A),
+        queuedAt: firstAt,
+      });
+      mailNode.setInitialValue(makeReady(secondAt));
+      await scheduled;
+      await Promise.resolve();
+      expect(scheduleNotification).toHaveBeenCalledTimes(1);
+      expect(
+        await suppressesRemoteMailPush({
+          environmentId: String(ENV),
+          mailId: String(MAIL_A),
+          queuedAt: secondAt,
+        }),
+      ).toBe(true);
+      expect(
+        await suppressesRemoteMailPush({
+          environmentId: String(ENV),
+          mailId: String(MAIL_A),
+          queuedAt: "2026-12-25T20:01:00.000Z",
+        }),
+      ).toBe(false);
+    } finally {
+      dispose();
+      unmountMail();
     }
   });
 });

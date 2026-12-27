@@ -47,24 +47,35 @@ export function isRemotePushNotification(notification: unknown): boolean {
 export interface MailNotificationTarget {
   readonly environmentId: string;
   readonly mailId: string;
+  readonly queuedAt?: string;
 }
 
 export function extractMailNotificationTarget(response: unknown): MailNotificationTarget | null {
   const data = dataFromNotificationResponse(response);
   if (data === null) return null;
+  const queuedAt =
+    typeof data.queuedAt === "string" && data.queuedAt.length > 0 ? data.queuedAt : undefined;
   if (
     typeof data.environmentId === "string" &&
     data.environmentId.length > 0 &&
     typeof data.mailId === "string" &&
     data.mailId.length > 0
   ) {
-    return { environmentId: data.environmentId, mailId: data.mailId };
+    return {
+      environmentId: data.environmentId,
+      mailId: data.mailId,
+      ...(queuedAt === undefined ? {} : { queuedAt }),
+    };
   }
   if (typeof data.deepLink === "string") {
     const normalized = normalizeMailDeepLink(data.deepLink);
     const parts = normalized === null ? null : mailDeepLinkParts(normalized);
     if (parts?.environmentId) {
-      return { environmentId: parts.environmentId, mailId: parts.mailId };
+      return {
+        environmentId: parts.environmentId,
+        mailId: parts.mailId,
+        ...(queuedAt === undefined ? {} : { queuedAt }),
+      };
     }
   }
   return null;

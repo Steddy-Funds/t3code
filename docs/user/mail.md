@@ -14,8 +14,8 @@ right, shows what the agent wrote.
 ## Get mail alerts
 
 Open **Settings → Environments → Mail → Notification devices** to turn alerts on or off for
-each computer. Your choice stays in place when you sign in again. If you no longer use a
-computer, disconnect it and remove it from the list to forget that choice.
+each device. Your choice stays in place when you sign in again. Remove a device you no longer
+use to forget that choice — an app that is still in use registers itself again when it connects.
 
 The desktop app uses your preferences in **Settings → General → Notifications**. On a Mac,
 also turn on **Allow Notifications** for **T3 Code** in **System Settings → Notifications**.
@@ -28,9 +28,11 @@ of inactivity, or as soon as you lock the screen or put the computer to sleep, i
 The number beside **Mail** includes the rest.
 
 On iPhone, T3 Code asks to send notifications the first time you connect to a mailbox and
-registers with every mailbox you connect to. If you said no, or removed the phone in
-**Settings → Environments → Mail → Notification devices**, you can turn **Mail notifications**
-back on in the app's **Settings → Notifications**. Add an Apple push key in
+registers with every mailbox you connect to. Turn **Mail notifications** on or off for this
+phone in the app's **Settings → Notifications** or in
+**Settings → Environments → Mail → Notification devices**; turning alerts off stays off for
+this phone even after signing in again. Removing a phone is for one you no longer use — a phone
+still in use comes back the next time it connects. Add an Apple push key in
 **Settings → Environments → Mail → Notification devices** on the mailbox machine so alerts reach
 your iPhone while you're away from your desktop. Opening a mail anywhere clears its alert and
 updates the badge.

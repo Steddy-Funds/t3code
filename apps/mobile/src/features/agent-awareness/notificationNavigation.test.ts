@@ -140,11 +140,13 @@ describe("extractAgentNotificationDeepLink", () => {
       aps: { alert: { title: "New mail", body: "Agent" }, badge: 3 },
       environmentId: "env-2",
       mailId: "mail-9",
+      queuedAt: "2026-12-27T10:00:00.000Z",
     });
     expect(extractAgentNotificationDeepLink(pushAlert)).toBe("/mailbox/env-2/mail-9");
     expect(extractMailNotificationTarget(pushAlert)).toEqual({
       environmentId: "env-2",
       mailId: "mail-9",
+      queuedAt: "2026-12-27T10:00:00.000Z",
     });
 
     const silentClear = remotePushResponse({
@@ -175,7 +177,8 @@ describe("extractAgentNotificationDeepLink", () => {
         null,
         new Set(),
         undefined,
-        (target) => target.environmentId === "env-2",
+        async (target) =>
+          target.environmentId === "env-2" && target.queuedAt === "2026-12-27T10:00:00.000Z",
       ),
     ).toEqual({
       shouldShowBanner: false,
@@ -183,6 +186,19 @@ describe("extractAgentNotificationDeepLink", () => {
       shouldPlaySound: false,
       shouldSetBadge: true,
     });
+    expect(
+      (
+        await foregroundNotificationBehavior(
+          pushAlert.notification as Notification,
+          null,
+          new Set(),
+          undefined,
+          async () => {
+            throw new Error("dedup failed");
+          },
+        )
+      ).shouldShowBanner,
+    ).toBe(true);
   });
 
   it("ignores malformed or external links", () => {

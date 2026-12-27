@@ -7,10 +7,10 @@ import {
   decideMailDeviceSyncAction,
   isValidApnsDeviceToken,
   isValidMailBundleId,
-  MAIL_DEVICE_EXPIRY_MS,
   MAIL_DEVICE_REFRESH_INTERVAL_MS,
   mailDeviceRegistrationSupport,
   normalizeMailDeviceName,
+  resolveMailNotificationsSwitchState,
 } from "./mailDeviceRegistrationCore";
 
 const ENV_A = EnvironmentId.make("env-a");
@@ -122,10 +122,8 @@ describe("decideMailDeviceSyncAction", () => {
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
-        isRelayConnection: true,
         notifications: notificationsWith([]),
         saved: null,
-        wasListedInMemory: null,
         awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
@@ -138,12 +136,10 @@ describe("decideMailDeviceSyncAction", () => {
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
-        isRelayConnection: true,
         notifications: notificationsWith([
           { id: DEVICE_ID, name: DESIRED.name, kind: "iphone", enabled: true, hasToken: true },
         ]),
         saved: savedRecord(),
-        wasListedInMemory: true,
         awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
@@ -162,10 +158,8 @@ describe("decideMailDeviceSyncAction", () => {
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
-        isRelayConnection: true,
         notifications: listedOff,
         saved: savedRecord(),
-        wasListedInMemory: true,
         awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
@@ -178,10 +172,8 @@ describe("decideMailDeviceSyncAction", () => {
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
-        isRelayConnection: true,
         notifications: listedOff,
         saved: savedRecord(),
-        wasListedInMemory: true,
         awaitingServerListing: false,
         desired: { ...DESIRED, token: "11223344" },
         lastSentForMissingToken: null,
@@ -194,10 +186,8 @@ describe("decideMailDeviceSyncAction", () => {
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-2",
-        isRelayConnection: true,
         notifications: listedOff,
         saved: savedRecord(),
-        wasListedInMemory: true,
         awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
@@ -210,10 +200,8 @@ describe("decideMailDeviceSyncAction", () => {
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
-        isRelayConnection: true,
         notifications: listedOff,
         saved: savedRecord(),
-        wasListedInMemory: true,
         awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
@@ -232,10 +220,8 @@ describe("decideMailDeviceSyncAction", () => {
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
-        isRelayConnection: true,
         notifications: missingToken,
         saved: savedRecord(),
-        wasListedInMemory: true,
         awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
@@ -248,10 +234,8 @@ describe("decideMailDeviceSyncAction", () => {
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
-        isRelayConnection: true,
         notifications: missingToken,
         saved: savedRecord(),
-        wasListedInMemory: true,
         awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: DESIRED.token,
@@ -264,10 +248,8 @@ describe("decideMailDeviceSyncAction", () => {
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
-        isRelayConnection: true,
         notifications: missingToken,
         saved: savedRecord(),
-        wasListedInMemory: true,
         awaitingServerListing: false,
         desired: { ...DESIRED, token: "55667788" },
         lastSentForMissingToken: DESIRED.token,
@@ -277,81 +259,41 @@ describe("decideMailDeviceSyncAction", () => {
     ).toEqual({ kind: "register", reason: "missing-token" });
   });
 
-  it("respects removal on the server both live and while closed, and only re-registers when forced", () => {
+  it("re-registers whenever the phone row is missing after removal or a revoked session", () => {
     expect(
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
-        isRelayConnection: true,
         notifications: notificationsWith([]),
         saved: savedRecord(),
-        wasListedInMemory: true,
         awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
         now: BASE_TIME + 1_000,
         force: false,
       }),
-    ).toEqual({ kind: "mark-removed" });
+    ).toEqual({ kind: "register", reason: "missing" });
 
     expect(
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-2",
-        isRelayConnection: true,
         notifications: notificationsWith([]),
         saved: savedRecord(),
-        wasListedInMemory: null,
         awaitingServerListing: false,
         desired: DESIRED,
         lastSentForMissingToken: null,
         now: BASE_TIME + 2 * 60 * 60 * 1_000,
         force: false,
       }),
-    ).toEqual({ kind: "mark-removed" });
+    ).toEqual({ kind: "register", reason: "missing" });
 
-    expect(
-      decideMailDeviceSyncAction({
-        deviceId: DEVICE_ID,
-        sessionId: "session-3",
-        isRelayConnection: true,
-        notifications: notificationsWith([]),
-        saved: savedRecord({ removed: true }),
-        wasListedInMemory: false,
-        awaitingServerListing: false,
-        desired: { ...DESIRED, token: "99887766" },
-        lastSentForMissingToken: null,
-        now: BASE_TIME + 5_000,
-        force: false,
-      }),
-    ).toEqual({ kind: "noop" });
-
-    expect(
-      decideMailDeviceSyncAction({
-        deviceId: DEVICE_ID,
-        sessionId: "session-3",
-        isRelayConnection: true,
-        notifications: notificationsWith([]),
-        saved: savedRecord({ removed: true }),
-        wasListedInMemory: false,
-        awaitingServerListing: false,
-        desired: DESIRED,
-        lastSentForMissingToken: null,
-        now: BASE_TIME + 5_000,
-        force: true,
-      }),
-    ).toEqual({ kind: "register", reason: "forced" });
-  });
-
-  it("recovers after a non-relay new sign-in or 60-day expiry and ignores stale snapshots while awaiting listing", () => {
     expect(
       decideMailDeviceSyncAction({
         deviceId: DEVICE_ID,
         sessionId: "session-1",
-        isRelayConnection: true,
         notifications: notificationsWith([]),
         saved: savedRecord(),
-        wasListedInMemory: null,
         awaitingServerListing: true,
         desired: DESIRED,
         lastSentForMissingToken: null,
@@ -359,37 +301,102 @@ describe("decideMailDeviceSyncAction", () => {
         force: false,
       }),
     ).toEqual({ kind: "noop" });
+  });
+});
+
+describe("resolveMailNotificationsSwitchState", () => {
+  it("reflects server device state, toggles on server when permitted, and handles mixed or missing mailboxes", () => {
+    expect(
+      resolveMailNotificationsSwitchState({
+        notificationStatus: "enabled",
+        targets: [{ environmentId: ENV_A, enabled: false, canToggle: true }],
+        syncing: false,
+        updating: false,
+      }),
+    ).toEqual({
+      value: false,
+      disabled: false,
+      actionOnToggleOn: "enable-server",
+      actionOnToggleOff: "disable-server",
+      toggleEnvironmentIds: [ENV_A],
+    });
 
     expect(
-      decideMailDeviceSyncAction({
-        deviceId: DEVICE_ID,
-        sessionId: "session-new",
-        isRelayConnection: false,
-        notifications: notificationsWith([]),
-        saved: savedRecord({ sessionId: "session-old", removed: true }),
-        wasListedInMemory: null,
-        awaitingServerListing: false,
-        desired: DESIRED,
-        lastSentForMissingToken: null,
-        now: BASE_TIME + 1_000,
-        force: false,
+      resolveMailNotificationsSwitchState({
+        notificationStatus: "enabled",
+        targets: [{ environmentId: ENV_A, enabled: true, canToggle: true }],
+        syncing: false,
+        updating: false,
       }),
-    ).toEqual({ kind: "register", reason: "new-session" });
+    ).toEqual({
+      value: true,
+      disabled: false,
+      actionOnToggleOn: "enable-server",
+      actionOnToggleOff: "disable-server",
+      toggleEnvironmentIds: [ENV_A],
+    });
 
     expect(
-      decideMailDeviceSyncAction({
-        deviceId: DEVICE_ID,
-        sessionId: "session-1",
-        isRelayConnection: true,
-        notifications: notificationsWith([]),
-        saved: savedRecord(),
-        wasListedInMemory: null,
-        awaitingServerListing: false,
-        desired: DESIRED,
-        lastSentForMissingToken: null,
-        now: BASE_TIME + MAIL_DEVICE_EXPIRY_MS,
-        force: false,
+      resolveMailNotificationsSwitchState({
+        notificationStatus: "enabled",
+        targets: [
+          { environmentId: ENV_A, enabled: true, canToggle: true },
+          { environmentId: ENV_B, enabled: false, canToggle: true },
+        ],
+        syncing: false,
+        updating: false,
       }),
-    ).toEqual({ kind: "register", reason: "expired" });
+    ).toEqual({
+      value: null,
+      disabled: false,
+      actionOnToggleOn: "enable-server",
+      actionOnToggleOff: "disable-server",
+      toggleEnvironmentIds: [ENV_A, ENV_B],
+    });
+
+    expect(
+      resolveMailNotificationsSwitchState({
+        notificationStatus: "enabled",
+        targets: [{ environmentId: ENV_A, enabled: false, canToggle: false }],
+        syncing: false,
+        updating: false,
+      }),
+    ).toEqual({
+      value: false,
+      disabled: true,
+      actionOnToggleOn: "noop",
+      actionOnToggleOff: "noop",
+      toggleEnvironmentIds: [],
+    });
+
+    expect(
+      resolveMailNotificationsSwitchState({
+        notificationStatus: "enabled",
+        targets: [],
+        syncing: false,
+        updating: false,
+      }),
+    ).toEqual({
+      value: false,
+      disabled: true,
+      actionOnToggleOn: "noop",
+      actionOnToggleOff: "noop",
+      toggleEnvironmentIds: [],
+    });
+
+    expect(
+      resolveMailNotificationsSwitchState({
+        notificationStatus: "disabled",
+        targets: [{ environmentId: ENV_A, enabled: false, canToggle: true }],
+        syncing: false,
+        updating: false,
+      }),
+    ).toEqual({
+      value: false,
+      disabled: false,
+      actionOnToggleOn: "request-permission",
+      actionOnToggleOff: "noop",
+      toggleEnvironmentIds: [ENV_A],
+    });
   });
 });

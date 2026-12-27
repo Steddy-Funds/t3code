@@ -38,7 +38,7 @@ export async function foregroundNotificationBehavior(
   deepLinkOnScreen: string | null,
   deepLinksRingingHere: ReadonlySet<string>,
   budgetAlertHandledByMailbox?: (alert: AgentNotificationBudgetAlert) => boolean | Promise<boolean>,
-  suppressesRemoteMail?: (target: MailNotificationTarget) => boolean,
+  suppressesRemoteMail?: (target: MailNotificationTarget) => boolean | Promise<boolean>,
 ): Promise<NotificationBehavior> {
   if (extractMailNotificationClear({ notification }) !== null) {
     return SUPPRESS;
@@ -49,8 +49,12 @@ export async function foregroundNotificationBehavior(
   }
   if (isRemotePushNotification(notification)) {
     const mailTarget = extractMailNotificationTarget({ notification });
-    if (mailTarget !== null && suppressesRemoteMail?.(mailTarget)) {
-      return SUPPRESS_KEEP_BADGE;
+    if (mailTarget !== null && suppressesRemoteMail !== undefined) {
+      try {
+        if ((await suppressesRemoteMail(mailTarget)) === true) {
+          return SUPPRESS_KEEP_BADGE;
+        }
+      } catch {}
     }
   }
   const budgetAlert = extractAgentNotificationBudgetAlert({ notification });

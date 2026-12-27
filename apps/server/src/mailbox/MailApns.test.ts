@@ -31,7 +31,7 @@ const phone = {
   token: Redacted.make("ab".repeat(32)),
   environment: "sandbox",
 } as const;
-const alert = { mailId, sender: "Agent", badge: 2 };
+const alert = { mailId, sender: "Agent", badge: 2, queuedAt: at("10:00:00") };
 
 interface Request {
   readonly headers: NodeHttp2.IncomingHttpHeaders;
@@ -130,6 +130,7 @@ describe("mail to Apple over HTTP/2", () => {
         });
         assert.deepStrictEqual(first.payload, {
           mailId,
+          queuedAt: at("10:00:00"),
           environmentId,
           aps: { alert: { title: "New mail", body: "Agent" }, badge: 2, sound: "default" },
         });

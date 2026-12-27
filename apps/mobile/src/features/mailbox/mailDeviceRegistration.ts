@@ -1,4 +1,9 @@
-import { createEnvironmentRpcCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  createEnvironmentRpcCommand,
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, type MailNotifications, WS_METHODS } from "@t3tools/contracts";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
@@ -20,7 +25,6 @@ import {
   type MailboxDeviceRegistrationRecord,
 } from "../../persistence/imperative";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentPresentations } from "../../state/presentation";
 import { environmentSession } from "../../state/session";
 import {
   getCachedNativePushToken,
@@ -38,6 +42,7 @@ import {
   isValidMailBundleId,
   mailDeviceRegistrationSupport,
   normalizeMailDeviceName,
+  type MailDeviceServerTarget,
 } from "./mailDeviceRegistrationCore";
 import { mailboxEnvironment, mailboxMachinesAtom } from "./mailboxState";
 
@@ -49,10 +54,16 @@ const registerMailDevice = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: WS_METHODS.mailboxRegisterDevice,
 });
 
+const setMailDeviceEnabled = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "mailbox:set-device-enabled",
+  tag: WS_METHODS.mailboxSetDeviceEnabled,
+});
+
 interface ConnectedMailboxTarget {
   readonly environmentId: EnvironmentId;
   readonly sessionId: string;
-  readonly isRelayConnection: boolean;
+  readonly canRegister: boolean;
+  readonly canToggle: boolean;
   readonly notifications: MailNotifications;
 }
 
@@ -60,41 +71,40 @@ const connectedMailboxTargetsAtom = Atom.make((get): ReadonlyArray<ConnectedMail
   const machines = get(mailboxMachinesAtom);
   const mailboxIds = connectedMailboxEnvironmentIds(machines);
   if (mailboxIds.length === 0) return [];
-  const presentations = get(environmentPresentations.presentationsAtom);
   const targets: Array<ConnectedMailboxTarget> = [];
   for (const environmentId of mailboxIds) {
-    if (!get(registerMailDevice.permissionAtom(environmentId))) continue;
+    const canRegister = get(registerMailDevice.permissionAtom(environmentId));
+    const canToggle = get(setMailDeviceEnabled.permissionAtom(environmentId));
     const session = get(environmentSession.sessionStateAtom(environmentId));
     const sessionId = AsyncResult.getOrElse(session, () => null)?.sessionId;
     if (!sessionId) continue;
     const live = get(mailboxEnvironment.mailbox(environmentId));
     const view = Option.getOrNull(AsyncResult.value(live));
     if (!view?.notifications) continue;
-    const presentation = presentations.get(environmentId);
     targets.push({
       environmentId,
       sessionId,
-      isRelayConnection: presentation?.entry.target._tag === "RelayConnectionTarget",
+      canRegister,
+      canToggle,
       notifications: view.notifications,
     });
   }
   return targets;
 }).pipe(Atom.withLabel("mobile-mailbox:device-registration-targets"));
 
-interface MailDeviceRegistrationState {
-  readonly hasConnectedMailbox: boolean;
-  readonly anyRemovedOnServer: boolean;
+export interface MailDeviceRegistrationState {
+  readonly targets: ReadonlyArray<MailDeviceServerTarget>;
   readonly syncing: boolean;
+  readonly updating: boolean;
 }
 
 const DEFAULT_REGISTRATION_STATE: MailDeviceRegistrationState = {
-  hasConnectedMailbox: false,
-  anyRemovedOnServer: false,
+  targets: [],
   syncing: false,
+  updating: false,
 };
 
 interface EnvironmentRuntimeState {
-  wasListed: boolean | null;
   awaitingListing: boolean;
   lastSentForMissingToken: string | null;
   failures: number;
@@ -104,21 +114,42 @@ interface EnvironmentRuntimeState {
 let registrationState: MailDeviceRegistrationState = DEFAULT_REGISTRATION_STATE;
 const stateListeners = new Set<() => void>();
 let cachedDeviceId: string | null = null;
+let deviceIdLoadInFlight: Promise<string | null> | null = null;
 let cachedRegistrations: Readonly<Record<string, MailboxDeviceRegistrationRecord>> = {};
-let registrationsLoaded = false;
 let promptedInMemory = false;
 let promptInFlight: Promise<void> | null = null;
 let installed = false;
 let syncGeneration = 0;
+let syncingNow = false;
+let updatingNow = false;
 let activeSync: Promise<void> | null = null;
 let queuedSync: { force: boolean; observedToken: string | null } | null = null;
 const envRuntimeStates = new Map<EnvironmentId, EnvironmentRuntimeState>();
 
+function sameTargets(
+  left: ReadonlyArray<MailDeviceServerTarget>,
+  right: ReadonlyArray<MailDeviceServerTarget>,
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index]!;
+    const b = right[index]!;
+    if (
+      a.environmentId !== b.environmentId ||
+      a.enabled !== b.enabled ||
+      a.canToggle !== b.canToggle
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function emitState(next: MailDeviceRegistrationState): void {
   if (
-    registrationState.hasConnectedMailbox === next.hasConnectedMailbox &&
-    registrationState.anyRemovedOnServer === next.anyRemovedOnServer &&
-    registrationState.syncing === next.syncing
+    registrationState.syncing === next.syncing &&
+    registrationState.updating === next.updating &&
+    sameTargets(registrationState.targets, next.targets)
   ) {
     return;
   }
@@ -126,28 +157,53 @@ function emitState(next: MailDeviceRegistrationState): void {
   for (const listener of stateListeners) listener();
 }
 
-function updateDerivedState(
+function deriveServerTargets(
   targets: ReadonlyArray<ConnectedMailboxTarget>,
-  syncing: boolean,
-): void {
-  const hasConnectedMailbox = targets.length > 0;
-  const anyRemovedOnServer =
-    registrationsLoaded &&
-    targets.some((target) => {
-      const saved = cachedRegistrations[String(target.environmentId)];
-      if (!saved?.removed) return false;
-      const listed =
-        cachedDeviceId !== null &&
-        target.notifications.devices.some(
-          (device) => device.kind === "iphone" && device.id === cachedDeviceId,
-        );
-      return !listed;
+): ReadonlyArray<MailDeviceServerTarget> {
+  return targets.map((target) => {
+    const listed =
+      cachedDeviceId === null
+        ? null
+        : (target.notifications.devices.find(
+            (device) => device.kind === "iphone" && device.id === cachedDeviceId,
+          ) ?? null);
+    return {
+      environmentId: target.environmentId,
+      enabled: listed === null ? null : listed.enabled,
+      canToggle: target.canToggle,
+    };
+  });
+}
+
+function publishCurrentState(targets?: ReadonlyArray<ConnectedMailboxTarget>): void {
+  const currentTargets = targets ?? appAtomRegistry.get(connectedMailboxTargetsAtom);
+  emitState({
+    targets: deriveServerTargets(currentTargets),
+    syncing: syncingNow,
+    updating: updatingNow,
+  });
+}
+
+function ensureDeviceIdLoaded(): Promise<string | null> {
+  if (cachedDeviceId !== null) return Promise.resolve(cachedDeviceId);
+  if (deviceIdLoadInFlight !== null) return deviceIdLoadInFlight;
+  const run = loadOrCreateMailboxDeviceId()
+    .then((id) => {
+      cachedDeviceId = id;
+      publishCurrentState();
+      return id;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (deviceIdLoadInFlight === run) deviceIdLoadInFlight = null;
     });
-  emitState({ hasConnectedMailbox, anyRemovedOnServer, syncing });
+  deviceIdLoadInFlight = run;
+  return run;
 }
 
 const subscribeRegistrationState = (listener: () => void) => {
   stateListeners.add(listener);
+  void ensureDeviceIdLoaded();
   return () => {
     stateListeners.delete(listener);
   };
@@ -168,7 +224,6 @@ function runtimeStateFor(environmentId: EnvironmentId): EnvironmentRuntimeState 
   let state = envRuntimeStates.get(environmentId);
   if (!state) {
     state = {
-      wasListed: null,
       awaitingListing: false,
       lastSentForMissingToken: null,
       failures: 0,
@@ -240,17 +295,23 @@ async function runSyncPass(
     return;
   }
   const bundleId = Constants.expoConfig?.ios?.bundleIdentifier?.trim() ?? "";
-  if (!isValidMailBundleId(bundleId)) return;
 
   const initialTargets = appAtomRegistry.get(connectedMailboxTargetsAtom);
   pruneDisconnectedEnvironments(initialTargets);
-  updateDerivedState(initialTargets, true);
-  if (initialTargets.length === 0) {
-    updateDerivedState(initialTargets, false);
+  syncingNow = true;
+  publishCurrentState(initialTargets);
+  const registerableInitial = initialTargets.filter((target) => target.canRegister);
+  if (registerableInitial.length === 0) {
+    syncingNow = false;
+    publishCurrentState(initialTargets);
     return;
   }
 
   try {
+    const deviceId = await ensureDeviceIdLoaded();
+    if (generation !== syncGeneration || deviceId === null) return;
+    if (!isValidMailBundleId(bundleId)) return;
+
     if (!options.force) {
       await ensureFirstMailboxPermissionPrompt();
       if (generation !== syncGeneration) return;
@@ -262,12 +323,7 @@ async function runSyncPass(
       return;
     }
 
-    const deviceId = cachedDeviceId ?? (await loadOrCreateMailboxDeviceId().catch(() => null));
-    if (generation !== syncGeneration || deviceId === null) return;
-    cachedDeviceId = deviceId;
-
     cachedRegistrations = await loadMailboxDeviceRegistrations().catch(() => cachedRegistrations);
-    registrationsLoaded = true;
     if (generation !== syncGeneration) return;
 
     const latestTargets = appAtomRegistry.get(connectedMailboxTargetsAtom);
@@ -283,6 +339,7 @@ async function runSyncPass(
 
     for (const target of latestTargets) {
       if (generation !== syncGeneration) return;
+      if (!target.canRegister) continue;
       const envKey = String(target.environmentId);
       const envState = runtimeStateFor(target.environmentId);
       const listed = target.notifications.devices.some(
@@ -294,45 +351,14 @@ async function runSyncPass(
       const decision = decideMailDeviceSyncAction({
         deviceId,
         sessionId: target.sessionId,
-        isRelayConnection: target.isRelayConnection,
         notifications: target.notifications,
         saved,
-        wasListedInMemory: envState.wasListed,
         awaitingServerListing: envState.awaitingListing,
         desired,
         lastSentForMissingToken: envState.lastSentForMissingToken,
         now,
         force: options.force,
       });
-
-      envState.wasListed = listed;
-
-      if (decision.kind === "mark-removed") {
-        if (saved !== null) {
-          const nextRecord: MailboxDeviceRegistrationRecord = { ...saved, removed: true };
-          cachedRegistrations = { ...cachedRegistrations, [envKey]: nextRecord };
-          await saveMailboxDeviceRegistration(envKey, nextRecord).catch(() => undefined);
-        }
-        clearRetry(envState);
-        envState.failures = 0;
-        continue;
-      }
-
-      if (decision.kind === "clear-removed") {
-        if (saved !== null) {
-          const nextRecord: MailboxDeviceRegistrationRecord = {
-            sessionId: saved.sessionId,
-            token: saved.token,
-            environment: saved.environment,
-            bundleId: saved.bundleId,
-            name: saved.name,
-            registeredAt: saved.registeredAt,
-          };
-          cachedRegistrations = { ...cachedRegistrations, [envKey]: nextRecord };
-          await saveMailboxDeviceRegistration(envKey, nextRecord).catch(() => undefined);
-        }
-        continue;
-      }
 
       if (decision.kind !== "register") {
         continue;
@@ -386,7 +412,8 @@ async function runSyncPass(
     }
   } finally {
     if (generation === syncGeneration) {
-      updateDerivedState(appAtomRegistry.get(connectedMailboxTargetsAtom), false);
+      syncingNow = false;
+      publishCurrentState();
     }
   }
 }
@@ -430,10 +457,68 @@ export function refreshMailDeviceRegistration(options?: {
     return Promise.resolve();
   }
   for (const state of envRuntimeStates.values()) {
+    state.awaitingListing = false;
     state.lastSentForMissingToken = null;
     state.failures = 0;
   }
   return scheduleSync({ force: options?.force === true, observedToken: null });
+}
+
+export async function setMailDeviceEnabledOnConnectedMailboxes(
+  enabled: boolean,
+  environmentIds?: ReadonlyArray<EnvironmentId>,
+): Promise<{ readonly ok: boolean; readonly error: unknown }> {
+  const deviceId = await ensureDeviceIdLoaded();
+  if (deviceId === null) {
+    return { ok: false, error: null };
+  }
+  const targets = appAtomRegistry.get(connectedMailboxTargetsAtom);
+  const requested = environmentIds === undefined ? null : new Set(environmentIds);
+  const writable = targets.filter(
+    (target) => target.canToggle && (requested === null || requested.has(target.environmentId)),
+  );
+  if (writable.length === 0) {
+    return { ok: true, error: null };
+  }
+  updatingNow = true;
+  publishCurrentState(targets);
+  let firstError: unknown = null;
+  let failed = false;
+  try {
+    const quiet = { reportFailure: false, reportDefect: false };
+    const results = await Promise.all(
+      writable.map((target) =>
+        runAtomCommand(
+          appAtomRegistry,
+          setMailDeviceEnabled,
+          { environmentId: target.environmentId, input: { id: deviceId, enabled } },
+          quiet,
+        ),
+      ),
+    );
+    for (const result of results) {
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        failed = true;
+        if (firstError === null) firstError = squashAtomCommandFailure(result);
+      }
+    }
+    if (enabled && !failed) {
+      const hasUnlisted = targets.some(
+        (target) =>
+          target.canRegister &&
+          !target.notifications.devices.some(
+            (device) => device.kind === "iphone" && device.id === deviceId,
+          ),
+      );
+      if (hasUnlisted) {
+        await refreshMailDeviceRegistration({ force: true });
+      }
+    }
+  } finally {
+    updatingNow = false;
+    publishCurrentState();
+  }
+  return { ok: !failed, error: firstError };
 }
 
 export function installMailDeviceRegistration(): () => void {
@@ -445,9 +530,12 @@ export function installMailDeviceRegistration(): () => void {
   installed = true;
   syncGeneration += 1;
 
+  void ensureDeviceIdLoaded();
+
   const unsubscribeTargets = appAtomRegistry.subscribe(
     connectedMailboxTargetsAtom,
-    () => {
+    (targets) => {
+      publishCurrentState(targets);
       void scheduleSync({ force: false, observedToken: null });
     },
     { immediate: true },
@@ -455,6 +543,7 @@ export function installMailDeviceRegistration(): () => void {
 
   const unsubscribeToken = subscribeNativePushToken((token) => {
     for (const state of envRuntimeStates.values()) {
+      state.awaitingListing = false;
       state.lastSentForMissingToken = null;
     }
     void scheduleSync({ force: false, observedToken: token });
@@ -463,6 +552,7 @@ export function installMailDeviceRegistration(): () => void {
   const appStateSubscription = AppState.addEventListener("change", (nextState) => {
     if (nextState !== "active") return;
     for (const state of envRuntimeStates.values()) {
+      state.awaitingListing = false;
       state.lastSentForMissingToken = null;
       state.failures = 0;
     }
@@ -474,6 +564,10 @@ export function installMailDeviceRegistration(): () => void {
     syncGeneration += 1;
     queuedSync = null;
     activeSync = null;
+    syncingNow = false;
+    updatingNow = false;
+    cachedDeviceId = null;
+    deviceIdLoadInFlight = null;
     unsubscribeTargets();
     unsubscribeToken();
     appStateSubscription.remove();

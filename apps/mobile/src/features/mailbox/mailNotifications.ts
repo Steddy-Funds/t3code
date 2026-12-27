@@ -18,8 +18,10 @@ import { mailboxStateAtom, type MailboxState } from "./mailboxState";
 import {
   clearDeliveredMailNotificationsCore,
   createMailArrivalTracker,
-  deliverMailArrival,
+  createMailPushDeduplicator,
+  deliverMailArrivalOutcome,
   handleMailClearPushCore,
+  mailMessageVersion,
   type MailArrivalNotice,
 } from "./mailNotificationsCore";
 
@@ -27,21 +29,13 @@ export type { MailArrivalNotice };
 export const mailArrivalTracker = createMailArrivalTracker();
 
 const ARRIVAL_TOAST_MS = 6_000;
-const DEDUP_WINDOW_MS = 2 * 60 * 1_000;
 
 let activeNotice: MailArrivalNotice | null = null;
 let dismissTimer: ReturnType<typeof setTimeout> | undefined;
 const noticeListeners = new Set<() => void>();
-const recentlyPresentedRemoteMails = new Map<string, number>();
-const recentlyDeliveredForegroundMails = new Map<string, number>();
+const mailPushDeduplicator = createMailPushDeduplicator();
 
 const mailNoticeKey = (environmentId: string, mailId: string) => `${environmentId}:${mailId}`;
-
-const pruneRecent = (entries: Map<string, number>, now: number) => {
-  for (const [key, recordedAt] of entries) {
-    if (now - recordedAt > DEDUP_WINDOW_MS) entries.delete(key);
-  }
-};
 
 const notifyNotice = () => {
   for (const listener of noticeListeners) listener();
@@ -112,22 +106,19 @@ const clearDeps = {
 };
 
 export function rememberPresentedRemoteMail(target: MailNotificationTarget): void {
-  const now = Date.now();
-  pruneRecent(recentlyPresentedRemoteMails, now);
-  recentlyPresentedRemoteMails.set(mailNoticeKey(target.environmentId, target.mailId), now);
+  mailPushDeduplicator.recordRemotePresented(target);
 }
 
-export function suppressesRemoteMailPush(target: MailNotificationTarget): boolean {
-  const now = Date.now();
-  pruneRecent(recentlyDeliveredForegroundMails, now);
-  const key = mailNoticeKey(target.environmentId, target.mailId);
-  if (recentlyDeliveredForegroundMails.has(key)) return true;
+export function suppressesRemoteMailPush(
+  target: MailNotificationTarget,
+): boolean | Promise<boolean> {
   const mailbox = appAtomRegistry.get(mailboxStateAtom);
-  return (
-    mailbox.state === "ready" &&
-    mailbox.away === null &&
-    String(mailbox.environmentId) === target.environmentId
-  );
+  let currentMessageVersion: string | null = null;
+  if (mailbox.state === "ready" && String(mailbox.environmentId) === target.environmentId) {
+    const mail = mailbox.view.mails.find((entry) => String(entry.id) === target.mailId);
+    if (mail) currentMessageVersion = mailMessageVersion(mail);
+  }
+  return mailPushDeduplicator.shouldSuppressRemotePush(target, currentMessageVersion);
 }
 
 export function clearDeliveredMailNotifications(
@@ -165,21 +156,39 @@ export function installMailNotifications(): () => void {
       if (cleared.length > 0) {
         void clearDeliveredMailNotifications(String(mailbox.environmentId), cleared);
       }
+    } else {
+      mailPushDeduplicator.observeInitialSnapshot(
+        String(mailbox.environmentId),
+        mailbox.view.mails,
+      );
     }
     waitingUnopened = currentWaitingUnopened;
     if (arrived.length === 0 || AppState.currentState === "background") return;
-    const now = Date.now();
-    pruneRecent(recentlyPresentedRemoteMails, now);
-    pruneRecent(recentlyDeliveredForegroundMails, now);
+    const environmentId = String(mailbox.environmentId);
     for (const mail of arrived) {
-      const key = mailNoticeKey(String(mailbox.environmentId), String(mail.id));
-      if (recentlyPresentedRemoteMails.has(key)) {
+      const version = mailMessageVersion(mail);
+      if (mailPushDeduplicator.wasRemotePresented(environmentId, String(mail.id), version)) {
         mailArrivalTracker.record(mailbox.environmentId, mail, Promise.resolve(true));
         continue;
       }
-      recentlyDeliveredForegroundMails.set(key, now);
-      const audible = deliverMailArrival(deliveryDeps, mailbox.environmentId, mail);
-      mailArrivalTracker.record(mailbox.environmentId, mail, audible);
+      const outcome = deliverMailArrivalOutcome(deliveryDeps, mailbox.environmentId, mail);
+      mailPushDeduplicator.recordLocalDelivery(
+        environmentId,
+        String(mail.id),
+        version,
+        outcome.then(
+          (result) => result.notified,
+          () => false,
+        ),
+      );
+      mailArrivalTracker.record(
+        mailbox.environmentId,
+        mail,
+        outcome.then(
+          (result) => result.audible,
+          () => false,
+        ),
+      );
     }
   };
   onMailboxChange(appAtomRegistry.get(mailboxStateAtom));
@@ -187,8 +196,7 @@ export function installMailNotifications(): () => void {
   return () => {
     unsubscribe();
     mailArrivalTracker.clear();
+    mailPushDeduplicator.clear();
     dismissMailArrivalNotice();
-    recentlyPresentedRemoteMails.clear();
-    recentlyDeliveredForegroundMails.clear();
   };
 }

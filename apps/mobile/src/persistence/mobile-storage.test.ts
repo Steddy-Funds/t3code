@@ -95,7 +95,6 @@ describe("mobile device identity", () => {
               bundleId: "com.example.app",
               name: "iPhone",
               registeredAt: 200,
-              removed: true,
             }),
           ],
           { concurrency: "unbounded" },
@@ -117,7 +116,6 @@ describe("mobile device identity", () => {
             bundleId: "com.example.app",
             name: "iPhone",
             registeredAt: 200,
-            removed: true,
           },
         });
 

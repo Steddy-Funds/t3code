@@ -6,6 +6,7 @@ import type {
 import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 
+import { FireRoutingFeedReader } from "../fire/FireRecent.ts";
 import { isSlashCommandMessage, messageTextForProvider } from "./ContextHandoffDelivery.ts";
 import { withMessageReferences } from "./NotificationMailbox.ts";
 import { ReadPromptIdentity } from "./PromptIdentity.ts";
@@ -61,8 +62,19 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
         : [];
     const readIdentity = yield* ReadPromptIdentity;
     const identity = yield* readIdentity([...carriedSteers, providerMessage, ...input.mergedItems]);
+    const readFireFeed = yield* FireRoutingFeedReader;
+    const fireFeed =
+      providerMessage.fired &&
+      providerMessage.createdBy === "user" &&
+      !providerMessage.context?.editedByAgent
+        ? yield* readFireFeed(providerMessage.threadId)
+        : undefined;
     const renderPart = (part: Parameters<typeof messageTextForProvider>[0]) =>
-      messageTextForProvider(part, { reviewReplies: input.reviewReplies, identity });
+      messageTextForProvider(part, {
+        reviewReplies: input.reviewReplies,
+        identity,
+        ...(part === providerMessage && fireFeed && { fireFeed }),
+      });
     const promptMessages = [...carriedSteers, providerMessage];
     const promptText = promptMessages
       .map((part, index) => {

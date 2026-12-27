@@ -146,6 +146,7 @@ import * as HostedSites from "./servedSites/HostedSites.ts";
 import * as ServedSites from "./servedSites/ServedSites.ts";
 import * as Identity from "./identity/index.ts";
 import * as Fire from "./fire/Fire.ts";
+import * as FireRecent from "./fire/FireRecent.ts";
 import * as MailboxServices from "./mailbox/MailboxServices.ts";
 import * as MailLinkHttp from "./mailbox/mailLinkHttp.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
@@ -1242,6 +1243,12 @@ const layerThreadBudgets = BudgetMoves.layer.pipe(
 
 const layerRuntimeDependencies = layerThreadBudgets.pipe(
   Layer.provideMerge(layerRuntimeCoreDependencies),
+  Layer.provideMerge(
+    FireRecent.layer.pipe(
+      Layer.provide(layerServerEnvironment),
+      Layer.provide(SqlitePersistence.layerConfig),
+    ),
+  ),
   Layer.provideMerge(
     Layer.merge(BudgetTurnLine.layer, BudgetQuickAction.layer).pipe(
       Layer.provideMerge(

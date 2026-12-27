@@ -64,6 +64,7 @@ import {
 import { withTurnStartLease, withTurnStartReservation } from "../workspace/workspaceLease.ts";
 import { budgetResumeOrder } from "../budget/budgetPolicy.ts";
 import { BudgetBeforeTurn, BudgetTurnLine } from "../budget/BudgetTurnLine.ts";
+import { FireRoutingFeedReader } from "../fire/FireRecent.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
@@ -568,6 +569,7 @@ export const layer: Layer.Layer<
     const gatewayKeys = yield* GatewayKeys.GatewayKeys;
     const budgetTurnLine = yield* BudgetTurnLine;
     const budgetBeforeTurn = yield* BudgetBeforeTurn;
+    const readFireFeed = yield* FireRoutingFeedReader;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const policyOnUsedKey = Effect.fn("ProviderTurnStartService.policyOnUsedKey")(function* (
       run: OrchestrationV2Run,
@@ -2260,7 +2262,10 @@ export const layer: Layer.Layer<
         reviewReplies,
         manualResume,
         session,
-      }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
+      }).pipe(
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
+        Effect.provideService(FireRoutingFeedReader, readFireFeed),
+      );
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const namesRun = (item: OrchestrationV2TurnItem) =>
         item.type === "user_message" && item.fromRun !== undefined;

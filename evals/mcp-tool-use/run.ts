@@ -727,6 +727,45 @@ export const McpToolUseCase = Schema.Struct({
         }),
       ),
     ),
+    fireFeed: Schema.optional(
+      Schema.Struct({
+        recentFires: Schema.Array(
+          Schema.Struct({
+            firedThreadId: ThreadId,
+            firedAt: Schema.String,
+            words: Schema.String,
+            status: Schema.Literals(["placing", "not_placed", "delivered"]),
+            destinations: Schema.Array(
+              Schema.Struct({
+                environmentId: Schema.optional(EnvironmentId),
+                threadId: ThreadId,
+                title: Schema.String,
+                started: Schema.Boolean,
+                state: Schema.NullOr(Schema.Literals(["sent", "held", "failed"])),
+                focus: Schema.optional(Schema.String),
+              }),
+            ),
+          }),
+        ),
+        pastMoves: Schema.Array(
+          Schema.Struct({
+            firedAt: Schema.String,
+            words: Schema.String,
+            from: Schema.Struct({
+              environmentId: Schema.optional(EnvironmentId),
+              threadId: ThreadId,
+              title: Schema.String,
+              started: Schema.Boolean,
+            }),
+            to: Schema.Struct({
+              environmentId: Schema.optional(EnvironmentId),
+              threadId: ThreadId,
+              title: Schema.String,
+            }),
+          }),
+        ),
+      }),
+    ),
     fire: Schema.optional(Schema.Literals(["route", "receive", "linked", "linked-quote"])),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
@@ -2382,6 +2421,7 @@ const firePrompt = (
   role: NonNullable<CaseSetup["fire"]>,
   text: string,
   shots: CaseSetup["fireScreenshots"],
+  fireFeed?: CaseSetup["fireFeed"],
 ) => {
   if (role === "route") {
     const records = shots?.map(
@@ -2408,7 +2448,7 @@ const firePrompt = (
           attachments: records.map(({ attachmentId }) => ({ type: "image", id: attachmentId })),
         }),
       },
-      { reviewReplies: false },
+      { reviewReplies: false, ...(fireFeed && { fireFeed }) },
     );
   }
   const threadId = ThreadId.make(role === "linked-quote" ? "quote-origin" : "fire-origin");
@@ -2664,7 +2704,12 @@ export const buildMessages = (sample: Sample) => {
   const { handoff, senderThreadId } = testCase.setup;
   const userText =
     testCase.setup.fire !== undefined
-      ? firePrompt(testCase.setup.fire, testCase.prompt, testCase.setup.fireScreenshots)
+      ? firePrompt(
+          testCase.setup.fire,
+          testCase.prompt,
+          testCase.setup.fireScreenshots,
+          testCase.setup.fireFeed,
+        )
       : senderThreadId !== undefined
         ? messageTextForProvider(
             { ...senderOf(testCase.setup), text: testCase.prompt },

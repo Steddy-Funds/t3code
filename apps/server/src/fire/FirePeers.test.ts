@@ -712,6 +712,14 @@ it.effect.each([true, false])(
         });
         expect((yield* readDelivery(input.threadId)).leftRunning).toBe(true);
         expect((yield* remote.threads.getThreadShell(first.to.threadId))?.settledAt).toBeNull();
+        const extraDelivery = yield* readDelivery(extra.threadId);
+        expect(extraDelivery.started).toBe(false);
+        yield* fire.move({
+          firedThreadId: extra.threadId,
+          deliveryId: extraDelivery.id,
+          to: { environmentId: here, threadId: chosen },
+        });
+        expect((yield* readDelivery(extra.threadId)).leftRunning).toBe(true);
       }),
     ).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
 );
@@ -1278,4 +1286,168 @@ it.effect(
         ),
       ),
     ),
+);
+
+it.effect.each(["queued", "running"] as const)(
+  "C14 cross-machine: moving out of a peer existing thread (%s) checks auth, retires cleanly, and retries after offline peer wakes",
+  (mode) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const remote = yield* otherMachine();
+        const remoteOrchestrator = Context.get(remote.runtime, OrchestratorV2);
+        const wrongRemote = yield* destination.pipe(Effect.provide(remote.runtime));
+        const input = fireInput(`peer-c14-${mode}`, "Fix remote receipt totals.");
+        const outbox = yield* DeliveryOutbox.make;
+
+        if (mode === "queued") {
+          yield* remoteOrchestrator.dispatch({
+            type: "message.dispatch",
+            threadId: wrongRemote,
+            commandId: CommandId.make(`remote-active-${mode}`),
+            messageId: MessageId.make(`remote-active-${mode}`),
+            createdBy: "user",
+            creationSource: "web",
+            text: "Active unrelated remote turn.",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+          yield* remoteOrchestrator.dispatch({
+            type: "message.dispatch",
+            threadId: wrongRemote,
+            commandId: CommandId.make(`remote-other-q-${mode}`),
+            messageId: MessageId.make(`remote-other-q-${mode}`),
+            createdBy: "user",
+            creationSource: "web",
+            text: "Other queued remote message.",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+        }
+
+        const { first, move } = yield* Effect.gen(function* () {
+          const fire = yield* Fire.Fire;
+          yield* fire.send(input);
+          const chosenLocal = yield* startTarget(input.threadId, `chosen-local-${mode}`);
+          yield* fire.deliver(input.threadId, {
+            to: { environmentId: office.environmentId, threadId: wrongRemote },
+            candidates: [{ threadId: chosenLocal }],
+          });
+          const first = yield* readDelivery(input.threadId);
+          expect(first.started).toBe(false);
+
+          const client = yield* PeerMcpClient;
+          yield* Effect.flip(
+            client.call({
+              tool: "t3_fire_retire",
+              environmentId: office.environmentId,
+              sender: {
+                environmentId: here,
+                threadId: ThreadId.make("wrong-sender"),
+                title: "Wrong",
+              },
+              limits: { runtimeMode: "full-access", interactionMode: "default" },
+              arguments: {
+                threadId: wrongRemote,
+                deliveryId: first.id,
+                movedTo: { environmentId: here, threadId: chosenLocal, title: "Chosen" },
+              },
+              success: Schema.Struct({ leftRunning: Schema.Boolean }),
+            }),
+          );
+
+          yield* Ref.set(remote.peer.asleep, true);
+          const move = {
+            firedThreadId: input.threadId,
+            deliveryId: first.id,
+            to: { environmentId: here, threadId: chosenLocal },
+          };
+          const moving = yield* fire.move(move).pipe(Effect.forkScoped);
+          yield* Queue.take(remote.peer.unanswered);
+          yield* TestClock.adjust("3 seconds");
+          const moved = yield* Fiber.join(moving);
+          expect(moved.state).toBe("sent");
+          expect(yield* outbox.waiting).toEqual([moved.id]);
+          return { first, move };
+        }).pipe(Effect.provide(parkedFire));
+
+        yield* Ref.set(remote.peer.asleep, false);
+        yield* Effect.gen(function* () {
+          const fire = yield* Fire.Fire;
+          yield* remoteOrchestrator.streamDomainEventsFrom(0).pipe(
+            Stream.filter((event) =>
+              mode === "queued"
+                ? event.type === "run.updated" &&
+                  event.threadId === wrongRemote &&
+                  event.payload.userMessageId === first.to.messageId &&
+                  event.payload.status === "cancelled"
+                : event.type === "message.updated" &&
+                  event.threadId === wrongRemote &&
+                  event.payload.notification?.summary === "Fired message taken back",
+            ),
+            Stream.runHead,
+          );
+          expect((yield* fire.move(move)).to.threadId).toBe(move.to.threadId);
+          expect(yield* outbox.waiting).toEqual([]);
+        }).pipe(Effect.provide(Layer.fresh(Fire.layer)));
+
+        const afterRemote = yield* remote.threads.getThreadProjection(wrongRemote);
+        expect(afterRemote.thread.settledAt).toBeNull();
+        expect((yield* readDelivery(input.threadId)).leftRunning).not.toBe(true);
+        if (mode === "queued") {
+          expect(
+            afterRemote.runs.find((run) => run.userMessageId === first.to.messageId)?.status,
+          ).toBe("cancelled");
+          expect(
+            afterRemote.runs
+              .filter((run) => run.status === "queued")
+              .map((run) => run.userMessageId),
+          ).toEqual([MessageId.make(`remote-other-q-${mode}`)]);
+          expect(
+            afterRemote.messages.some(
+              (m) => m.notification?.summary === "Fired message taken back",
+            ),
+          ).toBe(false);
+        } else {
+          const notice = afterRemote.messages.find(
+            (m) => m.notification?.summary === "Fired message taken back",
+          );
+          expect(notice?.text).toContain("Fix remote receipt totals.");
+          expect(notice?.text).toContain(move.to.threadId);
+        }
+      }),
+    ).pipe(Effect.provide(linkedServices)),
+);
+
+it.effect(
+  "C5b cross-machine: sameAsFiredThreadId delivers to remote and local targets of an earlier split fire",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const remote = yield* otherMachine();
+        const remoteTarget = yield* destination.pipe(Effect.provide(remote.runtime));
+        const fire = yield* Fire.Fire;
+        const f1 = fireInput("peer-c5b-1", "Push invoices locally. Push receipts remotely.");
+        yield* fire.send(f1);
+        const localTarget = yield* startTarget(f1.threadId, "local-c5b-target");
+        yield* fire.deliver(f1.threadId, {
+          to: { threadId: localTarget },
+          focus: "Push invoices locally.",
+        });
+        yield* fire.deliver(f1.threadId, {
+          to: { environmentId: office.environmentId, threadId: remoteTarget },
+          focus: "Push receipts remotely.",
+        });
+
+        const f2 = fireInput("peer-c5b-2", "Hold off, use staging instead.");
+        yield* fire.send(f2);
+        const followed = yield* fire.deliver(f2.threadId, {
+          to: { sameAsFiredThreadId: f1.threadId },
+        });
+        expect(followed.state).toBe("sent");
+        expect(
+          (yield* (yield* ThreadManagementService).getThreadProjection(localTarget)).messages,
+        ).toHaveLength(2);
+        expect((yield* remote.threads.getThreadProjection(remoteTarget)).messages).toHaveLength(2);
+      }),
+    ).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
 );

@@ -1355,4 +1355,55 @@ describe("MailRouteScreen agent panel", () => {
       "Approve Option C",
     );
   });
+
+  it("re-posts theme and remaining fill limit when the WebView finishes loading", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000508");
+    const panel = panelDef({ title: "Slot picker" });
+    const panelSha = MailFileHash.make("a".repeat(64));
+    const mail = makeMailDetail({
+      id: mailId,
+      panel: { ...panel, seq: 1 },
+      messages: [
+        {
+          id: msgId(1),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Pick a slot.",
+          panel,
+          files: [panelFileView(panel, panelSha, "here")],
+          questions: [],
+        },
+      ],
+    });
+
+    await installAppRpc({
+      mail,
+      handlers: { getMail: () => mail },
+      panelAssets: [{ sha256: panelSha, relativeUrl: "/api/assets/signed/load-end.html" }],
+    });
+
+    const dom = await renderMailScreen(mailId);
+    await flushMicrotasks();
+
+    const input = dom.querySelector<TextInputElement>('[aria-label="Reply to Underwriting"]')!;
+    const webView = dom.querySelector<WebViewElement>('[data-webview][aria-label="Slot picker"]')!;
+    await setInputValue(input, "1234567890");
+    await flushMicrotasks();
+
+    const beforeCount = webView.t3InjectedScripts?.length ?? 0;
+    await act(async () => {
+      webView.dispatchEvent(new CustomEvent("t3-webview-load-end"));
+    });
+
+    const afterLoad = (webView.t3InjectedScripts ?? []).slice(beforeCount);
+    expect(afterLoad.some((script) => script.includes("t3PostTheme"))).toBe(true);
+    expect(
+      afterLoad.some(
+        (script) =>
+          script.includes("t3PostFillLimit") &&
+          script.includes(`"maxChars":${MAIL_REPLY_MAX_CHARS - 12}`),
+      ),
+    ).toBe(true);
+  });
 });

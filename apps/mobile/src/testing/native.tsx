@@ -362,6 +362,7 @@ export function WebView(props: {
   readonly nestedScrollEnabled?: boolean;
   readonly onShouldStartLoadWithRequest?: (request: { readonly url: string }) => boolean;
   readonly onMessage?: (event: { readonly nativeEvent: { readonly data: string } }) => void;
+  readonly onLoadEnd?: () => void;
   readonly onError?: () => void;
   readonly onHttpError?: () => void;
   readonly onContentProcessDidTerminate?: () => void;
@@ -372,6 +373,7 @@ export function WebView(props: {
     ref,
     onShouldStartLoadWithRequest,
     onMessage,
+    onLoadEnd,
     onError,
     onHttpError,
     onContentProcessDidTerminate,
@@ -431,6 +433,7 @@ export function WebView(props: {
             cleanups.push(() => element.removeEventListener("t3-webview-message", handler));
           }
           const errorHandlers: ReadonlyArray<readonly [string, (() => void) | undefined]> = [
+            ["t3-webview-load-end", onLoadEnd],
             ["t3-webview-error", onError],
             ["t3-webview-http-error", onHttpError],
             ["t3-webview-process-terminated", onContentProcessDidTerminate],

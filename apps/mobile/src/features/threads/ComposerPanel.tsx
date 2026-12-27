@@ -82,6 +82,14 @@ function ComposerPanelFailure({ title }: { readonly title: string }) {
   );
 }
 
+function postThemeScript(theme: ReturnType<typeof useHtmlRenderTheme>) {
+  return `window.t3PostTheme?.(${JSON.stringify(htmlRenderThemeMessage(theme)).replaceAll("<", "\\u003c")});true;`;
+}
+
+function postFillLimitScript(maxFillChars: number) {
+  return `window.t3PostFillLimit?.(${JSON.stringify(htmlRenderComposerFillLimitMessage(maxFillChars)).replaceAll("<", "\\u003c")});true;`;
+}
+
 function PanelPage({
   uri,
   title,
@@ -111,16 +119,12 @@ function PanelPage({
   }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the sandboxed WebView relay
   useEffect(() => {
-    webViewRef.current?.injectJavaScript(
-      `window.t3PostTheme?.(${JSON.stringify(htmlRenderThemeMessage(theme)).replaceAll("<", "\\u003c")});true;`,
-    );
+    webViewRef.current?.injectJavaScript(postThemeScript(theme));
   }, [theme]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the remaining reply character budget into the sandboxed WebView relay
   useEffect(() => {
     if (maxFillChars === undefined) return;
-    webViewRef.current?.injectJavaScript(
-      `window.t3PostFillLimit?.(${JSON.stringify(htmlRenderComposerFillLimitMessage(maxFillChars)).replaceAll("<", "\\u003c")});true;`,
-    );
+    webViewRef.current?.injectJavaScript(postFillLimitScript(maxFillChars));
   }, [maxFillChars]);
   return (
     <WebView<object>
@@ -138,6 +142,12 @@ function PanelPage({
       bounces={false}
       overScrollMode="never"
       style={{ flex: 1, backgroundColor: "transparent" }}
+      onLoadEnd={() => {
+        webViewRef.current?.injectJavaScript(postThemeScript(theme));
+        if (maxFillChars !== undefined) {
+          webViewRef.current?.injectJavaScript(postFillLimitScript(maxFillChars));
+        }
+      }}
       onError={onFailure}
       onHttpError={onFailure}
       onContentProcessDidTerminate={onFailure}

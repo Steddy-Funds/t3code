@@ -3601,6 +3601,7 @@ const decodeMail = Schema.decodeUnknownEffect(Schema.toCodecJson(MailTool.parame
 const asSentInJson = (input: unknown): unknown => JSON.parse(JSON.stringify(input));
 
 const mailParts = ({
+  deliverAt,
   questions,
   combined,
   actions,
@@ -3610,6 +3611,7 @@ const mailParts = ({
   files,
 }: SaidParameters) =>
   given({
+    deliverAt,
     questions,
     combined,
     actions,
@@ -3631,7 +3633,7 @@ const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
     const input = asSentInJson(decodedOrRaw);
     if (name === "t3_mail_send") {
       const mail = yield* decodeMailSend(input);
-      const { title, body, kind, risk, amount, deliverAt, about, userAskedIn } = mail;
+      const { title, body, kind, risk, amount, about, userAskedIn } = mail;
       yield* checkedDraft({
         title,
         body,
@@ -3640,7 +3642,6 @@ const mailRefusal = Effect.fn("evaluateMcpToolUse.mailRefusal")(
         ...given({
           risk,
           amount,
-          deliverAt,
           about: about?.map(mailThread),
           userAskedIn: userAskedIn && mailThread(userAskedIn),
         }),

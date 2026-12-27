@@ -75,6 +75,7 @@ const messageFrom = (
     title: mail.envelope.draft.title,
     takesNoAnswer: closedForGood(mail),
     firstMessageSummarized: mail.summarized,
+    waitingReply: OutboxStore.waitingReplyOf(said),
     earlier,
     message,
     attached,

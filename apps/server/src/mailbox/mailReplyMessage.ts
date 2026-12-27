@@ -70,6 +70,7 @@ export interface MailReplyMessageInput {
   readonly title: string;
   readonly takesNoAnswer?: "returned" | "withdrawn" | null;
   readonly firstMessageSummarized?: boolean;
+  readonly waitingReply?: { readonly body: string; readonly deliverAt: string } | undefined;
   readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
   readonly message: MailUserMessage;
   readonly originalPath: (seq: number, file: string) => string | undefined;
@@ -378,7 +379,7 @@ export const clickedAction = (
   mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
 
 export const whenToReply =
-  "They read the mail. Always answer questions they need answered there with `t3_mail`, action `reply`, even if you answered in this thread. A conditional yes, even a worry phrased as a question, means go ahead silently if the condition holds, else stop and reply first. Reply once with what they asked to see or be told, when they must act or decide (including a question that blocks you), or with news they need now. Carry out a change or decision silently unless they asked to be told. No receipt, start or progress update. Keep to this topic. Send other topics in their own mail when the user can act on them.";
+  "They read the mail. Always answer questions they need answered there with `t3_mail`, action `reply`, even if you answered in this thread. A conditional yes, even a worry phrased as a question, means go ahead silently if the condition holds, else stop and reply first. Reply once with what they asked to see or be told, when they must act or decide (including a question that blocks you), or with news they need now. For later, such as Monday or in 30 minutes, use `reply` now with `deliverAt` for then. Say nothing before. Omit `questions` to keep theirs open. Put a new ask in `questions` so it comes back even after Done. Carry out a change or decision silently unless they asked to be told. No receipt, start or progress update. Keep to this topic. Send other topics in their own mail when the user can act on them.";
 
 const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReplyMessageInput) => {
   const mail = `${named(title)} (${mailId})`;
@@ -442,6 +443,11 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
 
   const fromT3 = [
     openingOf(input).join("\n"),
+    ...(input.waitingReply === undefined || takesNoAnswer !== null
+      ? []
+      : [
+          `Your reply ${named(input.waitingReply.body)} is waiting for ${input.waitingReply.deliverAt}. Any new reply replaces it.`,
+        ]),
     ...(bundle === undefined
       ? []
       : [`This reply went to ${bundle.mails} mails at once. Yours is row ${bundle.row}.`]),

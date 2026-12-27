@@ -20,6 +20,7 @@ import {
   MailReply,
   MailStuck,
   MailUserWordsRequest,
+  MailWaitingReply,
   MailWithdrawReason,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpFailure,
@@ -86,6 +87,10 @@ const body = draftFields.body.annotate({
 const cards = Schema.Record(Schema.String, MailCard).check(Schema.isPropertyNames(MailCardId));
 
 const saidParameters = {
+  deliverAt: Schema.optional(draftFields.deliverAt.schema).annotate({
+    description:
+      "ISO time with offset. Send now. The mailbox holds it until then, even if this machine sleeps.",
+  }),
   panel: Schema.optional(draftFields.panel.schema).annotate({
     description:
       "Self-contained HTML above this mail's reply. On click window.t3Fill(text) fills plain text, never sends; composer chip links return false and clear its last fill. It starts anew each time the user comes back: with several picks, call t3Fill(text, state) (small JSON) and start from window.t3State. Omit to keep, null to clear.",
@@ -155,9 +160,6 @@ const MailSendParameters = Schema.Struct({
   userAskedIn: Schema.optional(MailThread).annotate({
     description: "Where the user asked for this. An `update` needs it.",
   }),
-  deliverAt: Schema.optional(draftFields.deliverAt.schema).annotate({
-    description: "ISO time with offset. Send now with this, as this machine may sleep then.",
-  }),
 });
 export type MailSendParameters = typeof MailSendParameters.Type;
 
@@ -171,7 +173,24 @@ const SentMailState = Schema.Union([
     deliverAt: IsoDateTime,
     atMailbox: Schema.Boolean,
   }),
-  Schema.Struct({ state: Schema.Literals(["open", "answered"]) }),
+  Schema.Struct({
+    state: Schema.Literal("waiting"),
+    deliverAt: IsoDateTime,
+    atMailbox: Schema.Literal(true),
+  }),
+  Schema.Struct({
+    state: Schema.Literals([
+      "open",
+      "answered",
+      "quiet",
+      "cancelled",
+      "delayed",
+      "incoming",
+      "not_due",
+      "accepted",
+      "refused",
+    ]),
+  }),
   Schema.Struct({ state: Schema.Literal("closed"), closing: MailClosing }),
 ]);
 
@@ -181,6 +200,11 @@ const SentMail = Schema.Struct({
   kind: MailKind,
   sentAt: IsoDateTime,
   status: SentMailState,
+  mailbox: Schema.optionalKey(Schema.String),
+  waitingReply: Schema.optionalKey(
+    Schema.Struct({ ...MailWaitingReply.fields, atMailbox: Schema.Boolean, body: Schema.String }),
+  ),
+  cancelledReplyId: Schema.optionalKey(MailWaitingReply.fields.id),
 });
 
 const SentMailMessage = Schema.Union([
@@ -227,7 +251,7 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "This thread's mail. reply: answer questions they need answered here. Work first. One reply on topic for what they asked to see or be told, action or news needed now. No receipt or progress. `questions`, `combined`, `actions` replace, `[]` clears, omitted stay. Give new questions unused ids. list: newest first. read: `picked: []` means none, missing means blank. withdraw: take back wrong or needless mail.",
+    "This thread's mail. reply: answer questions here. Work first. Only what they asked to see or be told, action or news needed now. No receipt or progress. For later, reply with `deliverAt`, nothing before. A reply replaces the waiting one. After Done only a timed reply, `questions` or `actions` brings it back. Ask in `questions` with unused ids. Omit to keep, [] clears. list: newest first. read: `picked: []` means none, missing means blank. withdraw: take back open mail or a closed mail's waiting reply.",
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(NamedMailId),

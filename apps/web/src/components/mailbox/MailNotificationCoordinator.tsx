@@ -12,6 +12,7 @@ import { InboxIcon } from "lucide-react";
 import { getClientSettings, subscribeClientSettings } from "~/hooks/useSettings";
 import type { MessageResolver } from "~/i18n/messages";
 import { isWindowsPlatform } from "~/lib/utils";
+import { shouldPresentMail } from "~/mailboxDevices";
 import { mailboxStateAtom, type MailboxState } from "~/state/mailbox";
 import {
   hasDesktopNotifications,
@@ -210,6 +211,7 @@ export function startMailNotifications(
     });
     snapshot = next;
     pruneNotices(mailbox.environmentId, mailbox.view.mails);
+    if (!shouldPresentMail(mailbox.view.notifications)) return;
     for (const mail of arrived) present(mailbox.environmentId, mail);
   };
 

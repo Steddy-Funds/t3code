@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   machinesToTell,
@@ -19,6 +20,7 @@ import { T, useGT } from "gt-react";
 import { ChevronDownIcon, MessageSquareIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
+import { mailDeviceSettingsAtom } from "~/mailboxDevices";
 import { canShowMailPushSetting, type MailPushEnvironment } from "~/mailboxPush";
 import {
   useDelegatedUnderParent,
@@ -41,6 +43,7 @@ import { threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
 
+import { MailDeviceSettings } from "../mailbox/MailDeviceSettings";
 import { MailPushSetting } from "../mailbox/MailPushSetting";
 import { useStuckMailWords } from "../mailbox/StuckMailNotice";
 import { Button } from "../ui/button";
@@ -74,6 +77,8 @@ export function MailboxSettings({
   const { id, title } = searchableSetting("mailbox");
   const screenerSetting = searchableSetting("mailbox-screener");
   const notifySetting = searchableSetting("mailbox-notify");
+  const deviceSetting = searchableSetting("mailbox-devices");
+  const deviceSettings = useAtomValue(mailDeviceSettingsAtom);
   const machines = useMailboxMachines();
   const chosen = useMailboxEnvironmentId();
   const canChoose = useCanChooseMailbox();
@@ -92,9 +97,19 @@ export function MailboxSettings({
 
   const mailboxMachine = machines.find(({ environmentId }) => environmentId === chosen) ?? null;
   const canScreen = mailboxMachine?.canScreen === true;
-  const canNotify = mailboxMachine?.canPush === true && canShowMailPushSetting(pushEnv);
+  const canNotify =
+    mailboxMachine?.canPush === true &&
+    !deviceSettings?.notifications.devices.some((device) => device.enabled) &&
+    canShowMailPushSetting(pushEnv);
   const differing = machinesWithAnotherMailbox(connected, chosen);
-  if (!canChoose && !canScreen && !canNotify && differing.length === 0 && stuck.length === 0) {
+  if (
+    !canChoose &&
+    !canScreen &&
+    !canNotify &&
+    !deviceSettings &&
+    differing.length === 0 &&
+    stuck.length === 0
+  ) {
     return null;
   }
 
@@ -233,6 +248,13 @@ export function MailboxSettings({
               }}
             />
           }
+        />
+      ) : null}
+      {deviceSettings ? (
+        <MailDeviceSettings
+          key={deviceSettings.environmentId}
+          {...deviceSetting}
+          {...deviceSettings}
         />
       ) : null}
       {canNotify ? (

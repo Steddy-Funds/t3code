@@ -55,8 +55,10 @@ function mail(
 function ready(
   mails: ReadonlyArray<MailSummary>,
   environmentId: EnvironmentId = ONE,
+  notifications?: MailboxView["notifications"],
 ): MailboxState {
   const view: MailboxView = {
+    ...(notifications ? { notifications } : {}),
     now: "2026-12-25T12:00:00.000Z",
     mails,
     icons: {},
@@ -146,6 +148,34 @@ function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notif
 }
 
 describe("startMailNotifications", () => {
+  it("keeps browser tabs quiet while native alerts are on and never replays mail on a switch", () => {
+    using app = setup();
+    const desktop = {
+      kind: "desktop" as const,
+      id: "00000000-0000-4000-8000-000000000003",
+      name: "Studio",
+      active: true,
+      enabled: true,
+    };
+    const phone = {
+      kind: "iphone" as const,
+      id: "00000000-0000-4000-8000-000000000004",
+      name: "Phone",
+      hasToken: true,
+      enabled: true,
+    };
+    const waiting = mail(MAIL_A, "Desktop", { state: "open" });
+    const second = mail(MAIL_B, "Phone", { state: "open" });
+    app.push(ready([]));
+    app.start();
+    app.push(ready([waiting], ONE, { devices: [desktop], hasApnsKey: true }));
+    app.push(ready([waiting, second], ONE, { devices: [phone], hasApnsKey: true }));
+    app.push(ready([waiting, second], ONE, { devices: [], hasApnsKey: false }));
+    expect(TestNotification.sent).toHaveLength(0);
+    expect(app.playSound).not.toHaveBeenCalled();
+    expect(app.toastAdd).not.toHaveBeenCalled();
+  });
+
   it("skips mail already waiting at startup, notifies on new mail, and opens it on click", () => {
     using app = setup();
     const existing = mail(MAIL_A, "Already waiting", { state: "open" });

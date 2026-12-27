@@ -8,13 +8,32 @@ Open **Mail** at the top of the sidebar on web and desktop, or choose **Open mai
 palette. The number beside **Mail** counts the mails that wait for you. **Threads** takes you back to
 where you were.
 
-While T3 Code is open, arriving mail follows your notification settings in **Settings → General →
-Notifications**. Click a notification to open the mail. To hear about mail while T3 Code is closed,
-turn on **Notify me** in **Settings → Environments → Mail** in each browser you want it in. It needs T3
-Code over HTTPS, and on an iPhone or iPad T3 Code added to the Home Screen.
-
 A long first message is summarized for you. **Original message**, under the panel button at the top
 right, shows what the agent wrote.
+
+## Get mail alerts
+
+Open **Settings → Environments → Mail → Notification devices**. Each desktop app and each iPhone
+app that supports mail alerts appears here when it connects. Turn alerts on or off for each device,
+or remove a device you no longer use.
+
+While you're using a computer, its desktop app alerts you according to **Settings → General →
+Notifications**. Click the alert to open the mail. If you leave it unopened, your enabled iPhones
+get an alert once you're away from every enabled desktop. Locking the screen, putting the computer
+to sleep or leaving it idle for two minutes counts as away. If the desktop disconnects, the mailbox
+waits up to 90 seconds for it to come back.
+
+An iPhone can receive mail alerts even when the app is closed. The alert shows the agent's name
+and keeps the mail private. Opening the mail anywhere stops a pending alert. The badge counts
+mails still waiting for you. iOS may take a little longer to clear an alert you've already seen.
+
+If a phone says **Needs a key**, the mailbox owner can choose **Add Apple push key** and supply
+the app's Apple push notification key (`.p8`), Key ID and Team ID. The mailbox keeps these
+private. The owner can replace or remove the key here.
+
+When all app devices are off or the list is empty, **Notify me** lets you get alerts in a browser
+even after closing T3 Code. Turn it on in each browser you want to use. This needs HTTPS and, on
+an iPhone or iPad, T3 Code added to the Home Screen.
 
 ## Answer a mail
 

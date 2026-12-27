@@ -91,7 +91,9 @@ function QueuedRunSender(props: {
   readonly message: QueuedRunMessage;
 }) {
   const gt = useGT();
-  const { attribution, scheduledTaskId } = resolveUserMessagePresentation(props.message);
+  const presentation = resolveUserMessagePresentation(props.message);
+  const { scheduledTaskId, fired } = presentation;
+  const attribution = fired ? null : presentation.attribution;
   const senderThreadId = attribution === "agent" ? props.message.senderThreadId : undefined;
   // A linked environment's agent sent it from a thread there.
   const linkedSender = attribution === "agent" ? props.message.linkedSender : undefined;
@@ -103,8 +105,9 @@ function QueuedRunSender(props: {
       ? serverEnvironment.scheduledTasksLive({ environmentId: props.environmentId, input: {} })
       : null,
   );
-  const sender =
-    attribution === "automation"
+  const sender = fired
+    ? { icon: null, label: gt`Fire and forget` }
+    : attribution === "automation"
       ? {
           icon: "calendar.badge.clock" as const,
           label:
@@ -296,6 +299,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                 }
                 return;
               }
+              if (threadShell?.source.fired) return;
               armAgentAwarenessLiveActivityForLocalWork({
                 environmentId: target.environmentId,
                 threadTitle: threadShell?.title ?? "",
@@ -316,6 +320,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
         </Text>
       ) : null}
       {queuedRuns.map(({ run, text, attachments, context, message }, index) => {
+        const fired = message ? resolveUserMessagePresentation(message).fired : undefined;
         const controls = resolveThreadQueueRowControls({
           busy: busyRunId !== null,
           canPromoteToSteer:
@@ -327,7 +332,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           editBlocked: editBlockedReason !== null,
           isEditing: editing?.runId === run.id,
           isGuestMessage: context?.guest !== undefined,
-          text: withoutVoiceReferences(text, context, attachments),
+          text: fired?.text ?? withoutVoiceReferences(text, context, attachments),
         });
         const title =
           controls.displayText || (attachments.length > 0 ? gt`Attachments` : gt`Queued message`);

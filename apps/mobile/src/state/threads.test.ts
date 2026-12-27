@@ -33,7 +33,10 @@ vi.mock("@t3tools/client-runtime/state/threads", async (importOriginal) => {
     createOlderSettledThreadAtoms: () => ({}),
     createThreadEnvironmentAtoms: () => ({}),
     createEnvironmentThreadDetailAtoms: () => ({}),
-    createEnvironmentThreadShellAtoms: () => ({}),
+    createEnvironmentThreadShellAtoms: () => ({
+      navigationThreadShellsAtom: Atom.make([]),
+      liveNavigationThreadShellsAtom: Atom.make([]),
+    }),
     createEnvironmentThreadStateAtoms: () => ({
       stateAtom: (environmentId: string, threadId: string) =>
         stateAtom(`${environmentId}:${threadId}`),

@@ -61,8 +61,9 @@ vi.mock("../../../state/atom-registry", () => ({
 vi.mock("../../../state/shell", () => ({
   environmentShell: { stateValueAtom: () => ({ removedAt: new Map() }) },
 }));
+const shellRows = vi.hoisted(() => new Map<string, { fired: { deliveries: readonly [] } }>());
 vi.mock("../../../state/threads", () => ({
-  environmentThreadShells: { environmentThreadIndexAtom: () => new Map() },
+  environmentThreadShells: { environmentThreadIndexAtom: () => shellRows },
   startOpeningEnvironmentThread: vi.fn(),
 }));
 
@@ -80,4 +81,13 @@ it("reopens a remembered chat whose id has reserved characters at that same chat
     name: "Thread",
     params: { environmentId: ENVIRONMENT_ID, threadId: MCP_THREAD_ID },
   });
+});
+
+it("never restores a fired thread as the initial chat of an iOS workspace", async () => {
+  shellRows.set(MCP_THREAD_ID, { fired: { deliveries: [] } });
+  try {
+    expect(await launchWorkspaceURL()).toBeNull();
+  } finally {
+    shellRows.clear();
+  }
 });

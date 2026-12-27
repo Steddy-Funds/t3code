@@ -29,10 +29,15 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
 
+import { threadListShells } from "./fire-shelf";
 import { orchestrationEnvironment } from "./orchestration";
 import { environmentProjects } from "./projects";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
-import { environmentThreadDetails, environmentThreadShells } from "./threads";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  navigationThreadShellsAtom,
+} from "./threads";
 
 const EMPTY_PROJECT_ATOM = Atom.make<EnvironmentProject | null>(null).pipe(
   Atom.withLabel("mobile-project:empty"),
@@ -124,17 +129,18 @@ export function useThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
   return useAtomValue(environmentThreadShells.threadShellsAtom);
 }
 
+const ordinaryVisibleThreadShellsAtom = threadListShells(
+  environmentThreadShells.visibleThreadShellsAtom,
+  "ordinary",
+);
+
 /** Thread shells minus those the tag filter hides, for lists that show threads to the user. */
 export function useVisibleThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(
-    enabled ? environmentThreadShells.visibleThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM,
-  );
+  return useAtomValue(enabled ? ordinaryVisibleThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM);
 }
 
 // Only the scheduled task destination screen reads this, so it reseeds from live rows on each open.
-const destinationThreadShellsAtom = quietThreadShellList(
-  environmentThreadShells.visibleThreadShellsAtom,
-);
+const destinationThreadShellsAtom = quietThreadShellList(ordinaryVisibleThreadShellsAtom);
 
 /** Visible thread shells held through streaming ticks and recorded opens. */
 export function useDestinationThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
@@ -148,9 +154,11 @@ const paletteThreadShellsAtom = quietThreadShellList(
   { followOpens: true },
 );
 
+const recentThreadShellsAtom = threadListShells(paletteThreadShellsAtom, "ordinary");
+
 /** Visible thread shells held through streaming ticks while mounted. */
-export function usePaletteThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(paletteThreadShellsAtom);
+export function usePaletteThreadShells(searching: boolean): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(searching ? paletteThreadShellsAtom : recentThreadShellsAtom);
 }
 
 export function readThreadShell(ref: ScopedThreadRef): EnvironmentThreadShell | null {
@@ -163,7 +171,7 @@ export function useDelegatedUnderParent(): ReadonlySet<string> {
 }
 
 export function useNavigationThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
+  return useAtomValue(navigationThreadShellsAtom);
 }
 
 export function useProject(ref: ScopedProjectRef | null): EnvironmentProject | null {

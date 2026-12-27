@@ -607,6 +607,12 @@ type ThreadListShelfHeaderProps = {
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
 
 const SHELF_COPY = {
+  fire: {
+    label: msg("Fire and forget"),
+    count: ({ count }: { count: number }) => msg`Fire and forget (${{ count }})`,
+    collapse: msg("Collapses the fire and forget notes."),
+    expand: msg("Expands the fire and forget notes."),
+  },
   review: {
     label: msg({ context: "thread list section" })`PR review`,
     count: ({ count }: { count: number }) =>
@@ -675,7 +681,8 @@ const SHELF_COPY = {
 } as const;
 
 function ThreadListShelfHeader(
-  props: ThreadListShelfHeaderProps & {
+  props: Omit<ThreadListShelfHeaderProps, "count"> & {
+    readonly count: number | null;
     readonly kind: keyof typeof SHELF_COPY;
     readonly accessory?: ReactNode;
   },
@@ -700,7 +707,9 @@ function ThreadListShelfHeader(
   return (
     <Pressable
       accessibilityHint={m(props.expanded ? copy.collapse : copy.expand)}
-      accessibilityLabel={m(copy.count({ count: props.count }))}
+      accessibilityLabel={
+        props.count === null ? m(copy.label) : m(copy.count({ count: props.count }))
+      }
       accessibilityRole="button"
       accessibilityState={{
         disabled: props.disabled,
@@ -719,7 +728,9 @@ function ThreadListShelfHeader(
         className={cn("min-w-0 shrink text-xs font-t3-bold tabular-nums", tone.text)}
         numberOfLines={1}
       >
-        {props.expanded ? m(copy.label) : `${m(copy.label)} (${props.count})`}
+        {props.expanded || props.count === null
+          ? m(copy.label)
+          : `${m(copy.label)} (${props.count})`}
       </Text>
       <View className={cn("h-px min-w-4 flex-1", tone.rule)} />
       {props.accessory}
@@ -797,6 +808,12 @@ export const ThreadListSnoozedShelfHeader = memo(function ThreadListSnoozedShelf
   props: ThreadListShelfHeaderProps,
 ) {
   return <ThreadListShelfHeader {...props} kind="snoozed" />;
+});
+
+export const ThreadListFireShelfHeader = memo(function ThreadListFireShelfHeader(
+  props: Omit<ThreadListShelfHeaderProps, "count"> & { readonly count: number | null },
+) {
+  return <ThreadListShelfHeader {...props} kind="fire" />;
 });
 
 export const ThreadListSettledShelfHeader = memo(function ThreadListSettledShelfHeader(

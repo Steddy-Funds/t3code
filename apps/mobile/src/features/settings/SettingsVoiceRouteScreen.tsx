@@ -345,7 +345,10 @@ export function SettingsVoiceRouteScreen() {
             </Menu>
           </SettingsSection>
         ) : null}
-        <SettingsSection title={gt`Transcribe on`}>
+        <SettingsSection
+          title={gt`Transcribe on`}
+          footer={gt`Fire and forget tries the best speech model on a connected computer or in the cloud before using this device.`}
+        >
           <ListChoiceRow
             label={gt`This device`}
             description={gt`Audio stays on this device and is transcribed here.`}

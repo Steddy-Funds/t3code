@@ -12,6 +12,8 @@ import {
   transcribeCloudPcm,
   transcribeEnvironmentPcm,
 } from "@t3tools/client-runtime/voice-input";
+import * as Effect from "effect/Effect";
+import { AtomRegistry } from "effect/reactivity";
 import { getMessages, msg } from "gt-react-native";
 
 import { getLocalVoiceTranscriber } from "../../native/voiceTranscription";
@@ -21,6 +23,7 @@ import {
   cloudVoiceConnectionAtom,
   decodeRecording,
   runSpeech,
+  storedGrant,
   voiceConnectionAtom,
   voiceGrantAtom,
   voiceRouteAtom,
@@ -52,6 +55,9 @@ export async function transcribeFireAudio(
   const { signal } = controller;
 
   // 1. User's explicit Voice destination (cloud or computer model), when connected.
+  await Effect.runPromiseExit(
+    AtomRegistry.getResult(appAtomRegistry, storedGrant, { suspendOnWaiting: true }),
+  );
   const grant = appAtomRegistry.get(voiceGrantAtom);
   const configuredRoute = appAtomRegistry.get(voiceRouteAtom);
   if (grant && configuredRoute?.transcriber) {

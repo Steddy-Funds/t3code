@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { transcribeFireAudio } from "../fire-and-forget/fireTranscriber";
 import { chooseVoiceDestination, voiceGrantAtom, voiceRouteAtom } from "./voiceDestination";
 import { readVoiceGrant } from "./voiceGrantStorage";
 
@@ -39,6 +40,11 @@ vi.mock("../../lib/uuid", () => {
 vi.mock("../../lib/protectedData", () => ({ whenProtectedDataAvailable: async () => {} }));
 vi.mock("../../connection/runtime", async () => ({
   connectionAtomRuntime: Atom.runtime((await import("effect/http")).FetchHttpClient.layer),
+}));
+vi.mock("../../state/workspace", () => ({
+  workspaceConnections: {
+    environmentsAtom: Atom.make([{ environmentId: "fallback", connectionState: "connected" }]),
+  },
 }));
 vi.mock("../../state/presentation", () => ({
   environmentPresentations: {
@@ -230,3 +236,51 @@ it("keeps local as the default and never reuses consent for an offline or resele
     appAtomRegistry.reset();
   }
 });
+
+it.each([
+  ["saved", "chosen.test"],
+  ["unreadable", "fallback.test"],
+])(
+  "waits for the Voice choice on launch before transcribing a queued note (%s)",
+  async (choice, host) => {
+    const started = Promise.withResolvers<void>();
+    const stored = Promise.withResolvers<string | null>();
+    mocks.read.mockImplementationOnce(() => {
+      started.resolve();
+      return stored.promise;
+    });
+    mocks.markerRead.mockReturnValueOnce("choice");
+    mocks.fetch
+      .mockReset()
+      .mockResolvedValueOnce(Response.json({ openai: true, xai: true }))
+      .mockResolvedValueOnce(Response.json({ text: "Note" }));
+    const transcription = transcribeFireAudio("file:///note.m4a", EnvironmentId.make("fallback"));
+    try {
+      await started.promise;
+      expect(mocks.fetch).not.toHaveBeenCalled();
+      if (choice === "saved") {
+        stored.resolve(
+          JSON.stringify({
+            id: "choice",
+            destination: { kind: "cloud", environmentId: "chosen", provider: "openai" },
+          }),
+        );
+      } else {
+        stored.reject(new Error("Storage unavailable"));
+      }
+      await expect(transcription).resolves.toEqual({ text: "Note", modelLabel: "cloud:openai" });
+      expect(mocks.fetch.mock.calls.map(([url]) => new URL(String(url)).hostname)).toEqual([
+        host,
+        host,
+      ]);
+    } finally {
+      stored.resolve(null);
+      await transcription.catch(() => {});
+      mocks.read.mockReset();
+      mocks.markerRead.mockReset();
+      mocks.fetch.mockReset();
+      mocks.probe.mockClear();
+      appAtomRegistry.reset();
+    }
+  },
+);

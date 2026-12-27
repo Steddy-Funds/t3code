@@ -239,12 +239,14 @@ function createGuard(view: Window) {
   const isLoadingFocused = () =>
     document.activeElement !== null && loadingFrames.has(document.activeElement);
 
-  const regainsFocus = (now: number) => {
+  const regainsFocus = (now: number, isJustClicked: boolean) => {
     const frame = document.activeElement as HTMLIFrameElement;
     entering = true;
     frame.blur();
+    const away = isAway(now);
+    if (away && isJustClicked) frame.focus({ preventScroll: true });
     entering = false;
-    if (isAway(now)) {
+    if (away) {
       tookFocusAt = now;
       return false;
     }
@@ -284,13 +286,20 @@ function createGuard(view: Window) {
     }
     const lastFocusedAt = focusedAt;
     const hadNoFocus = withoutFocusSince !== undefined;
-    const away = isAway(now) && !(isLoadingFocused() && regainsFocus(now));
+    const isJustClicked =
+      fileWindow === undefined &&
+      [...pages].some(
+        (page) => hasFrame(page, document.activeElement) && wasJustClicked(page, now),
+      );
+    const lacksFocus = isAway(now) && !(isLoadingFocused() && regainsFocus(now, isJustClicked));
+    const away = lacksFocus && (document.hidden || !isJustClicked);
     const isLate = now - checkedAt > CHECK_IS_LATE_AFTER_MS;
     checkedAt = now;
     if (fileWindow !== undefined) {
       const isDue = fileWindow.isOpen || now < fileWindow.opensBefore;
-      if (away && isDue) fileWindow.isOpen = true;
-      else if (away || !isDue || (fileWindow.isOpen && document.hasFocus())) fileWindow = undefined;
+      if (lacksFocus && isDue) fileWindow.isOpen = true;
+      else if (lacksFocus || !isDue || (fileWindow.isOpen && document.hasFocus()))
+        fileWindow = undefined;
     }
     if (away) leaveAllBut(fileWindow?.page);
     const unsure = away
@@ -302,7 +311,7 @@ function createGuard(view: Window) {
     const isFocusBack = hadNoFocus && withoutFocusSince === undefined;
     const entered = [...pages].find((page) => hasFrame(page, document.activeElement));
     if (!isFocusBack || entered === undefined || entered.state.waits) return;
-    if (mayHaveLeft(now, lastFocusedAt)) makeWait(entered);
+    if (mayHaveLeft(now, lastFocusedAt) && !isJustClicked) makeWait(entered);
     else tellEntered(document.activeElement as HTMLIFrameElement);
   };
 

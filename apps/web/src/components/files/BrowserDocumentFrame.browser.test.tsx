@@ -1394,7 +1394,8 @@ describe("an agent's page in the chat", () => {
 
   it("goes on after a short absence once the reader clicks into it", async () => {
     await using chat = await openChat(REPORT_KEYS);
-    await userEvent.click(chat.open);
+    await userEvent.click(chat.message);
+    await userEvent.keyboard("{Tab}");
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
     let stalledAt: number | undefined;
     let leftAt: number | undefined;
@@ -1427,6 +1428,37 @@ describe("an agent's page in the chat", () => {
     await vi.waitFor(() => expect(chat.isShown()).toBe(true));
     await userEvent.keyboard("a");
     await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "a"]));
+  });
+
+  const lacksFocusAfterClick = (cover: Element, from: number, until: number) => {
+    let clickedAt = Infinity;
+    cover.addEventListener("click", ({ timeStamp }) => (clickedAt = timeStamp), {
+      capture: true,
+      once: true,
+    });
+    return vi.spyOn(document, "hasFocus").mockImplementation(() => {
+      const sinceClick = performance.now() - clickedAt;
+      return !(sinceClick >= from && sinceClick < until);
+    });
+  };
+
+  it("types into a page the reader just opened when the focus comes late", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    using hasFocus = lacksFocusAfterClick(chat.open.element(), 0, 300);
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await vi.waitFor(() => expect(hasFocus).toHaveLastReturnedWith(true));
+    await userEvent.keyboard("a");
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran", "a"]));
+    expect(chat.isLive()).toBe(true);
+  });
+
+  it("is a copy again when the reader leaves right after opening it and stays away", async () => {
+    await using chat = await openChat(REPORT_KEYS);
+    using _away = lacksFocusAfterClick(chat.open.element(), 300, Infinity);
+    await userEvent.click(chat.open);
+    await vi.waitFor(() => expect(chat.typedInPage).toEqual(["ran"]));
+    await vi.waitFor(() => expect(chat.isLive()).toBe(false), { timeout: 3_000 });
   });
 
   it("waits for a click when a file's new version opens after a standstill", async () => {
@@ -1463,7 +1495,8 @@ describe("an agent's page in the chat", () => {
 
   it("is a copy again once the reader switches to another window", async () => {
     await using chat = await openChat("");
-    await userEvent.click(chat.open);
+    await userEvent.click(chat.message);
+    await userEvent.keyboard("{Tab}");
     await vi.waitFor(() => expect(chat.isLive()).toBe(true));
     using _away = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     await vi.waitFor(() => expect(chat.isLive()).toBe(false));
@@ -1551,7 +1584,7 @@ describe("an agent's page in the chat", () => {
     await vi.waitFor(() => expect(chat.typedInPage).toContain("b"));
     expect(chat.typedInPage).toEqual(["ran", "b"]);
     hasFocus.mockReturnValue(false);
-    await vi.waitFor(() => expect(chat.isLive()).toBe(false));
+    await vi.waitFor(() => expect(chat.isLive()).toBe(false), { timeout: 3_000 });
   });
 
   it("takes keys again once the reader presses into a page they had left", async () => {

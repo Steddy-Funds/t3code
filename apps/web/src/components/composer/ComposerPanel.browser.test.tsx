@@ -701,7 +701,7 @@ it("a panel stays open while the reader chooses a file, and takes keys once they
 
   await checks(2);
   hasFocus.mockReturnValue(false);
-  await vi.waitFor(() => expect(livePanel()).toBeNull());
+  await vi.waitFor(() => expect(livePanel()).toBeNull(), { timeout: 3_000 });
 });
 
 function SchedulePage(props: {

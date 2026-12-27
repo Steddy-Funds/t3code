@@ -1,7 +1,6 @@
 import {
   DesktopPendingSnapShot,
   DesktopSnapShot as DesktopSnapShotSchema,
-  DesktopSnapShotAnimationDestination,
   DesktopSnapShotId,
   DesktopSnapShotShortcutAvailability,
   DesktopSnapShotState,
@@ -15,7 +14,6 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
-import type * as Electron from "electron";
 
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
@@ -37,9 +35,10 @@ const ensureTrustedSnapShotSender = Effect.fn("desktop.ipc.snapShot.ensureTruste
   function* (event: DesktopIpc.DesktopIpcInvokeEvent | undefined) {
     const main = yield* (yield* ElectronWindow.ElectronWindow).main;
     if (
-      event === undefined ||
+      event?.senderFrame == null ||
       Option.isNone(main) ||
-      main.value.webContents.id !== event.sender.id
+      main.value.webContents.id !== event.sender.id ||
+      main.value.webContents.mainFrame !== event.senderFrame
     ) {
       return yield* new SnapShotIpcUnauthorizedSenderError();
     }
@@ -47,38 +46,12 @@ const ensureTrustedSnapShotSender = Effect.fn("desktop.ipc.snapShot.ensureTruste
   },
 );
 
-function snapShotScreenFrame(
-  viewportFrame: DesktopSnapShotAnimationDestination["viewportFrame"],
-  contentBounds: Electron.Rectangle,
-  zoomFactor: number,
-): Electron.Rectangle {
-  return {
-    x: contentBounds.x + viewportFrame.x * zoomFactor,
-    y: contentBounds.y + viewportFrame.y * zoomFactor,
-    width: viewportFrame.width * zoomFactor,
-    height: viewportFrame.height * zoomFactor,
-  };
-}
-
-function snapShotRelativeFrame(
-  frame: DesktopSnapShotAnimationDestination["viewportFrame"],
-  bounds: Electron.Rectangle,
-  zoom: number,
-): Electron.Rectangle | undefined {
-  if (bounds.width <= 0 || bounds.height <= 0) return undefined;
-  return {
-    x: (frame.x * zoom) / bounds.width,
-    y: (frame.y * zoom) / bounds.height,
-    width: (frame.width * zoom) / bounds.width,
-    height: (frame.height * zoom) / bounds.height,
-  };
-}
-
 export const getSnapShotState = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.GET_SNAP_SHOT_STATE_CHANNEL,
   payload: Schema.Void,
   result: DesktopSnapShotState,
-  handler: Effect.fn("desktop.ipc.snapShot.getState")(function* () {
+  handler: Effect.fn("desktop.ipc.snapShot.getState")(function* (_, event) {
+    yield* ensureTrustedSnapShotSender(event);
     return yield* (yield* DesktopSnapShot.DesktopSnapShot).state;
   }),
 });
@@ -163,8 +136,18 @@ export const setSnapShotShortcutSuppressed = DesktopIpc.makeIpcMethod({
   }),
 });
 
-export const listPendingSnapShots = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.LIST_PENDING_SNAP_SHOTS_CHANNEL,
+export const requestFireCapture = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.REQUEST_FIRE_CAPTURE_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Struct({ captureId: Schema.optionalKey(DesktopSnapShotId) }),
+  handler: Effect.fn("desktop.ipc.snapShot.requestFireCapture")(function* (_, event) {
+    yield* ensureTrustedSnapShotSender(event);
+    return yield* (yield* DesktopSnapShot.DesktopSnapShot).requestFireCapture;
+  }),
+});
+
+export const listPendingCaptures = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.LIST_PENDING_CAPTURES_CHANNEL,
   payload: Schema.Void,
   result: Schema.Array(DesktopPendingSnapShot),
   handler: Effect.fn("desktop.ipc.snapShot.listPending")(function* (_, event) {
@@ -173,8 +156,8 @@ export const listPendingSnapShots = DesktopIpc.makeIpcMethod({
   }),
 });
 
-export const readSnapShot = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.READ_SNAP_SHOT_CHANNEL,
+export const readCapture = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.READ_CAPTURE_CHANNEL,
   payload: DesktopSnapShotId,
   result: DesktopSnapShotSchema,
   handler: Effect.fn("desktop.ipc.snapShot.read")(function* (id, event) {
@@ -183,59 +166,22 @@ export const readSnapShot = DesktopIpc.makeIpcMethod({
   }),
 });
 
-export const setSnapShotAnimationDestination = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.SET_SNAP_SHOT_ANIMATION_DESTINATION_CHANNEL,
-  payload: DesktopSnapShotAnimationDestination,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.snapShot.setAnimationDestination")(
-    function* (destination, event) {
-      const window = yield* ensureTrustedSnapShotSender(event);
-      if (
-        destination.viewportFrame.width <= 0 ||
-        destination.viewportFrame.height <= 0 ||
-        destination.borderWidth < 0 ||
-        destination.cornerRadius < 0
-      ) {
-        return;
-      }
-      yield* (yield* DesktopSnapShot.DesktopSnapShot).setAnimationDestination(destination.id, {
-        relativeFrame: snapShotRelativeFrame(
-          destination.viewportFrame,
-          window.getContentBounds(),
-          window.webContents.getZoomFactor(),
-        ),
-        frame: snapShotScreenFrame(
-          destination.viewportFrame,
-          window.getContentBounds(),
-          window.webContents.getZoomFactor(),
-        ),
-        backgroundColor: destination.backgroundColor,
-        borderColor: destination.borderColor,
-        borderWidth: destination.borderWidth * window.webContents.getZoomFactor(),
-        cornerRadius: destination.cornerRadius * window.webContents.getZoomFactor(),
-        scaleFactor: window.webContents.getZoomFactor(),
-        details: destination.details,
-      });
-    },
-  ),
-});
-
-export const dismissSnapShotAnimation = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.DISMISS_SNAP_SHOT_ANIMATION_CHANNEL,
-  payload: DesktopSnapShotId,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.snapShot.dismissAnimation")(function* (id, event) {
-    yield* ensureTrustedSnapShotSender(event);
-    yield* (yield* DesktopSnapShot.DesktopSnapShot).dismissAnimation(id);
-  }),
-});
-
-export const acknowledgeSnapShot = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.ACKNOWLEDGE_SNAP_SHOT_CHANNEL,
+export const acknowledgeCapture = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.ACKNOWLEDGE_CAPTURE_CHANNEL,
   payload: DesktopSnapShotId,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.snapShot.acknowledge")(function* (id, event) {
     yield* ensureTrustedSnapShotSender(event);
     yield* (yield* DesktopSnapShot.DesktopSnapShot).acknowledge(id);
+  }),
+});
+
+export const discardCapture = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.DISCARD_CAPTURE_CHANNEL,
+  payload: DesktopSnapShotId,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.snapShot.discard")(function* (id, event) {
+    yield* ensureTrustedSnapShotSender(event);
+    yield* (yield* DesktopSnapShot.DesktopSnapShot).discard(id);
   }),
 });

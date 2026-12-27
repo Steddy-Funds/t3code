@@ -105,7 +105,6 @@ function layerDesktopWindow(
     dispatchRendererEvent: () => Effect.void,
     hideVisibleFirePanels: () => Effect.succeed(false),
     setFirePanelAfterShowHook: () => Effect.void,
-    dispatchSnapShotEvent: () => Effect.void,
     zoomMain: () => Effect.void,
     allowThreadPopout: () => Effect.void,
     revealThreadPopout: () => Effect.void,

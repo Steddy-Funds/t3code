@@ -52,7 +52,7 @@ import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
-import { snapShotUsesShiftPair } from "../code/pickers/doubleShift";
+import { fireUsesShiftPair } from "../code/pickers/doubleShift";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
@@ -1573,7 +1573,7 @@ export function KeybindingsSettingsPanel() {
   const doubleShiftSearchEnabled = useScopedSettings(
     (settings) => settings.doubleShiftSearchEnabled,
   );
-  const snapShotTakesShift = useScopedSettings(snapShotUsesShiftPair);
+  const fireTakesShift = useScopedSettings(fireUsesShiftPair);
   const updateSettings = useUpdateScopedSettings();
   const whenVariables = buildWhenVariableOptions();
   const { commandOptions, allRows } = useKeybindingCatalog();
@@ -1786,10 +1786,10 @@ export function KeybindingsSettingsPanel() {
         />
         <SettingsRow
           {...searchableSetting("double-shift-search")}
-          descriptionInline={snapShotTakesShift}
+          descriptionInline={fireTakesShift}
           description={
-            snapShotTakesShift
-              ? gt`Off while SnapShot captures with both Shift keys.`
+            fireTakesShift
+              ? gt`Off while fire and forget uses both Shift keys.`
               : gt`Tap Shift twice, outside a text field, to search everything.`
           }
           resetAction={
@@ -1806,8 +1806,8 @@ export function KeybindingsSettingsPanel() {
           }
           control={
             <Switch
-              checked={doubleShiftSearchEnabled && !snapShotTakesShift}
-              disabled={snapShotTakesShift}
+              checked={doubleShiftSearchEnabled && !fireTakesShift}
+              disabled={fireTakesShift}
               onCheckedChange={(checked) =>
                 updateSettings({ doubleShiftSearchEnabled: Boolean(checked) })
               }

@@ -74,7 +74,7 @@ it("does not mistake installed files for KDE authorization, or fall back to a pi
     status: "error",
     message: expect.stringContaining("Reinstall"),
   });
-  await expect(captureKdeWindow(paths)).rejects.toThrow("Settings → SnapShots");
+  await expect(captureKdeWindow(paths)).rejects.toThrow("Settings → Fire and forget");
   expect(execute.mock.calls.some(([, args]) => args[0] === "capture")).toBe(false);
 });
 
@@ -96,7 +96,6 @@ it("captures with verified identity, cleans private files, and activates only th
   const capture = await captureKdeWindow(paths);
   expect(capture.png).toEqual(png);
   expect(capture.window).toEqual(window);
-  expect(capture.feedback?.animationStarted).toBe(false);
   const [, args] = execute.mock.calls.find(([, args]) => args[0] === "capture")!;
   await expect(NodeFSP.stat(args[1])).rejects.toMatchObject({ code: "ENOENT" });
   await capture.feedback?.activate('My "Draft"');

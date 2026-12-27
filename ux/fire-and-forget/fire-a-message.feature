@@ -5,16 +5,22 @@ Feature: Fire a message
   Sources: REQUEST.md, its lines as intent-<line>; the wireframes, groups box, outside, find and keys; DESIGN.md v7
   Approved: 2026-12-26, "Go — start building"
   Code: apps/web/src/components/CommandPalette.tsx
+  Code: apps/web/src/components/code/pickers/doubleShift.ts
+  Code: apps/web/src/components/settings/FireAndForgetSettings.tsx
+  Code: apps/web/src/components/settings/FireRoutingSettings.tsx
+  Code: apps/web/src/components/settings/KeybindingsSettings.tsx
+  Code: apps/web/src/components/settings/SettingsScopeSentence.tsx
+  Code: apps/web/src/components/settings/SettingsSidebarNav.tsx
+  Code: apps/web/src/components/settings/SnapShotSettings.logic.ts
+  Code: apps/web/src/components/settings/SnapShotSetupDialog.logic.ts
+  Code: apps/web/src/components/settings/SnapShotSetupDialog.tsx
+  Code: apps/web/src/components/settings/settingsScopeNavigation.ts
+  Code: apps/web/src/components/settings/settingsSearch.ts
+  Code: apps/web/src/components/settings/useSnapShotShortcutRecorder.tsx
   Code: apps/web/src/components/ui/button.tsx
   Code: apps/web/src/components/ui/dialog.tsx
   Code: apps/web/src/components/ui/popover.tsx
   Code: apps/web/src/connection/platform.ts
-  Code: apps/web/src/routes/__root.tsx
-  Code: apps/web/src/speech/useDictationShortcut.ts
-  Code: apps/web/src/speech/useEnvironmentSpeechInput.ts
-  Code: apps/web/src/speech/useTextFieldSpeech.tsx
-  Code: apps/web/src/speech/voiceInputSession.ts
-  Code: apps/web/src/threadPopoutStore.ts
   Code: apps/web/src/fire/FireHost.tsx
   Code: apps/web/src/fire/box/FireBox.browser.test.tsx
   Code: apps/web/src/fire/box/FireBox.tsx
@@ -49,6 +55,16 @@ Feature: Fire a message
   Code: apps/web/src/i18n/translations/ru.json
   Code: apps/web/src/i18n/translations/sv.json
   Code: apps/web/src/i18n/translations/zh.json
+  Code: apps/web/src/lib/desktopSnapShot.ts
+  Code: apps/web/src/routes/__root.tsx
+  Code: apps/web/src/routes/_chat.settings.fire-and-forget.tsx
+  Code: apps/web/src/routes/_chat.settings.snap-shot.tsx
+  Code: apps/web/src/speech/useDictationShortcut.ts
+  Code: apps/web/src/speech/useEnvironmentSpeechInput.ts
+  Code: apps/web/src/speech/useTextFieldSpeech.tsx
+  Code: apps/web/src/speech/voiceInputSession.ts
+  Code: apps/web/src/state/desktopSnapShot.ts
+  Code: apps/web/src/threadPopoutStore.ts
 
   Background:
     Given the thread "Release captain" is open

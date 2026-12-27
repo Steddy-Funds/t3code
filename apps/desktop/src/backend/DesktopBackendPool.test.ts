@@ -233,7 +233,6 @@ function layerPool(
           dispatchRendererEvent: () => Effect.void,
           hideVisibleFirePanels: () => Effect.succeed(false),
           setFirePanelAfterShowHook: () => Effect.void,
-          dispatchSnapShotEvent: () => Effect.void,
           zoomMain: () => Effect.die("unexpected zoom"),
           allowThreadPopout: () => Effect.void,
           revealThreadPopout: () => Effect.void,

@@ -4,7 +4,7 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   DesktopPendingSnapShot,
   type ClientSettings,
-  type DesktopSnapShotEvent,
+  type DesktopFireCaptureEvent,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -21,20 +21,32 @@ import type * as Electron from "electron";
 import type { PortalShortcutState } from "./PortalCaptureShortcut.ts";
 import { beforeEach, vi } from "vite-plus/test";
 
+const send = vi.fn<(channel: string, payload: unknown) => void>();
+const hidePanels = vi.fn(() => true);
+let afterPanelShow: ((panel: Electron.BrowserWindow) => Promise<void>) | undefined;
+let completion: PromiseWithResolvers<DesktopFireCaptureEvent>;
 beforeEach(() => {
+  hidePanels.mockClear();
+  afterPanelShow = undefined;
+  completion = Promise.withResolvers<DesktopFireCaptureEvent>();
+  send.mockReset().mockImplementation((channel, payload) => {
+    if (channel === IpcChannels.FIRE_CAPTURE_CHANNEL)
+      completion.resolve(payload as DesktopFireCaptureEvent);
+  });
+  accessibilityTrustedMock.mockReturnValue(true);
+  focusedWindowMock.mockReset();
+  mediaAccessStatusMock.mockReturnValue("granted");
+  spawnedPollers.length = 0;
+  shortcutProcesses.length = 0;
   portalShortcutInstances.length = 0;
   nextPortalState.value = undefined;
   vi.stubEnv("NIRI_SOCKET", "");
   vi.stubEnv("XDG_CURRENT_DESKTOP", "test-desktop");
-  transitionCapturePageMock.mockReset().mockResolvedValue(undefined);
-  transitionSnapshotMock.mockReset().mockResolvedValue(undefined);
-  prepareCaptureRevealMock.mockReset();
   accessibilityListMock.mockReset().mockResolvedValue([]);
 });
 
 const {
   activeWindowMock,
-  animationSettingsMock,
   accessibilityProcessWarmMock,
   accessibilityProcessCloseMock,
   accessibilityProcessCoolMock,
@@ -43,8 +55,6 @@ const {
   accessibilityListMock,
   accessibilityForegroundMock,
   accessibilityTrustedMock,
-  allWindowsMock,
-  flashWindows,
   focusedWindowMock,
   getFileIconMock,
   getSourcesMock,
@@ -58,7 +68,6 @@ const {
   registerShortcutMock,
   unregisterShortcutMock,
   portalShortcutInstances,
-  prepareCaptureRevealMock,
   nextPortalState,
   regionCaptureMock,
   screenToDipRectMock,
@@ -67,16 +76,8 @@ const {
   shortcutProcesses,
   spawnedPollers,
   thumbnailFromPathMock,
-  transitionCapturePageMock,
-  transitionScriptState,
-  transitionShowMock,
-  transitionSnapshotMock,
 } = vi.hoisted(() => ({
   activeWindowMock: vi.fn(),
-  animationSettingsMock: vi.fn(() => ({
-    prefersReducedMotion: true,
-    shouldRenderRichAnimation: false,
-  })),
   accessibilityProcessWarmMock: vi.fn(),
   accessibilityProcessCloseMock: vi.fn(),
   accessibilityProcessCoolMock: vi.fn(),
@@ -92,27 +93,6 @@ const {
   accessibilityListMock: vi.fn(),
   accessibilityForegroundMock: vi.fn(),
   accessibilityTrustedMock: vi.fn((_prompt = false) => true),
-  allWindowsMock: vi.fn(
-    () =>
-      [] as Array<{
-        getBounds: () => Electron.Rectangle;
-        isDestroyed: () => boolean;
-      }>,
-  ),
-  flashWindows: [] as Array<{
-    bounds: Electron.Rectangle | null;
-    destroyed: boolean;
-    kind: "base" | "browser";
-    loadCount: number;
-    loadedUrls: Array<string>;
-    opacities: Array<number>;
-    options: Electron.BrowserWindowConstructorOptions;
-    scripts: Array<string>;
-    capturedRegions: Array<Electron.Rectangle>;
-    showCount: number;
-    resizeCount: number;
-    alwaysOnTopCalls: Array<[boolean, string | undefined]>;
-  }>,
   focusedWindowMock: vi.fn(),
   getFileIconMock: vi.fn(),
   getSourcesMock: vi.fn(),
@@ -137,7 +117,6 @@ const {
     configure: ReturnType<typeof vi.fn>;
     hasSession: boolean;
   }>,
-  prepareCaptureRevealMock: vi.fn(),
   regionCaptureMock:
     vi.fn<
       (region: Electron.Rectangle) => Promise<{ width: number; height: number; png: Buffer }>
@@ -158,13 +137,6 @@ const {
     emitExit: (code: number) => void;
   }>,
   thumbnailFromPathMock: vi.fn(),
-  transitionCapturePageMock: vi.fn<() => Promise<void>>(),
-  transitionScriptState: {
-    rejectFlight: false,
-    heldFlights: null as Array<() => void> | null,
-  },
-  transitionShowMock: vi.fn(),
-  transitionSnapshotMock: vi.fn<() => Promise<void>>(),
 }));
 
 vi.mock("./SnapShotAccessibilityProcess.ts", () => ({
@@ -175,7 +147,13 @@ vi.mock("./SnapShotAccessibilityProcess.ts", () => ({
     close: accessibilityProcessCloseMock,
   }),
 }));
-vi.mock("./ActiveWindow.ts", () => ({ activeWindow: activeWindowMock }));
+vi.mock("./ActiveWindow.ts", () => ({
+  activeWindow: activeWindowMock,
+  macCaptureTarget: async (includeWindow: boolean) => ({
+    inFront: false,
+    active: includeWindow ? await activeWindowMock() : undefined,
+  }),
+}));
 vi.mock("./RegionSnapShot.ts", async (original) => ({
   ...(await original<typeof import("./RegionSnapShot.ts")>()),
   makeRegionSnapShotPool: () => ({
@@ -185,11 +163,9 @@ vi.mock("./RegionSnapShot.ts", async (original) => ({
     capture: regionCaptureMock,
   }),
 }));
-vi.mock("./WindowsCaptureFeedback.ts", () => ({
-  showWindowsCaptureOverlay: (window: Electron.BaseWindow) => window.showInactive(),
-}));
 vi.mock("./MacSnapShot.ts", () => ({ captureMacWindowSnapshot: macCaptureMock }));
-vi.mock("./LinuxSnapShot.ts", () => ({
+vi.mock("./LinuxSnapShot.ts", async (original) => ({
+  ...(await original<typeof import("./LinuxSnapShot.ts")>()),
   captureLinuxWindow: linuxCaptureMock,
   getLinuxCaptureSupport: async () => ({
     linuxBackend: await linuxBackendMock(),
@@ -288,135 +264,17 @@ vi.mock("node:child_process", () => ({
   },
 }));
 vi.mock("electron", () => {
-  class BaseWindow {
-    protected readonly state: (typeof flashWindows)[number];
-
-    constructor(options: Electron.BrowserWindowConstructorOptions) {
-      this.state = {
-        bounds:
-          options.x === undefined ||
-          options.y === undefined ||
-          options.width === undefined ||
-          options.height === undefined
-            ? null
-            : { x: options.x, y: options.y, width: options.width, height: options.height },
-        destroyed: false,
-        kind: "base",
-        loadCount: 0,
-        loadedUrls: [],
-        opacities: options.opacity === undefined ? [] : [options.opacity],
-        options,
-        scripts: [],
-        capturedRegions: [],
-        showCount: 0,
-        resizeCount: 0,
-        alwaysOnTopCalls: [],
-      };
-      flashWindows.push(this.state);
-    }
-
-    destroy() {
-      this.state.destroyed = true;
-    }
-
-    getBounds() {
-      return this.state.bounds;
-    }
-
-    isDestroyed() {
-      return this.state.destroyed;
-    }
-
-    setBounds(bounds: Electron.Rectangle) {
-      this.state.resizeCount++;
-      this.state.bounds = bounds;
-    }
-
-    setIgnoreMouseEvents() {}
-
-    setOpacity(opacity: number) {
-      this.state.opacities.push(opacity);
-    }
-
-    setAlwaysOnTop(flag: boolean, level?: string) {
-      this.state.alwaysOnTopCalls.push([flag, level]);
-    }
-
-    showInactive() {
-      const shownBounds = transitionShowMock(this.state.bounds);
-      if (shownBounds !== undefined) this.state.bounds = shownBounds;
-      this.state.showCount += 1;
-    }
-  }
-
-  class BrowserWindow extends BaseWindow {
-    static getFocusedWindow() {
-      return focusedWindowMock();
-    }
-
-    static getAllWindows() {
-      return allWindowsMock();
-    }
-
-    readonly webContents;
-
-    constructor(options: Electron.BrowserWindowConstructorOptions) {
-      super(options);
-      this.state.kind = "browser";
-      this.webContents = {
-        executeJavaScript: async (script: string) => {
-          this.state.scripts.push(script);
-          if (script.startsWith("window.setCaptureSnapshot")) {
-            await transitionSnapshotMock();
-          }
-          if (script !== "window.playCaptureTransition()") return;
-          if (transitionScriptState.rejectFlight) {
-            transitionScriptState.rejectFlight = false;
-            throw new Error("transition failed");
-          }
-          const held = transitionScriptState.heldFlights;
-          if (held) await new Promise<void>((resolve) => held.push(resolve));
-        },
-        capturePage: async (bounds: Electron.Rectangle) => {
-          this.state.capturedRegions.push(bounds);
-          await transitionCapturePageMock();
-        },
-      };
-    }
-
-    loadURL(url: string) {
-      this.state.loadCount += 1;
-      this.state.loadedUrls.push(url);
-      return Promise.resolve();
-    }
-  }
-
   return {
-    BaseWindow,
-    BrowserWindow,
+    BrowserWindow: { getFocusedWindow: focusedWindowMock },
     app: { getFileIcon: getFileIconMock },
     desktopCapturer: { getSources: getSourcesMock },
     nativeImage: { createThumbnailFromPath: thumbnailFromPathMock },
     globalShortcut: { register: registerShortcutMock, unregister: unregisterShortcutMock },
     screen: {
-      getDisplayMatching: (bounds: Electron.Rectangle) =>
-        bounds.x < 0
-          ? { id: 1, bounds: { x: -1_920, y: 0, width: 1_920, height: 1_080 } }
-          : { id: 2, bounds: { x: 0, y: -200, width: 1_440, height: 900 } },
-      getAllDisplays: () => [
-        { id: 1, bounds: { x: -1_920, y: 0, width: 1_920, height: 1_080 } },
-        { id: 2, bounds: { x: 0, y: -200, width: 1_440, height: 900 } },
-      ],
-      getCursorScreenPoint: () => ({ x: 500, y: 500 }),
-      getDisplayNearestPoint: () => ({
-        bounds: { x: 100, y: 100, width: 800, height: 600 },
-      }),
-      getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1_440, height: 900 } }),
       screenToDipRect: screenToDipRectMock,
     },
     shell: { openExternal: openExternalMock },
     systemPreferences: {
-      getAnimationSettings: () => animationSettingsMock(),
       getMediaAccessStatus: () => mediaAccessStatusMock(),
       isTrustedAccessibilityClient: (prompt: boolean) => accessibilityTrustedMock(prompt),
     },
@@ -425,7 +283,9 @@ vi.mock("electron", () => {
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopSnapShot from "./DesktopSnapShot.ts";
 import * as SnapShotAccessibility from "./SnapShotAccessibility.ts";
 
@@ -471,7 +331,6 @@ const decodePendingMetadata = Schema.decodeUnknownEffect(
   Schema.fromJsonString(DesktopPendingSnapShot),
 );
 
-import { SnapShotTransition } from "./SnapShotTransition.ts";
 const layerTest = (
   platform: NodeJS.Platform,
   fileSystemOverrides: Parameters<typeof FileSystem.layerNoop>[0] = {},
@@ -502,16 +361,26 @@ const layerTest = (
             set: () => Effect.void,
           }),
         ),
-        Layer.succeed(
-          DesktopWindow.DesktopWindow,
-          DesktopWindow.DesktopWindow.of({
-            activate: Effect.void,
-            prepareCaptureReveal: Effect.sync(prepareCaptureRevealMock),
-            dispatchMenuAction: () => Effect.void,
-            dispatchSnapShotEvent: () => Effect.void,
-          } as unknown as DesktopWindow.DesktopWindow["Service"]),
-        ),
-        FileSystem.layerNoop(fileSystemOverrides),
+        Layer.succeed(ElectronWindow.ElectronWindow, {
+          main: Effect.succeedSome({ isDestroyed: () => false }),
+        } as unknown as ElectronWindow.ElectronWindow["Service"]),
+        Layer.succeed(DesktopWindow.DesktopWindow, {
+          dispatchRendererEvent: (
+            channel: string,
+            payload: unknown,
+            options?: { reveal?: boolean },
+          ) =>
+            Effect.sync(() => {
+              assert.deepEqual(options, { reveal: false });
+              send(channel, payload);
+            }),
+          hideVisibleFirePanels: () => Effect.sync(hidePanels),
+          setFirePanelAfterShowHook: (hook: (panel: Electron.BrowserWindow) => Promise<void>) =>
+            Effect.sync(() => {
+              afterPanelShow = hook;
+            }),
+        } as unknown as DesktopWindow.DesktopWindow["Service"]),
+        FileSystem.layerNoop({ readDirectory: () => Effect.succeed([]), ...fileSystemOverrides }),
         Path.layer,
         Layer.succeed(
           SecureRandom.SecureRandom,
@@ -527,17 +396,9 @@ const enabledSettings = (overrides: Partial<ClientSettings> = {}): ClientSetting
   ...overrides,
 });
 
-function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean) {
+function captureFixture(platform: NodeJS.Platform) {
   vi.stubEnv("XDG_SESSION_TYPE", "wayland");
-  focusedWindowMock.mockReturnValue(undefined);
-  allWindowsMock.mockReturnValue([]);
   registerShortcutMock.mockReset().mockReturnValue(true);
-  mediaAccessStatusMock.mockReturnValue("granted");
-  animationSettingsMock.mockReturnValue({
-    prefersReducedMotion: false,
-    shouldRenderRichAnimation: true,
-  });
-  flashWindows.length = 0;
   const captures = ["Discord", "File Explorer", "Terminal"].map((title, index) => ({
     title,
     id: index + 42,
@@ -545,40 +406,22 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
     png: Buffer.from([index, index + 1, index + 2]),
     started: Promise.withResolvers<void>(),
     pixels: Promise.withResolvers<void>(),
-    handoff: Promise.withResolvers<void>(),
     context: Promise.withResolvers<SnapShotAccessibility.CapturedWindowAccessibilityContext>(),
-    oldOverlaysCleared: false,
-    oldNativeFeedbackClosed: false,
-    feedback: {
-      animationStarted: animations,
-      activate: async () => undefined,
-      animateTo: async () => undefined,
-      complete: vi.fn(async () => undefined),
-      close: vi.fn(),
-    },
+    feedback: { activate: vi.fn(), close: vi.fn() },
   }));
   const [first, second, extra] = captures;
   extra!.pixels.resolve();
   extra!.context.resolve({ accessibleText: extra!.title });
   const state = {
     snapshots: 0,
-    handoffs: 0,
-    preparations: 0,
-    preparedWithoutOverlay: true,
     failFirstPersistence: false,
   };
   const images = new Map<string, Uint8Array>();
   const metadata = new Map<string, string>();
-  const readyIds: string[] = [];
-  const requestedIds: string[] = [];
   const bounds = { x: 10, y: 20, width: 800, height: 600 };
   const takeSnapshot = async () => {
     const index = state.snapshots++;
     const capture = captures[Math.min(index, captures.length - 1)]!;
-    capture.oldOverlaysCleared = flashWindows.every((window) => window.destroyed);
-    capture.oldNativeFeedbackClosed = captures
-      .slice(0, index)
-      .every((previous) => previous.feedback.close.mock.calls.length > 0);
     capture.started.resolve();
     await capture.pixels.promise;
     return capture;
@@ -622,10 +465,15 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
     result: captures.find((capture) => capture.processId === active.owner.processId)!.context
       .promise,
   }));
-  const handoff = Effect.sync(() => captures[state.handoffs++]!.handoff.resolve());
   let randomByte = 0;
   const layer = Layer.mergeAll(
     layerTest(platform, {
+      readDirectory: (path) =>
+        Effect.sync(() =>
+          [...metadata.keys()]
+            .filter((file) => file.startsWith(path + "/"))
+            .map((file) => file.slice(path.length + 1)),
+        ),
       makeDirectory: () => Effect.void,
       writeFile: (path, bytes) =>
         Effect.sync(() => {
@@ -670,46 +518,18 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
       SecureRandom.SecureRandom,
       SecureRandom.make((size) => new Uint8Array(size).fill(++randomByte)),
     ),
-    Layer.succeed(
-      DesktopWindow.DesktopWindow,
-      DesktopWindow.DesktopWindow.of({
-        activate: handoff,
-        prepareCaptureReveal: Effect.sync(() => {
-          state.preparations++;
-          state.preparedWithoutOverlay &&= flashWindows.every((window) => window.destroyed);
-        }),
-        dispatchMenuAction: () => Effect.void,
-        dispatchSnapShotEvent: (event: DesktopSnapShotEvent) => {
-          switch (event.type) {
-            case "requested":
-              return Effect.sync(() => {
-                requestedIds.push(event.id);
-              });
-            case "started":
-              return handoff;
-            case "ready":
-              return Effect.sync(() => {
-                readyIds.push(event.id);
-              });
-            default:
-              return Effect.void;
-          }
-        },
-      } as unknown as DesktopWindow.DesktopWindow["Service"]),
-    ),
   );
   return {
     first: first!,
     second: second!,
+    images,
+    metadata,
     state,
-    readyIds,
-    requestedIds,
     layer,
     settings: {
       ...DEFAULT_CLIENT_SETTINGS,
       snapShotEnabled: true,
       snapShotIncludeAccessibility: true,
-      snapShotAnimations: animations,
       snapShotFlash: true,
       snapShotShortcut: {
         key: "2",
@@ -735,146 +555,219 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
       linuxCaptureMock.mockReset().mockResolvedValue(undefined);
       accessibilityProcessReadMock.mockReset().mockImplementation(readAccessibility);
       mediaAccessStatusMock.mockReturnValue("not-determined");
-      animationSettingsMock.mockReturnValue({
-        prefersReducedMotion: true,
-        shouldRenderRichAnimation: false,
-      });
       vi.unstubAllEnvs();
     },
   };
 }
 
-it.effect.each(["darwin"] as const)(
-  "drops shortcut bursts during flight and accepts a fresh capture after landing on %s",
+it.effect.each(["darwin", "win32", "linux"] as const)(
+  "publishes the key before macOS pixels, after other frames, and keeps %s data until acknowledged",
   (platform) => {
-    const fixture = concurrentCaptureFixture(platform, true);
-    fixture.releaseAll();
-    const flying = Promise.withResolvers<void>();
-    const heldFlights: Array<() => void> = [];
-    const push = heldFlights.push.bind(heldFlights);
-    vi.spyOn(heldFlights, "push").mockImplementation((...resolvers) => {
-      const count = push(...resolvers);
-      flying.resolve();
-      return count;
-    });
-    transitionScriptState.heldFlights = heldFlights;
+    const fixture = captureFixture(platform);
+    const { first } = fixture;
     return Effect.scoped(
       Effect.gen(function* () {
         const service = yield* DesktopSnapShot.make;
-        yield* service.configure(fixture.settings);
-        yield* Effect.promise(fixture.trigger);
-        const firstId = fixture.readyIds[0]!;
-        const landing = yield* service
-          .setAnimationDestination(firstId, {
-            frame: { x: 100, y: 400, width: 208, height: 112 },
-            backgroundColor: "#fff",
-            borderColor: "#ccc",
-            borderWidth: 1,
-            cornerRadius: 8,
-            scaleFactor: 1,
-          })
-          .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.promise(() => flying.promise);
-        const overlayCount = flashWindows.length;
-
-        for (let repeat = 0; repeat < 20; repeat++) {
-          yield* TestClock.adjust("200 millis");
-          yield* Effect.promise(fixture.trigger);
+        yield* service.configure({ ...fixture.settings, snapShotEnabled: false });
+        const triggered = fixture.trigger();
+        yield* Effect.promise(() => first.started.promise);
+        assert.lengthOf(send.mock.calls, platform === "darwin" ? 1 : 0);
+        assert.lengthOf(hidePanels.mock.calls, platform === "darwin" ? 0 : 1);
+        if (platform === "win32") {
+          assert.isTrue(
+            hidePanels.mock.invocationCallOrder[0]! < activeWindowMock.mock.invocationCallOrder[0]!,
+          );
         }
-        assert.equal(fixture.state.snapshots, 1);
-        assert.lengthOf(fixture.readyIds, 1);
-        assert.lengthOf(flashWindows, overlayCount);
-        assert.isTrue(flashWindows.every((window) => !window.destroyed));
-
-        for (const finish of heldFlights) finish();
-        yield* Fiber.join(landing);
-        yield* Effect.promise(fixture.trigger);
-        assert.equal(fixture.state.snapshots, 2);
-        assert.lengthOf(fixture.readyIds, 2);
-        assert.isTrue(fixture.second.oldOverlaysCleared);
-      }),
-    ).pipe(
-      Effect.provide(fixture.layer),
-      Effect.ensuring(
-        Effect.sync(() => {
-          for (const finish of heldFlights) finish();
-          transitionScriptState.heldFlights = null;
-          fixture.reset();
-        }),
-      ),
-    );
-  },
-);
-
-it.effect.each([
-  { platform: "win32", animations: true },
-  { platform: "darwin", animations: false },
-  { platform: "linux", animations: true },
-] as const)(
-  "captures again while accessibility is pending on $platform (animations: $animations)",
-  ({ platform, animations }) => {
-    const fixture = concurrentCaptureFixture(platform, animations);
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const service = yield* DesktopSnapShot.make;
-        yield* service.configure(fixture.settings);
-        const first = yield* Effect.promise(fixture.trigger).pipe(
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* Effect.promise(() => fixture.first.started.promise);
-        assert.lengthOf(fixture.requestedIds, 1);
-        assert.lengthOf(fixture.readyIds, 0);
-        fixture.first.pixels.resolve();
-        yield* Effect.promise(() => fixture.first.handoff.promise);
-        assert.lengthOf(fixture.readyIds, 0);
-
-        yield* TestClock.adjust("200 millis");
-        fixture.second.pixels.resolve();
-        const second = yield* Effect.promise(fixture.trigger).pipe(
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* Effect.promise(() => fixture.second.handoff.promise);
-        assert.equal(fixture.state.snapshots, 2);
-        assert.isTrue(fixture.second.oldOverlaysCleared);
-        assert.equal(fixture.state.preparations, platform === "win32" ? 2 : 0);
-        assert.isTrue(fixture.state.preparedWithoutOverlay);
-        if (platform === "linux") assert.isTrue(fixture.second.oldNativeFeedbackClosed);
-        const secondOverlays = flashWindows.filter((window) => !window.destroyed);
-        if (platform !== "linux") assert.isNotEmpty(secondOverlays);
-
-        fixture.second.context.resolve({ accessibleText: "Explorer accessibility" });
-        yield* Fiber.join(second);
-        assert.lengthOf(fixture.readyIds, 1);
-        fixture.first.context.resolve({ accessibleText: "Discord accessibility" });
-        yield* Fiber.join(first);
-        assert.lengthOf(fixture.readyIds, 2);
-        assert.equal(new Set(fixture.readyIds).size, 2);
-        assert.deepEqual(fixture.readyIds, fixture.requestedIds.toReversed());
-        const newer = yield* service.read(fixture.readyIds[0]!);
-        const older = yield* service.read(fixture.readyIds[1]!);
-        assert.equal(newer.source.windowTitle, fixture.second.title);
-        assert.equal(newer.source.accessibleText, "Explorer accessibility");
-        assert.equal(
-          newer.dataUrl,
-          `data:image/png;base64,${fixture.second.png.toString("base64")}`,
-        );
-        assert.equal(older.source.windowTitle, fixture.first.title);
-        assert.equal(older.source.accessibleText, "Discord accessibility");
-        assert.equal(
-          older.dataUrl,
-          `data:image/png;base64,${fixture.first.png.toString("base64")}`,
-        );
-
-        yield* service.acknowledge(fixture.readyIds[1]!);
-        assert.isTrue(secondOverlays.every((window) => !window.destroyed));
         if (platform === "linux") {
-          assert.lengthOf(fixture.second.feedback.close.mock.calls, 0);
-          assert.lengthOf(fixture.second.feedback.complete.mock.calls, 0);
+          assert.isTrue(
+            hidePanels.mock.invocationCallOrder[0]! < linuxCaptureMock.mock.invocationCallOrder[0]!,
+          );
         }
-      }).pipe(Effect.ensuring(Effect.sync(fixture.releaseAll))),
+        if (platform === "darwin") assert.equal(macCaptureMock.mock.calls[0]![0].id, first.id);
+        assert.deepEqual(yield* service.listPending, []);
+        first.pixels.resolve();
+        first.context.resolve({ accessibleText: "Selected text" });
+        yield* Effect.promise(() => triggered);
+        const [pending] = yield* service.listPending;
+        assert.isDefined(pending);
+        const { id } = pending!;
+        assert.deepEqual(send.mock.calls, [
+          [IpcChannels.FIRE_KEY_CHANNEL, { captureId: id, app: first.title, inFront: false }],
+          [IpcChannels.FIRE_CAPTURE_CHANNEL, { id, state: "ready" }],
+        ]);
+        if (platform === "linux") {
+          const panel = {
+            isDestroyed: () => false,
+            getTitle: () => "Fire and forget",
+          } as Electron.BrowserWindow;
+          assert.isDefined(afterPanelShow);
+          yield* Effect.promise(() => afterPanelShow!(panel));
+          yield* Effect.promise(() => afterPanelShow!(panel));
+          assert.deepEqual(first.feedback.activate.mock.calls, [["Fire and forget"]]);
+          assert.lengthOf(first.feedback.close.mock.calls, 1);
+        }
+        const capture = yield* service.read(id);
+        assert.equal(capture.source.accessibleText, "Selected text");
+        assert.equal(capture.dataUrl, "data:image/png;base64," + first.png.toString("base64"));
+        assert.deepEqual(yield* service.listPending, [pending]);
+        yield* service.acknowledge(id);
+        assert.deepEqual(yield* service.listPending, []);
+        assert.equal(fixture.images.size, 0);
+      }),
     ).pipe(Effect.provide(fixture.layer), Effect.ensuring(Effect.sync(fixture.reset)));
   },
 );
+
+it.effect.each(["permission", "disabled"] as const)(
+  "opens on both Shift keys without prompting or taking a screenshot when off for %s",
+  (reason) => {
+    accessibilityTrustedMock.mockReturnValue(false);
+    mediaAccessStatusMock.mockReturnValue("denied");
+    macCaptureMock.mockClear();
+    activeWindowMock.mockClear();
+    focusedWindowMock.mockReturnValue({});
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* DesktopSnapShot.make;
+        const settings = {
+          ...DEFAULT_CLIENT_SETTINGS,
+          fireScreenshot: reason !== "disabled",
+          snapShotEnabled: false,
+        };
+        yield* service.configure(settings);
+        const state = yield* service.state;
+        assert.isTrue(state.shortcutRegistered);
+        const poller = spawnedPollers.at(-1)!;
+        poller.emitStderr("trigger\n");
+        const { id } = yield* Effect.promise(() => completion.promise);
+        assert.deepEqual(send.mock.calls, [
+          [IpcChannels.FIRE_KEY_CHANNEL, { captureId: id, inFront: false }],
+          [IpcChannels.FIRE_CAPTURE_CHANNEL, { id, state: "off", reason }],
+        ]);
+        assert.lengthOf(macCaptureMock.mock.calls, 0);
+        assert.lengthOf(activeWindowMock.mock.calls, 0);
+        assert.isFalse(accessibilityTrustedMock.mock.calls.some(([prompt]) => prompt));
+        yield* service.configure({ ...settings, fireFromOtherApps: false });
+        assert.isFalse((yield* service.state).shortcutRegistered);
+        assert.equal(poller.kill.mock.calls.length, 1);
+        poller.emitStderr("trigger\n");
+        assert.lengthOf(send.mock.calls, 3);
+        assert.equal(send.mock.calls[2]![0], IpcChannels.SNAP_SHOT_SHORTCUT_CHANGED_CHANNEL);
+      }),
+    ).pipe(Effect.provide(layerTest("darwin")));
+  },
+);
+
+it.effect(
+  "keeps the saved chord when access is denied and stops stale callbacks on opt-out",
+  () => {
+    const fixture = captureFixture("darwin");
+    mediaAccessStatusMock.mockReturnValue("denied");
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* DesktopSnapShot.make;
+        yield* service.configure(fixture.settings);
+        assert.isTrue((yield* service.state).shortcutRegistered);
+        yield* Effect.promise(fixture.trigger);
+        assert.deepEqual(
+          send.mock.calls.map(([channel]) => channel),
+          [IpcChannels.FIRE_KEY_CHANNEL, IpcChannels.FIRE_CAPTURE_CHANNEL],
+        );
+        yield* service.configure({ ...fixture.settings, fireFromOtherApps: false });
+        yield* TestClock.adjust("1 second");
+        yield* Effect.promise(fixture.trigger);
+        assert.lengthOf(send.mock.calls, 3);
+        assert.equal(send.mock.calls[2]![0], IpcChannels.SNAP_SHOT_SHORTCUT_CHANGED_CHANNEL);
+      }),
+    ).pipe(Effect.provide(fixture.layer), Effect.ensuring(Effect.sync(fixture.reset)));
+  },
+);
+
+it.effect.each(["darwin", "win32", "linux"] as const)(
+  "opens even when %s cannot persist the capture and removes partial files",
+  (platform) => {
+    const fixture = captureFixture(platform);
+    fixture.state.failFirstPersistence = true;
+    fixture.releaseAll();
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* DesktopSnapShot.make;
+        yield* service.configure(fixture.settings);
+        yield* Effect.promise(fixture.trigger);
+        const { id } = yield* Effect.promise(() => completion.promise);
+        assert.deepEqual(send.mock.calls, [
+          [
+            IpcChannels.FIRE_KEY_CHANNEL,
+            { captureId: id, inFront: false, app: fixture.first.title },
+          ],
+          [IpcChannels.FIRE_CAPTURE_CHANNEL, { id, state: "failed", reason: "failed" }],
+        ]);
+        assert.equal(fixture.images.size, 0);
+        assert.equal(fixture.metadata.size, 0);
+      }),
+    ).pipe(Effect.provide(fixture.layer), Effect.ensuring(Effect.sync(fixture.reset)));
+  },
+);
+
+it.effect("a discarded slow frame cannot return after the next capture", () => {
+  const fixture = captureFixture("darwin");
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const service = yield* DesktopSnapShot.make;
+      yield* service.configure(fixture.settings);
+      const first = fixture.trigger();
+      yield* Effect.promise(() => fixture.first.started.promise);
+      const { captureId } = send.mock.calls[0]![1] as { captureId: string };
+      yield* service.discard(captureId);
+      yield* TestClock.adjust("1 second");
+      const second = fixture.trigger();
+      yield* Effect.promise(() => fixture.second.started.promise);
+      fixture.releaseAll();
+      yield* Effect.promise(() => Promise.all([first, second]));
+      const pending = yield* service.listPending;
+      assert.lengthOf(pending, 1);
+      assert.equal(pending[0]!.source.windowTitle, fixture.second.title);
+      assert.equal(fixture.images.size, 1);
+      assert.deepEqual(
+        send.mock.calls.filter(([channel]) => channel === IpcChannels.FIRE_CAPTURE_CHANNEL),
+        [[IpcChannels.FIRE_CAPTURE_CHANNEL, { id: pending[0]!.id, state: "ready" }]],
+      );
+    }),
+  ).pipe(Effect.provide(fixture.layer), Effect.ensuring(Effect.sync(fixture.reset)));
+});
+
+it.effect("cleans up pre-update snapshots without offering them to the box", () => {
+  const removed: string[] = [];
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const service = yield* DesktopSnapShot.make;
+      yield* service.initialize;
+      assert.deepEqual(
+        removed,
+        ["a-b.json", "a-b.png", "c-d.tmp.png", "c-d.json.tmp"].map(
+          (file) => "/state/snap-shots/" + file,
+        ),
+      );
+      assert.deepEqual(yield* service.listPending, []);
+      assert.deepEqual(send.mock.calls, []);
+    }),
+  ).pipe(
+    Effect.provide(
+      layerTest("darwin", {
+        readDirectory: (path) =>
+          Effect.succeed(
+            path === "/state/snap-shots"
+              ? ["a-b.json", "a-b.png", "c-d.tmp.png", "c-d.json.tmp", "keep.txt", "other.png"]
+              : [],
+          ),
+        remove: (path) =>
+          Effect.sync(() => {
+            removed.push(path);
+          }),
+      }),
+    ),
+  );
+});
 
 it.effect("captures and reads Windows windows in physical pixels on a scaled display", () => {
   const png = Buffer.from([1, 2, 3]);
@@ -911,7 +804,8 @@ it.effect("captures and reads Windows windows in physical pixels on a scaled dis
     Effect.gen(function* () {
       const service = yield* DesktopSnapShot.make;
       yield* service.configure(enabledSettings());
-      yield* service.capture;
+      yield* service.requestFireCapture;
+      yield* Effect.promise(() => completion.promise);
       const saved = yield* decodePendingMetadata(metadata);
       assert.deepEqual(regionCaptureMock.mock.calls[0]?.[0], active.bounds);
       assert.include(saved.source.accessibleText, "Scaled text");
@@ -951,7 +845,6 @@ it.effect.each([
   "persists $backend accessibility text with a $screenshot screenshot",
   ({ backend, screenshot }) => {
     vi.stubEnv("XDG_SESSION_TYPE", "wayland");
-    flashWindows.length = 0;
     const window = {
       title: "Editor",
       appName: "Text Editor",
@@ -1004,7 +897,8 @@ it.effect.each([
       Effect.gen(function* () {
         const service = yield* DesktopSnapShot.make;
         yield* service.configure(enabledSettings());
-        yield* service.capture;
+        yield* service.requestFireCapture;
+        yield* Effect.promise(() => completion.promise);
         assert.lengthOf(activeWindowMock.mock.calls, 0);
         assert.lengthOf(getSourcesMock.mock.calls, 0);
         assert.deepEqual(accessibilityByPidMock.mock.calls, [[123, { timeout: 0 }]]);
@@ -1034,7 +928,6 @@ it.effect.each([
             ? saved.source.accessibility.root.children[0]?.bounds
             : undefined,
         );
-        assert.lengthOf(flashWindows, 0);
       }),
     ).pipe(
       Effect.provide(
@@ -1052,38 +945,6 @@ it.effect.each([
     );
   },
 );
-
-it("does not let a failed transition fail landing or capture completion", async () => {
-  flashWindows.length = 0;
-  transitionScriptState.rejectFlight = true;
-  const transition = new SnapShotTransition();
-
-  try {
-    await transition.begin(
-      "capture-1",
-      { x: 100, y: 50, width: 900, height: 600 },
-      "data:image/png;base64,",
-      false,
-    );
-    transition.animateTo("capture-1", {
-      frame: { x: 20, y: 20, width: 208, height: 112 },
-      backgroundColor: "#fff",
-      borderColor: "#ccc",
-      borderWidth: 1,
-      cornerRadius: 8,
-      scaleFactor: 1,
-    });
-
-    await transition.waitForLanding("capture-1");
-    assert.isFalse(transition.isAnimating);
-    await transition.complete("capture-1");
-
-    assert.isTrue(flashWindows[0]?.destroyed);
-  } finally {
-    transitionScriptState.rejectFlight = false;
-    transition.dispose();
-  }
-});
 
 it.each(["darwin", "win32"] as const)(
   "extracts the same structured accessibility tree on %s",
@@ -1217,7 +1078,7 @@ it.each([["com.google.Chrome", "Google Chrome – Profile"]])(
   },
 );
 
-it.effect("flags revoked macOS permissions on read and re-registers once they return", () => {
+it.effect("keeps the shortcut registered across macOS permission changes", () => {
   accessibilityTrustedMock.mockReset().mockReturnValue(true);
   mediaAccessStatusMock.mockReset().mockReturnValue("granted");
   registerShortcutMock.mockReset().mockReturnValue(true);
@@ -1247,7 +1108,8 @@ it.effect("flags revoked macOS permissions on read and re-registers once they re
         blocked.message,
         "Allow Screen Recording in System Settings, then restart T3 Code.",
       );
-      assert.isFalse(blocked.shortcutRegistered);
+      assert.isTrue(blocked.shortcutRegistered);
+      assert.lengthOf(spawnedPollers, 1);
 
       mediaAccessStatusMock.mockReturnValue("granted");
       const recovered = yield* service.state;
@@ -1298,23 +1160,32 @@ it.effect("an unrelated client-setting change keeps the registered shortcut", ()
   ).pipe(Effect.provide(layerTest("win32")));
 });
 
-it.effect("capture fails closed while snapshots are disabled", () => {
-  activeWindowMock.mockClear();
-  getSourcesMock.mockClear();
-  regionCaptureMock.mockClear();
+it.effect(
+  "reports a disabled screenshot without a second shortcut event for palette requests",
+  () => {
+    activeWindowMock.mockClear();
+    getSourcesMock.mockClear();
+    regionCaptureMock.mockClear();
 
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const service = yield* DesktopSnapShot.make;
-      yield* service.configure({ ...DEFAULT_CLIENT_SETTINGS, snapShotEnabled: false });
-      const failure = yield* Effect.flip(service.capture);
-      assert.equal(failure.operation, "disabled");
-      assert.lengthOf(activeWindowMock.mock.calls, 0);
-      assert.lengthOf(getSourcesMock.mock.calls, 0);
-      assert.lengthOf(regionCaptureMock.mock.calls, 0);
-    }),
-  ).pipe(Effect.provide(layerTest("win32")));
-});
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* DesktopSnapShot.make;
+        yield* service.configure({
+          ...DEFAULT_CLIENT_SETTINGS,
+          fireScreenshot: false,
+          fireFromOtherApps: false,
+        });
+        const { captureId } = yield* service.requestFireCapture;
+        const event = yield* Effect.promise(() => completion.promise);
+        assert.deepEqual(event, { id: captureId, state: "off", reason: "disabled" });
+        assert.deepEqual(send.mock.calls, [[IpcChannels.FIRE_CAPTURE_CHANNEL, event]]);
+        assert.lengthOf(activeWindowMock.mock.calls, 0);
+        assert.lengthOf(getSourcesMock.mock.calls, 0);
+        assert.lengthOf(regionCaptureMock.mock.calls, 0);
+      }),
+    ).pipe(Effect.provide(layerTest("win32")));
+  },
+);
 
 it.effect(
   "keeps saved preferences but rechecks access and shortcut delivery after changing desktops",
@@ -1432,7 +1303,7 @@ it.effect(
         const current = portalShortcutInstances[1]!;
         yield* Effect.promise(current.onCapture);
         assert.isTrue((yield* service.state).shortcutVerified);
-        yield* service.configure({ ...settings, snapShotEnabled: false });
+        yield* service.configure({ ...settings, fireFromOtherApps: false });
         assert.equal(current.close.mock.calls.length, 1);
         yield* Effect.promise(current.onCapture);
         assert.isFalse((yield* service.state).shortcutVerified);

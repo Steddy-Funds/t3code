@@ -113,7 +113,6 @@ const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
     dispatchRendererEvent: () => Effect.void,
     hideVisibleFirePanels: () => Effect.succeed(false),
     setFirePanelAfterShowHook: () => Effect.void,
-    dispatchSnapShotEvent: () => Effect.void,
     allowThreadPopout: () => Effect.void,
     revealThreadPopout: () => Effect.void,
     threadPopout: () => Effect.succeedNone,

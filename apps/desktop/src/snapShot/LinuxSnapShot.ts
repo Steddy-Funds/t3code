@@ -54,7 +54,6 @@ const decodeProperties = Schema.decodeUnknownSync(PortalProperties);
 const decodeExtension = Schema.decodeUnknownSync(Schema.Struct({ Version: UIntVariant }));
 const decodeKde = Schema.decodeUnknownSync(Schema.Struct({ Version: UIntVariant }));
 const decodeString = Schema.decodeUnknownSync(Schema.String);
-const decodeBoolean = Schema.decodeUnknownSync(Schema.Boolean);
 const decodeResponse = Schema.decodeUnknownSync(
   Schema.Tuple([UInt, Schema.Record(Schema.String, Schema.Unknown)]),
 );
@@ -74,18 +73,22 @@ export type LinuxWindowSnapshot = {
 };
 
 export type LinuxCaptureFeedback = {
-  readonly animationStarted: boolean;
   readonly activate: (title: string) => Promise<void>;
-  readonly animateTo: (frame: {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  }) => Promise<void>;
-  readonly complete: () => Promise<void>;
   readonly close: () => void;
 };
-type FeedbackOptions = { readonly flash: boolean; readonly animate: boolean };
+export async function activateFireCaptureTarget(
+  panel: Pick<Electron.BrowserWindow, "isDestroyed" | "getTitle">,
+  feedback: LinuxCaptureFeedback | undefined,
+): Promise<void> {
+  if (!feedback) return;
+  try {
+    if (panel.isDestroyed()) return;
+    const title = panel.getTitle();
+    if (title) await feedback.activate(title);
+  } finally {
+    feedback.close();
+  }
+}
 
 function unavailable(error: unknown): boolean {
   return (
@@ -298,50 +301,30 @@ class LinuxCaptureConnection {
     }
   }
 
-  async captureExtension(appId: string, options?: FeedbackOptions): Promise<LinuxWindowSnapshot> {
+  async captureExtension(appId: string): Promise<LinuxWindowSnapshot> {
     const result = await this.wait(
       this.bus.requestName(`${appId}.SnapShot`, NameFlag.DO_NOT_QUEUE),
     );
     if (result !== RequestNameReply.PRIMARY_OWNER) {
       throw new Error("Another T3 Code instance is capturing a window. Try again.");
     }
-    const withFeedback = this.feedbackAvailable && options !== undefined;
+    const withFeedback = this.feedbackAvailable;
     const reply = await this.call({
       destination: EXTENSION,
       path: EXTENSION_PATH,
       interface: EXTENSION,
       member: withFeedback ? "CaptureWithFeedback" : "Capture",
-      ...(withFeedback ? { signature: "bb", body: [options.flash, options.animate] } : {}),
+      ...(withFeedback ? { signature: "bb", body: [false, false] } : {}),
     });
     const bytes: unknown = reply.body[0];
     if (!(bytes instanceof Uint8Array)) throw new Error("Invalid extension screenshot.");
     const window = decodeWindow(reply.body[1]);
     const png = resizeLinuxCapture(Buffer.from(bytes));
     if (!withFeedback) return { png, window };
-    const animationStarted = decodeBoolean(reply.body[2]);
-    // Keep the same authenticated sender alive through activation and the compositor flight.
     this.feedbackTimer = setTimeout(() => this.close(), 15_000);
-    let flight: Promise<void> | undefined;
     const feedback: LinuxCaptureFeedback = {
-      animationStarted,
       activate: async (title) => {
         await this.feedbackCall("Activate", "s", [title]);
-      },
-      animateTo: (frame) => {
-        flight ??= this.feedbackCall("Animate", "dddd", [
-          frame.x,
-          frame.y,
-          frame.width,
-          frame.height,
-        ]);
-        return flight;
-      },
-      complete: async () => {
-        try {
-          await flight;
-        } finally {
-          this.close();
-        }
       },
       close: () => this.close(),
     };
@@ -382,14 +365,13 @@ export async function getLinuxCaptureSupport(appId: string) {
 /** Undefined means capability missing, not denied: only that case may open the picker. */
 export async function captureLinuxWindow(
   appId: string,
-  options?: FeedbackOptions,
   kdePaths?: KdeCapturePaths,
   hyprlandPaths?: HyprlandCapturePaths,
 ): Promise<LinuxWindowSnapshot | undefined> {
   if (isHyprlandCaptureSession()) {
     if (!hyprlandPaths) throw new Error("Hyprland capture setup is unavailable in this build.");
     const { captureHyprlandWindow } = await import("./HyprlandSnapShot.ts");
-    return captureHyprlandWindow(hyprlandPaths, options);
+    return captureHyprlandWindow(hyprlandPaths);
   }
   const { niriSocketPath, captureNiriWindow } = await import("./NiriSnapShot.ts");
   const niri = niriSocketPath();
@@ -401,12 +383,12 @@ export async function captureLinuxWindow(
       case "kde": {
         if (!kdePaths) throw new Error("KDE capture setup is unavailable in this build.");
         const { captureKdeWindow } = await import("./KdeSnapShot.ts");
-        return await captureKdeWindow(kdePaths, options);
+        return await captureKdeWindow(kdePaths);
       }
       case "screenshot-portal":
         return await connection.capturePortal();
       case "gnome-extension": {
-        const snapshot = await connection.captureExtension(appId, options);
+        const snapshot = await connection.captureExtension(appId);
         retained = snapshot.feedback !== undefined;
         return snapshot;
       }

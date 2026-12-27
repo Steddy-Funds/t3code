@@ -52,6 +52,7 @@ import {
   says,
   setTime,
   snapshotWhere,
+  startMailbox,
   untilMailIs,
   words,
 } from "./Mailbox.testkit.ts";
@@ -267,6 +268,41 @@ describe("mail over a link", () => {
         assert.strictEqual((yield* desk.mailbox.get(ref)).messages.length, 3);
       }),
     ),
+  );
+
+  it.effect(
+    "takes back an unposted reply at its due time without withdrawing the closed mail",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const { desk, laptop } = yield* linkedMachines;
+          const { outbox, until } = yield* laptop.start;
+          const { id: mailId } = yield* outbox.send({
+            caller: agent,
+            draft: { ...picksAColour, questions: [] },
+          });
+          const ref = { caller: agent, mailId };
+          yield* untilMailIs(desk.mailbox, "open", mailId);
+          yield* desk.mailbox.done({ mails: [{ mailId, lastSeen: 1 }], surface: "web" });
+          yield* TestClock.adjust("10 seconds");
+          yield* until(outbox.read(ref), isState("closed"));
+          const sent = yield* outbox.reply({
+            ...ref,
+            said: { body: "Paint samples are here.", deliverAt: at("10:05:00") },
+            waitForMailbox: true,
+          });
+          assert.strictEqual(sent.status.state, "waiting");
+          yield* desk.stop;
+          yield* setTime("10:05:00");
+          const result = yield* outbox.withdraw(ref);
+          assert.strictEqual(result.cancelledReplyId, sent.waitingReply!.id);
+          const { mailbox } = yield* startMailbox.pipe(Effect.provide(desk.machine));
+          const detail = yield* mailbox.get(ref);
+          assert.deepInclude(detail.status, { state: "closed", outcome: "done" });
+          assert.strictEqual(detail.waitingReply, undefined);
+          assert.strictEqual(detail.messages.length, 1);
+        }),
+      ),
   );
 
   it.effect("reports what the mailbox did after Done, even with the sender a step behind", () =>

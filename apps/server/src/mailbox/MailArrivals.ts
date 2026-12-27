@@ -301,7 +301,7 @@ const make = Effect.gen(function* () {
       const keyHash = yield* hashOf(key);
       const now = yield* nowIso;
       return yield* Effect.gen(function* () {
-        const record = yield* store.deliverDueReply(yield* loadWithKey(mailId, keyHash, now), now);
+        const record = yield* loadWithKey(mailId, keyHash, now);
         const { standing, waitingReply } = record;
         const cancelled = waitingReply === null ? {} : { cancelledReplyId: waitingReply.id };
         const posted =

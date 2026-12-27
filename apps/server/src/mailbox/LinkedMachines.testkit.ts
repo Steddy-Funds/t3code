@@ -65,7 +65,7 @@ export const serveMailbox = (
 ) =>
   Effect.gen(function* () {
     const machine = yield* Layer.build(Layer.fresh(layerMachine));
-    const { mailbox, arrivals } = yield* startMailbox.pipe(Effect.provide(machine));
+    const { mailbox, arrivals, stop } = yield* startMailbox.pipe(Effect.provide(machine));
     const disk = { free: Number.POSITIVE_INFINITY };
     const whileTold: { run: Effect.Effect<void> } = { run: Effect.void };
     const older = { knowsNoWaits: false, asked: yield* Queue.unbounded<void>() };
@@ -91,7 +91,7 @@ export const serveMailbox = (
       }),
       Effect.provideService(UserWords.UserWords, { find }),
     );
-    return { mailbox, arrivals, disk, older, whileTold, peer, machine };
+    return { mailbox, arrivals, disk, older, whileTold, peer, machine, stop };
   });
 
 export interface Wire {

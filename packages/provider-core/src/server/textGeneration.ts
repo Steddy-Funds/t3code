@@ -122,6 +122,7 @@ export interface TranscriptionPostProcessingInput {
   cwd: string;
   prompt: string;
   modelSelection: ModelSelection;
+  fallback?: boolean | undefined;
 }
 
 export interface TranscriptionPostProcessingResult {

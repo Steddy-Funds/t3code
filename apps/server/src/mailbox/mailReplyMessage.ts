@@ -399,6 +399,36 @@ export const replyKindLine = ({ is, by }: MailReplyKind) => {
     : "The user chose to send this as an answer.";
 };
 
+export const EARLIER_ANSWER_DUE =
+  "You still owe them an answer to what they wrote before this. Give it in this mail with `t3_mail`, action `reply`, even if there is nothing to say about their latest message.";
+
+export const isMailChat = (message: Pick<MailUserMessage, "kind" | "bundle">) =>
+  message.bundle === undefined && message.kind?.is === "chat";
+
+export const openChats = (earlier: MailReplyMessageInput["earlier"]) =>
+  earlier
+    .slice(earlier.findLastIndex((each) => each.by === "agent") + 1)
+    .filter((each): each is MailUserMessage => each.by === "user" && isMailChat(each));
+
+const earlierQuestion = ({ earlier, message, writtenBy, takesNoAnswer }: MailReplyMessageInput) => {
+  if (writtenBy !== "agent" || takesNoAnswer != null || isMailChat(message)) return [];
+  const chats = openChats(earlier);
+  if (chats.length === 0) return [];
+  const words = chats
+    .flatMap(({ reply }) => [
+      reply.text,
+      ...Object.values(reply.answers).flatMap((answer) =>
+        "typed" in answer ? [answer.typed] : answer.picked,
+      ),
+      ...reply.comments.map(({ text }) => text),
+      ...reply.files.map(({ name }) => name),
+      reply.action?.label,
+    ])
+    .filter(Boolean)
+    .join(" ");
+  return [EARLIER_ANSWER_DUE, quoted(truncate(onOneLine(words), QUOTE_MAX_CHARS))];
+};
+
 export const waitingReplyNotice = (
   reply: MailReplyMessageInput["waitingReply"],
   timeZone?: string,
@@ -489,6 +519,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
 
   const fromT3 = [
     openingOf(input).join("\n"),
+    ...earlierQuestion(input),
     ...(takesNoAnswer === null ? waitingReplyNotice(input.waitingReply, input.timeZone) : []),
     ...(bundle === undefined
       ? []

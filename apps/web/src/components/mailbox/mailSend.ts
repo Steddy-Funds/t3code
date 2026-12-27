@@ -37,6 +37,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
+import { rememberChat } from "./mailChat";
 import { clearSentMailDraft, putBackUndoneMail } from "./mailDraft";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 import { withMarkedCopies } from "./markedMailCopies";
@@ -48,6 +49,7 @@ export interface HeldMailItem {
   readonly messageId: MailMessageId | null;
   readonly lastSeen?: number;
   readonly reply: MailReply | null;
+  readonly replyKind?: MailReplyKind | undefined;
   readonly staysOpen?: boolean;
 }
 
@@ -56,6 +58,7 @@ export type HeldMail =
       readonly kind: "reply";
       readonly messageId: MailMessageId;
       readonly reply: MailReply;
+      readonly replyKind?: MailReplyKind | undefined;
       readonly staysOpen?: boolean;
       readonly items?: ReadonlyArray<HeldMailItem>;
       readonly label?: string | null;
@@ -92,7 +95,14 @@ const bundleStorageKey = (environmentId: EnvironmentId, bundleId: string): strin
 const heldItemsOf = (
   held: Extract<UndoableMail, { kind: "reply" | "done" }>,
 ): ReadonlyArray<HeldMailItem> =>
-  held.items ?? [{ mailId: held.mailId, messageId: held.messageId, reply: held.reply }];
+  held.items ?? [
+    {
+      mailId: held.mailId,
+      messageId: held.messageId,
+      reply: held.reply,
+      replyKind: held.kind === "reply" ? held.replyKind : undefined,
+    },
+  ];
 
 const heldMailIdsOf = (held: UndoableMail): ReadonlyArray<MailId> =>
   held.kind === "delay"
@@ -293,42 +303,13 @@ const letGo = (gone: UndoableMail) => {
 
 const useSentHere = create<{
   readonly ids: ReadonlySet<string>;
-  readonly chat: (MailRef & { readonly messageId: MailMessageId }) | null;
-}>(() => ({ ids: new Set(), chat: null }));
+}>(() => ({ ids: new Set() }));
 
 export const useWasSentHere = (id: string | null): boolean =>
   useSentHere(({ ids }) => id !== null && ids.has(id));
 
 const sendsHere = (id: string) =>
   useSentHere.setState(({ ids }) => ({ ids: new Set([...ids, id]) }));
-
-export const useChatInView = (environmentId: EnvironmentId, mailId: string | null) =>
-  useSentHere(({ chat }) =>
-    chat?.environmentId === environmentId && chat.mailId === mailId ? chat : null,
-  );
-
-export function lateAnswerInView(mail: MailDetail, messageId: MailMessageId | undefined) {
-  if (
-    messageId === undefined ||
-    (mail.status.state !== "held" && mail.status.state !== "closed") ||
-    mail.status.outcome !== "answered"
-  )
-    return undefined;
-  const latest = mail.messages.at(-1);
-  return latest?.by === "user" &&
-    latest.id === messageId &&
-    latest.kind?.by === "t3" &&
-    latest.kind.is === "answer"
-    ? latest
-    : undefined;
-}
-
-export function leaveChat(environmentId: EnvironmentId, mailId: MailId) {
-  const { chat } = useSentHere.getState();
-  if (chat?.environmentId === environmentId && chat.mailId === mailId) {
-    useSentHere.setState({ chat: null });
-  }
-}
 
 const OneMail = Schema.Struct({
   mailId: MailId,
@@ -482,10 +463,8 @@ async function postBatch(
   if (first === undefined) {
     return { state: "refused", mailId: null, why: msg("There is nothing to send.") };
   }
-  if (first.kind?.is === "chat" && first.kind.by === "t3") {
-    useSentHere.setState({
-      chat: { environmentId, mailId: first.mailId, messageId: first.messageId },
-    });
+  if (first.kind?.is === "chat") {
+    rememberChat({ environmentId, mailId: first.mailId, messageId: first.messageId });
   }
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -569,6 +548,7 @@ export function sendMailBatch({
           messageId: each.messageId,
           lastSeen: each.lastSeen,
           reply,
+          replyKind: each.kind,
           staysOpen: each.kind?.is === "chat" || isPolicyOnlyReply(entry.mail.messages, reply),
         };
       });
@@ -580,6 +560,7 @@ export function sendMailBatch({
           mailId: first.mailId,
           messageId: first.messageId,
           reply: firstReply,
+          replyKind: first.kind,
           staysOpen: allStayOpen,
           ...(mails.length > 1
             ? {
@@ -600,7 +581,9 @@ export function sendMailBatch({
       before.mails.length === entries.length &&
       Equal.equals(before.typed, typed) &&
       entries.every(
-        ({ mail }, index) => !mail.messages.some(({ id }) => id === before.mails[index]?.messageId),
+        ({ mail, kind }, index) =>
+          (kind?.by !== "user" || Equal.equals(kind, before.mails[index]?.kind)) &&
+          !mail.messages.some(({ id }) => id === before.mails[index]?.messageId),
       );
     if (isSameAgain) {
       for (const { messageId } of before.mails) sendsHere(messageId);
@@ -828,9 +811,12 @@ export function undoMail(held: UndoableMail): Promise<MailUndoResult> {
         return { state: "refused", why: mailProblem(error) };
       }
       letGo(held);
-      for (const { mailId, messageId, reply } of items) {
+      for (const { mailId, messageId, reply, replyKind } of items) {
         if (messageId !== null && reply !== null) {
-          putBackUndoneMail({ environmentId: held.environmentId, mailId }, { messageId, reply });
+          putBackUndoneMail(
+            { environmentId: held.environmentId, mailId },
+            { messageId, reply, replyKind },
+          );
         }
       }
       if (held.kind === "reply" && held.bundleId !== undefined) {

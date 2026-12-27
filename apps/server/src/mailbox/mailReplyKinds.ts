@@ -1,6 +1,8 @@
 import {
   type IsoDateTime,
+  type MailDraftVerdictInput,
   type MailId,
+  type MailMessageId,
   mailOpenAsks,
   type MailReply,
   type MailReplyDraft,
@@ -11,10 +13,12 @@ import {
   withoutPrediction,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Semaphore from "effect/Semaphore";
 
 import { MailReplyClassifier } from "./MailReplyClassifier.ts";
 import {
@@ -28,7 +32,7 @@ import {
   type UserSaid,
   userSaidWith,
 } from "./mailRecord.ts";
-import type { HeldStanding } from "./mailStanding.ts";
+import type { HeldStanding, StoredStanding } from "./mailStanding.ts";
 import { MailStore } from "./MailStore.ts";
 import { replyForSender } from "./policyAnswer.ts";
 
@@ -64,14 +68,27 @@ export const afterUserReply = (
   message: MailUserMessage,
   undoUntil: IsoDateTime,
   forSender: MailReply | null,
-) => {
+): { readonly standing?: StoredStanding } => {
+  if (terminal(record)) return {};
+  const chat =
+    message.bundle === undefined && message.kind?.is === "chat" && senderKindOf(record) !== "t3";
+  if (forSender !== null && !chat) return { standing: answered(record, message, undoUntil) };
+  const { standing } = record;
+  if (standing.state === "delayed") {
+    return {
+      standing: { state: "open", undoDelay: { by: message.id, undoUntil, until: standing.until } },
+    };
+  }
   if (
-    forSender === null ||
-    terminal(record) ||
-    (message.bundle === undefined && message.kind?.is === "chat" && senderKindOf(record) !== "t3")
-  )
-    return {};
-  return { standing: answered(record, message, undoUntil) };
+    chat &&
+    (standing.state === "held" || standing.state === "closed") &&
+    standing.outcome === "answered"
+  ) {
+    return {
+      standing: { state: "open", undoAnswer: { by: message.id, undoUntil, before: standing } },
+    };
+  }
+  return {};
 };
 
 const classifyInput = (record: MailRecord, reply: MailReply) => {
@@ -91,21 +108,27 @@ const classifyInput = (record: MailRecord, reply: MailReply) => {
 interface DraftGuess {
   readonly savedAt: IsoDateTime;
   readonly newest: number;
-  readonly result: Deferred.Deferred<MailReplyKind["is"] | null>;
+  readonly result: Fiber.Fiber<MailReplyKind["is"] | null>;
 }
+
+const verdictOf = ({ result }: DraftGuess) =>
+  Fiber.await(result).pipe(Effect.map((exit) => (Exit.isSuccess(exit) ? exit.value : null)));
 
 export const makeReplyKinds = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const classify = yield* MailReplyClassifier;
   const store = yield* MailStore;
+  const oneAtATime = yield* Semaphore.make(1);
   const pending = new Map<MailId, DraftGuess>();
+  const sent = new Map<MailMessageId, Fiber.Fiber<void>>();
 
   const guess = (record: MailRecord, reply: MailReply) =>
     Effect.suspend(() => {
       const input = classifyInput(record, reply);
       return input === null ? Effect.succeed(null) : classify(input);
     }).pipe(
-      Effect.timeoutOrElse({ duration: UNDO_TIME, orElse: () => Effect.succeed(null) }),
+      oneAtATime.withPermits(1),
+      Effect.timeoutOrElse({ duration: "3 seconds", orElse: () => Effect.succeed(null) }),
       Effect.catchCause(() => Effect.succeed(null)),
     );
 
@@ -115,19 +138,22 @@ export const makeReplyKinds = Effect.gen(function* () {
     predict: boolean,
   ): Effect.fn.Return<MailSaveDraftResult> {
     const saved = { outcome: "saved", draft } satisfies MailSaveDraftResult;
+    pending.get(record.id)?.result.interruptUnsafe();
     pending.delete(record.id);
     if (!predict || draft === null || !mailReplyHasWords(draft.reply)) return saved;
-    const result = yield* Deferred.make<MailReplyKind["is"] | null>();
-    yield* Deferred.complete(result, guess(record, draft.reply)).pipe(Effect.forkIn(scope));
-    const current = { savedAt: draft.savedAt, newest: newestAgentSeq(record), result };
-    pending.set(record.id, current);
-    const verdict = yield* Deferred.await(result);
-    if (pending.get(record.id) !== current) return saved;
-    if (verdict === null) {
-      pending.delete(record.id);
-      return saved;
-    }
-    return { ...saved, verdict };
+    const result = yield* guess(record, draft.reply).pipe(Effect.forkIn(scope));
+    pending.set(record.id, { savedAt: draft.savedAt, newest: newestAgentSeq(record), result });
+    return saved;
+  });
+
+  const draftVerdict = Effect.fn("MailReplyKinds.draftVerdict")(function* ({
+    mailId,
+    savedAt,
+  }: MailDraftVerdictInput) {
+    const current = pending.get(mailId);
+    if (!current || current.savedAt !== savedAt) return null;
+    const verdict = yield* verdictOf(current);
+    return pending.get(mailId) === current ? verdict : null;
   });
 
   const finish = Effect.fn("MailReplyKinds.finish")(function* (
@@ -161,25 +187,32 @@ export const makeReplyKinds = Effect.gen(function* () {
     message: MailUserMessage,
   ) {
     const previous = pending.get(record.id);
-    pending.delete(record.id);
-    if (message.kind?.by !== "t3" || message.kind.is !== "chat" || message.bundle !== undefined) {
-      return Effect.void;
-    }
-    const draft = previous === undefined ? null : yield* store.draft(record.id);
-    const verdict =
+    const needsVerdict =
+      message.kind?.by === "t3" && message.kind.is === "chat" && message.bundle === undefined;
+    const draft = previous === undefined || !needsVerdict ? null : yield* store.draft(record.id);
+    const matches =
       previous !== undefined &&
       draft?.savedAt === previous.savedAt &&
       previous.newest === newestAgentSeq(record) &&
-      Equal.equals(draft.reply, message.reply)
-        ? Deferred.await(previous.result)
+      Equal.equals(draft.reply, message.reply);
+    return Effect.gen(function* () {
+      if (pending.get(record.id) === previous) pending.delete(record.id);
+      if (!matches) previous?.result.interruptUnsafe();
+      if (!needsVerdict) return;
+      const verdict = matches
+        ? verdictOf(previous).pipe(Effect.onInterrupt(() => Fiber.interrupt(previous.result)))
         : guess(record, message.reply);
-    return verdict.pipe(
-      Effect.flatMap((kind) => (kind === "answer" ? finish(record.id, message) : Effect.void)),
-      Effect.ignore,
-      Effect.forkIn(scope),
-      Effect.asVoid,
-    );
+      const fiber = yield* verdict.pipe(
+        Effect.flatMap((kind) => (kind === "answer" ? finish(record.id, message) : Effect.void)),
+        Effect.ignore,
+        Effect.forkIn(scope),
+      );
+      sent.set(message.id, fiber);
+      fiber.addObserver(() => sent.delete(message.id));
+    });
   });
 
-  return { forDraft, forSend };
+  const undo = (id: MailMessageId) => Effect.sync(() => sent.get(id)?.interruptUnsafe());
+
+  return { forDraft, forSend, draftVerdict, undo };
 });

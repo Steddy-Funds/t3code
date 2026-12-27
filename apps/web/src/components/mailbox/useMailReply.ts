@@ -182,11 +182,14 @@ export function useMailReply(
       readMailDraft(ref, mail),
       answerableQuestions,
     );
-    const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
+    const draft = { ...latest, text };
+    const typed = chip ? replyWithChip(draft, chip) : draft;
     if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
     const newest = newestAgentSeq(mail.messages);
     if (seen < newest) return tellMovedOn(newest);
-    settle(await sendMailReply(ref, mail, seen, typed, mailKindAtSend(ref, mail, typed)));
+    const kind =
+      mailKindAtSend(ref, mail, draft) ?? (chip ? mailKindAtSend(ref, mail, typed) : undefined);
+    settle(await sendMailReply(ref, mail, seen, typed, kind));
   });
 
   return {

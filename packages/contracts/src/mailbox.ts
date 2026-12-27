@@ -896,6 +896,7 @@ export type MailReturnedWith = typeof MailReturnedWith.Type;
 
 export const MailDetail = Schema.Struct({
   ...mailSummaryFields,
+  supportsReplyKind: Schema.optionalKey(Schema.Literal(true)),
   icon: ForwardCompatibleOptional(MailProjectIcon),
   originalTitle: Schema.String,
   written: Schema.NullOr(MailWritten),
@@ -1024,9 +1025,14 @@ export type MailSaveDraftInput = typeof MailSaveDraftInput.Type;
 export const MailSaveDraftResult = Schema.Struct({
   outcome: Schema.Literals(["saved", "newer_draft", "already_sent"]),
   draft: Schema.NullOr(MailReplyDraft),
-  verdict: Schema.optionalKey(MailReplyKind.fields.is),
 });
 export type MailSaveDraftResult = typeof MailSaveDraftResult.Type;
+
+export const MailDraftVerdictInput = Schema.Struct({
+  mailId: MailId,
+  savedAt: MailReplyDraft.fields.savedAt,
+});
+export type MailDraftVerdictInput = typeof MailDraftVerdictInput.Type;
 
 export const MailDelayInput = Schema.Struct({
   mailIds: oneBatch(MailId),

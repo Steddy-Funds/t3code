@@ -202,17 +202,23 @@ const make = Effect.gen(function* () {
     if (said === undefined || said.arrival !== null) return;
     const recorded = yield* store.recordArrival(record, messageId, arrival);
     const { standing } = record;
+    const endedChat =
+      standing.state === "open" &&
+      waitingOnAgent(record) !== undefined &&
+      waitingOnAgent(recorded) === undefined;
     const comesBack =
       isThreadGone(arrival) &&
       !record.said.some((each) => each.by === "user" && isThreadGone(each.arrival)) &&
       (((standing.state === "held" || standing.state === "closed") &&
         standing.outcome === "answered") ||
-        (standing.state === "open" &&
-          waitingOnAgent(record) !== undefined &&
-          waitingOnAgent(recorded) === undefined));
+        endedChat);
     yield* store.update(
       recorded,
-      comesBack ? { standing: { state: "open" }, queuedAt: now, opened: false } : {},
+      comesBack
+        ? { standing: { state: "open" }, queuedAt: now, opened: false }
+        : endedChat && arrival.reached === "moved_thread"
+          ? { standing: { state: "closed", outcome: "answered", closedAt: now } }
+          : {},
       now,
     );
     yield* store.event(mailId, "delivered", now, { messageId });

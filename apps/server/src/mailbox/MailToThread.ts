@@ -18,7 +18,13 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { forkParked } from "../serverActivation.ts";
 import * as UserClock from "../userClock/UserClock.ts";
 import { keepDelivering } from "./deliveryLoop.ts";
-import { clickedAction, MAIL_REPLY_ID, mailReplyMessage } from "./mailReplyMessage.ts";
+import {
+  clickedAction,
+  isMailChat,
+  MAIL_REPLY_ID,
+  mailReplyMessage,
+  openChats,
+} from "./mailReplyMessage.ts";
 import { mailReturnedMessage } from "./mailReturnedMessage.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 import * as ReplyAttachments from "./ReplyAttachments.ts";
@@ -95,11 +101,13 @@ const awaitsAnAnswer = (
   mail: OutboxStore.OutgoingMail,
   { message }: OutboxStore.ReceivedSaid,
   { reached }: MailArrival,
+  said: ReadonlyArray<OutboxStore.OutboxSaid>,
 ) =>
   reached === "thread" &&
   !isFromT3(mail) &&
   (mailReplyHasWords(message.reply) ||
-    (message.bundle === undefined && message.kind?.is === "chat"));
+    isMailChat(message) ||
+    openChats(saidBefore(said, message)).length > 0);
 
 const make = Effect.gen(function* () {
   const store = yield* OutboxStore.OutboxStore;
@@ -277,7 +285,9 @@ const make = Effect.gen(function* () {
         .recordArrival(next.id, arrival)
         .pipe(
           Effect.andThen(
-            awaitsAnAnswer(mail, next, arrival) ? store.awaitTurn(mailId, next.id) : Effect.void,
+            awaitsAnAnswer(mail, next, arrival, said)
+              ? store.awaitTurn(mailId, next.id)
+              : Effect.void,
           ),
           store.change("toThread.recordArrival"),
         );

@@ -32,7 +32,7 @@ const make = Effect.gen(function* () {
   return Effect.fn("MailReplyClassifier.classify")(
     function* (input: MailReplyKindPromptInput) {
       const { system, user } = buildMailReplyKindPrompt(input);
-      const generator = yield* generators.pick("");
+      const generator = yield* generators.pick("", MODEL);
       if (generator !== undefined) {
         const text = yield* generators
           .stream(generator.id, {
@@ -53,6 +53,7 @@ const make = Effect.gen(function* () {
       const cwd = yield* files.makeTempDirectoryScoped({ prefix: "t3-mail-reply-" });
       const result = yield* generation.generateTranscriptionPostProcessing({
         cwd,
+        fallback: false,
         prompt: `${system}\n\n${user}\n\nPut the label alone in the transcription field.`,
         modelSelection: createModelSelection(ProviderInstanceId.make("codex"), MODEL, [
           { id: "reasoningEffort", value: "none" },

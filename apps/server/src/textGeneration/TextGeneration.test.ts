@@ -16,13 +16,15 @@ import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import * as Calls from "../../testkit/story/Calls.ts";
 import * as StubAdapter from "../../testkit/story/StubAdapter.ts";
+import * as MailReplyClassifier from "../mailbox/MailReplyClassifier.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerConfig from "../config.ts";
@@ -92,6 +94,68 @@ const layerEmptySourceControlRegistry = Layer.effect(
     ),
   ),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+it.effect.each([true, false])(
+  "a mail verdict uses the direct generator only when it lists Luna (%s)",
+  (available) =>
+    Effect.gen(function* () {
+      const upstream = vi.fn<typeof fetch>(async (url, init) => {
+        if (String(url).endsWith("/models")) {
+          return Response.json({ data: [{ id: available ? "gpt-6-luna" : "other" }] });
+        }
+        expect(String(url)).toBe("https://api.test/v1/chat/completions");
+        const body = JSON.parse(String(init?.body));
+        expect(body.model).toBe("gpt-6-luna");
+        expect(body.reasoning_effort).toBe("none");
+        expect(body.messages.at(-1).content).toContain("Can we get Lilac?");
+        return new Response(
+          'data: {"choices":[{"delta":{"content":"chat"}}]}\n\ndata: [DONE]\n\n',
+          {
+            headers: { "content-type": "text/event-stream" },
+          },
+        );
+      });
+      const verdict = yield* Effect.gen(function* () {
+        const classify = yield* MailReplyClassifier.MailReplyClassifier;
+        return yield* classify({
+          title: "Pick a colour",
+          body: "For the door",
+          questions: [],
+          reply: { text: "Can we get Lilac?", answers: {} },
+        });
+      }).pipe(
+        Effect.provide(
+          MailReplyClassifier.layer.pipe(
+            Layer.provide(TextGeneration.layer),
+            Layer.provide(
+              Layer.mergeAll(
+                layerProviderInstanceRegistry([]),
+                layerEmptySourceControlRegistry,
+                ProviderInstallationGate.layer,
+                FetchHttpClient.layer,
+              ),
+            ),
+            Layer.provide(
+              ServerSettings.layerTest({
+                textGenerators: {
+                  [ProviderInstanceId.make("router")]: {
+                    kind: "openaiCompatible",
+                    baseUrl: "https://api.test/v1",
+                    apiKey: "test",
+                  },
+                },
+              }),
+            ),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(NodeCrypto.layer),
+          ),
+        ),
+        Effect.provideService(FetchHttpClient.Fetch, upstream),
+      );
+      expect(verdict).toBe(available ? "chat" : null);
+      expect(upstream).toHaveBeenCalledTimes(available ? 2 : 1);
+    }),
 );
 
 const PREFLIGHT_PRIMARY_STATES = [
@@ -215,6 +279,21 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ).pipe(Layer.provideMerge(settingsLayer)),
       ),
     );
+    if (
+      primaryState === "disabled" ||
+      primaryState === "exhausted" ||
+      primaryState === "not installed"
+    ) {
+      yield* service
+        .generateTranscriptionPostProcessing({
+          cwd: process.cwd(),
+          modelSelection: selection,
+          prompt: "Classify the reply.",
+          fallback: false,
+        })
+        .pipe(Effect.flip);
+      expect(calls).toEqual([]);
+    }
     const generated = yield* service
       .generateThreadTitle({
         cwd: "/tmp",

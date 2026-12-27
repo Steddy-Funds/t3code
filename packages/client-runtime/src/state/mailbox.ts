@@ -324,6 +324,10 @@ export function createMailboxEnvironmentAtoms<R, E>(
       label: "environment-command:mailbox:save-draft",
       tag: WS_METHODS.mailboxSaveDraft,
     }),
+    draftVerdict: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:draft-verdict",
+      tag: WS_METHODS.mailboxDraftVerdict,
+    }),
     delay: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:mailbox:delay",
       tag: WS_METHODS.mailboxDelay,

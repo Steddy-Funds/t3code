@@ -283,6 +283,28 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       ),
   );
 
+  it.effect("refuses a mail verdict when this login has no Luna, even with a default model", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ transcription: "answer" }),
+        models: ["gpt-5.6-luna", "gpt-6-astra"],
+        defaultModel: "gpt-6-astra",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const error = yield* textGeneration
+            .generateTranscriptionPostProcessing({
+              cwd: process.cwd(),
+              prompt: "Classify the reply.",
+              modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-luna"),
+              fallback: false,
+            })
+            .pipe(Effect.flip);
+          expect(error.detail).toContain("gpt-6-luna");
+        }),
+    ),
+  );
+
   it.effect("asks the very model whose availability is checked, listed or not", () =>
     withFakeCodexEnv(
       {

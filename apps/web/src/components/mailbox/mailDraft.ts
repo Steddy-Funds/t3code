@@ -6,20 +6,25 @@ import {
   mailDraftAfterSave,
   mailDraftReply,
   newestMailSeq,
+  openMailReply,
   restoredMailDraft,
   savingMailDraft,
   sentMailDraft,
   undoneMailDraft,
 } from "@t3tools/client-runtime/state/mailReply";
-import { isPolicyOnlyReply } from "@t3tools/client-runtime/state/mailQuestions";
+import {
+  answerableMailQuestions,
+  isPolicyOnlyReply,
+} from "@t3tools/client-runtime/state/mailQuestions";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   type MailDetail,
   type MailMessageId,
+  mailNeedsAttention,
+  mailOpenAsks,
   MailReply,
   mailReplyHasWords,
   type MailReplyKind,
-  mailReplyTakesTurn,
 } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -30,6 +35,7 @@ import { create } from "zustand";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 
+import { stillReadingAnswer } from "./mailChat";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
 
 export type { MailRef };
@@ -82,36 +88,58 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const saving = new Set<string>();
 const failures = new Map<string, number>();
 
-const takesKind = (mail: MailDetail, reply: MailReply) =>
-  mail.bundle === undefined &&
+const takesKind = (ref: MailRef, mail: MailDetail, reply: MailReply) =>
+  mail.supportsReplyKind === true &&
   (mail.origin.claimed.origin !== "t3" || mail.origin.arrivedOver.via === "link") &&
-  (mail.status.state === "open" || mail.status.state === "delayed") &&
+  (mail.status.state === "open" ||
+    mail.status.state === "delayed" ||
+    stillReadingAnswer(ref, mail)) &&
   !isPolicyOnlyReply(mail.messages, reply);
 
+function inBundle({ environmentId }: MailRef, mail: MailDetail) {
+  const id = mail.bundle?.id;
+  if (id === undefined || !mailNeedsAttention(mail)) return false;
+  const view = Option.getOrNull(
+    AsyncResult.value(appAtomRegistry.get(mailboxEnvironment.mailbox(environmentId))),
+  );
+  return (
+    view?.mails.some(
+      (other) => other.id !== mail.id && other.bundle?.id === id && mailNeedsAttention(other),
+    ) === true
+  );
+}
+
 function kindOf(
+  ref: MailRef,
   local: Draft | undefined,
   mail: MailDetail,
   reply: MailReply,
   sending: boolean,
 ): MailReplyKind | undefined {
-  if (!takesKind(mail, reply) || isMailReplyEmpty(reply)) return undefined;
+  if (!takesKind(ref, mail, reply) || isMailReplyEmpty(reply)) return undefined;
   if (
     local?.kind !== undefined &&
     local.newest === newestMailSeq(mail.messages) &&
     localMailDraftStands(local, mail) &&
-    Equal.equals(local.reply, reply)
+    Equal.equals(
+      openMailReply(
+        local.reply,
+        answerableMailQuestions(mail, mailOpenAsks(mail.messages).questions),
+      ),
+      reply,
+    )
   )
     return local.kind;
-  if (!mailReplyHasWords(reply) && mailReplyTakesTurn(reply)) return { is: "answer", by: "t3" };
+  if (!mailReplyHasWords(reply)) return { is: "answer", by: "t3" };
   return sending ? { is: "chat", by: "t3" } : undefined;
 }
 
 export const mailKindAtSend = (ref: MailRef, mail: MailDetail, reply: MailReply) =>
-  kindOf(readLocal(ref), mail, reply, true);
+  kindOf(ref, readLocal(ref), mail, reply, true);
 
 export function useMailDraftKind(ref: MailRef, mail: MailDetail, reply: MailReply) {
   const local = useLocalDrafts(({ drafts }) => drafts[mailKey(ref)]);
-  const kind = kindOf(local, mail, reply, false);
+  const kind = kindOf(ref, local, mail, reply, false);
   const flip = () => {
     if (kind === undefined) return;
     const draft =
@@ -153,7 +181,11 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
     newest: Math.max(local.newest, newestMailSeq(mail?.messages ?? [])),
     reply: local.reply,
     basedOn: local.basedOn,
-    ...(mail !== null && takesKind(mail, local.reply) && mailReplyHasWords(local.reply)
+    ...(mail !== null &&
+    takesKind(ref, mail, local.reply) &&
+    unsaved.kind?.by !== "user" &&
+    mailReplyHasWords(local.reply) &&
+    !inBundle(ref, mail)
       ? { predictKind: true as const }
       : {}),
   };
@@ -181,15 +213,28 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   if (!current?.unsaved) return;
   const { kind, ...draft } = current;
   const next = mailDraftAfterSave(draft, save, result.value);
-  const verdict = result.value?.outcome === "saved" ? result.value.verdict : undefined;
   if (kind?.by === "user" && next.reply === current.reply) {
     writeLocal(ref, { ...next, kind });
-  } else if (verdict !== undefined && next.reply === save.reply) {
-    writeLocal(ref, { ...next, kind: { is: verdict, by: "t3" } });
   } else {
     writeLocal(ref, next);
+    const savedAt = result.value?.outcome === "saved" ? result.value.draft?.savedAt : undefined;
+    if (save.predictKind && savedAt !== undefined && next.reply === save.reply) {
+      void showVerdict(ref, next, savedAt);
+    }
   }
   if (next.unsaved && !timers.has(key)) saveIn(ref, 0);
+}
+
+async function showVerdict(ref: MailRef, draft: LocalMailDraft, savedAt: string) {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    mailboxEnvironment.draftVerdict,
+    { environmentId: ref.environmentId, input: { mailId: ref.mailId, savedAt } },
+    { reportFailure: false, reportDefect: false },
+  );
+  if (result._tag === "Success" && result.value !== null && readLocal(ref) === draft) {
+    writeLocal(ref, { ...draft, kind: { is: result.value, by: "t3" } });
+  }
 }
 
 const isMailGone = (error: unknown) =>
@@ -222,12 +267,23 @@ export function clearSentMailDraft(ref: MailRef, mail: MailDetail): void {
 
 export function putBackUndoneMail(
   ref: MailRef,
-  undone: { readonly messageId: MailMessageId; readonly reply: MailReply },
+  undone: {
+    readonly messageId: MailMessageId;
+    readonly reply: MailReply;
+    readonly replyKind?: MailReplyKind | undefined;
+  },
 ): void {
   const mail = readLoadedMail(ref);
   const local = readLocal(ref);
   if (mail === null && (local === undefined || isMailReplyEmpty(local.reply))) return;
-  writeLocal(ref, undoneMailDraft(local, mail, undone));
+  const restored = undoneMailDraft(local, mail, undone);
+  const { action: _, ...reply } = undone.reply;
+  writeLocal(
+    ref,
+    undone.replyKind?.by === "user" && Equal.equals(restored.reply, reply)
+      ? { ...restored, kind: undone.replyKind }
+      : restored,
+  );
   saveIn(ref, SAVE_AFTER_MS);
 }
 

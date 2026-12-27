@@ -32,7 +32,7 @@ import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
 import type { MailRef } from "./mailDraft";
 import { AnswerWords, MailQuestions } from "./MailQuestions";
-import { lateAnswerInView, useChatInView } from "./mailSend";
+import { lateAnswerInView, useChatInView } from "./mailChat";
 import { MailText } from "./MailText";
 import { MailThreadLink, useMailThread } from "./MailThreadLink";
 import type { MailReplyControl } from "./useMailReply";
@@ -222,6 +222,7 @@ export function MailUserMessage({
                 ...mailRef,
                 kind: "reply",
                 messageId: message.id,
+                replyKind: message.kind,
                 reply: withoutMarkedCopies(
                   messages.filter(({ id }) => id !== message.id),
                   message.reply,

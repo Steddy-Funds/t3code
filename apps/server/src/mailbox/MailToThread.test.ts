@@ -2855,6 +2855,56 @@ describe("an answer the agent gave only in its thread", () => {
 });
 
 describe("the reminder of a reply that the agent didn't answer in its mail", () => {
+  it.effect.each(["a pick", "thanks"])(
+    "keeps an earlier question in the next turn and its reminder after %s",
+    (followUp) =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          yield* world.startTurn();
+          const { send, mailbox, arrived, settled, outbox, until } = yield* world.start;
+          const mailId = yield* send();
+          const question = "How long does the paint last?";
+          const [first] = says("chat", words(question), 1, mailId).mails;
+          const [second] = says(
+            "answer",
+            followUp === "thanks" ? words("Thanks") : blue(),
+            1,
+            mailId,
+          ).mails;
+          yield* mailbox.reply({
+            surface: "web",
+            mails: [{ ...first, kind: { is: "chat", by: "user" } }],
+          });
+          yield* mailbox.reply({
+            surface: "web",
+            mails: [{ ...second, kind: { is: "answer", by: "t3" } }],
+          });
+          yield* TestClock.adjust("10 seconds");
+          yield* arrived(mailId, 2);
+          const latest = (yield* world.inThread).at(-1)!;
+          assert.include(latest.text, "T3 reads this as an answer.");
+          assert.include(
+            latest.text,
+            "You still owe them an answer to what they wrote before this.",
+          );
+          assert.include(latest.text, question);
+          assert.strictEqual((yield* mailbox.get({ mailId })).status.state, "closed");
+          yield* world.endTurn("I have the answer.");
+          yield* settled();
+          const [reminder, ...more] = yield* world.reminded;
+          assert.deepStrictEqual(more, []);
+          assert.include(
+            reminder!.text,
+            "You still owe them an answer to what they wrote before this.",
+          );
+          assert.strictEqual(reminder!.text.split(question).length, 2);
+          yield* outbox.reply({ caller: agent, mailId, said: { body: "At least ten years." } });
+          yield* until(mailbox.get({ mailId }), ({ status }) => status.state === "open");
+          assert.strictEqual((yield* untilMailIs(mailbox, "open", mailId)).counts.open, 1);
+        }),
+      ),
+  );
+
   it.effect.each(["user", "t3"] as const)(
     "keeps the source of a chat from %s in the turn and reminder",
     (by) =>

@@ -22,7 +22,7 @@ import { useSidebarMobile } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
-import { lateAnswerInView, useChatInView } from "./mailSend";
+import { lateAnswerInView, useChatInView } from "./mailChat";
 import { StuckMailNotice } from "./StuckMailNotice";
 import { mailQueueRows } from "./bundle/mailBundle.logic";
 import { MailBundleRow } from "./bundle/MailBundleRow";

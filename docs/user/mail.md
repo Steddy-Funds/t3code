@@ -24,17 +24,23 @@ picked or wrote. A mail that asks nothing has a **Done** button instead.
 
 On web and desktop, pause while typing a reply to see what will happen when you send it. Click
 **Stays open** or **Leaves when sent** beside Send to switch for this message. Editing your reply
-clears that choice. T3 Code uses a text model on the mailbox machine's configured provider to read
-the draft before you send.
+clears that choice. Saving the draft and sending your reply never wait for the label.
+
+Before you send, T3 Code asks GPT-6 Luna to read the mail and your draft. It uses a text generator
+on the mailbox machine that offers Luna, or that machine's Codex login if it offers Luna. If neither
+does, no label appears for text and your words go as a chat.
 
 - **Stays open** keeps a question or a conversation in the list. While the agent has it, the mail
   shows how long you've been waiting and doesn't count beside **Mail**. The agent's reply appears below
   yours and brings the mail back to your attention.
 - **Leaves when sent** moves on to the next mail. A decision or work you hand over to the agent
-  usually goes this way. Picking an option without writing anything counts as an answer.
+  usually goes this way. Picking an option or attaching files without writing anything counts as an
+  answer. You can still switch it to **Stays open**.
 
 You can send text before a label appears. The mail stays on screen. If T3 Code recognizes an answer
-during Undo, the mail leaves the list when you move on. A reply to several mails at once always moves on.
+during Undo, the mail leaves the list when you move on. The same happens if the thread moved to
+another machine and the agent needs to answer in a new mail. A reply to several mails at once
+always moves on.
 
 Your reply goes to the agent's thread after 10 seconds. Until then, **Undo** takes it back and puts
 your words back in the composer. Ask a question and the agent answers in the mail. If you gave the
@@ -69,7 +75,8 @@ then. You can also tell the agent when to ask again. For example, “Ask me on M
 **Done**. They don't count as waiting for you. **Bring back now** lets you read a reply early.
 
 If the mail is still open, it stays in place until the reply arrives. If you put it off yourself, it
-comes back at the time you picked, even if the agent's reply arrives sooner.
+comes back at the time you picked, even if the agent's reply arrives sooner. Sending a reply ends
+the delay. **Undo** restores it if the time you picked is still ahead.
 
 ### Answer several asks at once
 

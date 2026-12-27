@@ -525,6 +525,7 @@ const UnansweredMail = Schema.Struct({
 
 const AnsweredMail = Schema.Struct({
   kind: Schema.optionalKey(Contracts.MailReplyKind),
+  earlierChat: Schema.optionalKey(Schema.String),
   mailId: Contracts.MailId,
   title: Schema.String,
   body: Schema.String,
@@ -871,7 +872,16 @@ const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
     { reviewReplies: false },
   );
 const mailAnswerPrompt = (
-  { mailId, title, body, questions, wrote, kind, answers = {} }: typeof AnsweredMail.Type,
+  {
+    mailId,
+    title,
+    body,
+    questions,
+    wrote,
+    kind,
+    earlierChat,
+    answers = {},
+  }: typeof AnsweredMail.Type,
   timeZone: string | undefined,
   outcome: typeof ClosedMail.Type.outcome | null = null,
 ) => {
@@ -891,11 +901,25 @@ const mailAnswerPrompt = (
         questions,
         files: [],
       },
+      ...(earlierChat === undefined
+        ? []
+        : [
+            {
+              by: "user",
+              id: Contracts.MailMessageId.make("c1d2e3f4-0a1b-4c2d-8e3f-5a6b7c8d9e03"),
+              seq: 2,
+              at: "2026-10-24T11:03:00.000Z",
+              lastSeen: 1,
+              surface: "web",
+              reply: { text: earlierChat, answers: {}, comments: [], files: [] },
+              kind: { is: "chat", by: "t3" },
+            } as const,
+          ]),
     ],
     message: {
       by: "user",
       id: Contracts.MailMessageId.make("c1d2e3f4-0a1b-4c2d-8e3f-5a6b7c8d9e02"),
-      seq: 2,
+      seq: earlierChat === undefined ? 2 : 3,
       at: "2026-10-24T11:05:00.000Z",
       lastSeen: 1,
       surface: "web",

@@ -98,8 +98,6 @@ export interface MailRecord {
   readonly said: ReadonlyArray<Said>;
 }
 
-export const isMoney = ({ envelope }: Pick<MailRecord, "envelope">) => mailIsMoney(envelope.draft);
-
 export const senderKindOf = ({ envelope, origin }: MailRecord) => {
   const claimed = envelope.from.origin;
   return claimed === "t3" && origin.arrivedOver.via === "link" ? "internal" : claimed;
@@ -223,11 +221,16 @@ export const waitingOnAgent = ({
   return last?.by === "user" &&
     last.message.kind?.is === "chat" &&
     last.message.bundle === undefined &&
-    last.arrival?.reached !== "nobody" &&
+    !(last.arrival?.reached === "nobody" && last.arrival.reason === "thread_deleted") &&
     last.arrival?.reached !== "moved_thread"
     ? last.message.at
     : undefined;
 };
+
+export const mayShareRow = (record: MailRecord) =>
+  !mailIsMoney(record.envelope.draft) &&
+  senderKindOf(record) !== "t3" &&
+  waitingOnAgent(record) === undefined;
 
 export const draftWithoutClick = (
   reply: MailReply,
@@ -363,6 +366,7 @@ export const mailDetailOf = (
   const returnedWith = returnedWithOf(standing);
   return {
     ...shown,
+    supportsReplyKind: true,
     ...(icon === undefined ? {} : { icon }),
     originalTitle: title,
     written,

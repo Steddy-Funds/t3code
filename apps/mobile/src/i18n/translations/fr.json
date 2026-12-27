@@ -6311,6 +6311,26 @@
       }
     ]
   ],
+  "d620eee2b1547729": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mail fermé"],
+        "other": [["count"], " mails fermés"]
+      }
+    ]
+  ],
+  "49f1d0a2255ddfc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de fermeture de ", ["count"], " mail"],
+        "other": ["Tentative de fermeture de ", ["count"], " mails"]
+      }
+    ]
+  ],
   "dea14994183b97a0": [
     [
       "count",
@@ -12681,6 +12701,8 @@
   "e3ab2e2511c53475": "Envoi en cours",
   "f31917b6fa995267": "Envoyer",
   "837993cecee361ca": "Conversation",
+  "5397bc5c5d3e79a2": ["Fermé par ", ["agent"]],
+  "e4eeb2532e0f0399": "L’agent s’en occupe",
   "cd510d9826cff631": "Question",
   "49702871e455a897": [
     "Votre réponse à l'agent de règles attend : ",
@@ -14707,6 +14729,8 @@
   "eea200a1bede92b3": [["count"], " en attente"],
   "75231e5de78863d0": [["count"], " de ", ["agent"]],
   "dc39128e395b598d": "Courrier en attente",
+  "da768fbc9eab652b": "Chez l’agent",
+  "b504e3fd207c15a8": "Fermé par l’agent",
   "e258bd4d3514b68d": "Rédaction…",
   "f4ce0502b73e35f7": "Correctif",
   "877ca58843c48db2": [

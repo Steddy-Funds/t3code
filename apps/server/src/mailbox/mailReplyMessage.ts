@@ -406,7 +406,7 @@ export const replyKindLine = ({ is, by }: MailReplyKind) => {
 };
 
 export const EARLIER_ANSWER_DUE =
-  "You still owe them an answer to what they wrote before this. Give it in this mail with `t3_mail`, action `reply`, even if there is nothing to say about their latest message.";
+  "You still owe them an answer to what they wrote before this if it left an open question or concern on this topic: give it in this mail with `t3_mail`, action `reply`, even if there is nothing to say about their latest message. Keep to this topic: send another topic in its own mail with `t3_mail_send`, and skip replying if nothing is left for them on this topic.";
 
 export const isMailChat = (message: Pick<MailUserMessage, "kind" | "bundle">) =>
   message.bundle === undefined && message.kind?.is === "chat";
@@ -475,7 +475,7 @@ const openingOf = ({
         const { kind } = message;
         const guidance =
           kind.is === "chat"
-            ? "Always answer them in this mail with `t3_mail`, action `reply`, even if you answered in this thread. Address what they wrote. Do what they clearly decided, their picks count. The rest is still open: don't act on it. No receipt or progress update."
+            ? "Answer open questions or concerns on this topic in this mail with `t3_mail`, action `reply`, even if you answered in this thread. Keep to this topic: a side question on another topic gets its own mail with `t3_mail_send`. When nothing is left for them on this topic (a go-ahead, a note, a question they settled themselves, long work, or only another topic), close this mail with `t3_mail`, action `done`, now or later; not when you're about to reply or can answer on this topic now. A later `reply` brings it back. Do what they clearly decided, their picks count. The rest is still open: don't act on it. No receipt or progress update."
             : `Do what they asked first. ${whenToReply(timeZone)}`;
         return [`The user wrote in your mail ${mail}.`, `${replyKindLine(kind)} ${guidance}`];
       }

@@ -250,9 +250,9 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "This thread's mail. reply: answer questions they need answered here. Work first. Only what they asked to see or be told, action or news needed now. No receipt or progress. For later, reply now with `deliverAt`. A day means 08:00 on their clock. Body alone brings back open questions. Each reply replaces the waiting one. After Done only a timed reply, `questions` or `actions` brings it back. Ask in `questions` with fresh ids. Omit `questions`, `combined`, `actions` to keep, [] clears. list: newest first. read: `picked: []` means none, missing means blank. withdraw: take back open mail or a closed mail's waiting reply.",
+    "This thread's mail. reply: answer questions here. Work first. Only what they asked for, must act on, or need now. No receipt or progress. For later, reply now with `deliverAt` (day = 08:00 local). Body alone restores open questions; each reply replaces a waiting one. After Done only `deliverAt`, `questions` (fresh ids) or `actions` reopens it. Omit them/`combined` to keep, [] clears. list: newest first. read: `picked: []` = none, missing = blank. done: close a waiting chat when nothing is left for them on this topic; not if replying or able to answer now. withdraw: take back open mail or waiting reply.",
   parameters: Schema.Struct({
-    action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
+    action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "done", "withdraw"]),
     mailId: Schema.optional(NamedMailId),
     body: Schema.optional(body),
     ...saidParameters,

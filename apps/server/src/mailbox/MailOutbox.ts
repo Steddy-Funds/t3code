@@ -61,6 +61,15 @@ export class MailRequestReusedError extends Schema.TaggedError<MailRequestReused
   }
 }
 
+export class MailDoneRefusedError extends Schema.TaggedError<MailDoneRefusedError>()(
+  "MailDoneRefusedError",
+  { mailId: MailId, problem: Schema.String },
+) {
+  override get message() {
+    return this.problem;
+  }
+}
+
 export type MailCaller =
   | { readonly origin: "internal"; readonly threadId: ThreadId }
   | {
@@ -147,6 +156,10 @@ export class MailOutbox extends Context.Service<
       | MailboxUnreachableError
       | OutboxError
     >;
+    readonly done: (input: {
+      readonly caller: MailCaller;
+      readonly mailId: MailId;
+    }) => Effect.Effect<SentMail, MailNotFoundError | MailDoneRefusedError | OutboxError>;
   }
 >()("t3/mailbox/MailOutbox") {}
 
@@ -210,6 +223,7 @@ const statusOf = (
     (each) => each.by === "agent" && each.deliveredAt === null && each.refusedAt === null,
   );
   if (waits) return { state: "queued", stuck };
+  if (mail.agentDone?.state === "pending") return { state: "queued", stuck };
   return { state: said.at(-1)?.by === "user" ? "answered" : "open" };
 };
 
@@ -476,10 +490,17 @@ const make = Effect.gen(function* () {
     mailId,
   }) {
     const now = yield* nowIso;
-    const { sent, said } = yield* own(caller, mailId).pipe(
-      Effect.flatMap((mail) => shown(mail, now)),
+    const { mail, sent, said } = yield* own(caller, mailId).pipe(
+      Effect.flatMap((mail) => Effect.map(shown(mail, now), (view) => ({ mail, ...view }))),
       store.read("outbox.read"),
     );
+    const maxUserSeq = said.reduce(
+      (max, each) => (each.by === "user" ? Math.max(max, each.message.seq) : max),
+      0,
+    );
+    if (maxUserSeq > mail.readSeq) {
+      yield* store.markRead(mailId, maxUserSeq).pipe(store.keep("outbox.markRead"));
+    }
     return { ...sent, messages: said.map(messageOf) };
   });
 
@@ -575,6 +596,129 @@ const make = Effect.gen(function* () {
     return cancelledReplyId === undefined ? sent : { ...sent, cancelledReplyId };
   });
 
+  const closingRefusal = (closing: MailClosing) => {
+    switch (closing.outcome) {
+      case "withdrawn":
+        return "This mail was already withdrawn.";
+      case "returned":
+        return "This mail was already returned by the screener.";
+      case "done":
+        return "The user already marked this mail Done.";
+    }
+  };
+
+  const done: MailOutbox["Service"]["done"] = Effect.fn("MailOutbox.done")(function* ({
+    caller,
+    mailId,
+  }) {
+    return yield* Effect.gen(function* () {
+      const { mail, said } = yield* Effect.all({
+        mail: own(caller, mailId),
+        said: store.said(mailId),
+      }).pipe(store.read("outbox.done"));
+      const refuse = (problem: string) =>
+        Effect.fail(new MailDoneRefusedError({ mailId, problem }));
+      if (mail.lostAt !== null) return yield* refuse("This mail is no longer in the mailbox.");
+      if (mail.closing !== null) return yield* refuse(closingRefusal(mail.closing));
+      if (mail.deliveredAt === null) {
+        return yield* refuse(
+          "This mail hasn't reached the mailbox yet; use `withdraw` to take it back.",
+        );
+      }
+      if (OutboxStore.waitingReplyOf(said) !== undefined) {
+        return yield* refuse(
+          "This mail has a scheduled reply waiting to be delivered; use `withdraw` to cancel it.",
+        );
+      }
+      const hasUnsentReply = said.some(
+        (each) =>
+          each.by === "agent" &&
+          each.deliveredAt === null &&
+          each.refusedAt === null &&
+          each.disposition !== "cancelled",
+      );
+      if (hasUnsentReply) {
+        return yield* refuse(
+          "You have a reply waiting to be delivered in this mail; wait for it or use `withdraw`.",
+        );
+      }
+      const userMessages = said.filter(
+        (each): each is OutboxStore.ReceivedSaid => each.by === "user",
+      );
+      const deliveredToThread =
+        mail.threadId === null
+          ? 0
+          : userMessages.reduce(
+              (max, each) =>
+                each.arrival?.reached === "thread" ? Math.max(max, each.message.seq) : max,
+              0,
+            );
+      const after = Math.max(mail.readSeq, deliveredToThread);
+      if (userMessages.some((each) => each.message.seq > after)) {
+        return yield* refuse("The user wrote again since you last read this mail. Read it first.");
+      }
+      const carried = yield* carriers
+        .to(mail.mailbox)
+        .done({ mailId, key: mail.key, after })
+        .pipe(
+          Effect.map((response) => ({ _tag: "answered" as const, response })),
+          Effect.catchTags({
+            MailRefusedError: ({ refused }) =>
+              Effect.succeed({ _tag: "refused" as const, refused }),
+            MailboxAwayError: ({ reason }) => Effect.succeed({ _tag: "away" as const, reason }),
+          }),
+        );
+      if (carried._tag === "refused") {
+        if (carried.refused === "mail_not_found") {
+          yield* store
+            .lost(mail.mailbox, [mailId], yield* nowIso)
+            .pipe(store.change("outbox.lost"));
+          return yield* refuse("This mail is no longer in the mailbox.");
+        }
+        return yield* refuse("The mailbox refused to close this mail.");
+      }
+      if (carried._tag === "away") {
+        if (carried.reason === "mailbox_too_old") {
+          const where =
+            mail.mailbox === carriers.here
+              ? "This machine's mailbox"
+              : `The mailbox on ${mail.mailboxName}`;
+          return yield* refuse(
+            `${where} needs a newer T3 Code before you can close a mail with \`done\`.`,
+          );
+        }
+        if (mail.agentDone?.state === "done" && mail.agentDone.after >= after) {
+          return yield* sentMail(caller, mailId).pipe(store.read("outbox.sent"));
+        }
+        const conversation = said.filter(OutboxStore.inConversation);
+        const latest = conversation.at(-1);
+        if (latest === undefined || latest.by === "agent") {
+          return yield* refuse(
+            "Your message or question in this mail is still unanswered; use `withdraw` to take it back.",
+          );
+        }
+        if (latest.message.kind?.is !== "chat" || latest.message.bundle !== undefined) {
+          return yield* refuse("This mail is already answered.");
+        }
+        yield* store
+          .queueAgentDone(mailId, after, yield* nowIso)
+          .pipe(store.change("outbox.queueDone"));
+        yield* store.reached(mail.mailbox, carried.reason);
+        return yield* sentMail(caller, mailId).pipe(store.read("outbox.sent"));
+      }
+      if (carried.response.outcome === "refused") {
+        if (mail.agentDone?.state === "pending") {
+          yield* store.clearAgentDone(mailId).pipe(store.change("outbox.clearDone"));
+        }
+        return yield* refuse(carried.response.message);
+      }
+      yield* store
+        .finishAgentDone(mailId, after, carried.response.closedAt)
+        .pipe(store.change("outbox.done"));
+      return yield* sentMail(caller, mailId).pipe(store.read("outbox.sent"));
+    }).pipe((closing) => store.alone(mailId, closing));
+  });
+
   const callerOf = ({ threadId }: MailFromT3Ref) => ({ origin: "t3", threadId }) as const;
 
   const threadless = { origin: "t3", threadId: null } as const;
@@ -657,7 +801,7 @@ const make = Effect.gen(function* () {
     open: store.openFromT3.pipe(store.read("outbox.openFromT3")),
   });
 
-  return Context.make(MailOutbox, MailOutbox.of({ send, reply, list, read, withdraw })).pipe(
+  return Context.make(MailOutbox, MailOutbox.of({ send, reply, list, read, withdraw, done })).pipe(
     Context.add(MailFromT3, fromT3),
   );
 });

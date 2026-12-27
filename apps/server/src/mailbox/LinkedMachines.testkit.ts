@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  PEER_LINK_MAIL_DONE_ROUTE,
   PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE,
   ProjectId,
   TextGenerationError,
@@ -114,7 +115,9 @@ const layerWire = (wire: Wire) =>
         return Effect.suspend(() => {
           wire.calls.push(`${request.method} ${new URL(request.url).pathname}`);
           if (wire.state === "old_mailbox") {
-            return new URL(request.url).pathname === PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE
+            const pathname = new URL(request.url).pathname;
+            return pathname === PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE ||
+              pathname === PEER_LINK_MAIL_DONE_ROUTE
               ? client.execute(HttpClientRequest.setUrl(request, new URL("/missing", request.url)))
               : response;
           }

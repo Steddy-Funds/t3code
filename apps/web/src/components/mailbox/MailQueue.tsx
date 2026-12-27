@@ -22,7 +22,7 @@ import { useSidebarMobile } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
-import { lateAnswerInView, useChatInView } from "./mailChat";
+import { agentClosedInView, isAgentClosed, lateAnswerInView, useChatInView } from "./mailChat";
 import { StuckMailNotice } from "./StuckMailNotice";
 import { mailQueueRows } from "@t3tools/client-runtime/state/mailBundle";
 import { MailBundleRow } from "./bundle/MailBundleRow";
@@ -84,13 +84,21 @@ export function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next.focus();
 }
 
+const queueTimeOf = ({ queuedAt, sentAt }: MailSummary) => queuedAt ?? sentAt;
+
 function useQueueWhileReading(
   environmentId: EnvironmentId,
   view: MailboxView,
   openMailId: string | null,
-) {
+): {
+  readonly mails: ReadonlyArray<MailSummary>;
+  readonly keptIcon?: {
+    readonly id: MailSummary["id"];
+    readonly icon: MailProjectIcon | undefined;
+  };
+} {
   const chat = useChatInView(environmentId, openMailId);
-  const { data } = useEnvironmentQuery(
+  const { data, isPending } = useEnvironmentQuery(
     chat === null
       ? null
       : mailboxEnvironment.mail({ environmentId, input: { mailId: chat.mailId } }),
@@ -106,23 +114,45 @@ function useQueueWhileReading(
   ) {
     const waitingForSignature =
       late.delivery.reached === "not_yet" && late.delivery.waits?.reason === "signed_only";
-    return mailQueue([
-      ...view.mails,
-      {
-        ...(current ?? data),
-        status: waitingForSignature
-          ? { state: "open" }
-          : { state: "open", waitingOnAgent: late.at },
-      },
-    ]);
+    return {
+      mails: mailQueue([
+        ...view.mails,
+        {
+          ...(current ?? data),
+          status: waitingForSignature
+            ? { state: "open" }
+            : { state: "open", waitingOnAgent: late.at },
+        },
+      ]),
+      ...(current ? {} : { keptIcon: { id: data.id, icon: data.icon } }),
+    };
   }
-  return mailQueue(view.mails);
+  const base = mailQueue(view.mails);
+  const holdingWaiting =
+    isPending &&
+    chat?.sawWaiting === true &&
+    data !== null &&
+    data.status.state === "open" &&
+    data.status.waitingOnAgent !== undefined;
+  if (
+    data !== null &&
+    (agentClosedInView(data, chat) || holdingWaiting) &&
+    !base.some(({ id }) => id === data.id)
+  ) {
+    return {
+      mails: [...base, current ?? data].sort((left, right) =>
+        queueTimeOf(right).localeCompare(queueTimeOf(left)),
+      ),
+      ...(current ? {} : { keptIcon: { id: data.id, icon: data.icon } }),
+    };
+  }
+  return { mails: base };
 }
 
 function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view: MailboxView }) {
   const gt = useGT();
   const openMailId = useOpenMailId();
-  const mails = useQueueWhileReading(environmentId, view, openMailId);
+  const { mails, keptIcon } = useQueueWhileReading(environmentId, view, openMailId);
   const rows = mailQueueRows(mails);
   const crowd = mailCrowd(mails);
   return (
@@ -159,7 +189,13 @@ function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view:
               <li key={row.mail.id}>
                 <MailRow
                   mail={row.mail}
-                  icon={row.mail.iconId === undefined ? null : view.icons[row.mail.iconId]}
+                  icon={
+                    row.mail.iconId === undefined
+                      ? keptIcon?.id === row.mail.id
+                        ? keptIcon.icon
+                        : null
+                      : view.icons[row.mail.iconId]
+                  }
                   isOpen={row.mail.id === openMailId}
                 />
               </li>
@@ -247,6 +283,13 @@ function MailRowStatus({ mail, isOpen }: { mail: MailSummary; isOpen: boolean })
     return (
       <span className="max-w-2/3 shrink-0 truncate">
         {isOpen ? <T>With agent</T> : <T>The agent is on it</T>}
+      </span>
+    );
+  }
+  if (isAgentClosed(mail.status)) {
+    return (
+      <span className="max-w-2/3 shrink-0 truncate">
+        <T>Closed by agent</T>
       </span>
     );
   }

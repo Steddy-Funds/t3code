@@ -24,7 +24,7 @@ import { useNavigation } from "@react-navigation/native";
 import { Image } from "expo-image";
 import { signedOnlyRejectionMessage } from "@t3tools/client-runtime/signed-message-ui";
 import { useGT, useMessages } from "gt-react-native";
-import { useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 
 import { RelativeTime } from "../../components/RelativeTime";
@@ -36,6 +36,7 @@ import { useImageAssetUrlState } from "../../state/assets";
 import { useThreadShell } from "../../state/entities";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useOpenThreadLink } from "../threads/useOpenThreadLink";
+import { isAgentClosed } from "./mailChat";
 import type { MailRef } from "./mailDraft";
 import { AnswerWords, MailQuestions } from "./MailQuestions";
 import { MailText } from "./MailText";
@@ -63,8 +64,23 @@ export function MailConversation(props: {
   const gt = useGT();
   const { control, machine } = props;
   const [, ...later] = control.messages;
-  if (later.length === 0) return null;
+  const agentClosedAt =
+    control.mail.status.state === "closed" && isAgentClosed(control.mail.status)
+      ? control.mail.status.closedAt
+      : undefined;
+  if (later.length === 0 && agentClosedAt === undefined) return null;
   const newestOfUser = later.findLast(({ by }) => by === "user");
+  const waitingSince =
+    control.mail.status.state === "open" ? control.mail.status.waitingOnAgent : undefined;
+  const waiting =
+    waitingSince === undefined
+      ? undefined
+      : later.findLast(
+          (message) =>
+            message.by === "user" &&
+            message.at === waitingSince &&
+            !isPolicyOnlyReply(control.messages, message.reply),
+        );
 
   return (
     <View accessibilityLabel={gt`Conversation`} className="mt-6 gap-5">
@@ -81,10 +97,23 @@ export function MailConversation(props: {
               message={message}
               machine={machine}
               canUndo={message === newestOfUser}
+              waitingOnAgent={message === waiting}
             />
           )}
         </View>
       ))}
+      {agentClosedAt === undefined ? null : (
+        <View accessibilityLiveRegion="polite" className="flex-row items-center gap-1.5">
+          <View accessible={false} importantForAccessibility="no-hide-descendants">
+            <SymbolView name="checkmark" size={13} tintColorClassName="accent-icon-muted" />
+          </View>
+          <Text textRole="caption" className="min-w-0 flex-1 text-foreground-muted">
+            {gt`Closed by ${{ agent: control.agent }}`}
+            {" · "}
+            <RelativeTime timestamp={agentClosedAt} />
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -115,11 +144,21 @@ export function MailUserMessage(props: {
   readonly message: UserMailMessage;
   readonly machine: string;
   readonly canUndo: boolean;
+  readonly waitingOnAgent?: boolean;
 }) {
   const gt = useGT();
   const { undoing, undo } = useUndoMail();
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
-  const { mailRef, messages, agent, canReply, message, machine, canUndo } = props;
+  const {
+    mailRef,
+    messages,
+    agent,
+    canReply,
+    message,
+    machine,
+    canUndo,
+    waitingOnAgent = false,
+  } = props;
   const { action, answers, comments, text } = message.reply;
   const files = filesWithoutMarkedCopies(message.reply);
   const answered = Object.entries(answers).map(([id, answer]) => ({
@@ -127,6 +166,13 @@ export function MailUserMessage(props: {
     answer,
     question: askedMailQuestion(messages, id),
   }));
+  const progress = waitingOnAgent ? (
+    <Text textRole="caption" className="px-1 text-right text-foreground-muted">
+      {gt`The agent is on it`}
+      {" · "}
+      <RelativeTime timestamp={message.at} />
+    </Text>
+  ) : null;
   const policyAgentLabel = gt`Policy agent`;
   const questionLabel = (question: OpenMailQuestion | undefined) => {
     const header = question?.header;
@@ -203,29 +249,32 @@ export function MailUserMessage(props: {
       </View>
 
       {message.undoUntil !== undefined && canUndo && canReply ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`Undo`}
-          accessibilityState={{ disabled: undoing }}
-          disabled={undoing}
-          onPress={() =>
-            void undo({
-              ...mailRef,
-              kind: "reply",
-              messageId: message.id,
-              reply: withoutMarkedCopies(
-                messages.filter(({ id }) => id !== message.id),
-                message.reply,
-              ),
-            })
-          }
-          hitSlop={8}
-          className="px-2 py-1 active:opacity-70"
-        >
-          <Text textRole="caption" className="font-t3-semibold text-primary-text">
-            {gt`Undo`}
-          </Text>
-        </Pressable>
+        <View className="flex-row items-center gap-1">
+          {progress}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Undo`}
+            accessibilityState={{ disabled: undoing }}
+            disabled={undoing}
+            onPress={() =>
+              void undo({
+                ...mailRef,
+                kind: "reply",
+                messageId: message.id,
+                reply: withoutMarkedCopies(
+                  messages.filter(({ id }) => id !== message.id),
+                  message.reply,
+                ),
+              })
+            }
+            hitSlop={8}
+            className="px-2 py-1 active:opacity-70"
+          >
+            <Text textRole="caption" className="font-t3-semibold text-primary-text">
+              {gt`Undo`}
+            </Text>
+          </Pressable>
+        </View>
       ) : (
         <WhereItWent
           environmentId={mailRef.environmentId}
@@ -233,6 +282,7 @@ export function MailUserMessage(props: {
           messages={messages}
           machine={machine}
           agent={agent}
+          progress={progress}
         />
       )}
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
@@ -339,8 +389,9 @@ function WhereItWent(props: {
   readonly messages: MailMessages;
   readonly machine: string;
   readonly agent: string;
+  readonly progress: ReactNode;
 }) {
-  const { environmentId, message, messages, machine, agent } = props;
+  const { environmentId, message, messages, machine, agent, progress } = props;
   if (isPolicyOnlyReply(messages, message.reply)) {
     return (
       <PolicyDeliveryLine
@@ -358,6 +409,7 @@ function WhereItWent(props: {
         delivery={message.delivery}
         machine={machine}
         agent={agent}
+        progress={progress}
       />
       {message.policyAnswer === undefined ? null : (
         <PolicyDeliveryLine
@@ -473,20 +525,21 @@ function AgentDeliveryLine(props: {
   readonly delivery: MailDelivery;
   readonly machine: string;
   readonly agent: string;
+  readonly progress: ReactNode;
 }) {
   const gt = useGT();
   const openThreadLink = useOpenThreadLink(props.environmentId);
-  const { at, delivery, machine, agent } = props;
+  const { at, delivery, machine, agent, progress } = props;
   const pastInitialWait = useIsPastAge(at, ON_ITS_WAY_MS);
 
   switch (delivery.reached) {
     case "thread":
-      return null;
+      return progress;
     case "not_yet":
       if (delivery.waits !== undefined) {
         return <DeliveryWaitLine environmentId={props.environmentId} wait={delivery.waits} />;
       }
-      if (!pastInitialWait) return null;
+      if (!pastInitialWait) return progress;
       return (
         <Text textRole="caption" className="px-1 text-right text-foreground-muted">
           {gt`Goes to ${{ machine }} when it's back`}

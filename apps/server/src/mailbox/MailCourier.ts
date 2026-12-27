@@ -171,6 +171,54 @@ const make = Effect.gen(function* () {
           if (went !== "next_message") break;
         }
       }
+      const closing = yield* store.pendingDone(mailbox).pipe(store.read("courier.pendingDone"));
+      for (const { id: mailId } of closing) {
+        yield* Effect.gen(function* () {
+          const mail = yield* store.mail(mailId).pipe(store.read("courier.pendingDoneMail"));
+          if (
+            mail === null ||
+            mail.lostAt !== null ||
+            mail.closing !== null ||
+            mail.agentDone?.state !== "pending"
+          ) {
+            return;
+          }
+          const { after } = mail.agentDone;
+          const result = yield* carrier.done({ mailId, key: mail.key, after }).pipe(
+            Effect.catchTags({
+              MailRefusedError: ({ refused }) =>
+                refused === "mail_not_found"
+                  ? lost(mailbox, [mailId]).pipe(Effect.as(null))
+                  : store
+                      .clearAgentDone(mailId)
+                      .pipe(store.change("courier.doneRefused"), Effect.as(null)),
+              MailboxAwayError: (error) =>
+                error.reason === "mailbox_too_old"
+                  ? Effect.logWarning("the mailbox is too old to close mail with done", {
+                      mailId,
+                    }).pipe(
+                      Effect.andThen(
+                        store.clearAgentDone(mailId).pipe(store.change("courier.doneTooOld")),
+                      ),
+                      Effect.as(null),
+                    )
+                  : Effect.fail(error),
+            }),
+          );
+          if (result === null) return;
+          if (result.outcome === "done") {
+            yield* store
+              .finishAgentDone(mailId, after, result.closedAt)
+              .pipe(store.change("courier.done"));
+          } else {
+            yield* Effect.logInfo("the mailbox refused a queued done", {
+              mailId,
+              reason: result.reason,
+            });
+            yield* store.clearAgentDone(mailId).pipe(store.change("courier.doneRefused"));
+          }
+        }).pipe((running) => store.alone(mailId, running));
+      }
       const arrivals = yield* store.arrivals(mailbox).pipe(store.read("courier.arrivals"));
       for (const some of Arr.chunksOf(arrivals, ASKS_PER_REQUEST)) {
         yield* carrier.answers({ asks: [], arrivals: some, waitSeconds: 0 });

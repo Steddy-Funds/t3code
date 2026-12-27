@@ -60,8 +60,8 @@ export const mailReminderMessage = (
   const chats = told.filter(({ chat }) => chat !== undefined).length;
   const answerChat =
     from === undefined
-      ? "You still owe them an answer in this mail. Use `t3_mail`, action `reply`, even if you answered in this thread."
-      : "You still owe them an answer. Send it in a new mail with `t3_mail_send`, even if you answered in this thread.";
+      ? "Answer any open question or concern on this topic in this mail with `t3_mail`, action `reply`, even if you answered in this thread. Keep to this topic: a side question on another topic gets its own mail with `t3_mail_send`, and close this mail with `t3_mail`, action `done` if nothing is left for them on this topic (no receipt reply)."
+      : "Answer any open question or concern in a new mail with `t3_mail_send`, even if you answered in this thread; send no receipt if nothing is left for them.";
   const maxChars = Math.min(
     WORDS_MAX_CHARS,
     Math.floor(ALL_WORDS_MAX_CHARS / Math.max(1, told.flatMap(({ said }) => said).length)),

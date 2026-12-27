@@ -77,6 +77,7 @@ import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { MailboxErrorCard } from "./MailboxScreen";
 import { mailboxEnvironment, useMailboxEnvironmentId, useMailboxState } from "./mailboxState";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
+import { leaveWaiting, rememberWaiting } from "./mailChat";
 import { MailCommentEditorsProvider } from "./mailCommentEditor";
 import { MailComposer } from "./MailComposer";
 import { MailConversation } from "./MailConversation";
@@ -432,6 +433,15 @@ function MailPage(props: {
   const editingLocked = control.sending || sendPending;
   const delay = useMailDelayMenu(control, goOn, sendPending);
   const closed = useMailClosedMeanwhile(mail);
+  const waitingOnAgent = mail.status.state === "open" && mail.status.waitingOnAgent !== undefined;
+  useFocusEffect(
+    useCallback(() => {
+      if (waitingOnAgent) rememberWaiting({ environmentId, mailId: mail.id });
+    }, [environmentId, mail.id, waitingOnAgent]),
+  );
+  useFocusEffect(
+    useCallback(() => () => leaveWaiting(environmentId, mail.id), [environmentId, mail.id]),
+  );
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
 
   const handleRefresh = () => {

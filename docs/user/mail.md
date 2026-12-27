@@ -64,7 +64,9 @@ does, no label appears for text and your words go as a chat.
 
 - **Stays open** keeps a question or a conversation in the list. While the agent has it, the mail
   shows how long you've been waiting and doesn't count beside **Mail**. The agent's reply appears below
-  yours and brings the mail back to your attention.
+  yours and brings the mail back to your attention. If your reply leaves nothing left for you to do
+  there, the agent can close the mail to **Answered** without sending a message; if you're looking at
+  it, it stays on screen with a small note until you leave. You can write in it again at any time.
 - **Leaves when sent** moves on to the next mail. A decision or work you hand over to the agent
   usually goes this way. Picking an option or attaching files without writing anything counts as an
   answer. You can still switch it to **Stays open**.

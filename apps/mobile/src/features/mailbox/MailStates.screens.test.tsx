@@ -58,6 +58,7 @@ import { environmentSession } from "../../state/session";
 import { environmentThreadShells } from "../../state/threads";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
 import { clearMailDocumentTextCache } from "./documents/MailDocumentBody";
+import { MailboxScreen } from "./MailboxScreen";
 import { mailboxEnvironment, mailboxStateAtom, type MailboxState } from "./mailboxState";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
@@ -1185,7 +1186,7 @@ describe("MailConversation link-access waits", () => {
 });
 
 interface AppRpcHandlers {
-  getMail: (mailId: MailId) => MailDetail;
+  getMail: (mailId: MailId) => MailDetail | Promise<MailDetail>;
   reply: (input: {
     readonly mails: ReadonlyArray<{
       readonly mailId: MailId;
@@ -1257,7 +1258,7 @@ async function installAppRpc(options: {
             client: {
               [WS_METHODS.mailboxSubscribe]: () => Stream.never,
               [WS_METHODS.mailboxGet]: (input: { readonly mailId: MailId }) =>
-                Effect.sync(() => activeAppRpc.current!.getMail(input.mailId)),
+                Effect.promise(() => Promise.resolve(activeAppRpc.current!.getMail(input.mailId))),
               [WS_METHODS.mailboxReply]: (input: Parameters<AppRpcHandlers["reply"]>[0]) =>
                 Effect.sync(() => activeAppRpc.current!.reply(input)),
               [WS_METHODS.mailboxUndo]: (input: Parameters<AppRpcHandlers["undo"]>[0]) =>
@@ -2175,5 +2176,186 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
     expect(readyDom.textContent).toContain("This mail couldn't be opened");
     expect(readyDom.textContent).toContain("The mailbox machine isn't connected to this app.");
     expect(readyDom.querySelector('[aria-label="Open settings"]')).not.toBeNull();
+  });
+
+  it("keeps a mail closed by its agent on the page and in the list with a small line until leaving", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000401");
+    let currentMail: MailDetail = makeMailDetail({
+      id: mailId,
+      title: "Migrate billing tables",
+      status: { state: "open", waitingOnAgent: AT },
+      supportsReplyKind: true,
+      messages: [
+        {
+          id: msgId(1),
+          seq: 1,
+          at: AT,
+          by: "agent",
+          body: "Ready to run the migration.",
+          files: [],
+          questions: [],
+        },
+        {
+          id: msgId(2),
+          seq: 2,
+          at: AT,
+          by: "user",
+          lastSeen: 1,
+          surface: "web",
+          kind: { is: "chat", by: "user" },
+          reply: { text: "Go ahead, run it.", answers: {}, comments: [], files: [] },
+          delivery: { reached: "thread", at: AT },
+        },
+      ],
+    });
+    const postedInputs: Array<Parameters<AppRpcHandlers["reply"]>[0]["mails"][number]> = [];
+    let pendingGet: {
+      readonly promise: Promise<MailDetail>;
+      readonly resolve: (mail: MailDetail) => void;
+    } | null = null;
+
+    await installAppRpc({
+      mail: currentMail,
+      handlers: {
+        getMail: () => (pendingGet !== null ? pendingGet.promise : currentMail),
+        reply: (input) => {
+          postedInputs.push(input.mails[0]!);
+          return HELD_RESULT;
+        },
+        undo: () => undefined,
+      },
+    });
+    appAtomRegistry.ensureNode(mailboxStateAtom).setInitialValue({
+      state: "ready",
+      environmentId: ENV,
+      name: "desk",
+      away: null,
+      view: {
+        mails: [
+          {
+            id: mailId,
+            revision: 1,
+            kind: "decision",
+            title: currentMail.title,
+            origin: currentMail.origin,
+            sentAt: AT,
+            status: currentMail.status,
+            opened: true,
+            questionCount: 0,
+            fileCount: 0,
+          },
+        ],
+        counts: { open: 0, incoming: 0 },
+        icons: {},
+        closedRevision: 1,
+        stuck: [],
+      } as unknown as MailboxView,
+    });
+
+    const goBack = vi.fn();
+    const nav = makeTestNavigation({
+      goBack,
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          { name: "Mail", params: { environmentId: String(ENV), mailId: String(mailId) } },
+        ],
+      },
+    });
+
+    const mailAtom = mailboxEnvironment.mail({ environmentId: ENV, input: { mailId } });
+    const dom = await renderNode(
+      <NavigationContext value={nav}>
+        <MailboxScreen sidebar selectedMailKey={`${ENV}:${mailId}`} />
+        <MailRouteScreen
+          route={
+            {
+              key: "mail-agent-closed",
+              name: "Mail",
+              params: { environmentId: String(ENV), mailId: String(mailId) },
+            } as never
+          }
+        />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+
+    expect(dom.textContent).toContain("With agent");
+    expect(dom.textContent).toContain("The agent is on it");
+
+    currentMail = {
+      ...currentMail,
+      revision: 2,
+      status: {
+        state: "closed",
+        outcome: "answered",
+        closedAt: UNDO_UNTIL,
+        closedBy: "agent",
+      },
+    };
+    let resolveGet!: (mail: MailDetail) => void;
+    pendingGet = {
+      promise: new Promise<MailDetail>((resolve) => {
+        resolveGet = resolve;
+      }),
+      resolve: (mail) => resolveGet(mail),
+    };
+    await act(async () => {
+      appAtomRegistry.ensureNode(mailboxStateAtom).setInitialValue({
+        state: "ready",
+        environmentId: ENV,
+        name: "desk",
+        away: null,
+        view: {
+          mails: [],
+          counts: { open: 0, incoming: 0 },
+          icons: {},
+          closedRevision: 2,
+          stuck: [],
+        } as unknown as MailboxView,
+      });
+      appAtomRegistry.refresh(mailAtom);
+    });
+    await flushMicrotasks();
+
+    expect(dom.textContent).toContain("Migrate billing tables");
+    expect(dom.textContent).toContain("With agent");
+    expect(dom.textContent).not.toContain("Mailbox empty");
+
+    const release = pendingGet;
+    pendingGet = null;
+    await act(async () => {
+      release.resolve(currentMail);
+    });
+    await flushMicrotasks(10);
+
+    expect(goBack).not.toHaveBeenCalled();
+    expect(dom.textContent).toContain("Closed by Underwriting");
+    expect(dom.textContent).toContain("Closed by agent");
+    expect(dom.textContent).not.toContain("The agent is on it");
+    expect(dom.textContent).not.toContain("Answered in the web app");
+
+    const composer = dom.querySelector<HTMLInputElement>(
+      'input[aria-label="Reply to Underwriting"]',
+    )!;
+    await setInputValue(composer, "Also check the replica lag");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flushMicrotasks(10);
+    expect(postedInputs).toHaveLength(1);
+    expect(postedInputs[0]!.reply.text).toBe("Also check the replica lag");
+
+    const afterLeave = await renderNode(
+      <NavigationContext value={nav}>
+        <MailboxScreen sidebar selectedMailKey={null} />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+    expect(afterLeave.textContent).toContain("Mailbox empty");
+    expect(afterLeave.textContent).not.toContain("Closed by agent");
   });
 });

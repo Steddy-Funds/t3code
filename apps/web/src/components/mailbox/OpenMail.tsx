@@ -58,7 +58,7 @@ import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
 import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
-import { leaveChat, stillReadingAnswer } from "./mailChat";
+import { leaveChat, rememberWaiting, stillReadingAnswer } from "./mailChat";
 import { getHeldMailIds, isMailSending, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailTextCommentsProvider, MailTextCommentViewport } from "./MailTextComments";
@@ -168,19 +168,23 @@ function MailHeader({
 function useTellMailIsOpen(environmentId: EnvironmentId, mailId: MailId, canTell: boolean) {
   const opened = useAtomCommand(mailboxEnvironment.opened, { reportFailure: false });
   const left = useAtomCommand(mailboxEnvironment.left, { reportFailure: false });
-  const tell = useStableCallback((what: "opened" | "left") => {
-    const send = what === "opened" ? opened : left;
-    void send({ environmentId, input: { mailId, surface: MAIL_SURFACE } });
-  });
+  const tell = useStableCallback(
+    (what: "opened" | "left", targetEnvironmentId: EnvironmentId, targetMailId: MailId) => {
+      const send = what === "opened" ? opened : left;
+      void send({
+        environmentId: targetEnvironmentId,
+        input: { mailId: targetMailId, surface: MAIL_SURFACE },
+      });
+    },
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the mailbox measures how long a mail was on screen
   useEffect(() => {
     if (!canTell) return;
-    const tellLeft = () => tell("left");
-    tell("opened");
+    const tellLeft = () => tell("left", environmentId, mailId);
+    tell("opened", environmentId, mailId);
     window.addEventListener("pagehide", tellLeft);
     return () => {
       window.removeEventListener("pagehide", tellLeft);
-      leaveChat(environmentId, mailId);
       tellLeft();
     };
   }, [canTell, environmentId, mailId, tell]);
@@ -243,6 +247,13 @@ function MailPage({
       : replyBringingMailBack(mail);
   const machine = mailMachine(mail.origin);
   const closed = useMailClosedMeanwhile(mail);
+  const waitingOnAgent = mail.status.state === "open" && mail.status.waitingOnAgent !== undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers that this open mail was waiting on the agent so an agent close keeps it in view until leaving
+  useEffect(() => {
+    if (waitingOnAgent) rememberWaiting({ environmentId, mailId: mail.id });
+  }, [waitingOnAgent, environmentId, mail.id]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the in-view chat memory when leaving this mail
+  useEffect(() => () => leaveChat(environmentId, mail.id), [environmentId, mail.id]);
   useTellMailIsOpen(environmentId, mail.id, control.canReply);
 
   const canComment = control.canReply && !editingLocked;

@@ -5,14 +5,17 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  AuthSessionId,
   EnvironmentId,
   MAIL_DOCUMENT_MAX_BYTES,
   type MailDelivery,
   type MailFile,
   MailFileHash,
   MailFileName,
+  type MailReplyKind,
   MessageId,
   PEER_LINK_MAIL_ANSWERS_ROUTE,
+  PEER_LINK_MAIL_DONE_ROUTE,
   PEER_LINK_MAIL_KEY_HEADER,
   PEER_LINK_MAIL_ROUTE,
   PEER_LINK_MAIL_SCHEDULED_REPLIES_ROUTE,
@@ -1753,6 +1756,105 @@ describe("mail from T3 itself", () => {
             [answered.id, "answered"],
           ],
         );
+      }),
+    ),
+  );
+});
+
+describe("closing a chat with done over a link, offline, old mailbox, and outside client", () => {
+  const chatReply = (id: string, text: string, to: typeof mailId) => ({
+    surface: "web" as const,
+    mails: [
+      {
+        mailId: to,
+        messageId: messageIdOf(id),
+        lastSeen: 1,
+        reply: words(text),
+        kind: { is: "chat", by: "user" } as MailReplyKind,
+      },
+    ] as const,
+  });
+
+  it.effect(
+    "closes over a link, queues while unreachable and retries when back, and refuses against an older mailbox",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const { desk, laptop } = yield* linkedMachines;
+          const started = yield* laptop.start;
+          const { outbox, until } = started;
+          const { id } = yield* outbox.send({ caller: agent, draft: picksAColour });
+          const ref = { caller: agent, mailId: id };
+          yield* untilMailIs(desk.mailbox, "open", id);
+          yield* desk.mailbox.reply(chatReply("go", "Go ahead and run it.", id));
+          yield* TestClock.adjust("10 seconds");
+          yield* until(outbox.read(ref), isState("answered"));
+
+          laptop.wire.state = "old_mailbox";
+          const tooOld = yield* outbox.done(ref).pipe(Effect.flip);
+          assert.strictEqual(tooOld._tag, "MailDoneRefusedError");
+          assert.include(tooOld.message, "newer T3 Code");
+          assert.strictEqual((yield* desk.mailbox.get({ mailId: id })).status.state, "open");
+          const { environmentId: deskId } = yield* Ref.get(desk.peer.descriptor);
+          assert.deepStrictEqual(
+            yield* started.store.pendingDone(deskId).pipe(started.store.read("test")),
+            [],
+          );
+
+          laptop.wire.state = "down";
+          const queued = yield* outbox.done(ref);
+          assert.deepStrictEqual(queued.status, { state: "queued", stuck: "unreachable" });
+          assert.strictEqual((yield* desk.mailbox.get({ mailId: id })).status.state, "open");
+          assert.strictEqual(
+            (yield* started.store.stuck.pipe(started.store.read("test"))).length,
+            1,
+          );
+
+          laptop.wire.state = "up";
+          yield* TestClock.adjust("5 seconds");
+          yield* snapshotWhere(desk.mailbox, ({ mails }) => !mails.some((mail) => mail.id === id));
+          const closed = yield* desk.mailbox.get({ mailId: id });
+          if (closed.status.state !== "closed") assert.fail("expected closed mail");
+          assert.strictEqual(closed.status.outcome, "answered");
+          assert.strictEqual(closed.status.closedBy, "agent");
+          assert.include(laptop.wire.calls, `POST ${PEER_LINK_MAIL_DONE_ROUTE}`);
+
+          const again = yield* outbox.done(ref);
+          assert.deepStrictEqual(again.status, { state: "answered" });
+        }),
+      ),
+  );
+
+  it.effect("requires an outside client to read the user's message before closing with done", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { desk, laptop } = yield* linkedMachines;
+        const { outbox, until } = yield* laptop.start;
+        const outside = {
+          origin: "external" as const,
+          sessionId: AuthSessionId.make("session-outside"),
+          client: "Outside agent",
+        };
+        const { id } = yield* outbox.send({ caller: outside, draft: picksAColour });
+        const ref = { caller: outside, mailId: id };
+        yield* untilMailIs(desk.mailbox, "open", id);
+        yield* desk.mailbox.reply(chatReply("outside-go", "Thanks, noted.", id));
+        yield* TestClock.adjust("10 seconds");
+        yield* until(outbox.list({ caller: outside }), (list) =>
+          list.some((mail) => mail.id === id && mail.status.state === "answered"),
+        );
+
+        const unread = yield* outbox.done(ref).pipe(Effect.flip);
+        assert.strictEqual(unread._tag, "MailDoneRefusedError");
+        assert.include(unread.message, "Read it first");
+        assert.strictEqual((yield* desk.mailbox.get({ mailId: id })).status.state, "open");
+
+        yield* outbox.read(ref);
+        const closed = yield* outbox.done(ref);
+        assert.deepStrictEqual(closed.status, { state: "answered" });
+        const detail = yield* desk.mailbox.get({ mailId: id });
+        if (detail.status.state !== "closed") assert.fail("expected closed mail");
+        assert.strictEqual(detail.status.closedBy, "agent");
       }),
     ),
   );

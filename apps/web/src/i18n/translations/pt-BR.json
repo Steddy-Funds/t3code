@@ -1540,6 +1540,26 @@
       }
     ]
   ],
+  "d620eee2b1547729": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Fechou ", ["count"], " e-mail"],
+        "other": ["Fechou ", ["count"], " e-mails"]
+      }
+    ]
+  ],
+  "49f1d0a2255ddfc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou fechar ", ["count"], " e-mail"],
+        "other": ["Tentou fechar ", ["count"], " e-mails"]
+      }
+    ]
+  ],
   "dea14994183b97a0": [
     [
       "count",
@@ -13516,6 +13536,7 @@
   "77201374138f873f": "Manter este e-mail na lista ao enviar",
   "7f18a3e65d22e9e2": "Continua aberto",
   "8b5202a3364fe3a5": "Fecha ao enviar",
+  "5397bc5c5d3e79a2": ["Fechado por ", ["agent"]],
   "a0d2096ba137d22e": "Agente de regras",
   "cd510d9826cff631": "Pergunta",
   "49702871e455a897": [
@@ -13610,6 +13631,7 @@
   },
   "d3cefa3c951eb2b9": "Escrevendo…",
   "b659f5338f939f6e": "Com o agente",
+  "fbad806639e77f8f": "Fechado pelo agente",
   "f0b1df47abb235bd": "O agente está cuidando",
   "dce884789b47e43e": "Respondida pelo seu agente de regras",
   "2158db48a0c156f1": "Mostrar menos",

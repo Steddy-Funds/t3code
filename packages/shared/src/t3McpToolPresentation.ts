@@ -119,6 +119,7 @@ export type T3McpToolSummaryAction =
   | "mail-list"
   | "mail-read"
   | "mail-reply"
+  | "mail-done"
   | "mail-withdraw"
   | "mail-screen"
   | "feedback"
@@ -555,6 +556,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_mail_list: tool(["List", "Listing", "Listed", "mail"], "mail-list"),
   t3_mail_read: tool(["Read", "Reading", "Read", "a mail"], "mail-read"),
   t3_mail_reply: tool(["Reply", "Replying", "Replied", "to a mail"], "mail-reply"),
+  t3_mail_done: tool(["Close", "Closing", "Closed", "a mail"], "mail-done"),
   t3_mail_withdraw: tool(["Withdraw", "Withdrawing", "Withdrew", "a mail"], "mail-withdraw"),
   t3_mail_screen: tool(["Screen", "Screening", "Screened", "a mail"], "mail-screen"),
   t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),

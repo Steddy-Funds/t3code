@@ -6231,6 +6231,26 @@
       }
     ]
   ],
+  "d620eee2b1547729": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stängde ", ["count"], " mejl"],
+        "other": ["Stängde ", ["count"], " mejl"]
+      }
+    ]
+  ],
+  "49f1d0a2255ddfc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte stänga ", ["count"], " mejl"],
+        "other": ["Försökte stänga ", ["count"], " mejl"]
+      }
+    ]
+  ],
   "dea14994183b97a0": [
     [
       "count",
@@ -12488,6 +12508,8 @@
   "e3ab2e2511c53475": "Skickar",
   "f31917b6fa995267": "Skicka",
   "837993cecee361ca": "Konversation",
+  "5397bc5c5d3e79a2": ["Stängt av ", ["agent"]],
+  "e4eeb2532e0f0399": "Agenten jobbar på det",
   "cd510d9826cff631": "Fråga",
   "49702871e455a897": [
     "Ditt svar till policyagenten väntar: ",
@@ -14495,6 +14517,8 @@
   "eea200a1bede92b3": [["count"], " väntar"],
   "75231e5de78863d0": [["count"], " från ", ["agent"]],
   "dc39128e395b598d": "Post som väntar på dig",
+  "da768fbc9eab652b": "Hos agenten",
+  "b504e3fd207c15a8": "Stängt av agenten",
   "e258bd4d3514b68d": "Skrivs…",
   "f4ce0502b73e35f7": "Åtgärd",
   "877ca58843c48db2": [

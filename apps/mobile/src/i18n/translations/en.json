@@ -6175,6 +6175,26 @@
       }
     ]
   ],
+  "d620eee2b1547729": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Closed ", ["count"], " mail"],
+        "other": ["Closed ", ["count"], " mails"]
+      }
+    ]
+  ],
+  "49f1d0a2255ddfc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to close ", ["count"], " mail"],
+        "other": ["Tried to close ", ["count"], " mails"]
+      }
+    ]
+  ],
   "dea14994183b97a0": [
     [
       "count",
@@ -12352,6 +12372,8 @@
   "e3ab2e2511c53475": "Sending",
   "f31917b6fa995267": "Send",
   "837993cecee361ca": "Conversation",
+  "5397bc5c5d3e79a2": ["Closed by ", ["agent"]],
+  "e4eeb2532e0f0399": "The agent is on it",
   "cd510d9826cff631": "Question",
   "49702871e455a897": [
     "Your answer to the policy agent waits: ",
@@ -14365,6 +14387,8 @@
   "eea200a1bede92b3": [["count"], " waiting"],
   "75231e5de78863d0": [["count"], " from ", ["agent"]],
   "dc39128e395b598d": "Mail waiting for you",
+  "da768fbc9eab652b": "With agent",
+  "b504e3fd207c15a8": "Closed by agent",
   "e258bd4d3514b68d": "Writing…",
   "f4ce0502b73e35f7": "Fix",
   "877ca58843c48db2": [

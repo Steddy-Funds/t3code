@@ -18,7 +18,7 @@ const APP_BUNDLE_ID = isDevelopment
   ? `com.t3tools.t3code.dev.${devBundleIdSuffix || "local"}`
   : "com.t3tools.t3code";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["t3code-dev"] : ["t3code"];
-const LAUNCHER_VERSION = 22;
+const LAUNCHER_VERSION = 23;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",
@@ -94,12 +94,82 @@ function runChecked(command, args) {
   throw new Error(`Failed to run ${command} ${args.join(" ")}: ${details}`.trim());
 }
 
-function resolveMacCodeSignArguments(appBundlePath) {
-  return ["--force", "--deep", "--sign", "-", "--timestamp=none", appBundlePath];
+const APPLE_DEVELOPMENT_IDENTITY_PATTERN =
+  /^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"Apple Development:[^"]+"\s*$/;
+
+export function parseAppleDevelopmentIdentity(findIdentityOutput) {
+  for (const line of findIdentityOutput.split(/\r?\n/)) {
+    const match = APPLE_DEVELOPMENT_IDENTITY_PATTERN.exec(line);
+    if (match?.[1]) {
+      return match[1];
+    }
+  }
+  return null;
 }
 
-function signMacLauncherBundle(appBundlePath) {
-  runChecked("codesign", resolveMacCodeSignArguments(appBundlePath));
+function resolveMacCodeSigningIdentity() {
+  const result = NodeChildProcess.spawnSync(
+    "security",
+    ["find-identity", "-v", "-p", "codesigning"],
+    {
+      encoding: "utf8",
+    },
+  );
+  if (result.status !== 0) {
+    return "-";
+  }
+  return parseAppleDevelopmentIdentity(result.stdout ?? "") ?? "-";
+}
+
+export function resolveMacCodeSignSteps(
+  appBundlePath,
+  { identity = "-", runtimeElectronBinaryPath = null, appBundleId = APP_BUNDLE_ID } = {},
+) {
+  const steps = [["--force", "--deep", "--sign", identity, "--timestamp=none", appBundlePath]];
+  if (runtimeElectronBinaryPath) {
+    steps.push(
+      [
+        "--force",
+        "--sign",
+        identity,
+        "--identifier",
+        appBundleId,
+        "--timestamp=none",
+        runtimeElectronBinaryPath,
+      ],
+      ["--force", "--sign", identity, "--timestamp=none", appBundlePath],
+    );
+  }
+  return steps;
+}
+
+function signMacLauncherBundle(
+  appBundlePath,
+  { runtimeElectronBinaryPath = null, appBundleId = APP_BUNDLE_ID, signingIdentity = "-" } = {},
+) {
+  const runSteps = (identity) => {
+    for (const args of resolveMacCodeSignSteps(appBundlePath, {
+      identity,
+      runtimeElectronBinaryPath,
+      appBundleId,
+    })) {
+      runChecked("codesign", args);
+    }
+  };
+
+  try {
+    runSteps(signingIdentity);
+    return signingIdentity;
+  } catch (error) {
+    if (signingIdentity === "-") {
+      throw error;
+    }
+    console.warn(
+      `[desktop-launcher] Signing with Apple Development certificate failed; falling back to ad-hoc signature. ${error instanceof Error ? error.message : String(error)}`,
+    );
+    runSteps("-");
+    return "-";
+  }
 }
 
 function shellSingleQuote(value) {
@@ -355,6 +425,7 @@ function buildMacLauncher(electronBinaryPath) {
 
   NodeFS.mkdirSync(runtimeDir, { recursive: true });
 
+  const signingIdentity = resolveMacCodeSigningIdentity();
   const expectedMetadata = {
     launcherVersion: LAUNCHER_VERSION,
     sourceAppBundlePath,
@@ -362,6 +433,7 @@ function buildMacLauncher(electronBinaryPath) {
     iconMtimeMs: NodeFS.statSync(iconPath).mtimeMs,
     appBundleId: APP_BUNDLE_ID,
     appProtocolSchemes: APP_PROTOCOL_SCHEMES,
+    signingIdentity,
   };
 
   const currentMetadata = readJson(metadataPath);
@@ -375,7 +447,17 @@ function buildMacLauncher(electronBinaryPath) {
       // Protocol activations bypass the dev runner, so refresh the fallback environment on every launch.
       writeDevelopmentEnvironmentScript();
       if (writeDevelopmentLauncherScript(launcherBinaryPath, runtimeElectronBinaryPath)) {
-        signMacLauncherBundle(targetAppBundlePath);
+        const appliedIdentity = signMacLauncherBundle(targetAppBundlePath, {
+          runtimeElectronBinaryPath,
+          appBundleId: APP_BUNDLE_ID,
+          signingIdentity,
+        });
+        if (appliedIdentity !== signingIdentity) {
+          NodeFS.writeFileSync(
+            metadataPath,
+            `${JSON.stringify({ ...expectedMetadata, signingIdentity: appliedIdentity }, null, 2)}\n`,
+          );
+        }
       }
     }
     registerMacLauncherBundle(targetAppBundlePath);
@@ -399,8 +481,15 @@ function buildMacLauncher(electronBinaryPath) {
     writeDevelopmentEnvironmentScript();
     writeDevelopmentLauncherScript(launcherBinaryPath, runtimeElectronBinaryPath);
   }
-  signMacLauncherBundle(targetAppBundlePath);
-  NodeFS.writeFileSync(metadataPath, `${JSON.stringify(expectedMetadata, null, 2)}\n`);
+  const appliedIdentity = signMacLauncherBundle(targetAppBundlePath, {
+    runtimeElectronBinaryPath: isDevelopment ? runtimeElectronBinaryPath : null,
+    appBundleId: APP_BUNDLE_ID,
+    signingIdentity,
+  });
+  NodeFS.writeFileSync(
+    metadataPath,
+    `${JSON.stringify({ ...expectedMetadata, signingIdentity: appliedIdentity }, null, 2)}\n`,
+  );
   registerMacLauncherBundle(targetAppBundlePath);
 
   return launcherBinaryPath;

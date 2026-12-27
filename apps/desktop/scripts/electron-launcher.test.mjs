@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import { assert, it } from "vite-plus/test";
 
 import { devAppPattern } from "./dev-app-cleanup.ts";
+import { parseAppleDevelopmentIdentity, resolveMacCodeSignSteps } from "./electron-launcher.mjs";
 
 it
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Native pgrep is unavailable on Windows.
@@ -61,4 +62,59 @@ it
       }),
     );
   }
+});
+
+it("picks the first valid Apple Development signing identity from security output", () => {
+  const output = [
+    '  1) 1111111111111111111111111111111111111111 "Developer ID Application: Example Corp (TEAM123456)"',
+    '  2) 2222222222222222222222222222222222222222 "Apple Development: dev@example.com (KEY1234567)" (CSSMERR_TP_CERT_EXPIRED)',
+    '  3) 3333333333333333333333333333333333333333 "Apple Development: dev@example.com (KEY7654321)"',
+    "     3 valid identities found",
+  ].join("\n");
+
+  assert.equal(parseAppleDevelopmentIdentity(output), "3333333333333333333333333333333333333333");
+  assert.equal(parseAppleDevelopmentIdentity("     0 valid identities found\n"), null);
+});
+
+it("signs the dev Electron binary with the bundle identifier and reseals the app bundle", () => {
+  const appPath = "/tmp/T3 Code (Dev).app";
+  const electronPath = "/tmp/T3 Code (Dev).app/Contents/MacOS/Electron";
+
+  assert.deepEqual(
+    resolveMacCodeSignSteps(appPath, {
+      identity: "3333333333333333333333333333333333333333",
+      runtimeElectronBinaryPath: electronPath,
+      appBundleId: "com.t3tools.t3code.dev.t3code",
+    }),
+    [
+      [
+        "--force",
+        "--deep",
+        "--sign",
+        "3333333333333333333333333333333333333333",
+        "--timestamp=none",
+        appPath,
+      ],
+      [
+        "--force",
+        "--sign",
+        "3333333333333333333333333333333333333333",
+        "--identifier",
+        "com.t3tools.t3code.dev.t3code",
+        "--timestamp=none",
+        electronPath,
+      ],
+      [
+        "--force",
+        "--sign",
+        "3333333333333333333333333333333333333333",
+        "--timestamp=none",
+        appPath,
+      ],
+    ],
+  );
+
+  assert.deepEqual(resolveMacCodeSignSteps(appPath, { identity: "-" }), [
+    ["--force", "--deep", "--sign", "-", "--timestamp=none", appPath],
+  ]);
 });

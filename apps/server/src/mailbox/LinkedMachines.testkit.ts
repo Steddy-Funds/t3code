@@ -44,6 +44,7 @@ import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as MailArrivals from "./MailArrivals.ts";
 import { layerMachine, startMailbox } from "./Mailbox.testkit.ts";
@@ -255,6 +256,7 @@ export const senderMachine = ({
       const services = yield* Layer.buildWithScope(
         Layer.fresh(MailboxServices.layerWithoutHtmlRender).pipe(
           Layer.provide(StillCopies.layerEmpty),
+          Layer.provide(UserClock.layerOf({ timeZone: "America/Chicago", hour12: true })),
         ),
         scope,
       ).pipe(Effect.provide(machine));

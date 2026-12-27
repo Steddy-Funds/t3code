@@ -1,7 +1,7 @@
 import type { MailId, MailQuestion, MailReply } from "@t3tools/contracts";
 import { truncate } from "@t3tools/shared/String";
 
-import { inert, named, quoted, whenToReply } from "./mailReplyMessage.ts";
+import { dayOnTheirClock, inert, named, quoted, whenToReply } from "./mailReplyMessage.ts";
 
 const WORDS_MAX_CHARS = 2_000;
 const ALL_WORDS_MAX_CHARS = 10_000;
@@ -31,7 +31,10 @@ const wordsOf = (
   ...(text.trim() === "" ? [] : [{ from: "They wrote:", words: text }]),
 ];
 
-export const mailReminderMessage = (mails: ReadonlyArray<UnansweredMail>, from?: string) => {
+export const mailReminderMessage = (
+  mails: ReadonlyArray<UnansweredMail>,
+  { from, timeZone }: { readonly from?: string; readonly timeZone?: string | undefined } = {},
+) => {
   const told = mails.map(({ mailId, title, questions, replies }) => ({
     mail: `${named(title)} (\`${mailId}\`)`,
     said: replies.flatMap((reply) => wordsOf(reply, questions)),
@@ -49,7 +52,7 @@ export const mailReminderMessage = (mails: ReadonlyArray<UnansweredMail>, from?:
       ].join("\n"),
     ),
     from === undefined
-      ? `${whenToReply} T3 Code won't remind you of this again.`
-      : `The mail stayed on ${named(from)}. Always answer questions they need answered in a new mail with \`t3_mail_send\`, even if you answered in this thread. Otherwise mail only what they asked to see, must act on or need to know now. For later, use \`deliverAt\` and say nothing before. No receipt. T3 Code won't remind you of this again.`,
+      ? `${whenToReply(timeZone)} T3 Code won't remind you of this again.`
+      : `The mail stayed on ${named(from)}. Always answer questions they need answered in a new mail with \`t3_mail_send\`, even if you answered in this thread. Otherwise mail only what they asked to see, must act on or need to know now. For later, use \`deliverAt\` and say nothing before. ${dayOnTheirClock(timeZone)} No receipt. T3 Code won't remind you of this again.`,
   ].join("\n\n");
 };

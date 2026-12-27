@@ -78,6 +78,7 @@ import type * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { isUserMessage } from "../threadRecords/userWords.ts";
 import { agent, senderMachine } from "./LinkedMachines.testkit.ts";
 import {
+  at,
   colour,
   envelopeOf,
   key,
@@ -1095,6 +1096,26 @@ describe("the user's message in the thread that sent the mail", () => {
     ),
   );
 
+  it.effect("shows a waiting reply on the user's clock when they write again", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const { send, outbox, reply, arrived } = yield* world.start;
+        const id = yield* send();
+        yield* outbox.reply({
+          caller: agent,
+          mailId: id,
+          said: { body: "Two colours are available.", deliverAt: at("14:00:00") },
+          waitForMailbox: true,
+        });
+        yield* reply(id, "answer", words("What are the choices?"));
+        yield* arrived(id);
+        const [answer] = yield* world.inThread;
+        assert.include(answer!.text, "08:00:00.000-06:00[America/Chicago]");
+        assert.include(answer!.text, "Any new reply replaces it.");
+      }),
+    ),
+  );
+
   it.effect("steers a running turn", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
@@ -1104,6 +1125,7 @@ describe("the user's message in the thread that sent the mail", () => {
         assert.strictEqual((yield* world.inThread)[0]?.went, "steer");
         const [steered, ...more] = world.provider.steered;
         assert.deepStrictEqual(more, []);
+        assert.include(steered!, "08:00 on their clock (America/Chicago)");
         assert.isTrue(steered!.endsWith("They say:\n\nNot too dark."));
       }),
     ),

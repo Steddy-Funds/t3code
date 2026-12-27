@@ -19,6 +19,7 @@ import * as Stream from "effect/Stream";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import { growingPause, keepDelivering } from "./deliveryLoop.ts";
 import { mailReminderMessage } from "./mailReminderMessage.ts";
 import { MAIL_REPLY_ID } from "./mailReplyMessage.ts";
@@ -58,6 +59,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
 
   const reception = yield* makeThreadReception;
+  const clock = yield* UserClock.UserClock;
   const random = yield* SecureRandom.SecureRandom;
 
   const settle = (turns: ReadonlyArray<OutboxStore.AwaitedTurn>) =>
@@ -171,15 +173,16 @@ const make = Effect.gen(function* () {
       return "all_arrived" as const;
     }
     const messageIds = new Set(turns.map(({ messageId }) => messageId));
+    const timeZone = (yield* clock.current)?.timeZone;
     const words = Effect.forEach(mails, (mail) => wordsIn(mail, messageIds));
     if (received !== "nobody" && "moved" in received) {
       yield* reception.passToMovedThread(
         received,
         `${MAIL_REMINDER_ID}${turns[0]!.messageId}`,
-        mailReminderMessage(yield* words, reception.machine),
+        mailReminderMessage(yield* words, { from: reception.machine, timeZone }),
       );
     } else if (here?.archivedAt === null && here.latestRunStopRequested !== true) {
-      const text = mailReminderMessage(yield* words);
+      const text = mailReminderMessage(yield* words, { timeZone });
       const reminder = yield* random.uuidV4();
       yield* store.claimReminder(turns, reminder).pipe(store.change("fromTurn.claimReminder"));
       yield* threads.dispatch({

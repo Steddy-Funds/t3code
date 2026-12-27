@@ -12694,7 +12694,6 @@
   "fc35791eed12ce22": "Ramener maintenant",
   "2f88b1fcd84a0c17": ["Reporté jusqu’à ", ["when"]],
   "b54f1f020eab0cbe": "Détails de la demande",
-  "1f8c245f834657d8": "Fermer les détails de la demande",
   "7f8c6929439f7ed5": "Externe",
   "98c079c44da88468": ["se présente comme ", ["name"]],
   "71afb70242b2766b": "Risque",
@@ -18650,5 +18649,6 @@
       }
     ]
   ],
-  "09db2d15c204678b": "Un autre enregistrement est déjà en cours."
+  "09db2d15c204678b": "Un autre enregistrement est déjà en cours.",
+  "6aa142c28fc9586c": "Touchez deux fois pour annuler"
 }

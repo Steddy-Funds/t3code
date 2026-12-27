@@ -34,11 +34,7 @@ export function MailDetailsPane(props: {
 
   return (
     <View className="flex-1 bg-screen">
-      <AppBar
-        title={gt`Request details`}
-        onClose={closeInspector ?? undefined}
-        closeAccessibilityLabel={gt`Close request details`}
-      />
+      <AppBar title={gt`Request details`} />
       <ScreenContent>
         <ScrollComponent
           contentInsetAdjustmentBehavior="automatic"

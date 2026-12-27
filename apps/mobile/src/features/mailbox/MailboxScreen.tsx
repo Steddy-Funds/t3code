@@ -354,31 +354,47 @@ function MailQueueContent(props: MailListProps) {
     );
   }
 
+  const crowdWaiting = crowd ? gt`${{ count: crowd.waiting }} waiting` : null;
+  const crowdBusiest = crowd?.busiest
+    ? gt`${{ count: crowd.busiest.count }} from ${{ agent: crowd.busiest.name }}`
+    : null;
+  const crowdLabel =
+    crowdWaiting === null
+      ? undefined
+      : crowdBusiest
+        ? `${crowdWaiting} · ${crowdBusiest}`
+        : crowdWaiting;
+
   return (
     <View className="gap-2">
       {crowd ? (
         <View
           accessible
           accessibilityRole="text"
+          accessibilityLabel={crowdLabel}
           accessibilityLiveRegion="polite"
           className="flex-row items-center gap-2 rounded-xl border border-border bg-card px-3 py-2"
         >
-          <SymbolView
-            name="exclamationmark.circle"
-            size={14}
-            tintColorClassName="accent-icon-muted"
-          />
+          <View
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <SymbolView
+              name="exclamationmark.circle"
+              size={14}
+              tintColorClassName="accent-icon-muted"
+            />
+          </View>
           <Text
             textRole="caption"
             numberOfLines={1}
             className="min-w-0 flex-1 text-foreground-muted"
           >
             <Text textRole="caption" className="font-t3-semibold text-foreground">
-              {gt`${{ count: crowd.waiting }} waiting`}
+              {crowdWaiting}
             </Text>
-            {crowd.busiest
-              ? ` · ${gt`${{ count: crowd.busiest.count }} from ${{ agent: crowd.busiest.name }}`}`
-              : ""}
+            {crowdBusiest ? ` · ${crowdBusiest}` : ""}
           </Text>
         </View>
       ) : null}

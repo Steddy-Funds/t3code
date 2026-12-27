@@ -1969,4 +1969,29 @@ describe("MailTextComments on phone", () => {
     expect(dom.textContent).toContain("Quoted from table");
     expect(openedLinks).toEqual([]);
   });
+
+  it("drops prose selectability while a comment sheet is open so native selection handles clear", async () => {
+    const dom = await renderNode(<InteractiveMailHarness messages={[baseMessage]} />);
+    const proseNode = dom.querySelector<HTMLElement>("[data-enriched-markdown]")!;
+    expect(proseNode.getAttribute("data-selectable")).toBe("true");
+
+    proseNode.dataset.selectedText = "ten minutes";
+    proseNode.dataset.selectedStart = "56";
+    proseNode.dataset.selectedEnd = "67";
+    await act(async () => {
+      proseNode.querySelector<HTMLButtonElement>('[data-selection-menu-item="Comment"]')!.click();
+    });
+
+    expect(dom.textContent).toContain("Add comment");
+    expect(proseNode.getAttribute("data-selectable")).toBeNull();
+
+    const input = dom.querySelector<HTMLInputElement>('input[aria-label^="Comment on"]');
+    await setTextareaValue(input!, "Make it five");
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Save"]')!.click();
+    });
+
+    expect(dom.textContent).not.toContain("Add comment");
+    expect(proseNode.getAttribute("data-selectable")).toBe("true");
+  });
 });

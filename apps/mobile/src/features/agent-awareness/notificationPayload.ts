@@ -195,6 +195,67 @@ export function extractAgentNotificationDeepLink(response: unknown): string | nu
   return null;
 }
 
+function extractAgentNotificationThreadRef(
+  response: unknown,
+): { readonly environmentId: string; readonly threadId: string } | null {
+  const deepLink = extractAgentNotificationDeepLink(response);
+  if (deepLink === null) return null;
+  const parts = deepLink.split("/");
+  if (parts.length !== 4 || parts[0] !== "" || parts[1] !== "threads") return null;
+  try {
+    const environmentId = decodeURIComponent(parts[2] ?? "");
+    const threadId = decodeURIComponent(parts[3] ?? "");
+    return environmentId.length > 0 && threadId.length > 0 ? { environmentId, threadId } : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface AgentNotificationBudgetAlert {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly kind: "over" | "late" | "stopped";
+  readonly key: string;
+  readonly at: string;
+  readonly mailbox: string;
+}
+
+export function extractAgentNotificationBudgetAlert(
+  response: unknown,
+): AgentNotificationBudgetAlert | null {
+  const thread = extractAgentNotificationThreadRef(response);
+  if (thread === null) return null;
+  const raw = dataFromNotificationResponse(response)?.budgetAlert;
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as {
+    readonly kind?: unknown;
+    readonly key?: unknown;
+    readonly at?: unknown;
+    readonly mailbox?: unknown;
+  };
+  if (record.kind !== "over" && record.kind !== "late" && record.kind !== "stopped") {
+    return null;
+  }
+  if (
+    typeof record.key !== "string" ||
+    record.key.length === 0 ||
+    typeof record.at !== "string" ||
+    !Number.isFinite(Date.parse(record.at)) ||
+    typeof record.mailbox !== "string" ||
+    record.mailbox.length === 0
+  ) {
+    return null;
+  }
+  return {
+    environmentId: thread.environmentId,
+    threadId: thread.threadId,
+    kind: record.kind,
+    key: record.key,
+    at: record.at,
+    mailbox: record.mailbox,
+  };
+}
+
 export function routeAgentNotificationResponseOnce(input: {
   readonly handledResponseIds: Set<string>;
   readonly response: unknown;

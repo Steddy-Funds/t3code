@@ -444,7 +444,7 @@ export function MailComposer(props: {
                 />
               )}
 
-              <View className="relative min-w-0 flex-1">
+              <View className="relative min-w-0 flex-1 justify-center">
                 <TextInput
                   ref={inputRef}
                   multiline
@@ -469,7 +469,7 @@ export function MailComposer(props: {
                   onFocus={() => props.onFocusChange?.(true)}
                   onBlur={() => props.onFocusChange?.(false)}
                   className={cn(
-                    "max-h-36 min-h-[40px] flex-1 px-2 py-2.5 text-base text-foreground",
+                    "max-h-48 min-h-[40px] px-2 py-2.5 text-base text-foreground",
                     locked && "opacity-60",
                   )}
                   style={[

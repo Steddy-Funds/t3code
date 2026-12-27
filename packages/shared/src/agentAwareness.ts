@@ -92,6 +92,13 @@ export function subagentUserWait(
   };
 }
 
+interface AgentAwarenessBudgetAlert {
+  readonly kind: ThreadBudgetAlert["kind"];
+  readonly key: string;
+  readonly at: string;
+  readonly mailbox?: EnvironmentId;
+}
+
 export interface AgentAwarenessState {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -103,6 +110,7 @@ export interface AgentAwarenessState {
   readonly modelTitle: string;
   readonly updatedAt: string;
   readonly deepLink: string;
+  readonly budgetAlert?: AgentAwarenessBudgetAlert;
 }
 
 function buildAgentAwarenessDeepLink(input: {
@@ -186,6 +194,8 @@ export function projectThreadAwarenessV2(
       : phase === "failed"
         ? "The agent run failed."
         : undefined;
+  const budgetAlertMailbox =
+    budgetAlert === null ? undefined : thread.budget?.alerts?.[budgetAlert.kind]?.mailbox;
   return {
     environmentId,
     threadId: thread.id,
@@ -203,6 +213,16 @@ export function projectThreadAwarenessV2(
         DateTime.max(thread.updatedAt, subagentRequest?.updatedAt ?? thread.updatedAt),
     ),
     deepLink: buildAgentAwarenessDeepLink({ environmentId, threadId: thread.id }),
+    ...(budgetAlert === null
+      ? {}
+      : {
+          budgetAlert: {
+            kind: budgetAlert.kind,
+            key: budgetAlert.key,
+            at: DateTime.formatIso(budgetAlert.at),
+            ...(budgetAlertMailbox === undefined ? {} : { mailbox: budgetAlertMailbox }),
+          },
+        }),
   };
 }
 

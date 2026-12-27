@@ -38,6 +38,7 @@ import {
   pruneIncomingShareImports,
   startIncomingShareInbox,
 } from "./features/sharing/IncomingShareProvider";
+import { isForegroundBudgetAlertPushHandledByMailbox } from "./features/agent-awareness/budgetAlertMailbox";
 import {
   installAgentNotificationNavigation,
   setAgentNotificationPathname,
@@ -263,7 +264,9 @@ const appServiceDisposers = [
   installThreadOutboxDelivery(),
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
-  installAgentNotificationNavigation(linkToAppPath),
+  installAgentNotificationNavigation(linkToAppPath, {
+    budgetAlertHandledByMailbox: isForegroundBudgetAlertPushHandledByMailbox,
+  }),
   installAppShortcuts(linkToAppPath),
   installLaunchInbox(linkToAppPath),
   installFireAndForgetRuntime(),

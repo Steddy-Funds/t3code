@@ -68,7 +68,8 @@ function isDesktopUnable(
   id: string,
   visit: symbol,
 ) {
-  if (targets.desktops.get(id)?.unable.has(eventId)) return true;
+  const desktop = targets.desktops.get(id);
+  if (desktop?.unable.has(eventId) || (desktop?.alertsBlocked && !desktop.focused)) return true;
   const attempt = delivery.desktops.get(id);
   return attempt?.visit === visit && attempt.unable === true;
 }

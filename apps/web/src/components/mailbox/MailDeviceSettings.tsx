@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, MailDevice, MailNotifications } from "@t3tools/contracts";
 import * as Redacted from "effect/Redacted";
@@ -11,11 +11,18 @@ import {
   UploadIcon,
   XIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 
 import { isMacPlatform } from "~/lib/utils";
 import { ensureLocalApi, readLocalApi } from "~/localApi";
-import { getDesktopId, removeDevice, setApnsKey, setDeviceEnabled } from "~/mailboxDevices";
+import {
+  clearDesktopMailAlertsBlocked,
+  getDesktopId,
+  markOpenedNotificationSystemSettings,
+  removeDevice,
+  setApnsKey,
+  setDeviceEnabled,
+} from "~/mailboxDevices";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { SettingsRow } from "../settings/settingsLayout";
@@ -120,10 +127,15 @@ function DeviceRow({
   readonly canToggle: boolean;
 }) {
   const gt = useGT();
+  const registry = useContext(RegistryContext);
   const toggle = useAtomCommand(setDeviceEnabled, { reportFailure: false });
   const remove = useAtomCommand(removeDevice, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const { id, name } = device;
+  const isThisDesktop =
+    device.kind === "desktop" &&
+    Boolean(window.desktopBridge?.onMailPresence) &&
+    device.id === getDesktopId();
   const change = async (enabled: boolean | null) => {
     setBusy(true);
     const result =
@@ -131,7 +143,9 @@ function DeviceRow({
         ? await remove({ environmentId, input: { id } })
         : await toggle({ environmentId, input: { id, enabled } });
     setBusy(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    if (result._tag === "Success" && enabled === true && isThisDesktop) {
+      clearDesktopMailAlertsBlocked(registry);
+    } else if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
         title: gt`Could not change notifications for ${{ name }}`,
@@ -142,10 +156,6 @@ function DeviceRow({
   const removeLabel = gt`Remove ${{ name }}`;
   const alertsBlocked =
     device.kind === "desktop" && device.enabled && device.alertsBlocked === true;
-  const isThisDesktop =
-    device.kind === "desktop" &&
-    Boolean(window.desktopBridge?.onMailPresence) &&
-    device.id === getDesktopId();
   const isThisMac =
     isThisDesktop &&
     (window.desktopBridge?.getClientPlatform?.() === "darwin" ||
@@ -203,13 +213,14 @@ function DeviceRow({
               ? gt`Notifications are off for T3 on this Mac. Turn on Allow Notifications for T3 Code in System Settings → Notifications.`
               : isThisDesktop
                 ? gt`Notifications are off for T3 on this computer. Allow notifications for T3 Code in your system settings.`
-                : gt`Notifications are off for T3 on this computer. Allow notifications for T3 Code in its system settings.`}
+                : gt`Notifications are off for T3 on that computer. Allow notifications for T3 Code in its system settings.`}
           </p>
           {canOpenSettings ? (
             <Button
               size="xs"
               variant="outline"
               onClick={() => {
+                markOpenedNotificationSystemSettings();
                 void readLocalApi()
                   ?.shell.openSystemSettings("notifications")
                   .catch(() => {

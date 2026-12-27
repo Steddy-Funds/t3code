@@ -13,6 +13,7 @@ import { connectionAtomRuntime } from "./connection/runtime";
 import { randomUUID } from "./lib/utils";
 import { mailboxStateAtom } from "./state/mailbox";
 import { environmentSession, sessionHasScope } from "./state/session";
+import { isAppInForeground } from "./threadNotifications";
 
 const registerDevice = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "mailbox:register-device",
@@ -98,7 +99,26 @@ export const desktopMailShownAtom = Atom.make<{
   readonly opened?: ReadonlyArray<number>;
   readonly unable?: ReadonlyArray<number>;
   readonly alertsBlocked?: boolean;
+  readonly attemptSeq?: number;
 } | null>(null);
+
+let desktopAlertAttemptSeq = 0;
+let awaitingSystemSettingsFocus = false;
+
+export function nextDesktopAlertAttempt(): number {
+  return (desktopAlertAttemptSeq += 1);
+}
+
+const desktopMailAlertsResetAtom = Atom.make(0);
+
+export function clearDesktopMailAlertsBlocked(registry: AtomRegistry.AtomRegistry): void {
+  desktopAlertAttemptSeq += 1;
+  registry.set(desktopMailAlertsResetAtom, desktopAlertAttemptSeq);
+}
+
+export function markOpenedNotificationSystemSettings(): void {
+  awaitingSystemSettingsFocus = true;
+}
 
 const connectedMailbox = Atom.make((get) => {
   const mailbox = get(mailboxStateAtom);
@@ -107,8 +127,18 @@ const connectedMailbox = Atom.make((get) => {
   if (!get(registerDevice.permissionAtom(environmentId))) return null;
   const session = get(environmentSession.sessionStateAtom(environmentId));
   const sessionId = AsyncResult.getOrElse(session, () => null)?.sessionId;
-  const listed = mailbox.view.notifications.devices.some((device) => device.id === getDesktopId());
-  return sessionId ? { environmentId, sessionId, listed } : null;
+  const self = mailbox.view.notifications.devices.find(
+    (device) => device.kind === "desktop" && device.id === getDesktopId(),
+  );
+  return sessionId
+    ? {
+        environmentId,
+        sessionId,
+        listed: self !== undefined,
+        enabled: self?.enabled ?? true,
+        serverBlocked: self?.kind === "desktop" && self.alertsBlocked === true,
+      }
+    : null;
 });
 
 interface DesktopConnection {
@@ -118,6 +148,8 @@ interface DesktopConnection {
   readonly opened: Set<number>;
   readonly unable: Set<number>;
   listed: boolean;
+  enabled: boolean;
+  serverBlocked: boolean;
   registered: boolean;
   sending: Promise<void> | null;
   pending: boolean;
@@ -129,11 +161,26 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
   const id = getDesktopId();
   let latest: DesktopMailPresence | undefined;
   let current: DesktopConnection | null = null;
-  let runtimeAlertsBlocked = false;
-  let sentAlertsBlocked: boolean | undefined;
-  const quiet = { reportFailure: false, reportDefect: false };
   const notificationsDenied = () =>
     typeof Notification === "undefined" || Notification.permission === "denied";
+  let runtimeAlertsBlocked = false;
+  let sentAlertsBlocked: boolean | undefined;
+  let lastSentFocused: boolean | undefined;
+  let latestAlertStatusSeq = 0;
+  let wasPermissionDenied = notificationsDenied();
+  let inFlightBlocked: boolean | undefined;
+  const quiet = { reportFailure: false, reportDefect: false };
+
+  const clearBlocked = (seq = nextDesktopAlertAttempt()) => {
+    latestAlertStatusSeq = Math.max(latestAlertStatusSeq, seq);
+    runtimeAlertsBlocked = false;
+  };
+  const notifyClearIfNeeded = () => {
+    const needsClear =
+      inFlightBlocked === true ||
+      (inFlightBlocked !== false && (sentAlertsBlocked || current?.serverBlocked));
+    if (needsClear) void send();
+  };
 
   let retry: number | undefined;
   let failures = 0;
@@ -153,9 +200,20 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
       const shown = [...connection.shown];
       const opened = [...connection.opened];
       const unable = [...connection.unable];
-      const blocked = runtimeAlertsBlocked || notificationsDenied();
+      const denied = notificationsDenied();
+      if (wasPermissionDenied && !denied) {
+        wasPermissionDenied = false;
+        clearBlocked();
+      } else {
+        wasPermissionDenied = denied;
+      }
+      const blocked = runtimeAlertsBlocked || denied;
+      const focused = isAppInForeground();
       const includeBlocked =
-        blocked || (sentAlertsBlocked !== undefined && sentAlertsBlocked !== blocked);
+        blocked ||
+        connection.serverBlocked ||
+        (sentAlertsBlocked !== undefined && sentAlertsBlocked !== blocked);
+      inFlightBlocked = blocked ? true : registered && includeBlocked ? false : undefined;
       const result = registered
         ? await runAtomCommand(
             registry,
@@ -169,6 +227,7 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
                 ...(opened.length ? { opened } : {}),
                 ...(unable.length ? { unable } : {}),
                 ...(includeBlocked ? { alertsBlocked: blocked } : {}),
+                ...(blocked ? { focused } : {}),
               },
             },
             quiet,
@@ -183,16 +242,19 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
                 id,
                 name,
                 active,
-                ...(blocked ? { alertsBlocked: true } : {}),
+                ...(blocked ? { alertsBlocked: true, focused } : {}),
               },
             },
             quiet,
           );
+      inFlightBlocked = undefined;
       if (current !== connection) return;
       if (result._tag === "Success") {
         failures = 0;
         connection.registered = true;
         sentAlertsBlocked = blocked;
+        connection.serverBlocked = blocked;
+        lastSentFocused = blocked ? focused : undefined;
         if (registered) {
           for (const event of shown) connection.shown.delete(event);
           for (const event of opened) connection.opened.delete(event);
@@ -219,6 +281,29 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
     }
     return connection.sending;
   };
+  const onFocusChange = () => {
+    const focused = isAppInForeground();
+    if (focused && awaitingSystemSettingsFocus) {
+      awaitingSystemSettingsFocus = false;
+      clearBlocked();
+      notifyClearIfNeeded();
+      return;
+    }
+    const denied = notificationsDenied();
+    if (wasPermissionDenied && !denied) {
+      wasPermissionDenied = false;
+      clearBlocked();
+      notifyClearIfNeeded();
+      return;
+    }
+    wasPermissionDenied = denied;
+    const blocked = runtimeAlertsBlocked || denied;
+    if (blocked && focused !== lastSentFocused) {
+      void send();
+    } else if (!blocked) {
+      notifyClearIfNeeded();
+    }
+  };
   const unsubscribeReceipts = registry.subscribe(desktopMailShownAtom, (receipt) => {
     if (!current || receipt?.environmentId !== current.environmentId) return;
     for (const event of receipt.shown) {
@@ -230,9 +315,18 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
       if (!current.shown.has(event)) current.unable.add(event);
     }
     if (receipt.alertsBlocked !== undefined) {
-      runtimeAlertsBlocked = receipt.alertsBlocked;
+      const seq = receipt.attemptSeq ?? nextDesktopAlertAttempt();
+      if (seq >= latestAlertStatusSeq) {
+        latestAlertStatusSeq = seq;
+        runtimeAlertsBlocked = receipt.alertsBlocked;
+      }
     }
     void send();
+  });
+  const unsubscribeReset = registry.subscribe(desktopMailAlertsResetAtom, (seq) => {
+    if (seq === 0) return;
+    clearBlocked(seq);
+    notifyClearIfNeeded();
   });
   const unsubscribePresence = subscribe((presence) => {
     latest = presence;
@@ -248,12 +342,22 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
         current.sessionId === next.sessionId
       ) {
         if (current.listed && !next.listed) current.registered = false;
+        const reenabled = !current.enabled && next.enabled;
         current.listed = next.listed;
+        current.enabled = next.enabled;
+        current.serverBlocked = next.serverBlocked;
+        if (reenabled) {
+          clearBlocked();
+          notifyClearIfNeeded();
+        }
         return;
       }
       cancelRetry();
       failures = 0;
       sentAlertsBlocked = undefined;
+      lastSentFocused = undefined;
+      inFlightBlocked = undefined;
+      clearBlocked();
       current = next && {
         ...next,
         shown: new Set(),
@@ -267,10 +371,18 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
     },
     { immediate: true },
   );
+  window.addEventListener("focus", onFocusChange);
+  window.addEventListener("blur", onFocusChange);
+  document.addEventListener("visibilitychange", onFocusChange);
   return () => {
     current = null;
+    awaitingSystemSettingsFocus = false;
     cancelRetry();
+    window.removeEventListener("focus", onFocusChange);
+    window.removeEventListener("blur", onFocusChange);
+    document.removeEventListener("visibilitychange", onFocusChange);
     unsubscribeReceipts();
+    unsubscribeReset();
     unsubscribeMailbox();
     unsubscribePresence();
   };

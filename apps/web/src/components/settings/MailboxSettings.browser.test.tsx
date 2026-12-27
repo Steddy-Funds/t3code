@@ -75,6 +75,7 @@ import {
   removeDevice,
   startDesktopMailSync,
 } from "~/mailboxDevices";
+import { canPushMailboxAtom } from "~/state/mailbox";
 import {
   base64UrlToBytes,
   bytesToBase64Url,
@@ -316,7 +317,10 @@ function createSettingsHarness(
   }> = [];
   const scopesByOrigin = new Map<string, ReadonlyArray<AuthEnvironmentScope>>();
   const shellsByEnv = new Map<EnvironmentId, EnvironmentShellState>();
-  let disconnectQueue: Queue.Queue<EnvironmentId> | null = null;
+  let disconnectQueue: Queue.Queue<{
+    readonly id: EnvironmentId;
+    readonly online: boolean;
+  }> | null = null;
 
   for (const spec of specs) {
     scopesByOrigin.set(new URL(spec.httpBaseUrl).origin, spec.scopes);
@@ -338,6 +342,13 @@ function createSettingsHarness(
       const sessionRefs = new Map<
         EnvironmentId,
         SubscriptionRef.SubscriptionRef<Option.Option<RpcSession>>
+      >();
+      const initialStates = new Map<
+        EnvironmentId,
+        {
+          readonly state: SupervisorConnectionState;
+          readonly session: Option.Option<RpcSession>;
+        }
       >();
 
       for (const spec of specs) {
@@ -418,8 +429,29 @@ function createSettingsHarness(
               });
             }),
           [WS_METHODS.mailboxDesktopPresence]: (input: MailDesktopPresence) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               heartbeats.push(input);
+              if (input.alertsBlocked !== undefined) {
+                yield* SubscriptionRef.update(notifications, (current) => ({
+                  ...current,
+                  devices: current.devices.map((device) =>
+                    device.id === input.id && device.kind === "desktop"
+                      ? input.alertsBlocked
+                        ? { ...device, alertsBlocked: true }
+                        : {
+                            kind: device.kind,
+                            id: device.id,
+                            name: device.name,
+                            enabled: device.enabled,
+                            active: device.active,
+                            ...(device.connected !== undefined
+                              ? { connected: device.connected }
+                              : {}),
+                          }
+                      : device,
+                  ),
+                }));
+              }
             }),
           [WS_METHODS.mailboxSetDeviceEnabled]: ({ id, enabled }: MailSetDeviceEnabledInput) =>
             SubscriptionRef.update(notifications, (current) => ({
@@ -495,10 +527,13 @@ function createSettingsHarness(
           closed: Effect.never,
         };
 
-        const sessionRef = yield* SubscriptionRef.make<Option.Option<RpcSession>>(
-          Option.some(session),
-        );
+        const initialSession = Option.some(session);
+        const sessionRef = yield* SubscriptionRef.make<Option.Option<RpcSession>>(initialSession);
         sessionRefs.set(spec.environmentId, sessionRef);
+        initialStates.set(spec.environmentId, {
+          state: yield* SubscriptionRef.get(stateRef),
+          session: initialSession,
+        });
         const preparedRef = yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
           Option.some(prepared),
         );
@@ -520,7 +555,10 @@ function createSettingsHarness(
       const entriesRef =
         yield* SubscriptionRef.make<ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>>(entries);
       const networkRef = yield* SubscriptionRef.make<"online" | "offline">("online");
-      const queue = yield* Queue.unbounded<EnvironmentId>();
+      const queue = yield* Queue.unbounded<{
+        readonly id: EnvironmentId;
+        readonly online: boolean;
+      }>();
       disconnectQueue = queue;
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
@@ -528,10 +566,21 @@ function createSettingsHarness(
         }),
       );
       yield* Stream.fromQueue(queue).pipe(
-        Stream.runForEach((id) => {
+        Stream.runForEach(({ id, online }) => {
           const stateRef = stateRefs.get(id);
           const sessionRef = sessionRefs.get(id);
-          if (stateRef === undefined || sessionRef === undefined) return Effect.void;
+          const initial = initialStates.get(id);
+          if (stateRef === undefined || sessionRef === undefined || initial === undefined)
+            return Effect.void;
+          if (online) {
+            return Effect.all([
+              SubscriptionRef.set(sessionRef, initial.session),
+              SubscriptionRef.set(stateRef, {
+                ...initial.state,
+                generation: initial.state.generation + 1,
+              }),
+            ]).pipe(Effect.asVoid);
+          }
           return Effect.all([
             SubscriptionRef.set(sessionRef, Option.none()),
             SubscriptionRef.set(stateRef, {
@@ -638,7 +687,10 @@ function createSettingsHarness(
     pushSubscribes: () => pushSubscribes,
     pushUnsubscribes: () => pushUnsubscribes,
     disconnect: (id: EnvironmentId) => {
-      if (disconnectQueue !== null) Queue.offerUnsafe(disconnectQueue, id);
+      if (disconnectQueue !== null) Queue.offerUnsafe(disconnectQueue, { id, online: false });
+    },
+    reconnect: (id: EnvironmentId) => {
+      if (disconnectQueue !== null) Queue.offerUnsafe(disconnectQueue, { id, online: true });
     },
     installHttp,
   };
@@ -1217,6 +1269,7 @@ describe("mail notification devices", () => {
         shown: [],
         unable: [7],
         alertsBlocked: true,
+        attemptSeq: 2,
       });
       await vi.waitFor(() =>
         expect(harness.heartbeats.at(-1)).toEqual({
@@ -1224,6 +1277,7 @@ describe("mail notification devices", () => {
           active: true,
           unable: [7],
           alertsBlocked: true,
+          focused: expect.any(Boolean),
         }),
       );
       report({ ...presence, active: false });
@@ -1232,12 +1286,14 @@ describe("mail notification devices", () => {
           id,
           active: false,
           alertsBlocked: true,
+          focused: expect.any(Boolean),
         }),
       );
       screen.registry.set(desktopMailShownAtom, {
         environmentId: DESK,
         shown: [8],
         alertsBlocked: false,
+        attemptSeq: 3,
       });
       await vi.waitFor(() =>
         expect(harness.heartbeats.at(-1)).toEqual({
@@ -1247,8 +1303,164 @@ describe("mail notification devices", () => {
           alertsBlocked: false,
         }),
       );
+      screen.registry.set(desktopMailShownAtom, {
+        environmentId: DESK,
+        shown: [],
+        unable: [6],
+        alertsBlocked: true,
+        attemptSeq: 1,
+      });
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: false,
+          unable: [6],
+        }),
+      );
       report(presence);
       await vi.waitFor(() => expect(harness.heartbeats.at(-1)).toEqual({ id, active: true }));
+    } finally {
+      stop();
+    }
+  });
+
+  it("reports focused changes only while blocked and clears alertsBlocked on recovery paths", async () => {
+    const id = getDesktopId();
+    const permission = { value: "granted" as NotificationPermission };
+    using _notification = stubGlobal("Notification", {
+      get permission() {
+        return permission.value;
+      },
+    });
+    let focused = false;
+    using _focus = vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
+    using _vis = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const openSystemSettings = vi.fn(async () => true);
+    let report = (_presence: DesktopMailPresence) => {};
+    const presence = { name: "Work Mac", active: true };
+    using _bridge = stubGlobal("desktopBridge", {
+      onMailPresence: (listener: typeof report) => {
+        report = listener;
+        listener(presence);
+        return () => {};
+      },
+      getClientPlatform: () => "darwin",
+      openSystemSettings,
+    });
+    const harness = createSettingsHarness([
+      { ...session, notifications: { hasApnsKey: false, devices: [] } },
+    ]);
+    using _http = harness.installHttp();
+    await using screen = await renderMailboxSettings(harness);
+    const stop = startDesktopMailSync(screen.registry);
+    try {
+      await expect.element(screen.getByRole("switch", { name: "Work Mac" })).toBeChecked();
+      focused = true;
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+      expect(harness.heartbeats).toHaveLength(0);
+
+      screen.registry.set(desktopMailShownAtom, {
+        environmentId: DESK,
+        shown: [],
+        unable: [1],
+        alertsBlocked: true,
+        attemptSeq: 10,
+      });
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: true,
+          unable: [1],
+          alertsBlocked: true,
+          focused: true,
+        }),
+      );
+
+      focused = false;
+      window.dispatchEvent(new Event("blur"));
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: true,
+          alertsBlocked: true,
+          focused: false,
+        }),
+      );
+
+      harness.disconnect(DESK);
+      await expect.element(screen.getByText("The mailbox machine can't be reached.")).toBeVisible();
+      harness.reconnect(DESK);
+      await vi.waitFor(() => expect(harness.registrations).toHaveLength(2));
+      expect(harness.registrations[1]).toEqual({ kind: "desktop", id, ...presence });
+
+      screen.registry.set(desktopMailShownAtom, {
+        environmentId: DESK,
+        shown: [],
+        unable: [2],
+        alertsBlocked: true,
+        attemptSeq: 20,
+      });
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toMatchObject({
+          id,
+          unable: [2],
+          alertsBlocked: true,
+        }),
+      );
+      await userEvent.click(screen.getByRole("switch", { name: "Work Mac" }));
+      await userEvent.click(screen.getByRole("switch", { name: "Work Mac" }));
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: true,
+          alertsBlocked: false,
+        }),
+      );
+
+      screen.registry.set(desktopMailShownAtom, {
+        environmentId: DESK,
+        shown: [],
+        unable: [3],
+        alertsBlocked: true,
+        attemptSeq: 30,
+      });
+      await expect
+        .element(screen.getByRole("button", { name: "Open System Settings" }))
+        .toBeVisible();
+      focused = true;
+      await userEvent.click(screen.getByRole("button", { name: "Open System Settings" }));
+      window.dispatchEvent(new Event("focus"));
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: true,
+          alertsBlocked: false,
+        }),
+      );
+      await expect.element(screen.getByText("Notifications off")).not.toBeInTheDocument();
+
+      focused = false;
+      permission.value = "denied";
+      report(presence);
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: true,
+          alertsBlocked: true,
+          focused: false,
+        }),
+      );
+      permission.value = "granted";
+      focused = true;
+      window.dispatchEvent(new Event("focus"));
+      await vi.waitFor(() =>
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: true,
+          alertsBlocked: false,
+        }),
+      );
     } finally {
       stop();
     }
@@ -1271,7 +1483,7 @@ describe("mail notification devices", () => {
       await expect.element(screen.getByRole("switch", { name: "Studio" })).toBeChecked();
       const id = harness.registrations[0]!.id;
       expect(harness.registrations).toEqual([
-        { kind: "desktop", id, ...presence, alertsBlocked: true },
+        { kind: "desktop", id, ...presence, alertsBlocked: true, focused: expect.any(Boolean) },
       ]);
     } finally {
       stop();
@@ -1313,7 +1525,7 @@ describe("mail notification devices", () => {
       await userEvent.click(screen.getByRole("button", { name: "Open System Settings" }));
       expect(openSystemSettings).toHaveBeenCalledWith("notifications");
       await userEvent.click(screen.getByRole("switch", { name: "Work Mac" }));
-      expect(screen.getByText("Notifications off").query()).toBeNull();
+      await expect.element(screen.getByText("Notifications off")).not.toBeInTheDocument();
     }
 
     {
@@ -1326,12 +1538,13 @@ describe("mail notification devices", () => {
       await expect
         .element(
           screen.getByText(
-            "Notifications are off for T3 on this computer. Allow notifications for T3 Code in its system settings.",
+            "Notifications are off for T3 on that computer. Allow notifications for T3 Code in its system settings.",
           ),
         )
         .toBeVisible();
       expect(screen.getByRole("button", { name: "Open System Settings" }).query()).toBeNull();
       await expect.element(screen.getByRole("heading", { name: "Notify me" })).toBeVisible();
+      expect(screen.registry.get(canPushMailboxAtom)).toBe(true);
     }
   });
 });

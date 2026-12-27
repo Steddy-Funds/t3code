@@ -85,7 +85,13 @@ it.layer(layerMachine)("mailboxHandlers", (it) => {
         hasApnsKey: false,
         devices: [{ ...previous, kind: "desktop" as const, name: "Office", enabled: true }],
       };
-      const presence = { ...previous, shown: [1], unable: [2], alertsBlocked: true };
+      const presence = {
+        ...previous,
+        shown: [1],
+        unable: [2],
+        alertsBlocked: true,
+        focused: true,
+      };
       const list = {
         ...previousList,
         devices: previousList.devices.map((device) => ({

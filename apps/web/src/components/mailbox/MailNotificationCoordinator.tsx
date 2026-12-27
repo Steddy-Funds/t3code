@@ -22,6 +22,7 @@ import {
   desktopMailAccessAtom,
   desktopMailShownAtom,
   getDesktopId,
+  nextDesktopAlertAttempt,
   shouldPresentMail,
 } from "~/mailboxDevices";
 import { mailboxStateAtom, type MailboxState } from "~/state/mailbox";
@@ -123,7 +124,8 @@ export function startMailNotifications(
   let snapshot: MailNotificationSnapshot | null = null;
   let disposed = false;
   let notificationSequence = 0;
-  const attempted = new Set<number>();
+  let latestAlertStatusSeq = 0;
+  const attempted = new Map<number, symbol>();
   const presented = new Map<MailId, { eventId: number; opened: boolean }>();
   const openToasts = new Map<string, Array<TrackedToast>>();
   const pendingDesktop = new Map<string, TrackedDesktop>();
@@ -208,10 +210,36 @@ export function startMailNotifications(
     ) ??
       false);
 
+  const isOfferStillValid = (
+    mailbox: MailboxState,
+    environmentId: EnvironmentId,
+    mailId: MailId,
+    eventId?: number,
+  ) => {
+    if (!isCurrentDeviceEnabled(mailbox, environmentId) || mailbox.state !== "ready") return false;
+    if (eventId !== undefined) {
+      const id = getDesktopId();
+      const stillOffered =
+        mailbox.view.notifications?.desktopNotices?.some(
+          (offer) => offer.deviceId === id && offer.eventId === eventId && offer.mailId === mailId,
+        ) ?? false;
+      if (!stillOffered) return false;
+    }
+    const current = mailbox.view.mails.find((candidate) => candidate.id === mailId);
+    return (
+      current !== undefined &&
+      !current.opened &&
+      !current.broughtBack &&
+      mailNeedsAttention(current)
+    );
+  };
+
   const present = async (
     environmentId: EnvironmentId,
     mail: MailSummary,
     deviceControlled = false,
+    eventId?: number,
+    attemptToken?: symbol,
   ): Promise<PresentOutcome> => {
     const foreground = isAppInForeground();
     const mailOpen = isMailOnScreen(environmentId, mail.id);
@@ -267,18 +295,35 @@ export function startMailNotifications(
         previous.notification.close();
       }
       const controller = new AbortController();
+      let shown = false;
       pendingDesktop.set(key, {
         notification,
         wasUnopened,
         deviceControlled,
-        cancel: () => controller.abort(),
+        cancel: () => {
+          if (
+            !shown &&
+            eventId !== undefined &&
+            attemptToken !== undefined &&
+            attempted.get(eventId) === attemptToken
+          ) {
+            attempted.delete(eventId);
+          }
+          controller.abort();
+        },
       });
       const forget = () => {
         if (pendingDesktop.get(key)?.notification === notification) pendingDesktop.delete(key);
       };
       notification.addEventListener("close", forget);
       notification.addEventListener("click", forget);
-      return { notification, signal: controller.signal };
+      return {
+        notification,
+        signal: controller.signal,
+        markShown: () => {
+          shown = true;
+        },
+      };
     };
 
     if (deviceControlled) {
@@ -296,10 +341,17 @@ export function startMailNotifications(
         if (permission !== "granted") return "unable";
         if (
           disposed ||
-          !isCurrentDeviceEnabled(registry.get(sourceAtom), environmentId) ||
-          isAppInForeground()
+          !isOfferStillValid(registry.get(sourceAtom), environmentId, mail.id, eventId)
         ) {
           return "cancelled";
+        }
+        if (isAppInForeground()) {
+          if (isMailOnScreen(environmentId, mail.id)) return "cancelled";
+          if (hasNotificationSound(getClientSettings().notificationMode)) {
+            void playSound("input", shouldPlaySound);
+          }
+          showToast();
+          return "toast";
         }
       } else if (Notification.permission !== "granted") {
         return "unable";
@@ -313,6 +365,7 @@ export function startMailNotifications(
         }
         return outcome;
       }
+      created.markShown();
       if (disposed || snapshot?.environmentId !== environmentId) return "cancelled";
       if (hasNotificationSound(getClientSettings().notificationMode)) {
         void playSound("input", shouldPlaySound);
@@ -353,12 +406,13 @@ export function startMailNotifications(
       ? notifications.desktopNotices.filter((offer) => offer.deviceId === id)
       : [];
     const outstanding = new Set(offers.map(({ eventId }) => eventId));
-    for (const event of attempted) if (!outstanding.has(event)) attempted.delete(event);
+    for (const event of attempted.keys()) if (!outstanding.has(event)) attempted.delete(event);
     if (!offers.length) return;
     const waiting = new Map(view.mails.map((mail) => [mail.id, mail]));
     const shown: number[] = [];
     const opened: number[] = [];
     const unable: number[] = [];
+    const attemptToken = Symbol();
     const remember = (mailId: MailId, eventId: number, visible: boolean) => {
       presented.set(mailId, { eventId, opened: visible });
       shown.push(eventId);
@@ -375,7 +429,7 @@ export function startMailNotifications(
           attempted.has(eventId)
         )
           return [];
-        attempted.add(eventId);
+        attempted.set(eventId, attemptToken);
         const prior = presented.get(mailId);
         if (isAppInForeground() && isMailOnScreen(environmentId, mailId)) {
           remember(mailId, eventId, true);
@@ -390,26 +444,41 @@ export function startMailNotifications(
       .sort((a, b) => b.eventId - a.eventId);
 
     let alertsBlocked: boolean | undefined;
+    let attemptSeq: number | undefined;
     if (fresh.length) {
+      const batchSeq = nextDesktopAlertAttempt();
       const newest = fresh.slice(0, 3);
       const outcomes = await Promise.all(
-        newest.map(({ mail }) => present(environmentId, mail, true)),
+        newest.map(({ eventId, mail }) =>
+          present(environmentId, mail, true, eventId, attemptToken),
+        ),
       );
-      if (disposed || !isCurrentDeviceEnabled(registry.get(sourceAtom), environmentId)) return;
+      if (disposed || !isCurrentDeviceEnabled(registry.get(sourceAtom), environmentId)) {
+        for (const { eventId } of fresh) {
+          if (attempted.get(eventId) === attemptToken) attempted.delete(eventId);
+        }
+        return;
+      }
       const accepted = outcomes.some((outcome) => outcome === "toast" || outcome === "shown");
       const sawDesktopShow = outcomes.some((outcome) => outcome === "shown");
       const sawUnable = outcomes.some((outcome) => outcome === "unable");
-      if (sawDesktopShow) alertsBlocked = false;
-      else if (sawUnable) alertsBlocked = true;
+      if ((sawDesktopShow || sawUnable) && batchSeq >= latestAlertStatusSeq) {
+        latestAlertStatusSeq = batchSeq;
+        attemptSeq = batchSeq;
+        alertsBlocked = !sawDesktopShow;
+      }
       fresh.forEach(({ mail, eventId }, index) => {
         const outcome = outcomes[index];
         if (outcome === "toast" || outcome === "shown") {
           remember(mail.id, eventId, false);
         } else if (outcome === "unable") {
           unable.push(eventId);
+        } else if (outcome === "cancelled") {
+          if (attempted.get(eventId) === attemptToken) attempted.delete(eventId);
         } else if (outcome === undefined) {
           if (accepted) remember(mail.id, eventId, false);
           else if (sawUnable) unable.push(eventId);
+          else if (attempted.get(eventId) === attemptToken) attempted.delete(eventId);
         }
       });
     }
@@ -420,7 +489,9 @@ export function startMailNotifications(
         shown,
         ...(opened.length ? { opened } : {}),
         ...(unable.length ? { unable } : {}),
-        ...(alertsBlocked !== undefined ? { alertsBlocked } : {}),
+        ...(alertsBlocked !== undefined && attemptSeq !== undefined
+          ? { alertsBlocked, attemptSeq }
+          : {}),
       });
     }
   };
@@ -484,7 +555,19 @@ export function startMailNotifications(
       closeDesktop((_key, entry) => !entry.deviceControlled);
   };
 
-  window.addEventListener("focus", closePendingDesktop);
+  const onFocus = () => {
+    closePendingDesktop();
+    const latest = registry.get(stateAtom);
+    if (
+      latest.mailbox.state === "ready" &&
+      latest.access === "allowed" &&
+      latest.mailbox.view.notifications?.desktopNotices
+    ) {
+      void presentAssigned(latest.mailbox);
+    }
+  };
+
+  window.addEventListener("focus", onFocus);
   const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear(closePendingDesktop);
   const unsubscribeMailbox = registry.subscribe(stateAtom, onMailboxChange, { immediate: true });
   const unsubscribeSettings = subscribeClientSettings(onSettings);
@@ -493,7 +576,7 @@ export function startMailNotifications(
   return () => {
     disposed = true;
     snapshot = null;
-    window.removeEventListener("focus", closePendingDesktop);
+    window.removeEventListener("focus", onFocus);
     unsubscribeBadgeClear?.();
     unsubscribeMailbox();
     unsubscribeSettings();

@@ -83,6 +83,7 @@ class TestNotification extends EventTarget {
   static permission = "granted";
   static autoShow = true;
   static throwOnConstruct = false;
+  static requestPermission: (() => Promise<NotificationPermission>) | undefined;
   static sent: Array<TestNotification> = [];
   close = vi.fn();
   constructor(
@@ -148,6 +149,7 @@ function setup(
   TestNotification.sent = [];
   TestNotification.autoShow = true;
   TestNotification.throwOnConstruct = false;
+  TestNotification.requestPermission = undefined;
 
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, ...initialSettings });
   stack.defer(() => __resetClientSettingsPersistenceForTests());
@@ -813,5 +815,158 @@ describe("startMailNotifications", () => {
       }),
     );
     expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Blocked Mac fallback"]);
+  });
+
+  it("re-presents as a foreground toast or opened when T3 is focused before show fires", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using _timers = fakeTimers();
+    using app = setup({ notificationMode: "off", inAppNotificationsEnabled: false });
+    TestNotification.autoShow = false;
+    app.start();
+
+    app.push(assigned(40));
+    expect(TestNotification.sent).toHaveLength(1);
+    app.setFocused(true);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(TestNotification.sent[0]?.close).toHaveBeenCalledTimes(1);
+    expect(app.toastAdd).toHaveBeenCalledTimes(1);
+    expect(app.shown).toEqual([40]);
+    expect(app.unable).toEqual([]);
+    expect(app.alertsBlocked).toEqual([]);
+
+    app.setFocused(false);
+    const id = getDesktopId();
+    app.push(
+      ready(
+        [
+          mail(MAIL_A, "First", { state: "open" }),
+          mail(MAIL_B, "Opened on focus", { state: "open" }),
+        ],
+        ONE,
+        {
+          devices: [
+            { kind: "desktop", id, name: "Studio", enabled: true, active: true, connected: true },
+          ],
+          hasApnsKey: false,
+          desktopNotices: [{ deviceId: id, mailId: MAIL_B, eventId: 41 }],
+        },
+      ),
+    );
+    expect(TestNotification.sent).toHaveLength(2);
+    app.openMail(MAIL_B);
+    app.setFocused(true);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(app.shown).toEqual([40, 41]);
+    expect(app.opened).toEqual([41]);
+    expect(app.toastAdd).toHaveBeenCalledTimes(1);
+
+    app.openMail(undefined);
+    app.setFocused(false);
+    app.push(assigned(42));
+    expect(TestNotification.sent).toHaveLength(3);
+    TestNotification.sent[2]?.dispatchEvent(new Event("show"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(app.shown).toEqual([40, 41, 42]);
+    app.setFocused(true);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(app.toastAdd).toHaveBeenCalledTimes(1);
+    expect(app.shown).toEqual([40, 41, 42]);
+  });
+
+  it("does not let an older silence timeout overwrite a newer successful show", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using _timers = fakeTimers();
+    using app = setup({ notificationMode: "off", inAppNotificationsEnabled: false });
+    TestNotification.autoShow = false;
+    const id = getDesktopId();
+    const device = {
+      kind: "desktop" as const,
+      id,
+      name: "Studio",
+      enabled: true,
+      active: true,
+      connected: true,
+    };
+    app.start();
+
+    app.push(
+      ready([mail(MAIL_A, "Older silent", { state: "open" })], ONE, {
+        devices: [device],
+        hasApnsKey: false,
+        desktopNotices: [{ deviceId: id, mailId: MAIL_A, eventId: 50 }],
+      }),
+    );
+    expect(TestNotification.sent).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    app.push(
+      ready(
+        [
+          mail(MAIL_A, "Older silent", { state: "open" }),
+          mail(MAIL_B, "Newer shown", { state: "open" }),
+        ],
+        ONE,
+        {
+          devices: [device],
+          hasApnsKey: false,
+          desktopNotices: [
+            { deviceId: id, mailId: MAIL_A, eventId: 50 },
+            { deviceId: id, mailId: MAIL_B, eventId: 51 },
+          ],
+        },
+      ),
+    );
+    expect(TestNotification.sent).toHaveLength(2);
+    TestNotification.sent[1]?.dispatchEvent(new Event("show"));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(app.shown).toEqual([51]);
+    expect(app.alertsBlocked).toEqual([false]);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(app.unable).toEqual([50]);
+    expect(app.alertsBlocked).toEqual([false]);
+  });
+
+  it("does not show a notification if the mail is opened or removed while waiting for permission", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using app = setup({ notificationMode: "off", inAppNotificationsEnabled: false });
+    let resolvePermission: ((value: NotificationPermission) => void) | undefined;
+    TestNotification.permission = "default";
+    TestNotification.requestPermission = vi.fn(
+      () =>
+        new Promise<NotificationPermission>((resolve) => {
+          resolvePermission = resolve;
+        }),
+    );
+    try {
+      app.start();
+      app.push(assigned(60));
+      expect(TestNotification.requestPermission).toHaveBeenCalledTimes(1);
+      expect(TestNotification.sent).toHaveLength(0);
+
+      const id = getDesktopId();
+      app.push(
+        ready([mail(MAIL_A, "A follow-up", { state: "open" }, { opened: true })], ONE, {
+          devices: [
+            { kind: "desktop", id, name: "Studio", enabled: true, active: true, connected: true },
+          ],
+          hasApnsKey: false,
+          desktopNotices: [],
+        }),
+      );
+      TestNotification.permission = "granted";
+      resolvePermission?.("granted");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(TestNotification.sent).toHaveLength(0);
+      expect(app.shown).toEqual([]);
+      expect(app.unable).toEqual([]);
+    } finally {
+      TestNotification.permission = "granted";
+      TestNotification.requestPermission = undefined;
+    }
   });
 });

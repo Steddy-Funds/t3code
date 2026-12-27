@@ -42,6 +42,8 @@ const decodeRegistration = Schema.decodeUnknownEffect(MailDeviceRegistration);
 interface DesktopVisit {
   readonly active: boolean;
   readonly visit: symbol;
+  readonly alertsBlocked: boolean;
+  readonly focused: boolean;
   readonly unable: ReadonlySet<number>;
 }
 
@@ -130,6 +132,7 @@ const make = Effect.gen(function* () {
       activeUntil: number;
       visit: symbol;
       alertsBlocked: boolean;
+      focused: boolean;
       readonly unable: Set<number>;
     }
   >();
@@ -153,10 +156,12 @@ const make = Effect.gen(function* () {
       id,
       active,
       alertsBlocked: reportedBlocked,
+      focused: reportedFocused,
     }: {
       readonly id: string;
       readonly active: boolean;
       readonly alertsBlocked?: boolean;
+      readonly focused?: boolean;
     },
     socket?: symbol,
     resetBlocked = false,
@@ -172,18 +177,29 @@ const make = Effect.gen(function* () {
     const wasBlocked = previous?.alertsBlocked ?? false;
     const alertsBlocked =
       reportedBlocked !== undefined ? reportedBlocked : resetBlocked ? false : wasBlocked;
+    const wasFocused = previous?.focused ?? false;
+    const focused =
+      !active || !alertsBlocked
+        ? false
+        : reportedFocused !== undefined
+          ? reportedFocused
+          : resetBlocked
+            ? false
+            : wasFocused;
     connectedDesktops.set(id, {
       socket: connection,
       visit,
       activeUntil: active ? now + SILENCE_MS : 0,
       alertsBlocked,
+      focused,
       unable,
     });
     return (
       first ||
       previous?.socket !== connection ||
       wasActive !== active ||
-      wasBlocked !== alertsBlocked
+      wasBlocked !== alertsBlocked ||
+      wasFocused !== focused
     );
   });
 
@@ -227,6 +243,7 @@ const make = Effect.gen(function* () {
     for (const [id, presence] of connectedDesktops) {
       if (presence.activeUntil && presence.activeUntil <= elapsed) {
         presence.activeUntil = 0;
+        presence.focused = false;
         if (!presence.socket) connectedDesktops.delete(id);
         changed = true;
       }
@@ -388,10 +405,13 @@ const make = Effect.gen(function* () {
           const presence = connectedDesktops.get(id);
           const active = !!presence && presence.activeUntil > elapsed;
           const alertsBlocked = !!presence?.alertsBlocked;
+          const focused = active && alertsBlocked && !!presence?.focused;
           if (presence?.socket && enabled) {
             desktops.set(id, {
               active,
               visit: presence.visit,
+              alertsBlocked,
+              focused,
               unable: new Set(presence.unable),
             });
           }
@@ -513,6 +533,11 @@ const make = Effect.gen(function* () {
     setEnabled: Effect.fn("MailDevices.setEnabled")(function* ({ id, enabled }) {
       if (enabled) {
         phoneRevision++;
+        const desktop = connectedDesktops.get(id);
+        if (desktop) {
+          desktop.alertsBlocked = false;
+          desktop.focused = false;
+        }
         yield* sql`DELETE FROM mailbox_device_off WHERE id = ${id}`;
       } else
         yield* sql`

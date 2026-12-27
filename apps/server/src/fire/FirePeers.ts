@@ -1,4 +1,6 @@
 import {
+  AttachmentCreateUploadUrlResult,
+  ChatAttachmentId,
   type EnvironmentId,
   FireError,
   type FireDelivery,
@@ -13,6 +15,9 @@ import {
   type ThreadPlace,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpBody from "effect/http/HttpBody";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -20,7 +25,15 @@ import { formatQuoteAsPlainFallback, renderMessageBlock } from "../identity/Quot
 import { PeerLinks } from "../peer/PeerLinks.ts";
 import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
 import type { Attempt } from "./DeliveryOutbox.ts";
-import { failed, missing, refused, type Source, type Threads, unavailable } from "./FireThreads.ts";
+import {
+  failed,
+  missing,
+  refused,
+  remapPictures,
+  type Source,
+  type Threads,
+  unavailable,
+} from "./FireThreads.ts";
 
 const limits = { runtimeMode: "full-access", interactionMode: "default" } as const;
 
@@ -44,6 +57,7 @@ const legacyResult = Schema.Struct({ threadId: ThreadId, messageId: Schema.optio
 export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
   const links = yield* PeerLinks;
   const peers = yield* PeerMcpClient;
+  const httpClient = yield* HttpClient.HttpClient;
 
   const incarnation = Effect.fn("FirePeers.incarnation")(function* (environmentId: EnvironmentId) {
     if (links.disabled) return yield* refused(links.disabled);
@@ -109,6 +123,47 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
       sender: source.by,
     };
     if (attempt.protocol === "fire") {
+      const selected = yield* threads.selectPictures(source, attempt.screenshots, fired);
+      const { url, capabilities, incarnation } = yield* links
+        .resolve(environmentId)
+        .pipe(Effect.mapError(linkError));
+      if (incarnation !== attempt.incarnation)
+        return yield* refused("The pairing changed before delivery.");
+      if (!capabilities.fireDesktop && selected.fired.screenshots) {
+        return yield* refused("Update the linked server to deliver a message with screenshots.");
+      }
+      const pictures = yield* Effect.forEach(selected.pictures, ({ attachment, bytes }) =>
+        Effect.gen(function* () {
+          const { type, name, mimeType, sizeBytes } = attachment;
+          const prepared = yield* peers
+            .call({
+              ...peer,
+              tool: "t3_attachment_prepare_upload",
+              arguments: { upload: { type, name, mimeType, sizeBytes } },
+              success: AttachmentCreateUploadUrlResult,
+            })
+            .pipe(Effect.mapError(peerError));
+          const response = yield* httpClient
+            .execute(
+              HttpClientRequest.post(`${url}${prepared.relativeUrl}`).pipe(
+                HttpClientRequest.setBody(HttpBody.uint8Array(bytes, mimeType)),
+              ),
+            )
+            .pipe(
+              Effect.mapError(() =>
+                unavailable("The linked server stopped answering during picture upload."),
+              ),
+            );
+          if (response.status >= 500)
+            return yield* unavailable("The linked server could not store the picture.");
+          if (response.status !== 204)
+            return yield* refused("The linked server refused the picture.");
+          return ChatAttachmentId.make(prepared.attachmentId);
+        }),
+      );
+      const records = capabilities.fireDesktop
+        ? remapPictures(selected.records, selected.pictures, pictures)
+        : [];
       const target =
         "threadId" in to
           ? { threadId: to.threadId }
@@ -124,10 +179,11 @@ export const make = Effect.fn("FirePeers.make")(function* (threads: Threads) {
           arguments: {
             deliveryId: id,
             to: target,
-            fired,
+            fired: selected.fired,
             firedAt: source.fired.firedAt,
-            chips: [],
-            pictures: [],
+            chips: capabilities.fireDesktop ? selected.chips : [],
+            pictures,
+            ...(records.length && { records }),
             ...(carried === undefined ? { unsigned } : { carried }),
             ...(focus && { focus }),
           } satisfies FireReceiveInput,

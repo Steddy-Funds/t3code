@@ -4,16 +4,31 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeIntersection } from "~/lib/observeIntersection";
 import type { BranchToolbarHandle } from "../BranchToolbar";
 
+const visibleThreshold = 0.99;
+
+function visibleOnMount(element: HTMLElement) {
+  const viewport = element.closest('[data-slot="scroll-area-viewport"]')?.getBoundingClientRect();
+  if (!viewport) return false;
+  const row = element.getBoundingClientRect();
+  const page = element.ownerDocument.documentElement;
+  const width =
+    Math.min(row.right, viewport.right, page.clientWidth) - Math.max(row.left, viewport.left, 0);
+  const height =
+    Math.min(row.bottom, viewport.bottom, page.clientHeight) - Math.max(row.top, viewport.top, 0);
+  return width > 0 && height > 0 && width * height >= visibleThreshold * row.width * row.height;
+}
+
 function useVisibleControl() {
   const [visible, setVisible] = useState(false);
   const attach = useStableCallback((element: HTMLElement | null) => {
     if (!element) return;
+    setVisible(visibleOnMount(element));
     const stop = observeIntersection(
       element,
       (entry) => {
-        setVisible(entry.isIntersecting && entry.intersectionRatio >= 0.99);
+        setVisible(entry.isIntersecting && entry.intersectionRatio >= visibleThreshold);
       },
-      { threshold: 0.99 },
+      { threshold: visibleThreshold },
     );
     return () => {
       stop();

@@ -238,6 +238,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Fire and forget, desktop contracts & approved UX specs: opaque signed view context, screenshot/focus/C14/C5b delivery contracts, `fire.remind` RPC, optional desktop fire bridge, exported signer & commands, and `ux/fire-and-forget/` specs (builds on #457, #462, #459) | #471                                                             | 8a09248 |
 | Explanation lines under section titles, in dialogs and beside fields in Settings sit behind an (i) or are gone; costs, permissions, warnings and setup steps stay (builds on #465)                                                                                         | #470                                                             | 920fa08 |
 | A started thread shows branch and workspace in one place, the details card or the strip under the composer, and a tooltip that repeats its label opens only while the label is cut off (builds on #465)                                                                    | #472                                                             | 613e846 |
+| Agents' updates after Done stay quietly under Answered, and a reply can wait for its time ("ask me Monday") under Delayed, with Bring back now (builds on #464)                                                                                                            | #474                                                             | b57e69e |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

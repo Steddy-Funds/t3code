@@ -1,6 +1,7 @@
 import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailPanelForReply } from "@t3tools/client-runtime/state/composer-panel";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
+import { newestReplySeq } from "@t3tools/client-runtime/state/mailQuestions";
 import {
   type ComposerAction,
   MAIL_REPLY_MAX_CHARS,
@@ -95,16 +96,21 @@ export function MailComposer(props: {
   const panelKey =
     panel === null
       ? null
-      : JSON.stringify([mailRef.environmentId, mailRef.mailId, panel.seq, panel.page.file]);
+      : {
+          owner: { environmentId: mailRef.environmentId, id: mailRef.mailId },
+          panel: `${newestReplySeq(control.messages)}:${panel.seq}:${panel.page.file}`,
+        };
   const fill = useComposerPanelFill(
     panelKey,
-    () => readMailDraft(mailRef, control.mail).text,
-    (next) => {
-      if (locked || isMailSending(mailRef) || next.length > MAIL_REPLY_MAX_CHARS) return false;
-      if (next !== readMailDraft(mailRef, control.mail).text) control.setText(next);
-      const end = next.length;
-      requestAnimationFrame(() => inputRef.current?.setSelection(end, end));
-      return true;
+    {
+      read: () => readMailDraft(mailRef, control.mail).text,
+      write: (next) => {
+        if (locked || isMailSending(mailRef) || next.length > MAIL_REPLY_MAX_CHARS) return false;
+        if (next !== readMailDraft(mailRef, control.mail).text) control.setText(next);
+        const end = next.length;
+        requestAnimationFrame(() => inputRef.current?.setSelection(end, end));
+        return true;
+      },
     },
     { draft: text, maxChars: MAIL_REPLY_MAX_CHARS },
   );
@@ -226,7 +232,6 @@ export function MailComposer(props: {
         <View>
           {panel ? (
             <ComposerPanel
-              key={panelKey}
               environmentId={mailRef.environmentId}
               mail={control.mail}
               panel={panel}

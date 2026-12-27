@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { forgetComposerPanelFill } from "@t3tools/client-runtime/state/composer-panel";
 import {
   type MailboxView,
   mailMachine,
@@ -49,6 +50,7 @@ import { rootNavigationRef } from "../../lib/rootNavigation";
 import { useDeviceType } from "../../native/native-layout-metrics";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { useEnvironmentConnection } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -208,6 +210,18 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
       ? null
       : mailboxEnvironment.mail({ environmentId, input: { mailId: targetMailId } }),
   );
+  const gone =
+    data === null
+      ? failure !== null && isGone(failure)
+      : data.status.state === "closed" && data.status.outcome === "withdrawn";
+
+  useFocusEffect(
+    useCallback(() => {
+      if (gone && environmentId !== null) {
+        forgetComposerPanelFill(appAtomRegistry, { environmentId, id: targetMailId });
+      }
+    }, [environmentId, gone, targetMailId]),
+  );
 
   if (environmentId !== null && routeView !== null && bundle !== null) {
     return (
@@ -249,7 +263,7 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
           <View className="flex-1 items-center justify-center">
             <AppActivityIndicator />
           </View>
-        ) : failure !== null && isGone(failure) ? (
+        ) : gone ? (
           <View className="flex-1 items-center justify-center px-6">
             <Text textRole="title" className="text-center font-t3-bold text-foreground">
               <T>This mail isn't in the mailbox any more</T>

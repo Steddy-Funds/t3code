@@ -1,13 +1,18 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
-  resolveComposerPanel,
+  type ComposerPanelDraft,
+  composerPanelFillFor,
+  type ComposerPanelKey,
   type ComposerPanelProps,
+  pickComposerPanelFill,
+  rememberedComposerPanelFillAtom,
+  resolveComposerPanel,
+  takeBackComposerPanelFill,
 } from "@t3tools/client-runtime/state/composer-panel";
 import type { AssetResource } from "@t3tools/contracts";
 import {
-  applyComposerPanelFill,
   clampComposerPanelHeight,
   remainingComposerPanelFillChars,
-  type ComposerPanelFillState,
 } from "@t3tools/shared/composerPanel";
 import {
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
@@ -23,6 +28,7 @@ import { WebView } from "react-native-webview";
 import { AppText } from "../../components/ui/AppText";
 import { uuidv4 } from "../../lib/uuid";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import {
   canLoadComposerPanel,
@@ -31,58 +37,37 @@ import {
 } from "./composerPanelRelay";
 
 export function useComposerPanelFill(
-  resetKey: string | null,
-  readDraft: () => string,
-  writeDraft: (next: string) => boolean,
+  key: ComposerPanelKey | null,
+  draft: ComposerPanelDraft,
   limit?: { readonly draft: string; readonly maxChars: number },
 ): {
-  readonly onFill: (rawFill: string) => void;
+  readonly onFill: ComposerPanelProps["onFill"];
   readonly onRefused: () => void;
   readonly refused: boolean;
   readonly maxFillChars: number | undefined;
 } {
-  const fillStateRef = useRef<{
-    key: string | null;
-    fill: ComposerPanelFillState | null;
-  }>({ key: resetKey, fill: null });
-  const [trackedFill, setTrackedFill] = useState<{
-    readonly key: string | null;
-    readonly fill: ComposerPanelFillState | null;
-  }>({ key: resetKey, fill: null });
-  const [refusedKey, setRefusedKey] = useState<string | null>(null);
-  const activeTracked = trackedFill.key === resetKey ? trackedFill.fill : null;
+  const remembered = useAtomValue(rememberedComposerPanelFillAtom(key));
+  const lastPick = composerPanelFillFor(remembered, key);
+  const shownPanel = key === null ? null : JSON.stringify(key);
+  const [refusedPanel, setRefusedPanel] = useState<string | null>(null);
   const maxFillChars =
     limit !== undefined
-      ? remainingComposerPanelFillChars(limit.draft, activeTracked, limit.maxChars)
+      ? remainingComposerPanelFillChars(limit.draft, lastPick, limit.maxChars)
       : undefined;
 
   return {
-    onFill: (rawFill: string) => {
-      const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
-      const { text, state } = applyComposerPanelFill(readDraft(), rawFill, previous);
-      if (writeDraft(text)) {
-        const next = { key: resetKey, fill: state };
-        fillStateRef.current = next;
-        setTrackedFill(next);
-        setRefusedKey(null);
-      } else {
-        setRefusedKey(resetKey);
-      }
+    onFill: (rawFill, pick) => {
+      if (key === null) return false;
+      const result = pickComposerPanelFill(appAtomRegistry, key, rawFill, draft, pick);
+      setRefusedPanel(result.picked ? null : shownPanel);
+      return result.picked;
     },
     onRefused: () => {
-      const previous = fillStateRef.current.key === resetKey ? fillStateRef.current.fill : null;
-      if (previous !== null) {
-        const current = readDraft();
-        const { text, state } = applyComposerPanelFill(current, "", previous);
-        if (text === current || writeDraft(text)) {
-          const next = { key: resetKey, fill: state };
-          fillStateRef.current = next;
-          setTrackedFill(next);
-        }
-      }
-      setRefusedKey(resetKey);
+      if (key === null) return;
+      takeBackComposerPanelFill(appAtomRegistry, key, draft);
+      setRefusedPanel(shownPanel);
     },
-    refused: resetKey !== null && refusedKey === resetKey,
+    refused: shownPanel !== null && refusedPanel === shownPanel,
     maxFillChars,
   };
 }

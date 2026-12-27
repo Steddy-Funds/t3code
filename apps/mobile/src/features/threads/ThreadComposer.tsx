@@ -722,19 +722,22 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     canUseOffers && queuedEdit === null && !props.redirectsApproval && !isSubmissionLocked
       ? props.composerPanel
       : null;
-  const composerPanelKey = composerPanel
-    ? `${composerDraftKey}:${composerPanel.runId}:${composerPanel.panel.page.attachmentId}`
-    : null;
-  const panelFill = useComposerPanelFill(
-    composerPanelKey,
-    () => getComposerDraftSnapshot(composerDraftKey).text,
-    (next) => {
+  const composerPanelKey =
+    composerPanel === null || props.isDraft
+      ? null
+      : {
+          owner: { environmentId: props.environmentId, id: props.selectedThread.id },
+          panel: `${composerPanel.runId}:${composerPanel.panel.page.attachmentId}`,
+        };
+  const panelFill = useComposerPanelFill(composerPanelKey, {
+    read: () => getComposerDraftSnapshot(composerDraftKey).text,
+    write: (next) => {
       onChangeDraftMessage(next);
       const end = next.length;
       requestAnimationFrame(() => inputRef.current?.setSelection({ start: end, end }));
       return true;
     },
-  );
+  });
   const canTapSend = isRecordingDictation
     ? canSendAfterDictation && pendingNativeImageCount === 0 && !voiceInput.sendPending
     : canSend;

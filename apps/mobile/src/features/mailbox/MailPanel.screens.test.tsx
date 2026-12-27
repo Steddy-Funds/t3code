@@ -9,6 +9,7 @@ import {
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import type { RpcSession } from "@t3tools/client-runtime/rpc";
+import { clearComposerPanelFillsEnvironment } from "@t3tools/client-runtime/state/composer-panel";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import { EnvironmentSessions } from "@t3tools/client-runtime/state/session";
 import {
@@ -57,6 +58,7 @@ import { AppearancePreferencesProvider } from "../settings/appearance/Appearance
 import { mailboxEnvironment, mailboxStateAtom, type MailboxState } from "./mailboxState";
 import { readMailDraft, saveMailDraft } from "./mailDraft";
 import { MailRouteScreen } from "./MailRouteScreen";
+import { MailUndoNotice } from "./MailUndoNotice";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -577,6 +579,7 @@ function mountPanelRelay(webView: WebViewElement) {
 afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  clearComposerPanelFillsEnvironment(appAtomRegistry, ENV);
   if (root !== null) {
     await act(async () => {
       root!.unmount();
@@ -1216,5 +1219,140 @@ describe("MailRouteScreen agent panel", () => {
     await restoredRelay.pick("Approve Option C");
     expect(restoredInput.value).toBe("Approve Option C");
     expect(readMailDraft(ref, currentMail).text).toBe("Approve Option C");
+  });
+
+  it("remembers the last pick across Send, screen unmount, Undo from the list, and remount", async () => {
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000507");
+    const panel = panelDef({ title: "Approval picker" });
+    const panelSha = MailFileHash.make("9".repeat(64));
+    const agentMsg: AgentMailMessage = {
+      id: msgId(1),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: "Pick an approval option.",
+      panel,
+      files: [panelFileView(panel, panelSha, "here")],
+      questions: [],
+    };
+    let currentMail = makeMailDetail({
+      id: mailId,
+      panel: { ...panel, seq: 1 },
+      messages: [agentMsg],
+    });
+    const undoCalls: Array<MailId> = [];
+
+    const { updateMail } = await installAppRpc({
+      mail: currentMail,
+      handlers: {
+        getMail: () => currentMail,
+        reply: (input) => {
+          const sent = input.mails[0]!;
+          currentMail = {
+            ...currentMail,
+            status: { state: "held", outcome: "answered", undoUntil: UNDO_UNTIL },
+            messages: [
+              ...currentMail.messages,
+              {
+                id: sent.messageId,
+                seq: 2,
+                at: AT,
+                by: "user",
+                lastSeen: sent.lastSeen,
+                surface: "mobile",
+                reply: sent.reply,
+                delivery: { reached: "not_yet" },
+                undoUntil: UNDO_UNTIL,
+              },
+            ],
+          };
+          return HELD_RESULT;
+        },
+        undo: (input) => {
+          undoCalls.push(...input.mails.map((each) => each.mailId));
+          currentMail = makeMailDetail({
+            id: mailId,
+            panel: { ...panel, seq: 1 },
+            messages: [agentMsg],
+          });
+          return undefined;
+        },
+      },
+      panelAssets: [{ sha256: panelSha, relativeUrl: "/api/assets/signed/approval-2.html" }],
+    });
+
+    const dom = await renderMailScreen(mailId);
+    await flushMicrotasks();
+
+    const webView = dom.querySelector<WebViewElement>(
+      '[data-webview][aria-label="Approval picker"]',
+    )!;
+    const relay = mountPanelRelay(webView);
+    await relay.pick("Approve Option B");
+
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flushMicrotasks();
+    await updateMail(currentMail);
+    await flushMicrotasks();
+
+    await act(async () => {
+      root!.unmount();
+    });
+    root = null;
+    container?.remove();
+    container = null;
+
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <RegistryContext value={appAtomRegistry}>
+          <AppearancePreferencesProvider>
+            <NavigationContext value={makeTestNavigation()}>
+              <MailUndoNotice openMailKey={null} />
+            </NavigationContext>
+          </AppearancePreferencesProvider>
+        </RegistryContext>,
+      );
+    });
+    await flushMicrotasks();
+
+    const listUndo = container.querySelector<HTMLElement>('[role="button"][aria-label="Undo"]');
+    expect(listUndo).not.toBeNull();
+    await act(async () => {
+      listUndo!.click();
+    });
+    await flushMicrotasks();
+    await updateMail(currentMail);
+    await flushMicrotasks();
+    expect(undoCalls).toEqual([mailId]);
+
+    await act(async () => {
+      root!.unmount();
+    });
+    root = null;
+    container?.remove();
+    container = null;
+
+    const reopenedDom = await renderMailScreen(mailId);
+    await flushMicrotasks();
+
+    const reopenedInput = reopenedDom.querySelector<HTMLInputElement>(
+      '[aria-label="Reply to Underwriting"]',
+    )!;
+    expect(reopenedInput.value).toBe("Approve Option B");
+
+    const reopenedWebView = reopenedDom.querySelector<WebViewElement>(
+      '[data-webview][aria-label="Approval picker"]',
+    )!;
+    const reopenedRelay = mountPanelRelay(reopenedWebView);
+    await reopenedRelay.pick("Approve Option C");
+    expect(reopenedInput.value).toBe("Approve Option C");
+    expect(readMailDraft({ environmentId: ENV, mailId }, currentMail).text).toBe(
+      "Approve Option C",
+    );
   });
 });

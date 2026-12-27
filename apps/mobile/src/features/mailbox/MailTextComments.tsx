@@ -836,7 +836,7 @@ function PassageChoiceSheet(props: {
   const content = (
     <ScrollView
       contentInsetAdjustmentBehavior={embedded ? "never" : "automatic"}
-      keyboardShouldPersistTaps="handled"
+      keyboardShouldPersistTaps="always"
       contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, gap: 12 }}
     >
       <ListSection>
@@ -931,7 +931,7 @@ function CommentEditorSheet(props: {
   const formContent = (
     <ScrollView
       contentInsetAdjustmentBehavior={embedded ? "never" : "automatic"}
-      keyboardShouldPersistTaps="handled"
+      keyboardShouldPersistTaps="always"
       contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, gap: 14 }}
     >
       <View className="flex-row items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">

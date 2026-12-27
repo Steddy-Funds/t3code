@@ -83,8 +83,8 @@ export type OutboxSaid = OutgoingSaid | ReceivedSaid;
 export const inConversation = (each: OutboxSaid) =>
   each.by === "user" || each.seq !== null || each.message.deliverAt === undefined;
 
-export const waitingReplyOf = (said: ReadonlyArray<OutboxSaid>) => {
-  const last = said.reduce<OutgoingSaid | undefined>(
+export const lastAgentMessage = (said: ReadonlyArray<OutboxSaid>) =>
+  said.reduce<OutgoingSaid | undefined>(
     (latest, each) =>
       each.by === "agent" &&
       each.refusedAt === null &&
@@ -93,6 +93,9 @@ export const waitingReplyOf = (said: ReadonlyArray<OutboxSaid>) => {
         : latest,
     undefined,
   );
+
+export const waitingReplyOf = (said: ReadonlyArray<OutboxSaid>) => {
+  const last = lastAgentMessage(said);
   return last !== undefined &&
     last.seq === null &&
     last.disposition !== "cancelled" &&
@@ -708,7 +711,8 @@ const make = Effect.gen(function* () {
           ), 0) AS "after",
           json_extract(mail.closing_json, '$.closedAt') AS "closedAt",
           (SELECT said.message_id FROM mailbox_outbox_message said
-            WHERE said.mail_id = mail.mail_id AND said.disposition = 'waiting'
+            WHERE said.mail_id = mail.mail_id AND (said.disposition = 'waiting'
+              OR (said.disposition = 'cancelled' AND said.delivered_at IS NULL))
             ORDER BY said.position LIMIT 1) AS "waitingReplyId"
         FROM mailbox_outbox mail
         WHERE mail.mailbox = ${mailbox} AND mail.delivered_at IS NOT NULL AND mail.lost_at IS NULL
@@ -737,10 +741,12 @@ const make = Effect.gen(function* () {
           const { id, seq, postedAt } = settledReply;
           yield* sql`
             UPDATE mailbox_outbox_message SET seq = ${seq},
+              delivered_at = COALESCE(delivered_at, ${now}),
               disposition = ${seq === null ? "cancelled" : null},
               message_json = CASE WHEN ${postedAt ?? null} IS NOT NULL
                 THEN json_set(message_json, '$.at', ${postedAt ?? null}) ELSE message_json END
-            WHERE mail_id = ${mailId} AND message_id = ${id} AND disposition = 'waiting'
+            WHERE mail_id = ${mailId} AND message_id = ${id}
+              AND (disposition = 'waiting' OR (disposition = 'cancelled' AND delivered_at IS NULL))
           `;
         }
         if (closing?.outcome === "returned") {

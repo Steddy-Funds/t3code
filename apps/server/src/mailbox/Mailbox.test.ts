@@ -933,6 +933,28 @@ describe("a reply that waits at the mailbox", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect.each(["done", "answered"] as const)(
+    "Undo restores a delay if a timed reply came back while %s could still be undone",
+    (outcome) =>
+      Effect.gen(function* () {
+        const { mailbox, arrivals } = yield* started;
+        yield* arrivals.deliver({ envelope: envelopeOf(), key, arrivedOver: overLink });
+        yield* untilMailIs(mailbox, "open");
+        yield* mailbox.delay({ mailIds: [mailId], until: at("11:00:00") });
+        yield* arrivals.writeBack(later("later", "10:00:05"));
+        if (outcome === "done") yield* mailbox.done(done);
+        else yield* mailbox.reply(answer);
+        yield* TestClock.adjust("5 seconds");
+        yield* untilMailIs(mailbox, "open");
+        yield* mailbox.undo(undone(outcome === "done" ? null : "answer"));
+        const detail = yield* mailbox.get({ mailId });
+        assert.deepStrictEqual(detail.status, { state: "delayed", until: at("11:00:00") });
+        assert.strictEqual(detail.messages.at(-1)?.id, messageIdOf("later"));
+        yield* setTime("11:00:00");
+        yield* untilMailIs(mailbox, "open");
+      }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("only brings back the current reply early, even after Done", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals } = yield* started;
@@ -954,7 +976,7 @@ describe("a reply that waits at the mailbox", () => {
       const detail = yield* mailbox.get({ mailId });
       assert.strictEqual(detail.messages.length, 2);
       assert.deepInclude(detail.messages[1], { id: messageIdOf("new"), at: at("10:00:20") });
-      assert.strictEqual(yield* queued, 2);
+      assert.strictEqual(yield* queued, 1);
     }).pipe(Effect.provide(layerMachine)),
   );
 
@@ -974,6 +996,10 @@ describe("a reply that waits at the mailbox", () => {
           outcome,
           cancelledReplyId: request.message.id,
         });
+        assert.deepStrictEqual(
+          yield* arrivals.withdraw({ mailId, key, waitingReplyId: request.message.id }),
+          { outcome, cancelledReplyId: request.message.id },
+        );
         yield* TestClock.adjust("1 hour");
         const detail = yield* mailbox.get({ mailId });
         assert.deepInclude(detail.status, { state: "closed", outcome });
@@ -1005,7 +1031,7 @@ describe("a reply that waits at the mailbox", () => {
         id: messageIdOf("first"),
         seq: null,
       });
-      assert.strictEqual(yield* queued, 2);
+      assert.strictEqual(yield* queued, 3);
     }).pipe(Effect.provide(layerMachine)),
   );
 
@@ -1034,7 +1060,8 @@ describe("a reply that waits at the mailbox", () => {
         assert.strictEqual(back.status.state, "open");
         assert.strictEqual(back.messages.length, 2);
         assert.strictEqual(back.waitingReply, undefined);
-        assert.strictEqual(yield* queued, 2);
+        assert.strictEqual(back.queuedAt, at("11:00:00"));
+        assert.strictEqual(yield* queued, delayFirst ? 3 : 2);
       }).pipe(Effect.provide(layerMachine)),
   );
 });

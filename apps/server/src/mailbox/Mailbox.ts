@@ -40,7 +40,6 @@ import {
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -255,10 +254,8 @@ const make = Effect.gen(function* () {
       };
     }).pipe(store.read("mailbox.changes"));
     for (const iconId of Object.keys(newIcons)) sentIcons.add(iconId);
-    const [mails, closedWithWaitingReply] = Arr.partition(
-      all,
-      ({ status }) => status.state === "closed",
-    );
+    const mails = all.filter(({ status }) => status.state !== "closed");
+    const closedWithWaitingReply = all.filter(({ status }) => status.state === "closed");
     const counted = (state: MailboxSnapshot["mails"][number]["status"]["state"]) =>
       mails.filter(({ status }) => status.state === state).length;
     return {
@@ -466,7 +463,7 @@ const make = Effect.gen(function* () {
     const record = yield* shown(mailId, now);
     if (waitingReplyId !== undefined && until === null) {
       if (record.waitingReply?.id === waitingReplyId) {
-        yield* store.postReply(record, record.waitingReply, now);
+        yield* store.postReply(record, record.waitingReply, now, { announces: false });
       }
       return;
     }
@@ -538,6 +535,12 @@ const make = Effect.gen(function* () {
 
   const undoDone = Effect.fn("Mailbox.undoDone")(function* (record: MailRecord, now: IsoDateTime) {
     const { id: mailId, standing } = record;
+    if (standing.state === "open" && standing.undoDelay?.by === null) {
+      const { until, undoUntil } = standing.undoDelay;
+      if (undoUntil <= now) return yield* new MailUndoTooLateError({ mailId });
+      yield* store.update(record, { standing: { state: "delayed", until } }, now);
+      return yield* store.event(mailId, "undone", now);
+    }
     const doneUnder = (each: StoredStanding): boolean =>
       each.state === "held"
         ? each.outcome === "done" || doneUnder(each.before)
@@ -565,11 +568,13 @@ const make = Effect.gen(function* () {
     const doneSince = standing.state === "held" && standing.outcome === "done";
     if (!isNewest || doneSince) return yield* new MailUndoNotNewestError({ mailId });
     const undone = yield* store.markUndone(record, messageId, now);
-    yield* store.update(
-      undone,
-      standing.state === "held" && standing.by === messageId ? { standing: standing.before } : {},
-      now,
-    );
+    const before =
+      standing.state === "held" && standing.by === messageId
+        ? standing.before
+        : standing.state === "open" && standing.undoDelay?.by === messageId
+          ? ({ state: "delayed", until: standing.undoDelay.until } as const)
+          : standing;
+    yield* store.update(undone, { standing: before }, now);
     if ((yield* store.draft(mailId)) === null) {
       yield* store.putDraft(mailId, draftWithoutClick(said.message.reply, now));
     }

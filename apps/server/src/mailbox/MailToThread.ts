@@ -44,7 +44,7 @@ const answersUnknownMessage = (
         each.by === "agent" &&
         each.seq === null &&
         each.refusedAt === null &&
-        each.disposition !== "cancelled",
+        (each.disposition !== "cancelled" || each.deliveredAt === null),
     )
   );
 };

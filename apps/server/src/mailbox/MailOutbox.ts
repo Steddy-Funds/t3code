@@ -461,11 +461,19 @@ const make = Effect.gen(function* () {
     mailId: MailId,
     why: Pick<MailWithdrawRequest, "reason">,
   ) {
-    const atMailbox = Effect.fnUntraced(function* (mail: OutboxStore.OutgoingMail) {
+    const atMailbox = Effect.fnUntraced(function* (
+      mail: OutboxStore.OutgoingMail,
+      waitingReplyId?: MailMessageId,
+    ) {
       const { mailbox, key, deliveredAt } = mail;
       return yield* carriers
         .to(mailbox)
-        .withdraw({ mailId, key, ...why })
+        .withdraw({
+          mailId,
+          key,
+          ...why,
+          ...(waitingReplyId === undefined ? {} : { waitingReplyId }),
+        })
         .pipe(
           Effect.catchTags({
             MailRefusedError: ({ refused }) =>
@@ -478,10 +486,13 @@ const make = Effect.gen(function* () {
         );
     });
     return yield* Effect.gen(function* () {
-      const { mail, waiting } = yield* Effect.all({
+      const { mail, said } = yield* Effect.all({
         mail: own(caller, mailId),
-        waiting: store.said(mailId).pipe(Effect.map(OutboxStore.waitingReplyOf)),
+        said: store.said(mailId),
       }).pipe(store.read("outbox.withdraw"));
+      const last = OutboxStore.lastAgentMessage(said);
+      if (last?.disposition === "cancelled" && mail.closing?.outcome !== "returned") return last.id;
+      const waiting = OutboxStore.waitingReplyOf(said);
       if (mail.closing?.outcome === "withdrawn") return;
       if (mail.closing !== null && waiting === undefined) {
         return yield* new MailAlreadyClosedError({ mailId, outcome: mail.closing.outcome });
@@ -489,7 +500,7 @@ const make = Effect.gen(function* () {
       const { outcome, cancelledReplyId } =
         mail.attemptedAt === null
           ? { outcome: "withdrawn" as const, cancelledReplyId: undefined }
-          : yield* atMailbox(mail);
+          : yield* atMailbox(mail, waiting?.id);
       const cancelled = cancelledReplyId ?? (waiting?.atMailbox === false ? waiting.id : undefined);
       if (outcome !== "withdrawn" && cancelled === undefined) {
         return yield* new MailAlreadyClosedError({ mailId, outcome });

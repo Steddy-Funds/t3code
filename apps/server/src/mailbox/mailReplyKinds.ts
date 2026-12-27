@@ -7,11 +7,13 @@ import {
   type MailReply,
   type MailReplyDraft,
   mailReplyHasWords,
+  type MailReplyInput,
   type MailReplyKind,
   type MailSaveDraftResult,
   type MailUserMessage,
   withoutPrediction,
 } from "@t3tools/contracts";
+import { replyForSender } from "@t3tools/shared/mailReplySignedText";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -34,15 +36,17 @@ import {
 } from "./mailRecord.ts";
 import type { HeldStanding, StoredStanding } from "./mailStanding.ts";
 import { MailStore } from "./MailStore.ts";
-import { replyForSender } from "./policyAnswer.ts";
 
 export const UNDO_TIME = Duration.seconds(10);
 
 export const sameSubmittedReply = (
   known: UserSaid,
-  { reply, kind }: Pick<MailUserMessage, "reply" | "kind">,
+  { lastSeen, reply, kind, signature, policySignature }: MailReplyInput["mails"][number],
 ) =>
+  known.message.lastSeen === lastSeen &&
   Equal.equals(known.message.reply, reply) &&
+  Equal.equals(known.message.signature, signature) &&
+  Equal.equals(known.message.policySignature, policySignature) &&
   Equal.equals(known.submittedKind ?? known.message.kind, kind);
 
 const answered = (

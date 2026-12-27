@@ -1,3 +1,7 @@
+import {
+  isMessageSigningFailedError,
+  extractSignedOnlyRejection,
+} from "@t3tools/client-runtime/signed-message-ui";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { shouldRetryThreadOutboxDelivery } from "@t3tools/client-runtime/state/thread-outbox";
 import {
@@ -133,7 +137,12 @@ export function fireQueueFailure(
   connected: boolean,
   resolve: M,
 ): FireQueueItem {
-  if (!isFireError(error) && (!connected || shouldRetryThreadOutboxDelivery(error))) {
+  if (
+    !isFireError(error) &&
+    !isMessageSigningFailedError(error) &&
+    !extractSignedOnlyRejection(error) &&
+    (!connected || shouldRetryThreadOutboxDelivery(error))
+  ) {
     return { ...item, status: "pending" };
   }
   return {

@@ -104,9 +104,16 @@ function useQueueWhileReading(
       ((current.status.state === "held" || current.status.state === "closed") &&
         current.status.outcome === "answered"))
   ) {
+    const waitingForSignature =
+      late.delivery.reached === "not_yet" && late.delivery.waits?.reason === "signed_only";
     return mailQueue([
       ...view.mails,
-      { ...(current ?? data), status: { state: "open", waitingOnAgent: late.at } },
+      {
+        ...(current ?? data),
+        status: waitingForSignature
+          ? { state: "open" }
+          : { state: "open", waitingOnAgent: late.at },
+      },
     ]);
   }
   return mailQueue(view.mails);

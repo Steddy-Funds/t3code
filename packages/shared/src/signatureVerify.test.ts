@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 
 import {
   EnvironmentId,
+  MailId,
+  MailMessageId,
   MessageId,
   ThreadId,
   messageStanding,
@@ -23,6 +25,7 @@ import {
 } from "./signatureVerify.testkit.ts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { buildMailReplyStatement } from "./mailReplySignedText.ts";
 import { buildSignedBytes, signedBlock } from "./signedText.ts";
 import {
   computeRosterFromLog,
@@ -811,6 +814,49 @@ describe("A9: bidirectional interoperability between openpgp and stock gpg", () 
           },
         ])
       ).snapshot;
+
+      const mail = buildMailReplyStatement({
+        scope: "sender",
+        mailId: MailId.make("22222222-2222-4222-8222-222222222222"),
+        lastSeen: 1,
+        title: "Confirm",
+        messages: [
+          {
+            id: MailMessageId.make("22222222-2222-4222-8222-222222222222"),
+            by: "agent",
+            seq: 1,
+            at: makeStatement().date,
+            body: "Go ahead?",
+            files: [],
+          },
+        ],
+        reply: {
+          text: "- yes  \r\n" + "🍃".repeat(5500) + "   ",
+          answers: {},
+          comments: [],
+          files: [],
+        },
+        signers: ["github:openpgp-user"],
+        to: makeStatement().to,
+        date: makeStatement().date,
+        messageId: MailMessageId.make("11111111-1111-4111-8111-111111111111"),
+      });
+      const mailProof = {
+        ...mail,
+        armored: await signBytesWithOpenPgp(
+          buildSignedBytes(mail.statement, mail.text),
+          openpgpKey.privateKey,
+          mail.statement.date,
+        ),
+      };
+      for (const format of ["sig", "gpg"] as const) {
+        const rendered = signedBlock.render(mailProof, format);
+        if (format === "gpg") expect(runGpg(["--verify"], rendered).status).toBe(0);
+        const parsed = signedBlock.parse(rendered)!;
+        expect((await verifyMessageSignature(parsed, parsed.words, roster)).verdict.is).toBe(
+          "valid",
+        );
+      }
 
       const vectors: ReadonlyArray<{
         readonly name: string;

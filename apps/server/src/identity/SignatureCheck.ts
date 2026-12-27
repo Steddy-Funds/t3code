@@ -46,6 +46,7 @@ export interface SignatureCheckContext {
   readonly previousDate?: IsoDateTime;
   readonly sentAt?: IsoDateTime;
   readonly checkReplay?: boolean;
+  readonly pendingAdmission?: boolean;
 }
 
 export type MessageSignatureAttachCommand = Extract<
@@ -361,8 +362,10 @@ const make = Effect.gen(function* () {
             statement_json = excluded.statement_json, armored = excluded.armored, text = excluded.text,
             context_json = excluded.context_json, fingerprint = excluded.fingerprint,
             checked_at = excluded.checked_at, verified_at = excluded.verified_at,
-            verdict_is = CASE WHEN verdict_is = 'unknown_key' THEN verdict_is ELSE excluded.verdict_is END,
-            verdict_json = CASE WHEN verdict_is = 'unknown_key' THEN verdict_json ELSE excluded.verdict_json END
+            verdict_is = CASE WHEN verdict_is = 'unknown_key' AND ${context?.pendingAdmission ? 0 : 1}
+              THEN verdict_is ELSE excluded.verdict_is END,
+            verdict_json = CASE WHEN verdict_is = 'unknown_key' AND ${context?.pendingAdmission ? 0 : 1}
+              THEN verdict_json ELSE excluded.verdict_json END
           WHERE verified_at IS NULL
           ON CONFLICT DO NOTHING
           RETURNING signature_hash
@@ -475,6 +478,7 @@ const make = Effect.gen(function* () {
           signature: {
             statement,
             armored: row.armored,
+            ...(statement.kind === "mail-reply" ? { signedText: row.text } : {}),
             checkedAt,
             fingerprint: verified.fingerprint,
             verdict: verified.verdict,

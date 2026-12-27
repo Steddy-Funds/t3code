@@ -1,5 +1,7 @@
+import type { MailReplyToSign } from "@t3tools/client-runtime/operations";
+import { isMessageSigningFailedError } from "@t3tools/client-runtime/signed-message-ui";
 import type { Marked } from "@t3tools/client-runtime/errors";
-import { errorI18nMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage, errorI18nMessage } from "@t3tools/client-runtime/errors";
 import { isPolicyOnlyReply, picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
 import type { MailboxView } from "@t3tools/client-runtime/state/mailbox";
 import type { MailMessages } from "@t3tools/client-runtime/state/mailReply";
@@ -20,7 +22,8 @@ import {
   MailMessageId,
   mailOpenAsks,
   MailReply,
-  MailReplyKind,
+  MailReplyInput,
+  type MailReplyKind,
   mailReplyProblem,
   type MailSurface,
 } from "@t3tools/contracts";
@@ -28,7 +31,7 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import { create } from "zustand";
 
 import { isElectron } from "~/env";
@@ -313,13 +316,7 @@ export const useWasSentHere = (id: string | null): boolean =>
 const sendsHere = (id: string) =>
   useSentHere.setState(({ ids }) => ({ ids: new Set([...ids, id]) }));
 
-const OneMail = Schema.Struct({
-  mailId: MailId,
-  messageId: MailMessageId,
-  lastSeen: Schema.Number,
-  reply: MailReply,
-  kind: Schema.optionalKey(MailReplyKind),
-});
+const OneMail = MailReplyInput.fields.mails.value;
 type OneMail = typeof OneMail.Type;
 
 const TypedMail = Schema.Struct({
@@ -400,6 +397,7 @@ export const isAnyMailSending = (
 
 export type MailSendResult =
   | { readonly state: "sent"; readonly staysOpen?: boolean }
+  | { readonly state: "signing_failed"; readonly message: string }
   | { readonly state: "sending" }
   | { readonly state: "moved_on"; readonly mailId: MailId | null; readonly newest: number }
   | { readonly state: "unclear"; readonly what: "reply" | "done" }
@@ -504,7 +502,9 @@ export function sendMailBatch({
   entries,
   bundleId,
   label,
+  sendUnsigned = false,
 }: {
+  readonly sendUnsigned?: boolean;
   readonly environmentId: EnvironmentId;
   readonly entries: ReadonlyArray<MailBatchEntry>;
   readonly bundleId?: string;
@@ -603,7 +603,7 @@ export function sendMailBatch({
       }
     }
 
-    const mails: Array<OneMail> = [];
+    const prepared: Array<MailReplyToSign> = [];
     for (const { mail, lastSeen, reply, kind } of entries) {
       const withCopies = await withMarkedCopies({
         environmentId,
@@ -615,8 +615,8 @@ export function sendMailBatch({
       if (problem !== null) {
         return { state: "refused", mailId: mail.id, why: problem };
       }
-      mails.push({
-        mailId: mail.id,
+      prepared.push({
+        mail,
         messageId: MailMessageId.make(randomUUID()),
         lastSeen,
         reply: withCopies,
@@ -624,6 +624,27 @@ export function sendMailBatch({
       });
     }
 
+    let mails: ReadonlyArray<OneMail>;
+    if (sendUnsigned) {
+      mails = prepared.map(({ mail, ...entry }) => ({ ...entry, mailId: mail.id }));
+    } else {
+      const signed = await runAtomCommand(
+        appAtomRegistry,
+        mailboxEnvironment.signReplies,
+        { environmentId, input: prepared },
+        { reportFailure: false },
+      );
+      if (signed._tag === "Failure") {
+        const error = squashAtomCommandFailure(signed);
+        return isMessageSigningFailedError(error)
+          ? {
+              state: "signing_failed",
+              message: errorDisplayMessage(error, await getMessages()) ?? error.message,
+            }
+          : refusal(error);
+      }
+      mails = signed.value;
+    }
     for (const { messageId } of mails) sendsHere(messageId);
     unclearSendsV2.write(key, { typed, mails });
     if (isSingleMail) unclearSendsV1.write(key, null);
@@ -638,9 +659,11 @@ export const sendMailReply = (
   mail: MailDetail,
   lastSeen: number,
   typed: MailReply,
-  kind?: MailReplyKind,
+  kind: MailReplyKind | undefined,
+  sendUnsigned = false,
 ): Promise<MailSendResult> =>
   sendMailBatch({
+    sendUnsigned,
     environmentId: ref.environmentId,
     entries: [{ mail, lastSeen, reply: typed, ...(kind === undefined ? {} : { kind }) }],
   });

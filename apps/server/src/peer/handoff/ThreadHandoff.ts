@@ -547,10 +547,11 @@ const make = Effect.gen(function* () {
                   (!message.signature && message.text.trim() === "")
                 )
                   continue;
+                const text = message.signature?.signedText ?? message.text;
                 const imported = {
                   role: message.role === "user" ? ("user" as const) : ("assistant" as const),
-                  text: message.text.slice(0, 200_000),
-                  ...(message.role === "user" && message.signature && message.text.length <= 200_000
+                  text: text.slice(0, 200_000),
+                  ...(message.role === "user" && message.signature && text.length <= 200_000
                     ? {
                         signature: {
                           statement: message.signature.statement,

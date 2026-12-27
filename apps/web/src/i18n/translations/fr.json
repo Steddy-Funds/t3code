@@ -22422,6 +22422,7 @@
   "d6098471463b3107": "C’est trop long pour un seul message. Envoyez-le en deux fois.",
   "a342226d493ca101": "Ce serveur n’accepte pas les fichiers.",
   "d1a544b5c08bbcdd": "Ce fichier est vide.",
+  "3051da625c571e9f": "Le fichier a été modifié avant de pouvoir être signé.",
   "9f08d187cf69c56d": [["agent"], " a écrit en premier"],
   "b82ebee3ef6fbd2b": "Rien n’a été envoyé. Lisez le nouveau message, puis renvoyez.",
   "7e853af046707486": "Connexion perdue pendant l’envoi",

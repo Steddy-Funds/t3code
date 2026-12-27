@@ -42,7 +42,7 @@ import { screenerChatOf } from "./mailScreenerChat.ts";
 import { MailboxAwayError } from "./mailCarrier.ts";
 import * as MailScreener from "./MailScreener.ts";
 import type { MailVerdict, QuestionOfPolicyAgent } from "./MailScreening.ts";
-import { replyForPolicyAgent } from "./policyAnswer.ts";
+import { replyForPolicyAgent } from "@t3tools/shared/mailReplySignedText";
 
 const policyThreadId = ThreadId.make("thread-policy");
 const chat = screenerChatOf(mailId);

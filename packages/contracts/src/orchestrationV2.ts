@@ -897,6 +897,10 @@ function signatureNote(
       : "[T3 Code: unsigned, signed with a key nobody here has added.]";
   const signer = `${key.person}${key.github.length ? ` (GitHub ${key.github.join(", ")})` : ""}`;
   const notes = [`signed by ${key.role === "person" ? "" : `${key.role} `}${signer}.`];
+  if (statement.kind === "mail-reply")
+    notes.push(
+      "The signature covers the user's mail reply. T3 Code added the surrounding instructions and mail context.",
+    );
   if (statement.kind === "confirm")
     notes.push(`Sent ${statement.sent}, signed later on ${statement.date}.`);
   if (key.removedAt) notes.push(`The key was removed on ${key.removedAt}.`);

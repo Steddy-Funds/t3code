@@ -101,7 +101,7 @@ import {
 import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
-import { replyForPolicyAgent, replyForSender } from "./policyAnswer.ts";
+import { replyForPolicyAgent, replyForSender } from "@t3tools/shared/mailReplySignedText";
 
 const WRITER_TIME = Duration.seconds(90);
 const WAKE_TIME = Duration.seconds(30);
@@ -341,7 +341,7 @@ const make = Effect.gen(function* () {
       readonly bundleId: string | null;
     },
   ) {
-    const { mailId, messageId, lastSeen, reply, kind } = input;
+    const { mailId, messageId, lastSeen, reply, kind, signature, policySignature } = input;
     const record = yield* shown(mailId, now);
     const known = userSaidWith(record, messageId);
     if (known !== undefined && sameSubmittedReply(known, input)) {
@@ -397,6 +397,8 @@ const make = Effect.gen(function* () {
       by: "user",
       lastSeen,
       ...sentFrom,
+      ...(signature === undefined ? {} : { signature }),
+      ...(policySignature === undefined ? {} : { policySignature }),
       reply,
       ...(kind === undefined ? {} : { kind }),
     };

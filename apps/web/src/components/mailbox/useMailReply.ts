@@ -25,6 +25,7 @@ import {
   type MailReply,
   type MailReplyKind,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -203,6 +204,18 @@ export function useMailReply(
       });
     }
   };
+  const [failed, setFailed] = useState<{
+    readonly message: string;
+    readonly seen: number;
+    readonly chip: MailChip | undefined;
+    readonly draft: MailReply;
+  } | null>(null);
+  if (
+    failed &&
+    (uploads.length > 0 || failed.seen !== seen || !Equal.equals(failed.draft, reply))
+  ) {
+    setFailed(null);
+  }
   const voiceGroup = mailReplyVoiceOwnerKey(ref.environmentId, mail);
   const voiceSendPending = useIsVoiceSendPending(voiceGroup);
   const externalDraftVersion = useExternalMailDraftVersion(ref);
@@ -253,6 +266,7 @@ export function useMailReply(
       chip?: MailChip,
       snapshot?: MailSendSnapshot,
       spoken?: SpokenSubmission,
+      retry?: { draft: MailReply; unsigned: boolean },
     ) => {
       if (!isMountedRef.current) {
         toastLeftBeforeSending({ title: mail.title, areWordsKept: true });
@@ -266,15 +280,13 @@ export function useMailReply(
         return;
       }
       waitingSendRef.current = null;
-      const base =
-        snapshot?.reply ??
-        (() => {
-          const { action: _ignoredAction, ...latest } = openMailReply(
-            readMailDraft(ref, mail),
-            answerableQuestions,
-          );
-          return latest;
-        })();
+      const current = openMailReply(readMailDraft(ref, mail), answerableQuestions);
+      if (retry && !Equal.equals(current, retry.draft)) {
+        setFailed(null);
+        return;
+      }
+      const { action: _ignoredAction, ...latest } = current;
+      const base = snapshot?.reply ?? latest;
       let merged: MailReply;
       if (snapshot === undefined || spoken === undefined) {
         merged = { ...base, text };
@@ -297,11 +309,29 @@ export function useMailReply(
       const sendKind =
         mailKindAtSend(ref, mail, merged, snapshot?.kind) ??
         (chip ? mailKindAtSend(ref, mail, typed) : undefined);
-      settle(await sendMailReply(ref, mail, seen, typed, sendKind));
+      setFailed(null);
+      const result = await sendMailReply(ref, mail, seen, typed, sendKind, retry?.unsigned);
+      if (result.state === "signing_failed") {
+        if (snapshot?.kind?.by === "user") restoreMailDraftKind(ref, snapshot.kind);
+        setFailed({ message: result.message, seen, chip, draft: { ...current, ...merged } });
+        return;
+      }
+      settle(result);
     },
   );
 
   return {
+    signing: {
+      error: failed?.message,
+      retry: (unsigned: boolean) => {
+        if (failed)
+          void send(reply.text, failed.seen, failed.chip, undefined, undefined, {
+            draft: failed.draft,
+            unsigned,
+          });
+      },
+      dismiss: () => setFailed(null),
+    },
     mailRef: ref,
     mail,
     agent,

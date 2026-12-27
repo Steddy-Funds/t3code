@@ -56,7 +56,7 @@ import {
   StoredStanding,
   wakesAt,
 } from "./mailStanding.ts";
-import { replyForSender } from "./policyAnswer.ts";
+import { replyForSender } from "@t3tools/shared/mailReplySignedText";
 import { makePolicyQuestionRows, type PolicyQuestionRows } from "./policyQuestionRows.ts";
 
 const MailRow = Schema.Struct({
@@ -286,6 +286,7 @@ export class MailStore extends Context.Service<
       readonly answers: (
         asks: ReadonlyArray<MailAsk>,
         now: IsoDateTime,
+        takesSignatures?: boolean,
       ) => Rows<Pick<MailAnswersResponse, "mails" | "notFound">>;
       readonly markHandedOut: (
         messages: ReadonlyArray<MailMessageId>,
@@ -829,7 +830,9 @@ const make = Effect.gen(function* () {
       return {
         ...record,
         said: record.said.map((said) =>
-          said.by === "user" && said.message.id === messageId ? { ...said, arrival } : said,
+          said.by === "user" && said.message.id === messageId
+            ? { ...said, arrival, wait: null }
+            : said,
         ),
       };
     }),
@@ -957,7 +960,7 @@ const make = Effect.gen(function* () {
       yield* sql`DELETE FROM mailbox_notice WHERE event_id = ${eventId}`;
     }),
 
-    answers: Effect.fn("MailStore.answers")(function* (asks, now) {
+    answers: Effect.fn("MailStore.answers")(function* (asks, now, takesSignatures) {
       const asked = yield* jsonOf.asks(asks);
       const mails = yield* sql`
         SELECT mail.mail_id AS "id", mail.key_hash AS "keyHash", mail.standing_json AS "standing",
@@ -999,11 +1002,16 @@ const make = Effect.gen(function* () {
         mails: known.flatMap(
           ({ id, standing, summarized, closedAt, settledId, settledSeq, postedAt }) => {
             const news = messages.filter(({ mailId }) => mailId === id);
-            const held = news.findIndex(({ deliverAfter }) => deliverAfter > now);
+            const held = news.findIndex(
+              ({ deliverAfter, message }) =>
+                deliverAfter > now || (takesSignatures !== true && message.signature !== undefined),
+            );
             const ready = (held === -1 ? news : news.slice(0, held)).flatMap(
               ({ message, policyQuestionId }) => {
                 const reply = replyForSender(message.reply, policyQuestionId);
-                return reply === null ? [] : [{ ...message, reply }];
+                if (reply === null) return [];
+                const { policySignature: _, ...forSender } = message;
+                return [{ ...forSender, reply }];
               },
             );
             const closing = closingKnownToSender(settledAt(standing, now));

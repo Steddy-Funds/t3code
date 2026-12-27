@@ -1,3 +1,4 @@
+import { MailSigningBanner } from "../MailSigningBanner";
 import { useAtomValue } from "@effect/atom-react";
 import { mailCommentPlace } from "@t3tools/client-runtime/mail-pins";
 import type { MailIcons } from "@t3tools/client-runtime/state/mailbox";
@@ -289,6 +290,11 @@ export function MailBundleComposer({
       {control.comments.length > 0 ? null : questionCount}
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
+          <MailSigningBanner
+            environmentId={control.environmentId}
+            mails={control.rows.flatMap(({ detail }) => (detail ? [detail] : []))}
+            signing={control.signing}
+          />
           <BundleCommentStrip control={control}>{questionCount}</BundleCommentStrip>
           <div className={composerMainSurfaceClassName()}>
             <form

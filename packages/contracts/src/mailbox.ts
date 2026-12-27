@@ -50,6 +50,7 @@ import {
 } from "./mailReply.ts";
 import { OrchestrationV2UserInputQuestion } from "./orchestrationV2.ts";
 import { ProjectIconOverride } from "./project.ts";
+import { SignedMessageSubmission, SignedOnlyRejection } from "./signedMessage.ts";
 
 const MAIL_BODY_MAX_CHARS = 200_000;
 export const MAIL_ICON_MAX_BYTES = 32 * 1024;
@@ -589,6 +590,7 @@ export type MailArrival = typeof MailArrival.Type;
 
 export const MailWait = Schema.Struct({
   reason: Schema.Literals(["link_access", "signed_only"]),
+  signedOnly: Schema.optionalKey(SignedOnlyRejection),
   thread: ScopedThreadRef,
 });
 export type MailWait = typeof MailWait.Type;
@@ -626,7 +628,13 @@ export const MailReplyKind = Schema.Struct({
 });
 export type MailReplyKind = typeof MailReplyKind.Type;
 
+const replySignatures = {
+  signature: Schema.optionalKey(SignedMessageSubmission),
+  policySignature: Schema.optionalKey(SignedMessageSubmission),
+};
+
 const userMessageFields = {
+  ...replySignatures,
   ...messageFields,
   by: Schema.Literal("user"),
   lastSeen: MailSeq,
@@ -900,6 +908,9 @@ export const MailDetail = Schema.Struct({
   supportsReplyKind: Schema.optionalKey(Schema.Literal(true)),
   icon: ForwardCompatibleOptional(MailProjectIcon),
   originalTitle: Schema.String,
+  policyTarget: Schema.optionalKey(
+    Schema.Struct({ questionId: MailQuestionId, threadId: ThreadId }),
+  ),
   written: Schema.NullOr(MailWritten),
   questions: Schema.Array(OpenMailQuestion),
   combined: Schema.Array(MailCombinedAnswer),
@@ -1003,6 +1014,7 @@ export const MailReplyInput = Schema.Struct({
       lastSeen: MailSeq,
       reply: MailReply,
       kind: Schema.optionalKey(MailReplyKind),
+      ...replySignatures,
     }),
   ).check(
     Schema.makeFilter((mails: ReadonlyArray<{ readonly mailId: MailId }>) => {
@@ -1305,6 +1317,7 @@ export const MailFileQuery = Schema.Struct({
 export type MailFileQuery = typeof MailFileQuery.Type;
 
 export const MailAnswersRequest = Schema.Struct({
+  takesSignatures: Schema.optionalKey(Schema.Boolean),
   asks: Schema.Array(
     Schema.Struct({
       ...MailAndKey.fields,

@@ -32,6 +32,7 @@ import {
   type ThreadId,
   withoutPrediction,
 } from "@t3tools/contracts";
+import { replyForSender, saysNothing } from "@t3tools/shared/mailReplySignedText";
 import * as Schema from "effect/Schema";
 
 import {
@@ -41,7 +42,6 @@ import {
   type StoredStanding,
   withIncoming,
 } from "./mailStanding.ts";
-import { replyForSender, saysNothing } from "./policyAnswer.ts";
 
 export interface AgentSaid {
   readonly by: "agent";
@@ -221,6 +221,7 @@ export const waitingOnAgent = ({
   return last?.by === "user" &&
     last.message.kind?.is === "chat" &&
     last.message.bundle === undefined &&
+    last.wait?.reason !== "signed_only" &&
     !(last.arrival?.reached === "nobody" && last.arrival.reason === "thread_deleted") &&
     last.arrival?.reached !== "moved_thread"
     ? last.message.at
@@ -369,6 +370,14 @@ export const mailDetailOf = (
     supportsReplyKind: true,
     ...(icon === undefined ? {} : { icon }),
     originalTitle: title,
+    ...(record.policyQuestion === null
+      ? {}
+      : {
+          policyTarget: {
+            threadId: record.policyQuestion.askedBy,
+            questionId: record.policyQuestion.question.id,
+          },
+        }),
     written,
     questions: asks.questions.map(withoutPrediction),
     combined: asks.combined,

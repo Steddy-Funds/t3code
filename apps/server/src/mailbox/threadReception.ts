@@ -4,6 +4,7 @@ import {
   type MailboxStorageError,
   type MailUserMessage,
   type MailWait,
+  type SignedMessageSubmission,
   MessageId,
   OrchestrationV2DispatchCommandResult,
   type OrchestrationV2ThreadShell,
@@ -11,6 +12,7 @@ import {
   OrchestratorMcpThreadSendResult,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { signedBlock } from "@t3tools/shared/signedText";
 import * as Context from "effect/Context";
 import type * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -25,6 +27,7 @@ import type * as IdentityRoster from "../identity/IdentityRoster.ts";
 import type * as Overrides from "../identity/Overrides.ts";
 import type * as SignatureCheck from "../identity/SignatureCheck.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import type { QuickActionClick } from "../orchestration-v2/QuickActions.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
@@ -32,6 +35,11 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import type * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { MAIL_REPLY_ID, type MailReplyMessage } from "./mailReplyMessage.ts";
+
+interface SignedReply {
+  readonly signature: SignedMessageSubmission;
+  readonly expected: ThreadMessageIntake.MailReplySignatureExpectation;
+}
 
 export type NoteWait = (wait: MailWait) => Effect.Effect<void, MailboxStorageError>;
 
@@ -137,7 +145,8 @@ export const makeThreadReception = Effect.gen(function* () {
       surface,
       message: { text, typedLength, records },
       attachments = [],
-      quickActionClick = null,
+      claimClick,
+      signed,
       noteWait,
     }: {
       readonly commandId: CommandId;
@@ -145,7 +154,8 @@ export const makeThreadReception = Effect.gen(function* () {
       readonly surface: MailUserMessage["surface"];
       readonly message: MailReplyMessage;
       readonly attachments?: ReadonlyArray<ChatAttachment>;
-      readonly quickActionClick?: QuickActionClick | null;
+      readonly claimClick?: Effect.Effect<QuickActionClick | null, MailboxStorageError>;
+      readonly signed?: SignedReply | undefined;
       readonly noteWait: NoteWait;
     },
   ) {
@@ -154,7 +164,28 @@ export const makeThreadReception = Effect.gen(function* () {
       ThreadManagementService.ThreadManagementService,
       {
         ...threads,
-        dispatch: (command) => Effect.andThen(unarchived(thread), threads.dispatch(command)),
+        dispatch: Effect.fn("threadReception.dispatchAdmitted")(function* (command) {
+          if (
+            command.type !== "message.dispatch" ||
+            (yield* threads.hasReceipt(command.commandId))
+          ) {
+            return yield* threads.dispatch(command);
+          }
+          yield* unarchived(thread);
+          const click =
+            claimClick &&
+            (yield* claimClick.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new Orchestrator.OrchestratorDispatchError({
+                    commandId,
+                    commandType: command.type,
+                    cause,
+                  }),
+              ),
+            ));
+          return yield* threads.dispatch(click ? { ...command, quickActionClick: click } : command);
+        }),
       },
     );
     yield* ThreadMessageIntake.dispatchCommand(
@@ -170,13 +201,14 @@ export const makeThreadReception = Effect.gen(function* () {
         attachments: [...attachments],
         deliveryIntent: "auto",
         dispatchMode: { type: "start_immediately" },
-        ...(quickActionClick === null ? {} : { quickActionClick }),
+        ...(signed ? { signature: signed.signature } : {}),
       },
-      { managesProviders: false },
+      { managesProviders: false, mailReply: signed?.expected },
     ).pipe(
       Effect.provideContext(unarchivedOnceItMayGoIn),
-      Effect.tapErrorTag("SignedOnlyRejectionError", () =>
+      Effect.tapErrorTag("SignedOnlyRejectionError", ({ signedOnly }) =>
         noteWait({
+          signedOnly,
           reason: "signed_only",
           thread: { environmentId: here, threadId: thread.id },
         }),
@@ -189,12 +221,31 @@ export const makeThreadReception = Effect.gen(function* () {
     clientRequestId: string,
     message: string,
     noteWait: NoteWait = () => Effect.void,
+    signed?: SignedReply,
   ) {
     const there = {
       environmentId,
       limits: { runtimeMode: "full-access", interactionMode: "default" },
       sender: { environmentId: here, threadId: thread.id, title: thread.title },
     } as const;
+    const carried = yield* Effect.try({
+      try: () => {
+        if (!signed) return undefined;
+        const {
+          signature: { statement, armored },
+          expected,
+        } = signed;
+        if (
+          statement.to.environmentId !== here ||
+          statement.to.threadId !== thread.id ||
+          statement.id !== clientRequestId ||
+          ThreadMessageIntake.mailReplyProblem(statement, expected)
+        )
+          return undefined;
+        return signedBlock.render({ statement, text: expected.text, armored }, "sig");
+      },
+      catch: () => undefined,
+    }).pipe(Effect.orElseSucceed(() => undefined));
     const send = peers.call({
       ...there,
       tool: "t3_thread_send",
@@ -203,6 +254,7 @@ export const makeThreadReception = Effect.gen(function* () {
         message,
         mode: "auto",
         clientRequestId,
+        ...(carried === undefined ? {} : { quotes: [{ carried }] }),
       },
       success: OrchestratorMcpThreadSendResult,
     });

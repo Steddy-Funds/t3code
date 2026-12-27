@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  MessageId,
   type MailFile,
   MailFileHash,
   MailFileName,
@@ -11,6 +12,8 @@ import {
   type MailWritten,
   ThreadId,
 } from "@t3tools/contracts";
+import { buildMailReplyStatement } from "@t3tools/shared/mailReplySignedText";
+import { computeRosterFromLog, verifyMessageSignature } from "@t3tools/shared/signatureVerify";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -23,6 +26,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { createPendingAttachmentId } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import { key as testSigningKey } from "../identity/signing.testkit.ts";
 import {
   at,
   colour,
@@ -36,6 +40,7 @@ import {
   overLink,
   says,
   setTime,
+  signedReply,
   snapshotWhere,
   startMailbox,
   startMailboxWith,
@@ -659,6 +664,67 @@ describe("an answer or a chat", () => {
       }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect("keeps a signed guess valid when it becomes an answer during Undo", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals } = yield* open({ classify: () => Effect.succeed("answer") });
+      const detail = yield* mailbox.get({ mailId });
+      const signer = yield* testSigningKey("jordan");
+      const row = yield* signedReply(signer, detail, pick, "quick", guess);
+      const request = { surface: "web", mails: [row] } as const;
+      const receipt = yield* mailbox.reply(request);
+      yield* untilMailIs(mailbox, "held");
+      assert.deepStrictEqual(yield* mailbox.reply(request), receipt);
+      for (const changed of [
+        { ...row, kind: { by: "t3", is: "answer" } as const },
+        { ...row, kind: chat },
+        { ...row, lastSeen: 2 },
+        { ...row, signature: { ...row.signature!, armored: "different proof" } },
+      ]) {
+        const refusal = yield* mailbox
+          .reply({ surface: "web", mails: [changed] })
+          .pipe(Effect.flip);
+        assert.strictEqual(refusal._tag, "MailMessageIdReusedError");
+      }
+      yield* TestClock.adjust("10 seconds");
+      const news = yield* arrivals.answers({ ...asked(), takesSignatures: true });
+      const message = news.mails[0]!.messages[0]!;
+      assert.deepStrictEqual(message.kind, { is: "answer", by: "t3" });
+      assert.deepStrictEqual(message.signature, row.signature);
+      const signature = message.signature!;
+      const { signers, to, date } = signature.statement;
+      const { statement, text } = buildMailReplyStatement({
+        ...message,
+        signers,
+        to,
+        date,
+        scope: "sender",
+        mailId,
+        messageId: message.id,
+        title: detail.originalTitle,
+        messages: detail.messages,
+      });
+      assert.deepStrictEqual(statement, signature.statement);
+      assert.notInclude(text, "Kind:");
+      const verified = yield* Effect.promise(async () => {
+        const roster = await computeRosterFromLog([
+          {
+            kind: "key-add",
+            pinned: true,
+            person: signer.person,
+            github: signer.github,
+            role: "person",
+            publicKey: signer.publicKey,
+            signedBy: null,
+            armored: null,
+            createdAt: at("09:00:00"),
+          },
+        ]);
+        return verifyMessageSignature(signature, text, roster.snapshot);
+      });
+      assert.strictEqual(verified.verdict.is, "valid");
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect(
     "shares the saved draft's call without holding Send, and remembers the submitted kind on retry",
     () =>
@@ -785,6 +851,57 @@ describe("an answer or a chat", () => {
 });
 
 describe("what the user sends", () => {
+  it.effect("stops legacy couriers at a signed row and compares both proofs on retry", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals } = yield* withOpenMail;
+      const row = says("signed", words("Signed")).mails[0];
+      const signature = {
+        statement: {
+          version: 1,
+          kind: "mail-reply",
+          signers: ["github:reader"],
+          to: { environmentId: EnvironmentId.make("sender"), threadId: ThreadId.make("original") },
+          id: MessageId.make(`mail-reply:${row.messageId}`),
+          date: at("10:00:00"),
+          files: [],
+        },
+        armored: "opaque proof",
+      } as const;
+      const proof = {
+        ...row,
+        signature,
+        policySignature: { ...signature, armored: "private proof" },
+      };
+      const send = (input: typeof row) => mailbox.reply({ surface: "web", mails: [input] });
+      yield* mailbox.reply(says("one", words("One")));
+      const held = yield* send(proof);
+      assert.deepStrictEqual(yield* send(proof), held);
+      for (const changed of [
+        row,
+        { ...proof, signature: proof.policySignature },
+        { ...proof, policySignature: signature },
+      ]) {
+        assert.equal((yield* send(changed).pipe(Effect.flip))._tag, "MailMessageIdReusedError");
+      }
+      yield* mailbox.reply(says("three", words("Three")));
+      yield* TestClock.adjust("10 seconds");
+      const first = (yield* arrivals.answers(asked())).mails[0]!.messages;
+      assert.deepStrictEqual(
+        first.map((message) => message.reply.text),
+        ["One"],
+      );
+      const next = asked(first[0]!.seq);
+      assert.deepStrictEqual((yield* arrivals.answers(next)).mails, []);
+      const news = (yield* arrivals.answers({ ...next, takesSignatures: true })).mails[0]!.messages;
+      assert.deepStrictEqual(
+        news.map((message) => message.reply.text),
+        ["Signed", "Three"],
+      );
+      assert.deepStrictEqual(news[0]!.signature, signature);
+      assert.isFalse(Object.hasOwn(news[0]!, "policySignature"));
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("leaves after the ten seconds of Undo, to the key's holder only", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals } = yield* withOpenMail;

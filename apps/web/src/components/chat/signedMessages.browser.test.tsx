@@ -44,6 +44,7 @@ import {
   seededOffersSignedMessagesAtom,
   setComposerSigningNotice,
   useLocalMessageCheck,
+  useSignedOnlyRecipient,
 } from "../../state/signedMessages";
 import { identityEnvironment } from "../../state/identity";
 import {
@@ -425,6 +426,43 @@ describe("QuoteCard (A4, design v7)", () => {
 });
 
 describe("SigningComposerBanner (A6)", () => {
+  it("selects the second signed-only recipient when only the first trusts the active key", async () => {
+    const other = EnvironmentId.make("second-mail-host");
+    using _desktop = stubFullDesktopIdentity({});
+    appAtomRegistry.set(seededDesktopKeysStateAtom, MARA_DESKTOP_KEYS);
+    appAtomRegistry.set(
+      seededIdentityRosterAtom,
+      new Map([
+        [ENV_ID, ROSTER],
+        [other, { ...ROSTER, keys: [REMOVED_KEY] }],
+      ]),
+    );
+    function Recipient() {
+      return <span>{useSignedOnlyRecipient([ENV_ID, other])}</span>;
+    }
+    try {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <Recipient />
+        </AppAtomRegistryProvider>,
+      );
+      await expect.element(screen.getByText(other)).toBeVisible();
+      await act(async () => {
+        appAtomRegistry.set(
+          seededIdentityRosterAtom,
+          new Map([
+            [ENV_ID, ROSTER],
+            [other, ROSTER],
+          ]),
+        );
+      });
+      await expect.element(screen.getByText(ENV_ID)).toBeVisible();
+    } finally {
+      appAtomRegistry.set(seededDesktopKeysStateAtom, null);
+      appAtomRegistry.set(seededIdentityRosterAtom, new Map());
+    }
+  });
+
   it("renders signing failure actions and signed-only refusal banner with Identity settings link", async () => {
     setup();
     const onRetrySend = vi.fn();
@@ -966,56 +1004,66 @@ describe("Item 2 & Item 4: MessageIdentityMenu gating and Sign-this payload veri
 });
 
 describe("Item 3 & Item 5: Mac local signer name and OverrideNotifyDialog states", () => {
-  it("shows the Mac's own signerName without sending roster to checkMessage", async () => {
-    setup();
-    const badServerSig = makeSignature({ verdict: { is: "bad", why: "mismatch" } });
-    const checkMessage = vi.fn<DesktopIdentityBridge["checkMessage"]>(
-      async (): Promise<DesktopLocalCheckResult> => ({
-        checkedAt: "2026-12-25T19:35:00.000Z",
-        fingerprint: FP_MARA,
-        verdict: { is: "valid" },
-        signerName: "Local Mac Mara",
-      }),
-    );
-    using _bridge = stubDesktopIdentity(checkMessage);
-
-    function ConnectedMark() {
-      const localCheck = useLocalMessageCheck(
-        TARGET_REF,
-        badServerSig.armored,
-        badServerSig.statement,
-        "Server says bad, Mac says Local Mac Mara",
+  it.each(["message", "mail-reply"] as const)(
+    "checks the original %s text on the Mac without sending the server roster",
+    async (kind) => {
+      setup();
+      const displayed = "Server says bad, Mac says Local Mac Mara";
+      const original = kind === "mail-reply" ? "Answer (Deploy?): Yes" : displayed;
+      const badServerSig = makeSignature({
+        verdict: { is: "bad", why: "mismatch" },
+        statement: { ...makeSignature().statement, kind },
+        ...(kind === "mail-reply" ? { signedText: original } : {}),
+      });
+      const checkMessage = vi.fn<DesktopIdentityBridge["checkMessage"]>(
+        async (): Promise<DesktopLocalCheckResult> => ({
+          checkedAt: "2026-12-25T19:35:00.000Z",
+          fingerprint: FP_MARA,
+          verdict: { is: "valid" },
+          signerName: "Local Mac Mara",
+        }),
       );
-      return (
-        <MessageStandingMark
-          environmentId={ENV_ID}
-          messageRef={TARGET_REF}
-          createdBy="user"
-          text="Server says bad, Mac says Local Mac Mara"
-          createdAt="2026-12-25T19:32:15.747Z"
-          signature={badServerSig}
-          roster={ROSTER}
-          localCheck={localCheck}
-          timestampFormat="12-hour"
-        />
+      using _bridge = stubDesktopIdentity(checkMessage);
+
+      function ConnectedMark() {
+        const localCheck = useLocalMessageCheck(
+          TARGET_REF,
+          badServerSig.armored,
+          badServerSig.statement,
+          original,
+        );
+        return (
+          <MessageStandingMark
+            environmentId={ENV_ID}
+            messageRef={TARGET_REF}
+            createdBy="user"
+            text={displayed}
+            createdAt="2026-12-25T19:32:15.747Z"
+            signature={badServerSig}
+            roster={ROSTER}
+            localCheck={localCheck}
+            timestampFormat="12-hour"
+          />
+        );
+      }
+
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <ConnectedMark />
+        </AppAtomRegistryProvider>,
       );
-    }
 
-    await using screen = await render(
-      <AppAtomRegistryProvider>
-        <ConnectedMark />
-      </AppAtomRegistryProvider>,
-    );
+      await userEvent.click(screen.getByRole("button", { name: "Bad signature" }));
+      await userEvent.click(page.getByRole("button", { name: "Check on this Mac" }));
 
-    await userEvent.click(screen.getByRole("button", { name: "Bad signature" }));
-    await userEvent.click(page.getByRole("button", { name: "Check on this Mac" }));
-
-    expect(checkMessage).toHaveBeenCalledTimes(1);
-    const checkArg = checkMessage.mock.calls[0]?.[0] as unknown as Record<string, unknown>;
-    expect(checkArg).toBeDefined();
-    expect("roster" in checkArg).toBe(false);
-    await expect.element(page.getByText(/Local Mac Mara/)).toBeVisible();
-  });
+      expect(checkMessage).toHaveBeenCalledTimes(1);
+      const checkArg = checkMessage.mock.calls[0]?.[0] as unknown as Record<string, unknown>;
+      expect(checkArg).toBeDefined();
+      expect("roster" in checkArg).toBe(false);
+      expect(checkArg.text).toBe(original);
+      await expect.element(page.getByText(/Local Mac Mara/)).toBeVisible();
+    },
+  );
 
   it("shows error with Retry on failed overrideHolders, badges idle threads as Idle, and marks alreadyNotified", async () => {
     setup();

@@ -910,6 +910,64 @@ export const MailStuck = Schema.Struct({
 });
 export type MailStuck = typeof MailStuck.Type;
 
+const deviceIdentity = {
+  id: Schema.String.check(Schema.isUUID()),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+};
+
+export const MailDeviceRegistration = Schema.Union([
+  Schema.Struct({ ...deviceIdentity, kind: Schema.Literal("desktop"), active: Schema.Boolean }),
+  Schema.Struct({
+    ...deviceIdentity,
+    kind: Schema.Literal("iphone"),
+    token: Schema.RedactedFromValue(
+      Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9]{2})+$/), Schema.isMaxLength(1024)),
+    ),
+    environment: Schema.Literals(["sandbox", "production"]),
+    bundleId: Schema.String.check(
+      Schema.isPattern(/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/),
+      Schema.isMaxLength(255),
+    ),
+  }),
+]);
+export type MailDeviceRegistration = typeof MailDeviceRegistration.Type;
+
+export const MailDesktopPresence = Schema.Struct({ id: deviceIdentity.id, active: Schema.Boolean });
+export type MailDesktopPresence = typeof MailDesktopPresence.Type;
+
+export const MailRemoveDeviceInput = Schema.Struct({ id: deviceIdentity.id });
+export type MailRemoveDeviceInput = typeof MailRemoveDeviceInput.Type;
+export const MailSetDeviceEnabledInput = Schema.Struct({
+  id: deviceIdentity.id,
+  enabled: Schema.Boolean,
+});
+export type MailSetDeviceEnabledInput = typeof MailSetDeviceEnabledInput.Type;
+
+const appleId = Schema.RedactedFromValue(Schema.String.check(Schema.isPattern(/^[A-Z0-9]{10}$/)));
+export const MailApnsKey = Schema.Struct({
+  keyId: appleId,
+  teamId: appleId,
+  privateKey: Schema.RedactedFromValue(Schema.NonEmptyString.check(Schema.isMaxLength(8192))),
+});
+export type MailApnsKey = typeof MailApnsKey.Type;
+export const MailSetApnsKeyInput = Schema.Struct({ key: Schema.NullOr(MailApnsKey) });
+export type MailSetApnsKeyInput = typeof MailSetApnsKeyInput.Type;
+
+const device = { ...deviceIdentity, enabled: Schema.Boolean };
+export const MailDevice = Schema.Union([
+  Schema.Struct({ ...device, kind: Schema.Literal("desktop"), active: Schema.Boolean }),
+  Schema.Struct({ ...device, kind: Schema.Literal("iphone"), hasToken: Schema.Boolean }),
+]);
+export type MailDevice = typeof MailDevice.Type;
+export const MailNotifications = Schema.Struct({
+  devices: Schema.Array(MailDevice),
+  hasApnsKey: Schema.Boolean,
+});
+export type MailNotifications = typeof MailNotifications.Type;
+
+export const mailDesktopActive = ({ devices }: MailNotifications): boolean =>
+  devices.some((device) => device.kind === "desktop" && device.enabled && device.active);
+
 export const MailboxSnapshot = Schema.Struct({
   now: IsoDateTime,
   mails: Schema.Array(MailSummary),
@@ -917,6 +975,7 @@ export const MailboxSnapshot = Schema.Struct({
   counts: Schema.Struct({ open: NonNegativeInt, incoming: NonNegativeInt }),
   closedRevision: NonNegativeInt,
   stuck: Schema.Array(MailStuck),
+  notifications: ForwardCompatibleOptional(MailNotifications),
 });
 export type MailboxSnapshot = typeof MailboxSnapshot.Type;
 

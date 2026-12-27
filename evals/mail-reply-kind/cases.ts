@@ -566,4 +566,48 @@ export const cases: ReadonlyArray<ReplyCase> = [
       },
     ],
   ),
+  ...mail(
+    "Share the photo proofs",
+    "The album is ready. I can send the review group a link. There are five people in the group.",
+    [question("proofs", "Send the link?", ["Send it", "Wait"])],
+    [
+      {
+        id: "proofs-worry",
+        text: "Anyone with the link? That worries me. Yes, share it as long as only invited reviewers can open it.",
+        expected: "answer",
+      },
+      {
+        id: "proofs-dictated",
+        text: "what do you mean the whole group um yeah that's fine if it's just those five people",
+        expected: "answer",
+      },
+      {
+        id: "proofs-unsure",
+        text: "Can anyone with the link open it? I need to know before I agree.",
+        expected: "chat",
+      },
+    ],
+  ),
+  ...mail(
+    "Add a projector",
+    "The workshop venue can provide a projector. The room alone is $350. I can add the equipment to our booking.",
+    [question("projector", "Add the projector?", ["Add it", "Skip it"])],
+    [
+      {
+        id: "projector-included",
+        text: "Is that going to cost extra? Go ahead if it's included. Otherwise skip it.",
+        expected: "answer",
+      },
+      {
+        id: "projector-dictated",
+        text: "uh yeah I just worry about the cost so go ahead as long as the whole thing stays under four hundred",
+        expected: "answer",
+      },
+      {
+        id: "projector-price",
+        text: "is the projector included or extra I can't decide without the price",
+        expected: "chat",
+      },
+    ],
+  ),
 ];

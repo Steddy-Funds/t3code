@@ -2,7 +2,7 @@
 
 Does the human want to keep talking in this mail (`chat`), or have they settled it for now (`answer`)? A question for the agent to answer here keeps the mail open even alongside a choice. A request to go do work and bring back the result is an answer, even when phrased as a question.
 
-The eval runs [the product prompt](../../packages/provider-core/src/server/textGenerationPrompts.ts) on 88 invented replies. Twenty also have an earlier draft. All 108 inputs are graded separately. A mistaken dismissal hides a conversation that still needs a response, so the report counts it separately from an answer left open.
+The eval runs [the product prompt](../../packages/provider-core/src/server/textGenerationPrompts.ts) on 94 invented replies. Twenty also have an earlier draft. All 114 inputs are graded separately. A mistaken dismissal hides a conversation that still needs a response, so the report counts it separately from an answer left open.
 
 ## Models
 
@@ -26,7 +26,7 @@ pnpm mail-reply-kind --route t3 --model "$MODEL" --concurrency 4 --out runs/afte
 
 - `proxy` (default) posts directly to Chat Completions. `t3` streams through [TextGenerators](../../apps/server/src/textGeneration/TextGenerators.ts) using its OpenAI-compatible driver with in-memory settings. It needs no running T3, database or provider CLI. Both request no reasoning.
 - `blind` sends only the formatted mail and reply with a separate labelling rubric. The judge sees neither the expected label nor the candidate instruction, case ID, stage or matching reply. Review disagreements before changing a label.
-- Repeat `--model` or `--case` to select several. Each selected case includes its draft if any. A full run costs 324 calls per candidate (three samples) or 108 per judge (one sample) against proxy quota. `--samples` overrides either default.
+- Repeat `--model` or `--case` to select several. Each selected case includes its draft if any. A full run costs 342 calls per candidate (three samples) or 114 per judge (one sample) against proxy quota. `--samples` overrides either default.
 - `--baseline` compares the same model, route, case, stage and sample with the same expected label. Add `--retry-missing` to reuse valid verdicts from a saved run with the same prompt and retry only missing ones.
 
 For ten serial calls per route, leave concurrency at its default of one. The two drafts bring this set of eight replies to ten calls.

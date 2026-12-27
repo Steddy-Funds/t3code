@@ -44,6 +44,7 @@ const observeEndpointUrl = repoEnv.T3CODE_RELAY_URL?.trim()
 
 const DEFAULT_UPDATES_URL = "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454";
 const updatesUrl = resolveUpdatesUrl(repoEnv.T3CODE_MOBILE_UPDATES_URL);
+const fireShortcutUrl = resolveFireShortcutUrl(repoEnv.T3CODE_MOBILE_FIRE_SHORTCUT_URL);
 
 const fromRepoRoot = (relativePath: string) => `../../${relativePath}`;
 const androidAdaptiveForeground = "./assets/android-icon-foreground.png";
@@ -134,24 +135,37 @@ const VARIANT_CONFIG = {
   },
 } as const;
 
+function parseRequiredHttpsUrl(value: string, envVarName: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(`${envVarName} must be a valid https:// URL.`);
+  }
+
+  if (parsed.protocol !== "https:" || !/^https:\/\/[^/\s]/i.test(value) || /\s/.test(value)) {
+    throw new Error(`${envVarName} must be a valid https:// URL.`);
+  }
+
+  return value;
+}
+
 function resolveUpdatesUrl(value: string | undefined): string {
   const trimmed = value?.trim();
   if (!trimmed) {
     return DEFAULT_UPDATES_URL;
   }
 
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error("T3CODE_MOBILE_UPDATES_URL must be a valid https:// URL.");
+  return parseRequiredHttpsUrl(trimmed, "T3CODE_MOBILE_UPDATES_URL");
+}
+
+function resolveFireShortcutUrl(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return undefined;
   }
 
-  if (parsed.protocol !== "https:" || !/^https:\/\/[^/\s]/i.test(trimmed) || /\s/.test(trimmed)) {
-    throw new Error("T3CODE_MOBILE_UPDATES_URL must be a valid https:// URL.");
-  }
-
-  return trimmed;
+  return parseRequiredHttpsUrl(trimmed, "T3CODE_MOBILE_FIRE_SHORTCUT_URL");
 }
 
 function resolveAppVariant(value: string | undefined): AppVariant {
@@ -573,6 +587,7 @@ const config: ExpoConfig = {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     iosApsEnvironment,
+    ...(fireShortcutUrl ? { fireShortcutUrl } : {}),
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },

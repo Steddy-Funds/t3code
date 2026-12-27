@@ -1148,6 +1148,7 @@ export const RecordingPresets = {
     android: {},
   },
 };
+export const getRecordingPermissionsAsync = async () => ({ granted: true, canAskAgain: true });
 export const requestRecordingPermissionsAsync = async () => ({ granted: true, canAskAgain: true });
 export const getPermissionsAsync = async () => ({
   granted: false,

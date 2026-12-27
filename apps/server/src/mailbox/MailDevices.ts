@@ -58,11 +58,12 @@ const make = Effect.gen(function* () {
   yield* sql`
     CREATE TABLE IF NOT EXISTS mailbox_device (
       id TEXT PRIMARY KEY, session_id TEXT NOT NULL, kind TEXT NOT NULL,
-      name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+      name TEXT NOT NULL,
       token TEXT, environment TEXT, bundle_id TEXT, badge INTEGER NOT NULL DEFAULT 0,
       UNIQUE (token, environment, bundle_id)
     )
   `;
+  yield* sql`CREATE TABLE IF NOT EXISTS mailbox_device_off (id TEXT PRIMARY KEY)`;
 
   const activeUntil = new Map<string, number>();
   const desktops = yield* sql<{ readonly id: string }>`
@@ -137,8 +138,10 @@ const make = Effect.gen(function* () {
       readonly hasToken: number;
       readonly badge: number;
     }>`
-      SELECT d.id, d.name, d.kind, d.enabled, d.token IS NOT NULL AS "hasToken", d.badge
+      SELECT d.id, d.name, d.kind, disabled.id IS NULL AS enabled,
+        d.token IS NOT NULL AS "hasToken", d.badge
       FROM mailbox_device d JOIN auth_sessions s ON d.session_id = s.session_id
+      LEFT JOIN mailbox_device_off disabled ON disabled.id = d.id
       WHERE s.revoked_at IS NULL AND s.expires_at > ${DateTime.formatIso(now)}
       ORDER BY d.rowid
     `;
@@ -196,7 +199,8 @@ const make = Effect.gen(function* () {
       const [row] = yield* sql`
       SELECT d.id, d.name, d.kind, d.token, d.environment, d.bundle_id AS "bundleId"
       FROM mailbox_device d JOIN auth_sessions s ON d.session_id = s.session_id
-      WHERE d.id = ${id} AND d.kind = 'iphone' AND d.enabled = 1 AND d.token IS NOT NULL
+      WHERE d.id = ${id} AND d.kind = 'iphone' AND d.token IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM mailbox_device_off WHERE id = d.id)
         AND s.revoked_at IS NULL AND s.expires_at > ${now}
     `;
       if (!row) return null;
@@ -249,21 +253,19 @@ const make = Effect.gen(function* () {
       Math.min(awaitingHeartbeat.size ? reconnectBy : Infinity, ...activeUntil.values()),
     ),
     send,
-    setEnabled: Effect.fn("MailDevices.setEnabled")(
-      function* ({ id, enabled }) {
-        yield* sql`UPDATE mailbox_device SET enabled = ${enabled ? 1 : 0} WHERE id = ${id}`;
-        yield* store.signal;
-      },
-      Effect.mapError(failed("device.setEnabled")),
-    ),
-    remove: Effect.fn("MailDevices.remove")(
-      function* ({ id }) {
-        yield* sql`DELETE FROM mailbox_device WHERE id = ${id}`;
-        forget(id);
-        yield* store.signal;
-      },
-      Effect.mapError(failed("device.remove")),
-    ),
+    setEnabled: Effect.fn("MailDevices.setEnabled")(function* ({ id, enabled }) {
+      if (enabled) yield* sql`DELETE FROM mailbox_device_off WHERE id = ${id}`;
+      else
+        yield* sql`
+          INSERT OR IGNORE INTO mailbox_device_off (id)
+          SELECT id FROM mailbox_device WHERE id = ${id}
+        `;
+    }, store.change("device.setEnabled")),
+    remove: Effect.fn("MailDevices.remove")(function* ({ id }) {
+      yield* sql`DELETE FROM mailbox_device WHERE id = ${id}`;
+      yield* sql`DELETE FROM mailbox_device_off WHERE id = ${id}`;
+      forget(id);
+    }, store.change("device.remove")),
     setApnsKey: Effect.fn("MailDevices.setApnsKey")(function* ({ key }) {
       yield* apns.setKey(key);
       yield* store.signal;

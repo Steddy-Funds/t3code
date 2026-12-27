@@ -14,8 +14,9 @@ right, shows what the agent wrote.
 ## Get mail alerts
 
 Open **Settings → Environments → Mail → Notification devices**. Each desktop app and each iPhone
-app that supports mail alerts appears here when it connects. Turn alerts on or off for each device,
-or remove a device you no longer use.
+app that supports mail alerts appears here when it connects. Turn alerts on or off for each device.
+If you sign in again on the same device, alerts stay off until you turn them back on. Removing a
+device forgets that choice.
 
 While you're using a computer, its desktop app alerts you according to **Settings → General →
 Notifications**. Click the alert to open the mail. If you leave it unopened, your enabled iPhones

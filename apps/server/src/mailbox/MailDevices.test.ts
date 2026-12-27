@@ -48,11 +48,10 @@ const opened = { mailId, surface: "desktop" as const };
 const done = { mails: [{ mailId, lastSeen: 1 }] as const, surface: "web" as const };
 const away = { id: desktop.id, active: false };
 
-const sessions = Effect.gen(function* () {
-  yield* setTime("10:00:00");
+const issueSessions = Effect.fnUntraced(function* (...ids: AuthSessionId[]) {
   const repo = yield* AuthSessions.AuthSessionRepository;
   const now = yield* DateTime.now;
-  for (const sessionId of [desktopSession, phoneSession, otherSession]) {
+  for (const sessionId of ids) {
     yield* repo.create({
       sessionId,
       subject: "owner",
@@ -72,6 +71,10 @@ const sessions = Effect.gen(function* () {
   }
   return repo;
 });
+
+const sessions = setTime("10:00:00").pipe(
+  Effect.andThen(issueSessions(desktopSession, phoneSession, otherSession)),
+);
 
 const setup = Effect.gen(function* () {
   const repo = yield* sessions;
@@ -284,6 +287,36 @@ describe("mail delivery through the apps", () => {
           badge: 2,
         });
       }).pipe(Effect.provide(machine)),
+  );
+
+  it.effect("keeps an install switched off across sign-out, a day away and a server restart", () =>
+    Effect.gen(function* () {
+      const { devices, repo, stop, start } = yield* registered;
+      for (const id of [desktop.id, phone.id]) yield* devices.setEnabled({ id, enabled: false });
+      yield* stop;
+      yield* repo.revoke({ sessionId: desktopSession, revokedAt: yield* DateTime.now });
+      const interim = yield* start();
+      yield* TestClock.adjust("1 second");
+      yield* interim.stop;
+      yield* TestClock.adjust("1 day");
+      const { mailbox } = yield* start();
+      yield* TestClock.adjust("1 second");
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepStrictEqual(yield* sql`SELECT id FROM mailbox_device`, []);
+      const deskAgain = AuthSessionId.make("new desktop session");
+      const phoneAgain = AuthSessionId.make("new phone session");
+      yield* issueSessions(deskAgain, phoneAgain);
+      yield* mailbox.devices.register(deskAgain, desktop);
+      yield* mailbox.devices.register(phoneAgain, { ...phone, token: otherPhone.token });
+      const listed = snapshotWhere(mailbox, () => true).pipe(
+        Effect.map(({ notifications }) => notifications?.devices.map(({ enabled }) => enabled)),
+      );
+      assert.deepStrictEqual(yield* listed, [false, false]);
+      yield* mailbox.devices.setEnabled({ id: desktop.id, enabled: true });
+      yield* mailbox.devices.remove({ id: phone.id });
+      yield* mailbox.devices.register(phoneAgain, phone);
+      assert.deepStrictEqual(yield* listed, [true, true]);
+    }).pipe(Effect.provide(machine)),
   );
 
   it.effect("retires a rejected token only if the phone hasn't replaced it in flight", () =>

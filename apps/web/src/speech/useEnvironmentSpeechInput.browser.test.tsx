@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   voice: undefined as unknown as ReturnType<typeof useEnvironmentSpeechInput>,
   settings: {} as Record<string, unknown>,
   connected: new Set<string>(),
+  connectionPhase: "connected" as "connected" | "reconnecting" | "offline" | "error",
   voiceCapable: new Set<string>(),
   cloudVoiceCapable: new Set<string>(),
   canDictate: new Set<string>(),
@@ -92,6 +93,7 @@ vi.mock("../state/presentation", async () => {
           mocks.connected.has(environmentId)
             ? {
                 entry: { target: { label: environmentId } },
+                connection: { phase: mocks.connectionPhase },
                 serverConfig: {
                   environment: {
                     capabilities: {
@@ -280,6 +282,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.draft = "";
   mocks.appleSpeech = false;
   mocks.storedDraft = "";
+  mocks.connectionPhase = "connected";
 }
 
 function setDestination(environmentId: string | null) {
@@ -294,6 +297,7 @@ function Probe(props: {
   readonly cleanup?: boolean;
   readonly showWizard?: boolean;
   readonly ownerKey?: string;
+  readonly group?: string;
   readonly persistent?: boolean;
   readonly acceptsAudio?: boolean;
 }) {
@@ -303,6 +307,7 @@ function Probe(props: {
     projectName: props.projectName,
     cleanup: props.cleanup,
     ownerKey: props.ownerKey ?? "draft",
+    group: props.group,
     acceptsAudio: props.acceptsAudio === true,
     attachAudio: mocks.committed,
     persistentDraft: props.persistent
@@ -815,4 +820,14 @@ it("keeps a raw recording in its thread draft while a question prompt takes the 
   } finally {
     localStorage.removeItem(key);
   }
+});
+
+it("keeps non-mail destination available while reconnecting and scopes disconnect checks to mail fields", async () => {
+  setup({ destination: "env-a" });
+  mocks.connectionPhase = "reconnecting";
+  await using screen = await render(<Probe ownerKey="thread-chat" />);
+  await vi.waitFor(() => expect(mocks.voice.available).toBe(true));
+
+  await screen.rerender(<Probe ownerKey="mail-field" group="mail-1" />);
+  await vi.waitFor(() => expect(mocks.voice.available).toBe(false));
 });

@@ -1077,6 +1077,7 @@ export function useRetainedVoiceInputSession(input: {
   readonly onDevice?: boolean | undefined;
   readonly cloudProvider?: CloudSpeechProvider | undefined;
   readonly cloudModel?: CloudSpeechModelId | undefined;
+  readonly disconnected?: boolean | undefined;
 }) {
   const [rawAudio] = useRawAudioChoice();
   const recording = useSyncExternalStore(subscribeRegistry, activeRecording);
@@ -1094,8 +1095,8 @@ export function useRetainedVoiceInputSession(input: {
   const prepared = input.onDevice ? null : input.prepared;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- route mail transcription retries over the latest environment connection
   useEffect(() => {
-    protectedMail?.setConnection(prepared);
-  }, [protectedMail, prepared]);
+    protectedMail?.setConnection(input.disconnected ? null : prepared);
+  }, [protectedMail, prepared, input.disconnected]);
   const grantId = input.onDevice || prepared ? input.grantId : null;
   const ready = grantId !== null || rawAudio === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retains the shared recording session for this destination while mounted

@@ -194,14 +194,16 @@ export function useVoiceTranscriptionDestination() {
   const cloud = grant?.destination.kind === "cloud" ? grant.destination : undefined;
   const provider = cloud?.provider;
   const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
-  const supported = useAtomValue(environmentPresentationAtom, (presentation) => {
-    const phase = presentation?.connection?.phase;
-    if (phase === "offline" || phase === "reconnecting" || phase === "error") return false;
-    return (
+  const supported = useAtomValue(
+    environmentPresentationAtom,
+    (presentation) =>
       presentation?.serverConfig?.environment.capabilities[
         provider ? "cloudVoiceTranscription" : "voiceTranscription"
-      ] === true
-    );
+      ] === true,
+  );
+  const disconnected = useAtomValue(environmentPresentationAtom, (presentation) => {
+    const phase = presentation?.connection?.phase;
+    return phase === "offline" || phase === "reconnecting" || phase === "error";
   });
   return {
     ...(hydrated && choice === null ? { offerFirstRunSetup: true } : {}),
@@ -214,6 +216,7 @@ export function useVoiceTranscriptionDestination() {
     ...(device ? { device: true, onDevice: appleSpeechAvailable } : {}),
     ...(provider ? { cloudProvider: provider } : {}),
     ...(model ? { cloudModel: model } : {}),
+    ...(disconnected ? { disconnected: true } : {}),
     grantId: grant?.id ?? null,
     label: device
       ? APPLE_SPEECH_LABEL
@@ -253,17 +256,18 @@ const browserRecordsVoice = () =>
   typeof AudioWorkletNode !== "undefined";
 
 export function useVoiceInputOffered(group: string): boolean {
-  const { prepared, grantId, cloudProvider, onDevice, localDefaultEnvironmentId } =
+  const { prepared, grantId, cloudProvider, onDevice, localDefaultEnvironmentId, disconnected } =
     useVoiceTranscriptionDestination();
-  const [status] = useSpeechStatusProbe(cloudProvider ? null : prepared);
+  const mailPrepared = disconnected ? null : prepared;
+  const [status] = useSpeechStatusProbe(cloudProvider ? null : mailPrepared);
   const isBusyOutside = useVoiceInputBusyOutside(group);
   const destinationReady =
     grantId === null
       ? Boolean(localDefaultEnvironmentId)
       : onDevice === true ||
-        (prepared !== null &&
+        (mailPrepared !== null &&
           (cloudProvider !== undefined ||
-            (status?.prepared === prepared && status.value?.supported !== false)));
+            (status?.prepared === mailPrepared && status.value?.supported !== false)));
   return destinationReady && !isBusyOutside && browserRecordsVoice();
 }
 
@@ -278,7 +282,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const navigate = useNavigate();
   const [rawAudioChoice, setRawAudioChoice] = useRawAudioChoice();
   const destination = useVoiceTranscriptionDestination();
-  const prepared = destination.prepared;
+  const prepared = input.group != null && destination.disconnected ? null : destination.prepared;
   const onDevice = destination.onDevice === true;
   const grantId = destination.grantId;
   const cloudProvider = destination.cloudProvider;
@@ -314,6 +318,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     onDevice,
     cloudProvider,
     cloudModel,
+    disconnected: destination.disconnected,
   });
   const snapshot = useVoiceInputSessionSnapshot(session);
   const owns = snapshot.target?.ownerKey === input.ownerKey;

@@ -147,6 +147,7 @@ const TurnRow = Schema.Struct({
   news: NonNegativeInt,
   lookAt: Schema.NullOr(IsoDateTime),
   reminder: Schema.NullOr(Schema.String),
+  restoreAt: Schema.NullOr(IsoDateTime),
 });
 export type AwaitedTurn = typeof TurnRow.Type;
 
@@ -288,7 +289,11 @@ export class OutboxStore extends Context.Service<
     }>;
     readonly awaitedTurns: (threadId: ThreadId) => Rows<ReadonlyArray<AwaitedTurn>>;
     readonly turnGoesOn: (turn: AwaitedTurn, lookAt: IsoDateTime | null) => Rows<void>;
-    readonly claimReminder: (turns: ReadonlyArray<AwaitedTurn>, reminder: string) => Rows<void>;
+    readonly claimReminder: (
+      turns: ReadonlyArray<AwaitedTurn>,
+      reminder: string,
+      restoreAt: IsoDateTime | null,
+    ) => Rows<void>;
     readonly turnsSettled: (turns: ReadonlyArray<AwaitedTurn>) => Rows<void>;
     readonly agentRepliedSince: (mailId: MailId, messageId: MailMessageId) => Rows<boolean>;
 
@@ -437,13 +442,17 @@ const make = Effect.gen(function* () {
       news INTEGER NOT NULL DEFAULT 1,
       looked INTEGER NOT NULL DEFAULT 0,
       look_at TEXT,
-      reminder TEXT
+      reminder TEXT,
+      restore_at TEXT
     )
   `;
   const turnColumns = yield* sql<{ readonly name: string }>`PRAGMA table_info(mailbox_outbox_turn)`;
   if (!turnColumns.some(({ name }) => name === "reminder")) {
     yield* sql`ALTER TABLE mailbox_outbox_turn ADD COLUMN look_at TEXT`;
     yield* sql`ALTER TABLE mailbox_outbox_turn ADD COLUMN reminder TEXT`;
+  }
+  if (!turnColumns.some(({ name }) => name === "restore_at")) {
+    yield* sql`ALTER TABLE mailbox_outbox_turn ADD COLUMN restore_at TEXT`;
   }
   yield* sql`CREATE INDEX IF NOT EXISTS mailbox_outbox_turn_mail ON mailbox_outbox_turn (mail_id)`;
 
@@ -877,7 +886,7 @@ const make = Effect.gen(function* () {
     awaitedTurns: Effect.fn("OutboxStore.awaitedTurns")(function* (threadId) {
       return yield* sql`
         SELECT turn.mail_id AS "mailId", turn.message_id AS "messageId", turn.news AS "news",
-          turn.look_at AS "lookAt", turn.reminder AS "reminder"
+          turn.look_at AS "lookAt", turn.reminder AS "reminder", turn.restore_at AS "restoreAt"
         FROM mailbox_outbox_turn turn
         JOIN mailbox_outbox mail ON mail.mail_id = turn.mail_id
         JOIN mailbox_outbox_message said ON said.message_id = turn.message_id
@@ -891,9 +900,10 @@ const make = Effect.gen(function* () {
         WHERE message_id = ${messageId}
       `;
     }),
-    claimReminder: Effect.fn("OutboxStore.claimReminder")(function* (turns, reminder) {
+    claimReminder: Effect.fn("OutboxStore.claimReminder")(function* (turns, reminder, restoreAt) {
       yield* sql`
-        UPDATE mailbox_outbox_turn SET reminder = ${reminder}
+        UPDATE mailbox_outbox_turn SET reminder = ${reminder},
+          restore_at = CASE WHEN message_id = ${turns[0]!.messageId} THEN ${restoreAt} END
         WHERE ${sql.in(
           "message_id",
           turns.map(({ messageId }) => messageId),

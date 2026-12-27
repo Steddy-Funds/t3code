@@ -1,4 +1,5 @@
 import { withoutPanelFile } from "@t3tools/client-runtime/state/composer-panel";
+import { withoutDocumentFiles } from "@t3tools/client-runtime/state/mailDocuments";
 import { linkMailFiles } from "@t3tools/client-runtime/state/mailFiles";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import { type EnvironmentId, mailCardOf } from "@t3tools/contracts";
@@ -8,7 +9,6 @@ import ChatMarkdown from "../ChatMarkdown";
 import { MailCardLink } from "./cards/MailCardPreview";
 import { useOptionalMailCards } from "./cards/MailCardsContext";
 import { MailDocuments, mailFileRenderer } from "./documents/MailDocuments";
-import { withoutDocumentFiles } from "./documents/mailDocuments.logic";
 import { MailFiles } from "./MailPictures";
 import { useMailPins } from "./MailPins";
 import { MailCommentableText, useMailTextComments } from "./MailTextComments";

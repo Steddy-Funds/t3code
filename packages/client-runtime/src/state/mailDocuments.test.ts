@@ -1,4 +1,3 @@
-import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
   MAIL_DOCUMENT_MAX_BYTES,
   type MailComment,
@@ -16,10 +15,13 @@ import {
   mailDocumentCommentCounts,
   mailDocumentFile,
   mailDocumentsOf,
+  mailDocumentTitleForComment,
   resolveActiveDocumentIndex,
   splitLongDocument,
   withoutDocumentFiles,
-} from "./mailDocuments.logic";
+} from "./mailDocuments.ts";
+import type { AgentMailMessage } from "./mailReply.ts";
+import type { MailTextComment } from "./mailTextComments.ts";
 
 const fileView = (name: string, mimeType = "text/markdown", bytes = 120): MailFileView =>
   ({
@@ -50,7 +52,7 @@ const agentMessage = (overrides: Partial<AgentMailMessage> = {}): AgentMailMessa
     ...overrides,
   }) as unknown as AgentMailMessage;
 
-const textComment = (id: string, seq: number, file: string | null, end = 40): MailComment => ({
+const textComment = (id: string, seq: number, file: string | null, end = 40): MailTextComment => ({
   id,
   seq,
   text: "Note",
@@ -65,7 +67,7 @@ const textComment = (id: string, seq: number, file: string | null, end = 40): Ma
   },
 });
 
-describe("mailDocuments.logic", () => {
+describe("mailDocuments", () => {
   it("strips document files from the message files list and leaves mails without documents untouched", () => {
     const withDocs = agentMessage();
     expect(withoutDocumentFiles(withDocs).files.map(({ name }) => name)).toEqual([
@@ -79,7 +81,7 @@ describe("mailDocuments.logic", () => {
     expect(mailDocumentsOf(plain)).toEqual([]);
   });
 
-  it("resolves document selection, backing files, and adjacent navigation", () => {
+  it("resolves document selection, backing files, titles, and adjacent navigation", () => {
     const message = agentMessage({
       documents: [
         { title: "Partitioning strategy", file: "partitioning.md" },
@@ -95,6 +97,14 @@ describe("mailDocuments.logic", () => {
 
     expect(mailDocumentFile(message, "partitioning.md")?.name).toBe("partitioning.md");
     expect(mailDocumentFile(message, "guardrails.md")).toBeUndefined();
+
+    expect(mailDocumentTitleForComment([message], textComment("c1", 1, "partitioning.md"))).toBe(
+      "Partitioning strategy",
+    );
+    expect(mailDocumentTitleForComment([message], textComment("c2", 1, null))).toBeNull();
+    expect(
+      mailDocumentTitleForComment([message], textComment("c3", 2, "partitioning.md")),
+    ).toBeNull();
 
     expect(adjacentMailDocuments(docs, 0)).toEqual({
       previous: null,

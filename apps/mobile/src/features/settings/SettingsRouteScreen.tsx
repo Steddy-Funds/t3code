@@ -1,9 +1,10 @@
-import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
+import { settingsNavigationTabs } from "../layout/workspace/navigation-tab-order";
 import {
   NAVIGATION_TAB_ICONS,
   WORKSPACE_TAB_LABELS,
   useNavigationTabOrder,
   useHiddenNavigationTabs,
+  useUserHiddenNavigationTabs,
 } from "../layout/workspace/navigation-tabs";
 import { currentWorkspaceSelections } from "../layout/workspace/workspace-selection-store";
 import { rememberedSettingsPage } from "../layout/workspace/workspace-tab-navigation";
@@ -314,12 +315,13 @@ function useSettingsIndexSections(): SettingsListSection[] {
 function useOverflowRows(): SettingsListRow[] {
   const m = useMessages();
   const order = useNavigationTabOrder();
+  const userHidden = useUserHiddenNavigationTabs();
   const hidden = useHiddenNavigationTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
-  const tabs =
-    Platform.OS === "android" && layout.usesSplitView
-      ? []
-      : overflowNavigationTabs(order, hidden).filter((tab) => tab !== "usage");
+  const capacity = Platform.OS === "android" && layout.usesSplitView ? 5 : 4;
+  const tabs = settingsNavigationTabs(order, userHidden, hidden, capacity).filter(
+    (tab) => tab !== "usage",
+  );
   const selectTab = useSelectWorkspaceTab();
   return tabs.map((tab) => ({
     id: tab,

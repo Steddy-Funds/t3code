@@ -46,11 +46,22 @@ function titleMenu(items: ReadonlyArray<AppBarMenuItem>, id: string): StackHeade
       return "items" in item
         ? {
             ...titleMenu(item.items, childId),
-            title: item.title,
-            icon,
-            displayInline: item.inline,
+            ...(item.title !== undefined ? { title: item.title } : undefined),
+            ...(icon !== undefined ? { icon } : undefined),
+            ...(item.inline !== undefined ? { displayInline: item.inline } : undefined),
           }
-        : { ...item, id: childId, type: "menuItem", itemType: "action", icon };
+        : {
+            id: childId,
+            type: "menuItem",
+            itemType: "action",
+            title: item.title,
+            ...(item.subtitle !== undefined ? { subtitle: item.subtitle } : undefined),
+            ...(item.disabled !== undefined ? { disabled: item.disabled } : undefined),
+            ...(item.destructive !== undefined ? { destructive: item.destructive } : undefined),
+            ...(item.selected ? { state: "on" as const } : undefined),
+            ...(icon !== undefined ? { icon } : undefined),
+            onPress: item.onPress,
+          };
     }),
   };
 }

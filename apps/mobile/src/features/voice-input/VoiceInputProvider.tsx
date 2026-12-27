@@ -41,6 +41,7 @@ import { whenLaunchSettled } from "../../lib/launchSettled";
 import {
   acquireAudioSession,
   activateAudioSession,
+  isAudioSessionOwner,
   releaseAudioSession,
 } from "../../lib/audioSession";
 
@@ -118,6 +119,29 @@ export const voiceInputAvailableAtom = Atom.make((get) => {
   return transcriber !== null && transcriber !== "checking";
 });
 
+let activeVoiceInputSession: VoiceInputSession | null = null;
+
+export function divertVoiceInput(ownerKey: string, keepWords: (words: string) => void): void {
+  activeVoiceInputSession?.divertWords(ownerKey, keepWords);
+}
+
+export function whenVoiceOwnerIdle(ownerKey: string, release: () => void): void {
+  if (activeVoiceInputSession === null) {
+    release();
+    return;
+  }
+  activeVoiceInputSession.whenOwnerIdle(ownerKey, release);
+}
+
+export function isVoiceSendPendingForGroup(group: string | null): boolean {
+  if (group === null || activeVoiceInputSession === null) return false;
+  return activeVoiceInputSession.hasPendingSend(group);
+}
+
+export function withdrawVoiceSendForGroup(group: string): void {
+  activeVoiceInputSession?.withdrawGroupSend(group);
+}
+
 /**
  * The app has one microphone and one dictation at a time, so the session
  * lives for the registry's lifetime rather than any screen's.
@@ -167,6 +191,7 @@ export const voiceInputAtom = Atom.make((get) => {
     },
   });
   const session: VoiceInputSession = new VoiceInputSession({
+    retryFailedRecording: true,
     recorder,
     canStart: (rawAudio) =>
       rawAudio ? registry.get(rawAudioChoiceAtom) === true : registry.get(voiceInputAvailableAtom),
@@ -179,6 +204,9 @@ export const voiceInputAtom = Atom.make((get) => {
     requestPermission: permission.requestPermission,
     configureRecording: async () => {
       const token = acquireAudioSession("recording");
+      if (!isAudioSessionOwner(token)) {
+        throw new Error("Another recording is already in progress.");
+      }
       audioToken = token;
       try {
         const current = registry.get(mobilePreferencesAtom);
@@ -195,11 +223,15 @@ export const voiceInputAtom = Atom.make((get) => {
         const builtInMicFirst =
           Platform.OS === "ios" && recordingMicrophoneOrder?.[0]?.kind === "builtIn";
         // iOS doNotMix adds ~800 ms to AVAudioSession.setActive(true) even when idle.
-        await activateAudioSession(token, {
+        const activated = await activateAudioSession(token, {
           allowBluetoothRecording: !builtInMicFirst,
           mixWithOthers: Platform.OS === "ios",
         });
+        if (!activated) {
+          throw new Error("Another recording is already in progress.");
+        }
       } catch (error) {
+        if (audioToken === token) audioToken = null;
         await releaseAudioSession(token).catch(() => {});
         throw error;
       }
@@ -209,6 +241,15 @@ export const voiceInputAtom = Atom.make((get) => {
       audioToken = null;
     },
     deleteRecording: (uri) => new File(uri).delete(),
+    hasRecordedAudio: (uri) => {
+      try {
+        const size = new File(uri).size;
+        if (typeof size !== "number") return false;
+        return size > (uri.toLowerCase().endsWith(".wav") ? 44 : 0);
+      } catch {
+        return false;
+      }
+    },
     sampleRecording: () => {
       const status = recorder.getStatus();
       return status?.isRecording
@@ -218,7 +259,7 @@ export const voiceInputAtom = Atom.make((get) => {
     publishAudioLevels: (levels) => audioLevels.set(levels),
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
-  get.subscribe(voiceRouteAtom, () => {
+  get.subscribe(voiceGrantAtom, () => {
     if (!session.getSnapshot().rawAudio) session.controller.cancel();
   });
   get.subscribe(rawAudioChoiceAtom, (enabled) => {
@@ -231,18 +272,33 @@ export const voiceInputAtom = Atom.make((get) => {
     if (
       !available &&
       !session.getSnapshot().rawAudio &&
-      session.controller.currentState.phase === "preparing"
+      session.controller.currentState.phase === "preparing" &&
+      !session.controller.hasRecordingToRetry
     ) {
       session.controller.cancel();
     }
   });
+  activeVoiceInputSession = session;
   get.addFinalizer(() => {
+    if (activeVoiceInputSession === session) activeVoiceInputSession = null;
     permission.dispose();
     session.dispose();
     recorder.release();
   });
   return { session, audioLevels };
 }).pipe(Atom.keepAlive, Atom.withLabel("mobile:voice-input"));
+
+export function useVoiceInputOfferedForGroup(group: string): boolean {
+  const voice = useGlobalVoiceInput();
+  if (!voice.isAvailable) return false;
+  if (!voice.isBusy) return true;
+  return voice.group === group && voice.pendingSendOwnerKey === null;
+}
+
+export function useIsVoiceSendPendingForGroup(group: string | null): boolean {
+  const voice = useGlobalVoiceInput();
+  return group !== null && voice.group === group && voice.pendingSendOwnerKey !== null;
+}
 
 export function useGlobalVoiceInput() {
   const { session, audioLevels } = useAtomValue(voiceInputAtom);

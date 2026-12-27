@@ -1,12 +1,18 @@
-import { canAnswerMailQuestion } from "@t3tools/client-runtime/state/mailQuestions";
-import { isUsersTurn, withMailAnswer } from "@t3tools/client-runtime/state/mailReply";
+import {
+  type AskedInMail,
+  mailAnswerVoiceOwnerKey,
+  mailReplyVoiceOwnerKey,
+  readSpokenAnswerDraft,
+  resolveSpokenAnswerWrite,
+  resolveSpokenReplyWrite,
+  type WhyMailDictationNotKept,
+} from "@t3tools/client-runtime/state/mailDictation";
+import { withMailAnswer } from "@t3tools/client-runtime/state/mailReply";
 import {
   type EnvironmentId,
   MAIL_COMMENT_MAX_CHARS,
   MAIL_REPLY_MAX_CHARS,
   type MailDetail,
-  mailOpenAsks,
-  type OpenMailQuestion,
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -22,23 +28,11 @@ import {
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { bundleVoiceOwnerKey, composeBundleRowText } from "./bundle/mailBundle.logic";
 import { changeMailDraft, readLoadedMail, readMailDraft } from "./mailDraft";
 import { isMailBeingAnswered } from "./mailSend";
 import type { MailRef } from "./mailStorage";
 
-export interface AskedInMail {
-  readonly mailRef: MailRef;
-  readonly mailTitle: string;
-  readonly seq: number;
-  readonly question: OpenMailQuestion;
-}
-
-export const mailAnswerVoiceOwnerKey = ({
-  mailRef: { environmentId, mailId },
-  seq,
-  question,
-}: AskedInMail): string => JSON.stringify(["mail-answer", environmentId, mailId, seq, question.id]);
+export { type AskedInMail, mailAnswerVoiceOwnerKey, mailReplyVoiceOwnerKey };
 
 export function parseMailAnswerVoiceOwnerKey(ownerKey: string): {
   readonly environmentId: EnvironmentId;
@@ -68,13 +62,6 @@ export function parseMailAnswerVoiceOwnerKey(ownerKey: string): {
   } catch {
     return null;
   }
-}
-
-export function mailReplyVoiceOwnerKey(environmentId: EnvironmentId, mail: MailDetail): string {
-  const openBundleId = mail.status.state === "open" ? mail.bundle?.id : undefined;
-  return openBundleId === undefined
-    ? JSON.stringify(["mail-reply", environmentId, mail.id])
-    : bundleVoiceOwnerKey(environmentId, openBundleId);
 }
 
 export function toastUnsavedWords({
@@ -158,49 +145,40 @@ export function useToastLeftBeforeSending() {
   };
 }
 
-const isNewestAsk = (mail: MailDetail, { seq, question }: AskedInMail): boolean =>
-  mail.messages.findLast(
-    (message) => message.by === "agent" && message.questions?.some(({ id }) => id === question.id),
-  )?.seq === seq;
-
-const isStillAsked = (mail: MailDetail, asked: AskedInMail): boolean =>
-  isNewestAsk(mail, asked) &&
-  mailOpenAsks(mail.messages).questions.some(({ id }) => id === asked.question.id) &&
-  canAnswerMailQuestion(mail, asked.question);
-
-type WhyNotKept = "too_long" | "not_theirs" | "unknown";
-
-function writeReplyText(ref: MailRef, text: string): WhyNotKept | null {
-  if (text.length > MAIL_REPLY_MAX_CHARS) return "too_long";
-  changeMailDraft(ref, (before) => ({ ...before, text }));
+function keepAnswerWords(asked: AskedInMail, words: string): WhyMailDictationNotKept | null {
+  const { mailRef, question } = asked;
+  const written = resolveSpokenAnswerWrite({
+    mail: readLoadedMail(mailRef),
+    asked,
+    isBeingAnswered: isMailBeingAnswered(mailRef),
+    readDraftText: (mail) => readMailDraft(mailRef, mail).text,
+    words,
+  });
+  if (!written.ok) return written.why;
+  if (written.target === "answer") {
+    changeMailDraft(mailRef, (before) =>
+      withMailAnswer(before, question.id, { typed: written.words }),
+    );
+    return null;
+  }
+  changeMailDraft(mailRef, (before) => ({ ...before, text: written.text }));
   return null;
 }
 
-function keepAnswerWords(asked: AskedInMail, words: string): WhyNotKept | null {
-  const { mailRef, question } = asked;
-  const mail = readLoadedMail(mailRef);
-  if (mail === null) return "unknown";
-  if (isMailBeingAnswered(mailRef)) return "not_theirs";
-  if (isStillAsked(mail, asked)) {
-    if (words.length > MAIL_COMMENT_MAX_CHARS) return "too_long";
-    changeMailDraft(mailRef, (before) => withMailAnswer(before, question.id, { typed: words }));
-    return null;
-  }
-  if (!isUsersTurn(mail)) return "not_theirs";
-  const { text } = readMailDraft(mailRef, mail);
-  return writeReplyText(
-    mailRef,
-    mail.bundle !== undefined
-      ? composeBundleRowText(text, words)
-      : composeBundleRowText(words, text),
-  );
-}
-
-function keepReplyWords(ref: MailRef, wasTheirs: boolean, text: string): WhyNotKept | null {
-  const mail = readLoadedMail(ref);
-  if (isMailBeingAnswered(ref) || (wasTheirs && mail !== null && !isUsersTurn(mail)))
-    return "not_theirs";
-  return writeReplyText(ref, text);
+function keepReplyWords(
+  ref: MailRef,
+  wasTheirs: boolean,
+  text: string,
+): WhyMailDictationNotKept | null {
+  const written = resolveSpokenReplyWrite({
+    mail: readLoadedMail(ref),
+    wasTheirs,
+    isBeingAnswered: isMailBeingAnswered(ref),
+    text,
+  });
+  if (!written.ok) return written.why;
+  changeMailDraft(ref, (before) => ({ ...before, text: written.text }));
+  return null;
 }
 
 function useWordKeeper({
@@ -222,7 +200,7 @@ function useWordKeeper({
     return () => whenVoiceOwnerIdle(ownerKey, release);
   }, [environmentId, mailId, ownerKey]);
   return {
-    tellNotKept: (why: WhyNotKept, text: string) =>
+    tellNotKept: (why: WhyMailDictationNotKept, text: string) =>
       toastUnsavedWords({
         title:
           why === "too_long"
@@ -242,12 +220,10 @@ export function useSpokenAnswer(asked: AskedInMail) {
   const { tellNotKept, open } = useWordKeeper({ ...asked, ownerKey });
   const persistentDraft: VoiceInputPersistentDraft = {
     endsOnLeave: true,
-    readStoredText: () => {
-      const mail = readLoadedMail(asked.mailRef);
-      if (mail === null || !isNewestAsk(mail, asked)) return "";
-      const answer = readMailDraft(asked.mailRef, mail).answers[asked.question.id];
-      return answer !== undefined && "typed" in answer ? answer.typed : "";
-    },
+    readStoredText: () =>
+      readSpokenAnswerDraft(readLoadedMail(asked.mailRef), asked, (mail) =>
+        readMailDraft(asked.mailRef, mail),
+      ),
     commitStoredText: (words) => {
       const why = keepAnswerWords(asked, words);
       if (why !== null) tellNotKept(why, words);

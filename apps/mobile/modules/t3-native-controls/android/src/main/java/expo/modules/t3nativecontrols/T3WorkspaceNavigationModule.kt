@@ -21,6 +21,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +71,9 @@ class T3WorkspaceNavigationModule : Module() {
     Name("T3WorkspaceNavigation")
     View(T3WorkspaceNavigationView::class) {
       Prop("tabs") { view: T3WorkspaceNavigationView, value: List<String> -> view.tabs = value }
+      Prop("tabBadges") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
+        view.tabBadges = value
+      }
       Prop("tabTitles") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
         view.tabTitles = value
       }
@@ -135,7 +140,10 @@ class T3WorkspaceNavigationView(
   private val onTabSelected by EventDispatcher()
   private val onNewThread by EventDispatcher()
   private val onOverlayChange by EventDispatcher()
-  var tabs by mutableStateOf(listOf("threads", "pullRequests", "issues", "usage", "settings"))
+  var tabs by mutableStateOf(
+    listOf("mail", "threads", "pullRequests", "issues", "usage", "settings")
+  )
+  var tabBadges by mutableStateOf(emptyMap<String, String>())
   var tabTitles by mutableStateOf(emptyMap<String, String>())
   var expandedTabTitles by mutableStateOf(emptyMap<String, String>())
   var newThreadTitle by mutableStateOf("New thread")
@@ -198,10 +206,11 @@ class T3WorkspaceNavigationView(
                 windowInsets = WindowInsets(0),
               ) {
                 tabs.forEach { tab ->
+                  val badge = tabBadges[tab]?.takeIf { it.isNotEmpty() }
                   NavigationBarItem(
                     selected = selectedTab == tab,
                     onClick = { onTabSelected(mapOf("tab" to tab)) },
-                    icon = { Icon(tabIconPainter(tab), contentDescription = null) },
+                    icon = { badgedTabIcon(tab, badge) },
                     label = { Text(tabTitle(tab), fontSize = (12 * textScale).sp) },
                     colors = NavigationBarItemDefaults.colors(
                       selectedIconColor = Color(selectedColor),
@@ -236,6 +245,9 @@ class T3WorkspaceNavigationView(
         tabs.forEach { tab ->
           val selected = selectedTab == tab
           val tint = Color(if (selected) selectedColor else unselectedColor)
+          val title = expandedTabTitle(tab)
+          val badge = tabBadges[tab]?.takeIf { it.isNotEmpty() }
+          val desc = if (badge != null) "$title, $badge" else title
           Box(
             modifier = Modifier
               .weight(1f)
@@ -246,17 +258,12 @@ class T3WorkspaceNavigationView(
                 role = Role.Tab,
                 onClick = { onTabSelected(mapOf("tab" to tab)) },
               )
-              .semantics { contentDescription = expandedTabTitle(tab) }
+              .semantics { contentDescription = desc }
               .padding(4.dp)
               .background(if (selected) Color(indicatorColor) else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center,
           ) {
-            Icon(
-              tabIconPainter(tab),
-              contentDescription = null,
-              modifier = Modifier.size((24 * textScale).dp),
-              tint = tint,
-            )
+            badgedTabIcon(tab, badge, Modifier.size((24 * textScale).dp), tint)
           }
         }
       }
@@ -390,36 +397,83 @@ class T3WorkspaceNavigationView(
   private fun railItem(tab: String, fraction: Float, onClick: () -> Unit) {
     val selected = selectedTab == tab
     val title = expandedTabTitle(tab)
+    val badge = tabBadges[tab]?.takeIf { it.isNotEmpty() }
+    val desc = if (badge != null) "$title, $badge" else title
     val tint = Color(if (selected) selectedColor else unselectedColor)
+    val itemWidth = lerp(ITEM_HEIGHT, EXPANDED_RAIL_WIDTH - RAIL_INSET * 2, fraction)
     Box(
       Modifier
         .padding(start = RAIL_INSET, bottom = 4.dp)
         .height(ITEM_HEIGHT)
-        .width(lerp(ITEM_HEIGHT, EXPANDED_RAIL_WIDTH - RAIL_INSET * 2, fraction))
-        .clip(CircleShape)
-        .background(if (selected) Color(indicatorColor) else Color.Transparent)
-        .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-        .semantics { contentDescription = title },
+        .width(itemWidth),
     ) {
+      Box(
+        Modifier
+          .matchParentSize()
+          .clip(CircleShape)
+          .background(if (selected) Color(indicatorColor) else Color.Transparent)
+          .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+          .semantics { contentDescription = desc },
+      )
       Row(
-        Modifier.fillMaxHeight().padding(start = (ITEM_HEIGHT - ICON_SIZE) / 2).clipToBounds(),
+        Modifier
+          .fillMaxSize()
+          .padding(start = (ITEM_HEIGHT - ICON_SIZE) / 2)
+          .clearAndSetSemantics {},
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(tabIconPainter(tab), contentDescription = null, tint = tint)
-        Text(
-          title,
-          Modifier.padding(start = 12.dp).alpha(labelAlpha(fraction)).clearAndSetSemantics {},
-          color = tint,
-          style = MaterialTheme.typography.labelLarge,
-          fontSize = (14 * textScale).sp,
-          maxLines = 1,
-          softWrap = false,
-        )
+        badgedTabIcon(tab, badge, tint = tint)
+        if (fraction > 0f) {
+          Box(Modifier.weight(1f).clipToBounds()) {
+            Text(
+              title,
+              Modifier.padding(start = 12.dp).alpha(labelAlpha(fraction)),
+              color = tint,
+              style = MaterialTheme.typography.labelLarge,
+              fontSize = (14 * textScale).sp,
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  @Composable
+  private fun badgedTabIcon(
+    tab: String,
+    badge: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.Unspecified
+  ) {
+    val icon: @Composable () -> Unit = {
+      if (tint == Color.Unspecified) {
+        Icon(tabIconPainter(tab), contentDescription = null, modifier = modifier)
+      } else {
+        Icon(tabIconPainter(tab), contentDescription = null, modifier = modifier, tint = tint)
+      }
+    }
+    if (badge == null) {
+      icon()
+    } else {
+      BadgedBox(
+        badge = {
+          Badge(
+            containerColor = Color(actionColor),
+            contentColor = Color(actionContentColor),
+          ) {
+            Text(badge, maxLines = 1, softWrap = false)
+          }
+        },
+      ) {
+        icon()
       }
     }
   }
 
   private fun tabTitle(tab: String) = tabTitles[tab] ?: when (tab) {
+    "mail" -> "Mail"
     "threads" -> "Chats"
     "pullRequests" -> "Pulls"
     "issues" -> "Issues"
@@ -434,6 +488,7 @@ class T3WorkspaceNavigationView(
   @Composable
   private fun tabIconPainter(tab: String) = painterResource(
     when (tab) {
+      "mail" -> R.drawable.t3_mail
       "threads" -> R.drawable.t3_chats
       "pullRequests" -> R.drawable.t3_pull_requests
       "issues" -> R.drawable.t3_issues

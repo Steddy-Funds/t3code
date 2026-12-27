@@ -21,6 +21,7 @@ vi.mock("expo-audio", () => ({
 import {
   createVoiceInputTarget,
   VoiceInputSession,
+  voiceStateForOwner,
   type VoiceInputSessionDependencies,
   type VoiceInputTarget,
   type VoiceRecordingSample,
@@ -30,7 +31,11 @@ function createSession(
   overrides?: Partial<
     Pick<
       VoiceInputSessionDependencies,
-      "canStart" | "configureRecording" | "releaseRecording" | "sampleRecording"
+      | "canStart"
+      | "configureRecording"
+      | "releaseRecording"
+      | "retryFailedRecording"
+      | "sampleRecording"
     >
   >,
 ) {
@@ -47,6 +52,7 @@ function createSession(
     locale: "en-US",
     transcribe: async () => "spoken text",
   }));
+  const deleteRecording = vi.fn();
   const session = new VoiceInputSession({
     recorder,
     canStart: () => true,
@@ -54,13 +60,21 @@ function createSession(
     requestPermission: async () => ({ granted: true, canAskAgain: true }),
     configureRecording: async () => {},
     releaseRecording: vi.fn(async () => {}),
-    deleteRecording: vi.fn(),
+    deleteRecording,
     sampleRecording: () => null,
     publishAudioLevels,
     keepAwake,
     ...overrides,
   });
-  return { session, recorder, prepare, keepAwake, releaseKeepAwake, publishAudioLevels };
+  return {
+    session,
+    recorder,
+    deleteRecording,
+    prepare,
+    keepAwake,
+    releaseKeepAwake,
+    publishAudioLevels,
+  };
 }
 
 describe("global voice input", () => {
@@ -124,6 +138,55 @@ describe("global voice input", () => {
     },
   );
 
+  it("refuses a second recording while another recording owns the audio session without deleting either recording", async () => {
+    const externalOnCancel = vi.fn();
+    const externalRecording = acquireAudioSession("recording", externalOnCancel);
+    expect(await activateAudioSession(externalRecording)).toBe(true);
+
+    let dictationToken: ReturnType<typeof acquireAudioSession> | null = null;
+    const { session, recorder, deleteRecording } = createSession({
+      configureRecording: async () => {
+        const token = acquireAudioSession("recording");
+        if (!isAudioSessionOwner(token))
+          throw new Error("Another recording is already in progress.");
+        dictationToken = token;
+        const activated = await activateAudioSession(token);
+        if (!activated) throw new Error("Another recording is already in progress.");
+      },
+      releaseRecording: async () => {
+        if (dictationToken) await releaseAudioSession(dictationToken);
+        dictationToken = null;
+      },
+    });
+
+    await session.start(createVoiceInputTarget("mail-1", () => "", vi.fn(), { start: 0, end: 0 }));
+    expect(externalOnCancel).not.toHaveBeenCalled();
+    expect(isAudioSessionOwner(externalRecording)).toBe(true);
+    expect(recorder.record).not.toHaveBeenCalled();
+    expect(deleteRecording).not.toHaveBeenCalled();
+    expect(session.controller.currentState.phase).toBe("error");
+
+    await releaseAudioSession(externalRecording);
+    session.cancel("mail-1");
+
+    await session.start(createVoiceInputTarget("mail-1", () => "", vi.fn(), { start: 0, end: 0 }));
+    expect(recorder.record).toHaveBeenCalledOnce();
+    expect(session.controller.currentState.phase).toBe("recording");
+    const activeDictationToken = dictationToken;
+    expect(activeDictationToken).not.toBeNull();
+    expect(isAudioSessionOwner(activeDictationToken!)).toBe(true);
+
+    const rival = acquireAudioSession("recording");
+    expect(isAudioSessionOwner(rival)).toBe(false);
+    expect(await activateAudioSession(rival)).toBe(false);
+    await releaseAudioSession(rival);
+    expect(session.controller.currentState.phase).toBe("recording");
+    expect(deleteRecording).not.toHaveBeenCalled();
+
+    await session.controller.stop();
+    expect(isAudioSessionOwner(activeDictationToken!)).toBe(false);
+  });
+
   it.each([{ selection: { start: 6, end: 6 }, expected: "hello spoken text world", cursor: 18 }])(
     "keeps the starting selection $selection after navigation",
     async ({ selection, expected, cursor }) => {
@@ -157,7 +220,9 @@ describe("global voice input", () => {
       createVoiceInputTarget(
         targetKey,
         () => drafts.get(targetKey) ?? null,
-        (text) => drafts.set(targetKey, text),
+        (text) => {
+          drafts.set(targetKey, text);
+        },
         { start: 15, end: 15 },
       ),
     );
@@ -372,7 +437,9 @@ describe("global voice input", () => {
         createVoiceInputTarget(
           "first",
           () => draft,
-          (text) => (draft = text),
+          (text) => {
+            draft = text;
+          },
           {
             start: 5,
             end: 5,
@@ -482,5 +549,360 @@ describe("global voice input", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("hands off between siblings in the same group and lets a queued sibling cancel cleanly", async () => {
+    const { session, prepare } = createSession();
+    const firstTranscript = Promise.withResolvers<string>();
+    const secondTranscript = Promise.withResolvers<string>();
+    prepare
+      .mockResolvedValueOnce({
+        locale: "en-US",
+        transcribe: () => firstTranscript.promise,
+      })
+      .mockResolvedValueOnce({
+        locale: "en-US",
+        transcribe: () => secondTranscript.promise,
+      });
+
+    let q1 = "";
+    let q2 = "";
+    const target1: VoiceInputTarget = {
+      ...createVoiceInputTarget(
+        "q1",
+        () => q1,
+        (text) => {
+          q1 = text;
+        },
+        { start: 0, end: 0 },
+      ),
+      group: "mail-1",
+    };
+    const target2: VoiceInputTarget = {
+      ...createVoiceInputTarget(
+        "q2",
+        () => q2,
+        (text) => {
+          q2 = text;
+        },
+        { start: 0, end: 0 },
+      ),
+      group: "mail-1",
+    };
+
+    await session.start(target1);
+    const handoff = session.start(target2);
+    expect(session.getSnapshot().nextOwnerKey).toBe("q2");
+    expect(voiceStateForOwner(session.getSnapshot(), "q2").phase).toBe("preparing");
+    expect(session.getSnapshot().state.phase).toBe("transcribing");
+
+    firstTranscript.resolve("first answer");
+    await handoff;
+    expect(q1).toBe("first answer");
+    expect(session.getSnapshot().ownerKey).toBe("q2");
+    expect(session.getSnapshot().state.phase).toBe("recording");
+
+    const q3Start = session.start({
+      ...createVoiceInputTarget("q3", () => "", vi.fn(), { start: 0, end: 0 }),
+      group: "mail-1",
+    });
+    expect(session.getSnapshot().nextOwnerKey).toBe("q3");
+    session.cancel("q3");
+    expect(session.getSnapshot().nextOwnerKey).toBeNull();
+    expect(session.getSnapshot().ownerKey).toBe("q2");
+
+    secondTranscript.resolve("second answer");
+    await q3Start;
+    await new Promise<void>((resolve) => {
+      session.whenOwnerIdle("q2", resolve);
+    });
+    expect(q2).toBe("second answer");
+  });
+
+  it("holds failed recordings for retry without re-recording and reveals the failed field", async () => {
+    const { session, recorder, prepare } = createSession({ retryFailedRecording: true });
+    const transcribe = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce("recovered words");
+    prepare.mockResolvedValueOnce({
+      locale: "en-US",
+      transcribe,
+    });
+
+    let q1 = "";
+    const revealQ1 = vi.fn();
+    session.registerFieldRevealer("q1", revealQ1);
+    const target1: VoiceInputTarget = {
+      ...createVoiceInputTarget(
+        "q1",
+        () => q1,
+        (text) => {
+          q1 = text;
+        },
+        { start: 0, end: 0 },
+      ),
+      group: "mail-1",
+    };
+    const target2: VoiceInputTarget = {
+      ...createVoiceInputTarget("q2", () => "", vi.fn(), { start: 0, end: 0 }),
+      group: "mail-1",
+    };
+
+    await session.start(target1);
+    await session.controller.stop();
+    expect(session.getSnapshot().state.phase).toBe("error");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+    expect(recorder.record).toHaveBeenCalledTimes(1);
+
+    await session.start(target2);
+    expect(revealQ1).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot().ownerKey).toBe("q1");
+    expect(recorder.record).toHaveBeenCalledTimes(1);
+
+    expect(session.revealRecordingToRetry("mail-1")).toBe(true);
+    expect(revealQ1).toHaveBeenCalledTimes(2);
+
+    await session.start(target1);
+    expect(recorder.record).toHaveBeenCalledTimes(1);
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(q1).toBe("recovered words");
+    expect(session.getSnapshot().state.phase).toBe("idle");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(false);
+  });
+
+  it("keeps a failed recording in another group until retried or discarded", async () => {
+    const { session, recorder, deleteRecording, prepare } = createSession({
+      retryFailedRecording: true,
+    });
+    const transcribeA = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error("offline"));
+    const transcribeB = vi.fn<() => Promise<string>>().mockResolvedValueOnce("mail B words");
+    prepare
+      .mockResolvedValueOnce({ locale: "en-US", transcribe: transcribeA })
+      .mockResolvedValueOnce({ locale: "en-US", transcribe: transcribeB });
+
+    let mailB = "";
+    const targetA: VoiceInputTarget = {
+      ...createVoiceInputTarget("mail-a:q1", () => "", vi.fn(), { start: 0, end: 0 }),
+      group: "mail-a",
+      label: "Mail A",
+    };
+    const targetB: VoiceInputTarget = {
+      ...createVoiceInputTarget(
+        "mail-b:reply",
+        () => mailB,
+        (text) => {
+          mailB = text;
+        },
+        { start: 0, end: 0 },
+      ),
+      group: "mail-b",
+      label: "Mail B",
+    };
+
+    await session.start(targetA);
+    await session.controller.stop();
+    expect(session.getSnapshot().state.phase).toBe("error");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+    expect(session.getSnapshot().waitingRecordingPromptCount).toBe(0);
+
+    await session.start(targetB);
+    expect(recorder.record).toHaveBeenCalledTimes(1);
+    expect(deleteRecording).not.toHaveBeenCalled();
+    expect(session.getSnapshot().ownerKey).toBe("mail-a:q1");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+    expect(session.getSnapshot().waitingRecordingPromptCount).toBe(1);
+
+    session.cancel("mail-a:q1");
+    expect(deleteRecording).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot().state.phase).toBe("idle");
+    expect(session.getSnapshot().waitingRecordingPromptCount).toBe(0);
+
+    await session.start(targetB);
+    await session.controller.stop();
+    expect(recorder.record).toHaveBeenCalledTimes(2);
+    expect(mailB).toBe("mail B words");
+  });
+
+  it.each(["transcript", "error"] as const)(
+    "diverts spoken words and still lets a queued send proceed on %s",
+    async (outcome) => {
+      const { session, prepare, recorder } = createSession({ retryFailedRecording: true });
+      const firstTranscript = Promise.withResolvers<string>();
+      const retryTranscript = Promise.withResolvers<string>();
+      let attempt = 0;
+      prepare.mockResolvedValueOnce({
+        locale: "en-US",
+        transcribe: () => {
+          attempt += 1;
+          return attempt === 1 ? firstTranscript.promise : retryTranscript.promise;
+        },
+      });
+
+      const draftCommit = vi.fn();
+      const diverted = vi.fn();
+      const sent = vi.fn();
+      await session.start({
+        ...createVoiceInputTarget("q1", () => "", draftCommit, { start: 0, end: 0 }),
+        group: "mail-1",
+      });
+
+      session.divertWords("q1", diverted);
+      expect(session.queueGroupSend("mail-1", sent)).toBe(true);
+
+      if (outcome === "transcript") {
+        const idle = new Promise<void>((resolve) => session.whenOwnerIdle("q1", resolve));
+        firstTranscript.resolve("unused answer");
+        await idle;
+        expect(draftCommit).not.toHaveBeenCalled();
+        expect(diverted).toHaveBeenCalledTimes(1);
+        expect(diverted).toHaveBeenCalledWith("unused answer");
+        expect(sent).toHaveBeenCalledTimes(1);
+        expect(session.getSnapshot().state.phase).toBe("idle");
+        return;
+      }
+
+      const failed = new Promise<void>((resolve) => {
+        const unsubscribe = session.subscribe(() => {
+          if (session.getSnapshot().state.phase === "error") {
+            unsubscribe();
+            resolve();
+          }
+        });
+      });
+      firstTranscript.reject(new Error("transcribe failed"));
+      await failed;
+
+      expect(draftCommit).not.toHaveBeenCalled();
+      expect(diverted).not.toHaveBeenCalled();
+      expect(sent).toHaveBeenCalledTimes(1);
+      expect(session.getSnapshot().state.phase).toBe("error");
+      expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+
+      const retried = session.retry();
+      retryTranscript.resolve("recovered diverted words");
+      await retried;
+
+      expect(recorder.record).toHaveBeenCalledTimes(1);
+      expect(draftCommit).not.toHaveBeenCalled();
+      expect(diverted).toHaveBeenCalledTimes(1);
+      expect(diverted).toHaveBeenCalledWith("recovered diverted words");
+      expect(session.getSnapshot().state.phase).toBe("idle");
+    },
+  );
+
+  it.each(["kept", "not-kept"] as const)(
+    "stops on leave when endsOnLeave is set and reports queued send left (%s)",
+    async (outcome) => {
+      const { session, prepare } = createSession();
+      const transcript = Promise.withResolvers<string>();
+      prepare.mockResolvedValueOnce({
+        locale: "en-US",
+        transcribe: () => transcript.promise,
+      });
+
+      let draft = "";
+      const sent = vi.fn();
+      const onLeft = vi.fn();
+      session.setOwnerFocused("reply", true);
+      await session.start({
+        ...createVoiceInputTarget(
+          "reply",
+          () => draft,
+          (text) => {
+            if (outcome === "not-kept") return false;
+            draft = text;
+            return true;
+          },
+          { start: 0, end: 0 },
+        ),
+        group: "mail-1",
+        endsOnLeave: true,
+      });
+
+      expect(session.queueGroupSend("mail-1", sent, onLeft)).toBe(true);
+      session.setOwnerFocused("reply", false);
+
+      const idle = new Promise<void>((resolve) => session.whenOwnerIdle("reply", resolve));
+      transcript.resolve("kept on leave");
+      await idle;
+
+      expect(sent).not.toHaveBeenCalled();
+      expect(onLeft).toHaveBeenCalledWith(outcome === "kept");
+      expect(draft).toBe(outcome === "kept" ? "kept on leave" : "");
+    },
+  );
+
+  it("preserves a retained live recording when leaving or diverting during retry preparation", async () => {
+    const { session, recorder, deleteRecording, prepare } = createSession({
+      retryFailedRecording: true,
+    });
+    const retryPrepare = Promise.withResolvers<PreparedVoiceTranscription>();
+    const thirdPrepare = Promise.withResolvers<PreparedVoiceTranscription>();
+    prepare
+      .mockResolvedValueOnce({
+        locale: "en-US",
+        start: async () => {
+          throw new Error("live speech dropped");
+        },
+        transcribe: async () => "unused",
+      })
+      .mockReturnValueOnce(retryPrepare.promise)
+      .mockReturnValueOnce(thirdPrepare.promise);
+
+    let draft = "";
+    const target: VoiceInputTarget = {
+      ...createVoiceInputTarget(
+        "mail-1:q1",
+        () => draft,
+        (text) => {
+          draft = text;
+        },
+        { start: 0, end: 0 },
+      ),
+      group: "mail-1",
+      endsOnLeave: true,
+    };
+
+    session.setOwnerFocused("mail-1:q1", true);
+    await session.start(target);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(session.getSnapshot().state.phase).toBe("error");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+    expect(deleteRecording).not.toHaveBeenCalled();
+
+    const retrying = session.retry();
+    expect(session.getSnapshot().state.phase).toBe("preparing");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+
+    session.setOwnerFocused("mail-1:q1", false);
+    expect(session.getSnapshot().state.phase).toBe("preparing");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+    expect(deleteRecording).not.toHaveBeenCalled();
+
+    retryPrepare.reject(new Error("offline"));
+    await retrying;
+    expect(session.getSnapshot().state.phase).toBe("error");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+    expect(deleteRecording).not.toHaveBeenCalled();
+
+    const diverted = vi.fn();
+    const retryingAgain = session.retry();
+    session.divertWords("mail-1:q1", diverted);
+    expect(session.getSnapshot().state.phase).toBe("preparing");
+    expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+    expect(deleteRecording).not.toHaveBeenCalled();
+
+    thirdPrepare.resolve({
+      locale: "en-US",
+      transcribe: async () => "kept across retry prep",
+    });
+    await retryingAgain;
+
+    expect(recorder.record).toHaveBeenCalledTimes(1);
+    expect(diverted).toHaveBeenCalledWith("kept across retry prep");
+    expect(session.getSnapshot().state.phase).toBe("idle");
+    expect(deleteRecording).toHaveBeenCalledTimes(1);
   });
 });

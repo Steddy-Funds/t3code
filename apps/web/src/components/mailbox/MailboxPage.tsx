@@ -1,5 +1,10 @@
 import { useAtomRefresh } from "@effect/atom-react";
 import { mailQueue, type MailboxView } from "@t3tools/client-runtime/state/mailbox";
+import {
+  leadMailIdForOpenMail,
+  type RememberedMailBundle,
+  resolveMailRouteTarget,
+} from "@t3tools/client-runtime/state/mailBundle";
 import type { EnvironmentId, MailId } from "@t3tools/contracts";
 import { Navigate, useRouter } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
@@ -28,11 +33,6 @@ import { MailQueue } from "./MailQueue";
 import { useHeldMailIds } from "./mailSend";
 import { MailUndoNotice } from "./MailUndoNotice";
 import { OpenMail, type WorkspaceMailCardTarget } from "./OpenMail";
-import {
-  leadMailIdForOpenMail,
-  type RememberedMailBundle,
-  resolveMailRouteTarget,
-} from "./bundle/mailBundle.logic";
 import { OpenMailBundle } from "./bundle/OpenMailBundle";
 
 export function MailboxPage({

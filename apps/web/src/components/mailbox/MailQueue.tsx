@@ -24,7 +24,7 @@ import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered
 import { MailIcon } from "./MailIcon";
 import { lateAnswerInView, useChatInView } from "./mailChat";
 import { StuckMailNotice } from "./StuckMailNotice";
-import { mailQueueRows } from "./bundle/mailBundle.logic";
+import { mailQueueRows } from "@t3tools/client-runtime/state/mailBundle";
 import { MailBundleRow } from "./bundle/MailBundleRow";
 
 export function useOpenMailId(): string | null {

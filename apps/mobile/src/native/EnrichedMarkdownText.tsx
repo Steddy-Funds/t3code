@@ -402,7 +402,9 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     else onFileContextMenuAction?.(url, actionId);
   };
   const linkContextMenuItems =
-    Platform.OS === "ios" && (fileContextMenu || props.onLinkPress || props.onImagePress)
+    Platform.OS === "ios" &&
+    !props.onLinkLongPress &&
+    (fileContextMenu || props.onLinkPress || props.onImagePress)
       ? Object.fromEntries(
           linkUrls.map((url) => {
             const menu = modelContextMenu(url) ??
@@ -487,8 +489,9 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   };
   const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);
   const renderMarkdown = (openAndroidMenu?: () => void) => {
-    const onLinkLongPress =
-      Platform.OS === "android" && props.fileContextMenu
+    const onLinkLongPress = props.onLinkLongPress
+      ? ({ url }: { url: string }) => props.onLinkLongPress?.(url)
+      : Platform.OS === "android" && props.fileContextMenu
         ? ({ url }: { url: string }) => {
             const menu = modelContextMenu(url) ??
               props.fileContextMenu?.(url) ?? {
@@ -527,9 +530,12 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           linkRecognition={linkRecognition}
           containerStyle={{ flexShrink: 1, minWidth: 0 }}
           flavor="github"
-          selectable
+          selectable={props.selectable ?? true}
           contextMenuItems={
-            props.onCopyThought || props.onCiteText || props.onReadFromSelection
+            props.onCopyThought ||
+            props.onCiteText ||
+            props.onCommentSelection ||
+            props.onReadFromSelection
               ? [
                   ...(props.onCopyThought
                     ? [{ text: gt`Copy thought`, icon: "doc.on.doc", onPress: props.onCopyThought }]
@@ -540,6 +546,26 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
                           text: gt({ context: "verb, quote selected text" })`Cite`,
                           icon: "quote.bubble",
                           onPress: ({ text }: { text: string }) => props.onCiteText?.(text),
+                        },
+                      ]
+                    : []),
+                  ...(props.onCommentSelection
+                    ? [
+                        {
+                          text: gt({ context: "verb, comment on selected text" })`Comment`,
+                          icon: "plus.bubble",
+                          onPress: ({
+                            text,
+                            selection,
+                          }: {
+                            text: string;
+                            selection: { start: number; end: number };
+                          }) =>
+                            props.onCommentSelection?.({
+                              text,
+                              start: selection.start,
+                              end: selection.end,
+                            }),
                         },
                       ]
                     : []),
@@ -593,7 +619,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     );
   };
 
-  return Platform.OS === "android" && props.fileContextMenu ? (
+  return Platform.OS === "android" && props.fileContextMenu && !props.onLinkLongPress ? (
     <Menu
       shouldOpenOnLongPress
       title={activeMenu?.menu.title}

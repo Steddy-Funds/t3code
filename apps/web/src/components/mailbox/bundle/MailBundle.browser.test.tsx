@@ -51,6 +51,7 @@ import {
   type MailUndoInput,
   MailUndoTooLateError,
   type MailboxSnapshot,
+  MailboxStorageError,
   MailboxUnreachableError,
   type OpenMailQuestion,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -255,7 +256,13 @@ const lostTransportError = () =>
     }),
   });
 
-type ReplyBehavior = "ok" | "cut_before" | "cut_after" | "unreachable";
+type ReplyBehavior =
+  | "ok"
+  | "cut_before"
+  | "cut_after"
+  | "cut_after_rpc"
+  | "unreachable"
+  | "storage_error";
 
 interface StoredMail {
   detail: MailDetail;
@@ -525,6 +532,10 @@ function createBundleController() {
             nextReplyBehavior = "ok";
             return yield* new MailboxUnreachableError({ environmentId: ENV_ID });
           }
+          if (behavior === "storage_error") {
+            nextReplyBehavior = "ok";
+            return yield* new MailboxStorageError({ operation: "reply" });
+          }
           if (refusedOnce !== null) {
             const { mailId, problem } = refusedOnce;
             refusedOnce = null;
@@ -596,6 +607,10 @@ function createBundleController() {
           if (behavior === "cut_after") {
             nextReplyBehavior = "ok";
             disconnect("backoff");
+            return yield* lostTransportError();
+          }
+          if (behavior === "cut_after_rpc") {
+            nextReplyBehavior = "ok";
             return yield* lostTransportError();
           }
           publish();
@@ -5783,6 +5798,62 @@ describe("mailbox bundles", () => {
       });
       expect(env.mail(m2).detail.draft?.reply).toMatchObject({ text: "Go ahead", answers: {} });
     }, DRAFT_SAVE_WAIT);
+  });
+
+  it("keeps a bundle retry unclear with the same messageIds when the retry hits a storage error after arrival", async () => {
+    const { m1, m2, bundle } = makeCaseIds(53);
+    const deployBundle = bundle("Storage retry", undefined);
+    using env = controller.start([
+      makeStoredMail({
+        id: m1,
+        title: "Deploy API",
+        agent: "Deploy bot",
+        body: "API ready.",
+        queuedAt: "2026-12-26T10:01:00.000Z",
+        bundle: deployBundle,
+      }),
+      makeStoredMail({
+        id: m2,
+        title: "Run CI",
+        agent: "CI watcher",
+        body: "CI ready.",
+        queuedAt: "2026-12-26T10:02:00.000Z",
+        bundle: deployBundle,
+      }),
+    ]);
+
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    const composer = opened.screen.getByRole("textbox", { name: "Reply to all 2" });
+    await expect.element(composer).toBeEnabled();
+    await composer.fill("Ship both");
+
+    env.setNextReplyBehavior("cut_after_rpc");
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    const firstIds = env.replyCalls()[0]!.mails.map(({ messageId }) => messageId);
+    await expect.element(page.getByText("Lost the connection while sending").first()).toBeVisible();
+    await expect.element(page.getByText(/Nothing was sent/u)).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("t3code:mail-unclear-sends:v2")).not.toBeNull();
+    expect(env.mail(m1).detail.messages.filter((msg) => msg.by === "user")).toHaveLength(1);
+    expect(env.mail(m2).detail.messages.filter((msg) => msg.by === "user")).toHaveLength(1);
+
+    env.setNextReplyBehavior("storage_error");
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(2));
+    expect(env.replyCalls()[1]!.mails.map(({ messageId }) => messageId)).toEqual(firstIds);
+    await expect.element(page.getByText("Lost the connection while sending").first()).toBeVisible();
+    await expect.element(page.getByText(/Nothing was sent/u)).not.toBeInTheDocument();
+    await expect.element(composer).toHaveValue("Ship both");
+    expect(window.localStorage.getItem("t3code:mail-unclear-sends:v2")).not.toBeNull();
+
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(3));
+    expect(env.replyCalls()[2]!.mails.map(({ messageId }) => messageId)).toEqual(firstIds);
+    await vi.waitFor(() =>
+      expect(window.localStorage.getItem("t3code:mail-unclear-sends:v2")).toBeNull(),
+    );
+    expect(env.mail(m1).detail.messages.filter((msg) => msg.by === "user")).toHaveLength(1);
+    expect(env.mail(m2).detail.messages.filter((msg) => msg.by === "user")).toHaveLength(1);
   });
 
   it("freezes mail controls and snapshots what sends while Send waits for dictation, and unfreezes on cancel, failure, hang, or disconnect", async () => {

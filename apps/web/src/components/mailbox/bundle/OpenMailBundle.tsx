@@ -1,4 +1,9 @@
 import type { MailIcons } from "@t3tools/client-runtime/state/mailbox";
+import {
+  bundleVoiceOwnerKey,
+  nextMailAfterBundle,
+  type OpenMailBundleSummary,
+} from "@t3tools/client-runtime/state/mailBundle";
 import type { EnvironmentId, MailId, MailSummary } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -27,11 +32,6 @@ import { MailDelayButton } from "../MailDelay";
 import { getHeldMailIds } from "../mailSend";
 import { MailUndoNotice } from "../MailUndoNotice";
 import { MailVoiceProvider } from "../MailVoice";
-import {
-  bundleVoiceOwnerKey,
-  nextMailAfterBundle,
-  type OpenMailBundleSummary,
-} from "./mailBundle.logic";
 import { MailBundleComposer } from "./MailBundleComposer";
 import { MailBundleDetailsButton } from "./MailBundleDetailsButton";
 import { MailBundleItemRow } from "./MailBundleItemRow";

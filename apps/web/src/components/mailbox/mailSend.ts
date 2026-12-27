@@ -4,6 +4,7 @@ import type { Marked } from "@t3tools/client-runtime/errors";
 import { errorDisplayMessage, errorI18nMessage } from "@t3tools/client-runtime/errors";
 import { isPolicyOnlyReply, picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
 import type { MailboxView } from "@t3tools/client-runtime/state/mailbox";
+import { bundleVoiceOwnerKey } from "@t3tools/client-runtime/state/mailBundle";
 import type { MailMessages } from "@t3tools/client-runtime/state/mailReply";
 import {
   isAtomCommandOutcomeUnknown,
@@ -41,7 +42,6 @@ import { withdrawVoiceSubmissions } from "~/speech/voiceInputSession";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { clearMailBundleRowActions, restoreBundleRowActions } from "./bundle/bundleRowActions";
-import { bundleVoiceOwnerKey } from "./bundle/mailBundle.logic";
 import { rememberChat } from "./mailChat";
 import { clearSentMailDraft, putBackUndoneMail, readLoadedMail } from "./mailDraft";
 import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
@@ -590,6 +590,7 @@ export function sendMailBatch({
     if (isSameAgain) {
       for (const { messageId } of before.mails) sendsHere(messageId);
       const result = await postBatch(environmentId, before.mails);
+      if (result.state === "undecided") return { state: "unclear", what: "reply" };
       const undone =
         result.state === "taken" ? await anyUndoneSince(environmentId, before.mails) : false;
       if (undone === null) return { state: "unclear", what: "reply" };

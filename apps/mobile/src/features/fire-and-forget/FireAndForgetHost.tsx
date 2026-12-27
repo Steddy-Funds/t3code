@@ -4,7 +4,19 @@ import { File } from "expo-file-system";
 import * as Haptics from "expo-haptics";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { AppState, Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import {
+  AppState,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -17,6 +29,7 @@ import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-re
 import {
   acquireAudioSession,
   activateAudioSession,
+  isAudioSessionOwner,
   releaseAudioSession,
 } from "../../lib/audioSession";
 import {
@@ -62,7 +75,7 @@ function normalizeMeterLevel(db: number | undefined): number {
   return Math.max(0.14, (clamped + 55) / 55);
 }
 
-type StartedRecorderSession =
+export type StartedRecorderSession =
   | {
       readonly ok: true;
       readonly recorder: InstanceType<typeof AudioModule.AudioRecorder>;
@@ -71,44 +84,74 @@ type StartedRecorderSession =
   | {
       readonly ok: false;
       readonly permissionDenied?: boolean;
+      readonly busy?: boolean;
+      readonly cancelled?: boolean;
       readonly error?: string;
     };
 
-async function startRecorderSession(): Promise<StartedRecorderSession> {
+export async function startFireRecorderSession(options?: {
+  readonly isCancelled?: () => boolean;
+  readonly onToken?: (token: ReturnType<typeof acquireAudioSession>) => void;
+}): Promise<StartedRecorderSession> {
+  const isCancelled = () => options?.isCancelled?.() === true;
+  let token: ReturnType<typeof acquireAudioSession> | null = null;
+  let recorder: InstanceType<typeof AudioModule.AudioRecorder> | null = null;
   try {
     const perm = await AudioModule.requestRecordingPermissionsAsync();
+    if (isCancelled()) return { ok: false, cancelled: true };
     if (!perm.granted) {
       return { ok: false, permissionDenied: true };
     }
-    const token = acquireAudioSession("recording");
+    const acquired = acquireAudioSession("recording");
+    if (!isAudioSessionOwner(acquired)) {
+      await releaseAudioSession(acquired).catch(() => {});
+      return { ok: false, busy: true };
+    }
+    token = acquired;
+    options?.onToken?.(token);
+    if (isCancelled()) {
+      await releaseAudioSession(token).catch(() => {});
+      return { ok: false, cancelled: true };
+    }
     const activated = await activateAudioSession(token, {
       allowBluetoothRecording: true,
       mixWithOthers: Platform.OS === "ios",
     });
+    if (isCancelled()) {
+      await releaseAudioSession(token).catch(() => {});
+      return { ok: false, cancelled: true };
+    }
     if (!activated) {
       await releaseAudioSession(token).catch(() => {});
-      return { ok: false };
+      return { ok: false, busy: true };
     }
-    const recorder = new AudioModule.AudioRecorder(FIRE_RECORDING_OPTIONS);
-    try {
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      return { ok: true, recorder, token };
-    } catch (error) {
+    recorder = new AudioModule.AudioRecorder(FIRE_RECORDING_OPTIONS);
+    if (isCancelled()) {
+      await stopAndReleaseRecorder(recorder, token, Date.now(), true);
+      return { ok: false, cancelled: true };
+    }
+    await recorder.prepareToRecordAsync();
+    if (isCancelled()) {
+      await stopAndReleaseRecorder(recorder, token, Date.now(), true);
+      return { ok: false, cancelled: true };
+    }
+    recorder.record();
+    return { ok: true, recorder, token };
+  } catch (error) {
+    if (recorder) {
       try {
         recorder.release();
       } catch {}
-      await releaseAudioSession(token).catch(() => {});
-      return {
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      };
     }
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-    };
+    if (token) {
+      await releaseAudioSession(token).catch(() => {});
+    }
+    return isCancelled()
+      ? { ok: false, cancelled: true }
+      : {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
   }
 }
 
@@ -150,6 +193,7 @@ async function stopAndReleaseRecorder(
 function FireVoiceRecorderModal() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
   const [phase, setPhase] = useState<"starting" | "recording" | "saving" | "typing" | "error">(
     "starting",
   );
@@ -172,6 +216,7 @@ function FireVoiceRecorderModal() {
   const audioTokenRef = useRef<ReturnType<typeof acquireAudioSession> | null>(null);
   const startedAtRef = useRef<number>(0);
   const finalizedRef = useRef(false);
+  const startCancelledRef = useRef(false);
   const [unsaved, setUnsaved] = useState<{
     readonly recordingUri: string;
     readonly durationMs: number;
@@ -209,10 +254,11 @@ function FireVoiceRecorderModal() {
     }
   }
 
-  async function handleCancel() {
+  function handleCancel() {
     if (finalizedRef.current) return;
     finalizedRef.current = true;
-    await releaseResources(true);
+    startCancelledRef.current = true;
+    void releaseResources(true);
     if (unsaved) {
       try {
         new File(unsaved.recordingUri).delete();
@@ -226,7 +272,8 @@ function FireVoiceRecorderModal() {
     const trimmed = typedText.trim();
     if (!trimmed) return;
     finalizedRef.current = true;
-    await releaseResources(true);
+    startCancelledRef.current = true;
+    void releaseResources(true);
     try {
       await enqueueFireTextNote(trimmed);
       closeFireVoiceRecorder();
@@ -236,12 +283,15 @@ function FireVoiceRecorderModal() {
     }
   }
 
-  async function switchToTyping() {
-    await releaseResources(true);
+  function switchToTyping() {
+    startCancelledRef.current = true;
+    void releaseResources(true);
     setPhase("typing");
   }
 
-  const awaitingRecorder = useEffectEvent(() => phase === "starting" && !finalizedRef.current);
+  const awaitingRecorder = useEffectEvent(
+    () => phase === "starting" && !finalizedRef.current && !startCancelledRef.current,
+  );
   const saveOnBackground = useEffectEvent(() => {
     void handleSaveRecording();
   });
@@ -251,7 +301,9 @@ function FireVoiceRecorderModal() {
       setErrorText(
         failure.permissionDenied
           ? gt`Microphone access is off. Allow it in Settings or type a note.`
-          : (failure.error ?? gt`Could not start recording.`),
+          : failure.busy
+            ? gt`Another recording is already in progress.`
+            : (failure.error ?? gt`Could not start recording.`),
       );
       setPhase("error");
     },
@@ -261,21 +313,40 @@ function FireVoiceRecorderModal() {
   useEffect(() => {
     let cancelled = false;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    const isCancelled = () => cancelled || startCancelledRef.current || finalizedRef.current;
     const appStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "background" && !finalizedRef.current && recorderRef.current) {
+      if (
+        nextState === "background" &&
+        !finalizedRef.current &&
+        startedAtRef.current > 0 &&
+        recorderRef.current
+      ) {
         saveOnBackground();
       }
     });
 
-    void startRecorderSession().then((started) => {
+    void startFireRecorderSession({
+      isCancelled,
+      onToken: (token) => {
+        if (isCancelled()) {
+          void releaseAudioSession(token).catch(() => {});
+          return;
+        }
+        audioTokenRef.current = token;
+      },
+    }).then((started) => {
       if (cancelled || !awaitingRecorder()) {
         if (started.ok) {
+          if (recorderRef.current === started.recorder) recorderRef.current = null;
+          if (audioTokenRef.current === started.token) audioTokenRef.current = null;
           void stopAndReleaseRecorder(started.recorder, started.token, Date.now(), true);
         }
         return;
       }
       if (!started.ok) {
-        showRecorderError(started);
+        recorderRef.current = null;
+        audioTokenRef.current = null;
+        if (!started.cancelled) showRecorderError(started);
         return;
       }
       recorderRef.current = started.recorder;
@@ -300,6 +371,7 @@ function FireVoiceRecorderModal() {
 
     return () => {
       cancelled = true;
+      startCancelledRef.current = true;
       appStateSub.remove();
       if (pollTimer !== null) clearInterval(pollTimer);
       if (!finalizedRef.current) {
@@ -313,121 +385,153 @@ function FireVoiceRecorderModal() {
   }, []);
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={() => void handleCancel()}>
-      <View
-        className="flex-1 justify-end bg-black/55 px-4"
-        style={{ paddingBottom: Math.max(insets.bottom, 20) + 12 }}
-      >
-        <View className="rounded-3xl border border-border bg-card p-5 shadow-xl">
-          <View className="flex-row flex-wrap items-center justify-between gap-2">
-            <View className="flex-row items-center gap-2">
-              <View className="size-2.5 rounded-full bg-danger" />
-              <AppText className="font-t3-bold text-base text-foreground">
-                {phase === "typing" ? gt`Fire and forget` : gt`Voice note`}
-              </AppText>
-            </View>
-            <AppText className="font-t3-medium text-xs text-foreground-muted">
-              {status === "ready"
-                ? gt`Online · best model`
-                : status === "offline"
-                  ? gt`Offline · saving on device`
-                  : gt`Saving on device`}
-            </AppText>
-          </View>
+    <Modal
+      visible
+      transparent
+      statusBarTranslucent
+      animationType="fade"
+      onRequestClose={handleCancel}
+    >
+      <View className="flex-1 bg-black/55">
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          className="flex-1"
+        >
+          <View
+            className="flex-1 justify-end px-4"
+            style={{
+              paddingTop: Math.max(insets.top, 12) + 12,
+              paddingBottom: keyboardVisible ? 12 : Math.max(insets.bottom, 20) + 12,
+            }}
+          >
+            <Pressable
+              accessible={false}
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+              testID="fire-recorder-backdrop"
+              onPress={() => Keyboard.dismiss()}
+              style={StyleSheet.absoluteFill}
+            />
+            <View className="max-h-[88%] w-full rounded-3xl border border-border bg-card shadow-xl">
+              <ScrollView
+                bounces={false}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                className="grow-0 rounded-3xl"
+                contentContainerClassName="p-5"
+              >
+                <View className="flex-row flex-wrap items-center justify-between gap-2">
+                  <View className="flex-row items-center gap-2">
+                    <View className="size-2.5 rounded-full bg-danger" />
+                    <AppText className="font-t3-bold text-base text-foreground">
+                      {phase === "typing" ? gt`Fire and forget` : gt`Voice note`}
+                    </AppText>
+                  </View>
+                  <AppText className="font-t3-medium text-xs text-foreground-muted">
+                    {status === "ready"
+                      ? gt`Online · best model`
+                      : status === "offline"
+                        ? gt`Offline · saving on device`
+                        : gt`Saving on device`}
+                  </AppText>
+                </View>
 
-          {phase === "typing" ? (
-            <View className="mt-4 gap-3">
-              <TextInput
-                autoFocus
-                multiline
-                value={typedText}
-                onChangeText={setTypedText}
-                placeholder={gt`Type a note to send now or when back online…`}
-                placeholderTextColor="#888888"
-                className="min-h-[96px] rounded-2xl border border-border bg-screen p-3 text-base text-foreground"
-                textAlignVertical="top"
-              />
-              <View className="flex-row flex-wrap items-center justify-between gap-3">
-                <Button label={gt`Cancel`} tone="secondary" onPress={() => void handleCancel()} />
-                <Button
-                  label={saveLabel}
-                  icon="arrow.up.circle"
-                  tone="primary"
-                  disabled={typedText.trim().length === 0}
-                  onPress={() => void handleSendTyped()}
-                />
-              </View>
+                {phase === "typing" ? (
+                  <View className="mt-4 gap-3">
+                    <TextInput
+                      autoFocus
+                      multiline
+                      value={typedText}
+                      onChangeText={setTypedText}
+                      placeholder={gt`Type a note to send now or when back online…`}
+                      placeholderTextColor="#888888"
+                      className="max-h-40 min-h-[96px] rounded-2xl border border-border bg-screen p-3 text-base text-foreground"
+                      textAlignVertical="top"
+                    />
+                    <View className="flex-row flex-wrap items-center justify-between gap-3">
+                      <Button label={gt`Cancel`} tone="secondary" onPress={handleCancel} />
+                      <Button
+                        label={saveLabel}
+                        icon="arrow.up.circle"
+                        tone="primary"
+                        disabled={typedText.trim().length === 0}
+                        onPress={() => void handleSendTyped()}
+                      />
+                    </View>
+                  </View>
+                ) : phase === "error" ? (
+                  <View className="mt-4 gap-3">
+                    <AppText className="text-sm text-danger-foreground">{errorText}</AppText>
+                    <View className="flex-row flex-wrap items-center justify-between gap-3">
+                      <Button
+                        label={unsaved ? gt`Discard` : gt`Close`}
+                        tone="secondary"
+                        onPress={handleCancel}
+                      />
+                      <Button
+                        label={unsaved ? gt`Retry` : gt`Type note`}
+                        tone="primary"
+                        onPress={() => (unsaved ? void handleSaveRecording() : switchToTyping())}
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <View className="mt-5 items-center gap-4">
+                    <View className="h-14 w-full flex-row items-center justify-center gap-1.5">
+                      {METER_SLOTS.map((slot, idx) => (
+                        <View
+                          key={slot}
+                          className="w-1.5 rounded-full bg-primary"
+                          style={{ height: Math.round(8 + (bars[idx] ?? 0.16) * 44) }}
+                        />
+                      ))}
+                    </View>
+                    <AppText className="font-t3-bold text-2xl text-foreground">
+                      {formatFireDuration(elapsedMs)}
+                    </AppText>
+                    <AppText className="text-center text-xs text-foreground-muted">
+                      {phase === "saving"
+                        ? gt`Saving voice note…`
+                        : status === "ready"
+                          ? gt`The best available model transcribes your voice note.`
+                          : status === "offline"
+                            ? gt`No network needed · stored on device until you reconnect`
+                            : fireWaitReason(status, m)}
+                    </AppText>
+                    <View className="mt-2 w-full flex-row flex-wrap items-center justify-between gap-2">
+                      <Button
+                        label={gt`Cancel`}
+                        size="compact"
+                        tone="secondary"
+                        disabled={phase === "saving"}
+                        onPress={handleCancel}
+                      />
+                      <Button
+                        label={
+                          phase === "recording"
+                            ? gt`Discard and type`
+                            : gt({ context: "verb, switch to typing" })`Type`
+                        }
+                        size="compact"
+                        tone="text"
+                        disabled={phase === "saving"}
+                        onPress={switchToTyping}
+                      />
+                      <Button
+                        label={saveLabel}
+                        icon="arrow.up.circle"
+                        tone="primary"
+                        loading={phase === "saving"}
+                        disabled={phase === "starting"}
+                        onPress={() => void handleSaveRecording()}
+                      />
+                    </View>
+                  </View>
+                )}
+              </ScrollView>
             </View>
-          ) : phase === "error" ? (
-            <View className="mt-4 gap-3">
-              <AppText className="text-sm text-danger-foreground">{errorText}</AppText>
-              <View className="flex-row flex-wrap items-center justify-between gap-3">
-                <Button
-                  label={unsaved ? gt`Discard` : gt`Close`}
-                  tone="secondary"
-                  onPress={() => void handleCancel()}
-                />
-                <Button
-                  label={unsaved ? gt`Retry` : gt`Type note`}
-                  tone="primary"
-                  onPress={() => (unsaved ? void handleSaveRecording() : void switchToTyping())}
-                />
-              </View>
-            </View>
-          ) : (
-            <View className="mt-5 items-center gap-4">
-              <View className="h-14 w-full flex-row items-center justify-center gap-1.5">
-                {METER_SLOTS.map((slot, idx) => (
-                  <View
-                    key={slot}
-                    className="w-1.5 rounded-full bg-primary"
-                    style={{ height: Math.round(8 + (bars[idx] ?? 0.16) * 44) }}
-                  />
-                ))}
-              </View>
-              <AppText className="font-t3-bold text-2xl text-foreground">
-                {formatFireDuration(elapsedMs)}
-              </AppText>
-              <AppText className="text-center text-xs text-foreground-muted">
-                {phase === "saving"
-                  ? gt`Saving voice note…`
-                  : status === "ready"
-                    ? gt`The best available model transcribes your voice note.`
-                    : status === "offline"
-                      ? gt`No network needed · stored on device until you reconnect`
-                      : fireWaitReason(status, m)}
-              </AppText>
-              <View className="mt-2 w-full flex-row flex-wrap items-center justify-between gap-2">
-                <Button
-                  label={gt`Cancel`}
-                  size="compact"
-                  tone="secondary"
-                  disabled={phase === "saving"}
-                  onPress={() => void handleCancel()}
-                />
-                <Button
-                  label={
-                    phase === "recording"
-                      ? gt`Discard and type`
-                      : gt({ context: "verb, switch to typing" })`Type`
-                  }
-                  size="compact"
-                  tone="text"
-                  disabled={phase === "saving"}
-                  onPress={() => void switchToTyping()}
-                />
-                <Button
-                  label={saveLabel}
-                  icon="arrow.up.circle"
-                  tone="primary"
-                  loading={phase === "saving"}
-                  disabled={phase === "starting"}
-                  onPress={() => void handleSaveRecording()}
-                />
-              </View>
-            </View>
-          )}
-        </View>
+          </View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );

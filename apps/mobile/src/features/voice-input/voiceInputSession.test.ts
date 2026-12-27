@@ -616,11 +616,16 @@ describe("global voice input", () => {
   it.each(["transcript", "error"] as const)(
     "diverts spoken words and still lets a queued send proceed on %s",
     async (outcome) => {
-      const { session, prepare } = createSession({ retryFailedRecording: true });
-      const transcript = Promise.withResolvers<string>();
+      const { session, prepare, recorder } = createSession({ retryFailedRecording: true });
+      const firstTranscript = Promise.withResolvers<string>();
+      const retryTranscript = Promise.withResolvers<string>();
+      let attempt = 0;
       prepare.mockResolvedValueOnce({
         locale: "en-US",
-        transcribe: () => transcript.promise,
+        transcribe: () => {
+          attempt += 1;
+          return attempt === 1 ? firstTranscript.promise : retryTranscript.promise;
+        },
       });
 
       const draftCommit = vi.fn();
@@ -634,15 +639,43 @@ describe("global voice input", () => {
       session.divertWords("q1", diverted);
       expect(session.queueGroupSend("mail-1", sent)).toBe(true);
 
-      const idle = new Promise<void>((resolve) => session.whenOwnerIdle("q1", resolve));
-      if (outcome === "transcript") transcript.resolve("unused answer");
-      else transcript.reject(new Error("transcribe failed"));
-      await idle;
+      if (outcome === "transcript") {
+        const idle = new Promise<void>((resolve) => session.whenOwnerIdle("q1", resolve));
+        firstTranscript.resolve("unused answer");
+        await idle;
+        expect(draftCommit).not.toHaveBeenCalled();
+        expect(diverted).toHaveBeenCalledTimes(1);
+        expect(diverted).toHaveBeenCalledWith("unused answer");
+        expect(sent).toHaveBeenCalledTimes(1);
+        expect(session.getSnapshot().state.phase).toBe("idle");
+        return;
+      }
+
+      const failed = new Promise<void>((resolve) => {
+        const unsubscribe = session.subscribe(() => {
+          if (session.getSnapshot().state.phase === "error") {
+            unsubscribe();
+            resolve();
+          }
+        });
+      });
+      firstTranscript.reject(new Error("transcribe failed"));
+      await failed;
 
       expect(draftCommit).not.toHaveBeenCalled();
-      expect(diverted).toHaveBeenCalledTimes(outcome === "transcript" ? 1 : 0);
-      if (outcome === "transcript") expect(diverted).toHaveBeenCalledWith("unused answer");
+      expect(diverted).not.toHaveBeenCalled();
       expect(sent).toHaveBeenCalledTimes(1);
+      expect(session.getSnapshot().state.phase).toBe("error");
+      expect(session.getSnapshot().hasRecordingToRetry).toBe(true);
+
+      const retried = session.retry();
+      retryTranscript.resolve("recovered diverted words");
+      await retried;
+
+      expect(recorder.record).toHaveBeenCalledTimes(1);
+      expect(draftCommit).not.toHaveBeenCalled();
+      expect(diverted).toHaveBeenCalledTimes(1);
+      expect(diverted).toHaveBeenCalledWith("recovered diverted words");
       expect(session.getSnapshot().state.phase).toBe("idle");
     },
   );

@@ -977,6 +977,89 @@ describe("mobile mailbox dictation", () => {
 
     expect(harness.replyCalls).toHaveLength(1);
     expect(harness.replyCalls[0]!.mails[0]!.reply.answers).toEqual({ q1: { picked: ["yes"] } });
+    expect(dom.textContent).toContain(
+      "Option kept. Retry to get your words, or dismiss to discard.",
+    );
+
+    await click(dom.querySelector('[aria-label="Dismiss voice input error"]'));
+    expect(dom.textContent).not.toContain("Option kept.");
+  });
+
+  it("keeps a diverted recording for retry with Copy when transcription fails after an option pick", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Diverted retry check",
+        agent: "Release Bot",
+        body: "Pick or speak.",
+        questions: [yesNoQuestion("q1", "Deploy API?")],
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    const yesOption = [...dom.querySelectorAll('[role="radio"]')].find((el) =>
+      el.textContent?.includes("Yes"),
+    );
+    await click(yesOption ?? null);
+    expect(voice.pending).toHaveLength(1);
+
+    await act(async () => {
+      voice.pending[0]!.reject(new Error("offline"));
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).answers.q1).toEqual({
+      picked: ["yes"],
+    });
+    expect(dom.textContent).toContain(
+      "Option kept. Retry to get your words, or dismiss to discard.",
+    );
+    expect(dom.querySelector('[aria-label="Retry transcription: Deploy API?"]')).not.toBeNull();
+
+    await click(dom.querySelector('[aria-label="Retry transcription: Deploy API?"]'));
+    expect(voice.prepareCalls()).toBe(1);
+    expect(voice.transcribeCalls()).toBe(2);
+
+    await act(async () => {
+      voice.pending[1]!.resolve("Spoken before picking Yes");
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).answers.q1).toEqual({
+      picked: ["yes"],
+    });
+    expect(dom.textContent).toContain("You picked an option, so these words weren't used");
+    expect(dom.textContent).toContain("Spoken before picking Yes");
+
+    await click(dom.querySelector('[aria-label="Copy"]'));
+    expect(await Clipboard.getStringAsync()).toBe("Spoken before picking Yes");
+
+    await click(dom.querySelector('[aria-label="Start dictation: Deploy API?"]'));
+    const noOption = [...dom.querySelectorAll('[role="radio"]')].find((el) =>
+      el.textContent?.includes("No"),
+    );
+    await click(noOption ?? null);
+    await act(async () => {
+      voice.pending[2]!.reject(new Error("offline again"));
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).answers.q1).toEqual({
+      picked: ["no"],
+    });
+    expect(dom.textContent).toContain(
+      "Option kept. Retry to get your words, or dismiss to discard.",
+    );
+    await click(dom.querySelector('[aria-label="Dismiss voice input error"]'));
+    expect(dom.textContent).not.toContain("Option kept.");
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).answers.q1).toEqual({
+      picked: ["no"],
+    });
   });
 
   it("surfaces Copy warnings when a dictated reply is too long or its mail was withdrawn", async () => {

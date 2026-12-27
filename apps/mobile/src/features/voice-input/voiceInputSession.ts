@@ -1,3 +1,4 @@
+import { translatableMessage } from "@t3tools/client-runtime/errors";
 import {
   VoiceInputController,
   voiceInputBlocksSubmission,
@@ -7,6 +8,7 @@ import {
   type VoiceInputPhase,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
+import { msg } from "gt-react-native";
 
 import { normalizeVoiceInputDecibels, VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 import { resolvePendingDictationSend } from "./voiceInputPresentation";
@@ -16,6 +18,9 @@ const NO_SPEECH_NOTE_MS = 2_500;
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 const STARTING_STATE: VoiceInputState = { phase: "preparing", error: null, errorAction: null };
 const SILENT_LEVELS: ReadonlyArray<number> = Array<number>(VOICE_WAVEFORM_SAMPLE_COUNT).fill(0);
+const DIVERTED_RETRY_FAILURE = translatableMessage(
+  msg("Option kept. Retry to get your words, or dismiss to discard."),
+);
 
 export type VoiceInputTarget = {
   readonly ownerKey: string;
@@ -324,7 +329,7 @@ export class VoiceInputSession {
     if (this.next?.ownerKey === ownerKey) this.settleNext(false);
     const { phase } = this.controller.currentState;
     if (this.target?.ownerKey !== ownerKey || phase === "idle") return;
-    if (phase === "preparing" || phase === "error") {
+    if (phase === "preparing" || (phase === "error" && !this.controller.hasRecordingToRetry)) {
       this.cancel(ownerKey);
       return;
     }
@@ -332,8 +337,24 @@ export class VoiceInputSession {
     this.target = {
       ...this.target,
       readDraft: () => ({ ownerKey, text: "", selection: { start: 0, end: 0 } }),
-      commitDraft: (text) => keepWords(text),
+      commitDraft: (text) => {
+        keepWords(text);
+      },
     };
+    if (phase === "error") {
+      this.publish({
+        ...this.snapshot,
+        state: {
+          ...this.snapshot.state,
+          error: DIVERTED_RETRY_FAILURE.message,
+          i18nMessage: DIVERTED_RETRY_FAILURE.i18nMessage,
+          errorAction: "retry",
+          errorCode: "transcription-failed",
+        },
+        hasRecordingToRetry: true,
+      });
+      return;
+    }
     this.publish({ ...this.snapshot });
     if (phase === "recording") void this.controller.stop();
   }
@@ -347,6 +368,7 @@ export class VoiceInputSession {
     if (this.ownerKey === ownerKey) {
       this.settleNext(false);
       this.pendingSend = null;
+      this.areWordsSetAside = false;
       this.controller.cancel();
     }
   }
@@ -423,6 +445,16 @@ export class VoiceInputSession {
         : Promise.resolve();
     }
     if (voiceInputBlocksSubmission(this.controller.currentState)) return Promise.resolve();
+    if (
+      this.areWordsSetAside &&
+      this.target?.ownerKey === target.ownerKey &&
+      this.controller.hasRecordingToRetry &&
+      this.snapshot.state.phase === "error"
+    ) {
+      this.settleNext(false);
+      this.pendingSend = null;
+      return this.controller.start();
+    }
     if (this.target?.ownerKey !== target.ownerKey && this.revealRecordingToRetry(target.group)) {
       return Promise.resolve();
     }
@@ -480,8 +512,30 @@ export class VoiceInputSession {
       this.silenceTimer = undefined;
     }
     if (state.phase === "error" && this.areWordsSetAside) {
-      if (this.pendingSend) this.pendingSend.committed = true;
-      this.controller.cancel();
+      const pendingSend = this.pendingSend;
+      this.pendingSend = null;
+      if (!this.controller.hasRecordingToRetry) {
+        if (pendingSend && !pendingSend.left) pendingSend.send();
+        else if (pendingSend?.left) pendingSend.onLeft?.(false);
+        this.controller.cancel();
+        return;
+      }
+      const divertedState: VoiceInputState = {
+        ...state,
+        error: DIVERTED_RETRY_FAILURE.message,
+        i18nMessage: DIVERTED_RETRY_FAILURE.i18nMessage,
+        errorAction: "retry",
+        errorCode: "transcription-failed",
+      };
+      this.publish({
+        ...this.snapshot,
+        state: divertedState,
+        hasRecordingToRetry: true,
+        pendingSendOwnerKey: null,
+      });
+      this.settleNext(false);
+      if (pendingSend && !pendingSend.left) pendingSend.send();
+      else if (pendingSend?.left) pendingSend.onLeft?.(false);
       return;
     }
     const previousPhase = this.snapshot.state.phase;

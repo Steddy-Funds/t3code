@@ -311,7 +311,9 @@ export class VoiceInputSession {
     if (endsOnLeave) {
       const { phase } = this.controller.currentState;
       if (phase === "recording") void this.controller.stop();
-      else if (phase === "preparing") this.controller.cancel();
+      else if (phase === "preparing" && !this.controller.hasRecordingToRetry) {
+        this.controller.cancel();
+      }
     }
   }
 
@@ -324,14 +326,16 @@ export class VoiceInputSession {
     }
     const { phase } = this.controller.currentState;
     if (phase === "recording") void this.controller.stop();
-    else if (phase === "preparing") this.controller.cancel();
+    else if (phase === "preparing" && !this.controller.hasRecordingToRetry) {
+      this.controller.cancel();
+    }
   }
 
   divertWords(ownerKey: string, keepWords: (words: string) => void): void {
     if (this.next?.ownerKey === ownerKey) this.settleNext(false);
     const { phase } = this.controller.currentState;
     if (this.target?.ownerKey !== ownerKey || phase === "idle") return;
-    if (phase === "preparing" || (phase === "error" && !this.controller.hasRecordingToRetry)) {
+    if ((phase === "preparing" || phase === "error") && !this.controller.hasRecordingToRetry) {
       this.cancel(ownerKey);
       return;
     }
@@ -493,7 +497,9 @@ export class VoiceInputSession {
       this.publish({ ...this.snapshot, nextOwnerKey: target.ownerKey });
       const { phase } = this.controller.currentState;
       if (phase === "recording") void this.controller.stop();
-      if (phase === "preparing") this.controller.cancel();
+      if (phase === "preparing" && !this.controller.hasRecordingToRetry) {
+        this.controller.cancel();
+      }
     });
     if (starts) await this.start(target);
   }

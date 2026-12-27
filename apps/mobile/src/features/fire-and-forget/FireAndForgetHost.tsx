@@ -83,17 +83,20 @@ export async function startFireRecorderSession(options?: {
   readonly onRecorder?: (recorder: InstanceType<typeof AudioModule.AudioRecorder>) => void;
 }): Promise<StartedRecorderSession> {
   const isCancelled = () => options?.isCancelled?.() === true;
+  let token: ReturnType<typeof acquireAudioSession> | null = null;
+  let recorder: InstanceType<typeof AudioModule.AudioRecorder> | null = null;
   try {
     const perm = await AudioModule.requestRecordingPermissionsAsync();
     if (isCancelled()) return { ok: false, cancelled: true };
     if (!perm.granted) {
       return { ok: false, permissionDenied: true };
     }
-    const token = acquireAudioSession("recording");
-    if (!isAudioSessionOwner(token)) {
-      await releaseAudioSession(token).catch(() => {});
+    const acquired = acquireAudioSession("recording");
+    if (!isAudioSessionOwner(acquired)) {
+      await releaseAudioSession(acquired).catch(() => {});
       return { ok: false, busy: true };
     }
+    token = acquired;
     options?.onToken?.(token);
     if (isCancelled()) {
       await releaseAudioSession(token).catch(() => {});
@@ -111,33 +114,28 @@ export async function startFireRecorderSession(options?: {
       await releaseAudioSession(token).catch(() => {});
       return { ok: false, busy: true };
     }
-    const recorder = new AudioModule.AudioRecorder(FIRE_RECORDING_OPTIONS);
+    recorder = new AudioModule.AudioRecorder(FIRE_RECORDING_OPTIONS);
     options?.onRecorder?.(recorder);
     if (isCancelled()) {
       await stopAndReleaseRecorder(recorder, token, Date.now(), true);
       return { ok: false, cancelled: true };
     }
-    try {
-      await recorder.prepareToRecordAsync();
-      if (isCancelled()) {
-        await stopAndReleaseRecorder(recorder, token, Date.now(), true);
-        return { ok: false, cancelled: true };
-      }
-      recorder.record();
-      return { ok: true, recorder, token };
-    } catch (error) {
+    await recorder.prepareToRecordAsync();
+    if (isCancelled()) {
+      await stopAndReleaseRecorder(recorder, token, Date.now(), true);
+      return { ok: false, cancelled: true };
+    }
+    recorder.record();
+    return { ok: true, recorder, token };
+  } catch (error) {
+    if (recorder) {
       try {
         recorder.release();
       } catch {}
-      await releaseAudioSession(token).catch(() => {});
-      return isCancelled()
-        ? { ok: false, cancelled: true }
-        : {
-            ok: false,
-            error: error instanceof Error ? error.message : String(error),
-          };
     }
-  } catch (error) {
+    if (token) {
+      await releaseAudioSession(token).catch(() => {});
+    }
     return isCancelled()
       ? { ok: false, cancelled: true }
       : {

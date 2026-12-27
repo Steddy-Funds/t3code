@@ -1863,4 +1863,38 @@ describe("mobile mailbox dictation", () => {
       q1: { typed: "Hold until morning" },
     });
   });
+
+  it("releases the audio session when fire voice recorder construction throws after acquire", async () => {
+    const audioModule = AudioModule as unknown as {
+      AudioRecorder: unknown;
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRecorder = audioModule.AudioRecorder;
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+
+    audioModule.AudioRecorder = function ThrowingRecorder() {
+      throw new Error("Audio recorder init failed");
+    };
+    audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+
+    let mailToken: ReturnType<typeof acquireAudioSession> | null = null;
+    try {
+      const dom = await renderNode(<FireAndForgetHost onOpen={vi.fn()} />);
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flush();
+
+      expect(dom.textContent).toContain("Audio recorder init failed");
+      expect(isAudioSessionOwned()).toBe(false);
+
+      mailToken = acquireAudioSession("recording");
+      expect(isAudioSessionOwner(mailToken)).toBe(true);
+    } finally {
+      closeFireVoiceRecorder();
+      if (mailToken) await releaseAudioSession(mailToken);
+      audioModule.AudioRecorder = originalRecorder;
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+    }
+  });
 });

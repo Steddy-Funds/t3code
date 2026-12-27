@@ -75,6 +75,7 @@ export function OpenMailBundle(props: {
   const contentRef = useRef<ViewInstance>(null);
   const blockerRef = useRef<ViewInstance>(null);
   const rowNodesRef = useRef<Map<MailId, ViewInstance>>(new Map());
+  const questionNodesRef = useRef<Map<string, ViewInstance>>(new Map());
   const [composerHeight, setComposerHeight] = useState(140);
   const [composerFocused, setComposerFocused] = useState(false);
   const [pullRefreshing, setPullRefreshing] = useState(false);
@@ -142,9 +143,27 @@ export function OpenMailBundle(props: {
     else rowNodesRef.current.set(mailId, node);
   });
 
+  const registerQuestionNode = useStableCallback(
+    (mailId: MailId, questionId: string, node: ViewInstance | null) => {
+      const key = `${mailId}:${questionId}`;
+      if (node === null) questionNodesRef.current.delete(key);
+      else questionNodesRef.current.set(key, node);
+    },
+  );
+
+  const scrollToQuestion = useStableCallback((mailId: MailId, questionId: string) => {
+    const node = questionNodesRef.current.get(`${mailId}:${questionId}`);
+    if (node !== undefined) {
+      scrollToElement(node);
+      return;
+    }
+    scrollToRow(mailId);
+  });
+
   const control = useMailBundle(environmentId, bundle, {
     onSent: goOn,
     onScrollToRow: scrollToRow,
+    onScrollToQuestion: scrollToQuestion,
   });
 
   if (pullRefreshing && !control.isRefreshing) setPullRefreshing(false);
@@ -401,6 +420,7 @@ export function OpenMailBundle(props: {
                       isBlockerRow={control.blocker?.mailIds.includes(row.summary.id) ?? false}
                       scrollToElement={scrollToElement}
                       onRegisterNode={registerRowNode}
+                      onRegisterQuestionNode={registerQuestionNode}
                     />
                   </View>
                 ))}

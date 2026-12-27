@@ -304,9 +304,11 @@ export function useMailBundle(
   {
     onSent,
     onScrollToRow,
+    onScrollToQuestion,
   }: {
     readonly onSent: () => void;
     readonly onScrollToRow?: (mailId: MailId) => void;
+    readonly onScrollToQuestion?: (mailId: MailId, questionId: string) => void;
   },
 ) {
   const gt = useGT();
@@ -1047,6 +1049,11 @@ export function useMailBundle(
   };
 
   const openRowComment = (mailId: MailId, comment: MailComment) => {
+    if (comment.on.what === "question") {
+      if (onScrollToQuestion !== undefined) onScrollToQuestion(mailId, comment.on.question);
+      else onScrollToRow?.(mailId);
+      return;
+    }
     onScrollToRow?.(mailId);
     const bridge = rowBridgesRef.current.get(mailId);
     if (bridge?.openCardComment(comment)) return;
@@ -1057,10 +1064,6 @@ export function useMailBundle(
       }
       setExpanded(mailId, true);
       setPendingRowComment({ mailId, comment });
-      return;
-    }
-    if (comment.on.what === "question") {
-      onScrollToRow?.(mailId);
     }
   };
 

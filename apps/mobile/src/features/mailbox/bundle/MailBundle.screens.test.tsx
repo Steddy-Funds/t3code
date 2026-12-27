@@ -2479,4 +2479,91 @@ describe("mobile mailbox bundles", () => {
     await flush();
     expect(refreshButton?.dataset.refreshing).toBe("false");
   });
+
+  it("scrolls to the specific question node when tapping a question comment in BundleCommentStrip", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-question-scroll", title: "Question scroll" };
+    const q1: OpenMailQuestion = {
+      id: "q-first",
+      header: "First",
+      question: "Which region first?",
+      options: [
+        { label: "US", value: "us" },
+        { label: "EU", value: "eu" },
+        { label: "AP", value: "ap" },
+      ],
+    };
+    const q2: OpenMailQuestion = {
+      id: "q-second",
+      header: "Second",
+      question: "Which cluster second?",
+      options: [
+        { label: "Alpha", value: "a" },
+        { label: "Beta", value: "b" },
+        { label: "Gamma", value: "g" },
+      ],
+    };
+    const m1 = harness.add(
+      makeMail({
+        title: "Multi-question row",
+        agent: "Alpha",
+        body: "Pick both",
+        bundle,
+        questions: [q1, q2],
+        draft: {
+          reply: {
+            ...EMPTY_MAIL_REPLY,
+            comments: [
+              {
+                id: "c-q2",
+                seq: 1,
+                on: { what: "question", question: "q-second" },
+                text: "Clarify cluster choice",
+              },
+            ],
+          },
+          savedAt: AT,
+        },
+      }),
+    );
+    harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "Second", bundle }));
+    installBundleRpc(harness);
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    // Assign synthetic vertical positions: row root at y=100, q2 section subtree at y=520.
+    const rowHeaderButton = dom.querySelector<HTMLElement>(
+      '[role="button"][aria-label="Multi-question row, Alpha"]',
+    )!;
+    const q2TextNode = Array.from(dom.querySelectorAll<HTMLElement>("span")).find((el) =>
+      el.textContent?.includes("Which cluster second?"),
+    )!;
+    // Find row root: lowest ancestor div that contains BOTH rowHeaderButton and q2TextNode.
+    let rowRoot: HTMLElement | null = q2TextNode.parentElement;
+    while (rowRoot !== null && !rowRoot.contains(rowHeaderButton)) {
+      rowRoot = rowRoot.parentElement;
+    }
+    expect(rowRoot).not.toBeNull();
+    // Mark the row root at y=100 and every div between q2TextNode and rowRoot at y=520.
+    rowRoot!.dataset.layoutY = "100";
+    if (rowRoot!.parentElement) rowRoot!.parentElement.dataset.layoutY = "100";
+    let cursor: HTMLElement | null = q2TextNode.parentElement;
+    while (cursor !== null && cursor !== rowRoot) {
+      cursor.dataset.layoutY = "520";
+      cursor = cursor.parentElement;
+    }
+
+    const scrollView = dom.querySelector<HTMLElement>("[data-scroll-view]")!;
+    const commentButton = Array.from(dom.querySelectorAll<HTMLElement>('[role="button"]')).find(
+      (el) => el.getAttribute("aria-label")?.includes("Clarify cluster choice"),
+    )!;
+    expect(commentButton).toBeDefined();
+    await act(async () => {
+      commentButton.click();
+    });
+    await flush();
+
+    expect(scrollView.dataset.scrollY).toBe("496");
+  });
 });

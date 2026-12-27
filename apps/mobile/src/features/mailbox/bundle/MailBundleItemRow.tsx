@@ -73,8 +73,21 @@ export function MailBundleItemRow(props: {
   readonly isBlockerRow: boolean;
   readonly scrollToElement: (node: ViewInstance) => void;
   readonly onRegisterNode: (mailId: MailId, node: ViewInstance | null) => void;
+  readonly onRegisterQuestionNode: (
+    mailId: MailId,
+    questionId: string,
+    node: ViewInstance | null,
+  ) => void;
 }) {
-  const { row, icon, control, isBlockerRow, scrollToElement, onRegisterNode } = props;
+  const {
+    row,
+    icon,
+    control,
+    isBlockerRow,
+    scrollToElement,
+    onRegisterNode,
+    onRegisterQuestionNode,
+  } = props;
   const mailId = row.summary.id;
   const mailRef = { environmentId: control.environmentId, mailId };
   const isExpanded = control.expandedMailIds.has(mailId);
@@ -90,7 +103,13 @@ export function MailBundleItemRow(props: {
   const registerDraftEditor = (flush: () => void) => registerMailDraftEditor(mailRef, flush);
 
   const content = (
-    <BundleItemRowContent row={row} icon={icon} control={control} isExpanded={isExpanded} />
+    <BundleItemRowContent
+      row={row}
+      icon={icon}
+      control={control}
+      isExpanded={isExpanded}
+      onRegisterQuestionNode={onRegisterQuestionNode}
+    />
   );
 
   return (
@@ -153,6 +172,11 @@ function BundleItemRowContent(props: {
   readonly icon: MailProjectIcon | null | undefined;
   readonly control: MailBundleControl;
   readonly isExpanded: boolean;
+  readonly onRegisterQuestionNode: (
+    mailId: MailId,
+    questionId: string,
+    node: ViewInstance | null,
+  ) => void;
 }) {
   const gt = useGT();
   const { fontScale } = useWindowDimensions();
@@ -160,7 +184,7 @@ function BundleItemRowContent(props: {
   const [containerWidth, setContainerWidth] = useState(0);
   const [showOriginal, setShowOriginal] = useState(false);
 
-  const { row, icon, control, isExpanded } = props;
+  const { row, icon, control, isExpanded, onRegisterQuestionNode } = props;
   const mailId = row.summary.id;
   const isCommenting = control.commentingMailIds.has(mailId);
   const locked = !control.canReply || control.sending;
@@ -402,6 +426,8 @@ function BundleItemRowContent(props: {
               </ComposerAttachmentButton>
               {inlineQuestion !== null ? (
                 <View
+                  ref={(node) => onRegisterQuestionNode(mailId, inlineQuestion.id, node)}
+                  collapsable={false}
                   accessibilityRole="radiogroup"
                   accessibilityLabel={inlineQuestion.question}
                   className="flex-row overflow-hidden rounded-xl border border-border bg-subtle"
@@ -575,6 +601,8 @@ function BundleItemRowContent(props: {
             return (
               <View
                 key={question.id}
+                ref={(node) => onRegisterQuestionNode(mailId, question.id, node)}
+                collapsable={false}
                 style={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined}
                 className={index > 0 ? "border-border" : undefined}
               >
@@ -627,6 +655,8 @@ function BundleItemRowContent(props: {
             return (
               <View
                 key={question.id}
+                ref={(node) => onRegisterQuestionNode(mailId, question.id, node)}
+                collapsable={false}
                 style={{ borderTopWidth: StyleSheet.hairlineWidth }}
                 className="border-border"
               >

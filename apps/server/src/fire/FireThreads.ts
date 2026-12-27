@@ -787,14 +787,32 @@ export const make = Effect.gen(function* () {
       Option.isNone(receipt) ||
       receipt.value.threadId !== threadId ||
       receipt.value.status !== "accepted" ||
-      receipt.value.commandType !== "thread.create" ||
-      threadId !== startedThreadId(deliveryId)
+      (receipt.value.commandType !== "thread.create" &&
+        receipt.value.commandType !== "message.dispatch")
     ) {
+      return yield* refused("Only the server that delivered this message can move it.");
+    }
+    const started = receipt.value.commandType === "thread.create";
+    if (started && threadId !== startedThreadId(deliveryId)) {
       return yield* refused("Only the server that started this delivery can move it.");
     }
     const thread = yield* shell(threadId);
-    if (caller && thread.linkOrigin?.sessionId !== caller.sessionId) {
-      return yield* refused("This delivery belongs to a different link.");
+    if (started) {
+      if (caller && thread.linkOrigin?.sessionId !== caller.sessionId) {
+        return yield* refused("This delivery belongs to a different link.");
+      }
+    } else if (caller) {
+      const delivered = (yield* threads.getMessagesById(threadId, [
+        deliveredMessageId(deliveryId),
+      ])).get(deliveredMessageId(deliveryId));
+      if (
+        !delivered ||
+        delivered.createdBy !== "agent" ||
+        delivered.linkedSender?.environmentId !== caller.sender.environmentId ||
+        delivered.linkedSender?.threadId !== caller.sender.threadId
+      ) {
+        return yield* refused("This delivery belongs to a different link.");
+      }
     }
     const retireId = CommandId.make(`${commandId}:retire`);
     yield* orchestrator.dispatch({
@@ -803,36 +821,45 @@ export const make = Effect.gen(function* () {
       threadId,
       messageId: deliveredMessageId(deliveryId),
       to: movedTo,
+      started,
     });
+    if (!started) return { leftRunning: false };
     const notice = yield* threads.getTurnItem({
       threadId,
       itemId: TurnItemId.make(`turn-item:${retireId}`),
     });
     return { leftRunning: notice.item === null };
-  }, Effect.mapError(failed));
+  }, Effect.mapError(deliveryFailure));
 
   const record = Effect.fn("FireThreads.record")(function* (
     threadId: ThreadId,
     delivery: FireDelivery,
     replaces?: FireDeliveryId,
     leftRunning?: boolean,
+    dropHeld?: FireDeliveryId,
   ) {
     yield* orchestrator.dispatch({
       type: "thread.fire.record",
       commandId: CommandId.make(
-        `server:fire:record:${delivery.id}:${leftRunning ? "left-running" : delivery.state}`,
+        `server:fire:record:${delivery.id}:${leftRunning ? "left-running" : delivery.state}${dropHeld ? `:drop:${dropHeld}` : ""}`,
       ),
       threadId,
       delivery,
       ...(replaces && { replaces }),
+      ...(dropHeld && { dropHeld }),
       ...(leftRunning && { leftRunning }),
     });
+  }, Effect.mapError(failed));
+
+  const getShell = Effect.fn("FireThreads.getShell")(function* (threadId: ThreadId) {
+    return yield* threads.getThreadShell(threadId);
   }, Effect.mapError(failed));
 
   return {
     environmentId,
     send,
     source,
+    getShell,
     destination,
     originalQuote,
     selectPictures,

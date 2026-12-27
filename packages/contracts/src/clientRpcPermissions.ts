@@ -135,11 +135,17 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.mailboxDone]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxReply]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxSaveDraft]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxDraftVerdict]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxDelay]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxUndo]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxAddFile]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxOpened]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxLeft]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxRegisterDevice]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxDesktopPresence]: AuthOrchestrationOperateScope,
+  [WS_METHODS.mailboxSetDeviceEnabled]: AuthSettingsWriteScope,
+  [WS_METHODS.mailboxRemoveDevice]: AuthSettingsWriteScope,
+  [WS_METHODS.mailboxSetApnsKey]: AuthAccessWriteScope,
   [WS_METHODS.mailboxPushSubscribe]: AuthOrchestrationOperateScope,
   [WS_METHODS.mailboxPushUnsubscribe]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
@@ -372,6 +378,9 @@ export function clientRpcRequiredScopes(
   }
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
+  }
+  if (method === WS_METHODS.mailboxSetApnsKey) {
+    return [AuthAccessWriteScope, AuthSettingsWriteScope, AuthProvidersManageScope];
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {

@@ -47,11 +47,8 @@ export const desktopSnapShotAtom = Atom.writable(
       });
     window.addEventListener("focus", refresh);
     get.addFinalizer(() => window.removeEventListener("focus", refresh));
-    get.addFinalizer(
-      bridge.onSnapShotEvent((event) => {
-        if (event.type === "shortcut-changed") refresh();
-      }),
-    );
+    const unsubscribe = bridge.onSnapShotShortcutChanged?.(refresh);
+    if (unsubscribe) get.addFinalizer(unsubscribe);
     refresh();
     return EMPTY_LOAD;
   },

@@ -8,7 +8,6 @@ import * as Schema from "effect/Schema";
 import type { DesktopCaptureHelperState } from "@t3tools/contracts";
 import type { LinuxWindowSnapshot } from "./LinuxSnapShot.ts";
 import { CaptureSetupRequiredError, readPortalPng } from "./linuxCaptureSession.ts";
-import { startNativeCaptureFeedback } from "./NativeCaptureFeedback.ts";
 import { HYPRLAND_CAPTURE_ACTION } from "./linuxCaptureSession.ts";
 export { isHyprlandCaptureSession } from "./linuxCaptureSession.ts";
 
@@ -165,7 +164,6 @@ const decodeCapture = Schema.decodeUnknownSync(
 
 export async function captureHyprlandWindow(
   paths: HyprlandCapturePaths,
-  options?: { readonly flash: boolean; readonly animate: boolean },
 ): Promise<LinuxWindowSnapshot> {
   const setup = new HyprlandCaptureSetup(paths);
   let state = await setup.state();
@@ -179,50 +177,23 @@ export async function captureHyprlandWindow(
   const executable = hyprlandCaptureExecutable(paths);
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-hyprland-capture-"));
   const cleanup = () => NodeFSP.rm(directory, { recursive: true, force: true });
-  let retained = false;
   try {
     const result = decodeCapture(await run(executable, ["capture", directory]));
     const png = await readPortalPng(
       NodeURL.pathToFileURL(NodePath.join(directory, "capture.png")).href,
     );
-    const effects =
-      state.feedbackAvailable && result.window && options && (options.flash || options.animate)
-        ? await startNativeCaptureFeedback(executable, directory, {
-            bounds: result.window.bounds,
-            pid: process.pid,
-            ...options,
-          }).catch(() => undefined)
-        : undefined;
-    if (effects) {
-      retained = true;
-      void effects.closed.then(cleanup).catch(() => undefined);
-    }
     const activation = new AbortController();
-    let targetTitle = "";
     return {
       png,
       ...(result.window ? { window: result.window } : {}),
       feedback: {
-        animationStarted: effects?.animationStarted ?? false,
         activate: async (title) => {
-          targetTitle = title;
           await run(executable, ["activate", String(process.pid), title], activation.signal);
         },
-        animateTo: async (frame) => {
-          await effects?.animateTo(targetTitle, frame);
-        },
-        complete: async () => {
-          await effects?.complete();
-          activation.abort();
-          await cleanup();
-        },
-        close: () => {
-          effects?.close();
-          activation.abort();
-        },
+        close: () => activation.abort(),
       },
     };
   } finally {
-    if (!retained) await cleanup();
+    await cleanup();
   }
 }

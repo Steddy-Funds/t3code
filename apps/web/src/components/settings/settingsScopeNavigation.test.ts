@@ -82,12 +82,28 @@ describe("settings scope navigation", () => {
     ["/settings", "/settings/general"],
     ["/settings/", "/settings/general"],
     ["/settings/integrations/", "/settings/browser"],
+    ["/settings/snap-shot", "/settings/fire-and-forget"],
   ])("redirects %s to %s", (pathname, to) => {
     const location = { pathname, hash: "" } as ParsedLocation;
     expect(() => redirectSettingsEntry({ location })).toThrow(
       expect.objectContaining({ options: expect.objectContaining({ to }) }),
     );
   });
+
+  it.each(["snap-shot", "snap-shot-enabled", "snap-shot-accessibility", "snap-shot-shortcut"])(
+    "redirects the old #%s settings anchor without looping",
+    (hash) => {
+      const location = { pathname: "/settings", hash } as ParsedLocation;
+      expect(() => redirectSettingsEntry({ location })).toThrow(
+        expect.objectContaining({
+          options: expect.objectContaining({ to: "/settings/fire-and-forget" }),
+        }),
+      );
+      expect(() =>
+        redirectSettingsEntry({ location: { ...location, pathname: "/settings/fire-and-forget" } }),
+      ).not.toThrow();
+    },
+  );
 
   it("clears a checkout when selecting all environments and all projects", async () => {
     const router = createSettingsRouter();

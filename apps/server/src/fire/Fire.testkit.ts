@@ -22,6 +22,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as Fire from "./Fire.ts";
+import * as FireRecent from "./FireRecent.ts";
 
 export const here = EnvironmentId.make("env-local");
 export const instanceId = ProviderInstanceId.make("codex");
@@ -56,7 +57,7 @@ export const testLayer = (
   descriptor = descriptorOf(here, "Local"),
   useRouter = true,
 ) =>
-  Fire.layer.pipe(
+  Layer.merge(Fire.layer, FireRecent.layer).pipe(
     Layer.provideMerge(DocumentText.layer),
     Layer.provideMerge(baseLayer(signedMessagesOnly, descriptor, useRouter)),
     Layer.provide(Layer.succeed(PeerLinks.LoopbackHost, (host) => host === "localhost")),

@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-import { startPinSounds } from "./pinSounds";
+import { type PinSoundsInput, startPinSounds } from "./pinSounds";
 
 const OFFLINE: EnvironmentShellState = {
   snapshot: Option.none(),
@@ -75,7 +75,9 @@ const threadShell = (id: string, phase: "working" | "asking", snoozedUntil?: num
   snoozedAt: snoozedUntil === undefined ? null : AT,
 });
 
-function setup() {
+function setup(options?: {
+  readonly budgetAlertRangByMail?: PinSoundsInput["budgetAlertRangByMail"];
+}) {
   const registry = AtomRegistry.make();
   const preferencesAtom = Atom.make({ enabled: true, backgroundedShelfEnabled: true });
   const shellAtom = Atom.make(OFFLINE).pipe(Atom.keepAlive);
@@ -147,6 +149,9 @@ function setup() {
     },
     stopSounds: () => {},
     setThreadsRingingHere: ringingHere,
+    ...(options?.budgetAlertRangByMail === undefined
+      ? {}
+      : { budgetAlertRangByMail: options.budgetAlertRangByMail }),
   });
   return phone;
 }
@@ -283,4 +288,67 @@ it("gives the notifications their sound back while a player or recorder has the 
   expect(phone.ringingHere).toHaveBeenLastCalledWith([]);
   phone.takeAudio(false);
   expect(phone.ringingHere).toHaveBeenLastCalledWith([{ environmentId: ENV, threadId: "a" }]);
+});
+
+it("leaves a pinned thread's budget alert ring to Mail only when that alert's mail rang audibly here", async () => {
+  let mailRang: boolean | Promise<boolean> = true;
+  const seenTargets: Array<unknown> = [];
+  using phone = setup({
+    budgetAlertRangByMail: (target) => {
+      seenTargets.push(target);
+      return mailRang;
+    },
+  });
+  phone.threads(threadShell("a", "working"));
+  await settle();
+
+  const alerted = (
+    key: string,
+    at: string,
+    destination: EnvironmentId,
+    kind: "over" | "late" | "stopped" = "over",
+  ) =>
+    ({
+      ...threadShell("a", "working"),
+      budget: {
+        alerts: {
+          [kind]: {
+            key,
+            at: DateTime.makeUnsafe(at),
+            mailbox: destination,
+          },
+        },
+      },
+    }) as ReturnType<typeof threadShell>;
+
+  phone.threads(alerted("over-1", "2026-09-13T08:01:00.000Z", ENV));
+  expect(phone.sounds).toEqual([]);
+  expect(seenTargets.at(-1)).toEqual({
+    mailboxEnvironmentId: ENV,
+    threadEnvironmentId: ENV,
+    threadId: "a",
+    alertAt: "2026-09-13T08:01:00.000Z",
+  });
+
+  mailRang = false;
+  phone.threads(alerted("over-2", "2026-09-13T08:02:00.000Z", ENV));
+  expect(phone.sounds).toEqual(["alarm"]);
+
+  mailRang = Promise.resolve(false);
+  phone.threads(alerted("late-1", "2026-09-13T08:03:00.000Z", ENV, "late"));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(phone.sounds).toEqual(["alarm", "alarm"]);
+
+  mailRang = Promise.resolve(true);
+  phone.threads(alerted("stopped-1", "2026-09-13T08:04:00.000Z", ENV, "stopped"));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(phone.sounds).toEqual(["alarm", "alarm"]);
+
+  mailRang = Promise.reject(new Error("permission read failed"));
+  phone.threads(alerted("over-3", "2026-09-13T08:05:00.000Z", OTHER));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(phone.sounds).toEqual(["alarm", "alarm", "alarm"]);
 });

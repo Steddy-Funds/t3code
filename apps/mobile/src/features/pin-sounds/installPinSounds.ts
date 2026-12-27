@@ -9,6 +9,7 @@ import { pinTagCatalogsAtom } from "../../state/pinTagCatalogs";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
+import { isBudgetAlertRingingByMail } from "../agent-awareness/budgetAlertMailbox";
 import { setThreadsRingingHere } from "../agent-awareness/notificationNavigation";
 import { playPinSound, stopPinSounds } from "./pinSoundPlayer";
 import { startPinSounds } from "./pinSounds";
@@ -48,5 +49,6 @@ export function installPinSounds(): () => void {
     play: playPinSound,
     stopSounds: stopPinSounds,
     setThreadsRingingHere,
+    budgetAlertRangByMail: isBudgetAlertRingingByMail,
   });
 }

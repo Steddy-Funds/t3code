@@ -215,7 +215,15 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.mailboxSubscribe,
     ]);
     for (const method of methods.filter((candidate) => !forReaders.includes(candidate))) {
-      expect(RPC_REQUIRED_SCOPES[method]).toBe(AuthOrchestrationOperateScope);
+      const required =
+        method === WS_METHODS.mailboxSetApnsKey
+          ? [AuthAccessWriteScope, AuthSettingsWriteScope, AuthProvidersManageScope]
+          : method === WS_METHODS.mailboxRemoveDevice ||
+              method === WS_METHODS.mailboxSetDeviceEnabled
+            ? [AuthSettingsWriteScope]
+            : [AuthOrchestrationOperateScope];
+      expect(RPC_REQUIRED_SCOPES[method]).toBe(required[0]);
+      expect(clientRpcRequiredScopes(method, undefined)).toEqual(required);
     }
   });
 

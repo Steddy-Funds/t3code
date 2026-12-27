@@ -29,6 +29,9 @@ const observeEndpointUrl = repoEnv.T3CODE_RELAY_URL?.trim()
   ? new URL("/v1/mobile/observe", repoEnv.T3CODE_RELAY_URL.trim()).toString()
   : "https://observe.invalid";
 
+const DEFAULT_UPDATES_URL = "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454";
+const updatesUrl = resolveUpdatesUrl(repoEnv.T3CODE_MOBILE_UPDATES_URL);
+
 const fromRepoRoot = (relativePath: string) => `../../${relativePath}`;
 const androidAdaptiveForeground = "./assets/android-icon-foreground.png";
 
@@ -117,6 +120,26 @@ const VARIANT_CONFIG = {
     assets: RELEASE_ASSETS,
   },
 } as const;
+
+function resolveUpdatesUrl(value: string | undefined): string {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return DEFAULT_UPDATES_URL;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("T3CODE_MOBILE_UPDATES_URL must be a valid https:// URL.");
+  }
+
+  if (parsed.protocol !== "https:" || !/^https:\/\/[^/\s]/i.test(trimmed) || /\s/.test(trimmed)) {
+    throw new Error("T3CODE_MOBILE_UPDATES_URL must be a valid https:// URL.");
+  }
+
+  return trimmed;
+}
 
 function resolveAppVariant(value: string | undefined): AppVariant {
   switch (value) {
@@ -274,7 +297,7 @@ const config: ExpoConfig = {
   userInterfaceStyle: "automatic",
   updates: {
     enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
-    url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+    url: updatesUrl,
     checkAutomatically: "ON_LOAD",
     fallbackToCacheTimeout: 0,
   },

@@ -62,6 +62,7 @@ import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPr
 import { whenVoiceOwnerIdle } from "../../voice-input/VoiceInputProvider";
 import { mailboxEnvironment } from "../mailboxState";
 import { toUploadFiles } from "../MailComposer";
+import { MailSigningBanner } from "../MailSigningBanner";
 import {
   notifyUnsavedSpokenWords,
   openMailForVoice,
@@ -421,6 +422,20 @@ export function MailBundleComposer(props: {
           />
         ) : null}
 
+        <MailSigningBanner
+          environmentId={environmentId}
+          mails={rows.flatMap((row) => (row.detail === null ? [] : [row.detail]))}
+          disabled={
+            editLocked ||
+            awayReason !== null ||
+            control.uploading ||
+            voiceInput.groupBusy ||
+            voiceInput.groupPreparing ||
+            voiceInput.sendPending
+          }
+          signing={control.signing}
+        />
+
         <BundleCommentStrip control={control} trailing={questionCount} />
         {control.comments.length > 0 ? null : questionCount}
 
@@ -525,7 +540,7 @@ export function MailBundleComposer(props: {
                 {attachButton}
               </Menu>
             )}
-            <View className="relative min-w-0 flex-1">
+            <View className="relative min-w-0 flex-1 justify-center">
               <TextInput
                 ref={inputRef}
                 multiline
@@ -550,7 +565,7 @@ export function MailBundleComposer(props: {
                 onFocus={() => props.onFocusChange?.(true)}
                 onBlur={() => props.onFocusChange?.(false)}
                 className={cn(
-                  "max-h-36 min-h-[40px] flex-1 px-2.5 py-2.5 text-base text-foreground",
+                  "max-h-48 min-h-[40px] px-2.5 py-2.5 text-base text-foreground",
                   editorLocked && "opacity-60",
                 )}
                 style={[

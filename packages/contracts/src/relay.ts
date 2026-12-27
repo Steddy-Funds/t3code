@@ -131,6 +131,14 @@ export const RelayDeviceUnregistrationParams = Schema.Struct({
 });
 export type RelayDeviceUnregistrationParams = typeof RelayDeviceUnregistrationParams.Type;
 
+export const RelayAgentBudgetAlert = Schema.Struct({
+  kind: Schema.Literals(["over", "late", "stopped"]),
+  key: TrimmedNonEmptyString,
+  at: TrimmedNonEmptyString,
+  mailbox: Schema.optional(EnvironmentId),
+});
+export type RelayAgentBudgetAlert = typeof RelayAgentBudgetAlert.Type;
+
 export const RelayAgentActivityState = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
@@ -142,6 +150,7 @@ export const RelayAgentActivityState = Schema.Struct({
   modelTitle: TrimmedNonEmptyString,
   updatedAt: TrimmedNonEmptyString,
   deepLink: TrimmedNonEmptyString,
+  budgetAlert: Schema.optional(RelayAgentBudgetAlert),
 });
 export type RelayAgentActivityState = typeof RelayAgentActivityState.Type;
 

@@ -611,8 +611,11 @@ import {
   MailClosedInput,
   MailClosedPage,
   MailDelayInput,
+  MailDesktopPresence,
   MailDetail,
+  MailDeviceRegistration,
   MailDoneInput,
+  MailDraftVerdictInput,
   MailGuidelines,
   MailHasQuestionsError,
   MailHeldResult,
@@ -624,11 +627,15 @@ import {
   MailPushKey,
   MailPushSubscription,
   MailPushUnsubscribeInput,
+  MailRemoveDeviceInput,
   MailReplyInput,
+  MailReplyKind,
   MailReplyRefusedError,
   MailSaveDraftInput,
   MailSaveDraftResult,
   MailSeenInput,
+  MailSetApnsKeyInput,
+  MailSetDeviceEnabledInput,
   MailUndoInput,
   MailUndoNotNewestError,
   MailUndoTooLateError,
@@ -825,6 +832,7 @@ export const WS_METHODS = {
   mailboxDone: "mailbox.done",
   mailboxReply: "mailbox.reply",
   mailboxSaveDraft: "mailbox.saveDraft",
+  mailboxDraftVerdict: "mailbox.draftVerdict",
   mailboxDelay: "mailbox.delay",
   mailboxUndo: "mailbox.undo",
   mailboxAddFile: "mailbox.addFile",
@@ -834,6 +842,11 @@ export const WS_METHODS = {
   mailboxPushKey: "mailbox.pushKey",
   mailboxPushSubscribe: "mailbox.pushSubscribe",
   mailboxPushUnsubscribe: "mailbox.pushUnsubscribe",
+  mailboxRegisterDevice: "mailbox.registerDevice",
+  mailboxDesktopPresence: "mailbox.desktopPresence",
+  mailboxSetDeviceEnabled: "mailbox.setDeviceEnabled",
+  mailboxRemoveDevice: "mailbox.removeDevice",
+  mailboxSetApnsKey: "mailbox.setApnsKey",
   mailboxLogo: "mailbox.logo",
 
   fireSend: "fire.send",
@@ -2773,6 +2786,12 @@ const WsMailboxSaveDraftRpc = Rpc.make(WS_METHODS.mailboxSaveDraft, {
   error: Schema.Union([MailNotFoundError, MailboxError, EnvironmentAuthorizationError]),
 });
 
+const WsMailboxDraftVerdictRpc = Rpc.make(WS_METHODS.mailboxDraftVerdict, {
+  payload: MailDraftVerdictInput,
+  success: Schema.NullOr(MailReplyKind.fields.is),
+  error: EnvironmentAuthorizationError,
+});
+
 const WsMailboxDelayRpc = Rpc.make(WS_METHODS.mailboxDelay, {
   payload: MailDelayInput,
   error: Schema.Union([
@@ -2834,6 +2853,31 @@ const WsMailboxPushSubscribeRpc = Rpc.make(WS_METHODS.mailboxPushSubscribe, {
 
 const WsMailboxPushUnsubscribeRpc = Rpc.make(WS_METHODS.mailboxPushUnsubscribe, {
   payload: MailPushUnsubscribeInput,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxRegisterDeviceRpc = Rpc.make(WS_METHODS.mailboxRegisterDevice, {
+  payload: MailDeviceRegistration,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxDesktopPresenceRpc = Rpc.make(WS_METHODS.mailboxDesktopPresence, {
+  payload: MailDesktopPresence,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxSetDeviceEnabledRpc = Rpc.make(WS_METHODS.mailboxSetDeviceEnabled, {
+  payload: MailSetDeviceEnabledInput,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxRemoveDeviceRpc = Rpc.make(WS_METHODS.mailboxRemoveDevice, {
+  payload: MailRemoveDeviceInput,
+  error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
+});
+
+const WsMailboxSetApnsKeyRpc = Rpc.make(WS_METHODS.mailboxSetApnsKey, {
+  payload: MailSetApnsKeyInput,
   error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
 });
 
@@ -3755,6 +3799,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMailboxDoneRpc,
   WsMailboxReplyRpc,
   WsMailboxSaveDraftRpc,
+  WsMailboxDraftVerdictRpc,
   WsMailboxDelayRpc,
   WsMailboxUndoRpc,
   WsMailboxAddFileRpc,
@@ -3764,6 +3809,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsMailboxPushKeyRpc,
   WsMailboxPushSubscribeRpc,
   WsMailboxPushUnsubscribeRpc,
+  WsMailboxRegisterDeviceRpc,
+  WsMailboxDesktopPresenceRpc,
+  WsMailboxSetDeviceEnabledRpc,
+  WsMailboxRemoveDeviceRpc,
+  WsMailboxSetApnsKeyRpc,
   WsMailboxLogoRpc,
   WsFireSendRpc,
   WsFireMoveRpc,

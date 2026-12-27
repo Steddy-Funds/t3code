@@ -13,7 +13,8 @@ import { CircleAlertIcon } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
-import { useMailboxState, useStuckMail } from "~/state/mailbox";
+import { mailboxEnvironment, useMailboxState, useStuckMail } from "~/state/mailbox";
+import { useEnvironmentQuery } from "~/state/query";
 
 import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { ScrollArea } from "../ui/scroll-area";
@@ -21,6 +22,7 @@ import { useSidebarMobile } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
+import { lateAnswerInView, useChatInView } from "./mailChat";
 import { StuckMailNotice } from "./StuckMailNotice";
 import { mailQueueRows } from "@t3tools/client-runtime/state/mailBundle";
 import { MailBundleRow } from "./bundle/MailBundleRow";
@@ -82,10 +84,45 @@ export function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next.focus();
 }
 
+function useQueueWhileReading(
+  environmentId: EnvironmentId,
+  view: MailboxView,
+  openMailId: string | null,
+) {
+  const chat = useChatInView(environmentId, openMailId);
+  const { data } = useEnvironmentQuery(
+    chat === null
+      ? null
+      : mailboxEnvironment.mail({ environmentId, input: { mailId: chat.mailId } }),
+  );
+  const current = chat && view.mails.find(({ id }) => id === chat.mailId);
+  const late = data && lateAnswerInView(data, chat);
+  if (
+    data !== null &&
+    late &&
+    (!current ||
+      ((current.status.state === "held" || current.status.state === "closed") &&
+        current.status.outcome === "answered"))
+  ) {
+    const waitingForSignature =
+      late.delivery.reached === "not_yet" && late.delivery.waits?.reason === "signed_only";
+    return mailQueue([
+      ...view.mails,
+      {
+        ...(current ?? data),
+        status: waitingForSignature
+          ? { state: "open" }
+          : { state: "open", waitingOnAgent: late.at },
+      },
+    ]);
+  }
+  return mailQueue(view.mails);
+}
+
 function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view: MailboxView }) {
   const gt = useGT();
   const openMailId = useOpenMailId();
-  const mails = mailQueue(view.mails);
+  const mails = useQueueWhileReading(environmentId, view, openMailId);
   const rows = mailQueueRows(mails);
   const crowd = mailCrowd(mails);
   return (
@@ -193,7 +230,7 @@ export function MailRow({
         </span>
         <span className="flex h-4.5 min-w-0 items-center gap-2 ps-6 text-2xs text-sidebar-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{mailAgentName(mail.origin)}</span>
-          {action ? null : <MailTagBadge mail={mail} />}
+          {action ? null : <MailRowStatus mail={mail} isOpen={isOpen} />}
         </span>
       </Link>
       {action ? (
@@ -203,6 +240,17 @@ export function MailRow({
       ) : null}
     </div>
   );
+}
+
+function MailRowStatus({ mail, isOpen }: { mail: MailSummary; isOpen: boolean }) {
+  if (mail.status.state === "open" && mail.status.waitingOnAgent !== undefined) {
+    return (
+      <span className="max-w-2/3 shrink-0 truncate">
+        {isOpen ? <T>With agent</T> : <T>The agent is on it</T>}
+      </span>
+    );
+  }
+  return <MailTagBadge mail={mail} />;
 }
 
 function MailTagBadge({ mail }: { mail: MailSummary }) {

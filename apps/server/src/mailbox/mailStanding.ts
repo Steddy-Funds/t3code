@@ -86,10 +86,18 @@ export interface HeldStanding {
   readonly before: StoredStanding;
 }
 
+type OpenStanding = typeof Open.Type & {
+  readonly undoAnswer?: {
+    readonly by: MailMessageId;
+    readonly undoUntil: IsoDateTime;
+    readonly before: StoredStanding;
+  };
+};
+
 export type StoredStanding =
   | typeof NotDue.Type
   | typeof Incoming.Type
-  | typeof Open.Type
+  | OpenStanding
   | typeof Delayed.Type
   | typeof Closed.Type
   | HeldStanding;
@@ -98,10 +106,12 @@ export const afterWriteBack = (
   standing: StoredStanding,
   reply: Parameters<typeof afterAgentMessage>[1],
 ): StoredStanding => {
+  if (standing.state === "open" && standing.undoAnswer !== undefined) return { state: "open" };
   const next = afterAgentMessage(standing, reply);
-  if (next.state !== "open" || standing.state !== "held" || standing.before.state !== "delayed") {
-    return next;
-  }
+  if (next.state !== "open" || standing.state !== "held") return next;
+  if (standing.before.state === "open" && standing.before.undoDelay?.by === standing.by)
+    return standing.before;
+  if (standing.before.state !== "delayed") return next;
   const {
     by,
     undoUntil,
@@ -113,7 +123,16 @@ export const afterWriteBack = (
 export const StoredStanding: Schema.Codec<StoredStanding, unknown> = Schema.Union([
   NotDue,
   Incoming,
-  Open,
+  Schema.Struct({
+    ...Open.fields,
+    undoAnswer: Schema.optionalKey(
+      Schema.Struct({
+        by: MailMessageId,
+        undoUntil: IsoDateTime,
+        before: Schema.suspend((): Schema.Codec<StoredStanding, unknown> => StoredStanding),
+      }),
+    ),
+  }),
   Delayed,
   Closed,
   Schema.Struct({
@@ -147,6 +166,9 @@ export const settledAt = (standing: StoredStanding, now: IsoDateTime): StoredSta
       return before === standing.before ? standing : { ...standing, before };
     }
     case "open": {
+      if (standing.undoAnswer !== undefined && standing.undoAnswer.undoUntil <= now) {
+        return { state: "open" };
+      }
       if (standing.undoDelay === undefined) return standing;
       const { undoDelay, ...open } = standing;
       return undoDelay.undoUntil <= now || undoDelay.until <= now ? open : standing;
@@ -155,6 +177,18 @@ export const settledAt = (standing: StoredStanding, now: IsoDateTime): StoredSta
     case "closed":
       return standing;
   }
+};
+
+export const beforeReply = (
+  standing: StoredStanding,
+  id: MailMessageId,
+  now: IsoDateTime,
+): StoredStanding => {
+  const before = standing.state === "held" && standing.by === id ? standing.before : standing;
+  if (before.state !== "open") return before;
+  if (before.undoAnswer?.by === id) return settledAt(before.undoAnswer.before, now);
+  if (before.undoDelay?.by === id) return { state: "delayed", until: before.undoDelay.until };
+  return before;
 };
 
 export const wakesAt = (standing: StoredStanding): IsoDateTime | null => {
@@ -167,7 +201,7 @@ export const wakesAt = (standing: StoredStanding): IsoDateTime | null => {
     case "held":
       return standing.undoUntil;
     case "open":
-      return standing.undoDelay?.undoUntil ?? null;
+      return standing.undoDelay?.undoUntil ?? standing.undoAnswer?.undoUntil ?? null;
     case "closed":
       return null;
   }

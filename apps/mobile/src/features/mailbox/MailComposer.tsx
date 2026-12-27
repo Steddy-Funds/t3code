@@ -51,6 +51,7 @@ import { useVoiceInputController } from "../voice-input/useVoiceInputController"
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import { useMailCommentSettlement } from "./mailCommentEditor";
 import { MailCommentStrip } from "./MailCommentStrip";
+import { MailSigningBanner } from "./MailSigningBanner";
 import {
   useNotifyLeftBeforeSending,
   useSetSpokenWordsAside,
@@ -308,6 +309,29 @@ export function MailComposer(props: {
           />
         ) : null}
 
+        <MailSigningBanner
+          environmentId={mailRef.environmentId}
+          mails={[control.mail]}
+          disabled={
+            sendLocked ||
+            voiceInput.groupBusy ||
+            voiceInput.groupPreparing ||
+            voiceInput.sendPending ||
+            uploading
+          }
+          signing={
+            control.signing === undefined
+              ? undefined
+              : {
+                  ...control.signing,
+                  retry: (unsigned) => {
+                    if (!settleBeforeSend()) return;
+                    control.signing.retry(unsigned);
+                  },
+                }
+          }
+        />
+
         <MailCommentStrip />
 
         <ComposerActionRow
@@ -420,7 +444,7 @@ export function MailComposer(props: {
                 />
               )}
 
-              <View className="relative min-w-0 flex-1">
+              <View className="relative min-w-0 flex-1 justify-center">
                 <TextInput
                   ref={inputRef}
                   multiline
@@ -445,7 +469,7 @@ export function MailComposer(props: {
                   onFocus={() => props.onFocusChange?.(true)}
                   onBlur={() => props.onFocusChange?.(false)}
                   className={cn(
-                    "max-h-36 min-h-[40px] flex-1 px-2 py-2.5 text-base text-foreground",
+                    "max-h-48 min-h-[40px] px-2 py-2.5 text-base text-foreground",
                     locked && "opacity-60",
                   )}
                   style={[

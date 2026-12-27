@@ -8,19 +8,56 @@ Open **Mail** at the top of the sidebar on web and desktop, or choose **Open mai
 palette. The number beside **Mail** counts the mails that wait for you. **Threads** takes you back to
 where you were.
 
-While T3 Code is open, arriving mail follows your notification settings in **Settings → General →
-Notifications**. Click a notification to open the mail. To hear about mail while T3 Code is closed,
-turn on **Notify me** in **Settings → Environments → Mail** in each browser you want it in. It needs T3
-Code over HTTPS, and on an iPhone or iPad T3 Code added to the Home Screen.
-
 A long first message is summarized for you. **Original message**, under the panel button at the top
 right, shows what the agent wrote.
+
+## Get mail alerts
+
+Open **Settings → Environments → Mail → Notification devices** to turn alerts on or off for
+each computer. Your choice stays in place when you sign in again. If you no longer use a
+computer, disconnect it and remove it from the list to forget that choice.
+
+The desktop app uses your preferences in **Settings → General → Notifications**. On a Mac,
+also turn on **Allow Notifications** for **T3 Code** in **System Settings → Notifications**.
+You can close the Mac window and still get alerts while T3 Code is running. Click an alert
+to bring the window back and open that mail. Opening or answering it clears the alert.
+
+While you're using a computer with mail alerts on, browser tabs stay quiet. After two minutes
+of inactivity, or as soon as you lock the screen or put the computer to sleep, it shows as
+**Away**. If mail is still waiting when you reconnect, the app alerts you to the newest three.
+The number beside **Mail** includes the rest.
+
+When all app devices are off or the list is empty, **Notify me** lets you sign up for browser
+alerts that work even after you close T3 Code. You'll need HTTPS. On an iPhone or iPad, add
+T3 Code to the Home Screen first. Browsers you've signed up can receive alerts when no
+enabled desktop is connected and no phone can take them. You can turn browser alerts off
+here even while app alerts are on.
 
 ## Answer a mail
 
 Pick answers in the mail, write in the composer, or do both, then send. A button above the composer,
 such as **Ship it**, is an answer the agent offers: it sends right away, together with anything you
 picked or wrote. A mail that asks nothing has a **Done** button instead.
+
+On web and desktop, pause while typing a reply to see what will happen when you send it. Click
+**Stays open** or **Leaves when sent** beside Send to switch for this message. Editing your reply
+clears that choice. Saving the draft and sending your reply never wait for the label.
+
+Before you send, T3 Code asks GPT-6 Luna to read the mail and your draft. It uses a text generator
+on the mailbox machine that offers Luna, or that machine's Codex login if it offers Luna. If neither
+does, no label appears for text and your words go as a chat.
+
+- **Stays open** keeps a question or a conversation in the list. While the agent has it, the mail
+  shows how long you've been waiting and doesn't count beside **Mail**. The agent's reply appears below
+  yours and brings the mail back to your attention.
+- **Leaves when sent** moves on to the next mail. A decision or work you hand over to the agent
+  usually goes this way. Picking an option or attaching files without writing anything counts as an
+  answer. You can still switch it to **Stays open**.
+
+You can send text before a label appears. The mail stays on screen. If T3 Code recognizes an answer
+during Undo, the mail leaves the list when you move on. The same happens if the thread moved to
+another machine and the agent needs to answer in a new mail. A reply to several mails at once
+always moves on.
 
 Your reply goes to the agent's thread after 10 seconds. Until then, **Undo** takes it back and puts
 your words back in the composer. Ask a question and the agent answers in the mail. If you gave the
@@ -61,7 +98,8 @@ then. You can also tell the agent when to ask again. For example, “Ask me on M
 **Done**. They don't count as waiting for you. **Bring back now** lets you read a reply early.
 
 If the mail is still open, it stays in place until the reply arrives. If you put it off yourself, it
-comes back at the time you picked, even if the agent's reply arrives sooner.
+comes back at the time you picked, even if the agent's reply arrives sooner. Sending a reply ends
+the delay. **Undo** restores it if the time you picked is still ahead.
 
 ### Answer several asks at once
 

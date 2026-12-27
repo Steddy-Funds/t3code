@@ -11,7 +11,6 @@ import type { DesktopCaptureHelperState } from "@t3tools/contracts";
 import { escapeDesktopEntryExecArgument } from "../app/DesktopLinuxUrlHandler.ts";
 import type { LinuxWindowSnapshot } from "./LinuxSnapShot.ts";
 import { CaptureSetupRequiredError, readPortalPng } from "./linuxCaptureSession.ts";
-import { startNativeCaptureFeedback } from "./NativeCaptureFeedback.ts";
 export { isKdeCaptureSession } from "./linuxCaptureSession.ts";
 
 export const KDE_CAPTURE_EXECUTABLE = "t3-kde-snap-shot";
@@ -210,15 +209,11 @@ const decodeCapture = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ window: Schema.NullOr(Window) })),
 );
 
-export async function captureKdeWindow(
-  paths: KdeCapturePaths,
-  options?: { readonly flash: boolean; readonly animate: boolean },
-): Promise<LinuxWindowSnapshot> {
+export async function captureKdeWindow(paths: KdeCapturePaths): Promise<LinuxWindowSnapshot> {
   const state = await new KdeCaptureSetup(paths).state();
   if (state.status !== "ready") throw new CaptureSetupRequiredError({ state: state.message });
   const { executable } = kdeCapturePaths(paths);
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-kde-capture-"));
-  let retained = false;
   const cleanup = () => NodeFSP.rm(directory, { recursive: true, force: true });
   try {
     const result = decodeCapture(await run(executable, ["capture", directory]));
@@ -226,30 +221,11 @@ export async function captureKdeWindow(
       NodeURL.pathToFileURL(NodePath.join(directory, "capture.png")).href,
     );
     const feedback = new AbortController();
-    const effects =
-      state.feedbackAvailable && result.window && options && (options.flash || options.animate)
-        ? await startNativeCaptureFeedback(executable, directory, {
-            bounds: result.window.bounds,
-            pid: process.pid,
-            ...options,
-          }).catch(() => undefined)
-        : undefined;
-    if (effects) {
-      retained = true;
-      void effects.closed.then(cleanup).catch(() => undefined);
-    }
-    let targetTitle = "";
-    const close = () => {
-      effects?.close();
-      feedback.abort();
-    };
     return {
       png,
       ...(result.window ? { window: result.window } : {}),
       feedback: {
-        animationStarted: effects?.animationStarted ?? false,
         activate: async (title) => {
-          targetTitle = title;
           const activation = await NodeFSP.mkdtemp(
             NodePath.join(NodeOS.tmpdir(), "t3-kde-activate-"),
           );
@@ -263,18 +239,10 @@ export async function captureKdeWindow(
             await NodeFSP.rm(activation, { recursive: true, force: true });
           }
         },
-        animateTo: async (frame) => {
-          await effects?.animateTo(targetTitle, frame);
-        },
-        complete: async () => {
-          await effects?.complete();
-          feedback.abort();
-          await cleanup();
-        },
-        close,
+        close: () => feedback.abort(),
       },
     };
   } finally {
-    if (!retained) await cleanup();
+    await cleanup();
   }
 }

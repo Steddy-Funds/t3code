@@ -5,6 +5,7 @@ import {
   type MailDetail,
   type MailId,
   mailIsMoney,
+  mailNeedsAttention,
   mailOpenAsks,
   type MailReply,
   mailReplyProblem,
@@ -63,7 +64,7 @@ const compareNewestFirst = (left: MailSummary, right: MailSummary): number =>
   left.id.localeCompare(right.id);
 
 const bundleIdOf = (mail: MailSummary): string | undefined =>
-  mail.status.state === "open" && !mailIsMoney(mail) && mail.origin.claimed.origin !== "t3"
+  mailNeedsAttention(mail) && !mailIsMoney(mail) && mail.origin.claimed.origin !== "t3"
     ? mail.bundle?.id
     : undefined;
 

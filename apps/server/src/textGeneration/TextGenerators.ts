@@ -48,7 +48,7 @@ export class TextGenerators extends Context.Service<
       input: ListTextGeneratorModelsInput,
     ) => Effect.Effect<ListTextGeneratorModelsResult, TextGeneratorError>;
     /** The enabled generator `id` names; with `id` empty, the first enabled one. */
-    readonly pick: (id: string) => Effect.Effect<TextGeneratorChoice | undefined>;
+    readonly pick: (id: string, model?: string) => Effect.Effect<TextGeneratorChoice | undefined>;
     /** A streamed call through an enabled generator. Interrupting it aborts the HTTP request. */
     readonly stream: (
       id: ProviderInstanceId,
@@ -205,17 +205,23 @@ export const make = Effect.gen(function* () {
     Effect.mapError((error) => new TextGeneratorError({ detail: error.detail })),
   );
 
-  const pick = Effect.fn("TextGenerators.pick")(function* (id: string) {
+  const pick = Effect.fn("TextGenerators.pick")(function* (id: string, model?: string) {
     if (allowListed) return undefined;
     const settings = yield* settingsService.getSettings.pipe(Effect.orElseSucceed(() => undefined));
     if (settings === undefined) return undefined;
     const entries = Object.entries(settings.textGenerators).filter(
       ([candidate, config]) => config.enabled && (id === "" || candidate === id),
     );
-    const first = entries[0];
-    return first === undefined
-      ? undefined
-      : { id: first[0] as ProviderInstanceId, label: generatorLabel(first[1]) };
+    for (const [candidate, config] of entries) {
+      const generator = { id: candidate as ProviderInstanceId, label: generatorLabel(config) };
+      if (model === undefined) return generator;
+      const servesModel = yield* listModels({ id: generator.id }).pipe(
+        Effect.map(({ models }) => models.some(({ id }) => id === model)),
+        Effect.orElseSucceed(() => false),
+      );
+      if (servesModel) return generator;
+    }
+    return undefined;
   });
 
   const stream: TextGenerators["Service"]["stream"] = (id, request) =>

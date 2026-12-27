@@ -1,3 +1,4 @@
+import * as NodeOS from "node:os";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -12,11 +13,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
-import {
-  type DatabaseMigrationProgress,
-  type DesktopSnapShotEvent,
-  DEFAULT_CLIENT_SETTINGS,
-} from "@t3tools/contracts";
+import { type DatabaseMigrationProgress, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopClerk from "../app/DesktopClerk.ts";
@@ -32,14 +29,15 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
+  MAIL_PRESENCE_CHANNEL,
   MENU_ACTION_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
-  SNAP_SHOT_EVENT_CHANNEL,
   SYSTEM_RESUME_CHANNEL,
   TRACKPAD_SCROLL_BEGIN_CHANNEL,
   TRACKPAD_SCROLL_END_CHANNEL,
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
+import { leaveMailbox, watchMailPresence } from "./DesktopMailPresence.ts";
 import {
   PASSKEY_BRIDGE_ARGUMENT,
   PRIMARY_PASTE_DISABLED_ARGUMENT,
@@ -149,7 +147,6 @@ export class DesktopWindow extends Context.Service<
     readonly handleBackendReady: (httpBaseUrl: URL) => Effect.Effect<void, DesktopWindowError>;
     readonly handleBackendNotReady: Effect.Effect<void>;
     readonly flushMainWindowBounds: Effect.Effect<void>;
-    readonly prepareCaptureReveal: Effect.Effect<void>;
     readonly dispatchMenuAction: (
       action: string,
       options?: { readonly reveal?: boolean },
@@ -163,9 +160,6 @@ export class DesktopWindow extends Context.Service<
     readonly setFirePanelAfterShowHook: (
       hook: (panel: Electron.BrowserWindow) => Promise<void>,
     ) => Effect.Effect<void>;
-    readonly dispatchSnapShotEvent: (
-      event: DesktopSnapShotEvent,
-    ) => Effect.Effect<void, DesktopWindowError>;
     // Electron zoom roles target focused guests; zoomMain must always target the app.
     readonly zoomMain: (direction: MainWindowZoomDirection) => Effect.Effect<void>;
     /** Lets the app's next `window.open("about:blank", name)` become a thread pop-out window. */
@@ -1069,6 +1063,8 @@ export const make = Effect.gen(function* () {
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
     let hideAfterLeavingFullscreen = false;
+    let awaitingMail = false;
+    let leaving = false;
     window.on("close", (event) => {
       runFork(flushBoundsPersist);
       if (
@@ -1084,6 +1080,15 @@ export const make = Effect.gen(function* () {
         } else {
           window.hide();
         }
+      } else if (rendererReady && !leaving && !Ref.getUnsafe(desktopState.quitting)) {
+        event.preventDefault();
+        if (awaitingMail) return;
+        awaitingMail = true;
+        reportMailPresence("close");
+        void runPromise(leaveMailbox(window)).finally(() => {
+          leaving = true;
+          if (!window.isDestroyed()) window.close();
+        });
       }
     });
 
@@ -1170,6 +1175,7 @@ export const make = Effect.gen(function* () {
       }
       clearDevelopmentLoadRetry();
       developmentLoadRetryIndex = 0;
+      reportMailPresence();
       if (environment.platform === "darwin") syncMacosWindowButtons(window);
     });
     window.webContents.on(
@@ -1199,6 +1205,7 @@ export const make = Effect.gen(function* () {
       },
     );
     window.webContents.on("render-process-gone", (_event, details) => {
+      reportMailPresence("close");
       closeRendererWindows();
       const recoverable =
         details.reason === "crashed" ||
@@ -1294,6 +1301,7 @@ export const make = Effect.gen(function* () {
     }
 
     window.on("closed", () => {
+      reportMailPresence("close");
       closeRendererWindows();
       if (!backendHasStarted) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
@@ -1438,13 +1446,21 @@ export const make = Effect.gen(function* () {
     const dispatch = reveal
       ? send.pipe(Effect.andThen(revealMain(targetWindow).pipe(Effect.ignoreCause)))
       : send;
-    if (targetWindow.webContents.isLoadingMainFrame()) {
+    if (channel !== MAIL_PRESENCE_CHANNEL && targetWindow.webContents.isLoadingMainFrame()) {
       targetWindow.webContents.once("did-finish-load", () => void runPromise(dispatch));
       return;
     }
     yield* dispatch;
   });
 
+  const name =
+    NodeOS.hostname()
+      .replace(/\.local$/i, "")
+      .trim()
+      .slice(0, 128) || "Desktop";
+  const reportMailPresence = yield* watchMailPresence((active) =>
+    dispatchRendererEvent(MAIL_PRESENCE_CHANNEL, { name, active }, { reveal: false }),
+  );
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   yield* powerMonitor.onSimpleEvent("resume", () => {
     runFork(dispatchRendererEvent(SYSTEM_RESUME_CHANNEL, undefined, { reveal: false }));
@@ -1454,12 +1470,6 @@ export const make = Effect.gen(function* () {
     createMain: createMain.pipe(Effect.flatMap(requireWindow)),
     ensureMain: ensureMain.pipe(Effect.flatMap(requireWindow)),
     revealOrCreateMain,
-    prepareCaptureReveal: Effect.gen(function* () {
-      const existingWindow = yield* currentMainWindow;
-      if (Option.isSome(existingWindow) && !pendingMainReveals.has(existingWindow.value)) {
-        yield* electronWindow.prepareReveal(existingWindow.value);
-      }
-    }),
     activate: Effect.gen(function* () {
       if (yield* Ref.get(desktopState.quitting)) return;
       const existingWindow = yield* currentMainWindow;
@@ -1509,15 +1519,6 @@ export const make = Effect.gen(function* () {
         afterFirePanelShow = hook;
       }),
     ),
-    dispatchSnapShotEvent: Effect.fn("desktop.window.dispatchSnapShotEvent")(function* (event) {
-      yield* Effect.annotateCurrentSpan({
-        event: event.type,
-        captureId: "id" in event ? (event.id ?? null) : null,
-      });
-      yield* dispatchRendererEvent(SNAP_SHOT_EVENT_CHANNEL, event, {
-        reveal: event.type === "started",
-      });
-    }),
     zoomMain: Effect.fn("desktop.window.zoomMain")(function* (direction) {
       yield* Effect.annotateCurrentSpan({ direction });
       const window = yield* electronWindow.main;

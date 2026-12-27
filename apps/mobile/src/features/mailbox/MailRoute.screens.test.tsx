@@ -13,8 +13,16 @@ import {
   type MailFileView,
   MailId,
   MailMessageId,
+  type MailSummary,
+  ThreadId,
 } from "@t3tools/contracts";
-import type { NavigationState } from "@react-navigation/native";
+import {
+  NavigationContext,
+  NavigationRouteContext,
+  type NavigationProp,
+  type NavigationState,
+  type ParamListBase,
+} from "@react-navigation/native";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -27,11 +35,22 @@ import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
+import {
+  isBudgetAlertRingingByMail,
+  isForegroundBudgetAlertPushHandledByMailbox,
+} from "../agent-awareness/budgetAlertMailbox";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { InspectorCloseContext } from "../layout/inspector-bar-store";
+import { MailBundleDetailsPane } from "./bundle/MailBundleDetailsPane";
+import { MailBundleRow } from "./bundle/MailBundleRow";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
+import { MailboxScreen } from "./MailboxScreen";
 import { mailboxStateAtom, type MailboxState } from "./mailboxState";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailComposer } from "./MailComposer";
+import { MailDetailsPane } from "./MailDetailsPane";
+import { createMailArrivalTracker, deliverMailArrival } from "./mailNotificationsCore";
+import { MailIcon } from "./MailIcon";
 import { MailFiles, MailViewportProvider, planPictureGroups } from "./MailPictures";
 import { useMailPins, type MailPins } from "./MailPins";
 import { MailPinsProvider } from "./MailPinsProvider";
@@ -501,5 +520,330 @@ describe("MailFiles viewport culling", () => {
       (domLower.querySelector('[aria-label="Open pic-75.png"]')?.children.length ?? 0) +
         (domLower.querySelector('[aria-label="Open pic-80.png"]')?.children.length ?? 0),
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("MailDetailsPane and MailBundleDetailsPane", () => {
+  it("renders only the inspector close button without adding a second close button", async () => {
+    const closeInspector = vi.fn();
+    let captured: Record<string, unknown> = {};
+    const navigation = {
+      addListener: () => () => {},
+      canGoBack: () => false,
+      getState: () => ({ routes: [{ key: "details", name: "Mail" }], index: 0 }),
+      setOptions: (options: Record<string, unknown>) => {
+        captured = { ...captured, ...options };
+      },
+    } as unknown as NavigationProp<ParamListBase>;
+    const detail = makeDetail(MAIL_A, "Approve spend");
+
+    const wrap = (node: ReactNode) => (
+      <NavigationContext value={navigation}>
+        <NavigationRouteContext value={{ key: "details", name: "Mail" }}>
+          <InspectorCloseContext value={closeInspector}>{node}</InspectorCloseContext>
+        </NavigationRouteContext>
+      </NavigationContext>
+    );
+
+    const headerButtons = () => {
+      const left =
+        typeof captured.unstable_headerLeftItems === "function"
+          ? (captured.unstable_headerLeftItems as () => ReadonlyArray<{ label?: string }>)()
+          : [];
+      const right =
+        typeof captured.unstable_headerRightItems === "function"
+          ? (captured.unstable_headerRightItems as () => ReadonlyArray<{ label?: string }>)()
+          : [];
+      return { left, right };
+    };
+
+    await renderNode(
+      wrap(
+        <MailDetailsPane
+          environmentId={ENV}
+          mail={detail}
+          showOriginal={false}
+          onToggleOriginal={vi.fn()}
+        />,
+      ),
+    );
+    expect(headerButtons().left).toEqual([]);
+    expect(headerButtons().right.map((item) => item.label)).toEqual(["Close inspector"]);
+
+    captured = {};
+    await renderNode(
+      wrap(
+        <MailBundleDetailsPane
+          environmentId={ENV}
+          rows={[
+            {
+              index: 0,
+              summary: {
+                id: MAIL_A,
+                revision: 1,
+                kind: "question",
+                status: { state: "open" },
+                title: "Approve spend",
+                sentAt: AT,
+                queuedAt: AT,
+                opened: true,
+                questionCount: 0,
+                fileCount: 0,
+                origin,
+              } as never,
+              agent: "Desk",
+              detail,
+              isLoading: false,
+              hasError: false,
+              shownMessages: detail.messages,
+              waitingCount: 0,
+              seen: 1,
+              openQuestions: [],
+              draft: EMPTY_MAIL_REPLY,
+              action: undefined,
+              note: "",
+              noteLimitError: null,
+              uploads: [],
+              usersTurn: true,
+            },
+          ]}
+        />,
+      ),
+    );
+    expect(headerButtons().left).toEqual([]);
+    expect(headerButtons().right.map((item) => item.label)).toEqual(["Close inspector"]);
+  });
+});
+
+describe("mailbox VoiceOver labels and hidden decorative views", () => {
+  it("reads bundle title and count without listing 100 senders, hides avatar letters, and omits Error from the waiting banner", async () => {
+    const senders = Array.from({ length: 100 }, (_, i) => `Agent ${i + 1}`);
+    const mails = senders.map((client, i) => ({
+      id: MailId.make(`00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`),
+      revision: 1,
+      kind: "question" as const,
+      status: { state: "open" as const },
+      title: `Ask ${i + 1}`,
+      sentAt: AT,
+      queuedAt: AT,
+      opened: false,
+      questionCount: 1,
+      fileCount: 0,
+      origin: {
+        arrivedOver: { via: "this_machine" as const, machine: "desk" },
+        claimed: {
+          environmentId: ENV,
+          machine: "desk",
+          origin: "internal" as const,
+          client,
+        },
+      },
+    }));
+
+    const bundleDom = await renderNode(
+      <MailBundleRow
+        bundle={{
+          id: "bundle-100",
+          title: "Quarterly review",
+          leadMailId: mails[0]!.id,
+          mails: mails as never,
+          senders,
+          queuedAt: AT,
+          opened: false,
+          isExternal: false,
+        }}
+        isOpen={false}
+        sidebar={false}
+        onPress={vi.fn()}
+      />,
+    );
+    const bundleRow = bundleDom.querySelector<HTMLElement>('[role="button"]');
+    expect(bundleRow?.getAttribute("aria-label")).toContain("Quarterly review");
+    expect(bundleRow?.getAttribute("aria-label")).toContain("100 asks");
+    expect(bundleRow?.getAttribute("aria-label")).not.toContain("Agent 1");
+    expect(bundleRow?.getAttribute("aria-label")).not.toContain("Agent 100");
+    expect(bundleDom.querySelector('[aria-hidden="true"]')).not.toBeNull();
+
+    const iconDom = await renderNode(<MailIcon icon={null} origin={origin} size={24} />);
+    const hiddenAvatar = iconDom.querySelector('[aria-hidden="true"]');
+    expect(hiddenAvatar).not.toBeNull();
+    expect(hiddenAvatar?.textContent).toBeTruthy();
+
+    const crowdMails = Array.from({ length: 21 }, (_, i) => ({
+      id: MailId.make(`00000000-0000-4000-9000-${String(i + 1).padStart(12, "0")}`),
+      revision: 1,
+      kind: "question" as const,
+      status: { state: "open" as const },
+      title: `Waiting ${i + 1}`,
+      sentAt: AT,
+      queuedAt: AT,
+      opened: false,
+      questionCount: 0,
+      fileCount: 0,
+      origin,
+    }));
+    const mailboxRegistry = makeRegistry({
+      state: "ready",
+      environmentId: ENV,
+      name: "desk",
+      away: null,
+      view: {
+        mails: crowdMails as never,
+        counts: { open: 21, delayed: 0, closed: 0 },
+        hasMoreClosed: false,
+        icons: {},
+      } as unknown as MailboxView,
+    });
+    const listDom = await renderNode(<MailboxScreen />, mailboxRegistry);
+    const banner = listDom.querySelector<HTMLElement>('[role="text"][aria-label*="21 waiting"]');
+    expect(banner).not.toBeNull();
+    expect(banner?.getAttribute("aria-label")).toContain("21 waiting");
+    expect(banner?.getAttribute("aria-label")).not.toContain("Error");
+    expect(banner?.querySelector('[aria-hidden="true"]')).not.toBeNull();
+  });
+});
+
+describe("isBudgetAlertRingingByMail", () => {
+  it("stays quiet only when the connected mailbox received the alert's open mail and rang audibly", async () => {
+    const threadEnv = EnvironmentId.make("env-thread");
+    const threadId = ThreadId.make("budget-thread-1");
+    const alertAt = "2026-12-27T10:00:00.000Z";
+    const newerAlertAt = "2026-12-27T10:05:00.000Z";
+    const mailId = MailId.make("00000000-0000-4000-8000-000000000777");
+    const budgetMail = (overrides?: Partial<MailSummary>): MailSummary =>
+      ({
+        id: mailId,
+        revision: 1,
+        kind: "money",
+        status: { state: "open" },
+        title: "“Budget task” is over budget",
+        sentAt: IsoDateTime.make("2026-12-27T10:00:01.000Z"),
+        queuedAt: IsoDateTime.make("2026-12-27T10:00:01.000Z"),
+        opened: false,
+        questionCount: 0,
+        fileCount: 0,
+        origin: {
+          arrivedOver: { via: "this_machine", machine: "desk" },
+          claimed: {
+            environmentId: threadEnv,
+            machine: "desk",
+            origin: "t3",
+            thread: { threadId, title: "Budget task" },
+          },
+        },
+        ...overrides,
+      }) as unknown as MailSummary;
+
+    const makeMailboxRegistry = (
+      mails: ReadonlyArray<MailSummary>,
+      away: Extract<MailboxState, { readonly state: "ready" }>["away"] = null,
+    ) =>
+      makeRegistry({
+        state: "ready",
+        environmentId: ENV,
+        name: "desk",
+        away,
+        view: {
+          mails,
+          counts: { open: mails.length, delayed: 0, closed: 0 },
+          hasMoreClosed: false,
+          icons: {},
+        } as unknown as MailboxView,
+      });
+
+    const pushAlert = {
+      environmentId: String(threadEnv),
+      threadId: String(threadId),
+      kind: "over" as const,
+      key: "over-1",
+      at: alertAt,
+      mailbox: String(ENV),
+    };
+    const mail = budgetMail();
+    const emptyReady = makeMailboxRegistry([]);
+    const openReady = makeMailboxRegistry([mail]);
+    const screenedReady = makeMailboxRegistry([
+      budgetMail({ status: { state: "incoming", waitsFor: "screener" } }),
+    ]);
+    const openAway = makeMailboxRegistry([mail], "reconnecting");
+
+    const grantedTracker = createMailArrivalTracker();
+    const grantedDelivery = deliverMailArrival(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: true, ios: { allowsSound: true } }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => undefined,
+        showNotice: () => undefined,
+      },
+      ENV,
+      mail,
+    );
+    grantedTracker.record(ENV, mail, grantedDelivery);
+    await grantedDelivery;
+
+    const deniedTracker = createMailArrivalTracker();
+    const deniedDelivery = deliverMailArrival(
+      {
+        os: "ios",
+        getDeepLinkOnScreen: () => null,
+        getPermissions: async () => ({ granted: false }),
+        ensureAndroidChannel: async () => undefined,
+        scheduleNotification: async () => undefined,
+        showNotice: () => undefined,
+      },
+      ENV,
+      mail,
+    );
+    deniedTracker.record(ENV, mail, deniedDelivery);
+    await deniedDelivery;
+
+    const freshTracker = createMailArrivalTracker();
+
+    try {
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, emptyReady, grantedTracker),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, openReady, deniedTracker),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, openReady, freshTracker),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, screenedReady, grantedTracker),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, openAway, grantedTracker),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(
+          { ...pushAlert, at: newerAlertAt },
+          openReady,
+          grantedTracker,
+        ),
+      ).toBe(false);
+      expect(
+        await isForegroundBudgetAlertPushHandledByMailbox(pushAlert, openReady, grantedTracker),
+      ).toBe(true);
+      expect(
+        await isBudgetAlertRingingByMail(
+          {
+            mailboxEnvironmentId: String(ENV),
+            threadEnvironmentId: String(threadEnv),
+            threadId: String(threadId),
+            alertAt,
+          },
+          openReady,
+          grantedTracker,
+        ),
+      ).toBe(true);
+    } finally {
+      emptyReady.dispose();
+      openReady.dispose();
+      screenedReady.dispose();
+      openAway.dispose();
+    }
   });
 });

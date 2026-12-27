@@ -15,6 +15,14 @@ const expectedDesktopBridgeApis = [
   "resizeFirePanel",
   "hideFirePanel",
   "getFireFrontmostState",
+  "onFireKey",
+  "onCapture",
+  "requestFireCapture",
+  "listPendingCaptures",
+  "readCapture",
+  "acknowledgeCapture",
+  "discardCapture",
+  "onSnapShotShortcutChanged",
   "pickFolder",
 ];
 const clerkPasskeysGlobal = "__clerk_internal_electron_passkeys";

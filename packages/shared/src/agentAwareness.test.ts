@@ -131,7 +131,45 @@ describe("projectThreadAwarenessV2", () => {
       expect(awarenessOf({ updatedAt: minute(30) })).toMatchObject({
         phase: "waiting_for_input",
         updatedAt: DateTime.formatIso(minute(20)),
+        budgetAlert: {
+          kind: "stopped",
+          key: "stopped",
+          at: DateTime.formatIso(minute(20)),
+        },
       });
+    });
+
+    it("attaches budgetAlert metadata with mailbox only when the budget alert owns the push", () => {
+      const mailboxEnv = "env-mailbox" as EnvironmentId;
+      const withMailbox: ThreadBudget = {
+        ...alerted,
+        alerts: {
+          over: { key: "over-mb", at: minute(10), mailbox: mailboxEnv },
+        },
+      };
+      expect(awarenessOf({ budget: withMailbox })?.budgetAlert).toEqual({
+        kind: "over",
+        key: "over-mb",
+        at: DateTime.formatIso(minute(10)),
+        mailbox: mailboxEnv,
+      });
+      expect(
+        awarenessOf({
+          budget: withMailbox,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("approval"),
+            kind: "command",
+            createdAt: updatedAt,
+          },
+        })?.budgetAlert,
+      ).toBeUndefined();
+      expect(
+        awarenessOf({
+          budget: withMailbox,
+          status: "completed",
+          latestRunCompletedAt: minute(15),
+        })?.budgetAlert,
+      ).toBeUndefined();
     });
   });
 

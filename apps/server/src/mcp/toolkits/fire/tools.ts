@@ -51,7 +51,7 @@ export type FireRetireInput = typeof FireRetireInput.Type;
 const retire = Tool.make("t3_fire_retire", {
   ...shared,
   description:
-    "After a move, stop a thread this linked server started if the user has left it alone.",
+    "After a move, stop a thread this linked server started if untouched, or remove or take back a delivery from an existing thread.",
   parameters: FireRetireInput,
   success: Schema.Struct({ leftRunning: Schema.Boolean }),
 })

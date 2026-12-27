@@ -149,6 +149,9 @@ const canScreenMailboxAtom = Atom.make((get) => {
 export const useCanScreenMailbox = () => useAtomValue(canScreenMailboxAtom);
 
 const canPushMailboxAtom = Atom.make((get) => {
+  const state = get(mailboxStateAtom);
+  if (state.state === "ready" && state.view.notifications?.devices.some((device) => device.enabled))
+    return false;
   const chosen = get(mailboxEnvironmentIdAtom);
   return (
     chosen !== null &&

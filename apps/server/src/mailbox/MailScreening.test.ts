@@ -862,6 +862,23 @@ describe("a mail the policy agent bundles", () => {
     }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect("leaves a chat waiting on its agent out of the next bundle", () =>
+    Effect.gen(function* () {
+      const world = yield* withOpenMails;
+      const [message] = says("to-lunch", words("When?"), 1, lunch).mails;
+      yield* world.mailbox.reply({
+        surface: "web",
+        mails: [{ ...message, kind: { is: "chat", by: "user" } }],
+      });
+      yield* refusesToBundle(world, [lunch, dinner], "isn't one of the open mails");
+      const snack = mailIdOf("snack");
+      yield* arrives(world, snack, decision);
+      const { open } = yield* Queue.take(world.woken);
+      assert.isFalse(open.some(({ id }) => id === lunch));
+      assert.isTrue(open.some(({ id }) => id === dinner));
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("is in no bundle with a mail the user answered already", () =>
     Effect.gen(function* () {
       const world = yield* withOpenMails;

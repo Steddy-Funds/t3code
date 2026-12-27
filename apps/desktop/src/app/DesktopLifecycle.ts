@@ -22,6 +22,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { leaveMailbox } from "../window/DesktopMailPresence.ts";
 
 export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLifecycleRelaunchError>()(
   "DesktopLifecycleRelaunchError",
@@ -95,6 +96,11 @@ function addScopedListener<Args extends ReadonlyArray<unknown>>(
       }),
   ).pipe(Effect.asVoid);
 }
+
+const leaveMainMailbox = (windows: ElectronWindow.ElectronWindow["Service"]) =>
+  windows.main.pipe(
+    Effect.flatMap(Option.match({ onSome: leaveMailbox, onNone: () => Effect.void })),
+  );
 
 const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdownAndWait")(
   function* (
@@ -177,7 +183,8 @@ function handleBeforeQuit(
       if (!wasQuitting) yield* Ref.set(state.quitClosedWindows, true);
       yield* logLifecycleInfo("before-quit received");
       yield* requestDesktopShutdownAndWait(
-        electronWindow.destroyAll.pipe(
+        leaveMainMailbox(electronWindow).pipe(
+          Effect.andThen(electronWindow.destroyAll),
           Effect.catchCause((cause) =>
             logLifecycleError("failed to destroy windows before shutdown", { cause }),
           ),
@@ -215,7 +222,7 @@ function quitFromSignal(
       if (wasQuitting) return;
       yield* startWaitingForShutdown(quit);
       yield* logLifecycleInfo("process signal received", { signal });
-      yield* requestDesktopShutdownAndWait();
+      yield* requestDesktopShutdownAndWait(leaveMainMailbox(yield* ElectronWindow.ElectronWindow));
       quit.phase = "allowed";
       yield* electronApp.quit;
     }).pipe(Effect.withSpan("desktop.lifecycle.processSignal")),

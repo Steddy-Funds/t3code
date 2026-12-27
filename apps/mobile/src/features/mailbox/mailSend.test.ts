@@ -9,6 +9,7 @@ import {
   MailMessageId,
   type MailMessageView,
   type MailReply,
+  type SignedMessageSubmission,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -1379,5 +1380,696 @@ describe("batch send, delay, done, undo, and unclear batch persistence", () => {
       ],
     });
     expect(result).toMatchObject({ state: "refused", mailId: mailIdB });
+  });
+
+  it("sends basedOn for a single mail and a bundle, waits for an in-flight save, and passes basedOn to clearSentDraft", async () => {
+    const t1 = IsoDateTime.make("2026-12-25T20:01:00.000Z");
+    const t2 = IsoDateTime.make("2026-12-25T20:02:00.000Z");
+    const t3 = IsoDateTime.make("2026-12-25T20:03:00.000Z");
+    const postedBatches: Array<ReadonlyArray<OneMail>> = [];
+    const cleared: Array<{ readonly mailId: MailId; readonly basedOn: string | null | undefined }> =
+      [];
+    let releaseSave!: () => void;
+    const inFlightSave = new Promise<{
+      readonly outcome: "saved";
+      readonly basedOn: string | null;
+      readonly savedAt: string | null;
+    }>((resolve) => {
+      releaseSave = () => resolve({ outcome: "saved", basedOn: t1, savedAt: t2 });
+    });
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(memoryBacking(), UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(memoryBacking(), UnclearBatchSendSchema),
+      newId: () => uuidOf(750),
+      withMarkedCopies: async ({ reply }) => reply,
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        postedBatches.push(mails);
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => detailOf(target.mailId),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      draftBasedOn: (_target, mail) => mail.draft?.savedAt ?? null,
+      awaitInFlightDraftSave: async (target) =>
+        target.mailId === mailIdA ? await inFlightSave : null,
+      clearSentDraft: (target, _mail, _reply, basedOn) => {
+        cleared.push({ mailId: target.mailId, basedOn });
+      },
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mailWithDraftA: MailDetail = {
+      ...detailOf(mailIdA),
+      draft: { savedAt: t1, reply: { ...baseReply, text: "Draft A" } },
+    };
+    const mailWithDraftB: MailDetail = {
+      ...detailOf(mailIdB),
+      draft: { savedAt: t3, reply: { ...baseReply, text: "Draft B" } },
+    };
+
+    const sendingOne = sender.sendMailReply(
+      { environmentId: ref.environmentId, mailId: mailIdA },
+      mailWithDraftA,
+      1,
+      { ...baseReply, text: "Draft A" },
+    );
+    await Promise.resolve();
+    expect(postedBatches).toHaveLength(0);
+    releaseSave();
+    expect(await sendingOne).toEqual({ state: "sent" });
+    expect(postedBatches[0]).toHaveLength(1);
+    expect(postedBatches[0]![0]!.basedOn).toBe(t2);
+    expect(cleared).toEqual([{ mailId: mailIdA, basedOn: t2 }]);
+
+    expect(
+      await sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "bundle-based-on",
+        entries: [
+          {
+            mail: detailOf(mailIdA),
+            lastSeen: 1,
+            reply: { ...baseReply, text: "Reply A" },
+          },
+          {
+            mail: mailWithDraftB,
+            lastSeen: 1,
+            reply: { ...baseReply, text: "Reply B" },
+          },
+        ],
+      }),
+    ).toEqual({ state: "sent" });
+    expect(postedBatches[1]!.map(({ mailId, basedOn }) => ({ mailId, basedOn }))).toEqual([
+      { mailId: mailIdA, basedOn: null },
+      { mailId: mailIdB, basedOn: t3 },
+    ]);
+    expect(cleared.slice(1)).toEqual([
+      { mailId: mailIdA, basedOn: null },
+      { mailId: mailIdB, basedOn: t3 },
+    ]);
+  });
+});
+
+describe("mobile mailbox PGP signing", () => {
+  const sampleSig = (label: string): SignedMessageSubmission => ({
+    statement: {
+      version: 1,
+      kind: "mail-reply",
+      to: { environmentId: ref.environmentId, threadId: "thread-1" as never },
+      id: `mail-reply:${label}` as never,
+      date: AT,
+      signers: ["github:sircoolness" as never],
+      answers: [{ id: "mail:m1:1", sha256: "a".repeat(64) }],
+      files: [],
+      contextSha256: "b".repeat(64),
+    },
+    armored: `-----BEGIN PGP SIGNATURE-----\n${label}\n-----END PGP SIGNATURE-----`,
+  });
+
+  const makeBacking = () => {
+    let raw: string | null = null;
+    return {
+      read: () => raw,
+      backing: {
+        read: async () => raw,
+        write: async (next: string | null) => {
+          raw = next;
+        },
+      } satisfies MailStorageBacking,
+    };
+  };
+
+  it("signs after withMarkedCopies, persists signatures across unclear retry without re-signing, and re-signs after Undo", async () => {
+    const v1 = makeBacking();
+    const v2 = makeBacking();
+    let seq = 900;
+    const signCalls: Array<ReadonlyArray<{ messageId: MailMessageId; files: number }>> = [];
+    const posted: Array<ReadonlyArray<OneMail>> = [];
+    let failUnclear = true;
+    const cleared: Array<MailReply> = [];
+    const restored: Array<{ messageId: MailMessageId; reply: MailReply }> = [];
+    const accepted = new Map<MailId, Array<MailMessageId>>();
+    const markedCopy = {
+      sha256: "c".repeat(64),
+      name: "shot-pins.png",
+      mimeType: "image/png",
+      bytes: 10,
+    } as unknown as MailFile;
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(v1.backing, UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(v2.backing, UnclearBatchSendSchema),
+      newId: () => uuidOf(++seq),
+      withMarkedCopies: async ({ reply }) => ({ ...reply, files: [...reply.files, markedCopy] }),
+      signReplies: async (_env, entries) => {
+        signCalls.push(
+          entries.map((entry) => ({
+            messageId: entry.messageId,
+            files: entry.reply.files.length,
+          })),
+        );
+        return {
+          _tag: "Success",
+          value: entries.map(({ mail, ...entry }) => ({
+            ...entry,
+            mailId: mail.id,
+            signature: sampleSig(`sender-${entry.messageId}`),
+            policySignature: sampleSig(`policy-${entry.messageId}`),
+          })),
+        };
+      },
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        posted.push(mails);
+        for (const item of mails) {
+          const list = accepted.get(item.mailId) ?? [];
+          if (!list.includes(item.messageId)) list.push(item.messageId);
+          accepted.set(item.mailId, list);
+        }
+        if (failUnclear) {
+          failUnclear = false;
+          return { _tag: "Unknown" };
+        }
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => ({
+        ...mailDetail([
+          ...mailDetail().messages,
+          ...(accepted.get(target.mailId) ?? []).map(
+            (id, index) =>
+              ({ id, seq: index + 2, at: AT, by: "user" }) as unknown as MailMessageView,
+          ),
+        ]),
+        id: target.mailId,
+      }),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      postUndoBatch: async (_env, items) => {
+        for (const item of items) {
+          accepted.set(
+            item.mailId,
+            (accepted.get(item.mailId) ?? []).filter((id) => id !== item.messageId),
+          );
+        }
+        return { _tag: "Success", value: undefined };
+      },
+      clearSentDraft: (_ref, _mail, reply) => cleared.push(reply),
+      putBackUndone: (_ref, undone) => restored.push(undone),
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mail = { ...mailDetail(), id: ref.mailId };
+    const typed: MailReply = { ...baseReply, text: "Ship it" };
+
+    // 1. First attempt: signs after withMarkedCopies, hits unclear network outcome, caches signatures on disk.
+    expect(await sender.sendMailReply(ref, mail, 1, typed)).toEqual({
+      state: "unclear",
+      what: "reply",
+    });
+    expect(signCalls).toEqual([[{ messageId: MailMessageId.make(uuidOf(901)), files: 1 }]]);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]![0]?.signature?.armored).toContain(uuidOf(901));
+    expect(posted[0]![0]?.policySignature?.armored).toContain(uuidOf(901));
+    expect(v2.read()).toContain(uuidOf(901));
+    expect(v2.read()).toContain("policySignature");
+    expect(cleared).toHaveLength(0);
+
+    // 2. Retry on a recreated sender backed by persisted disk JSON: decodes and replays exact messageId + signatures without re-signing.
+    const restarted = createMailSender({
+      unclearSends: createKeptPerMail(v1.backing, UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(v2.backing, UnclearBatchSendSchema),
+      newId: () => uuidOf(++seq),
+      withMarkedCopies: async ({ reply }) => ({ ...reply, files: [...reply.files, markedCopy] }),
+      signReplies: async (_env, entries) => {
+        signCalls.push(
+          entries.map((entry) => ({
+            messageId: entry.messageId,
+            files: entry.reply.files.length,
+          })),
+        );
+        return {
+          _tag: "Success",
+          value: entries.map(({ mail, ...entry }) => ({
+            ...entry,
+            mailId: mail.id,
+            signature: sampleSig(`sender-${entry.messageId}`),
+            policySignature: sampleSig(`policy-${entry.messageId}`),
+          })),
+        };
+      },
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        posted.push(mails);
+        for (const item of mails) {
+          const list = accepted.get(item.mailId) ?? [];
+          if (!list.includes(item.messageId)) list.push(item.messageId);
+          accepted.set(item.mailId, list);
+        }
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => ({
+        ...mailDetail([
+          ...mailDetail().messages,
+          ...(accepted.get(target.mailId) ?? []).map(
+            (id, index) =>
+              ({ id, seq: index + 2, at: AT, by: "user" }) as unknown as MailMessageView,
+          ),
+        ]),
+        id: target.mailId,
+      }),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      postUndoBatch: async (_env, items) => {
+        for (const item of items) {
+          accepted.set(
+            item.mailId,
+            (accepted.get(item.mailId) ?? []).filter((id) => id !== item.messageId),
+          );
+        }
+        return { _tag: "Success", value: undefined };
+      },
+      clearSentDraft: (_ref, _mail, reply) => cleared.push(reply),
+      putBackUndone: (_ref, undone) => restored.push(undone),
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+    expect(await restarted.sendMailReply(ref, mail, 1, typed)).toEqual({ state: "sent" });
+    expect(signCalls).toHaveLength(1);
+    expect(posted).toHaveLength(2);
+    expect(posted[1]![0]).toEqual(posted[0]![0]);
+    expect(cleared).toHaveLength(1);
+
+    // 3. Undo restores unsigned draft; subsequent resend mints a new messageId and re-signs.
+    const held = restarted.getHeldList()[0]!;
+    expect(await restarted.undoMail(held)).toBeNull();
+    expect(restored).toEqual([{ messageId: MailMessageId.make(uuidOf(901)), reply: typed }]);
+
+    expect(await restarted.sendMailReply(ref, mail, 1, typed)).toEqual({ state: "sent" });
+    expect(signCalls).toHaveLength(2);
+    expect(signCalls[1]).toEqual([{ messageId: MailMessageId.make(uuidOf(902)), files: 1 }]);
+    expect(posted[2]![0]?.messageId).toBe(MailMessageId.make(uuidOf(902)));
+    expect(posted[2]![0]?.signature?.armored).toContain(uuidOf(902));
+  });
+
+  it("refuses to silently post unsigned when requireSigned is true and signReplies returns unsigned rows", async () => {
+    const v1 = makeBacking();
+    const v2 = makeBacking();
+    let seq = 995;
+    const posted: Array<ReadonlyArray<OneMail>> = [];
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(v1.backing, UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(v2.backing, UnclearBatchSendSchema),
+      newId: () => uuidOf(++seq),
+      withMarkedCopies: async ({ reply }) => reply,
+      signReplies: async (_env, entries) => ({
+        _tag: "Success",
+        value: entries.map(({ mail, ...entry }) => ({ ...entry, mailId: mail.id })),
+      }),
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        posted.push(mails);
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => ({ ...mailDetail(), id: target.mailId }),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: () => undefined,
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mail = {
+      ...mailDetail(),
+      id: ref.mailId,
+      origin: {
+        arrivedOver: { via: "this_machine", machine: "desk" },
+        claimed: {
+          environmentId: ref.environmentId,
+          machine: "desk",
+          origin: "internal",
+          thread: { threadId: "thread-1", title: "Thread" },
+        },
+      },
+    } as unknown as MailDetail;
+
+    const result = await sender.sendMailBatch({
+      environmentId: ref.environmentId,
+      entries: [{ mail, lastSeen: 1, reply: { ...baseReply, text: "Retry signed" } }],
+      requireSigned: true,
+    });
+    expect(result.state).toBe("signing_failed");
+    expect(posted).toHaveLength(0);
+    expect(v2.read()).toBeNull();
+  });
+
+  it("refuses send and keeps draft when withMarkedCopies rejects with an integrity error", async () => {
+    const v1 = makeBacking();
+    const v2 = makeBacking();
+    const posted: Array<ReadonlyArray<OneMail>> = [];
+    const cleared: Array<MailReply> = [];
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(v1.backing, UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(v2.backing, UnclearBatchSendSchema),
+      newId: () => uuidOf(998),
+      withMarkedCopies: async () => {
+        throw Object.assign(new Error("The file changed before it could be signed."), {
+          _tag: "MailFileIntegrityError",
+        });
+      },
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        posted.push(mails);
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => ({ ...mailDetail(), id: target.mailId }),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: (_ref, _mail, reply) => cleared.push(reply),
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mail = { ...mailDetail(), id: ref.mailId };
+    const result = await sender.sendMailReply(ref, mail, 1, { ...baseReply, text: "Annotated" });
+    expect(result).toMatchObject({ state: "refused", mailId: ref.mailId });
+    expect(posted).toHaveLength(0);
+    expect(cleared).toHaveLength(0);
+  });
+
+  it("returns signing_failed without writing unclear state or clearing draft, and allows sendUnsigned retry", async () => {
+    const v1 = makeBacking();
+    const v2 = makeBacking();
+    let seq = 950;
+    let signAttempts = 0;
+    const posted: Array<ReadonlyArray<OneMail>> = [];
+    const cleared: Array<MailReply> = [];
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(v1.backing, UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(v2.backing, UnclearBatchSendSchema),
+      newId: () => uuidOf(++seq),
+      withMarkedCopies: async ({ reply }) => reply,
+      signReplies: async () => {
+        signAttempts += 1;
+        return { _tag: "SigningFailed", message: "Touch ID canceled" };
+      },
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        posted.push(mails);
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => ({ ...mailDetail(), id: target.mailId }),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: (_ref, _mail, reply) => cleared.push(reply),
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mail = { ...mailDetail(), id: ref.mailId };
+    const typed: MailReply = { ...baseReply, text: "Proceed" };
+
+    expect(await sender.sendMailReply(ref, mail, 1, typed)).toEqual({
+      state: "signing_failed",
+      message: "Touch ID canceled",
+    });
+    expect(signAttempts).toBe(1);
+    expect(posted).toHaveLength(0);
+    expect(cleared).toHaveLength(0);
+    expect(v2.read()).toBeNull();
+
+    // Send unsigned bypasses signReplies and posts cleanly without signature fields.
+    expect(await sender.sendMailReply(ref, mail, 1, typed, true)).toEqual({ state: "sent" });
+    expect(signAttempts).toBe(1);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]![0]?.signature).toBeUndefined();
+    expect(posted[0]![0]?.policySignature).toBeUndefined();
+    expect(cleared).toHaveLength(1);
+  });
+
+  it("signs multi-mail bundles together and replays per-mail signatures on unclear batch retry", async () => {
+    const v1 = makeBacking();
+    const v2 = makeBacking();
+    let seq = 970;
+    let signCalls = 0;
+    const posted: Array<ReadonlyArray<OneMail>> = [];
+    const accepted = new Map<MailId, Array<MailMessageId>>();
+    let unknownOnce = true;
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(v1.backing, UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(v2.backing, UnclearBatchSendSchema),
+      newId: () => uuidOf(++seq),
+      withMarkedCopies: async ({ reply }) => reply,
+      signReplies: async (_env, entries) => {
+        signCalls += 1;
+        return {
+          _tag: "Success",
+          value: entries.map(({ mail, ...entry }) => ({
+            ...entry,
+            mailId: mail.id,
+            signature: sampleSig(`${mail.id}-${entry.messageId}`),
+          })),
+        };
+      },
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        posted.push(mails);
+        for (const item of mails) {
+          const list = accepted.get(item.mailId) ?? [];
+          if (!list.includes(item.messageId)) list.push(item.messageId);
+          accepted.set(item.mailId, list);
+        }
+        if (unknownOnce) {
+          unknownOnce = false;
+          return { _tag: "Unknown" };
+        }
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => ({
+        ...mailDetail([
+          ...mailDetail().messages,
+          ...(accepted.get(target.mailId) ?? []).map(
+            (id, index) =>
+              ({ id, seq: index + 2, at: AT, by: "user" }) as unknown as MailMessageView,
+          ),
+        ]),
+        id: target.mailId,
+      }),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: () => undefined,
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mailA = { ...mailDetail(), id: MailId.make(uuidOf(401)) };
+    const mailB = { ...mailDetail(), id: MailId.make(uuidOf(402)) };
+    const entries = [
+      { mail: mailA, lastSeen: 1, reply: { ...baseReply, text: "Yes A" } },
+      { mail: mailB, lastSeen: 1, reply: { ...baseReply, text: "Yes B" } },
+    ];
+
+    expect(
+      await sender.sendMailBatch({ environmentId: ref.environmentId, bundleId: "b-sig", entries }),
+    ).toEqual({ state: "unclear", what: "reply" });
+    expect(signCalls).toBe(1);
+    expect(posted[0]?.map((m) => m.signature?.statement.id)).toEqual([
+      `mail-reply:${mailA.id}-${uuidOf(971)}`,
+      `mail-reply:${mailB.id}-${uuidOf(972)}`,
+    ]);
+
+    expect(
+      await sender.sendMailBatch({ environmentId: ref.environmentId, bundleId: "b-sig", entries }),
+    ).toEqual({ state: "sent" });
+    expect(signCalls).toBe(1);
+    expect(posted[1]).toEqual(posted[0]);
+  });
+
+  it("supports signing and unclear retry on the legacy single-mail path without unclearBatchSends", async () => {
+    const v1 = makeBacking();
+    let seq = 990;
+    let signCalls = 0;
+    const posted: Array<OneMail> = [];
+    const accepted = new Map<MailId, Array<MailMessageId>>();
+    let unknownOnce = true;
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(v1.backing, UnclearSendSchema),
+      newId: () => uuidOf(++seq),
+      withMarkedCopies: async ({ reply }) => reply,
+      signReplies: async (_env, entries) => {
+        signCalls += 1;
+        return {
+          _tag: "Success",
+          value: entries.map(({ mail, ...entry }) => ({
+            ...entry,
+            mailId: mail.id,
+            signature: sampleSig(`legacy-${entry.messageId}`),
+          })),
+        };
+      },
+      postReply: async (_ref, message) => {
+        posted.push(message);
+        const list = accepted.get(message.mailId) ?? [];
+        if (!list.includes(message.messageId)) list.push(message.messageId);
+        accepted.set(message.mailId, list);
+        if (unknownOnce) {
+          unknownOnce = false;
+          return { _tag: "Unknown" };
+        }
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => ({
+        ...mailDetail([
+          ...mailDetail().messages,
+          ...(accepted.get(target.mailId) ?? []).map(
+            (id, index) =>
+              ({ id, seq: index + 2, at: AT, by: "user" }) as unknown as MailMessageView,
+          ),
+        ]),
+        id: target.mailId,
+      }),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      clearSentDraft: () => undefined,
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const mail = { ...mailDetail(), id: ref.mailId };
+    const typed: MailReply = { ...baseReply, text: "Legacy reply" };
+
+    expect(await sender.sendMailReply(ref, mail, 1, typed)).toEqual({
+      state: "unclear",
+      what: "reply",
+    });
+    expect(signCalls).toBe(1);
+    expect(posted[0]?.signature?.statement.id).toBe(`mail-reply:legacy-${uuidOf(991)}`);
+
+    expect(await sender.sendMailReply(ref, mail, 1, typed)).toEqual({ state: "sent" });
+    expect(signCalls).toBe(1);
+    expect(posted[1]).toEqual(posted[0]);
+  });
+
+  it("preserves basedOn through signed and send-unsigned retries after a refused signature", async () => {
+    const v1 = makeBacking();
+    const v2 = makeBacking();
+    const t1 = IsoDateTime.make("2026-12-25T20:01:00.000Z");
+    const t2 = IsoDateTime.make("2026-12-25T20:02:00.000Z");
+    let seq = 995;
+    let refuseNext = true;
+    const seenBasedOns: Array<string | null | undefined> = [];
+    const posted: Array<ReadonlyArray<OneMail>> = [];
+    const cleared: Array<{ readonly mailId: MailId; readonly basedOn: string | null | undefined }> =
+      [];
+
+    const sender = createMailSender({
+      unclearSends: createKeptPerMail(v1.backing, UnclearSendSchema),
+      unclearBatchSends: createKeptPerMail(v2.backing, UnclearBatchSendSchema),
+      newId: () => uuidOf(++seq),
+      withMarkedCopies: async ({ reply }) => reply,
+      signReplies: async (_env, entries) => {
+        for (const entry of entries) seenBasedOns.push(entry.basedOn);
+        if (refuseNext) {
+          refuseNext = false;
+          return { _tag: "SigningFailed", message: "Key locked" };
+        }
+        return {
+          _tag: "Success",
+          value: entries.map(({ mail, ...entry }) => ({
+            ...entry,
+            mailId: mail.id,
+            signature: sampleSig(`${mail.id}-${entry.messageId}`),
+          })),
+        };
+      },
+      postReply: async () => ({ _tag: "Success", value: HELD }),
+      postReplyBatch: async (_env, mails) => {
+        posted.push(mails);
+        return { _tag: "Success", value: HELD };
+      },
+      readMail: async (target) => ({ ...mailDetail(), id: target.mailId }),
+      postDone: async () => ({ _tag: "Success", value: HELD }),
+      postDelay: async () => ({ _tag: "Success", value: undefined }),
+      postUndo: async () => ({ _tag: "Success", value: undefined }),
+      draftBasedOn: (_target, mail) => mail.draft?.savedAt ?? null,
+      clearSentDraft: (target, _mail, _reply, basedOn) => {
+        cleared.push({ mailId: target.mailId, basedOn });
+      },
+      putBackUndone: () => undefined,
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    });
+
+    const internalOrigin = {
+      arrivedOver: { via: "this_machine", machine: "desk" },
+      claimed: {
+        environmentId: ref.environmentId,
+        machine: "desk",
+        origin: "internal",
+        thread: { threadId: "thread-1", title: "Thread" },
+      },
+    } as unknown as MailDetail["origin"];
+    const mailA: MailDetail = {
+      ...mailDetail(),
+      id: MailId.make(uuidOf(411)),
+      origin: internalOrigin,
+      draft: { savedAt: t1, reply: { ...baseReply, text: "Draft A" } },
+    };
+    const mailB: MailDetail = {
+      ...mailDetail(),
+      id: MailId.make(uuidOf(412)),
+      origin: internalOrigin,
+      draft: { savedAt: t2, reply: { ...baseReply, text: "Draft B" } },
+    };
+    const entries = [
+      { mail: mailA, lastSeen: 1, reply: { ...baseReply, text: "Draft A" } },
+      { mail: mailB, lastSeen: 1, reply: { ...baseReply, text: "Draft B" } },
+    ];
+
+    expect(
+      await sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "b-retry",
+        entries,
+      }),
+    ).toEqual({ state: "signing_failed", message: "Key locked" });
+    expect(seenBasedOns).toEqual([t1, t2]);
+    expect(posted).toHaveLength(0);
+    expect(cleared).toHaveLength(0);
+
+    expect(
+      await sender.sendMailBatch({
+        environmentId: ref.environmentId,
+        bundleId: "b-retry",
+        entries,
+        requireSigned: true,
+      }),
+    ).toEqual({ state: "sent" });
+    expect(seenBasedOns).toEqual([t1, t2, t1, t2]);
+    expect(
+      posted[0]?.map(({ mailId, basedOn, signature }) => ({
+        mailId,
+        basedOn,
+        hasSignature: signature !== undefined,
+      })),
+    ).toEqual([
+      { mailId: mailA.id, basedOn: t1, hasSignature: true },
+      { mailId: mailB.id, basedOn: t2, hasSignature: true },
+    ]);
+    expect(cleared).toEqual([
+      { mailId: mailA.id, basedOn: t1 },
+      { mailId: mailB.id, basedOn: t2 },
+    ]);
   });
 });

@@ -1,10 +1,12 @@
 import {
   type EnvironmentId,
+  mailAgentName,
   type MailboxSettings,
   type MailboxSnapshot,
   type MailClosedPage,
   type MailDetail,
   type MailId,
+  mailNeedsAttention,
   type MailOrigin,
   type MailProjectIcon,
   type MailStuck,
@@ -108,9 +110,7 @@ export const machinesToTell = (
 ): ReadonlyArray<MailboxMachine> =>
   machines.filter(({ settings }) => settings.environmentId !== mailbox);
 
-export const mailAgentName = ({
-  claimed: { thread, client, model, machine },
-}: MailOrigin): string => thread?.title ?? client ?? model ?? machine;
+export { mailAgentName };
 
 export const mailMachine = ({ arrivedOver }: MailOrigin): string =>
   arrivedOver.via === "link" ? arrivedOver.linkName : arrivedOver.machine;
@@ -148,6 +148,8 @@ export const replyBringingMailBack = ({ status, waitingReply }: MailSummary) =>
 
 export const mailRowTime = (mail: MailSummary): string => {
   if (mail.status.state === "delayed") return mail.status.until;
+  if (mail.status.state === "open" && mail.status.waitingOnAgent !== undefined)
+    return mail.status.waitingOnAgent;
   const reply = replyBringingMailBack(mail);
   if (reply) return reply.deliverAt;
   if (mail.status.state === "closed") return mail.status.closedAt;
@@ -216,7 +218,9 @@ export function mailToOpenNext(
   queue: ReadonlyArray<MailSummary>,
   from: MailSummary,
 ): MailSummary | null {
-  const others = queue.filter(({ id }) => id !== from.id);
+  const others = queue.filter(
+    (mail) => mail.id !== from.id && (mail.status.state === "incoming" || mailNeedsAttention(mail)),
+  );
   const older = others.find((mail) => mailQueueTime(mail) < mailQueueTime(from));
   return older ?? others.at(-1) ?? null;
 }
@@ -259,7 +263,7 @@ export interface MailCrowd {
 }
 
 export function mailCrowd(queue: ReadonlyArray<MailSummary>): MailCrowd | null {
-  const counted = queue.filter(({ status }) => status.state === "open");
+  const counted = queue.filter(mailNeedsAttention);
   if (counted.length < CROWDED_QUEUE) return null;
   const byAgent = new Map<string, number>();
   for (const { origin } of counted) {
@@ -369,6 +373,10 @@ export function createMailboxEnvironmentAtoms<R, E>(
     saveDraft: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:mailbox:save-draft",
       tag: WS_METHODS.mailboxSaveDraft,
+    }),
+    draftVerdict: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:draft-verdict",
+      tag: WS_METHODS.mailboxDraftVerdict,
     }),
     delay: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:mailbox:delay",

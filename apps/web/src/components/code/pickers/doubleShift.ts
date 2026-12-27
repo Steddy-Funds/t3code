@@ -59,25 +59,15 @@ export function createDoubleShiftDetector(intervalMs = DOUBLE_SHIFT_INTERVAL_MS)
   };
 }
 
-/** Off by setting, and off while the desktop SnapShot trigger is both Shift keys. */
 export function isDoubleShiftSearchOn(
-  settings: Pick<
-    ClientSettings,
-    "doubleShiftSearchEnabled" | "snapShotEnabled" | "snapShotShortcut"
-  >,
+  settings: Pick<ClientSettings, "doubleShiftSearchEnabled" | "snapShotShortcut">,
 ): boolean {
-  return settings.doubleShiftSearchEnabled && !snapShotUsesShiftPair(settings);
+  return settings.doubleShiftSearchEnabled && !fireUsesShiftPair(settings);
 }
 
-export function snapShotUsesShiftPair(
-  settings: Pick<ClientSettings, "snapShotEnabled" | "snapShotShortcut">,
-): boolean {
+export function fireUsesShiftPair(settings: Pick<ClientSettings, "snapShotShortcut">): boolean {
   const shortcut = settings.snapShotShortcut;
-  return (
-    settings.snapShotEnabled &&
-    isModifierPairShortcut(shortcut) &&
-    snapShotShortcutModifierPair(shortcut) === "shift"
-  );
+  return isModifierPairShortcut(shortcut) && snapShotShortcutModifierPair(shortcut) === "shift";
 }
 
 /**

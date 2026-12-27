@@ -12436,7 +12436,6 @@
   "94085cbbb38a0351": "Gör panelen bredare",
   "d80ba0b64baf79e6": "Gör panelen smalare",
   "8451b629b604f32b": [["width"], " punkter bred"],
-  "7b0aa21dde485b57": "Öppna",
   "bd9f449016e9688c": ["Återkallat av ", ["agent"]],
   "5cd690ed3dbf0105": "Besvarat på din telefon",
   "1cf3a866e3da00f6": "Besvarat i skrivbordsappen",
@@ -12502,7 +12501,6 @@
   "fc35791eed12ce22": "Hämta tillbaka nu",
   "2f88b1fcd84a0c17": ["Uppskjutet till ", ["when"]],
   "b54f1f020eab0cbe": "Detaljer om förfrågan",
-  "1f8c245f834657d8": "Stäng förfrågningsdetaljer",
   "7f8c6929439f7ed5": "Extern",
   "98c079c44da88468": ["kallar sig ", ["name"]],
   "71afb70242b2766b": "Risk",
@@ -14285,6 +14283,8 @@
   "3436a02646a56762": "Det här brevet finns inte längre i brevlådan",
   "260967cda133a309": "Sammanfattas. Tills dess är detta agentens eget meddelande.",
   "31e588b657f61760": "Visar ursprungligt meddelande",
+  "0db22157fa1b6642": ["Kunde inte signera: ", ["detail"]],
+  "ba572b5696b7e408": "Skicka osignerat",
   "033710539906c37b": "Kunde inte ångra",
   "2d975d1454c5c380": "Skickat",
   "a698bedbffaa97c1": ["”", ["label"], "” skickat"],
@@ -14538,6 +14538,7 @@
   "5ce9fa24a90f4e04": "Det gick inte. Försök igen.",
   "a342226d493ca101": "Den här servern tar inte emot filer.",
   "d1a544b5c08bbcdd": "Den här filen är tom.",
+  "3051da625c571e9f": "Filen ändrades innan den kunde signeras.",
   "9f08d187cf69c56d": [["agent"], " skrev först"],
   "b82ebee3ef6fbd2b": "Inget skickades. Läs det nya meddelandet och skicka igen.",
   "7e853af046707486": "Anslutningen bröts under sändningen",
@@ -18326,8 +18327,12 @@
     [
       "count",
       "plural",
-      { "one": ["Förbereder ", ["count"], " fil"], "other": ["Förbereder ", ["count"], " filer"] }
+      {
+        "one": ["Förbereder ", ["count"], " fil"],
+        "other": ["Förbereder ", ["count"], " filer"]
+      }
     ]
   ],
-  "09db2d15c204678b": "En annan inspelning pågår redan."
+  "09db2d15c204678b": "En annan inspelning pågår redan.",
+  "6aa142c28fc9586c": "Tryck två gånger för att avbryta"
 }

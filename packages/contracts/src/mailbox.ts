@@ -622,6 +622,12 @@ export const MailBundlePlace = Schema.Struct({ mails: PositiveInt, row: Positive
 );
 export type MailBundlePlace = typeof MailBundlePlace.Type;
 
+export const MailReplyKind = Schema.Struct({
+  is: Schema.Literals(["answer", "chat"]),
+  by: Schema.Literals(["user", "t3"]),
+});
+export type MailReplyKind = typeof MailReplyKind.Type;
+
 const replySignatures = {
   signature: Schema.optionalKey(SignedMessageSubmission),
   policySignature: Schema.optionalKey(SignedMessageSubmission),
@@ -635,6 +641,7 @@ const userMessageFields = {
   surface: MailSurface,
   bundle: Schema.optionalKey(MailBundlePlace),
   reply: MailReply,
+  kind: Schema.optionalKey(MailReplyKind),
 };
 
 export const MailUserMessage = Schema.Struct(userMessageFields);
@@ -670,6 +677,11 @@ export const mailOpenAsks = <Question extends AskedQuestion>(
 
 export const mailReplyTakesTurn = ({ action, answers }: MailReply) =>
   action !== undefined || Object.keys(answers).length > 0;
+
+export const mailReplyHasWords = ({ text, comments, answers }: MailReply) =>
+  text.trim() !== "" ||
+  comments.length > 0 ||
+  Object.values(answers).some((answer) => "typed" in answer && answer.typed.trim() !== "");
 
 const answerProblem = (question: AskedQuestion, answer: MailAnswer): string | null => {
   if ("picked" in answer) return pickedProblem(question, answer.picked);
@@ -778,12 +790,19 @@ export const MailOrigin = Schema.Struct({
 });
 export type MailOrigin = typeof MailOrigin.Type;
 
+export const mailAgentName = ({
+  claimed: { thread, client, model, machine },
+}: MailOrigin): string => thread?.title ?? client ?? model ?? machine;
+
 export const MailStatus = Schema.Union([
   Schema.Struct({
     state: Schema.Literal("incoming"),
     waitsFor: Schema.Literals(["writer", "screener"]),
   }),
-  Schema.Struct({ state: Schema.Literal("open") }),
+  Schema.Struct({
+    state: Schema.Literal("open"),
+    waitingOnAgent: Schema.optionalKey(IsoDateTime),
+  }),
   Schema.Struct({ state: Schema.Literal("delayed"), until: IsoDateTime }),
   Schema.Struct({
     state: Schema.Literal("held"),
@@ -797,6 +816,9 @@ export const MailStatus = Schema.Union([
   }),
 ]);
 export type MailStatus = typeof MailStatus.Type;
+
+export const mailNeedsAttention = ({ status }: Pick<MailSummary, "status">) =>
+  status.state === "open" && status.waitingOnAgent === undefined;
 
 export const MailBundle = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -887,6 +909,7 @@ export type MailReturnedWith = typeof MailReturnedWith.Type;
 
 export const MailDetail = Schema.Struct({
   ...mailSummaryFields,
+  supportsReplyKind: Schema.optionalKey(Schema.Literal(true)),
   icon: ForwardCompatibleOptional(MailProjectIcon),
   originalTitle: Schema.String,
   policyTarget: Schema.optionalKey(
@@ -923,6 +946,81 @@ export const MailStuck = Schema.Struct({
 });
 export type MailStuck = typeof MailStuck.Type;
 
+const deviceIdentity = {
+  id: Schema.String.check(Schema.isUUID()),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+};
+
+export const MailDeviceRegistration = Schema.Union([
+  Schema.Struct({ ...deviceIdentity, kind: Schema.Literal("desktop"), active: Schema.Boolean }),
+  Schema.Struct({
+    ...deviceIdentity,
+    kind: Schema.Literal("iphone"),
+    token: Schema.RedactedFromValue(
+      Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9]{2})+$/), Schema.isMaxLength(1024)),
+    ),
+    environment: Schema.Literals(["sandbox", "production"]),
+    bundleId: Schema.String.check(
+      Schema.isPattern(/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/),
+      Schema.isMaxLength(255),
+    ),
+  }),
+]);
+export type MailDeviceRegistration = typeof MailDeviceRegistration.Type;
+
+export const MailDesktopPresence = Schema.Struct({
+  id: deviceIdentity.id,
+  active: Schema.Boolean,
+  shown: Schema.optionalKey(Schema.Array(PositiveInt)),
+  opened: Schema.optionalKey(Schema.Array(PositiveInt)),
+});
+export type MailDesktopPresence = typeof MailDesktopPresence.Type;
+
+export const MailRemoveDeviceInput = Schema.Struct({ id: deviceIdentity.id });
+export type MailRemoveDeviceInput = typeof MailRemoveDeviceInput.Type;
+export const MailSetDeviceEnabledInput = Schema.Struct({
+  id: deviceIdentity.id,
+  enabled: Schema.Boolean,
+});
+export type MailSetDeviceEnabledInput = typeof MailSetDeviceEnabledInput.Type;
+
+const appleId = Schema.RedactedFromValue(Schema.String.check(Schema.isPattern(/^[A-Z0-9]{10}$/)));
+export const MailApnsKey = Schema.Struct({
+  keyId: appleId,
+  teamId: appleId,
+  privateKey: Schema.RedactedFromValue(Schema.NonEmptyString.check(Schema.isMaxLength(8192))),
+});
+export type MailApnsKey = typeof MailApnsKey.Type;
+export const MailSetApnsKeyInput = Schema.Struct({ key: Schema.NullOr(MailApnsKey) });
+export type MailSetApnsKeyInput = typeof MailSetApnsKeyInput.Type;
+
+const device = { ...deviceIdentity, enabled: Schema.Boolean };
+export const MailDevice = Schema.Union([
+  Schema.Struct({
+    ...device,
+    kind: Schema.Literal("desktop"),
+    active: Schema.Boolean,
+    connected: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({ ...device, kind: Schema.Literal("iphone"), hasToken: Schema.Boolean }),
+]);
+export type MailDevice = typeof MailDevice.Type;
+export const MailDesktopNotice = Schema.Struct({
+  deviceId: deviceIdentity.id,
+  mailId: MailId,
+  eventId: PositiveInt,
+});
+export type MailDesktopNotice = typeof MailDesktopNotice.Type;
+export const MailNotifications = Schema.Struct({
+  devices: Schema.Array(MailDevice),
+  hasApnsKey: Schema.Boolean,
+  desktopNotices: Schema.optionalKey(Schema.Array(MailDesktopNotice)),
+});
+export type MailNotifications = typeof MailNotifications.Type;
+
+export const mailDesktopActive = ({ devices }: MailNotifications): boolean =>
+  devices.some((device) => device.kind === "desktop" && device.enabled && device.active);
+
 export const MailboxSnapshot = Schema.Struct({
   now: IsoDateTime,
   mails: Schema.Array(MailSummary),
@@ -931,6 +1029,7 @@ export const MailboxSnapshot = Schema.Struct({
   counts: Schema.Struct({ open: NonNegativeInt, incoming: NonNegativeInt }),
   closedRevision: NonNegativeInt,
   stuck: Schema.Array(MailStuck),
+  notifications: ForwardCompatibleOptional(MailNotifications),
 });
 export type MailboxSnapshot = typeof MailboxSnapshot.Type;
 
@@ -994,6 +1093,8 @@ export const MailReplyInput = Schema.Struct({
       messageId: MailMessageId,
       lastSeen: MailSeq,
       reply: MailReply,
+      kind: Schema.optionalKey(MailReplyKind),
+      basedOn: Schema.optionalKey(Schema.NullOr(MailReplyDraft.fields.savedAt)),
       ...replySignatures,
     }),
   ).check(
@@ -1010,6 +1111,7 @@ export const MailSaveDraftInput = Schema.Struct({
   mailId: MailId,
   newest: MailSeq,
   reply: MailReply,
+  predictKind: Schema.optionalKey(Schema.Literal(true)),
   basedOn: Schema.optionalKey(Schema.NullOr(MailReplyDraft.fields.savedAt)),
 });
 export type MailSaveDraftInput = typeof MailSaveDraftInput.Type;
@@ -1019,6 +1121,12 @@ export const MailSaveDraftResult = Schema.Struct({
   draft: Schema.NullOr(MailReplyDraft),
 });
 export type MailSaveDraftResult = typeof MailSaveDraftResult.Type;
+
+export const MailDraftVerdictInput = Schema.Struct({
+  mailId: MailId,
+  savedAt: MailReplyDraft.fields.savedAt,
+});
+export type MailDraftVerdictInput = typeof MailDraftVerdictInput.Type;
 
 export const MailDelayInput = Schema.Struct({
   mailIds: oneBatch(MailId),

@@ -12,6 +12,7 @@ import {
   MailMessageId,
   type MailQuestion,
   type MailReply,
+  type MailReplyKind,
   type MailStatus,
   ThreadId,
 } from "@t3tools/contracts";
@@ -40,12 +41,15 @@ import * as ServerConfig from "../config.ts";
 import * as StillCopies from "../htmlRender/StillCopies.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as MailApns from "./MailApns.ts";
 import * as MailArrivals from "./MailArrivals.ts";
 import type { MailCarrier } from "./mailCarrier.ts";
 import * as MailCarriers from "./MailCarriers.ts";
 import * as Mailbox from "./Mailbox.ts";
+import * as MailDevices from "./MailDevices.ts";
 import * as MailFiles from "./MailFiles.ts";
 import * as MailPush from "./MailPush.ts";
+import * as MailReplyClassifier from "./MailReplyClassifier.ts";
 import * as MailScreener from "./MailScreener.ts";
 import * as MailScreening from "./MailScreening.ts";
 import * as MailStore from "./MailStore.ts";
@@ -53,6 +57,8 @@ import * as MailWriter from "./MailWriter.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
 interface Helpers {
+  readonly apns?: typeof MailApns.layer;
+  readonly classify?: MailReplyClassifier.Classify;
   readonly wake?: MailScreener.MailScreener["Service"]["wake"];
   readonly write?: MailWriter.MailWriter["Service"]["write"];
   readonly userWords?: MailCarrier["userWords"];
@@ -61,16 +67,25 @@ interface Helpers {
 }
 
 const layerMailbox = ({
+  apns = MailApns.layer,
+  classify = () => Effect.succeed(null),
   wake = () => Effect.succeed(false),
   write = () => Effect.succeed(null),
   userWords = () => Effect.succeed({ found: "no_message" }),
   notify = () => Effect.succeed({ reached: 0 }),
   draw = () => Effect.void,
 }: Helpers) =>
-  Layer.mergeAll(Mailbox.layer, MailArrivals.layer, MailScreening.layer).pipe(
+  Layer.mergeAll(
+    Mailbox.layerWithApns,
+    MailArrivals.layer,
+    MailScreening.layer,
+    MailDevices.layer,
+  ).pipe(
+    Layer.provide(apns),
     Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
     Layer.provide(
       Layer.mergeAll(
+        Layer.succeed(MailReplyClassifier.MailReplyClassifier, classify),
         Layer.succeed(MailWriter.MailWriter, MailWriter.MailWriter.of({ write })),
         Layer.succeed(MailScreener.MailScreener, MailScreener.MailScreener.of({ wake })),
         Layer.succeed(MailCarriers.MailCarriers, {
@@ -111,6 +126,7 @@ export const startMailboxWith = Effect.fnUntraced(function* (helpers: Helpers) {
   const services = yield* Layer.buildWithScope(Layer.fresh(layerMailbox(helpers)), scope);
   return {
     mailbox: Context.get(services, Mailbox.Mailbox),
+    devices: Context.get(services, MailDevices.MailDevices),
     arrivals: Context.get(services, MailArrivals.MailArrivals),
     screening: Context.get(services, MailScreening.MailScreening),
     stop: Scope.close(scope, Exit.void),
@@ -186,8 +202,12 @@ export const signedReply = Effect.fn("test.signedReply")(function* (
   mail: MailDetail,
   reply: MailReply,
   name = "signed",
+  kind?: MailReplyKind,
 ) {
-  const row = says(name, reply, 1, mail.id).mails[0];
+  const row = {
+    ...says(name, reply, 1, mail.id).mails[0],
+    ...(kind === undefined ? {} : { kind }),
+  };
   const base = {
     ...row,
     title: mail.originalTitle,

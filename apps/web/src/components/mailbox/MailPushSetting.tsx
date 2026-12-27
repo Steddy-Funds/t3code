@@ -57,6 +57,7 @@ function commandErrorText<A, E>(
 }
 
 interface MailPushSettingControlProps {
+  readonly existingOnly?: boolean;
   readonly id?: string;
   readonly title?: string;
   readonly connected?: boolean;
@@ -70,6 +71,7 @@ interface MailPushSettingControlProps {
 }
 
 export function MailPushSettingControl({
+  existingOnly = false,
   id,
   title,
   connected = true,
@@ -146,7 +148,7 @@ export function MailPushSettingControl({
         return;
       }
       setSubscriptionState({ key: cacheKey, ready: true, subscribed: false });
-      if (cacheKey !== null && cachedKeyRef.current?.cacheKey !== cacheKey) {
+      if (!existingOnly && cacheKey !== null && cachedKeyRef.current?.cacheKey !== cacheKey) {
         void settlePromise(fetchKey);
       }
     });
@@ -157,6 +159,7 @@ export function MailPushSettingControl({
     availability.available,
     cacheKey,
     effectiveCanOperate,
+    existingOnly,
     env,
     stableGetPublicKey,
     stableRegister,
@@ -224,6 +227,8 @@ export function MailPushSettingControl({
     setSubscriptionState({ key: cacheKey, ready: true, subscribed: false });
   };
 
+  if (existingOnly && !activeState.subscribed) return null;
+
   const blockerMessage = !availability.available
     ? unavailableMessage(availability.reason, gt)
     : !connected
@@ -259,12 +264,14 @@ export function MailPushSettingControl({
 }
 
 export function MailPushSetting({
+  existingOnly = false,
   id,
   title,
   connected = true,
   environmentId,
   env,
 }: {
+  readonly existingOnly?: boolean;
   readonly id?: string;
   readonly title?: string;
   readonly connected?: boolean;
@@ -284,6 +291,7 @@ export function MailPushSetting({
 
   return (
     <MailPushSettingControl
+      existingOnly={existingOnly}
       {...(id === undefined ? {} : { id })}
       {...(title === undefined ? {} : { title })}
       connected={connected}

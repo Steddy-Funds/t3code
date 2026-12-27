@@ -162,6 +162,7 @@ export function ComposerDictationLevelPill(props: {
 function VoiceActionButton(props: {
   readonly size?: "compact" | "regular" | "large";
   readonly accessibilityLabel: string;
+  readonly cancelOnPress?: boolean;
   readonly disabled?: boolean;
   readonly icon: AppSymbolName;
   readonly loading?: boolean;
@@ -171,7 +172,9 @@ function VoiceActionButton(props: {
   const { scale } = useAndroidControlSizing();
   const gt = useGT();
   const loading = props.loading === true;
-  const touchIcon = useRef<AppSymbolName | null>(null);
+  const canCancelOnPress = props.cancelOnPress === true && props.onCancel !== undefined;
+  const pressKey = canCancelOnPress ? "cancel" : props.icon;
+  const touchIcon = useRef<AppSymbolName | "cancel" | null>(null);
   const iconSize = Math.round(
     (props.size === "large" ? 24 : props.size === "compact" ? 16 : 20) * scale,
   );
@@ -179,13 +182,14 @@ function VoiceActionButton(props: {
   return (
     <Pressable
       accessibilityLabel={props.accessibilityLabel}
+      accessibilityHint={canCancelOnPress ? gt`Double tap to cancel` : undefined}
       accessibilityRole="button"
-      accessibilityState={{ busy: props.loading, disabled: props.disabled && !loading }}
+      accessibilityState={{ busy: loading, disabled: props.disabled && !loading }}
       className={cn(
         props.size === "compact"
           ? "size-9 shrink-0 items-center justify-center"
           : "size-[44px] shrink-0 items-center justify-center",
-        !props.disabled && "active:opacity-70",
+        (!props.disabled || canCancelOnPress) && "active:opacity-70",
       )}
       accessibilityActions={
         props.onCancel ? [{ name: "cancel", label: gt`Cancel dictation` }] : undefined
@@ -196,15 +200,19 @@ function VoiceActionButton(props: {
       onLongPress={props.onCancel}
       disabled={props.disabled && !loading}
       onTouchStart={() => {
-        touchIcon.current = props.disabled ? null : props.icon;
+        touchIcon.current = props.disabled && !canCancelOnPress ? null : pressKey;
       }}
       onPress={(event) => {
         // Keep the native button focused, but never let a cancelled Stop gesture start the mic.
-        if (typeof event.nativeEvent.identifier === "number" && touchIcon.current !== props.icon)
+        if (typeof event.nativeEvent.identifier === "number" && touchIcon.current !== pressKey)
           return;
+        if (canCancelOnPress) {
+          props.onCancel?.();
+          return;
+        }
         if (!props.disabled) props.onPress();
       }}
-      style={{ opacity: props.disabled && !props.loading ? 0.4 : 1 }}
+      style={{ opacity: props.disabled && !loading ? 0.4 : 1 }}
     >
       {props.loading ? (
         <AppActivityIndicator size="small" colorClassName="accent-icon-muted" />
@@ -280,7 +288,7 @@ export function ComposerDictationError(props: {
 
 /**
  * Single-slot dictation button: mic when idle or errored, stop while recording,
- * and a non-tappable spinner while preparing or finishing.
+ * and a spinner that cancels on tap while preparing and on long press while finishing.
  */
 export function ComposerDictationButton(props: {
   readonly size?: "compact" | "regular" | "large";
@@ -337,6 +345,7 @@ export function ComposerDictationButton(props: {
     <VoiceActionButton
       size={props.size}
       accessibilityLabel={accessibilityLabel}
+      cancelOnPress={phase === "preparing"}
       disabled={busy || (!recording && props.disabled)}
       icon={recording ? "stop.fill" : "mic"}
       loading={busy}

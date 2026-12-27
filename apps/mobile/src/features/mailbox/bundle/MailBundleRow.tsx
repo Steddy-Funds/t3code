@@ -22,9 +22,7 @@ export function MailBundleRow(props: {
   const asksLabel = gt`${{ count: bundle.mails.length }} asks`;
   const ageLabel = relativeTime(bundle.queuedAt, undefined, m);
   const titleDir = textDirection(bundle.title);
-  const accessibilityLabel = [bundle.title, senders, asksLabel, ageLabel]
-    .filter(Boolean)
-    .join(", ");
+  const accessibilityLabel = [bundle.title, asksLabel, ageLabel].filter(Boolean).join(", ");
 
   return (
     <Pressable
@@ -40,6 +38,7 @@ export function MailBundleRow(props: {
     >
       <View
         accessible={false}
+        accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         className="mt-0.5 shrink-0 items-center justify-center"
         style={{ width: sidebar ? 20 : 22, height: sidebar ? 20 : 22 }}

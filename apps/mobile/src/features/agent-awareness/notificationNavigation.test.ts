@@ -8,6 +8,8 @@ import { installAgentNotificationNavigation } from "./notificationNavigation";
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
 
 import {
+  type AgentNotificationBudgetAlert,
+  extractAgentNotificationBudgetAlert,
   extractAgentNotificationDeepLink,
   isSameNotificationDeepLink,
   mailDeepLinkOnScreen,
@@ -74,7 +76,7 @@ describe("extractAgentNotificationDeepLink", () => {
     ).toBe("/threads/env%201/thread%2F2");
   });
 
-  it("extracts explicit and fallback mailbox deep links", () => {
+  it("extracts explicit and fallback mailbox deep links", async () => {
     expect(
       extractAgentNotificationDeepLink(
         responseWithData({
@@ -104,11 +106,11 @@ describe("extractAgentNotificationDeepLink", () => {
       mailId: "mail-2",
     }).notification as Notification;
     expect(
-      foregroundNotificationBehavior(sameMailNotification, "/mailbox/mail-2", new Set())
+      (await foregroundNotificationBehavior(sameMailNotification, "/mailbox/mail-2", new Set()))
         .shouldShowBanner,
     ).toBe(false);
     expect(
-      foregroundNotificationBehavior(sameMailNotification, "/mailbox/mail-3", new Set())
+      (await foregroundNotificationBehavior(sameMailNotification, "/mailbox/mail-3", new Set()))
         .shouldShowBanner,
     ).toBe(true);
   });
@@ -258,5 +260,175 @@ describe("installAgentNotificationNavigation", () => {
     expect(readyQueue).toHaveLength(0);
     flushReady();
     expect(consumeLaunchIntent).not.toHaveBeenCalled();
+  });
+
+  it("wires budgetAlertHandledByMailbox into the foreground notification handler", async () => {
+    const getLastResponse = vi.mocked(Notifications.getLastNotificationResponseAsync);
+    const setHandler = vi.mocked(Notifications.setNotificationHandler);
+    getLastResponse.mockReset().mockResolvedValue(null);
+    setHandler.mockClear();
+
+    const budgetAlertHandledByMailbox = vi.fn(
+      async (alert: AgentNotificationBudgetAlert) =>
+        alert.environmentId === "env-1" &&
+        alert.threadId === "thread-1" &&
+        alert.mailbox === "env-mb",
+    );
+    const dispose = installAgentNotificationNavigation(vi.fn(), { budgetAlertHandledByMailbox });
+    try {
+      const handler = setHandler.mock.calls.at(-1)?.[0];
+      expect(handler).toBeDefined();
+      const budgetAlert = {
+        kind: "over" as const,
+        key: "over-1",
+        at: "2026-12-27T10:00:00.000Z",
+        mailbox: "env-mb",
+      };
+      const suppressed = await handler!.handleNotification(
+        responseWithData({
+          deepLink: "/threads/env-1/thread-1",
+          budgetAlert,
+        }).notification as Notification,
+      );
+      expect(suppressed.shouldShowBanner).toBe(false);
+      expect(suppressed.shouldShowList).toBe(false);
+      expect(suppressed.shouldPlaySound).toBe(false);
+
+      const approvalPush = await handler!.handleNotification(
+        responseWithData({
+          deepLink: "/threads/env-1/thread-1",
+        }).notification as Notification,
+      );
+      expect(approvalPush.shouldShowBanner).toBe(true);
+      expect(approvalPush.shouldPlaySound).toBe(true);
+      expect(budgetAlertHandledByMailbox).toHaveBeenCalledTimes(1);
+      expect(budgetAlertHandledByMailbox).toHaveBeenCalledWith({
+        environmentId: "env-1",
+        threadId: "thread-1",
+        ...budgetAlert,
+      });
+    } finally {
+      dispose();
+    }
+  });
+});
+
+describe("foregroundNotificationBehavior budget alert deduplication", () => {
+  const ALERT_AT = "2026-12-27T10:00:00.000Z";
+
+  it("extracts budgetAlert metadata only from thread pushes that carry a valid mailbox alert", () => {
+    const alert = {
+      kind: "over" as const,
+      key: "over-1",
+      at: ALERT_AT,
+      mailbox: "env-mb",
+    };
+    expect(
+      extractAgentNotificationBudgetAlert(
+        responseWithData({ deepLink: "/threads/env%201/t%2F2", budgetAlert: alert }),
+      ),
+    ).toEqual({ environmentId: "env 1", threadId: "t/2", ...alert });
+    expect(
+      extractAgentNotificationBudgetAlert(
+        responseWithData({ environmentId: "env 1", threadId: "t/2", budgetAlert: alert }),
+      ),
+    ).toEqual({ environmentId: "env 1", threadId: "t/2", ...alert });
+    expect(
+      extractAgentNotificationBudgetAlert(
+        responseWithData({ deepLink: "/threads/env-1/thread-1" }),
+      ),
+    ).toBeNull();
+    expect(
+      extractAgentNotificationBudgetAlert(
+        responseWithData({
+          deepLink: "/threads/env-1/thread-1",
+          budgetAlert: { kind: "over", key: "over-1", at: ALERT_AT },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      extractAgentNotificationBudgetAlert(
+        responseWithData({ deepLink: "/mailbox/env-1/mail-1", budgetAlert: alert }),
+      ),
+    ).toBeNull();
+  });
+
+  it.each(["over", "late", "stopped"] as const)(
+    "keeps a foreground %s budget alert push quiet only when that alert's mail rang here",
+    async (kind) => {
+      const budgetAlert = {
+        kind,
+        key: `${kind}-1`,
+        at: ALERT_AT,
+        mailbox: "env-mb",
+      };
+      const push = responseWithData({
+        deepLink: "/threads/env-1/thread-1",
+        budgetAlert,
+      }).notification as Notification;
+
+      const handled = await foregroundNotificationBehavior(
+        push,
+        null,
+        new Set(["/threads/env-1/thread-1"]),
+        async () => true,
+      );
+      expect(handled).toEqual({
+        shouldShowBanner: false,
+        shouldShowList: false,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+      });
+
+      const notArrived = await foregroundNotificationBehavior(
+        push,
+        null,
+        new Set(),
+        async () => false,
+      );
+      expect(notArrived.shouldShowBanner).toBe(true);
+      expect(notArrived.shouldPlaySound).toBe(true);
+
+      const errored = await foregroundNotificationBehavior(push, null, new Set(), async () => {
+        throw new Error("check failed");
+      });
+      expect(errored.shouldShowBanner).toBe(true);
+      expect(errored.shouldPlaySound).toBe(true);
+    },
+  );
+
+  it("never suppresses an approval or legacy push that carries no budgetAlert metadata", async () => {
+    const callback = vi.fn(() => true);
+    const approvalPush = responseWithData({
+      deepLink: "/threads/env-1/thread-1",
+    }).notification as Notification;
+
+    const behavior = await foregroundNotificationBehavior(approvalPush, null, new Set(), callback);
+    expect(behavior.shouldShowBanner).toBe(true);
+    expect(behavior.shouldShowList).toBe(true);
+    expect(behavior.shouldPlaySound).toBe(true);
+    expect(callback).not.toHaveBeenCalled();
+
+    const withoutMailbox = responseWithData({
+      deepLink: "/threads/env-1/thread-1",
+      budgetAlert: { kind: "over", key: "over-1", at: ALERT_AT },
+    }).notification as Notification;
+    const withoutMailboxBehavior = await foregroundNotificationBehavior(
+      withoutMailbox,
+      null,
+      new Set(),
+      callback,
+    );
+    expect(withoutMailboxBehavior.shouldShowBanner).toBe(true);
+    expect(withoutMailboxBehavior.shouldPlaySound).toBe(true);
+    expect(callback).not.toHaveBeenCalled();
+
+    const mailPush = responseWithData({
+      deepLink: "/mailbox/env-1/mail-9",
+    }).notification as Notification;
+    const mailBehavior = await foregroundNotificationBehavior(mailPush, null, new Set(), callback);
+    expect(mailBehavior.shouldShowBanner).toBe(true);
+    expect(mailBehavior.shouldPlaySound).toBe(true);
+    expect(callback).not.toHaveBeenCalled();
   });
 });

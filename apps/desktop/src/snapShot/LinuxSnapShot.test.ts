@@ -33,7 +33,11 @@ vi.mock("electron", () => ({
   },
 }));
 
-import { captureLinuxWindow, getLinuxCaptureSupport } from "./LinuxSnapShot.ts";
+import {
+  activateFireCaptureTarget,
+  captureLinuxWindow,
+  getLinuxCaptureSupport,
+} from "./LinuxSnapShot.ts";
 
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
 const appId = "com.t3tools.T3Code";
@@ -58,7 +62,6 @@ class FakeBus extends NodeEvents.EventEmitter {
   screenshotError: Error | undefined;
   extensionError: Error | undefined;
   activationError: Error | undefined;
-  animation: Promise<void> | undefined;
   sendResponse = true;
   differentHandle = false;
   wrongSender = false;
@@ -136,9 +139,6 @@ class FakeBus extends NodeEvents.EventEmitter {
       case "Activate":
         if (this.activationError) throw this.activationError;
         return reply([]);
-      case "Animate":
-        await this.animation;
-        return reply([]);
       default:
         throw new Error(`Unexpected method ${message.member}`);
     }
@@ -189,35 +189,51 @@ it.each([
   },
 );
 
-it("retains the authenticated connection until the compositor flight has landed", async () => {
+it("uses the authenticated connection to activate only the fire panel without any effects", async () => {
   bus.portalVersion = 2;
   bus.extensionVersion = 2;
-  const snapshot = await captureLinuxWindow(appId, { flash: false, animate: true });
-  const feedback = snapshot!.feedback!;
-  expect(snapshot).toMatchObject({ png, window: metadata, feedback: { animationStarted: true } });
+  const snapshot = await captureLinuxWindow(appId);
+  expect(snapshot).toMatchObject({ png, window: metadata });
   expect(bus.disconnect).not.toHaveBeenCalled();
-  await feedback.activate("T3 Code");
-  const landed = Promise.withResolvers<void>();
-  bus.animation = landed.promise;
-  const flight = feedback.animateTo({ x: 0.1, y: 0.8, width: 0.2, height: 0.1 });
-  const complete = feedback.complete();
-  expect(bus.disconnect).not.toHaveBeenCalled();
-  landed.resolve();
-  await Promise.all([flight, complete]);
+  await activateFireCaptureTarget(
+    { isDestroyed: () => false, getTitle: () => "Fire and forget" },
+    snapshot?.feedback,
+  );
   expect(
     bus.calls
       .filter((call) => ["CaptureWithFeedback", "Activate", "Animate"].includes(call.member))
       .map((call) => call.body),
-  ).toEqual([[false, true], ["T3 Code"], [0.1, 0.8, 0.2, 0.1]]);
+  ).toEqual([[false, false], ["Fire and forget"]]);
   expect(bus.disconnect).toHaveBeenCalledOnce();
-  feedback.close();
-  expect(bus.disconnect).toHaveBeenCalledOnce();
+});
+
+it("keeps the panel open when the compositor declines to transfer focus", async () => {
+  const feedback = {
+    activate: vi.fn().mockRejectedValue(new Error("Focus expired")),
+    close: vi.fn(),
+  };
+  await activateFireCaptureTarget(
+    { isDestroyed: () => false, getTitle: () => "Envoyer et oublier" },
+    feedback,
+  );
+  expect(feedback.activate).toHaveBeenCalledWith("Envoyer et oublier");
+  expect(feedback.close).toHaveBeenCalledOnce();
+});
+
+it("closes the focus handoff when the panel closes before activation", async () => {
+  const feedback = { activate: vi.fn(), close: vi.fn() };
+  await activateFireCaptureTarget(
+    { isDestroyed: () => true, getTitle: () => "Fire and forget" },
+    feedback,
+  );
+  expect(feedback.activate).not.toHaveBeenCalled();
+  expect(feedback.close).toHaveBeenCalledOnce();
 });
 
 it("keeps capture working with v1 and does not request unavailable effects", async () => {
   bus.portalVersion = 2;
   bus.extensionVersion = 1;
-  expect(await captureLinuxWindow(appId, { flash: true, animate: true })).toEqual({
+  expect(await captureLinuxWindow(appId)).toEqual({
     png,
     window: metadata,
   });

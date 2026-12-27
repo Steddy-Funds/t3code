@@ -68,10 +68,13 @@ const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
   onUpdated: () => Effect.void,
 });
 
-function layerElectronWindow(destroyAll: Effect.Effect<void> = Effect.void) {
+function layerElectronWindow(
+  destroyAll: Effect.Effect<void> = Effect.void,
+  window?: Electron.BrowserWindow,
+) {
   return Layer.succeed(ElectronWindow.ElectronWindow, {
     create: () => Effect.die("unexpected window creation"),
-    main: Effect.die("unexpected main window read"),
+    main: Effect.succeed(Option.fromNullishOr(window)),
     currentMainOrFirst: Effect.die("unexpected current window read"),
     focusedMainOrFirst: Effect.die("unexpected focused window read"),
     setMain: () => Effect.void,
@@ -100,12 +103,10 @@ function layerDesktopWindow(
     handleBackendReady: () => Effect.void,
     handleBackendNotReady: Effect.void,
     flushMainWindowBounds: input.flushMainWindowBounds ?? Effect.void,
-    prepareCaptureReveal: Effect.void,
     dispatchMenuAction: () => Effect.void,
     dispatchRendererEvent: () => Effect.void,
     hideVisibleFirePanels: () => Effect.succeed(false),
     setFirePanelAfterShowHook: () => Effect.void,
-    dispatchSnapShotEvent: () => Effect.void,
     zoomMain: () => Effect.void,
     allowThreadPopout: () => Effect.void,
     revealThreadPopout: () => Effect.void,
@@ -173,13 +174,31 @@ describe("DesktopLifecycle", () => {
     },
   );
 
-  it.effect("destroys windows before waiting for backend shutdown", () =>
+  it.effect("releases mail before destroying windows and waiting for backend shutdown", () =>
     Effect.gen(function* () {
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
       const shutdownRequested = yield* Deferred.make<void>();
       const allowShutdown = yield* Deferred.make<void>();
       const quitRequested = yield* Deferred.make<void>();
       const events: string[] = [];
+      let acknowledge: (() => void) | undefined;
+      const window = {
+        isDestroyed: () => false,
+        webContents: {
+          isCrashed: () => false,
+          isDestroyed: () => false,
+          ipc: {
+            once: (_channel: string, callback: () => void) => {
+              acknowledge = callback;
+            },
+            removeListener: () => {},
+          },
+          send: (channel: string) => {
+            events.push(channel);
+            acknowledge?.();
+          },
+        },
+      } as unknown as Electron.BrowserWindow;
 
       const quit = Effect.sync(() => {
         events.push("quit");
@@ -209,7 +228,7 @@ describe("DesktopLifecycle", () => {
       const layer = DesktopLifecycle.layer.pipe(
         Layer.provideMerge(layerElectronApp(appListeners, quit)),
         Layer.provideMerge(layerElectronTheme),
-        Layer.provideMerge(layerElectronWindow(destroyAll)),
+        Layer.provideMerge(layerElectronWindow(destroyAll, window)),
         Layer.provideMerge(layerDesktopWindow({ flushMainWindowBounds })),
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(layerDesktopShutdown),
@@ -229,9 +248,14 @@ describe("DesktopLifecycle", () => {
           yield* Deferred.succeed(allowShutdown, undefined);
           yield* Deferred.await(quitRequested);
 
-          assert.deepEqual(eventsBeforeCleanup, ["flush", "destroy", "request"]);
+          assert.deepEqual(eventsBeforeCleanup, [
+            "flush",
+            "desktop:leave-mailbox",
+            "destroy",
+            "request",
+          ]);
           assert.isTrue(yield* Ref.get((yield* DesktopState.DesktopState).quitClosedWindows));
-          assert.deepEqual(events, ["flush", "destroy", "request", "quit"]);
+          assert.deepEqual(events, [...eventsBeforeCleanup, "quit"]);
         }),
       ).pipe(Effect.provide(layer));
     }),

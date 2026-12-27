@@ -30,6 +30,8 @@ export function MailIcon(props: {
         contentFit="contain"
         cachePolicy="memory"
         accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
         style={{ width: size, height: size, borderRadius: size * 0.25 }}
         onError={() => setFailedUri(imageUri)}
       />
@@ -42,6 +44,7 @@ export function MailIcon(props: {
     return (
       <View
         accessible={false}
+        accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}
       >
@@ -59,7 +62,11 @@ export function MailIcon(props: {
   const glyph = resolveProjectIconGlyph(override, label) ?? projectAutoMonogram(label);
   if (glyph !== null) {
     return (
-      <View accessible={false} importantForAccessibility="no-hide-descendants">
+      <View
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         <ProjectIconGlyphView glyph={glyph} size={size} />
       </View>
     );
@@ -68,6 +75,7 @@ export function MailIcon(props: {
   return (
     <View
       accessible={false}
+      accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}
     >

@@ -1,12 +1,14 @@
 import type {
   DesktopBridge,
+  DesktopMailPresence,
   DesktopPreviewAnnotationVoiceEvent,
   DesktopPreviewFindResultEvent,
   DesktopPreviewOpenLinkEvent,
   DesktopPreviewPointerEvent,
   DesktopPreviewRecordingInputEvent,
   DesktopPreviewTabState,
-  DesktopSnapShotEvent,
+  DesktopFireCaptureEvent,
+  DesktopFireKeyEvent,
 } from "@t3tools/contracts";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
@@ -16,21 +18,49 @@ import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
 declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
 
-const SNAP_SHOT_EVENT_TYPES = new Set([
-  "requested",
-  "started",
-  "ready",
-  "failed",
-  "shortcut-changed",
-]);
-function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
+function isCaptureId(id: unknown): id is string {
+  return typeof id === "string" && /^[a-f0-9-]{1,64}$/i.test(id);
+}
+
+function isFireKeyEvent(value: unknown): value is DesktopFireKeyEvent {
   if (typeof value !== "object" || value === null) return false;
-  const { type, id } = value as { type?: unknown; id?: unknown };
   return (
-    typeof type === "string" &&
-    SNAP_SHOT_EVENT_TYPES.has(type) &&
-    (id === undefined || typeof id === "string")
+    "inFront" in value &&
+    typeof value.inFront === "boolean" &&
+    (!("captureId" in value) || isCaptureId(value.captureId)) &&
+    (!("app" in value) || typeof value.app === "string")
   );
+}
+
+function isCaptureEvent(value: unknown): value is DesktopFireCaptureEvent {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("id" in value) ||
+    !isCaptureId(value.id) ||
+    !("state" in value)
+  )
+    return false;
+  const reason = "reason" in value ? value.reason : undefined;
+  return (
+    (value.state === "ready" && reason === undefined) ||
+    (value.state === "failed" && (reason === undefined || reason === "failed")) ||
+    (value.state === "off" && (reason === "permission" || reason === "disabled"))
+  );
+}
+
+function listenForCaptureEvent<A>(
+  channel: string,
+  valid: (value: unknown) => value is A,
+  listener: (value: A) => void,
+) {
+  const wrapped = (_event: Electron.IpcRendererEvent, value: unknown) => {
+    if (valid(value)) listener(value);
+  };
+  ipcRenderer.on(channel, wrapped);
+  return () => {
+    ipcRenderer.removeListener(channel, wrapped);
+  };
 }
 
 exposeClerkBridge({ passkeys: true });
@@ -108,6 +138,20 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 // Toggling this setting relaunches the app; cache per window to avoid repeated sync IPC.
 let cachedLocalEnvironmentEnabled: boolean | undefined;
 
+let mailPresence: DesktopMailPresence | undefined;
+const mailPresenceListeners = new Set<(presence: DesktopMailPresence) => void | Promise<void>>();
+ipcRenderer.on(IpcChannels.MAIL_PRESENCE_CHANNEL, (_, value: DesktopMailPresence) => {
+  mailPresence = value;
+  for (const listener of mailPresenceListeners) listener(value);
+});
+ipcRenderer.on(IpcChannels.LEAVE_MAILBOX_CHANNEL, () => {
+  const away = mailPresence && { ...mailPresence, active: false };
+  mailPresence = away;
+  void Promise.allSettled(
+    away ? Array.from(mailPresenceListeners, async (listener) => listener(away)) : [],
+  ).then(() => ipcRenderer.send(IpcChannels.LEAVE_MAILBOX_CHANNEL));
+});
+
 contextBridge.exposeInMainWorld("desktopBridge", {
   connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
@@ -140,6 +184,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
+  },
+  onMailPresence: (listener) => {
+    mailPresenceListeners.add(listener);
+    if (mailPresence) listener(mailPresence);
+    return () => {
+      mailPresenceListeners.delete(listener);
+    };
   },
   onTrackpadScrollBegin: (listener) => {
     const handler = () => listener();
@@ -205,13 +256,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.CHECK_SNAP_SHOT_SHORTCUT_CHANNEL, shortcut),
   setSnapShotShortcutSuppressed: (suppressed) =>
     ipcRenderer.invoke(IpcChannels.SET_SNAP_SHOT_SHORTCUT_SUPPRESSED_CHANNEL, suppressed),
-  listPendingSnapShots: () => ipcRenderer.invoke(IpcChannels.LIST_PENDING_SNAP_SHOTS_CHANNEL),
-  readSnapShot: (id) => ipcRenderer.invoke(IpcChannels.READ_SNAP_SHOT_CHANNEL, id),
-  setSnapShotAnimationDestination: (destination) =>
-    ipcRenderer.invoke(IpcChannels.SET_SNAP_SHOT_ANIMATION_DESTINATION_CHANNEL, destination),
-  dismissSnapShotAnimation: (id) =>
-    ipcRenderer.invoke(IpcChannels.DISMISS_SNAP_SHOT_ANIMATION_CHANNEL, id),
-  acknowledgeSnapShot: (id) => ipcRenderer.invoke(IpcChannels.ACKNOWLEDGE_SNAP_SHOT_CHANNEL, id),
+  requestFireCapture: () => ipcRenderer.invoke(IpcChannels.REQUEST_FIRE_CAPTURE_CHANNEL),
+  listPendingCaptures: () => ipcRenderer.invoke(IpcChannels.LIST_PENDING_CAPTURES_CHANNEL),
+  readCapture: (id) => ipcRenderer.invoke(IpcChannels.READ_CAPTURE_CHANNEL, id),
+  acknowledgeCapture: (id) => ipcRenderer.invoke(IpcChannels.ACKNOWLEDGE_CAPTURE_CHANNEL, id),
+  discardCapture: (id) => ipcRenderer.invoke(IpcChannels.DISCARD_CAPTURE_CHANNEL, id),
   getConnectionCatalog: () => ipcRenderer.invoke(IpcChannels.GET_CONNECTION_CATALOG_CHANNEL),
   setConnectionCatalog: (catalog, sshTunnelClaim) =>
     ipcRenderer.invoke(
@@ -355,15 +404,15 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.MENU_ACTION_CHANNEL, wrappedListener);
     };
   },
-  onSnapShotEvent: (listener) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, event: unknown) => {
-      if (!isSnapShotEvent(event)) return;
-      listener(event);
-    };
-
-    ipcRenderer.on(IpcChannels.SNAP_SHOT_EVENT_CHANNEL, wrappedListener);
+  onFireKey: (listener) =>
+    listenForCaptureEvent(IpcChannels.FIRE_KEY_CHANNEL, isFireKeyEvent, listener),
+  onCapture: (listener) =>
+    listenForCaptureEvent(IpcChannels.FIRE_CAPTURE_CHANNEL, isCaptureEvent, listener),
+  onSnapShotShortcutChanged: (listener) => {
+    const wrapped = () => listener();
+    ipcRenderer.on(IpcChannels.SNAP_SHOT_SHORTCUT_CHANGED_CHANNEL, wrapped);
     return () => {
-      ipcRenderer.removeListener(IpcChannels.SNAP_SHOT_EVENT_CHANNEL, wrappedListener);
+      ipcRenderer.removeListener(IpcChannels.SNAP_SHOT_SHORTCUT_CHANGED_CHANNEL, wrapped);
     };
   },
   onQuitShortcut: (listener) => {

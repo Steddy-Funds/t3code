@@ -244,6 +244,9 @@ function makePushNotificationRequest(input: {
         environmentId: input.notification.environmentId,
         threadId: input.notification.threadId,
         deepLink: input.notification.deepLink,
+        ...(input.notification.budgetAlert === undefined
+          ? {}
+          : { budgetAlert: input.notification.budgetAlert }),
       },
     },
   };

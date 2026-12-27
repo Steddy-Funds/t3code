@@ -36,6 +36,7 @@ import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttac
 import { composerMainSurfaceClassName, ComposerSurface } from "../chat/ComposerSurface";
 import { ComposerPanel, useComposerPanelFill } from "../composer/ComposerPanel";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { useSetSpokenWordsAside, useSpokenReply } from "./mailDictation";
@@ -303,29 +304,40 @@ function MailKindButton({
   disabled: boolean;
 }) {
   const gt = useGT();
-  const stays = gt`Stays open`;
-  const leaves = gt`Leaves when sent`;
   return (
-    <button
-      type="button"
-      className="grid min-w-0 cursor-pointer items-center justify-items-end rounded-md px-1 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-hidden:invisible"
-      aria-hidden={kind === undefined}
-      disabled={disabled || kind === undefined}
-      onClick={flip}
+    <SharedTooltipTrigger
+      label={
+        kind?.is === "chat"
+          ? gt`Take this mail off the list when you send`
+          : gt`Keep this mail in the list when you send`
+      }
+      render={
+        <Button
+          type="button"
+          variant="ghost-muted"
+          size="sm-touch"
+          className="min-w-0 shrink aria-hidden:invisible"
+          aria-hidden={kind === undefined}
+          disabled={disabled || kind === undefined}
+          onClick={flip}
+        />
+      }
     >
-      <span
-        className="col-start-1 row-start-1 max-w-full truncate aria-hidden:invisible"
-        aria-hidden={kind?.is !== "chat"}
-      >
-        {stays}
+      <span className="grid min-w-0 justify-items-end text-xs font-normal">
+        <span
+          className="col-start-1 row-start-1 max-w-full truncate aria-hidden:invisible"
+          aria-hidden={kind?.is !== "chat"}
+        >
+          {gt`Stays open`}
+        </span>
+        <span
+          className="col-start-1 row-start-1 max-w-full truncate aria-hidden:invisible"
+          aria-hidden={kind?.is !== "answer"}
+        >
+          {gt`Leaves when sent`}
+        </span>
       </span>
-      <span
-        className="col-start-1 row-start-1 max-w-full truncate aria-hidden:invisible"
-        aria-hidden={kind?.is !== "answer"}
-      >
-        {leaves}
-      </span>
-    </button>
+    </SharedTooltipTrigger>
   );
 }
 

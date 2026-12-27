@@ -13236,6 +13236,8 @@
   "e3ab2e2511c53475": "Sending",
   "fa0a5b9eecf63d72": "Files are still uploading",
   "f31917b6fa995267": "Send",
+  "64242c0f43a34d8d": "Take this mail off the list when you send",
+  "77201374138f873f": "Keep this mail in the list when you send",
   "7f18a3e65d22e9e2": "Stays open",
   "8b5202a3364fe3a5": "Leaves when sent",
   "a0d2096ba137d22e": "Policy agent",
@@ -13331,6 +13333,7 @@
     ]
   },
   "d3cefa3c951eb2b9": "Writing…",
+  "b659f5338f939f6e": "With agent",
   "f0b1df47abb235bd": "The agent is on it",
   "dce884789b47e43e": "Answered by your policy agent",
   "2158db48a0c156f1": "Show less",

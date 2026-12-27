@@ -14633,6 +14633,8 @@
   "e3ab2e2511c53475": "Wysyłanie",
   "fa0a5b9eecf63d72": "Pliki są jeszcze przesyłane",
   "f31917b6fa995267": "Wyślij",
+  "64242c0f43a34d8d": "Usuń tę wiadomość z listy po wysłaniu odpowiedzi",
+  "77201374138f873f": "Zostaw tę wiadomość na liście po wysłaniu odpowiedzi",
   "7f18a3e65d22e9e2": "Zostaje otwarte",
   "8b5202a3364fe3a5": "Zamknij po wysłaniu",
   "a0d2096ba137d22e": "Agent zasad",
@@ -14736,6 +14738,7 @@
     ]
   },
   "d3cefa3c951eb2b9": "Trwa pisanie…",
+  "b659f5338f939f6e": "U agenta",
   "f0b1df47abb235bd": "Agent się tym zajmuje",
   "dce884789b47e43e": "Odpowiedział Twój agent zasad",
   "2158db48a0c156f1": "Pokaż mniej",

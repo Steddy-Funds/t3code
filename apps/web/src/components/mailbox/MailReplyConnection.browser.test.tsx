@@ -78,6 +78,7 @@ import { useWaitingMailCount } from "~/state/mailbox";
 import { act, fakeTimers, render } from "../../../test/render";
 import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
 import { SidebarProvider } from "../ui/sidebar";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { MailboxPage } from "./MailboxPage";
 import { MailQueue } from "./MailQueue";
 
@@ -862,8 +863,10 @@ function makeMailboxRouter(initialPath: string, showQueue = false) {
       <SidebarProvider defaultOpen={showQueue}>
         <AnchoredToastProvider>
           <ToastProvider>
-            {showQueue ? <QueueWithCount /> : null}
-            <Outlet />
+            <SharedTooltipProvider>
+              {showQueue ? <QueueWithCount /> : null}
+              <Outlet />
+            </SharedTooltipProvider>
           </ToastProvider>
         </AnchoredToastProvider>
       </SidebarProvider>
@@ -948,17 +951,35 @@ describe("chat and answers in one mail", () => {
     await expect.element(leaves).toBeVisible();
     expect(mailbox.saveDraftCalls()[0]?.predictKind).toBe(true);
     expect(sendRect()).toEqual(before);
+    await leaves.hover();
+    await expect.element(page.getByText("Keep this mail in the list when you send")).toBeVisible();
     await leaves.click();
     await expect.element(stays).toBeVisible();
     expect(sendRect()).toEqual(before);
+    await opened.composer().hover();
+    await stays.hover();
+    await expect.element(page.getByText("Take this mail off the list when you send")).toBeVisible();
     await opened.sendButton().click();
     const conversation = screen.getByRole("list", { name: "Conversation" });
     await expect.element(conversation.getByText("What changed in the cart?")).toBeVisible();
     await expect.element(conversation.getByRole("button", { name: "Undo" })).toBeVisible();
     expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "user", is: "chat" });
-    await expect.element(screen.getByText("The agent is on it")).toBeVisible();
+    const progress = conversation.getByText(/The agent is on it ·/);
+    await expect.element(progress).toBeVisible();
+    await expect.element(screen.getByText("With agent")).toBeVisible();
     await expect.element(screen.getByText("Waiting: 0")).toBeVisible();
     await expect.element(opened.composer()).toHaveValue("");
+    const last = mailbox.mail().detail.messages.at(-1);
+    if (last?.by !== "user") throw new Error("Missing submitted reply");
+    const { undoUntil: _undoUntil, ...sent } = last;
+    mailbox.update((mail) => ({
+      ...mail,
+      messages: [mail.messages[0], { ...sent, delivery: { reached: "thread", at: UNDO_TIME } }],
+    }));
+    await expect
+      .element(conversation.getByRole("button", { name: "Undo" }))
+      .not.toBeInTheDocument();
+    await expect.element(progress).toBeVisible();
     mailbox.update((mail) => ({
       ...mail,
       status: { state: "open" },
@@ -976,7 +997,8 @@ describe("chat and answers in one mail", () => {
     }));
     await expect.element(conversation.getByText("The total now includes tax.")).toBeVisible();
     await expect.element(screen.getByText("Waiting: 1")).toBeVisible();
-    expect(screen.getByText("The agent is on it").query()).toBeNull();
+    expect(progress.query()).toBeNull();
+    expect(screen.getByText("With agent").query()).toBeNull();
     expect(opened.router.state.location.pathname).toBe(`/mailbox/${mailId}`);
   });
 
@@ -1007,7 +1029,7 @@ describe("chat and answers in one mail", () => {
     await opened.composer().fill("Go ahead.");
     await opened.sendButton().click();
     const row = opened.screen.getByRole("link", { name: /Release review/ });
-    await expect.element(row.getByText("The agent is on it")).toBeVisible();
+    await expect.element(row.getByText("With agent")).toBeVisible();
     expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "t3", is: "chat" });
     const last = mailbox.mail().detail.messages.at(-1);
     if (last?.by !== "user") throw new Error("Missing submitted reply");
@@ -1025,6 +1047,7 @@ describe("chat and answers in one mail", () => {
       status: { state: "closed", outcome: "answered", closedAt: UNDO_TIME },
     }));
     await expect.element(opened.screen.getByText("Go ahead.")).toBeVisible();
+    await expect.element(opened.screen.getByText(/The agent is on it ·/)).toBeVisible();
     await expect.element(row).toBeVisible();
     await act(async () => {
       await opened.router.navigate({ to: "/mailbox" });

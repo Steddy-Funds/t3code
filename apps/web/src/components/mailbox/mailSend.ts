@@ -307,6 +307,22 @@ export const useChatInView = (environmentId: EnvironmentId, mailId: string | nul
     chat?.environmentId === environmentId && chat.mailId === mailId ? chat : null,
   );
 
+export function lateAnswerInView(mail: MailDetail, messageId: MailMessageId | undefined) {
+  if (
+    messageId === undefined ||
+    (mail.status.state !== "held" && mail.status.state !== "closed") ||
+    mail.status.outcome !== "answered"
+  )
+    return undefined;
+  const latest = mail.messages.at(-1);
+  return latest?.by === "user" &&
+    latest.id === messageId &&
+    latest.kind?.by === "t3" &&
+    latest.kind.is === "answer"
+    ? latest
+    : undefined;
+}
+
 export function leaveChat(environmentId: EnvironmentId, mailId: MailId) {
   const { chat } = useSentHere.getState();
   if (chat?.environmentId === environmentId && chat.mailId === mailId) {

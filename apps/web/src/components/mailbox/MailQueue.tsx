@@ -22,7 +22,7 @@ import { useSidebarMobile } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
-import { useChatInView } from "./mailSend";
+import { lateAnswerInView, useChatInView } from "./mailSend";
 import { StuckMailNotice } from "./StuckMailNotice";
 import { mailQueueRows } from "./bundle/mailBundle.logic";
 import { MailBundleRow } from "./bundle/MailBundleRow";
@@ -96,21 +96,17 @@ function useQueueWhileReading(
       : mailboxEnvironment.mail({ environmentId, input: { mailId: chat.mailId } }),
   );
   const current = chat && view.mails.find(({ id }) => id === chat.mailId);
-  const latest = data?.messages.at(-1);
+  const late = data && lateAnswerInView(data, chat?.messageId);
   if (
-    chat !== null &&
     data !== null &&
-    (!current || (current.status.state === "held" && current.status.outcome === "answered")) &&
-    (data.status.state === "held" || data.status.state === "closed") &&
-    data.status.outcome === "answered" &&
-    latest?.by === "user" &&
-    latest.id === chat.messageId &&
-    latest.kind?.by === "t3" &&
-    latest.kind.is === "answer"
+    late &&
+    (!current ||
+      ((current.status.state === "held" || current.status.state === "closed") &&
+        current.status.outcome === "answered"))
   ) {
     return mailQueue([
       ...view.mails,
-      { ...(current ?? data), status: { state: "open", waitingOnAgent: latest.at } },
+      { ...(current ?? data), status: { state: "open", waitingOnAgent: late.at } },
     ]);
   }
   return mailQueue(view.mails);
@@ -227,7 +223,7 @@ export function MailRow({
         </span>
         <span className="flex h-4.5 min-w-0 items-center gap-2 ps-6 text-2xs text-sidebar-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{mailAgentName(mail.origin)}</span>
-          {action ? null : <MailRowStatus mail={mail} />}
+          {action ? null : <MailRowStatus mail={mail} isOpen={isOpen} />}
         </span>
       </Link>
       {action ? (
@@ -239,11 +235,11 @@ export function MailRow({
   );
 }
 
-function MailRowStatus({ mail }: { mail: MailSummary }) {
+function MailRowStatus({ mail, isOpen }: { mail: MailSummary; isOpen: boolean }) {
   if (mail.status.state === "open" && mail.status.waitingOnAgent !== undefined) {
     return (
       <span className="max-w-2/3 shrink-0 truncate">
-        <T>The agent is on it</T>
+        {isOpen ? <T>With agent</T> : <T>The agent is on it</T>}
       </span>
     );
   }

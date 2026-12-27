@@ -13600,6 +13600,8 @@
   "e3ab2e2511c53475": "Wird gesendet",
   "fa0a5b9eecf63d72": "Dateien werden noch hochgeladen",
   "f31917b6fa995267": "Senden",
+  "64242c0f43a34d8d": "Diese Mail beim Senden aus der Liste nehmen",
+  "77201374138f873f": "Diese Mail beim Senden in der Liste lassen",
   "7f18a3e65d22e9e2": "Bleibt offen",
   "8b5202a3364fe3a5": "Nach Senden schließen",
   "a0d2096ba137d22e": "Richtlinien-Agent",
@@ -13695,6 +13697,7 @@
     ]
   },
   "d3cefa3c951eb2b9": "Wird geschrieben…",
+  "b659f5338f939f6e": "Beim Agenten",
   "f0b1df47abb235bd": "Der Agent ist dran",
   "dce884789b47e43e": "Von deinem Richtlinien-Agent beantwortet",
   "2158db48a0c156f1": "Weniger anzeigen",

@@ -13496,6 +13496,8 @@
   "e3ab2e2511c53475": "Enviando",
   "fa0a5b9eecf63d72": "Arquivos ainda estão sendo enviados",
   "f31917b6fa995267": "Enviar",
+  "64242c0f43a34d8d": "Tirar este e-mail da lista ao enviar",
+  "77201374138f873f": "Manter este e-mail na lista ao enviar",
   "7f18a3e65d22e9e2": "Continua aberto",
   "8b5202a3364fe3a5": "Fecha ao enviar",
   "a0d2096ba137d22e": "Agente de regras",
@@ -13591,6 +13593,7 @@
     ]
   },
   "d3cefa3c951eb2b9": "Escrevendo…",
+  "b659f5338f939f6e": "Com o agente",
   "f0b1df47abb235bd": "O agente está cuidando",
   "dce884789b47e43e": "Respondida pelo seu agente de regras",
   "2158db48a0c156f1": "Mostrar menos",

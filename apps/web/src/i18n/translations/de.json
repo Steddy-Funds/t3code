@@ -1,6 +1,8 @@
 {
+  "0e4b2d3b2f5a4cd8": "Auswahl behalten. Erneut versuchen, um deine Worte zu erhalten, oder schließen zum Verwerfen.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
   "86e2b95d33827ca8": "Spracheinstellungen",
+  "bf9d7a6c162c2b33": ["Schließe oder verwirf zuerst die Aufnahme in „", ["label"], "“"],
   "fb3692e31c480e22": "Audio aufnehmen",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "50b334d6f70f8d11": "Originalaudio",
@@ -9651,6 +9653,7 @@
   "1b97c33e42a717f1": "Die Umgebung des Entwurfs ist für die Transkriptbereinigung nicht verfügbar.",
   "1db011556ef33d67": "Das ursprüngliche Transkript wurde eingefügt.",
   "6efe47ed9a984825": "Transkriptbereinigung fehlgeschlagen",
+  "339d87ba0cf03367": "Zeitüberschreitung bei der Sprachtranskription. Erneut versuchen.",
   "148bdf408bc16284": "Der t3-Befehl ist nicht verfügbar.",
   "1fd1fd941607f813": "Der Status des t3-Befehls konnte nicht geladen werden.",
   "9b0bc9933df21dd0": "Netzwerkzugriff des Desktops ist nicht verfügbar.",
@@ -29096,5 +29099,6 @@
     ["items"],
     ". Wähle andere Optionen oder bearbeite deine Antwort vor dem Senden."
   ],
-  "e64d0e82ac82a7db": ["Fertig (", ["count"], ")"]
+  "e64d0e82ac82a7db": ["Fertig (", ["count"], ")"],
+  "7d64caa450476aa3": "Deine Antwort wurde auf einem anderen Gerät geändert und deshalb nicht gesendet."
 }

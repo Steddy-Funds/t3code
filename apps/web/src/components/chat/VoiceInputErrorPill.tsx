@@ -29,6 +29,9 @@ export function VoiceInputErrorPill(props: {
   error: string | null;
   errorAction: "retry" | "settings" | null;
   errorCode?: VoiceInputErrorCode | undefined;
+  hasRecordingToRetry?: boolean | undefined;
+  showMessage?: boolean | undefined;
+  onMessageClick?: (() => void) | undefined;
   disabled?: boolean;
   size?: "default" | "compact" | undefined;
   onRetry(): void;
@@ -41,7 +44,11 @@ export function VoiceInputErrorPill(props: {
   const openSettings = props.errorAction === "settings";
   const compact = props.size === "compact";
   const errorLabel = props.errorCode ? VOICE_ERROR_LABELS[props.errorCode] : undefined;
-  const headline = errorLabel ? m(errorLabel) : gt`Voice input failed`;
+  const headline = props.showMessage
+    ? message
+    : errorLabel
+      ? m(errorLabel)
+      : gt`Voice input failed`;
   const action = openSettings
     ? { label: gt`Open voice settings`, text: gt`Settings` }
     : props.errorCode === "transcription-failed"
@@ -50,15 +57,33 @@ export function VoiceInputErrorPill(props: {
           text: gt({ context: "verb, retries transcription" })`Retry`,
         }
       : { label: gt`Record again`, text: gt`Record again` };
+  const dismissLabel = props.hasRecordingToRetry ? gt`Discard recording` : gt`Dismiss`;
+  const dismissAriaLabel = props.hasRecordingToRetry
+    ? gt`Discard recording`
+    : gt`Dismiss voice input error`;
+  const statusContent = (
+    <>
+      <CircleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+      <span
+        className={
+          props.showMessage
+            ? "min-w-0 whitespace-normal wrap-break-word text-start leading-snug"
+            : "truncate"
+        }
+      >
+        {headline}
+      </span>
+    </>
+  );
   return (
-    <VoiceInputPill tone="error" size={props.size}>
+    <VoiceInputPill tone="error" size={props.size} multiline={props.showMessage}>
       <SharedTooltipTrigger
         render={
           <Button
             type="button"
             size={compact ? "icon-xs-pill" : "icon-sm-pill"}
             variant="ghost"
-            aria-label={gt`Dismiss voice input error`}
+            aria-label={dismissAriaLabel}
             onPointerDown={(event) => event.preventDefault()}
             onClick={props.onDismiss}
             className="shrink-0"
@@ -66,23 +91,35 @@ export function VoiceInputErrorPill(props: {
             <XIcon />
           </Button>
         }
-        label={gt`Dismiss`}
+        label={dismissLabel}
       />
-      <SharedTooltipTrigger
-        render={
-          <span
-            tabIndex={0}
-            role="status"
-            aria-label={message}
-            className="flex min-w-0 items-center gap-1.5 rounded-sm text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          />
-        }
-        onlyWhenTruncated={headline === message}
-        label={message}
-      >
-        <CircleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-        <span className="truncate">{headline}</span>
-      </SharedTooltipTrigger>
+      {props.onMessageClick ? (
+        <span role="status" className="flex min-w-0 items-center">
+          <button
+            type="button"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={props.onMessageClick}
+            className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
+            {statusContent}
+          </button>
+        </span>
+      ) : (
+        <SharedTooltipTrigger
+          render={
+            <span
+              tabIndex={0}
+              role="status"
+              aria-label={message}
+              className="flex min-w-0 items-center gap-1.5 rounded-sm text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            />
+          }
+          onlyWhenTruncated={headline === message}
+          label={message}
+        >
+          {statusContent}
+        </SharedTooltipTrigger>
+      )}
       {props.errorAction ? (
         <Button
           type="button"

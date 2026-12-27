@@ -50,3 +50,41 @@ it("falls back to the system default when the saved microphone is gone, and repo
   await expect(requestMicrophone("blue-yeti")).rejects.toBe(denied);
   expect(microphone).toHaveBeenCalledTimes(3);
 });
+
+it("uses the last prepared destination when retrying after initial preparation and batch transcription both fail", async () => {
+  let prepareCalls = 0;
+  let transcribeCalls = 0;
+  const capture = createBrowserPcmCapture(
+    {
+      getMicrophoneId: async () => "default",
+      keepAudioForRetry: () => true,
+      onLevel: vi.fn(),
+      onError: vi.fn(),
+    },
+    async () => {
+      prepareCalls += 1;
+      if (prepareCalls === 1) throw new Error("initial status offline");
+      return {
+        locale: "en",
+        transcribe: async () => {
+          transcribeCalls += 1;
+          if (transcribeCalls === 1) throw new Error("batch upload failed");
+          return "Recovered on second retry";
+        },
+      };
+    },
+  );
+  const abort = new AbortController();
+  const prepared = await capture.transcriber.prepare({ signal: abort.signal });
+  await Promise.resolve();
+
+  await expect(
+    prepared.transcribe("blob:recording", { signal: new AbortController().signal }),
+  ).rejects.toThrow("batch upload failed");
+
+  await expect(
+    prepared.transcribe("blob:recording", { signal: new AbortController().signal }),
+  ).resolves.toBe("Recovered on second retry");
+  expect(prepareCalls).toBe(2);
+  expect(transcribeCalls).toBe(2);
+});

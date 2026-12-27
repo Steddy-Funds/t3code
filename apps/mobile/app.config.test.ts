@@ -1,3 +1,4 @@
+import * as NodeModule from "node:module";
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
@@ -11,6 +12,17 @@ vi.mock("../../scripts/lib/public-config.ts", () => ({
     ...(process.env.T3CODE_MOBILE_UPDATES_URL !== undefined
       ? { T3CODE_MOBILE_UPDATES_URL: process.env.T3CODE_MOBILE_UPDATES_URL }
       : {}),
+    ...(process.env.T3CODE_IOS_PERSONAL_TEAM !== undefined
+      ? { T3CODE_IOS_PERSONAL_TEAM: process.env.T3CODE_IOS_PERSONAL_TEAM }
+      : {}),
+    ...(process.env.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID !== undefined
+      ? {
+          T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID: process.env.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID,
+        }
+      : {}),
+    ...(process.env.T3CODE_IOS_WIDGETS !== undefined
+      ? { T3CODE_IOS_WIDGETS: process.env.T3CODE_IOS_WIDGETS }
+      : {}),
   }),
 }));
 
@@ -20,11 +32,19 @@ afterEach(() => {
 
 async function loadConfig(
   variant: string | undefined,
-  options?: { readonly updatesUrl?: string | undefined },
+  options?: {
+    readonly updatesUrl?: string | undefined;
+    readonly personalTeam?: boolean;
+    readonly personalTeamBundleId?: string | undefined;
+    readonly iosWidgets?: string | undefined;
+  },
 ) {
   vi.resetModules();
   vi.stubEnv("APP_VARIANT", variant);
   vi.stubEnv("T3CODE_MOBILE_UPDATES_URL", options?.updatesUrl);
+  vi.stubEnv("T3CODE_IOS_PERSONAL_TEAM", options?.personalTeam ? "1" : undefined);
+  vi.stubEnv("T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID", options?.personalTeamBundleId);
+  vi.stubEnv("T3CODE_IOS_WIDGETS", options?.iosWidgets);
   return (await import("./app.config.ts")).default;
 }
 
@@ -80,4 +100,116 @@ it.each([
   await expect(loadConfig("production", { updatesUrl })).rejects.toThrow(
     "T3CODE_MOBILE_UPDATES_URL must be a valid https:// URL.",
   );
+});
+
+it("unlocks expo-widgets and App Groups on personal-team builds only when T3CODE_IOS_WIDGETS=1", async () => {
+  const withoutWidgets = await loadConfig("production", {
+    personalTeam: true,
+    personalTeamBundleId: "com.akivasilver.akivabot",
+  });
+  expect(withoutWidgets.plugins).toContainEqual([
+    "./plugins/withoutIosPersonalTeamCapabilities.cjs",
+    { keepAppGroups: false },
+  ]);
+  expect(withoutWidgets.plugins).not.toContain("./plugins/withWidgetLogoAsset.cjs");
+  expect(
+    withoutWidgets.plugins?.some((plugin) => Array.isArray(plugin) && plugin[0] === "expo-widgets"),
+  ).toBe(false);
+  expect(withoutWidgets.ios?.entitlements?.["keychain-access-groups"]).toEqual([
+    "$(AppIdentifierPrefix)com.t3tools.t3code",
+  ]);
+
+  const disabledWidgets = await loadConfig("production", {
+    personalTeam: true,
+    personalTeamBundleId: "com.akivasilver.akivabot",
+    iosWidgets: "0",
+  });
+  expect(disabledWidgets.plugins).toContainEqual([
+    "./plugins/withoutIosPersonalTeamCapabilities.cjs",
+    { keepAppGroups: false },
+  ]);
+  expect(disabledWidgets.plugins).not.toContain("./plugins/withWidgetLogoAsset.cjs");
+  expect(
+    disabledWidgets.plugins?.some(
+      (plugin) => Array.isArray(plugin) && plugin[0] === "expo-widgets",
+    ),
+  ).toBe(false);
+
+  const withWidgets = await loadConfig("production", {
+    personalTeam: true,
+    personalTeamBundleId: "com.akivasilver.akivabot",
+    iosWidgets: "1",
+  });
+  expect(withWidgets.plugins).toContainEqual([
+    "./plugins/withoutIosPersonalTeamCapabilities.cjs",
+    { keepAppGroups: true },
+  ]);
+  const logoIndex = withWidgets.plugins?.indexOf("./plugins/withWidgetLogoAsset.cjs") ?? -1;
+  const widgetsIndex =
+    withWidgets.plugins?.findIndex(
+      (plugin) => Array.isArray(plugin) && plugin[0] === "expo-widgets",
+    ) ?? -1;
+  expect(logoIndex).toBeGreaterThanOrEqual(0);
+  expect(widgetsIndex).toBeGreaterThan(logoIndex);
+  expect(withWidgets.plugins).toContainEqual([
+    "expo-widgets",
+    expect.objectContaining({
+      bundleIdentifier: "com.akivasilver.akivabot.widgets",
+      groupIdentifier: "group.com.akivasilver.akivabot",
+    }),
+  ]);
+  expect(withWidgets.ios?.entitlements?.["keychain-access-groups"]).toEqual([
+    "$(AppIdentifierPrefix)com.t3tools.t3code",
+  ]);
+});
+
+it("keeps application-groups entitlement only when withoutIosPersonalTeamCapabilities receives keepAppGroups: true", async () => {
+  const requireFromMobile = NodeModule.createRequire(import.meta.url);
+  const withoutIosPersonalTeamCapabilities = requireFromMobile(
+    "./plugins/withoutIosPersonalTeamCapabilities.cjs",
+  ) as (
+    config: { readonly name: string; readonly slug: string },
+    options?: { readonly keepAppGroups?: boolean },
+  ) => {
+    readonly mods?: {
+      readonly ios?: {
+        readonly entitlements?: (modConfig: {
+          modResults: Record<string, unknown>;
+        }) => Promise<{ modResults: Record<string, unknown> }>;
+      };
+    };
+  };
+
+  const sampleEntitlements = () => ({
+    "aps-environment": "development",
+    "com.apple.developer.applesignin": ["Default"],
+    "com.apple.security.application-groups": ["group.com.akivasilver.akivabot"],
+    "com.apple.developer.associated-domains": ["applinks:app.t3.codes"],
+    "keychain-access-groups": ["$(AppIdentifierPrefix)com.t3tools.t3code"],
+  });
+
+  const strippedDefault = await withoutIosPersonalTeamCapabilities({
+    name: "Akiva Bot",
+    slug: "t3-code",
+  }).mods?.ios?.entitlements?.({ modResults: sampleEntitlements() });
+  expect(strippedDefault?.modResults).toEqual({
+    "keychain-access-groups": ["$(AppIdentifierPrefix)com.t3tools.t3code"],
+  });
+
+  const strippedExplicit = await withoutIosPersonalTeamCapabilities(
+    { name: "Akiva Bot", slug: "t3-code" },
+    { keepAppGroups: false },
+  ).mods?.ios?.entitlements?.({ modResults: sampleEntitlements() });
+  expect(strippedExplicit?.modResults).toEqual({
+    "keychain-access-groups": ["$(AppIdentifierPrefix)com.t3tools.t3code"],
+  });
+
+  const keptAppGroups = await withoutIosPersonalTeamCapabilities(
+    { name: "Akiva Bot", slug: "t3-code" },
+    { keepAppGroups: true },
+  ).mods?.ios?.entitlements?.({ modResults: sampleEntitlements() });
+  expect(keptAppGroups?.modResults).toEqual({
+    "com.apple.security.application-groups": ["group.com.akivasilver.akivabot"],
+    "keychain-access-groups": ["$(AppIdentifierPrefix)com.t3tools.t3code"],
+  });
 });

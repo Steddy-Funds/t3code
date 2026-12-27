@@ -1,9 +1,13 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { prepareBackSigning } from "@t3tools/client-runtime/back-signing";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   formatFingerprint,
   resolveMessageStandingDisplay,
   signatureProblemMessage,
   unsignedSourceMessage,
+  validateConfirmPayload,
   type MessageStandingDisplay,
 } from "@t3tools/client-runtime/signed-message-ui";
 import type {
@@ -15,17 +19,36 @@ import type {
   MessageStanding,
   OrchestrationV2CreationSource,
   OverrideRecord,
+  ProjectId,
   RosterKey,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { T, useGT, useLocale, useMessages, Var } from "gt-react-native";
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Linking, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import {
+  confirmMobileMessage,
+  trustedMobileSigningKey,
+  type MobileBackSignTarget,
+} from "../../identity/backSigning";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { useEnvironmentQuery } from "../../state/query";
+import { identityEnvironment } from "../../state/server";
+import {
+  environmentRosterAtom,
+  useEnvironmentRoster,
+  useMobileSigningKeysState,
+  useOffersSignedMessages,
+} from "../../state/signedMessages";
+import { environmentThreads, environmentThreadShells, threadFamilies } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useThreadOutboxMessages } from "../../state/use-thread-outbox";
 import { Sheet } from "../../components/ui/Sheet";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { useOpenThreadLink } from "./useOpenThreadLink";
@@ -122,7 +145,184 @@ export function StandingMarkSymbol({
   );
 }
 
+function MessageConfirmation({
+  target,
+  onFinish,
+}: {
+  readonly target: MobileBackSignTarget;
+  readonly onFinish: () => void;
+}) {
+  const { environmentId, threadId, messageId } = target;
+  const gt = useGT();
+  const offers = useOffersSignedMessages(environmentId);
+  const canRead = useAtomValue(identityEnvironment.getConfirmPayload.permissionAtom(environmentId));
+  const canOperate = useAtomValue(identityEnvironment.confirmMessage.permissionAtom(environmentId));
+  const roster = useEnvironmentRoster(environmentId);
+  const state = useMobileSigningKeysState();
+  const outbox = useThreadOutboxMessages();
+  const workspace = useAtomValue(
+    environmentThreadShells.threadWorkspaceAtom(scopeThreadRef(environmentId, threadId)),
+  );
+  const family = useEnvironmentQuery(
+    workspace ? null : threadFamilies.familyAtom(environmentId, threadId),
+  );
+  const projectId =
+    workspace?.projectId ??
+    family.data?.threads.find((thread) => thread.id === threadId)?.projectId;
+  const pending = outbox[scopedThreadKey(environmentId, threadId)]?.some(
+    (item) => item.messageId === messageId,
+  );
+  const key = projectId && trustedMobileSigningKey(state, roster, { environmentId, projectId });
+  if (!offers || !canRead || !canOperate || pending) return null;
+  if (!projectId)
+    return family.isPending ? null : (
+      <View className="gap-2 rounded-xl bg-danger/10 px-3 py-2.5">
+        <Text className="text-sm text-danger">{gt`Could not find this message’s project.`}</Text>
+        <Button label={gt`Refresh`} size="compact" onPress={family.refresh} />
+      </View>
+    );
+  if (!key) return null;
+  return (
+    <ConfirmationPreview
+      key={JSON.stringify([environmentId, threadId, messageId, projectId, key.fingerprint])}
+      target={target}
+      projectId={projectId}
+      fingerprint={key.fingerprint}
+      github={key.github}
+      onFinish={onFinish}
+    />
+  );
+}
+
+function ConfirmationPreview({
+  target,
+  projectId,
+  fingerprint,
+  github,
+  onFinish,
+}: {
+  readonly target: MobileBackSignTarget;
+  readonly projectId: ProjectId;
+  readonly fingerprint: string;
+  readonly github: string;
+  readonly onFinish: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const registry = useContext(RegistryContext);
+  const getConfirmPayload = useAtomCommand(identityEnvironment.getConfirmPayload, {
+    reportFailure: false,
+  });
+  const confirmMessage = useAtomCommand(identityEnvironment.confirmMessage, {
+    reportFailure: false,
+  });
+  const [review, setReview] = useState<Awaited<ReturnType<typeof prepareBackSigning>> | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [signing, setSigning] = useState(false);
+  const { environmentId, threadId, messageId, text, sentAt, attachmentCount } = target;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The open sheet requests the host's stored file hashes and cancels the read when dismissed.
+  useEffect(() => {
+    const controller = new AbortController();
+    void prepareBackSigning(
+      {
+        environmentId,
+        threadId,
+        messageId,
+        text,
+        sentAt,
+        attachmentCount,
+        getConfirmPayload: (args) =>
+          runAtomCommand(registry, identityEnvironment.getConfirmPayload, args, {
+            signal: controller.signal,
+            reportFailure: false,
+          }),
+      },
+      m,
+    ).then((result) => {
+      if (!controller.signal.aborted) setReview(result);
+    });
+    return () => controller.abort();
+  }, [registry, environmentId, threadId, messageId, text, sentAt, attachmentCount, m]);
+
+  if (!review)
+    return (
+      <Text className="text-sm text-foreground-muted">
+        <T>Loading message…</T>
+      </Text>
+    );
+  const error =
+    failure ??
+    (!review.ok
+      ? review.message
+      : !validateConfirmPayload(target, review.payload).ok
+        ? gt`This message changed.`
+        : null);
+  if (error || !review.ok)
+    return (
+      <View className="gap-2 rounded-xl bg-danger/10 px-3 py-2.5">
+        <Text className="text-sm text-danger">{error}</Text>
+        <Button
+          label={gt`Refresh`}
+          size="compact"
+          onPress={() => {
+            registry.refresh(environmentThreads.stateAtom(environmentId, threadId));
+            onFinish();
+          }}
+        />
+      </View>
+    );
+  const preview = review.payload;
+  const sign = async () => {
+    if (signing) return;
+    setSigning(true);
+    const result = await confirmMobileMessage(
+      {
+        ...target,
+        projectId,
+        fingerprint,
+        preview,
+        getConfirmPayload,
+        confirmMessage,
+        readRoster: (id) => registry.get(environmentRosterAtom(id)),
+      },
+      m,
+    );
+    setSigning(false);
+    if (result.ok) {
+      onFinish();
+      return;
+    }
+    setFailure(
+      result.reason === "stale" || result.reason === "ineligible"
+        ? gt`This message changed or can no longer be signed.`
+        : result.message,
+    );
+  };
+  return (
+    <View className="gap-3">
+      {preview.files.map((file) => (
+        <View key={`${file.sha256}:${file.name}`} className="gap-1">
+          <Text className="font-t3-medium text-sm">{file.name}</Text>
+          <Text selectable className="font-mono text-xs text-foreground-secondary">
+            {gt`SHA-256 ${{ hash: file.sha256 }}`}
+          </Text>
+        </View>
+      ))}
+      <Text className="text-sm text-foreground-secondary">{gt`Sign as @${{ github }}`}</Text>
+      <Button
+        label={gt`Sign this`}
+        tone="primary"
+        fullWidth
+        loading={signing}
+        onPress={() => void sign()}
+      />
+    </View>
+  );
+}
+
 export function ProofDetailsSheet({
+  backSignTarget,
+  onRefresh,
   environmentId,
   display,
   createdAt,
@@ -136,6 +336,8 @@ export function ProofDetailsSheet({
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly backSignTarget?: MobileBackSignTarget | undefined;
+  readonly onRefresh?: () => void;
   readonly display: MessageStandingDisplay;
   readonly createdAt?: string | undefined;
   readonly signature?: MessageSignature | undefined;
@@ -269,6 +471,23 @@ export function ProofDetailsSheet({
           </View>
         ) : null}
 
+        {backSignTarget && !signature && display.effectiveStanding === "unsigned" ? (
+          <>
+            {backSignTarget.text ? (
+              <Text selectable className="text-base">
+                {backSignTarget.text}
+              </Text>
+            ) : null}
+            <MessageConfirmation
+              target={backSignTarget}
+              onFinish={() => {
+                onRefresh?.();
+                onClose();
+              }}
+            />
+          </>
+        ) : null}
+
         {formattedFp ? (
           <View className="gap-1">
             <Text className="text-xs text-foreground-muted">
@@ -340,6 +559,7 @@ export function ProofDetailsSheet({
 }
 
 export function MessageStandingMark({
+  backSignTarget,
   environmentId,
   createdBy,
   editedByAgent,
@@ -353,6 +573,7 @@ export function MessageStandingMark({
   answersPreview,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly backSignTarget?: MobileBackSignTarget | undefined;
   readonly createdBy: "user" | "agent";
   readonly editedByAgent?: boolean | undefined;
   readonly createdAt?: string | undefined;
@@ -396,6 +617,7 @@ export function MessageStandingMark({
       </Pressable>
       {open ? (
         <ProofDetailsSheet
+          backSignTarget={backSignTarget}
           environmentId={environmentId}
           display={display}
           createdAt={createdAt}

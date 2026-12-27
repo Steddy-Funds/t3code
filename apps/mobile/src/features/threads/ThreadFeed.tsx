@@ -93,6 +93,7 @@ import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRunt
 import {
   buildGpgBlock,
   buildSignedMessageClipboard,
+  canBackSignMessage,
   findOverriddenByMessage,
   findOverrideForMessage,
   splitUserMessageQuotes,
@@ -423,6 +424,7 @@ import { ThreadWorkflowOpening, useWorkflowOpening } from "./thread-workflow-ope
 import { useAtomCommand } from "../../state/use-atom-command";
 import { identityEnvironment } from "../../state/server";
 import { useEnvironmentOverrides, useEnvironmentRoster } from "../../state/signedMessages";
+import type { MobileBackSignTarget } from "../../identity/backSigning";
 import { MessageStandingMark } from "./MessageStandingMark";
 import { QuoteCard } from "./QuoteCard";
 import { useV2ItemSupport } from "../../state/v2-item-support";
@@ -688,6 +690,7 @@ function UserMessageCopyButton(props: {
 }
 
 function UserMessageSignedMark(props: {
+  readonly backSignTarget?: MobileBackSignTarget | undefined;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly messageId: MessageId;
@@ -710,6 +713,7 @@ function UserMessageSignedMark(props: {
   const replaces = overrides ? findOverriddenByMessage(overrides.overrides, ref) : null;
   return (
     <MessageStandingMark
+      backSignTarget={props.backSignTarget}
       environmentId={props.environmentId}
       createdBy={props.createdBy}
       editedByAgent={props.editedByAgent}
@@ -3329,6 +3333,24 @@ function renderFeedEntry(
                       />
                     ) : null}
                     <UserMessageSignedMark
+                      backSignTarget={
+                        !entry.pendingMessage &&
+                        message.id !== props.dispatchingMessageId &&
+                        message.projectedItem?.item.type === "user_message" &&
+                        message.projectedItem.item.status !== "pending" &&
+                        message.projectedItem.item.workflowScript !== true &&
+                        foldRowId === null &&
+                        canBackSignMessage(message)
+                          ? {
+                              environmentId: props.environmentId,
+                              threadId: sourceThreadId,
+                              messageId: message.id,
+                              text: message.text,
+                              sentAt: message.createdAt,
+                              attachmentCount: attachments.length,
+                            }
+                          : undefined
+                      }
                       environmentId={props.environmentId}
                       threadId={sourceThreadId}
                       messageId={message.id}

@@ -244,7 +244,7 @@ function SettingsHelp({ children, titleId }: { children: ReactNode; titleId: str
         tooltipStyle
         initialFocus={false}
         finalFocus={false}
-        className="max-w-[min(20rem,var(--available-width))] wrap-anywhere whitespace-normal [--glass-opacity:100%]"
+        className="max-w-[min(20rem,calc(100vw-1rem))] wrap-anywhere whitespace-normal [--glass-opacity:100%]"
       >
         <div className="max-h-[calc(var(--available-height)-1rem)] overflow-y-auto">
           {open ? description : null}

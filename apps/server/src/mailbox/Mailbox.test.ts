@@ -955,6 +955,26 @@ describe("a reply that waits at the mailbox", () => {
       }).pipe(Effect.provide(layerMachine)),
   );
 
+  it.effect("keeps the place of an open mail when Undo beats Bring back now", () =>
+    Effect.gen(function* () {
+      const { mailbox, arrivals } = yield* withOpenMail;
+      const original = yield* mailbox.get({ mailId });
+      yield* arrivals.writeBack(later("waiting"));
+      yield* mailbox.reply(answer);
+      yield* TestClock.adjust("2 seconds");
+      yield* mailbox.undo(undone("answer"));
+      yield* mailbox.delay({
+        mailIds: [mailId],
+        until: null,
+        waitingReplyId: messageIdOf("waiting"),
+      });
+      const detail = yield* mailbox.get({ mailId });
+      assert.strictEqual(detail.messages.at(-1)?.id, messageIdOf("waiting"));
+      assert.strictEqual(detail.queuedAt, original.queuedAt);
+      assert.strictEqual(yield* queued, 1);
+    }).pipe(Effect.provide(layerMachine)),
+  );
+
   it.effect("only brings back the current reply early, even after Done", () =>
     Effect.gen(function* () {
       const { mailbox, arrivals } = yield* started;

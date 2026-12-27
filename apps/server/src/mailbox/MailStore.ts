@@ -575,14 +575,15 @@ const make = Effect.gen(function* () {
       yield* insertMessage(record.id, message, yield* jsonOf.agentMessage(message), null);
       const said: AgentSaid = { by: "agent", message };
       const quiet = standing.state === "closed" || standing.state === "held";
+      const broughtBack = options?.announces === false;
       const requeue =
         standing.state === "open" &&
         (record.standing.state !== "open" ||
-          (deliverAt !== undefined && record.stored.state !== "delayed"));
+          (!broughtBack && deliverAt !== undefined && record.stored.state !== "delayed"));
       const updated = yield* update(
         { ...record, said: [...record.said, said] },
         {
-          standing: requeue ? { ...standing, broughtBack: options?.announces === false } : standing,
+          standing: requeue ? { ...standing, broughtBack } : standing,
           waitingReply: null,
           ...(quiet ? {} : { opened: false }),
           ...(requeue ? { queuedAt: now } : {}),

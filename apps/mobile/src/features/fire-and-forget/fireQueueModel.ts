@@ -93,7 +93,7 @@ export function fireQueueFailure(
   return {
     ...item,
     status: "failed",
-    error: errorDisplayMessage(error, resolve) ?? resolve(msg("Could not send note.")),
+    error: errorDisplayMessage(error, resolve) ?? resolve(msg("Could not send the note.")),
   };
 }
 

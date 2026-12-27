@@ -311,7 +311,13 @@ export function SettingsVoiceRouteScreen() {
         AsyncResult.isSuccess(preferences) &&
         !preferences.waiting &&
         (environments.length > 0 || fireEnvironmentId !== null) ? (
-          <SettingsSection>
+          <SettingsSection
+            footer={
+              fireEnvironmentId
+                ? gt`If this machine is offline, new notes go to another connected machine.`
+                : undefined
+            }
+          >
             <Menu
               actions={fireChoices.map(({ id, title, value }) => ({
                 id,

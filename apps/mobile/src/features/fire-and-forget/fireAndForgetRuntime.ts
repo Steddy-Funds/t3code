@@ -174,7 +174,7 @@ export async function enqueueFireVoiceNote(input: {
   showFireToast({
     message: online ? m(msg("Voice note queued")) : m(msg("Saved voice note offline")),
     description: online
-      ? m(msg("Transcribing with best model and sending."))
+      ? m(msg("Transcribing with the best available model."))
       : m(msg("Stored on device. Will send when back online.")),
     tone: online ? "default" : "warning",
   });
@@ -262,7 +262,7 @@ async function sendToScratch(environmentId: EnvironmentId, input: FireInput) {
   });
   if (!modelSelection) {
     const m = await getMessages();
-    throw new Error(m(msg("No available model on connected environment.")));
+    throw new Error(m(msg("No model is available on this machine.")));
   }
 
   await enqueueThreadOutboxMessage({
@@ -312,7 +312,7 @@ async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) 
   try {
     if (!item.text && item.audioFileName) {
       const audioUri = await getFireAudioUri(item.audioFileName);
-      if (!audioUri) throw new Error(m(msg("Audio file is missing on device.")));
+      if (!audioUri) throw new Error(m(msg("The recording is missing from this device.")));
       const transcription = await transcribeFireAudio(audioUri, initial.environmentId);
       working = {
         ...item,

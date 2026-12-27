@@ -13,6 +13,7 @@ import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { Toast } from "../../components/ui/Toast";
+import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-registry";
 import {
   acquireAudioSession,
   activateAudioSession,
@@ -235,7 +236,7 @@ function FireVoiceRecorderModal() {
     void handleSaveRecording();
   });
 
-  const micDeniedMessage = gt`Microphone access is off. Allow microphone in iOS Settings, or type a note below.`;
+  const micDeniedMessage = gt`Microphone access is off. Allow it in Settings or type a note.`;
   const startFailedMessage = gt`Could not start recording.`;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- manages native AudioRecorder lifecycle while the voice-note modal is mounted
@@ -304,7 +305,7 @@ function FireVoiceRecorderModal() {
         style={{ paddingBottom: Math.max(insets.bottom, 20) + 12 }}
       >
         <View className="rounded-3xl border border-border bg-card p-5 shadow-xl">
-          <View className="flex-row items-center justify-between">
+          <View className="flex-row flex-wrap items-center justify-between gap-2">
             <View className="flex-row items-center gap-2">
               <View className="size-2.5 rounded-full bg-danger" />
               <AppText className="font-t3-bold text-base text-foreground">
@@ -328,10 +329,10 @@ function FireVoiceRecorderModal() {
                 className="min-h-[96px] rounded-2xl border border-border bg-screen p-3 text-base text-foreground"
                 textAlignVertical="top"
               />
-              <View className="flex-row items-center justify-between gap-3">
+              <View className="flex-row flex-wrap items-center justify-between gap-3">
                 <Button label={gt`Cancel`} tone="secondary" onPress={() => void handleCancel()} />
                 <Button
-                  label={isOnline ? gt`Fire` : gt`Save offline`}
+                  label={isOnline ? gt({ context: "verb, send a note" })`Fire` : gt`Save offline`}
                   icon="arrow.up.circle"
                   tone="primary"
                   disabled={typedText.trim().length === 0}
@@ -342,7 +343,7 @@ function FireVoiceRecorderModal() {
           ) : phase === "error" ? (
             <View className="mt-4 gap-3">
               <AppText className="text-sm text-danger-foreground">{errorText}</AppText>
-              <View className="flex-row items-center justify-between gap-3">
+              <View className="flex-row flex-wrap items-center justify-between gap-3">
                 <Button
                   label={unsaved ? gt`Discard` : gt`Close`}
                   tone="secondary"
@@ -373,10 +374,10 @@ function FireVoiceRecorderModal() {
                 {phase === "saving"
                   ? gt`Saving voice note…`
                   : isOnline
-                    ? gt`High-quality audio · transcribes on your computer or cloud model`
+                    ? gt`The best available model transcribes your voice note.`
                     : gt`No network needed · stored on device until you reconnect`}
               </AppText>
-              <View className="mt-2 w-full flex-row items-center justify-between gap-2">
+              <View className="mt-2 w-full flex-row flex-wrap items-center justify-between gap-2">
                 <Button
                   label={gt`Cancel`}
                   size="compact"
@@ -385,14 +386,14 @@ function FireVoiceRecorderModal() {
                   onPress={() => void handleCancel()}
                 />
                 <Button
-                  label={gt`Type`}
+                  label={gt({ context: "verb, switch to typing" })`Type`}
                   size="compact"
                   tone="text"
                   disabled={phase === "saving"}
                   onPress={() => void switchToTyping()}
                 />
                 <Button
-                  label={isOnline ? gt`Fire` : gt`Save offline`}
+                  label={isOnline ? gt({ context: "verb, send a note" })`Fire` : gt`Save offline`}
                   icon="arrow.up.circle"
                   tone="primary"
                   loading={phase === "saving"}
@@ -416,6 +417,7 @@ function FireQueueSheetModal(props: {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const { targets, preferred, ready } = useAtomValue(fireTargetsAtom);
+  const labels = useSavedEnvironmentLabels();
 
   return (
     <Modal visible={props.visible} transparent animationType="slide" onRequestClose={props.onClose}>
@@ -426,7 +428,7 @@ function FireQueueSheetModal(props: {
         >
           <View className="mb-3 flex-row items-center justify-between">
             <AppText className="flex-1 font-t3-bold text-lg text-foreground">
-              {gt`Pending fire-and-forget`}
+              {gt`Pending notes`}
             </AppText>
             <Pressable
               accessibilityRole="button"
@@ -440,6 +442,7 @@ function FireQueueSheetModal(props: {
 
           <ScrollView className="max-h-[380px]" contentContainerClassName="gap-2.5 pb-4">
             {props.items.map((item) => {
+              const machine = item.target && labels.get(item.target.environmentId);
               const online = item.target
                 ? targets.some(
                     (target) =>
@@ -450,7 +453,7 @@ function FireQueueSheetModal(props: {
                   targets.some(({ environmentId }) => !preferred || environmentId === preferred);
               return (
                 <View key={item.id} className="rounded-2xl border border-border bg-screen p-3.5">
-                  <View className="flex-row items-center justify-between gap-2">
+                  <View className="flex-row flex-wrap items-center justify-between gap-2">
                     <View className="flex-row items-center gap-2">
                       <SymbolView
                         name={item.audioFileName ? "waveform" : "arrow.up.circle"}
@@ -465,18 +468,20 @@ function FireQueueSheetModal(props: {
                             : gt`Note`}
                       </AppText>
                     </View>
-                    <AppText className="text-xs text-foreground-muted">
+                    <AppText className="shrink text-xs text-foreground-muted">
                       {item.status === "transcribing"
                         ? gt`Transcribing…`
                         : item.status === "sending"
                           ? gt`Sending…`
                           : item.status === "failed"
                             ? gt`Failed`
-                            : item.target
-                              ? gt`Awaiting confirmation`
-                              : online
-                                ? gt`Queued`
-                                : gt`Saved offline`}
+                            : !online
+                              ? machine
+                                ? gt`Waiting for ${{ title: machine }}`
+                                : gt`Saved offline`
+                              : item.target
+                                ? gt`Awaiting confirmation`
+                                : gt`Queued`}
                     </AppText>
                   </View>
 

@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { mSource, msg } from "gt-react";
 import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
-import { DRAFT_RESUME_WINDOW_MS } from "../drafts/model";
+import { DRAFT_RESUME_WINDOW_MS, isDraftWorthKeeping } from "../drafts/model";
 import {
   FIRE_DATABASE,
   fireDatabase,
@@ -320,12 +320,15 @@ export function createFireEntries(name = FIRE_DATABASE) {
             };
           }
           const next = edited(row, { recording, recordingDurationMs: duration });
+          const priorWasSilent =
+            row.recording?.inserted !== undefined && row.recording.inserted.trim().length === 0;
           return {
             ...next,
             recording: { id: takeId, at, grantId },
-            previousRecordings: row.entry.recording
-              ? [...(row.previousRecordings ?? []), row.entry.recording]
-              : row.previousRecordings,
+            previousRecordings:
+              row.entry.recording && !priorWasSilent
+                ? [...(row.previousRecordings ?? []), row.entry.recording]
+                : row.previousRecordings,
             ...(firedAt ? { order: row.order ?? order, editing: false, resumable: false } : {}),
             entry: {
               ...withoutErrors(next.entry),
@@ -471,7 +474,12 @@ export function createFireEntries(name = FIRE_DATABASE) {
     ) {
       const captures: Array<{ id: DesktopSnapShotId; pending: boolean }> = [];
       await change(id, (row) => {
-        if (row.entry.deletedAt || row.order !== undefined || row.entry.state === "sending") {
+        if (
+          row.entry.deletedAt ||
+          row.order !== undefined ||
+          row.entry.state === "sending" ||
+          isDraftWorthKeeping(row.entry, row)
+        ) {
           return row;
         }
         for (const picture of row.entry.pictures) {

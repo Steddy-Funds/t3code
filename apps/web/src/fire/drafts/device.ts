@@ -1,3 +1,4 @@
+import { randomUUID } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentPresentations } from "~/state/presentation";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
@@ -38,20 +39,18 @@ function writeStoredDeviceName(name: string): void {
 }
 
 export function resolveFireDeviceName(): string {
-  const localId = appAtomRegistry.get(localEnvironmentIdAtom);
-  if (localId) {
-    const label = appAtomRegistry
-      .get(environmentPresentations.presentationsAtom)
-      .get(localId)
-      ?.entry.target.label.trim();
-    if (label) {
-      writeStoredDeviceName(label);
-      return label;
-    }
-  }
   const stored = readStoredDeviceName();
   if (stored) return stored;
-  const fallback = fallbackDeviceName();
-  writeStoredDeviceName(fallback);
-  return fallback;
+  const localId = appAtomRegistry.get(localEnvironmentIdAtom);
+  const localLabel = localId
+    ? appAtomRegistry
+        .get(environmentPresentations.presentationsAtom)
+        .get(localId)
+        ?.entry.target.label.trim()
+    : undefined;
+  const base = localLabel || fallbackDeviceName();
+  const suffix = randomUUID().slice(0, 4);
+  const unique = `${base} (${suffix})`;
+  writeStoredDeviceName(unique);
+  return unique;
 }

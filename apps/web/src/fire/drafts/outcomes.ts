@@ -7,7 +7,12 @@ const OUTCOME_RETENTION_MS = 30 * 24 * 60 * 60_000;
 export type FireReminderStaleReason = "edited" | "already_fired" | "deleted" | "gone" | "no_words";
 
 export type FireReminderOutcome =
-  | { readonly status: "fired"; readonly at: string; readonly threadId?: ThreadId }
+  | {
+      readonly status: "fired";
+      readonly at: string;
+      readonly threadId?: ThreadId;
+      readonly draftId?: string;
+    }
   | { readonly status: "opened"; readonly at: string }
   | { readonly status: "kept"; readonly at: string }
   | { readonly status: "deleted"; readonly at: string }
@@ -22,6 +27,7 @@ interface StoredOutcomes {
   readonly byQuestion: Readonly<Record<string, FireReminderOutcome>>;
   readonly handled: Readonly<Record<string, string>>;
   readonly processedRevisions: Readonly<Record<string, number>>;
+  readonly closedWatermarkAt?: string;
 }
 
 const EMPTY_STORE: StoredOutcomes = {
@@ -107,7 +113,14 @@ function readStore(): StoredOutcomes {
         if (typeof value === "number" && Number.isInteger(value)) processedRevisions[key] = value;
       }
     }
-    cachedStore = { byQuestion, handled, processedRevisions };
+    const closedWatermarkAt =
+      typeof obj.closedWatermarkAt === "string" ? obj.closedWatermarkAt : undefined;
+    cachedStore = {
+      byQuestion,
+      handled,
+      processedRevisions,
+      ...(closedWatermarkAt !== undefined ? { closedWatermarkAt } : {}),
+    };
     return cachedStore;
   } catch {
     cachedStore = EMPTY_STORE;
@@ -131,6 +144,7 @@ function writeStore(next: StoredOutcomes) {
     byQuestion,
     handled,
     processedRevisions: next.processedRevisions,
+    ...(next.closedWatermarkAt !== undefined ? { closedWatermarkAt: next.closedWatermarkAt } : {}),
   };
   const serialized = JSON.stringify(pruned);
   cachedRaw = serialized;
@@ -201,6 +215,19 @@ export function markProcessedReminderMailRevision(mailId: MailId, revision: numb
       ...current.processedRevisions,
       [mailId]: revision,
     },
+  });
+}
+
+export function readClosedReminderWatermarkAt(): string | undefined {
+  return readStore().closedWatermarkAt;
+}
+
+export function writeClosedReminderWatermarkAt(closedAt: string): void {
+  const current = readStore();
+  if (current.closedWatermarkAt === closedAt) return;
+  writeStore({
+    ...current,
+    closedWatermarkAt: closedAt,
   });
 }
 

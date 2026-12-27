@@ -37,11 +37,12 @@ function isHeadBlocking(head: FireRecord) {
   );
 }
 
-export function useFireNotices() {
+export function useFireNotices(openEntryId?: string) {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
   const visible = useRef(new Map<string, string>());
+  const openId = useRef<string | undefined>(openEntryId);
   const onError = useStableCallback((error: unknown) => {
     toastManager.add({
       id: "fire:local-error",
@@ -142,13 +143,17 @@ export function useFireNotices() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish only transitions from the durable outbox to the shared toast manager
   useEffect(() => {
+    openId.current = openEntryId;
     const shown = visible.current;
-    return fireEntries.subscribe(() => {
+    const sync = () => {
       const records = fireEntries.records();
       const current = new Set<string>();
       for (const row of records) {
         const { entry } = row;
         if (entry.deletedAt || (!isQueued(row) && entry.state !== "untranscribed")) continue;
+        if (!isQueued(row) && entry.state === "untranscribed" && entry.id === openId.current) {
+          continue;
+        }
         const owned = isQueued(row)
           ? isLocallyFiredThread(entry.input.threadId)
           : fireEntries.isLocalRecording(entry.id);
@@ -179,7 +184,9 @@ export function useFireNotices() {
           toastManager.close(id);
         shown.delete(id);
       }
-    });
-  }, [show]);
+    };
+    sync();
+    return fireEntries.subscribe(sync);
+  }, [openEntryId, show]);
   return { onError, onWaiting };
 }

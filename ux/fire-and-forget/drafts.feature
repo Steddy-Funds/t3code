@@ -8,6 +8,7 @@ Feature: Stop, and go on later
   Code: apps/web/src/fire/box/FireBox.tsx
   Code: apps/web/src/fire/box/FireSession.tsx
   Code: apps/web/src/fire/box/FireSurface.tsx
+  Code: apps/web/src/fire/box/notices.ts
   Code: apps/web/src/fire/drafts/DraftsSection.tsx
   Code: apps/web/src/fire/drafts/drafts.browser.test.tsx
   Code: apps/web/src/fire/drafts/drafts.logic.test.ts

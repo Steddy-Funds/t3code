@@ -7,6 +7,7 @@ import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   FireError,
+  type FireRemindDraft,
   type FireRemindInput,
   type MailClosedPage,
   type MailDetail,
@@ -42,8 +43,10 @@ import {
 import {
   hasHandledReminderAnswer,
   markProcessedReminderMailRevision,
+  readClosedReminderWatermarkAt,
   readProcessedReminderMailRevision,
   recordFireReminderOutcome,
+  writeClosedReminderWatermarkAt,
 } from "./outcomes";
 import {
   formatLocalDay,
@@ -55,17 +58,44 @@ import {
 
 export const FIRE_REMINDER_SYNC_STORAGE_KEY = "t3:fire:reminder-sync";
 
-const MAX_CLOSED_MAIL_PAGES = 5;
+const MAX_CLOSED_MAIL_PAGES = 50;
 const MAX_ANSWER_LOOKBACK_MS = 14 * 24 * 60 * 60_000;
+const CLOSED_WATERMARK_OVERLAP_MS = 60_000;
+const ORPHAN_EMPTY_DRAFT_AGE_MS = 24 * 60 * 60_000;
+const DRAFT_SYNC_DEBOUNCE_MS = 2_000;
+const TRANSIENT_RETRY_MS = 60_000;
 const isFireError = Schema.is(FireError);
 
-interface StoredReminderSync {
+interface StoredSlot {
   readonly environmentId: EnvironmentId;
   readonly device: string;
   readonly day: string;
   readonly at: string;
+}
+
+interface StoredReminderSync extends StoredSlot {
   readonly payloadHash: string;
   readonly sentDay?: string;
+  readonly pendingSlot?: StoredSlot;
+}
+
+function parseSlot(raw: unknown): StoredSlot | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const item = raw as Partial<Record<keyof StoredSlot, unknown>>;
+  if (
+    typeof item.environmentId !== "string" ||
+    typeof item.device !== "string" ||
+    typeof item.day !== "string" ||
+    typeof item.at !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    environmentId: item.environmentId as EnvironmentId,
+    device: item.device,
+    day: item.day,
+    at: item.at,
+  };
 }
 
 function readStoredSync(): StoredReminderSync | null {
@@ -76,24 +106,16 @@ function readStoredSync(): StoredReminderSync | null {
         : null;
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return null;
+    const base = parseSlot(parsed);
+    if (!base) return null;
     const item = parsed as Partial<Record<keyof StoredReminderSync, unknown>>;
-    if (
-      typeof item.environmentId !== "string" ||
-      typeof item.device !== "string" ||
-      typeof item.day !== "string" ||
-      typeof item.at !== "string" ||
-      typeof item.payloadHash !== "string"
-    ) {
-      return null;
-    }
+    if (typeof item.payloadHash !== "string") return null;
+    const pendingSlot = parseSlot(item.pendingSlot);
     return {
-      environmentId: item.environmentId as EnvironmentId,
-      device: item.device,
-      day: item.day,
-      at: item.at,
+      ...base,
       payloadHash: item.payloadHash,
       ...(typeof item.sentDay === "string" ? { sentDay: item.sentDay } : {}),
+      ...(pendingSlot !== undefined ? { pendingSlot } : {}),
     };
   } catch {
     return null;
@@ -108,6 +130,31 @@ function writeStoredSync(value: StoredReminderSync | null): void {
   } catch {
     return;
   }
+}
+
+function slotsMatch(left: StoredSlot, right: StoredSlot): boolean {
+  return (
+    left.environmentId === right.environmentId &&
+    left.device === right.device &&
+    left.day === right.day &&
+    left.at === right.at
+  );
+}
+
+function reminderPayloadFingerprint(
+  environmentId: EnvironmentId,
+  device: string,
+  day: string,
+  at: string,
+  drafts: readonly FireRemindDraft[],
+): string {
+  return JSON.stringify([
+    environmentId,
+    device,
+    day,
+    at,
+    drafts.map((draft) => [draft.id, draft.rev, draft.pictures, draft.apps.length]),
+  ]);
 }
 
 function resolveReminderEnvironmentId(): EnvironmentId | null {
@@ -128,12 +175,30 @@ function resolveReminderEnvironmentId(): EnvironmentId | null {
   return null;
 }
 
-function isUnavailableRemindError(error: unknown): boolean {
-  if (isFireError(error) && error.reason === "unavailable") return true;
-  if (error instanceof Error && /no mailbox|unavailable|not supported/i.test(error.message)) {
-    return true;
+function classifyRemindError(error: unknown): "no_mailbox" | "transient" | "other" {
+  if (isFireError(error) && error.reason === "unavailable") {
+    return /no mailbox|not supported/i.test(error.detail) ? "no_mailbox" : "transient";
   }
-  return false;
+  if (error instanceof Error) {
+    if (/no mailbox|not supported/i.test(error.message)) return "no_mailbox";
+    if (/unavailable|network|disconnect|timeout|socket|transport/i.test(error.message)) {
+      return "transient";
+    }
+  }
+  return "other";
+}
+
+function isUnavailableRemindError(error: unknown): boolean {
+  const kind = classifyRemindError(error);
+  return kind === "no_mailbox" || kind === "transient";
+}
+
+function closedTimeMs(mail: MailSummary): number {
+  if (mail.status.state === "closed") {
+    const closed = Date.parse(mail.status.closedAt);
+    if (Number.isFinite(closed)) return closed;
+  }
+  return Date.parse(mail.queuedAt ?? mail.sentAt);
 }
 
 export interface FireDraftsLifecycleDependencies {
@@ -244,13 +309,15 @@ export async function sweepDraftEntries(options: {
       }
       continue;
     }
-    if (
-      isDraftEntry(entry, row) &&
-      entry.closedAt !== undefined &&
-      !isOpen(entry.id) &&
-      !isDraftWorthKeeping(entry, row)
-    ) {
-      toDiscard.push(entry.id);
+    if (isDraftEntry(entry, row) && !isOpen(entry.id) && !isDraftWorthKeeping(entry, row)) {
+      if (entry.closedAt !== undefined) {
+        toDiscard.push(entry.id);
+      } else {
+        const updatedMs = Date.parse(entry.updatedAt);
+        if (Number.isFinite(updatedMs) && now - updatedMs >= ORPHAN_EMPTY_DRAFT_AGE_MS) {
+          toDiscard.push(entry.id);
+        }
+      }
     }
   }
   for (const id of toPurge) {
@@ -293,33 +360,63 @@ export async function syncFireRemindersOnce(options: {
   const slot = nextReminderSlot(now, reminderAt, sentDay === todayDay ? todayDay : null);
   const recordMap = new Map(entries.records().map((row) => [row.entry.id, row] as const));
   const drafts = eligibleReminderDrafts(entries.all(), recordMap);
+  let retryAt: number | null = null;
+  const combineWake = (a: number | null, b: number | null): number | null =>
+    a === null ? b : b === null ? a : Math.min(a, b);
 
-  const safeSend = async (targetEnv: EnvironmentId, input: FireRemindInput): Promise<boolean> => {
+  const safeSend = async (
+    targetEnv: EnvironmentId,
+    input: FireRemindInput,
+  ): Promise<"ok" | "no_mailbox" | "transient"> => {
     try {
       await sendRemind(targetEnv, input);
-      return true;
+      return "ok";
     } catch (error) {
-      if (isUnavailableRemindError(error)) return false;
+      const kind = classifyRemindError(error);
+      if (kind === "no_mailbox") return "no_mailbox";
+      if (kind === "transient") {
+        retryAt = combineWake(retryAt, now + TRANSIENT_RETRY_MS);
+        return "transient";
+      }
       throw error;
     }
   };
+
+  const targetSlot: StoredSlot | null = slot
+    ? { environmentId, device, day: slot.day, at: slot.at }
+    : null;
+
+  const withdrawCandidate = async (candidate: StoredSlot): Promise<boolean> => {
+    if (Date.parse(candidate.at) <= now) return true;
+    const outcome = await safeSend(candidate.environmentId, {
+      device: candidate.device,
+      day: candidate.day,
+      at: candidate.at,
+      drafts: [],
+    });
+    return outcome === "ok" || outcome === "no_mailbox";
+  };
+
+  if (
+    stored?.pendingSlot &&
+    (targetSlot === null || drafts.length === 0 || !slotsMatch(stored.pendingSlot, targetSlot))
+  ) {
+    const cleared = await withdrawCandidate(stored.pendingSlot);
+    if (cleared) {
+      const { pendingSlot: _dropped, ...rest } = stored;
+      stored = rest;
+      writeStoredSync(stored);
+    }
+  }
 
   if (
     stored &&
     stored.payloadHash !== "empty" &&
     Date.parse(stored.at) > now &&
-    (slot === null ||
-      stored.day !== slot.day ||
-      stored.device !== device ||
-      stored.environmentId !== environmentId)
+    (targetSlot === null || !slotsMatch(stored, targetSlot))
   ) {
-    const withdrew = await safeSend(stored.environmentId, {
-      device: stored.device,
-      day: stored.day,
-      at: stored.at,
-      drafts: [],
-    });
-    if (withdrew) {
+    const cleared = await withdrawCandidate(stored);
+    if (cleared) {
       stored = {
         ...stored,
         payloadHash: "empty",
@@ -329,25 +426,23 @@ export async function syncFireRemindersOnce(options: {
     }
   }
 
-  if (slot === null) {
-    return { nextWakeAt: null };
+  if (slot === null || targetSlot === null) {
+    return { nextWakeAt: retryAt };
   }
 
   if (drafts.length === 0) {
-    if (
-      stored &&
-      stored.environmentId === environmentId &&
-      stored.device === device &&
-      stored.day === slot.day &&
-      stored.payloadHash !== "empty"
-    ) {
-      const withdrew = await safeSend(environmentId, {
+    const needsWithdraw =
+      stored !== null &&
+      ((stored.payloadHash !== "empty" && slotsMatch(stored, targetSlot)) ||
+        (stored.pendingSlot !== undefined && slotsMatch(stored.pendingSlot, targetSlot)));
+    if (needsWithdraw) {
+      const outcome = await safeSend(environmentId, {
         device,
         day: slot.day,
         at: slot.at,
         drafts: [],
       });
-      if (withdrew) {
+      if (outcome === "ok" || outcome === "no_mailbox") {
         writeStoredSync({
           environmentId,
           device,
@@ -358,20 +453,31 @@ export async function syncFireRemindersOnce(options: {
         });
       }
     }
-    return { nextWakeAt: slot.atMs };
+    return { nextWakeAt: combineWake(slot.atMs, retryAt) };
   }
 
-  const payloadHash = JSON.stringify([environmentId, device, slot.day, slot.at, drafts]);
-  if (stored?.payloadHash === payloadHash) {
-    return { nextWakeAt: slot.atMs };
+  const payloadHash = reminderPayloadFingerprint(environmentId, device, slot.day, slot.at, drafts);
+  if (stored?.payloadHash === payloadHash && !stored.pendingSlot) {
+    return { nextWakeAt: combineWake(slot.atMs, retryAt) };
   }
-  const ok = await safeSend(environmentId, {
+
+  writeStoredSync({
+    environmentId: stored?.environmentId ?? environmentId,
+    device: stored?.device ?? device,
+    day: stored?.day ?? slot.day,
+    at: stored?.at ?? slot.at,
+    payloadHash: stored?.payloadHash ?? "empty",
+    ...(sentDay ? { sentDay } : {}),
+    pendingSlot: targetSlot,
+  });
+
+  const outcome = await safeSend(environmentId, {
     device,
     day: slot.day,
     at: slot.at,
     drafts,
   });
-  if (ok) {
+  if (outcome === "ok") {
     writeStoredSync({
       environmentId,
       device,
@@ -380,8 +486,14 @@ export async function syncFireRemindersOnce(options: {
       payloadHash,
       ...(sentDay ? { sentDay } : {}),
     });
+  } else if (outcome === "no_mailbox") {
+    const latest = readStoredSync();
+    if (latest) {
+      const { pendingSlot: _dropped, ...rest } = latest;
+      writeStoredSync(rest);
+    }
   }
-  return { nextWakeAt: slot.atMs };
+  return { nextWakeAt: combineWake(slot.atMs, retryAt) };
 }
 
 export async function processFireReminderAnswersOnce(options: {
@@ -395,14 +507,35 @@ export async function processFireReminderAnswersOnce(options: {
   ) => Promise<MailClosedPage | null>;
   readonly fetchMail: (environmentId: EnvironmentId, mailId: MailId) => Promise<MailDetail | null>;
   readonly openDraft: (entryId: string) => void;
+  readonly isOpen?: (entryId: string) => boolean;
   readonly now: number;
-}): Promise<{ readonly nextCheckAt: number | null; readonly sawTodayReminder: boolean }> {
-  const { entries, device, environmentId, liveMails, fetchClosedMails, fetchMail, openDraft, now } =
-    options;
+}): Promise<{
+  readonly nextCheckAt: number | null;
+  readonly sawTodayReminder: boolean;
+  readonly hasDeferredOpenDraft: boolean;
+}> {
+  const {
+    entries,
+    device,
+    environmentId,
+    liveMails,
+    fetchClosedMails,
+    fetchMail,
+    openDraft,
+    isOpen = () => false,
+    now,
+  } = options;
   const todayDay = formatLocalDay(new Date(now));
   const lookbackCutoff = now - MAX_ANSWER_LOOKBACK_MS;
+  const watermarkRaw = readClosedReminderWatermarkAt();
+  const watermarkMs = watermarkRaw ? Date.parse(watermarkRaw) : Number.NaN;
+  const closedCutoff = Number.isFinite(watermarkMs)
+    ? Math.max(lookbackCutoff, watermarkMs - CLOSED_WATERMARK_OVERLAP_MS)
+    : lookbackCutoff;
+
   let nextCheckAt: number | null = null;
   let sawTodayReminder = false;
+  let hasDeferredOpenDraft = false;
 
   const candidates = new Map<MailId, MailSummary>();
   const todayCandidates = new Map<MailId, MailSummary>();
@@ -425,32 +558,51 @@ export async function processFireReminderAnswersOnce(options: {
   }
 
   let cursor: string | undefined;
+  let newestClosedAt: string | undefined;
+  let scanComplete = true;
   for (let pageIndex = 0; pageIndex < MAX_CLOSED_MAIL_PAGES; pageIndex += 1) {
     const page = await fetchClosedMails(environmentId, cursor);
-    if (!page || page.mails.length === 0) break;
-    let reachedOld = false;
+    if (!page) {
+      scanComplete = false;
+      break;
+    }
+    if (page.mails.length === 0) break;
+    let reachedCutoff = false;
     for (const mail of page.mails) {
-      const mailTime = Date.parse(mail.queuedAt ?? mail.sentAt);
-      if (Number.isFinite(mailTime) && mailTime < lookbackCutoff) {
-        reachedOld = true;
+      if (newestClosedAt === undefined && mail.status.state === "closed") {
+        newestClosedAt = mail.status.closedAt;
+      }
+      const closedMs = closedTimeMs(mail);
+      if (Number.isFinite(closedMs) && closedMs < closedCutoff) {
+        reachedCutoff = true;
       }
       if (!isFireReminderMail(mail)) continue;
-      if (Number.isFinite(mailTime) && formatLocalDay(new Date(mailTime)) === todayDay) {
+      const queuedMs = Date.parse(mail.queuedAt ?? mail.sentAt);
+      if (Number.isFinite(queuedMs) && formatLocalDay(new Date(queuedMs)) === todayDay) {
         todayCandidates.set(mail.id, mail);
       }
       if (mail.status.state === "closed" && mail.status.outcome === "answered") {
         candidates.set(mail.id, mail);
       }
     }
-    if (reachedOld || !page.nextCursor) break;
+    if (reachedCutoff || !page.nextCursor) break;
     cursor = page.nextCursor;
+    if (pageIndex === MAX_CLOSED_MAIL_PAGES - 1) {
+      scanComplete = false;
+    }
   }
 
   const mailBelongsToDevice = (detail: MailDetail): boolean =>
     detail.messages.some(
       (message) =>
         message.by === "agent" &&
-        (message.questions?.some((q) => parseFireReminderQuestionId(q.id)?.device === device) ??
+        (message.questions?.some((q) => {
+          const parsed = parseFireReminderQuestionId(q.id);
+          return (
+            parsed !== null &&
+            (parsed.device === device || entries.record(parsed.draftId) !== undefined)
+          );
+        }) ??
           false),
     );
 
@@ -464,16 +616,22 @@ export async function processFireReminderAnswersOnce(options: {
     }
   }
 
+  let anyPendingUndo = false;
   for (const mail of candidates.values()) {
     if (readProcessedReminderMailRevision(mail.id) === mail.revision) continue;
     const detail = fetchedDetails.get(mail.id) ?? (await fetchMail(environmentId, mail.id));
-    if (!detail) continue;
+    if (!detail) {
+      scanComplete = false;
+      continue;
+    }
 
     let hasPendingUndo = false;
+    let mailDeferred = false;
     for (const message of detail.messages) {
       if (message.by !== "user") continue;
       if (message.undoUntil !== undefined) {
         hasPendingUndo = true;
+        anyPendingUndo = true;
         const wake = Date.parse(message.undoUntil) + 250;
         if (Number.isFinite(wake)) {
           nextCheckAt = nextCheckAt === null ? wake : Math.min(nextCheckAt, wake);
@@ -482,10 +640,18 @@ export async function processFireReminderAnswersOnce(options: {
       }
       for (const [questionId, answer] of Object.entries(message.reply.answers)) {
         const parsed = parseFireReminderQuestionId(questionId);
-        if (!parsed || parsed.device !== device) continue;
+        if (!parsed) continue;
+        const ownedByDevice =
+          parsed.device === device || entries.record(parsed.draftId) !== undefined;
+        if (!ownedByDevice) continue;
         if (hasHandledReminderAnswer(detail.id, message.id, questionId)) continue;
         const choice = "picked" in answer ? answer.picked[0] : undefined;
         if (!choice) continue;
+        if ((choice === "Fire" || choice === "Delete") && isOpen(parsed.draftId)) {
+          hasDeferredOpenDraft = true;
+          mailDeferred = true;
+          continue;
+        }
         await entries.refresh(parsed.draftId);
         const at = new Date(now).toISOString();
         if (choice === "Fire") {
@@ -495,6 +661,7 @@ export async function processFireReminderAnswersOnce(options: {
               status: "fired",
               at,
               threadId: result.threadId,
+              draftId: parsed.draftId,
             });
           } else if (
             result.status === "edited" ||
@@ -577,12 +744,29 @@ export async function processFireReminderAnswersOnce(options: {
       }
     }
 
-    if (!hasPendingUndo && detail.status.state === "closed") {
-      markProcessedReminderMailRevision(detail.id, mail.revision);
+    if (!hasPendingUndo && !mailDeferred) {
+      markProcessedReminderMailRevision(detail.id, detail.revision);
     }
   }
 
-  return { nextCheckAt, sawTodayReminder };
+  if (scanComplete && !anyPendingUndo && !hasDeferredOpenDraft && newestClosedAt !== undefined) {
+    writeClosedReminderWatermarkAt(newestClosedAt);
+  }
+
+  return { nextCheckAt, sawTodayReminder, hasDeferredOpenDraft };
+}
+
+function mailboxSignature(mailbox: {
+  readonly environmentId: EnvironmentId;
+  readonly mails: readonly MailSummary[];
+  readonly closedRevision: number;
+}): string {
+  const reminderMeta = mailbox.mails
+    .filter(isFireReminderMail)
+    .map((mail) => `${mail.id}:${mail.revision}:${mail.status.state}`)
+    .sort()
+    .join(",");
+  return `${mailbox.environmentId}|${mailbox.closedRevision}|${reminderMeta}`;
 }
 
 export function startFireDraftsLifecycle(dependencies: FireDraftsLifecycleDependencies) {
@@ -609,7 +793,13 @@ export function startFireDraftsLifecycle(dependencies: FireDraftsLifecycleDepend
   let outboxReady = false;
   let running = false;
   let pendingRun = false;
+  let answersDirty = true;
+  let deferredOpenDraft = false;
+  let lastMailboxKey = "";
+  let sawTodayReminder = false;
+  let sawTodayDay = "";
   let timer: number | undefined;
+  let debounceTimer: number | undefined;
 
   function scheduleNext(atMs: number | null) {
     window.clearTimeout(timer);
@@ -618,12 +808,21 @@ export function startFireDraftsLifecycle(dependencies: FireDraftsLifecycleDepend
     const midnightMs = now + msUntilLocalDayRollover(now);
     const target = atMs === null ? midnightMs : Math.min(atMs, midnightMs);
     const delay = Math.max(250, Math.min(target - now, 60 * 60_000));
-    timer = window.setTimeout(() => void runCycle(), delay);
+    timer = window.setTimeout(() => {
+      answersDirty = true;
+      void runCycle();
+    }, delay);
   }
 
   async function executeCycle() {
     if (signal.aborted || !outboxReady) return;
     const now = clock();
+    const todayDay = formatLocalDay(new Date(now));
+    if (sawTodayDay !== todayDay) {
+      sawTodayDay = todayDay;
+      sawTodayReminder = false;
+    }
+
     let nextWakeAt: number | null = null;
     const combineWake = (candidate: number | null) => {
       if (candidate === null) return;
@@ -639,23 +838,29 @@ export function startFireDraftsLifecycle(dependencies: FireDraftsLifecycleDepend
     }
 
     const device = resolveDevice();
-    let sawTodayReminder = false;
     const mailbox = getMailboxReady();
     if (mailbox) {
-      const answered = await withLock("t3-fire:reminder-answers", signal, () =>
-        processFireReminderAnswersOnce({
-          entries,
-          device,
-          environmentId: mailbox.environmentId,
-          liveMails: mailbox.mails,
-          fetchClosedMails,
-          fetchMail,
-          openDraft,
-          now: clock(),
-        }),
-      );
-      sawTodayReminder = answered.sawTodayReminder;
-      combineWake(answered.nextCheckAt);
+      const signature = mailboxSignature(mailbox);
+      if (answersDirty || signature !== lastMailboxKey) {
+        answersDirty = false;
+        lastMailboxKey = signature;
+        const answered = await withLock("t3-fire:reminder-answers", signal, () =>
+          processFireReminderAnswersOnce({
+            entries,
+            device,
+            environmentId: mailbox.environmentId,
+            liveMails: mailbox.mails,
+            fetchClosedMails,
+            fetchMail,
+            openDraft,
+            isOpen,
+            now: clock(),
+          }),
+        );
+        if (answered.sawTodayReminder) sawTodayReminder = true;
+        deferredOpenDraft = answered.hasDeferredOpenDraft;
+        combineWake(answered.nextCheckAt);
+      }
     }
 
     if (signal.aborted) return;
@@ -673,7 +878,7 @@ export function startFireDraftsLifecycle(dependencies: FireDraftsLifecycleDepend
       );
       combineWake(synced.nextWakeAt);
     } catch {
-      combineWake(clock() + 60_000);
+      combineWake(clock() + TRANSIENT_RETRY_MS);
     }
     scheduleNext(nextWakeAt);
   }
@@ -704,23 +909,43 @@ export function startFireDraftsLifecycle(dependencies: FireDraftsLifecycleDepend
     }
   }
 
-  const trigger = () => {
+  const triggerImmediate = (checkAnswers = false) => {
+    window.clearTimeout(debounceTimer);
+    debounceTimer = undefined;
+    if (checkAnswers) answersDirty = true;
     void runCycle();
   };
 
+  const triggerFromEntries = () => {
+    const anyOpen = entries.all().some((entry) => isOpen(entry.id));
+    if (!anyOpen && deferredOpenDraft) {
+      answersDirty = true;
+    }
+    if (anyOpen) {
+      window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = undefined;
+        void runCycle();
+      }, DRAFT_SYNC_DEBOUNCE_MS);
+      return;
+    }
+    triggerImmediate(false);
+  };
+
   const unsubscribers = [
-    entries.subscribe(trigger),
-    subscribeClientSettings(trigger),
-    subscribeClientSettingsHydration(trigger),
-    subscribeAtomChanges(environmentPresentations.presentationsAtom, trigger),
-    subscribeAtomChanges(mailboxStateAtom, trigger),
+    entries.subscribe(triggerFromEntries),
+    subscribeClientSettings(() => triggerImmediate(false)),
+    subscribeClientSettingsHydration(() => triggerImmediate(true)),
+    subscribeAtomChanges(environmentPresentations.presentationsAtom, () => triggerImmediate(false)),
+    subscribeAtomChanges(mailboxStateAtom, () => triggerImmediate(true)),
   ];
-  window.addEventListener("focus", trigger, { signal });
-  window.addEventListener("online", trigger, { signal });
+  window.addEventListener("focus", () => triggerImmediate(true), { signal });
+  window.addEventListener("online", () => triggerImmediate(true), { signal });
+  window.addEventListener("pagehide", () => triggerImmediate(false), { signal });
   document.addEventListener(
     "visibilitychange",
     () => {
-      if (!document.hidden) trigger();
+      if (!document.hidden) triggerImmediate(true);
     },
     { signal },
   );
@@ -729,15 +954,17 @@ export function startFireDraftsLifecycle(dependencies: FireDraftsLifecycleDepend
     .then(() => {
       if (signal.aborted) return;
       outboxReady = true;
-      trigger();
+      triggerImmediate(true);
     })
     .catch(onError);
 
   return {
-    trigger,
+    trigger: () => triggerImmediate(true),
+    onBoxClosed: () => triggerImmediate(deferredOpenDraft),
     stop() {
       lifecycle.abort();
       window.clearTimeout(timer);
+      window.clearTimeout(debounceTimer);
       for (const stop of unsubscribers) stop();
     },
   };

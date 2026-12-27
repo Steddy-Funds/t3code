@@ -26,6 +26,7 @@ import {
   __setClientSettingsForTests,
 } from "~/hooks/useSettings";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { chooseAudioDestination } from "~/speech/voiceConsent";
 import { randomUUID } from "~/lib/utils";
 import { act, render, stubGlobal } from "../../../test/render";
 import { FireHost } from "../FireHost";
@@ -37,7 +38,7 @@ import { createFireCaptures } from "../outbox/captures";
 import { FIRE_DATABASE, type FireEntryPicture } from "../outbox/database";
 import { transcribeRecording } from "../outbox/runner";
 import { createFireEntries, pendingPicture } from "../outbox/store";
-import { FIRE_DEVICE_STORAGE_KEY } from "./device";
+import { FIRE_DEVICE_STORAGE_KEY, resolveFireDeviceName } from "./device";
 import { DRAFT_DELETE_RETENTION_MS } from "./model";
 import {
   __resetFireReminderOutcomesForTests,
@@ -322,6 +323,7 @@ it("renders Drafts above Waiting/Stuck/Fired with picture-only rows, Open/Fire/D
   });
 
   const now = Date.parse("2026-12-27T12:00:00.000Z");
+  using _now = vi.spyOn(Date, "now").mockImplementation(() => now);
   const sixDaysAgo = new Date(now - 6 * 24 * 60 * 60_000).toISOString();
   const eightDaysAgo = new Date(now - DRAFT_DELETE_RETENTION_MS - 24 * 60 * 60_000).toISOString();
 
@@ -402,6 +404,8 @@ it("renders Drafts above Waiting/Stuck/Fired with picture-only rows, Open/Fire/D
 
 it("syncs daily fire.remind safely, executes Fire/Keep/Delete/Open with strict rev guard, and displays row statuses in MailQuestions", async () => {
   await using _env = resetEnvironment();
+  const afterDue = new Date(2026, 11, 27, 18, 10, 0, 0).getTime();
+  using _clock = vi.spyOn(Date, "now").mockImplementation(() => afterDue);
   const dbName = `fire-remind-test-${randomUUID()}`;
   const store = createFireEntries(dbName);
   using _cleanup = {
@@ -438,7 +442,12 @@ it("syncs daily fire.remind safely, executes Fire/Keep/Delete/Open with strict r
   expect(sentReminds[0]?.day).toBe("2026-12-27");
   expect(sentReminds[0]?.drafts).toHaveLength(4);
   expect(JSON.stringify(sentReminds[0])).not.toMatch(/Banking|private text|Preview/);
+  expect(localStorage.getItem(FIRE_REMINDER_SYNC_STORAGE_KEY) ?? "").not.toMatch(
+    /darker crust|holiday hours|Throw this away|Original words/,
+  );
 
+  let unavailableCalls = 0;
+  await store.edit(dKeep.id, { text: "Add holiday hours soon" });
   await expect(
     syncFireRemindersOnce({
       entries: store,
@@ -446,11 +455,13 @@ it("syncs daily fire.remind safely, executes Fire/Keep/Delete/Open with strict r
       device: "laptop",
       reminderAt: "18:00",
       sendRemind: async () => {
+        unavailableCalls += 1;
         throw new FireError({ reason: "unavailable", detail: "This server has no mailbox." });
       },
       now: beforeDue + 1_000,
     }),
   ).resolves.toBeDefined();
+  expect(unavailableCalls).toBe(1);
 
   const editedOldRev = store.record(dEdited.id)!.entry.rev;
   await store.edit(dEdited.id, { text: "Updated words after mail" });
@@ -532,7 +543,6 @@ it("syncs daily fire.remind safely, executes Fire/Keep/Delete/Open with strict r
   });
   expect(store.record(dFire.id)?.entry.state).toBe("draft");
 
-  const afterDue = new Date(2026, 11, 27, 18, 10, 0, 0).getTime();
   await processFireReminderAnswersOnce({
     entries: store,
     device: "laptop",
@@ -746,4 +756,321 @@ it("drops silent Escape recordings, keeps failed transcriptions in Drafts with R
   await store.updatePictures(resumed.id, (items) => [...items, pendingPicture(cap3, "Editor")]);
   await captures.receive({ id: cap3, state: "ready" });
   expect(store.record(resumed.id)?.entry.pictures).toHaveLength(2);
+});
+
+it("protects review invariants: atomic discard, repeated silence, open-draft hold, lost-ack withdrawal, closedAt pagination, pending outbox status, and toast suppression", async () => {
+  await using _env = resetEnvironment();
+  const now = new Date(2026, 11, 27, 17, 30, 0, 0).getTime();
+  using _now = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const dbName = `fire-review-regressions-${randomUUID()}`;
+  const store = createFireEntries(dbName);
+  using _cleanup = {
+    [Symbol.dispose]: () => {
+      void store.close().then(() => indexedDB.deleteDatabase(dbName));
+    },
+  };
+  const signal = new AbortController().signal;
+
+  const editedDraft = await store.create(
+    attic,
+    makeView("Race"),
+    makePicture("shot-keep", "Browser"),
+  );
+  await store.edit(editedDraft.id, { text: "Added in another tab" });
+  const discarded: string[] = [];
+  await store.discard(editedDraft.id, async (id) => {
+    discarded.push(id);
+  });
+  expect(store.record(editedDraft.id)).toBeDefined();
+  expect(discarded).toEqual([]);
+  await store.remove(editedDraft.id);
+
+  const doubleSilent = await store.create(
+    attic,
+    makeView("Silence2"),
+    makePicture("shot-s2", "Browser"),
+  );
+  await store.edit(doubleSilent.id, { text: "temp" });
+  await store.recordSpeech(doubleSilent.id, new Blob(["s1"]), 200, 4, "g1");
+  await transcribeRecording(store, store.record(doubleSilent.id)!, async () => "  ", signal);
+  await store.edit(doubleSilent.id, { text: "" });
+  await store.recordSpeech(doubleSilent.id, new Blob(["s2"]), 200, 0, "g1");
+  await transcribeRecording(store, store.record(doubleSilent.id)!, async () => "", signal);
+  await store.pause(doubleSilent.id);
+  await sweepDraftEntries({
+    entries: store,
+    captures: { discard: async (id) => void discarded.push(id) },
+    isOpen: () => false,
+    now,
+  });
+  expect(store.record(doubleSilent.id)).toBeUndefined();
+  expect(discarded).toContain("shot-s2");
+
+  const orphan = await store.create(
+    attic,
+    makeView("Orphan"),
+    makePicture("shot-orphan", "Browser"),
+  );
+  await sweepDraftEntries({
+    entries: store,
+    captures: { discard: async (id) => void discarded.push(id) },
+    isOpen: () => false,
+    now: now + 25 * 60 * 60_000,
+  });
+  expect(store.record(orphan.id)).toBeUndefined();
+  expect(discarded).toContain("shot-orphan");
+
+  const resolvedDevice = resolveFireDeviceName();
+  expect(resolvedDevice).toMatch(/\([0-9a-f]{4}\)$/);
+  expect(resolveFireDeviceName()).toBe(resolvedDevice);
+
+  const pendingDraft = await store.create(attic, makeView("LostAck"));
+  await store.edit(pendingDraft.id, { text: "Delete after lost ack" });
+  const failedSync = await syncFireRemindersOnce({
+    entries: store,
+    environmentId: attic,
+    device: resolvedDevice,
+    reminderAt: "18:00",
+    sendRemind: async () => {
+      throw new FireError({ reason: "unavailable", detail: "Temporary mailbox outage" });
+    },
+    now,
+  });
+  expect(failedSync.nextWakeAt).toBe(now + 60_000);
+  await store.remove(pendingDraft.id);
+  const withdrawn: FireRemindInput[] = [];
+  await syncFireRemindersOnce({
+    entries: store,
+    environmentId: attic,
+    device: resolvedDevice,
+    reminderAt: "18:00",
+    sendRemind: async (_envId, input) => {
+      withdrawn.push(input);
+    },
+    now: now + 1_000,
+  });
+  expect(withdrawn.at(-1)?.drafts).toEqual([]);
+
+  const openDraftEntry = await store.create(attic, makeView("OpenHold"));
+  await store.edit(openDraftEntry.id, { text: "Do not fire while open" });
+  const openRev = store.record(openDraftEntry.id)!.entry.rev;
+  const openMailId = MailId.make(randomUUID());
+  const qOpen = JSON.stringify(["fire", "old-device-label", openDraftEntry.id, openRev]);
+  const openMailDetail = makeReminderDetail({
+    mailId: openMailId,
+    device: "old-device-label",
+    questions: [{ draftId: openDraftEntry.id, rev: openRev, text: "Do not fire while open" }],
+    answers: { [qOpen]: { picked: ["Fire"] } },
+  });
+  const oldQueuedRecentClosed: MailSummary = {
+    id: MailId.make(randomUUID()),
+    revision: 1,
+    kind: "decision",
+    title: "Old mail closed recently",
+    origin: openMailDetail.origin,
+    sentAt: "2026-11-01T10:00:00.000Z",
+    queuedAt: "2026-11-01T10:00:00.000Z",
+    status: { state: "closed", outcome: "answered", closedAt: new Date(now).toISOString() },
+    opened: true,
+    questionCount: 0,
+    fileCount: 0,
+  };
+  const reminderSummary: MailSummary = {
+    id: openMailId,
+    revision: openMailDetail.revision,
+    kind: "reminder",
+    title: openMailDetail.title,
+    origin: openMailDetail.origin,
+    sentAt: openMailDetail.sentAt,
+    status: { state: "closed", outcome: "answered", closedAt: new Date(now - 5_000).toISOString() },
+    opened: true,
+    questionCount: 0,
+    fileCount: 0,
+  };
+  const fetchPages = async (_envId: EnvironmentId, cursor?: string) =>
+    cursor === undefined
+      ? { mails: [oldQueuedRecentClosed], icons: {}, nextCursor: "page-2" }
+      : { mails: [reminderSummary], icons: {}, nextCursor: null };
+
+  const heldResult = await processFireReminderAnswersOnce({
+    entries: store,
+    device: resolvedDevice,
+    environmentId: attic,
+    liveMails: [],
+    fetchClosedMails: fetchPages,
+    fetchMail: async () => openMailDetail,
+    openDraft: () => {},
+    isOpen: (id) => id === openDraftEntry.id,
+    now,
+  });
+  expect(heldResult.hasDeferredOpenDraft).toBe(true);
+  expect(store.record(openDraftEntry.id)?.entry.state).toBe("draft");
+
+  await store.edit(openDraftEntry.id, { text: "Edited while open" });
+  await processFireReminderAnswersOnce({
+    entries: store,
+    device: resolvedDevice,
+    environmentId: attic,
+    liveMails: [],
+    fetchClosedMails: fetchPages,
+    fetchMail: async () => openMailDetail,
+    openDraft: () => {},
+    isOpen: () => false,
+    now: now + 2_000,
+  });
+  expect(store.record(openDraftEntry.id)?.entry.state).toBe("draft");
+  expect(readFireReminderOutcome(openMailId, qOpen)).toMatchObject({
+    status: "stale",
+    reason: "edited",
+  });
+
+  const queuedEntry = await fireEntries.create(attic, makeView("OutboxPending"));
+  await fireEntries.edit(queuedEntry.id, { text: "Queued in outbox" });
+  await fireEntries.fire(queuedEntry.id);
+  const statusMailId = MailId.make(randomUUID());
+  const qPending = JSON.stringify(["fire", resolvedDevice, queuedEntry.id, 2]);
+  const statusDetail = makeReminderDetail({
+    mailId: statusMailId,
+    device: resolvedDevice,
+    questions: [{ draftId: queuedEntry.id, rev: 2, text: "Queued in outbox" }],
+    answers: { [qPending]: { picked: ["Fire"] } },
+  });
+  recordFireReminderOutcome(statusMailId, statusDetail.messages[1]!.id, qPending, {
+    status: "fired",
+    at: new Date(now).toISOString(),
+    draftId: queuedEntry.id,
+  });
+  const registry = AtomRegistry.make();
+  using _reg = { [Symbol.dispose]: () => registry.dispose() };
+  const control = {
+    mailRef: { environmentId: attic, mailId: statusMailId },
+    mail: statusDetail,
+    agent: resolvedDevice,
+    messages: statusDetail.messages,
+    questions: [],
+    answerableQuestions: [],
+    canReply: false,
+    sending: false,
+    reply: { text: "", answers: {}, comments: [], files: [] },
+    setAnswer: () => {},
+  } as unknown as MailReplyControl;
+  const [agentMsg] = statusDetail.messages;
+  if (agentMsg.by !== "agent") throw new Error("expected agent message");
+  await using statusScreen = await render(
+    <RegistryContext value={registry}>
+      <MailQuestions control={control} message={agentMsg} />
+    </RegistryContext>,
+    { router: false },
+  );
+  await expect
+    .element(statusScreen.getByText(`Fires from ${resolvedDevice}`, { exact: true }))
+    .toBeVisible();
+  await fireEntries.remove(queuedEntry.id);
+  await expect.element(statusScreen.getByText("Fired", { exact: true })).toBeVisible();
+
+  await using hostScreen = await render(
+    <AppAtomRegistryProvider>
+      <ToastProvider>
+        <FireHost />
+      </ToastProvider>
+    </AppAtomRegistryProvider>,
+  );
+  const failedBox = await fireEntries.create(attic, makeView("OpenUntranscribed"));
+  await fireEntries.recordSpeech(failedBox.id, new Blob(["audio"]), 600, 0, "grant-1");
+  const takeId = fireEntries.record(failedBox.id)!.recording!.id;
+  await fireEntries.transcript(failedBox.id, takeId, { error: "Transcription failed" });
+  await act(() => openFireBox({ entryId: failedBox.id }));
+  const boxDialog = page.getByRole("dialog", { name: "Fire and forget" });
+  await expect.element(boxDialog.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect.poll(() => page.getByRole("button", { name: "Retry" }).elements().length).toBe(1);
+  await hostScreen.unmount();
+});
+
+it("flushes and preserves an active recording when another draft opens over a one-screenshot box", async () => {
+  await using _env = resetEnvironment();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  using _microphone = vi
+    .spyOn(navigator.mediaDevices, "getUserMedia")
+    .mockResolvedValue(new MediaStream());
+  using _context = stubGlobal(
+    "AudioContext",
+    class {
+      audioWorklet = { addModule: async () => {} };
+      createMediaStreamSource() {
+        return { connect() {} };
+      }
+      resume = async () => {};
+      close = async () => {};
+    },
+  );
+  const samples = Float32Array.from([0.2, 0.3, 0.15]);
+  using _worklet = stubGlobal(
+    "AudioWorkletNode",
+    class {
+      port = {
+        onmessage: (_: { data: Float32Array | "stopped" }) => {},
+        postMessage(message: string) {
+          if (message === "start") this.onmessage({ data: samples });
+          if (message === "stop") this.onmessage({ data: "stopped" });
+        },
+        close() {},
+      };
+      connect() {}
+      disconnect() {}
+    },
+  );
+  const discarded: string[] = [];
+  const transcription = Promise.withResolvers<string>();
+  using _bridge = stubGlobal("desktopBridge", {
+    discardCapture: async (id: string) => {
+      discarded.push(id);
+    },
+    onFireKey: () => () => {},
+    onCapture: () => () => {},
+    onSnapShotEvent: () => () => {},
+    getLocalEnvironmentBootstraps: () => [],
+    getLocalEnvironmentEnabled: () => false,
+    getSnapShotState: async () => ({ shortcutRegistered: true }),
+    appleSpeech: {
+      supportedLocales: async () => ["en-US"],
+      prepare: async () => ({ ok: true, value: "en-US" }),
+      transcribe: async () => ({ ok: true, value: await transcription.promise }),
+    },
+  });
+  chooseAudioDestination({ kind: "device" });
+  using _reset = { [Symbol.dispose]: () => chooseAudioDestination(null) };
+
+  const otherDraft = await fireEntries.create(attic, makeView("Other draft"));
+  await fireEntries.edit(otherDraft.id, { text: "Existing draft in history" });
+  await fireEntries.shelve(otherDraft.id);
+
+  const liveDraft = await fireEntries.create(
+    attic,
+    makeView("Live voice"),
+    makePicture("shot-live", "Browser"),
+  );
+
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <FireHost />
+    </AppAtomRegistryProvider>,
+  );
+  openFireBox({ entryId: liveDraft.id });
+  const dialog = page.getByRole("dialog", { name: "Fire and forget" });
+  await expect.element(dialog.getByRole("button", { name: "Stop recording" })).toBeVisible();
+
+  openFireBox({ entryId: otherDraft.id });
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Message" }))
+    .toHaveValue("Existing draft in history");
+  expect(discarded).toEqual([]);
+  await expect
+    .poll(() => fireEntries.record(liveDraft.id)?.entry.recording?.size)
+    .toBe(samples.byteLength);
+
+  transcription.resolve("Dictated before switching drafts");
+  await expect
+    .poll(() => fireEntries.record(liveDraft.id)?.entry.input.text)
+    .toBe("Dictated before switching drafts");
+  expect(fireEntries.record(liveDraft.id)?.resumable).toBe(false);
 });

@@ -24,8 +24,12 @@ export function FireHost() {
   const [box, setBox] = useState<OpenBox>();
   const [capture, setCapture] = useState<{ id: string; status: CaptureStatus }>();
   const openId = useRef<string | undefined>(undefined);
+  const flushActiveSession = useRef<(() => Promise<boolean>) | undefined>(undefined);
+  const draftsLifecycle = useRef<ReturnType<typeof startFireDraftsLifecycle> | undefined>(
+    undefined,
+  );
   const transcribe = useFireTranscriber();
-  const { onError, onWaiting } = useFireNotices();
+  const { onError, onWaiting } = useFireNotices(box?.id);
   const [captures] = useState(() =>
     createFireCaptures(
       fireEntries,
@@ -60,10 +64,19 @@ export function FireHost() {
         return;
       }
       if (current) {
+        const flushed = (await flushActiveSession.current?.()) ?? true;
+        if (!flushed) {
+          if (captureId) await captures.discard(captureId, true);
+          return;
+        }
         const currentRow = fireEntries.record(current.id);
-        if (currentRow?.order === undefined && !isDraftWorthKeeping(current, currentRow)) {
+        if (
+          currentRow &&
+          currentRow.order === undefined &&
+          !isDraftWorthKeeping(currentRow.entry, currentRow)
+        ) {
           await fireEntries.discard(current.id, captures.discard);
-        } else {
+        } else if (currentRow) {
           await fireEntries.shelve(current.id);
         }
       }
@@ -140,6 +153,7 @@ export function FireHost() {
       onError,
       ready: outbox.ready,
     });
+    draftsLifecycle.current = drafts;
     let live = true;
     let pending = outbox.ready.catch(() => {});
     const stop = installFireTriggers(router, (request) => {
@@ -150,6 +164,7 @@ export function FireHost() {
       stop();
       stopCaptures();
       drafts.stop();
+      if (draftsLifecycle.current === drafts) draftsLifecycle.current = undefined;
       outbox.stop();
     };
   }, [captures, onError, onWaiting, present, router, transcribe]);
@@ -162,10 +177,14 @@ export function FireHost() {
       entry={entry}
       captures={captures}
       onError={onError}
+      registerFlush={(flush) => {
+        flushActiveSession.current = flush;
+      }}
       onNew={() => startFresh(box, entry.environmentId)}
       onClose={() => {
         if (openId.current === entry.id) openId.current = undefined;
         setBox((current) => (current?.id === entry.id ? undefined : current));
+        draftsLifecycle.current?.onBoxClosed();
       }}
     />
   ) : null;

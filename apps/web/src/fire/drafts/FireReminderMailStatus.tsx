@@ -1,6 +1,7 @@
 import type { MailAnswer, MailId, OpenMailQuestion } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { CheckIcon, CircleAlertIcon, ClockIcon } from "lucide-react";
+import { useFireEntries } from "../outbox";
 import { resolveFireDeviceName } from "./device";
 import { useFireReminderOutcome, type FireReminderOutcome } from "./outcomes";
 import { parseFireReminderQuestionId } from "./schedule";
@@ -42,6 +43,7 @@ export function FireReminderQuestionStatus({
   const gt = useGT();
   const parsed = parseFireReminderQuestionId(question.id);
   const outcome = useFireReminderOutcome(mailId, question.id);
+  const entries = useFireEntries();
   if (!parsed) return null;
 
   const choice = "picked" in answer ? answer.picked[0] : undefined;
@@ -63,6 +65,22 @@ export function FireReminderQuestionStatus({
   }
 
   if (outcome?.status === "fired") {
+    const stillQueued =
+      outcome.draftId !== undefined &&
+      entries.some((entry) => entry.id === outcome.draftId && !entry.deletedAt);
+    if (stillQueued) {
+      return (
+        <p
+          data-fire-reminder-status="pending-fire"
+          className="mt-1.5 flex items-start gap-2 text-sm text-muted-foreground"
+        >
+          <span className="flex h-5 shrink-0 items-center">
+            <ClockIcon aria-hidden className="size-4" />
+          </span>
+          <span>{gt`Fires from ${{ device: parsed.device }}`}</span>
+        </p>
+      );
+    }
     return (
       <p data-fire-reminder-status="fired" className="mt-1.5 flex items-start gap-2 text-sm">
         <span className="flex h-5 shrink-0 items-center">

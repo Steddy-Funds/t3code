@@ -94,68 +94,65 @@ function ActiveDraftRow({
   };
 
   return (
-    <li className="flex min-w-0 flex-col gap-2 py-2 @[26rem]:flex-row @[26rem]:items-start @[26rem]:gap-3">
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="line-clamp-2 min-w-0 flex-1 text-sm wrap-anywhere">{title}</span>
-          <time
-            dateTime={entry.updatedAt}
-            className="shrink-0 text-xs text-muted-foreground tabular-nums"
-          >
-            <RelativeTimeLabel timestamp={entry.updatedAt} />
-          </time>
+    <li className="flex min-w-0 flex-col gap-2 py-2">
+      <div className="flex min-w-0 flex-col gap-2 @[26rem]:flex-row @[26rem]:items-start @[26rem]:gap-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <span className="line-clamp-2 min-w-0 flex-1 text-sm wrap-anywhere">{title}</span>
+            <time
+              dateTime={entry.updatedAt}
+              className="shrink-0 text-xs text-muted-foreground tabular-nums"
+            >
+              <RelativeTimeLabel timestamp={entry.updatedAt} />
+            </time>
+          </div>
+          {showPictureMeta ? (
+            <p className="truncate text-xs text-muted-foreground">{pictureSummary}</p>
+          ) : null}
+          {entry.state === "transcribing" ? (
+            <p className="text-xs text-muted-foreground">{gt`Transcribing…`}</p>
+          ) : null}
         </div>
-        {showPictureMeta ? (
-          <p className="truncate text-xs text-muted-foreground">{pictureSummary}</p>
-        ) : null}
-        {entry.state === "transcribing" ? (
-          <p className="text-xs text-muted-foreground">{gt`Transcribing…`}</p>
-        ) : null}
-        {transcriptionFailed ? (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/5 p-2">
-            <p className="min-w-0 flex-auto text-xs wrap-anywhere text-destructive-foreground">
-              {entry.transcriptionError || gt`Couldn't transcribe the recording`}
-            </p>
+        <div className="flex shrink-0 items-center justify-end gap-1">
+          {canFire ? (
             <Button
               size="xs"
-              variant="outline"
+              variant="secondary"
               disabled={busy}
-              onClick={() => handleAction("retry")}
+              onClick={() => handleAction("fire")}
             >
-              {gt`Retry`}
+              {gt({ context: "verb, sends a fired message" })`Fire`}
             </Button>
-          </div>
-        ) : null}
-      </div>
-      <div className="flex shrink-0 items-center justify-end gap-1">
-        {canFire ? (
-          <Button
-            size="xs"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => handleAction("fire")}
-          >
-            {gt({ context: "verb, sends a fired message" })`Fire`}
+          ) : null}
+          <Button size="xs" variant="outline" disabled={busy} onClick={handleOpen}>
+            {gt({ context: "verb, opens a draft" })`Open`}
           </Button>
-        ) : null}
-        <Button size="xs" variant="outline" disabled={busy} onClick={handleOpen}>
-          {gt({ context: "verb, opens a draft" })`Open`}
-        </Button>
-        <SharedTooltipTrigger
-          label={gt`Delete draft`}
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost-destructive"
-              disabled={busy}
-              aria-label={gt`Delete draft`}
-              onClick={() => handleAction("remove")}
-            />
-          }
-        >
-          <Trash2Icon aria-hidden />
-        </SharedTooltipTrigger>
+          <SharedTooltipTrigger
+            label={gt`Delete draft`}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-destructive"
+                disabled={busy}
+                aria-label={gt`Delete draft`}
+                onClick={() => handleAction("remove")}
+              />
+            }
+          >
+            <Trash2Icon aria-hidden />
+          </SharedTooltipTrigger>
+        </div>
       </div>
+      {transcriptionFailed ? (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/5 p-2">
+          <p className="min-w-0 flex-auto text-xs wrap-anywhere text-destructive-foreground">
+            {entry.transcriptionError || gt`Couldn't transcribe the recording`}
+          </p>
+          <Button size="xs" variant="outline" disabled={busy} onClick={() => handleAction("retry")}>
+            {gt`Retry`}
+          </Button>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -198,9 +195,9 @@ function DeletedDraftRow({
   };
 
   return (
-    <li className="flex min-w-0 flex-col gap-2 py-2 @[26rem]:flex-row @[26rem]:items-start @[26rem]:gap-3">
+    <li className="flex min-w-0 flex-col gap-2 py-2 @[26rem]:flex-row @[26rem]:items-center @[26rem]:gap-3">
       <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex min-w-0 items-start gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <span className="line-clamp-2 min-w-0 flex-1 text-sm text-muted-foreground wrap-anywhere">
             {title}
           </span>

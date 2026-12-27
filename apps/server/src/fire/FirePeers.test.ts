@@ -84,9 +84,10 @@ const otherMachine = Effect.fn("test.otherMachine")(function* (
   );
   const services = Layer.succeedContext(runtime);
   const tools = descriptor.capabilities.fire
-    ? Layer.merge(
+    ? Layer.mergeAll(
         McpHttpServer.toolkitRegistration(FireToolkit, FireHandlers.layer),
         McpHttpServer.toolkitRegistration(AttachmentToolkit, AttachmentHandlers.layer),
+        McpHttpServer.layerOrchestratorToolkit,
       ).pipe(Layer.provide(services))
     : Layer.merge(
         McpHttpServer.layerOrchestratorToolkit,
@@ -1260,6 +1261,8 @@ it.effect(
         Effect.scoped(
           Effect.gen(function* () {
             const remote = yield* otherMachine(desktop);
+            const otherPerson = yield* Signing.key("other-trusted");
+            yield* remote.roster.pinFirst(otherPerson);
             const { input } = yield* pictured();
             const fire = yield* Fire.Fire;
             yield* fire.send(input);
@@ -1267,22 +1270,122 @@ it.effect(
               (yield* fire.deliver(input.threadId, {
                 to: { environmentId: desktop.environmentId, title: "Unknown key" },
                 screenshots: [2],
+                note: "Trusted note must stay out.",
               })).state,
             ).toBe("sent");
             const delivery = yield* readDelivery(input.threadId);
             const [message] = (yield* remote.threads.getThreadProjection(delivery.to.threadId))
               .messages;
+            expect(message?.createdBy).toBe("agent");
             const record = decodeQuoteRecord(message!.context!.records[0]);
+            const checkedOnRemote = yield* remote.verify.check(input.signature!, input.text);
+            expect(checkedOnRemote.verdict).toEqual({ is: "unknown_key" });
             expect(record.fired).toBeUndefined();
             expect(record.forwardedFire).toBeUndefined();
+            expect(record.quote).toMatchObject({
+              found: "not_found",
+              text: input.text,
+              claimed: {
+                environmentId: here,
+                threadId: input.threadId,
+                messageId: input.messageId,
+              },
+            });
+            expect(message!.text).not.toContain("Trusted note must stay out.");
             expect(message!.attachments.map((item) => item.name)).toEqual([
               "pasted.png",
               "window-2.png",
             ]);
-            expect(messageTextForProvider(message!, { reviewReplies: false })).toContain(
-              "Screenshots: 2 of 3 left out",
-            );
+            const prompt = messageTextForProvider(message!, { reviewReplies: false });
+            expect(prompt).toContain("Screenshots: 2 of 3 left out");
+            expect(prompt).not.toContain("The user fired");
+            expect(prompt).not.toContain("linked machine reports");
+            const sql = Context.get(remote.runtime, SqlClient.SqlClient);
+            const rows =
+              yield* sql`SELECT payload_json FROM orchestration_v2_projection_messages WHERE thread_id = ${delivery.to.threadId}`;
+            for (const omitted of [1, 3]) {
+              for (const key of ["app", "title", "text"]) {
+                expect(JSON.stringify(rows)).not.toContain(`secret-${key}-${omitted}`);
+              }
+            }
           }).pipe(Effect.provide(Layer.merge(testLayer(), NodeHttpServer.layerTest))),
+        ),
+      ),
+    ),
+);
+
+it.effect(
+  "integrated two-server P3+P9+P3e flow: C14 take-back with screenshots preserves selection on move and C5b follows with screenshots",
+  () =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const remote = yield* otherMachine(desktop);
+            const fixture = yield* pictured();
+            yield* remote.roster.pinFirst(fixture.person);
+            const startRemoteTarget = (tag: string) =>
+              Effect.gen(function* () {
+                const seed = fireInput(tag);
+                yield* (yield* Fire.Fire).send(seed);
+                return yield* startTarget(seed.threadId, tag);
+              });
+            const remoteWrong = yield* startRemoteTarget("remote-wrong").pipe(
+              Effect.provide(remote.runtime),
+            );
+            const remoteRight = yield* startRemoteTarget("remote-right").pipe(
+              Effect.provide(remote.runtime),
+            );
+            expect(remoteWrong).not.toBe(remoteRight);
+            const fire = yield* Fire.Fire;
+            const { input } = fixture;
+            yield* fire.send(input);
+            yield* fire.deliver(input.threadId, {
+              to: { environmentId: desktop.environmentId, threadId: remoteWrong },
+              candidates: [{ environmentId: desktop.environmentId, threadId: remoteRight }],
+              screenshots: [2],
+            });
+            const first = yield* readDelivery(input.threadId);
+            expect(first.started).toBe(false);
+            yield* expectPictures(first, fixture, [2]).pipe(Effect.provide(remote.runtime));
+
+            const moved = yield* fire.move({
+              firedThreadId: input.threadId,
+              deliveryId: first.id,
+              to: { environmentId: desktop.environmentId, threadId: remoteRight },
+            });
+            expect(moved.state).toBe("sent");
+            yield* expectPictures(moved, fixture, [2]).pipe(Effect.provide(remote.runtime));
+            const wrongAfter = yield* remote.threads.getThreadProjection(remoteWrong);
+            expect(wrongAfter.thread.settledAt).toBeNull();
+            expect(
+              wrongAfter.messages.some(
+                (item) => item.notification?.summary === "Fired message taken back",
+              ),
+            ).toBe(true);
+
+            const follow = fireInput("c5b-follow", Signing.text);
+            const followSignature = yield* Signing.signed(fixture.person, {
+              to: { environmentId: here, threadId: follow.threadId },
+              id: follow.messageId,
+            });
+            yield* fire.send({ ...follow, signature: followSignature });
+            const followed = yield* fire.deliver(follow.threadId, {
+              to: { sameAsFiredThreadId: input.threadId },
+            });
+            expect(followed.state).toBe("sent");
+            const rightAfter = yield* remote.threads.getThreadProjection(remoteRight);
+            expect(rightAfter.messages).toHaveLength(2);
+            const followRecord = decodeQuoteRecord(rightAfter.messages[1]!.context!.records[0]);
+            expect(followRecord.fired).toBeDefined();
+            expect(followRecord.quote).toMatchObject({
+              text: follow.text,
+              signature: { verdict: { is: "valid" } },
+            });
+            expect((yield* remote.threads.getThreadProjection(remoteWrong)).messages).toHaveLength(
+              wrongAfter.messages.length,
+            );
+          }).pipe(Effect.provide(Layer.merge(testLayer(true), NodeHttpServer.layerTest))),
         ),
       ),
     ),

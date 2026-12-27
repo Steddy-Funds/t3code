@@ -107,6 +107,12 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { Shimmer } from "../../ui/Shimmer.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, chooseOption, prompt } from "../../ui/uikit.ts";
+import {
+  FiredMessageDetails,
+  FiredViewChip,
+  firedMessageContext,
+  firedMessageWords,
+} from "./FiredMessage.tsx";
 import { MessageStandingMark } from "./MessageStanding.tsx";
 import { QuoteCard } from "./QuoteCard.tsx";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
@@ -883,11 +889,13 @@ const UserMessage = memo(function UserMessage(props: {
       ? message.projectedItem.item.fromRun
       : undefined;
   const presentation = resolveUserMessagePresentation(message);
-  const fileQuoteSplit = splitUserMessageFileQuotes(
-    withoutVoiceReferences(presentation.text, message.context, message.attachments ?? []),
-    message.context?.records,
-  );
-  const signedQuoteSplit = splitUserMessageQuotes(fileQuoteSplit.text, message.context?.records);
+  const { fired } = presentation;
+  const effectiveContext = fired ? firedMessageContext(message.context) : message.context;
+  const baseText = fired
+    ? firedMessageWords(fired.text)
+    : withoutVoiceReferences(presentation.text, message.context, message.attachments ?? []);
+  const fileQuoteSplit = splitUserMessageFileQuotes(baseText, effectiveContext?.records);
+  const signedQuoteSplit = splitUserMessageQuotes(fileQuoteSplit.text, effectiveContext?.records);
   const body = { text: signedQuoteSplit.text, quotes: fileQuoteSplit.quotes };
   const citations = collectAssistantCitations(body.text);
   // Context chips, such as review comments, read as their labels.
@@ -902,16 +910,20 @@ const UserMessage = memo(function UserMessage(props: {
   const attachments = message.attachments ?? [];
   // apps/mobile: media stands above the bubble, and a message of only files is file cards.
   const standaloneMedia =
-    presentation.attribution !== "agent" && presentation.attribution !== "guest";
+    Boolean(fired) ||
+    (presentation.attribution !== "agent" && presentation.attribution !== "guest");
   const media = standaloneMedia ? attachments.filter(isMediaAttachment) : [];
-  const fileCards = standaloneMedia
-    ? resolveUserMessageFileCards({
-        text: presentation.text,
-        attachments,
-        context: message.context,
-      })
-    : null;
-  const inlineAttachmentIds = inlineReferencedAttachmentIds(message);
+  const fileCards =
+    !fired && standaloneMedia
+      ? resolveUserMessageFileCards({
+          text: presentation.text,
+          attachments,
+          context: message.context,
+        })
+      : null;
+  const inlineAttachmentIds = inlineReferencedAttachmentIds(
+    fired ? { text: baseText, context: effectiveContext } : message,
+  );
   const bubbleAttachments =
     fileCards !== null
       ? []
@@ -946,7 +958,7 @@ const UserMessage = memo(function UserMessage(props: {
         />
       ) : null}
       <View layout={USER_OUTER_LAYOUT}>
-        {presentation.attribution === "t3code" ? (
+        {!fired && presentation.attribution === "t3code" ? (
           <Text
             fontSize={11}
             fontWeight="medium"
@@ -1033,11 +1045,14 @@ const UserMessage = memo(function UserMessage(props: {
             />
           </View>
         ) : null}
+        {fired ? (
+          <FiredViewChip records={message.context?.records} summaries={fired.quote.chips} />
+        ) : null}
         <View layout={USER_META_LAYOUT}>
           <Text fontSize={12} fontWeight="medium" color={theme.secondary}>
             {formatMessageTime(message.createdAt)}
           </Text>
-          {presentation.attribution === null && message.signature !== undefined ? (
+          {!fired && presentation.attribution === null && message.signature !== undefined ? (
             <SignedUserCopyButton
               threadRef={{ ...threadRef, threadId: sourceThreadId }}
               messageId={message.id}
@@ -1049,24 +1064,40 @@ const UserMessage = memo(function UserMessage(props: {
           ) : text.length > 0 ? (
             <CopyButton text={shown} />
           ) : null}
-          <MessageStandingMark
-            environmentId={threadRef.environmentId}
-            createdBy={
-              presentation.attribution === "agent" || message.createdBy === "agent"
-                ? "agent"
-                : "user"
-            }
-            editedByAgent={message.context?.editedByAgent === true}
-            createdAt={message.createdAt}
-            signature={message.signature}
-            clientSurface={message.clientSurface}
-            creationSource={message.creationSource}
-            roster={roster}
-            override={messageOverride}
-            replaces={messageReplaces}
-            answersPreview={answersPreview}
-            onOpenMessageRef={openMessageRef}
-          />
+          {fired ? (
+            <FiredMessageDetails
+              environmentId={threadRef.environmentId}
+              fired={fired}
+              pictureCount={attachments.filter(isImageAttachment).length}
+              roster={roster}
+              onOpenFiredThread={(place) =>
+                openThreadLink(navigation, threadRef, {
+                  environmentId: place.environmentId,
+                  threadId: place.threadId,
+                })
+              }
+              onOpenMessageRef={openMessageRef}
+            />
+          ) : (
+            <MessageStandingMark
+              environmentId={threadRef.environmentId}
+              createdBy={
+                presentation.attribution === "agent" || message.createdBy === "agent"
+                  ? "agent"
+                  : "user"
+              }
+              editedByAgent={message.context?.editedByAgent === true}
+              createdAt={message.createdAt}
+              signature={message.signature}
+              clientSurface={message.clientSurface}
+              creationSource={message.creationSource}
+              roster={roster}
+              override={messageOverride}
+              replaces={messageReplaces}
+              answersPreview={answersPreview}
+              onOpenMessageRef={openMessageRef}
+            />
+          )}
         </View>
       </View>
     </View>

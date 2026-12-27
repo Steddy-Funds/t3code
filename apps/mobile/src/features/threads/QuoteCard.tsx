@@ -77,17 +77,19 @@ function FocusedQuoteText({
 
 export function QuoteCard({
   environmentId,
+  viaEnvironmentId,
   record,
   senderLabel,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly viaEnvironmentId?: EnvironmentId | undefined;
   readonly record: QuoteContextRecord;
   readonly senderLabel?: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const openThreadLink = useOpenThreadLink(environmentId);
+  const openThreadLink = useOpenThreadLink(viaEnvironmentId ?? environmentId);
   const offersSignedMessages = useOffersSignedMessages(environmentId);
   const roster = useEnvironmentRoster(environmentId);
 

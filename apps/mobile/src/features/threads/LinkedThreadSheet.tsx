@@ -11,6 +11,7 @@ import {
   type LinkedThreadFailure,
   type LinkedThreadTarget,
 } from "@t3tools/client-runtime/linked-thread";
+import { splitUserMessageQuotes } from "@t3tools/client-runtime/signed-message-ui";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stopped-agents";
 import {
@@ -30,7 +31,10 @@ import type * as React from "react";
 import { AppState, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FiredViewChip } from "../fire-and-forget/FiredViewChip";
+import { firedMessageWords } from "../fire-and-forget/firedMessage";
 import { FiredMessageDetails } from "./MessageStandingMark";
+import { QuoteCard } from "./QuoteCard";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -170,11 +174,12 @@ function ActivityRow(props: {
  * One entry of the thread's feed, as the thread screen's own feed model has it. Only reading
  * rows are drawn: what needs the thread's environment (files, visuals, apps) is left out.
  */
-function LinkedThreadEntry(props: {
+export function LinkedThreadEntry(props: {
   readonly entry: ThreadFeedEntry;
   readonly target: LinkedThreadTarget;
 }) {
   const { entry } = props;
+  const gt = useGT();
   const styles = useMarkdownPreviewStyles();
   if (entry.type === "activity-group") {
     return (
@@ -190,29 +195,67 @@ function LinkedThreadEntry(props: {
     return <SelectableMarkdownText markdown={entry.text} textStyle={styles.nativeTextStyle} />;
   }
   if (entry.type !== "message") return null;
-  const { fired } = resolveUserMessagePresentation(entry.message);
+  const presentation = resolveUserMessagePresentation(entry.message);
+  const { fired } = presentation;
   if (fired) {
+    const words = firedMessageWords(fired.text);
+    const pictureCount =
+      entry.message.attachments?.filter((attachment) => attachment.type === "image").length ?? 0;
     return (
       <View className="max-w-[88%] self-end gap-1">
-        <View className="rounded-2xl bg-user-bubble px-3.5 py-2.5">
-          <Text selectable className="text-sm text-user-bubble-foreground">
-            {fired.text}
-          </Text>
-        </View>
+        {words.trim().length > 0 ? (
+          <View className="rounded-2xl bg-user-bubble px-3.5 py-2.5">
+            <Text selectable className="text-sm text-user-bubble-foreground">
+              {words}
+            </Text>
+          </View>
+        ) : null}
+        <FiredViewChip records={entry.message.context?.records} summaries={fired.quote.chips} />
         <View className="flex-row flex-wrap items-center justify-end gap-1">
-          <FiredMessageDetails environmentId={props.target.environmentId} fired={fired} />
+          <FiredMessageDetails
+            environmentId={props.target.environmentId}
+            viaEnvironmentId={props.target.viaEnvironmentId}
+            fired={fired}
+            pictureCount={pictureCount}
+          />
+        </View>
+      </View>
+    );
+  }
+  if (entry.message.role === "user") {
+    const signedQuoteSplit = splitUserMessageQuotes(
+      entry.message.text,
+      entry.message.context?.records,
+    );
+    const text = signedQuoteSplit.text.trim();
+    if (text.length === 0 && signedQuoteSplit.quotes.length === 0) return null;
+    return (
+      <View className="max-w-[88%] self-end gap-1">
+        {presentation.attribution === "t3code" ? (
+          <Text className="mr-1 self-end font-t3-medium text-[11px] text-foreground-muted">
+            {gt`Sent by T3 Code`}
+          </Text>
+        ) : null}
+        <View className="gap-2 rounded-2xl bg-user-bubble px-3.5 py-2.5">
+          {text.length > 0 ? (
+            <Text selectable className="text-sm text-user-bubble-foreground">
+              {text}
+            </Text>
+          ) : null}
+          {signedQuoteSplit.quotes.map(({ record, start }) => (
+            <QuoteCard
+              key={`quote-${start}`}
+              environmentId={props.target.environmentId}
+              viaEnvironmentId={props.target.viaEnvironmentId}
+              record={record}
+            />
+          ))}
         </View>
       </View>
     );
   }
   if (entry.message.text.trim() === "") return null;
-  return entry.message.role === "user" ? (
-    <View className="max-w-[88%] self-end rounded-2xl bg-user-bubble px-3.5 py-2.5">
-      <Text selectable className="text-sm text-user-bubble-foreground">
-        {entry.message.text}
-      </Text>
-    </View>
-  ) : (
+  return (
     <SelectableMarkdownText markdown={entry.message.text} textStyle={styles.nativeTextStyle} />
   );
 }

@@ -78,7 +78,8 @@ server's `settings.json`. The chip then reads **off** and offers **Turn on**.
 
 In each picker, Enter opens the highlighted result. Tap Shift twice outside a text field, or in
 code, to open the command palette. Turn that off with **Double Shift opens the command palette**
-in **Settings → Keybindings**. It is off while SnapShot captures with both Shift keys.
+in **Settings → Keybindings**. It is off while [Fire and forget](./fire-and-forget.md) uses both
+Shift keys.
 
 ## Semantic highlighting
 

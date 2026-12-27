@@ -425,6 +425,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { identityEnvironment } from "../../state/server";
 import { useEnvironmentOverrides, useEnvironmentRoster } from "../../state/signedMessages";
 import type { MobileBackSignTarget } from "../../identity/backSigning";
+import { FiredViewChip } from "../fire-and-forget/FiredViewChip";
+import { firedMessageContext, firedMessageWords } from "../fire-and-forget/firedMessage";
 import { FiredMessageDetails, MessageStandingMark } from "./MessageStandingMark";
 import { QuoteCard } from "./QuoteCard";
 import { useV2ItemSupport } from "../../state/v2-item-support";
@@ -2874,8 +2876,8 @@ function renderFeedEntry(
     const isUser = message.role === "user";
     const presentation = resolveUserMessagePresentation(message);
     const { fired } = presentation;
-    const displayText = fired?.text ?? presentation.text;
-    const displayContext = fired ? undefined : message.context;
+    const displayText = fired ? firedMessageWords(fired.text) : presentation.text;
+    const displayContext = fired ? firedMessageContext(message.context) : message.context;
     const styles = isUser ? markdownStyles.user : markdownStyles.assistant;
     const attachments = message.attachments ?? [];
     const pendingAttachments = entry.pendingMessage?.attachments ?? [];
@@ -3004,13 +3006,14 @@ function renderFeedEntry(
               !isMediaAttachment(attachment) && !inlineAttachmentIds.has(attachment.id),
           )
         : pendingAttachments;
-      const fileCards = standaloneMedia
-        ? resolveUserMessageFileCards({
-            text: displayText,
-            attachments: attachments.length > 0 ? attachments : pendingAttachments,
-            context: displayContext,
-          })
-        : null;
+      const fileCards =
+        !fired && standaloneMedia
+          ? resolveUserMessageFileCards({
+              text: displayText,
+              attachments: attachments.length > 0 ? attachments : pendingAttachments,
+              context: displayContext,
+            })
+          : null;
       const voiceOnly =
         standaloneMedia &&
         !renderedText.trim() &&
@@ -3234,6 +3237,9 @@ function renderFeedEntry(
               ) : null}
             </View>
           ) : null}
+          {fired && bubbleBodyVisible ? (
+            <FiredViewChip records={message.context?.records} summaries={fired.quote.chips} />
+          ) : null}
           {bubbleBodyVisible ? (
             <View
               className={cn(
@@ -3342,7 +3348,11 @@ function renderFeedEntry(
                       />
                     ) : null}
                     {fired ? (
-                      <FiredMessageDetails environmentId={props.environmentId} fired={fired} />
+                      <FiredMessageDetails
+                        environmentId={props.environmentId}
+                        fired={fired}
+                        pictureCount={attachments.filter(isImageAttachment).length}
+                      />
                     ) : (
                       <UserMessageSignedMark
                         backSignTarget={

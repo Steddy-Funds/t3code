@@ -71,26 +71,49 @@ it.effect(
           accessibleText: "never copied",
           image: "never copied",
         };
-        const edited = { ...today, drafts: [{ ...draft, rev: 2, text: "Darker logo" }, pictures] };
+        const both = {
+          id: "header",
+          rev: 1,
+          text: "Tighten the header",
+          pictures: 1,
+          apps: ["Safari"],
+        };
+        const edited = {
+          ...today,
+          drafts: [{ ...draft, rev: 2, text: "Darker logo" }, pictures, both],
+        };
         yield* Effect.all([remind(edited), remind(edited)], { concurrency: "unbounded" });
         const current = yield* atMailbox(today);
         expect(current.id).not.toBe(original.id);
         expect(current.envelope.draft).toMatchObject({
           kind: "reminder",
-          title: "2 drafts you didn't send",
+          title: "3 drafts you didn't send",
           deliverAt: today.at,
           questions: [
             {
               id: JSON.stringify(["fire", today.device, draft.id, 2]),
+              header: "Darker logo",
               question: "Darker logo",
               options: [{ label: "Fire" }, { label: "Keep" }, { label: "Delete" }],
             },
             {
+              header: "2 pictures · Browser, Editor",
               question: "2 pictures · Browser, Editor",
               options: [{ label: "Open" }, { label: "Keep" }, { label: "Delete" }],
             },
+            {
+              header: "1 picture · Safari",
+              question: "Tighten the header",
+              options: [{ label: "Fire" }, { label: "Keep" }, { label: "Delete" }],
+            },
           ],
         });
+        expect(current.envelope.draft.questions.map((item) => item.header)).not.toContain(
+          "Draft 1",
+        );
+        expect(current.envelope.draft.questions.map((item) => item.header)).not.toContain(
+          "Draft 2",
+        );
         expect(current.envelope.files).toEqual([]);
         expect(JSON.stringify(current.envelope)).not.toContain("never copied");
         expect(yield* fromT3.open).toHaveLength(2);

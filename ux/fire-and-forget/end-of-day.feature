@@ -5,6 +5,7 @@ Feature: The mail about drafts that weren't sent
   Approved: 2026-12-26, "Go — start building"
   Code: apps/web/src/components/mailbox/MailConversation.tsx
   Code: apps/web/src/components/mailbox/MailQuestions.tsx
+  Code: apps/mobile/src/features/mailbox/MailQuestions.tsx
   Code: apps/web/src/fire/FireHost.tsx
   Code: apps/web/src/fire/drafts/FireReminderMailStatus.tsx
   Code: apps/web/src/fire/drafts/device.ts

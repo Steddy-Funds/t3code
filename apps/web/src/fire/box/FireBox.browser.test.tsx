@@ -746,3 +746,52 @@ it("renders the Mail row and source thread when opened from a mail view", async 
     .toBeVisible();
   await expect.element(dialog.getByRole("button", { name: "Leave out Mail" })).toBeVisible();
 });
+
+it("keeps the Fire and forget heading legible at 390px when Transcription failed and Retry show", async () => {
+  await using _environment = environment();
+  await page.viewport(390, 844);
+  try {
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <FireHost />
+      </AppAtomRegistryProvider>,
+    );
+    const entry = await fireEntries.create(attic, view);
+    openFireBox({ entryId: entry.id });
+    const dialog = page.getByRole("dialog", { name: "Fire and forget" });
+    await expect.element(dialog).toBeVisible();
+    const row = fireEntries.record(entry.id)!;
+    await fireEntries.commit(row, {
+      ...row,
+      entry: {
+        ...row.entry,
+        state: "untranscribed",
+        transcriptionError: "Microphone audio could not be transcribed.",
+      },
+    });
+    const heading = dialog.getByRole("heading", { name: "Fire and forget" });
+    await expect.element(heading).toBeVisible();
+    const retry = dialog.getByRole("button", { name: "Retry", exact: true });
+    await expect.element(retry).toBeVisible();
+    const status = dialog.getByRole("status");
+    await expect.element(status).toBeVisible();
+    expect(status.element().textContent).toContain("Transcription failed");
+
+    const boxRect = dialog.element().getBoundingClientRect();
+    const headingEl = heading.element() as HTMLElement;
+    const headingRect = headingEl.getBoundingClientRect();
+    const statusRect = status.element().getBoundingClientRect();
+    const retryRect = retry.element().getBoundingClientRect();
+
+    expect(headingEl.scrollWidth).toBeLessThanOrEqual(headingEl.clientWidth + 1);
+    expect(headingRect.width).toBeGreaterThanOrEqual(80);
+    expect(statusRect.right).toBeLessThanOrEqual(boxRect.right + 1);
+    expect(retryRect.right).toBeLessThanOrEqual(boxRect.right + 1);
+    expect(
+      Math.abs(statusRect.top + statusRect.height / 2 - (retryRect.top + retryRect.height / 2)),
+    ).toBeLessThan(4);
+    expect(statusRect.top).toBeGreaterThanOrEqual(headingRect.bottom - 1);
+  } finally {
+    await page.viewport(1280, 720);
+  }
+});

@@ -1403,6 +1403,14 @@ describe("chat and answers in one mail", () => {
     await vi.waitFor(() => expect(mailbox.getCalls().length).toBeGreaterThan(getCountBefore));
     await expect.element(row).toBeVisible();
     await expect.element(row.getByText("With agent")).toBeVisible();
+    await expect
+      .element(
+        opened.screen
+          .getByRole("list", { name: "Working mail" })
+          .getByRole("link", { name: /Release review/ }),
+      )
+      .toBeVisible();
+    expect(opened.screen.getByRole("list", { name: "Mail waiting for you" }).query()).toBeNull();
     releaseGet();
 
     await expect.element(opened.screen.getByText(/Closed by Release check/)).toBeVisible();
@@ -1411,6 +1419,14 @@ describe("chat and answers in one mail", () => {
       .element(opened.screen.getByText(/Answered in the web app/))
       .not.toBeInTheDocument();
     await expect.element(row.getByText("Closed by agent")).toBeVisible();
+    await expect
+      .element(
+        opened.screen
+          .getByRole("list", { name: "Working mail" })
+          .getByRole("link", { name: /Release review/ }),
+      )
+      .toBeVisible();
+    expect(opened.screen.getByRole("list", { name: "Mail waiting for you" }).query()).toBeNull();
 
     await opened.composer().fill("Wait, also check the logs.");
     await opened.sendButton().click();

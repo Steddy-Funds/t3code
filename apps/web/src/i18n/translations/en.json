@@ -28597,5 +28597,7 @@
   ],
   "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
   "e64d0e82ac82a7db": ["Done (", ["count"], ")"],
-  "7d64caa450476aa3": "Your answer changed on another device, so it wasn't sent."
+  "7d64caa450476aa3": "Your answer changed on another device, so it wasn't sent.",
+  "7fdd4bff2a1ec494": "Working mail",
+  "0d2f9abaf30472f4": "Nothing waiting for you"
 }

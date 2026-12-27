@@ -1,5 +1,5 @@
 import { useAtomRefresh } from "@effect/atom-react";
-import { mailQueue, type MailboxView } from "@t3tools/client-runtime/state/mailbox";
+import { mailQueue, mailWorking, type MailboxView } from "@t3tools/client-runtime/state/mailbox";
 import {
   leadMailIdForOpenMail,
   type RememberedMailBundle,
@@ -55,6 +55,7 @@ export function MailboxPage({
   } | null>(null);
 
   const queue = mailbox.state === "ready" ? mailQueue(mailbox.view.mails) : [];
+  const working = mailbox.state === "ready" ? mailWorking(mailbox.view.mails) : [];
   const activeRemembered =
     mailbox.state === "ready" && rememberedState?.environmentId === mailbox.environmentId
       ? rememberedState.remembered
@@ -129,12 +130,15 @@ export function MailboxPage({
     const leadId = (leadMailIdForOpenMail(queue, newest.id) ?? newest.id) as MailId;
     return <Navigate to="/mailbox/$mailId" params={{ mailId: leadId }} replace />;
   }
+  const hasWorking = working.length > 0;
+  const showEmpty = newest === undefined && (isSidebarVisible || (list === "queue" && !hasWorking));
   return (
     <MailboxShell>
-      {newest === undefined && (isSidebarVisible || list === "queue") ? (
+      {showEmpty ? (
         <NoMail
           environmentId={mailbox.environmentId}
           view={isSidebarVisible ? null : mailbox.view}
+          hasWorking={hasWorking}
         />
       ) : (
         <MailQueue />
@@ -150,9 +154,11 @@ export function MailboxPage({
 function NoMail({
   environmentId,
   view,
+  hasWorking = false,
 }: {
   environmentId: EnvironmentId;
   view: MailboxView | null;
+  hasWorking?: boolean;
 }) {
   return (
     <Empty size="compact">
@@ -161,7 +167,7 @@ function NoMail({
           <CircleCheckIcon />
         </EmptyMedia>
         <EmptyTitle>
-          <T>Mailbox empty</T>
+          {hasWorking ? <T>Nothing waiting for you</T> : <T>Mailbox empty</T>}
         </EmptyTitle>
       </EmptyHeader>
       {view ? (

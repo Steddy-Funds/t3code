@@ -1,15 +1,17 @@
 import {
+  compareWorkingMails,
   mailAgentName,
   mailCrowd,
   mailQueue,
   mailRowTime,
   mailTag,
+  mailWorking,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
 import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contracts";
 import { Link, useMatch } from "@tanstack/react-router";
 import { part, plural, T, useGT, Var } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -17,10 +19,17 @@ import { mailboxEnvironment, useMailboxState, useStuckMail } from "~/state/mailb
 import { useEnvironmentQuery } from "~/state/query";
 
 import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { ScrollArea } from "../ui/scroll-area";
-import { useSidebarMobile } from "../ui/sidebar";
+import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
-import { MailListLinks, MailSublist, useEffectiveMailList } from "./MailAnswered";
+import {
+  MailListLinks,
+  MailSublist,
+  toggleMailWorkingExpanded,
+  useEffectiveMailList,
+  useMailWorkingExpanded,
+} from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
 import { agentClosedInView, isAgentClosed, lateAnswerInView, useChatInView } from "./mailChat";
 import { StuckMailNotice } from "./StuckMailNotice";
@@ -84,14 +93,13 @@ export function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next.focus();
 }
 
-const queueTimeOf = ({ queuedAt, sentAt }: MailSummary) => queuedAt ?? sentAt;
-
-function useQueueWhileReading(
-  environmentId: EnvironmentId,
-  view: MailboxView,
+export function useMailQueueSections(
+  environmentId: EnvironmentId | null,
+  view: MailboxView | null,
   openMailId: string | null,
 ): {
-  readonly mails: ReadonlyArray<MailSummary>;
+  readonly queue: ReadonlyArray<MailSummary>;
+  readonly working: ReadonlyArray<MailSummary>;
   readonly keptIcon?: {
     readonly id: MailSummary["id"];
     readonly icon: MailProjectIcon | undefined;
@@ -99,10 +107,11 @@ function useQueueWhileReading(
 } {
   const chat = useChatInView(environmentId, openMailId);
   const { data, isPending } = useEnvironmentQuery(
-    chat === null
+    environmentId === null || chat === null
       ? null
       : mailboxEnvironment.mail({ environmentId, input: { mailId: chat.mailId } }),
   );
+  if (environmentId === null || view === null) return { queue: [], working: [] };
   const current = chat && view.mails.find(({ id }) => id === chat.mailId);
   const late = data && lateAnswerInView(data, chat);
   if (
@@ -114,20 +123,19 @@ function useQueueWhileReading(
   ) {
     const waitingForSignature =
       late.delivery.reached === "not_yet" && late.delivery.waits?.reason === "signed_only";
+    const adjusted: MailSummary = {
+      ...(current ?? data),
+      status: waitingForSignature ? { state: "open" } : { state: "open", waitingOnAgent: late.at },
+    };
+    const next = [...view.mails.filter(({ id }) => id !== data.id), adjusted];
     return {
-      mails: mailQueue([
-        ...view.mails,
-        {
-          ...(current ?? data),
-          status: waitingForSignature
-            ? { state: "open" }
-            : { state: "open", waitingOnAgent: late.at },
-        },
-      ]),
+      queue: mailQueue(next),
+      working: mailWorking(next),
       ...(current ? {} : { keptIcon: { id: data.id, icon: data.icon } }),
     };
   }
-  const base = mailQueue(view.mails);
+  const baseQueue = mailQueue(view.mails);
+  const baseWorking = mailWorking(view.mails);
   const holdingWaiting =
     isPending &&
     chat?.sawWaiting === true &&
@@ -137,24 +145,34 @@ function useQueueWhileReading(
   if (
     data !== null &&
     (agentClosedInView(data, chat) || holdingWaiting) &&
-    !base.some(({ id }) => id === data.id)
+    !baseQueue.some(({ id }) => id === data.id) &&
+    !baseWorking.some(({ id }) => id === data.id)
   ) {
     return {
-      mails: [...base, current ?? data].sort((left, right) =>
-        queueTimeOf(right).localeCompare(queueTimeOf(left)),
-      ),
+      queue: baseQueue,
+      working: [...baseWorking, current ?? data].sort(compareWorkingMails),
       ...(current ? {} : { keptIcon: { id: data.id, icon: data.icon } }),
     };
   }
-  return { mails: base };
+  return { queue: baseQueue, working: baseWorking };
 }
 
 function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view: MailboxView }) {
   const gt = useGT();
   const openMailId = useOpenMailId();
-  const { mails, keptIcon } = useQueueWhileReading(environmentId, view, openMailId);
-  const rows = mailQueueRows(mails);
-  const crowd = mailCrowd(mails);
+  const workingExpanded = useMailWorkingExpanded();
+  const isSidebarVisible = useSidebarVisibility();
+  const { isMobile } = useSidebarMobile();
+  const { queue, working, keptIcon } = useMailQueueSections(environmentId, view, openMailId);
+  const rows = mailQueueRows(queue);
+  const crowd = mailCrowd(queue);
+  const hasVisibleSections = rows.length > 0 || working.length > 0;
+  const iconOf = (mail: MailSummary) =>
+    mail.iconId === undefined
+      ? keptIcon?.id === mail.id
+        ? keptIcon.icon
+        : null
+      : view.icons[mail.iconId];
   return (
     <>
       {crowd ? (
@@ -175,35 +193,61 @@ function MailRows({ environmentId, view }: { environmentId: EnvironmentId; view:
           </span>
         </p>
       ) : null}
-      {rows.length > 0 ? (
-        <ul aria-label={gt`Mail waiting for you`} onKeyDown={moveBetweenRows}>
-          {rows.map((row) =>
-            row.kind === "bundle" ? (
-              <li key={`bundle:${row.bundle.id}`}>
-                <MailBundleRow
-                  bundle={row.bundle}
-                  isOpen={row.bundle.mails.some(({ id }) => id === openMailId)}
-                />
-              </li>
-            ) : (
-              <li key={row.mail.id}>
-                <MailRow
-                  mail={row.mail}
-                  icon={
-                    row.mail.iconId === undefined
-                      ? keptIcon?.id === row.mail.id
-                        ? keptIcon.icon
-                        : null
-                      : view.icons[row.mail.iconId]
-                  }
-                  isOpen={row.mail.id === openMailId}
-                />
-              </li>
-            ),
-          )}
-        </ul>
+      {hasVisibleSections ? (
+        <div className="flex flex-col gap-0.5" onKeyDown={moveBetweenRows}>
+          {rows.length > 0 ? (
+            <ul aria-label={gt`Mail waiting for you`} className="flex flex-col gap-0.5">
+              {rows.map((row) =>
+                row.kind === "bundle" ? (
+                  <li key={`bundle:${row.bundle.id}`}>
+                    <MailBundleRow
+                      bundle={row.bundle}
+                      isOpen={row.bundle.mails.some(({ id }) => id === openMailId)}
+                    />
+                  </li>
+                ) : (
+                  <li key={row.mail.id}>
+                    <MailRow
+                      mail={row.mail}
+                      icon={iconOf(row.mail)}
+                      isOpen={row.mail.id === openMailId}
+                    />
+                  </li>
+                ),
+              )}
+            </ul>
+          ) : !isSidebarVisible || isMobile ? (
+            <p className="flex items-center gap-2 px-2 py-1.5 text-xs text-sidebar-muted-foreground">
+              <CircleCheckIcon aria-hidden className="size-3.5 shrink-0" />
+              <span className="min-w-0 truncate">
+                <T>Nothing waiting for you</T>
+              </span>
+            </p>
+          ) : null}
+          {working.length > 0 ? (
+            <div className={cn("flex flex-col gap-0.5", rows.length > 0 && "mt-1.5")}>
+              <CollapsibleSectionHeader
+                expanded={workingExpanded}
+                onClick={toggleMailWorkingExpanded}
+                data-mail-working-toggle=""
+                accessory={<span className="font-normal tabular-nums">{working.length}</span>}
+              >
+                {gt({ context: "sidebar section" })`Working`}
+              </CollapsibleSectionHeader>
+              {workingExpanded ? (
+                <ul aria-label={gt`Working mail`} className="flex flex-col gap-0.5">
+                  {working.map((mail) => (
+                    <li key={mail.id}>
+                      <MailRow mail={mail} icon={iconOf(mail)} isOpen={mail.id === openMailId} />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       ) : null}
-      <MailListLinks environmentId={environmentId} view={view} hasQueue={rows.length > 0} />
+      <MailListLinks environmentId={environmentId} view={view} hasQueue={hasVisibleSections} />
     </>
   );
 }

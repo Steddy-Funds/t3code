@@ -2323,6 +2323,10 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
     expect(dom.textContent).toContain("Migrate billing tables");
     expect(dom.textContent).toContain("With agent");
     expect(dom.textContent).not.toContain("Mailbox empty");
+    expect(dom.querySelector('[aria-label="Working mail"]')?.textContent).toContain(
+      "Migrate billing tables",
+    );
+    expect(dom.querySelector('[aria-label="Mail waiting for you"]')).toBeNull();
 
     const release = pendingGet;
     pendingGet = null;
@@ -2334,6 +2338,10 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
     expect(goBack).not.toHaveBeenCalled();
     expect(dom.textContent).toContain("Closed by Underwriting");
     expect(dom.textContent).toContain("Closed by agent");
+    expect(dom.querySelector('[aria-label="Working mail"]')?.textContent).toContain(
+      "Closed by agent",
+    );
+    expect(dom.querySelector('[aria-label="Mail waiting for you"]')).toBeNull();
     expect(dom.textContent).not.toContain("The agent is on it");
     expect(dom.textContent).not.toContain("Answered in the web app");
 
@@ -2357,5 +2365,136 @@ describe("MailRouteScreen policy-only stay-open and combined card/doc/text/polic
     await flushMicrotasks();
     expect(afterLeave.textContent).toContain("Mailbox empty");
     expect(afterLeave.textContent).not.toContain("Closed by agent");
+  });
+
+  it("splits waiting-on-agent mails into a collapsible Working section and keeps it visible when the top queue is empty", async () => {
+    const waitingId = MailId.make("00000000-0000-4000-8000-000000000411");
+    const workingNewerId = MailId.make("00000000-0000-4000-8000-000000000412");
+    const workingOlderId = MailId.make("00000000-0000-4000-8000-000000000413");
+    const waitingSummary = {
+      id: waitingId,
+      revision: 1,
+      kind: "decision" as const,
+      title: "Approve staging",
+      origin,
+      sentAt: AT,
+      queuedAt: IsoDateTime.make("2026-12-25T12:00:00.000Z"),
+      status: { state: "open" as const },
+      opened: false,
+      questionCount: 0,
+      fileCount: 0,
+    };
+    const workingNewer = {
+      id: workingNewerId,
+      revision: 1,
+      kind: "decision" as const,
+      title: "Deploy API",
+      origin,
+      sentAt: AT,
+      queuedAt: IsoDateTime.make("2026-12-25T11:40:00.000Z"),
+      status: {
+        state: "open" as const,
+        waitingOnAgent: IsoDateTime.make("2026-12-25T12:10:00.000Z"),
+      },
+      opened: true,
+      questionCount: 0,
+      fileCount: 0,
+    };
+    const workingOlder = {
+      id: workingOlderId,
+      revision: 1,
+      kind: "decision" as const,
+      title: "Audit billing",
+      origin,
+      sentAt: AT,
+      queuedAt: IsoDateTime.make("2026-12-25T11:50:00.000Z"),
+      status: {
+        state: "open" as const,
+        waitingOnAgent: IsoDateTime.make("2026-12-25T12:02:00.000Z"),
+      },
+      opened: true,
+      questionCount: 0,
+      fileCount: 0,
+    };
+
+    const setSnapshot = (mails: ReadonlyArray<typeof waitingSummary | typeof workingNewer>) => {
+      appAtomRegistry.ensureNode(mailboxStateAtom).setInitialValue({
+        state: "ready",
+        environmentId: ENV,
+        name: "desk",
+        away: null,
+        view: {
+          mails,
+          counts: {
+            open: mails.filter(
+              ({ status }) => status.state === "open" && !("waitingOnAgent" in status),
+            ).length,
+            incoming: 0,
+          },
+          icons: {},
+          closedRevision: 1,
+          stuck: [],
+        } as unknown as MailboxView,
+      });
+    };
+
+    setSnapshot([workingOlder, waitingSummary, workingNewer]);
+    const nav = makeTestNavigation();
+    const dom = await renderNode(
+      <NavigationContext value={nav}>
+        <MailboxScreen />
+      </NavigationContext>,
+      appAtomRegistry,
+    );
+    await flushMicrotasks();
+
+    const topList = dom.querySelector('[aria-label="Mail waiting for you"]');
+    const workingList = dom.querySelector('[aria-label="Working mail"]');
+    const workingToggle = [...dom.querySelectorAll<HTMLElement>('[role="button"]')].find(
+      (el) => el.getAttribute("aria-expanded") !== null && el.textContent?.includes("Working"),
+    );
+
+    expect(topList?.textContent).toContain("Approve staging");
+    expect(topList?.textContent).not.toContain("Deploy API");
+    expect(topList?.textContent).not.toContain("Audit billing");
+    expect(workingToggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(workingToggle?.textContent).toContain("2");
+    expect(workingList?.textContent).toContain("Deploy API");
+    expect(workingList?.textContent).toContain("Audit billing");
+    expect(workingList!.textContent!.indexOf("Deploy API")).toBeLessThan(
+      workingList!.textContent!.indexOf("Audit billing"),
+    );
+
+    await act(async () => {
+      workingToggle!.click();
+    });
+    await flushMicrotasks();
+    expect(workingToggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(dom.querySelector('[aria-label="Working mail"]')).toBeNull();
+
+    await act(async () => {
+      workingToggle!.click();
+    });
+    await flushMicrotasks();
+    expect(workingToggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(dom.querySelector('[aria-label="Working mail"]')).not.toBeNull();
+
+    await act(async () => {
+      setSnapshot([workingNewer]);
+    });
+    await flushMicrotasks();
+
+    expect(dom.textContent).not.toContain("Mailbox empty");
+    expect(dom.textContent).toContain("Nothing waiting for you");
+    expect(dom.querySelector('[aria-label="Mail waiting for you"]')).toBeNull();
+    expect(dom.querySelector('[aria-label="Working mail"]')?.textContent).toContain("Deploy API");
+
+    await act(async () => {
+      setSnapshot([]);
+    });
+    await flushMicrotasks();
+
+    expect(dom.textContent).toContain("Mailbox empty");
+    expect(dom.querySelector('[aria-label="Working mail"]')).toBeNull();
   });
 });

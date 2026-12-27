@@ -15,8 +15,14 @@ type ChatInView = MailRef & {
 };
 const useChat = create<{ readonly chat: ChatInView | null }>(() => ({ chat: null }));
 
-const chatFor = (chat: ChatInView | null, environmentId: EnvironmentId, mailId: string | null) =>
-  chat?.environmentId === environmentId && chat.mailId === mailId ? chat : null;
+const chatFor = (
+  chat: ChatInView | null,
+  environmentId: EnvironmentId | null,
+  mailId: string | null,
+) =>
+  environmentId !== null && chat?.environmentId === environmentId && chat.mailId === mailId
+    ? chat
+    : null;
 
 export const isAgentClosed = (status: MailSummary["status"]) =>
   status.state === "closed" && status.outcome === "answered" && status.closedBy === "agent";
@@ -40,7 +46,7 @@ export function rememberWaiting(ref: MailRef) {
   });
 }
 
-export const useChatInView = (environmentId: EnvironmentId, mailId: string | null) =>
+export const useChatInView = (environmentId: EnvironmentId | null, mailId: string | null) =>
   useChat(({ chat }) => chatFor(chat, environmentId, mailId));
 
 export function lateAnswerInView(mail: MailDetail, chat: ChatInView | null) {

@@ -8,6 +8,10 @@ export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | UnlistedTab;
 const SHARED_SLOT_TABS = ["pullRequests", "issues"] as const;
 export type SharedSlotTab = (typeof SHARED_SLOT_TABS)[number];
 
+/** Pull requests and issues leave the bar by default and stay reachable from Settings. */
+export const DEFAULT_HIDDEN_NAVIGATION_TABS = SHARED_SLOT_TABS;
+export const NAVIGATION_TABS_PREFERENCE_VERSION = 2;
+
 export function isSharedSlotTab(value: unknown): value is SharedSlotTab {
   return SHARED_SLOT_TABS.some((tab) => tab === value);
 }
@@ -30,9 +34,11 @@ export function effectiveHiddenNavigationTabs(
   saved: readonly unknown[] | undefined,
   selected: NavigationTab,
   last: unknown,
-) {
-  const hidden = resolveHiddenNavigationTabs(saved);
-  return [...hidden, sharedSlotAbsentee(selected, last, hidden)];
+  version?: number,
+): readonly NavigationTab[] {
+  const hidden = resolveHiddenNavigationTabs(saved, version);
+  const absentee = sharedSlotAbsentee(selected, last, hidden);
+  return hidden.includes(absentee) ? hidden : [...hidden, absentee];
 }
 
 export function navigationCustomizationAvailable(
@@ -54,10 +60,22 @@ function isNavigationTab(value: unknown): value is NavigationTab {
   return NAVIGATION_TAB_ORDER.some((tab) => tab === value);
 }
 
-/** Complete older preferences without losing their order or retaining removed sections. */
+function normalizeHiddenList(hidden?: readonly unknown[]): readonly NavigationTab[] {
+  if (hidden === undefined) return DEFAULT_HIDDEN_NAVIGATION_TABS;
+  return [...new Set(hidden.filter(isNavigationTab))];
+}
+
+/**
+ * Complete older preferences without losing their order or retaining removed sections.
+ * Saved orders from before Mail existed receive Mail in front; orders that already include Mail
+ * keep its saved position.
+ */
 export function resolveNavigationTabOrder(saved?: readonly unknown[]): readonly NavigationTab[] {
   if (!saved?.length) return NAVIGATION_TAB_ORDER;
-  return [...new Set([...saved.filter(isNavigationTab), ...NAVIGATION_TAB_ORDER])];
+  const known = saved.filter(isNavigationTab);
+  if (!known.length) return NAVIGATION_TAB_ORDER;
+  const leading = known.includes("mail") ? [] : (["mail"] as const);
+  return [...new Set([...leading, ...known, ...NAVIGATION_TAB_ORDER])];
 }
 
 export function moveNavigationTab(
@@ -73,20 +91,37 @@ export function moveNavigationTab(
   return order;
 }
 
-export function resolveHiddenNavigationTabs(saved?: readonly unknown[]): readonly NavigationTab[] {
-  return [...new Set(saved?.filter(isNavigationTab) ?? [])];
+export function resolveHiddenNavigationTabs(
+  saved?: readonly unknown[],
+  version?: number,
+): readonly NavigationTab[] {
+  if (saved === undefined) return [...DEFAULT_HIDDEN_NAVIGATION_TABS];
+  const known = [...new Set(saved.filter(isNavigationTab))];
+  if ((version ?? 1) < NAVIGATION_TABS_PREFERENCE_VERSION) {
+    return [...new Set([...known, ...DEFAULT_HIDDEN_NAVIGATION_TABS])];
+  }
+  return known;
 }
 
 export function toggleNavigationTabVisibility(
   saved: readonly unknown[] | undefined,
   tab: NavigationTab,
-) {
-  const hidden = resolveHiddenNavigationTabs(saved);
+  version?: number,
+): readonly NavigationTab[] {
+  const hidden = resolveHiddenNavigationTabs(saved, version);
   return hidden.includes(tab) ? hidden.filter((candidate) => candidate !== tab) : [...hidden, tab];
 }
 
+export function resetNavigationTabPreferences() {
+  return {
+    navigationTabOrder: [] as readonly NavigationTab[],
+    hiddenNavigationTabs: [...DEFAULT_HIDDEN_NAVIGATION_TABS] as readonly NavigationTab[],
+    navigationTabsVersion: NAVIGATION_TABS_PREFERENCE_VERSION,
+  };
+}
+
 export function enabledNavigationTabs(saved?: readonly unknown[], hidden?: readonly unknown[]) {
-  const excluded = resolveHiddenNavigationTabs(hidden);
+  const excluded = normalizeHiddenList(hidden);
   return resolveNavigationTabOrder(saved).filter((tab) => !excluded.includes(tab));
 }
 
@@ -98,8 +133,29 @@ export function visibleNavigationTabs(
   return enabledNavigationTabs(saved, hidden).slice(0, capacity);
 }
 
-export function overflowNavigationTabs(saved?: readonly unknown[], hidden?: readonly unknown[]) {
-  return enabledNavigationTabs(saved, hidden).slice(4);
+export function overflowNavigationTabs(
+  saved?: readonly unknown[],
+  hidden?: readonly unknown[],
+  capacity = 4,
+) {
+  return enabledNavigationTabs(saved, hidden).slice(capacity);
+}
+
+/** Sections listed at the top of Settings: overflow tabs plus off-bar shared-slot tabs. */
+export function settingsNavigationTabs(
+  saved?: readonly unknown[],
+  userHidden?: readonly unknown[],
+  effectiveHidden?: readonly unknown[],
+  capacity = 4,
+): readonly NavigationTab[] {
+  const order = resolveNavigationTabOrder(saved);
+  const overflow = overflowNavigationTabs(order, effectiveHidden, capacity);
+  const hidden = normalizeHiddenList(userHidden);
+  const visible = visibleNavigationTabs(order, effectiveHidden, capacity);
+  const hiddenShared = order.filter(
+    (tab) => isSharedSlotTab(tab) && hidden.includes(tab) && !visible.includes(tab),
+  );
+  return [...new Set([...overflow, ...hiddenShared])];
 }
 
 export function selectedNavigationTab(
@@ -119,6 +175,7 @@ export function resolveSelectedNavigationTab(
   hidden: readonly unknown[] | undefined,
   selected: NavigationTab,
 ) {
+  if (isSharedSlotTab(selected)) return selected;
   const enabled = enabledNavigationTabs(saved, hidden);
   return enabled.includes(selected) ? selected : enabled[0];
 }

@@ -8,6 +8,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   moveNavigationTab,
   navigationCustomizationAvailable,
+  NAVIGATION_TABS_PREFERENCE_VERSION,
+  resetNavigationTabPreferences,
   toggleNavigationTabVisibility,
   resolveHiddenNavigationTabs,
 } from "../layout/workspace/navigation-tab-order";
@@ -37,8 +39,10 @@ export function SettingsNavigationRouteScreen() {
   const capacity = Platform.OS === "android" && layout.usesSplitView ? 5 : 4;
   const enabled = useEnabledNavigationTabs();
   const preferences = useAtomValue(mobilePreferencesAtom);
+  const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   const hidden = resolveHiddenNavigationTabs(
-    AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
+    saved?.hiddenNavigationTabs,
+    saved?.navigationTabsVersion,
   );
   const customizable = navigationCustomizationAvailable();
   const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
@@ -93,7 +97,9 @@ export function SettingsNavigationRouteScreen() {
                         hiddenNavigationTabs: toggleNavigationTabVisibility(
                           current.hiddenNavigationTabs,
                           tab,
+                          current.navigationTabsVersion,
                         ),
+                        navigationTabsVersion: NAVIGATION_TABS_PREFERENCE_VERSION,
                       }),
                     });
                   }}
@@ -142,7 +148,7 @@ export function SettingsNavigationRouteScreen() {
           tone="text"
           disabled={!ready}
           onPress={() => {
-            void save({ navigationTabOrder: [], hiddenNavigationTabs: [] });
+            void save(resetNavigationTabPreferences());
           }}
         />
       </ScreenScrollView>

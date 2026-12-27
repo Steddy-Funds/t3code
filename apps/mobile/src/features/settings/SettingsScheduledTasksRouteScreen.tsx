@@ -984,7 +984,7 @@ function TaskForm({
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
-      creationSource: draft.task?.creationSource ?? "mobile",
+      creationSource: "mobile",
     };
     submissionPending.current = true;
     setSaving(true);

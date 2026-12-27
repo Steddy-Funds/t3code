@@ -1,6 +1,18 @@
 import * as Dialog from "../components/ui/Dialog";
 import { useMessages, msg } from "gt-react-native";
 
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import * as Base64 from "effect/encoding/Base64";
+import * as Result from "effect/Result";
+import type { ApprovalSigningMetadata } from "@t3tools/client-runtime/operations";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { resolveOwnedComposerAttachmentFileUri } from "../lib/composerAttachmentFiles";
+import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
+import {
+  isFileBackedComposerAttachment,
+  type DraftComposerAttachment,
+} from "../lib/composerImages";
 import { useEnvironmentServerConfig } from "./entities";
 import {
   questionAttachmentDraftKey,
@@ -36,6 +48,7 @@ import {
 } from "@t3tools/contracts";
 import {
   type PendingThreadRequests,
+  type ThreadPendingApproval,
   type ThreadUserInputQuestion,
   appendUnsentAnswers,
   onThreadRequestsResolved,
@@ -58,7 +71,6 @@ import {
 } from "@t3tools/client-runtime/state/pending-user-input";
 import { appAtomRegistry } from "./atom-registry";
 import { useSelectedThreadPendingRequests } from "./use-thread-detail";
-import { useThreadSelection } from "./use-thread-selection";
 import { useAtomCommand } from "./use-atom-command";
 import { readEnvironmentScope } from "./session";
 
@@ -217,7 +229,55 @@ function collectAnsweredRequestDrafts(
   );
 }
 
-export function useSelectedThreadRequests() {
+export function approvalSigningMetadata(approval: ThreadPendingApproval): ApprovalSigningMetadata {
+  return {
+    requestKind: approval.requestKind,
+    title: approval.title,
+    prompt: approval.detail,
+    reason: approval.reason,
+    fullAccessOverride: approval.fullAccessOverride,
+    appName: approval.appName,
+    pushHooks: approval.pushHooks,
+    options: approval.options,
+  };
+}
+
+async function questionAttachmentHashes(attachments: readonly DraftComposerAttachment[]) {
+  const hashes = new Map<string, string>();
+  for (const attachment of attachments) {
+    const id = attachment.uploadedAttachmentId;
+    if (!id) throw new Error("Missing uploaded attachment ID");
+    const hash = sha256.create();
+    let size = 0;
+    if (attachment.fileUri !== undefined) {
+      const { File, FileMode, Paths } = await import("expo-file-system");
+      const uri = resolveOwnedComposerAttachmentFileUri(attachment.fileUri, Paths.document.uri);
+      if (!uri) throw new Error("Missing owned attachment");
+      const reader = new File(uri).open(FileMode.ReadOnly);
+      try {
+        while (size <= attachment.sizeBytes) {
+          const bytes = await reader.readBytes(256 * 1024);
+          if (!bytes.length) break;
+          hash.update(bytes);
+          size += bytes.length;
+        }
+      } finally {
+        reader.close();
+      }
+    } else {
+      const data = attachment.type === "image" ? attachment.dataUrl : undefined;
+      if (!data || !/^data:[^,]*;base64,/i.test(data)) throw new Error("Missing attachment bytes");
+      const bytes = Result.getOrThrow(Base64.decode(data.slice(data.indexOf(",") + 1)));
+      hash.update(bytes);
+      size = bytes.length;
+    }
+    if (size !== attachment.sizeBytes) throw new Error("Attachment size changed");
+    hashes.set(id, bytesToHex(hash.digest()));
+  }
+  return Object.fromEntries(hashes);
+}
+
+export function useSelectedThreadRequests(selectedThreadShell: EnvironmentThreadShell | null) {
   const m = useMessages();
   const respondToApproval = useAtomCommand(
     threadEnvironment.respondToApproval,
@@ -231,7 +291,6 @@ export function useSelectedThreadRequests() {
     threadEnvironment.dismissUserInput,
     "thread user input dismissal",
   );
-  const { selectedThread: selectedThreadShell } = useThreadSelection();
   const pendingRequests = useSelectedThreadPendingRequests();
   const userInputDraftsByRequestKey = useAtomValue(userInputDraftsByRequestKeyAtom);
   const userInputResponsesInFlight = useRef(new Set<string>());
@@ -382,10 +441,8 @@ export function useSelectedThreadRequests() {
     ) {
       return;
     }
-    if (
-      activePendingApprovals.find((approval) => approval.requestId === requestId)
-        ?.responseCapability !== "live"
-    ) {
+    const approval = activePendingApprovals.find((entry) => entry.requestId === requestId);
+    if (approval?.responseCapability !== "live") {
       return;
     }
 
@@ -394,6 +451,8 @@ export function useSelectedThreadRequests() {
       environmentId: selectedThreadShell.environmentId,
       input: {
         threadId: selectedThreadShell.id,
+        projectId: selectedThreadShell.projectId,
+        approval: approvalSigningMetadata(approval),
         requestId,
         decision,
         ...(feedback === undefined ? {} : { feedback }),
@@ -421,6 +480,7 @@ export function useSelectedThreadRequests() {
       "",
     );
     if (userInputResponsesInFlight.current.has(responseKey)) return;
+    const draftAttachments: DraftComposerAttachment[] = [];
     const attachmentsByQuestionId = new Map<
       string,
       import("@t3tools/contracts").UserInputAttachments[string]
@@ -448,6 +508,7 @@ export function useSelectedThreadRequests() {
         );
         return;
       }
+      draftAttachments.push(...attachments);
       attachmentsByQuestionId.set(
         question.id,
         attachments.map((attachment) => ({
@@ -463,30 +524,44 @@ export function useSelectedThreadRequests() {
     const pick = appAtomRegistry.get(composerDraftsAtom)[threadKey]?.modelSelection;
     userInputResponsesInFlight.current.add(responseKey);
     setRespondingUserInputId(activePendingUserInput.requestId);
-    const result = await respondToUserInput({
-      environmentId: selectedThreadShell.environmentId,
-      input: {
-        threadId: selectedThreadShell.id,
-        requestId: activePendingUserInput.requestId,
-        answers: activePendingUserInputAnswers,
-        ...questionAnswerModel(activePendingUserInput, selectedThreadShell.modelSelection, pick),
-        ...(attachmentsByQuestionId.size > 0
-          ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
-          : {}),
-      },
-    });
-    userInputResponsesInFlight.current.delete(responseKey);
-    setRespondingUserInputId((current) =>
-      current === activePendingUserInput.requestId ? null : current,
-    );
-    if (result._tag === "Success") {
-      collectAnsweredRequestDrafts(
-        selectedThreadShell.environmentId,
-        selectedThreadShell.id,
-        activePendingUserInput.requestId,
+    const releaseFiles = draftAttachments
+      .filter(isFileBackedComposerAttachment)
+      .map(retainComposerAttachmentFileForPreview);
+    try {
+      const result = await respondToUserInput({
+        environmentId: selectedThreadShell.environmentId,
+        input: {
+          threadId: selectedThreadShell.id,
+          requestId: activePendingUserInput.requestId,
+          projectId: selectedThreadShell.projectId,
+          questions: activePendingUserInput.questions,
+          responseMode:
+            activePendingUserInput.responseCapability === "message" ? "message" : "live",
+          answers: activePendingUserInputAnswers,
+          ...questionAnswerModel(activePendingUserInput, selectedThreadShell.modelSelection, pick),
+          ...(attachmentsByQuestionId.size > 0
+            ? {
+                attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId),
+                attachmentHashes: () => questionAttachmentHashes(draftAttachments),
+              }
+            : {}),
+        },
+      });
+      if (result._tag === "Success") {
+        collectAnsweredRequestDrafts(
+          selectedThreadShell.environmentId,
+          selectedThreadShell.id,
+          activePendingUserInput.requestId,
+        );
+      }
+      return result;
+    } finally {
+      for (const release of releaseFiles) release();
+      userInputResponsesInFlight.current.delete(responseKey);
+      setRespondingUserInputId((current) =>
+        current === activePendingUserInput.requestId ? null : current,
       );
     }
-    return result;
   };
 
   const onDismissUserInput = async () => {

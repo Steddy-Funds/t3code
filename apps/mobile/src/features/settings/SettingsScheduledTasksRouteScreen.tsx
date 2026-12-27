@@ -16,8 +16,8 @@ import type {
   ProjectId,
   ScheduledTask,
   ScheduledTaskThreadMode,
-  ScheduledTaskUpsertInput,
 } from "@t3tools/contracts";
+import type { UpsertScheduledTaskCommandInput } from "@t3tools/client-runtime/operations";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
@@ -934,10 +934,18 @@ function TaskForm({
       Dialog.alert(gt`Project unavailable`, gt`Choose a project in this environment.`);
       return;
     }
-    const input: ScheduledTaskUpsertInput = {
+    const prompt = draft.prompt.trim();
+    const keepExistingSignature =
+      liveTask?.signature?.verdict.is === "valid" &&
+      liveTask.prompt === prompt &&
+      liveTask.projectId === draft.projectId &&
+      liveTask.threadId === draft.threadId &&
+      (!offersThreadModes || scheduledTaskThreadMode(liveTask) === draft.threadMode);
+    const input: UpsertScheduledTaskCommandInput = {
       ...(draft.task ? { id: draft.task.id, requireExisting: true } : {}),
       title: draft.title.trim(),
-      prompt: draft.prompt.trim(),
+      prompt,
+      ...(keepExistingSignature ? { keepExistingSignature: true } : {}),
       projectId: draft.projectId,
       modelSelection: withImplicitFastModeSelection(draft.modelSelection, config?.providers ?? []),
       schedule,
@@ -1035,19 +1043,6 @@ function TaskForm({
             onChange={(title) => setDraft((current) => ({ ...current, title }))}
           />
           {promptField}
-          {config?.environment.capabilities.signedMessages === true &&
-          (tasks.data?.tasks.find((entry) => entry.id === draft.task?.id) ?? draft.task)?.signature
-            ?.verdict.is === "valid" ? (
-            <Text className="border-t border-border-subtle px-4 py-2.5 text-sm text-warning-foreground">
-              {draft.prompt.trim() !==
-              (tasks.data?.tasks.find((entry) => entry.id === draft.task?.id) ?? draft.task)
-                ?.prompt ? (
-                <T>Saving this prompt edit from this client will drop its signature.</T>
-              ) : (
-                <T>Editing the prompt from this client will drop its signature.</T>
-              )}
-            </Text>
-          ) : null}
         </SettingsSection>
 
         <SettingsSection title={gt({ context: "section heading: project and model" })`Context`}>

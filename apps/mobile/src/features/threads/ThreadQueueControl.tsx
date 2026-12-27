@@ -5,6 +5,7 @@ import {
   makeQueuedRunsAtom,
   queuedRunEditBlockedReason,
 } from "@t3tools/client-runtime/queued-run-edit";
+import { findRosterKey } from "@t3tools/client-runtime/signed-message-ui";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -19,6 +20,8 @@ import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
   type EnvironmentId,
+  type IdentityRosterSnapshot,
+  type ProjectId,
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -50,6 +53,12 @@ import { useMissingWorkspace } from "./useThreadWorkspace";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import {
+  activeMobileSigningKey,
+  useEnvironmentRoster,
+  useMobileSigningKeysLoadState,
+  useSignedMessagesOnly,
+} from "../../state/signedMessages";
 import { useEnvironmentScope } from "../../state/session";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -140,6 +149,28 @@ function QueuedRunSender(props: {
   );
 }
 
+export function queuedEditSigningBlock(input: {
+  readonly strict: boolean;
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId | undefined;
+  readonly keys: ReturnType<typeof useMobileSigningKeysLoadState>;
+  readonly roster: Pick<IdentityRosterSnapshot, "keys"> | null;
+}) {
+  const { strict, environmentId, projectId, keys, roster } = input;
+  if (!strict) return null;
+  const key =
+    projectId !== undefined && keys.status === "ready"
+      ? activeMobileSigningKey(keys.state, { environmentId, projectId })
+      : null;
+  if (!key || !roster) return msg("This server only accepts signed messages.");
+  const trusted = findRosterKey(roster, key.fingerprint);
+  return trusted?.role === "person" &&
+    trusted.removedAt === undefined &&
+    trusted.github.some((handle) => handle.toLowerCase() === key.github.toLowerCase())
+    ? null
+    : msg("Your signing key is not pinned on this server.");
+}
+
 export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const theme = useUniwindTheme();
   const target = route.params;
@@ -153,12 +184,21 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const threadKey = scopedThreadKey(target.environmentId, target.threadId);
   const editing = useQueuedRunEdit(threadKey);
   const pendingRequests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(target));
-  const editBlockedReason = queuedRunEditBlockedReason(
-    {
-      openQuestionCount: pendingRequests?.userInputs.length ?? 0,
-    },
-    m,
-  );
+  const strict = useSignedMessagesOnly(target.environmentId);
+  const signingBlock = queuedEditSigningBlock({
+    strict,
+    environmentId: target.environmentId,
+    projectId: threadShell?.projectId,
+    keys: useMobileSigningKeysLoadState(),
+    roster: useEnvironmentRoster(strict ? target.environmentId : null),
+  });
+  const editBlockedReason =
+    queuedRunEditBlockedReason(
+      {
+        openQuestionCount: pendingRequests?.userInputs.length ?? 0,
+      },
+      m,
+    ) ?? (signingBlock === null ? null : m(signingBlock));
   const promote = useAtomCommand(threadEnvironment.promoteQueuedRun, "promote queued message");
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun, "remove queued message");
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun, "reorder queued message");
@@ -199,6 +239,9 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           runId,
           messageId: entry.messageId,
           originalText: entry.text,
+          ...(entry.message?.signature
+            ? { previousSignedDate: entry.message.signature.statement.date }
+            : {}),
           modelSelection: entry.message?.followsThreadSelection
             ? (appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(target))?.projection
                 .thread.modelSelection ?? entry.run.modelSelection)

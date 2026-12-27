@@ -13,10 +13,9 @@ interface ComposerActionRowProps {
   readonly disabledReason: string | null;
 }
 
-function revealKeyboardFocus({ currentTarget, target }: FocusEvent<HTMLElement>) {
+function revealKeyboardFocus({ target }: FocusEvent<HTMLElement>) {
   if (!target.matches(":focus-visible")) return;
-  const unscaledChip = [...currentTarget.children].find((chip) => chip.contains(target));
-  unscaledChip?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  target.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 export function ComposerActionRow({
@@ -33,18 +32,17 @@ export function ComposerActionRow({
         data-scroll-left={gt`Scroll quick actions left`}
         data-scroll-right={gt`Scroll quick actions right`}
         onFocus={revealKeyboardFocus}
-        className="chip-carousel -m-1 flex snap-x snap-mandatory gap-2 has-focus-visible:snap-none overflow-x-auto overflow-y-hidden overscroll-x-contain p-1 motion-safe:scroll-smooth"
+        className="chip-carousel -m-1 flex gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain p-1 motion-safe:scroll-smooth"
       >
         {actions.map((action, index) => (
-          <div key={action.id} className="shrink-0 snap-start">
-            <ActionChip
-              action={action}
-              clock={clock}
-              tinted={index === 0}
-              disabledReason={disabledReason}
-              onAction={onAction}
-            />
-          </div>
+          <ActionChip
+            key={action.id}
+            action={action}
+            clock={clock}
+            tinted={index === 0}
+            disabledReason={disabledReason}
+            onAction={onAction}
+          />
         ))}
       </div>
     </div>
@@ -68,9 +66,7 @@ function ActionChip({
   return (
     <Tooltip disabled={explanation === undefined}>
       <TooltipTrigger
-        render={
-          <div className="chip-carousel-chip flex rounded-(--control-radius) bg-background" />
-        }
+        render={<div className="flex shrink-0 rounded-(--control-radius) bg-background" />}
       >
         <Button
           size="chip"

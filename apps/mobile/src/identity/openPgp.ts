@@ -126,17 +126,33 @@ export function makeMobileOpenPgp(crypto?: MobileOpenPgpCrypto) {
     };
   }
 
-  async function signCanonicalText(input: MobileSigningSecret & { readonly text: string }) {
+  async function readSigningKey(input: MobileSigningSecret) {
     const pgp = await loadOpenPgp();
     const signingKey = await pgp.readPrivateKey({ armoredKey: input.privateKey });
     const { user } = await signingKey.getPrimaryUser();
     if (
       !signingKey.isDecrypted() ||
+      !(signingKey.keyPacket instanceof pgp.SecretKeyPacket) ||
+      signingKey.keyPacket.version !== 4 ||
+      signingKey.keyPacket.algorithm !== pgp.enums.publicKey.eddsaLegacy ||
+      signingKey.subkeys.length !== 0 ||
       signingKey.getFingerprint().toUpperCase() !== input.fingerprint ||
       user.userID?.email?.toLowerCase() !== githubEmail(input.github).toLowerCase()
     ) {
       throw new Error("The stored signing key does not match the selected identity.");
     }
+    await signingKey.keyPacket.validate();
+    return signingKey;
+  }
+
+  async function validateMobileSigningSecret(input: MobileSigningSecret) {
+    const key = await readSigningKey(input);
+    await key.getSigningKey();
+  }
+
+  async function signCanonicalText(input: MobileSigningSecret & { readonly text: string }) {
+    const pgp = await loadOpenPgp();
+    const signingKey = await readSigningKey(input);
     const message = await pgp.createMessage({ text: input.text });
     return armorSignature(
       await pgp.sign({
@@ -171,6 +187,7 @@ export function makeMobileOpenPgp(crypto?: MobileOpenPgpCrypto) {
 
   return {
     generateMobileSigningKey,
+    validateMobileSigningSecret,
     inspectMobilePublicKey,
     signCanonicalText,
     signStatement,
@@ -180,6 +197,7 @@ export function makeMobileOpenPgp(crypto?: MobileOpenPgpCrypto) {
 
 export const {
   generateMobileSigningKey,
+  validateMobileSigningSecret,
   inspectMobilePublicKey,
   signCanonicalText,
   signStatement,

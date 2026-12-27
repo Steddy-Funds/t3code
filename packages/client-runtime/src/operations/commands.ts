@@ -1170,15 +1170,12 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       }
       return undefined;
     }
-    const keyOptions =
-      input.projectId !== undefined || input.signingFingerprint !== undefined
-        ? {
-            ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
-            ...(input.signingFingerprint !== undefined
-              ? { fingerprint: input.signingFingerprint }
-              : {}),
-          }
-        : undefined;
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const keyOptions = {
+      environmentId: supervisor.target.environmentId,
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      ...(input.signingFingerprint !== undefined ? { fingerprint: input.signingFingerprint } : {}),
+    };
     const activeKey = yield* signer.resolveKey(keyOptions);
     if (activeKey.is === "unavailable") {
       if (input.overrides !== undefined) {
@@ -1232,7 +1229,6 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       );
     }
     const contextSha256 = digest.success;
-    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const statement: SignedStatement = {
       version: 1,
       signers: [...activeKey.signers],
@@ -1249,7 +1245,7 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       ...(contextSha256 !== undefined ? { contextSha256 } : {}),
     };
     const signed = yield* signer.sign(statement, input.text, {
-      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      ...keyOptions,
       fingerprint: input.signingFingerprint ?? activeKey.fingerprint,
     });
     if (signed.is === "unavailable") {

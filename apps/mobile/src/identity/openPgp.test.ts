@@ -4,6 +4,8 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex } from "@noble/hashes/utils";
 import {
   EnvironmentId,
   MessageId,
@@ -78,8 +80,18 @@ async function signVectors() {
     } as const;
     const rosterEntry = { ...entry, armored: await signRosterEntryPayload({ ...key, entry }) };
     const messages = [];
+    const wavHash = bytesToHex(
+      sha256.create().update(wav.subarray(0, 45)).update(wav.subarray(45)).digest(),
+    );
+    expect(wavHash).toBe(sha256Hex(wav));
+    const voice = [{ name: "recording.wav", sha256: wavHash }];
+    const file = [{ name: "document.txt", sha256: sha256Hex("test file") }];
     for (const text of texts) {
-      for (const kind of ["message", "confirm"] as const) {
+      for (const { kind, files } of [
+        { kind: "message", files: voice },
+        { kind: "message", files: [] },
+        { kind: "confirm", files: file },
+      ] as const) {
         const statement: SignedStatement = {
           version: 1,
           signers: [`github:${github}`],
@@ -88,7 +100,7 @@ async function signVectors() {
           kind,
           date: key.createdAt,
           ...(kind === "confirm" ? { sent: "2026-01-01T00:00:00.000Z" } : {}),
-          files: [{ name: "recording.wav", sha256: sha256Hex(wav) }],
+          files,
           contextSha256,
         };
         const armored = await signStatement({ ...key, statement, text });

@@ -2395,12 +2395,12 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
 
         const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
           [];
-        const requestedFingerprints: Array<string | undefined> = [];
+        const requestedKeys: Array<MessageSigner.MessageSignOptions | undefined> = [];
         const customSigner = Layer.succeed(
           MessageSigner.MessageSigner,
           MessageSigner.MessageSigner.of({
             resolveKey: (options) => {
-              requestedFingerprints.push(options?.fingerprint);
+              requestedKeys.push(options);
               return Effect.succeed({
                 is: "available" as const,
                 signers: ["github:mara-vance" as never],
@@ -2408,7 +2408,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
               });
             },
             sign: (statement, text, options) => {
-              requestedFingerprints.push(options?.fingerprint);
+              requestedKeys.push(options);
               signedCalls.push({ statement, text });
               return Effect.succeed({
                 is: "signed" as const,
@@ -2438,7 +2438,11 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         expect(commands).toHaveLength(1);
         expect(signedCalls).toHaveLength(1);
         expect(signedCalls[0]?.statement.overrides).toEqual(targetRef);
-        expect(requestedFingerprints).toEqual(["FP-MATCHING-PERSON", "FP-MATCHING-PERSON"]);
+        const requestedKey = {
+          environmentId: TARGET.environmentId,
+          fingerprint: "FP-MATCHING-PERSON",
+        };
+        expect(requestedKeys).toEqual([requestedKey, requestedKey]);
         expect(recordedOverrides).toHaveLength(0);
       }).pipe(Effect.provide(layerTestRandom)),
   );

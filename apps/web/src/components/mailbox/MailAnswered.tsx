@@ -4,7 +4,9 @@ import {
   mailQueue,
   mailDelayed,
   mailDelayedCount,
+  mailRowTime,
   mergeClosedMailPages,
+  replyBringingMailBack,
 } from "@t3tools/client-runtime/state/mailbox";
 import type { EnvironmentId, MailId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -303,12 +305,13 @@ function DelayedRows({ environmentId, view }: MailRowsProps) {
             mail={mail}
             icon={mail.iconId === undefined ? null : view.icons[mail.iconId]}
             isOpen={mail.id === openMailId}
-            time={<MailReturnTime until={mail.status.until} />}
+            time={<MailReturnTime until={mailRowTime(mail)} />}
             action={
               canDelay ? (
                 <BringBackMailButton
                   mailRef={{ environmentId, mailId: mail.id }}
                   mailTitle={mail.title}
+                  waitingReplyId={replyBringingMailBack(mail)?.id}
                   inList
                 />
               ) : null

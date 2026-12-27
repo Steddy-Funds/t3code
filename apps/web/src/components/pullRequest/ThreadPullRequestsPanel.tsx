@@ -364,6 +364,7 @@ function LinkRowImpl({
                 <>
                   {showRepository ? (
                     <SharedTooltipTrigger
+                      onlyWhenTruncated
                       render={<span className="flex min-w-0 max-w-32 font-mono" />}
                       label={link.repository}
                     >

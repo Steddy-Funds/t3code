@@ -74,6 +74,7 @@ export function StartAccessControl({
   return (
     <>
       <SharedTooltipTrigger
+        onlyWhenTruncated={detail.length === 0}
         render={<span className={panel ? "flex min-w-0" : "inline-flex min-w-0"} />}
         label={
           detail.length > 0 ? (

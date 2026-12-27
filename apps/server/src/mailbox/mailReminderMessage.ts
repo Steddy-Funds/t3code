@@ -1,7 +1,15 @@
 import type { MailId, MailQuestion, MailReply } from "@t3tools/contracts";
 import { truncate } from "@t3tools/shared/String";
 
-import { inert, named, quoted, whenToReply } from "./mailReplyMessage.ts";
+import {
+  dayOnTheirClock,
+  inert,
+  type MailReplyMessageInput,
+  named,
+  quoted,
+  waitingReplyNotice,
+  whenToReply,
+} from "./mailReplyMessage.ts";
 
 const WORDS_MAX_CHARS = 2_000;
 const ALL_WORDS_MAX_CHARS = 10_000;
@@ -9,6 +17,7 @@ const ALL_WORDS_MAX_CHARS = 10_000;
 export interface UnansweredMail {
   readonly mailId: MailId;
   readonly title: string;
+  readonly waitingReply?: MailReplyMessageInput["waitingReply"];
   readonly questions: ReadonlyArray<MailQuestion>;
   readonly replies: ReadonlyArray<MailReply>;
 }
@@ -31,8 +40,12 @@ const wordsOf = (
   ...(text.trim() === "" ? [] : [{ from: "They wrote:", words: text }]),
 ];
 
-export const mailReminderMessage = (mails: ReadonlyArray<UnansweredMail>) => {
-  const told = mails.map(({ mailId, title, questions, replies }) => ({
+export const mailReminderMessage = (
+  mails: ReadonlyArray<UnansweredMail>,
+  { from, timeZone }: { readonly from?: string; readonly timeZone?: string | undefined } = {},
+) => {
+  const told = mails.map(({ mailId, title, questions, replies, waitingReply }) => ({
+    waitingReply,
     mail: `${named(title)} (\`${mailId}\`)`,
     said: replies.flatMap((reply) => wordsOf(reply, questions)),
   }));
@@ -42,12 +55,15 @@ export const mailReminderMessage = (mails: ReadonlyArray<UnansweredMail>) => {
   );
   return [
     `This is a reminder from T3 Code, not a message from the user. They answered ${mails.length === 1 ? "a mail of yours" : `${mails.length} mails of yours`}, and you haven't written there since:`,
-    ...told.map(({ mail, said }) =>
+    ...told.map(({ mail, said, waitingReply }) =>
       [
         mail,
+        ...waitingReplyNotice(waitingReply, timeZone),
         ...said.map(({ from, words }) => `${from}\n${quoted(inert(truncate(words, maxChars)))}`),
       ].join("\n"),
     ),
-    `${whenToReply} T3 Code won't remind you of this again.`,
+    from === undefined
+      ? `${whenToReply(timeZone)} T3 Code won't remind you of this again.`
+      : `The mail stayed on ${named(from)}. Always answer questions they need answered in a new mail with \`t3_mail_send\`, even if you answered in this thread. Otherwise mail only what they asked to see, must act on or need to know now. For later, use \`deliverAt\` and say nothing before. ${dayOnTheirClock(timeZone)} No receipt. T3 Code won't remind you of this again.`,
   ].join("\n\n");
 };

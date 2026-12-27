@@ -462,6 +462,7 @@ export function ProviderEnvironmentSection(props: {
   }
   if (draft !== storedDraft) setDraft(draft);
   const rows = draft.rows;
+  const hasRedactedValues = rows.some((row) => row.valueRedacted === true);
   const setRows = (nextRows: ReadonlyArray<EnvironmentDraftRow>) =>
     setDraft({ ...draft, rows: nextRows });
 
@@ -524,7 +525,14 @@ export function ProviderEnvironmentSection(props: {
   return (
     <SettingsRow
       title={gt`Variables`}
-      description={gt`API keys, base URLs, and other per-instance CLI settings.`}
+      description={
+        <>
+          {gt`API keys, base URLs, and other per-instance CLI settings.`}
+          {rows.length > 0 && !hasRedactedValues ? (
+            <> {gt`Sensitive values are stored separately and never returned to the app.`}</>
+          ) : null}
+        </>
+      }
       control={
         <Button type="button" size="sm" variant="outline" onClick={addVariable}>
           <PlusIcon className="size-3" />
@@ -663,11 +671,9 @@ export function ProviderEnvironmentSection(props: {
               </Fragment>
             );
           })}
-          <p className="text-xs text-muted-foreground">
-            {rows.some((row) => row.valueRedacted === true)
-              ? gt`Sensitive values are stored separately and never returned to the app. Enter a new value to rename a saved one or make it plain text.`
-              : gt`Sensitive values are stored separately and never returned to the app.`}
-          </p>
+          {hasRedactedValues ? (
+            <p className="text-xs text-muted-foreground">{gt`Sensitive values are stored separately and never returned to the app. Enter a new value to rename a saved one or make it plain text.`}</p>
+          ) : null}
         </div>
       ) : null}
     </SettingsRow>
@@ -1612,14 +1618,16 @@ export function ProviderInstanceCard({
       ) : null}
 
       {driverOption !== undefined ? (
-        <SettingsSection title={gt`Models`}>
+        <SettingsSection
+          title={gt`Models`}
+          description={
+            <T>
+              Model preferences and custom models are saved on the selected environment and shared
+              across connected devices.
+            </T>
+          }
+        >
           <div className="px-3 py-3 sm:px-4">
-            <p className="mb-3 text-xs text-muted-foreground">
-              <T>
-                Model preferences and custom models are saved on the selected environment and shared
-                across connected devices.
-              </T>
-            </p>
             <ProviderModelsSection
               canManageCustomModels={!readOnly}
               canWritePreferences={canWriteSettings}

@@ -3,7 +3,7 @@ import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 const MAX_INDENT = 7;
 
@@ -58,12 +58,12 @@ export function ProcessTreeName({
         <span aria-hidden className="size-1.5 shrink-0 rounded-xs" style={{ background: color }} />
       )}
       {command ? (
-        <Tooltip>
-          <TooltipTrigger render={label} />
-          <TooltipPopup side="top" variant="code">
-            {command}
-          </TooltipPopup>
-        </Tooltip>
+        <SharedTooltipTrigger
+          render={label}
+          onlyWhenTruncated={command === name}
+          variant="code"
+          label={command}
+        />
       ) : (
         label
       )}

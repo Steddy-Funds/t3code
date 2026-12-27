@@ -82,6 +82,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import type { Atom } from "effect/reactivity";
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { createEnvironmentRpcCommand } from "../state/runtime.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as MessageSigner from "../platform/messageSigner.ts";
 import {
@@ -1128,7 +1131,24 @@ function selectedKeySigningFailed() {
   );
 }
 
-const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubmission")(
+export function createFireCommands<R, E>(runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>) {
+  return {
+    fireSend: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:fire:send",
+      tag: WS_METHODS.fireSend,
+    }),
+    fireMove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:fire:move",
+      tag: WS_METHODS.fireMove,
+    }),
+    fireRemind: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:fire:remind",
+      tag: WS_METHODS.fireRemind,
+    }),
+  };
+}
+
+export const signUserSubmission = Effect.fn("EnvironmentCommands.signUserSubmission")(
   function* (input: {
     readonly kind: SignedStatementKind;
     readonly threadId: ThreadId;
@@ -1275,7 +1295,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       (existingThread !== undefined && input.modelSelection !== undefined
         ? { ...existingThread, modelSelection: input.modelSelection }
         : (yield* getProjection(input.threadId, { fields: [] })).thread);
-    const launchSignature = yield* maybeSignUserSubmission({
+    const launchSignature = yield* signUserSubmission({
       kind: "message",
       threadId: input.threadId,
       messageId: input.message.messageId,
@@ -1363,7 +1383,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     }
     const quickActionSignature =
       resolvedQuickAction !== null
-        ? yield* maybeSignUserSubmission({
+        ? yield* signUserSubmission({
             kind: "message",
             threadId: input.threadId,
             messageId: input.message.messageId,
@@ -1411,7 +1431,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       attachments.length === 0
         ? MANUAL_CONTINUATION_FALLBACK_TEXT
         : input.message.text;
-    const startSignature = yield* maybeSignUserSubmission({
+    const startSignature = yield* signUserSubmission({
       kind: "message",
       threadId: input.threadId,
       messageId: input.message.messageId,
@@ -1463,7 +1483,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     requestedMode === "queue"
       ? ({ type: "queue_after_active" } as const)
       : ({ type: "start_immediately" } as const);
-  const messageSignature = yield* maybeSignUserSubmission({
+  const messageSignature = yield* signUserSubmission({
     kind: "message",
     threadId: input.threadId,
     messageId: input.message.messageId,
@@ -1625,7 +1645,7 @@ export const respondToThreadApproval = Effect.fn("EnvironmentCommands.respondToT
           : {}),
       },
     ];
-    const signature = yield* maybeSignUserSubmission({
+    const signature = yield* signUserSubmission({
       kind: "approval",
       threadId: input.threadId,
       messageId: approvalMessageId(input.requestId),
@@ -1672,7 +1692,7 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
           : {}),
       },
     ];
-    const signature = yield* maybeSignUserSubmission({
+    const signature = yield* signUserSubmission({
       kind: "answer",
       threadId: input.threadId,
       messageId: asyncAnswerMessageId(input.requestId),
@@ -1742,7 +1762,7 @@ export const signScheduledTaskUpsert = Effect.fn("EnvironmentCommands.signSchedu
         })}`,
       );
     const date = DateTime.formatIso(yield* DateTime.now);
-    const signature = yield* maybeSignUserSubmission({
+    const signature = yield* signUserSubmission({
       kind: "schedule",
       threadId: ThreadId.make(taskId),
       messageId: MessageId.make(taskId),
@@ -1972,7 +1992,7 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
   const editMessageId = input.edit?.messageId;
   const signature =
     editMessageId !== undefined
-      ? yield* maybeSignUserSubmission({
+      ? yield* signUserSubmission({
           kind: "edit",
           threadId: input.threadId,
           messageId: editMessageId,

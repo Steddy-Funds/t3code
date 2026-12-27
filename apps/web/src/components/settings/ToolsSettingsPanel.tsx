@@ -308,13 +308,13 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
             lockedReason={lockedReason}
             sectionId={`project-mcp-servers-${project.id}`}
             title={gt`This project's servers`}
-            description={
-              <>
-                <T>Only agents working in this project get these.</T>
-                {projects.length > 1 ? (
-                  <span className="block truncate font-mono text-xs">{project.workspaceRoot}</span>
-                ) : null}
-              </>
+            description={<T>Only agents working in this project get these.</T>}
+            headerAction={
+              projects.length > 1 ? (
+                <span className="truncate font-mono text-xs text-muted-foreground">
+                  {project.workspaceRoot}
+                </span>
+              ) : null
             }
           />
         );
@@ -1053,6 +1053,7 @@ function McpServerNoteBadge({
   const { label, detail } = mcpServerNoteCopy(note, project, gt);
   return (
     <SharedTooltipTrigger
+      onlyWhenTruncated={detail === label}
       render={
         <span
           tabIndex={0}
@@ -1141,6 +1142,7 @@ function mcpServerNoteCopy(
 function ServerAddressText({ summary }: { readonly summary: string }) {
   return (
     <SharedTooltipTrigger
+      onlyWhenTruncated
       render={<span className="block truncate font-mono text-xs leading-5 text-muted-foreground" />}
       label={summary}
       align="start"
@@ -1414,6 +1416,7 @@ function AgentMcpServerRows({
 
               <div className="col-start-1 row-start-3 min-w-0 @min-[42rem]/tools-table:col-start-3 @min-[42rem]/tools-table:row-start-1">
                 <SharedTooltipTrigger
+                  onlyWhenTruncated={detailSources === compactSources}
                   render={
                     <span
                       tabIndex={0}
@@ -1516,6 +1519,7 @@ function McpServerTitle({
         className={cn("size-4", dimmed && "opacity-55")}
       />
       <SharedTooltipTrigger
+        onlyWhenTruncated
         render={
           <span
             className={cn(

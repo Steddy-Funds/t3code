@@ -20,6 +20,7 @@ import {
   MailReply,
   MailStuck,
   MailUserWordsRequest,
+  MailWaitingReply,
   MailWithdrawReason,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpFailure,
@@ -86,13 +87,16 @@ const body = draftFields.body.annotate({
 const cards = Schema.Record(Schema.String, MailCard).check(Schema.isPropertyNames(MailCardId));
 
 const saidParameters = {
+  deliverAt: Schema.optional(Schema.String).annotate({
+    description: "ISO. No offset means the user's clock. Send now for then.",
+  }),
   panel: Schema.optional(draftFields.panel.schema).annotate({
     description:
-      "Self-contained HTML above this mail's reply. On click window.t3Fill(text) fills plain text, never sends; composer chip links return false and clear its last fill. It starts anew each time the user comes back: with several picks, call t3Fill(text, state) (small JSON) and start from window.t3State. Omit to keep, null to clear.",
+      "Standalone HTML above reply. On click window.t3Fill(text) fills plain text, never sends. Chip links return false and clear it. For multiple picks call t3Fill(text, state) and restore small JSON from window.t3State on each visit. Omit to keep, null clears.",
   }),
   questions: Schema.optional(Schema.Array(AskedQuestion)),
   combined: Schema.optional(Schema.Array(MailCombinedAnswer)).annotate({
-    description: "One click for several questions, such as `Yes to all`: labels by question id.",
+    description: "One click for several answers. Labels by question id.",
   }),
   actions: Schema.optional(
     Schema.Array(
@@ -101,7 +105,7 @@ const saidParameters = {
         says: actionFields.says.annotate({ description: "What it tells you. Omit: the label." }),
       }),
     ),
-  ).annotate({ description: "One-click replies beside the questions, such as `Ship it`." }),
+  ).annotate({ description: "One-click replies, e.g. `Ship it`." }),
   documents: Schema.optional(Schema.Array(MailDocument)).annotate({
     description: "Contents list, Markdown.",
   }),
@@ -134,7 +138,7 @@ const saidParameters = {
     ),
   ).annotate({
     description:
-      'A screen shown on desktop and phone is one picture: put both in `files` and set `mobile` on the desktop one. Mark HTML parts with `data-comment="<name>"`.',
+      'Pair screenshots in `files` with `mobile` on the desktop one. Mark HTML parts with `data-comment="<name>"`.',
   }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 };
@@ -155,9 +159,6 @@ const MailSendParameters = Schema.Struct({
   userAskedIn: Schema.optional(MailThread).annotate({
     description: "Where the user asked for this. An `update` needs it.",
   }),
-  deliverAt: Schema.optional(draftFields.deliverAt.schema).annotate({
-    description: "ISO time with offset. Send now with this, as this machine may sleep then.",
-  }),
 });
 export type MailSendParameters = typeof MailSendParameters.Type;
 
@@ -171,7 +172,24 @@ const SentMailState = Schema.Union([
     deliverAt: IsoDateTime,
     atMailbox: Schema.Boolean,
   }),
-  Schema.Struct({ state: Schema.Literals(["open", "answered"]) }),
+  Schema.Struct({
+    state: Schema.Literal("waiting"),
+    deliverAt: IsoDateTime,
+    atMailbox: Schema.Literal(true),
+  }),
+  Schema.Struct({
+    state: Schema.Literals([
+      "open",
+      "answered",
+      "quiet",
+      "cancelled",
+      "delayed",
+      "incoming",
+      "not_due",
+      "accepted",
+      "refused",
+    ]),
+  }),
   Schema.Struct({ state: Schema.Literal("closed"), closing: MailClosing }),
 ]);
 
@@ -181,6 +199,11 @@ const SentMail = Schema.Struct({
   kind: MailKind,
   sentAt: IsoDateTime,
   status: SentMailState,
+  mailbox: Schema.optionalKey(Schema.String),
+  waitingReply: Schema.optionalKey(
+    Schema.Struct({ ...MailWaitingReply.fields, atMailbox: Schema.Boolean, body: Schema.String }),
+  ),
+  cancelledReplyId: Schema.optionalKey(MailWaitingReply.fields.id),
 });
 
 const SentMailMessage = Schema.Union([
@@ -227,7 +250,7 @@ const NamedMailId = Schema.String.pipe(Schema.decodeTo(MailId));
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "This thread's mail. reply: answer questions they need answered here. Work first. One reply on topic for what they asked to see or be told, action or news needed now. No receipt or progress. `questions`, `combined`, `actions` replace, `[]` clears, omitted stay. Give new questions unused ids. list: newest first. read: `picked: []` means none, missing means blank. withdraw: take back wrong or needless mail.",
+    "This thread's mail. reply: answer questions they need answered here. Work first. Only what they asked to see or be told, action or news needed now. No receipt or progress. For later, reply now with `deliverAt`. A day means 08:00 on their clock. Body alone brings back open questions. Each reply replaces the waiting one. After Done only a timed reply, `questions` or `actions` brings it back. Ask in `questions` with fresh ids. Omit `questions`, `combined`, `actions` to keep, [] clears. list: newest first. read: `picked: []` means none, missing means blank. withdraw: take back open mail or a closed mail's waiting reply.",
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(NamedMailId),

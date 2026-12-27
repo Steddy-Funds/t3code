@@ -57,6 +57,7 @@ import { Button, InlineButton } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Skeleton } from "../ui/skeleton";
+import { WithSettingsHelp } from "../settings/SettingsHelp";
 import { SandboxWork } from "./SandboxCommits";
 import { NotReserved, Reservations } from "./SandboxReservations";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
@@ -650,20 +651,32 @@ function SwitchToMachine({
   const { allowed, pending, error, switchTo } = useSandboxSwitch(threadRef, status);
   if (!allowed || binding.state !== "bound" || computeMoving(status) || status.switching)
     return null;
+  const detail = computeSwitchCost(status, machine, formatTime, m);
+  const showWarning =
+    status.connection === "unreachable" ||
+    status.oneWay ||
+    (status.connection === "stopped" && status.changedSinceSave);
+  const action = (
+    <Button
+      size="sm-multiline"
+      variant="outline"
+      className="max-w-full wrap-anywhere"
+      disabled={pending}
+      onClick={() => switchTo("machine", onLeave ? { onDone: onLeave } : {})}
+    >
+      {gt`Switch to ${{ machine }}`}
+    </Button>
+  );
   return (
     <div className="flex flex-col items-start gap-1">
-      <Button
-        size="sm-multiline"
-        variant="outline"
-        className="max-w-full wrap-anywhere"
-        disabled={pending}
-        onClick={() => switchTo("machine", onLeave ? { onDone: onLeave } : {})}
-      >
-        {gt`Switch to ${{ machine }}`}
-      </Button>
-      <span className="text-muted-foreground wrap-anywhere">
-        {computeSwitchCost(status, machine, formatTime, m)}
-      </span>
+      {showWarning ? (
+        <>
+          {action}
+          <span className="text-muted-foreground wrap-anywhere">{detail}</span>
+        </>
+      ) : (
+        <WithSettingsHelp help={detail}>{action}</WithSettingsHelp>
+      )}
       {error ? (
         <p role="alert" className="text-destructive">
           {error}

@@ -4669,8 +4669,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         flushSync(() => setIsComposerFocused(true));
         const shell = composerFormRef.current?.closest('[data-slot="composer-shell"]');
+        const scope =
+          command === "composer.workspace" && activeThreadId
+            ? (shell?.ownerDocument.querySelector(
+                `[data-workspace-for="${CSS.escape(JSON.stringify([environmentId, activeThreadId]))}"]:not(.invisible)`,
+              ) ?? shell)
+            : shell;
         const trigger = Array.from(
-          shell?.querySelectorAll<HTMLButtonElement>(
+          scope?.querySelectorAll<HTMLButtonElement>(
             `button[data-composer-shortcut~="${command}"]:not(:disabled)`,
           ) ?? [],
         ).find(
@@ -4678,7 +4684,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !element.closest("[inert]") && element.checkVisibility({ visibilityProperty: true }),
         );
         if (!trigger) return;
-        if (trigger.getAttribute("aria-expanded") !== "true") closeOpenPopups();
+        if (
+          trigger.getAttribute("aria-expanded") !== "true" &&
+          !trigger.closest('[data-thread-details-panel="popover"]')
+        )
+          closeOpenPopups();
         trigger.focus({ preventScroll: true });
         if (command === "composer.mode") markOpenToPermissions(trigger);
         if (command === "composer.effort") markOpenToEffort(trigger);

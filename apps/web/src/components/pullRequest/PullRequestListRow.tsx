@@ -153,6 +153,7 @@ export function PullRequestRowAuthor({
   const login = actor?.login ?? "ghost";
   return (
     <SharedTooltipTrigger
+      onlyWhenTruncated={!actor?.name || actor.name === login}
       render={<span className={cn("inline-flex min-w-0 items-center gap-1", className)} />}
       label={actor?.name && actor.name !== login ? `${actor.name} (@${login})` : login}
     >

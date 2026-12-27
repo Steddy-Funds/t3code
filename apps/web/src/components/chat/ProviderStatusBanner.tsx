@@ -282,6 +282,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
         <AlertDescription>
           <div className="flex flex-col gap-2">
             <SharedTooltipTrigger
+              onlyWhenTruncated
               render={<div className="line-clamp-3" />}
               label={message}
               className="whitespace-pre-wrap"

@@ -13,6 +13,7 @@ import { part, plural, useGT } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup } from "~/components/ui/popover";
 import { codeIntelEnvironment } from "~/state/codeIntel";
@@ -204,25 +205,31 @@ export function ComposerScopeCard(props: {
             <div className="flex flex-col gap-1">
               <span className="text-muted-foreground">{gt`Other places it considered`}</span>
               <div className="flex flex-wrap gap-1">
-                {candidates.map(({ path, namespace }) => (
-                  <Button
-                    key={`${path}:${namespace}`}
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    title={`${path} · ${namespace}`}
-                    onClick={() => props.onPick({ path, namespace, exists: true })}
-                  >
-                    <span className="max-w-56 truncate font-mono">
-                      {path === anchor?.path ||
-                      candidates.some(
-                        (other) => other.path === path && other.namespace !== namespace,
-                      )
-                        ? `${path} · ${namespace}`
-                        : path}
-                    </span>
-                  </Button>
-                ))}
+                {candidates.map(({ path, namespace }) => {
+                  const qualified =
+                    path === anchor?.path ||
+                    candidates.some(
+                      (other) => other.path === path && other.namespace !== namespace,
+                    );
+                  const full = `${path} · ${namespace}`;
+                  return (
+                    <SharedTooltipTrigger
+                      key={`${path}:${namespace}`}
+                      onlyWhenTruncated={qualified}
+                      label={full}
+                      render={
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => props.onPick({ path, namespace, exists: true })}
+                        />
+                      }
+                    >
+                      <span className="max-w-56 truncate font-mono">{qualified ? full : path}</span>
+                    </SharedTooltipTrigger>
+                  );
+                })}
               </div>
             </div>
           ) : null}

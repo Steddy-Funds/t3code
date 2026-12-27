@@ -23,6 +23,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { WithSettingsHelp } from "./SettingsHelp";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
 import {
@@ -241,10 +242,19 @@ export function FleetDetails(props: FleetDetailsProps) {
   );
 }
 
-function Heading({ children, detail }: { children: ReactNode; detail?: ReactNode }) {
+function Heading({
+  children,
+  detail,
+  help,
+}: {
+  children: ReactNode;
+  detail?: ReactNode;
+  help?: ReactNode;
+}) {
+  const heading = <h3 className="text-sm font-medium text-foreground">{children}</h3>;
   return (
     <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-      <h3 className="text-sm font-medium text-foreground">{children}</h3>
+      {help ? <WithSettingsHelp help={help}>{heading}</WithSettingsHelp> : heading}
       {detail ? <span className="text-muted-foreground">{detail}</span> : null}
     </div>
   );
@@ -706,13 +716,11 @@ function NodeDetails({
     return (
       <div className={SECTION}>
         <Heading
+          help={gt`Each line from here is a saved route to an environment.`}
           detail={gt`${{ connected: hosts.filter((entry) => entry.phase === "connected").length }} of ${{ total: hosts.length }} connected`}
         >
           {node.label}
         </Heading>
-        <p className="text-muted-foreground">
-          {gt`Each line from here is a saved route to an environment.`}
-        </p>
       </div>
     );
   }

@@ -19,6 +19,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { imageCommentSectionId } from "@t3tools/shared/reviewNote";
 import { breakMentions, truncate } from "@t3tools/shared/String";
+import * as DateTime from "effect/DateTime";
 
 export const MAIL_REPLY_ID = "mail-reply:";
 export const isMailReply = (messageId: string) => messageId.startsWith(MAIL_REPLY_ID);
@@ -70,6 +71,8 @@ export interface MailReplyMessageInput {
   readonly title: string;
   readonly takesNoAnswer?: "returned" | "withdrawn" | null;
   readonly firstMessageSummarized?: boolean;
+  readonly timeZone?: string | undefined;
+  readonly waitingReply?: { readonly body: string; readonly deliverAt: string } | undefined;
   readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
   readonly message: MailUserMessage;
   readonly originalPath: (seq: number, file: string) => string | undefined;
@@ -377,10 +380,34 @@ export const clickedAction = (
   action &&
   mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
 
-export const whenToReply =
-  "They read the mail. Always answer questions they need answered there with `t3_mail`, action `reply`, even if you answered in this thread. A conditional yes, even a worry phrased as a question, means go ahead silently if the condition holds, else stop and reply first. Reply once with what they asked to see or be told, when they must act or decide (including a question that blocks you), or with news they need now. Carry out a change or decision silently unless they asked to be told. No receipt, start or progress update. Keep to this topic. Send other topics in their own mail when the user can act on them.";
+export const dayOnTheirClock = (timeZone?: string) =>
+  `A day without a time means 08:00 on their clock${timeZone === undefined ? "" : ` (${timeZone})`}.`;
 
-const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReplyMessageInput) => {
+export const whenToReply = (timeZone?: string) =>
+  `They read the mail. Always answer questions they need answered there with \`t3_mail\`, action \`reply\`, even if you answered in this thread. A conditional yes, even a worry phrased as a question, means go ahead silently if the condition holds, else stop and reply first. Reply once with what they asked to see or be told, when they must act or decide (including a question that blocks you), or with news they need now. For later, such as Monday or in 30 minutes, use \`reply\` now with \`deliverAt\` for then. ${dayOnTheirClock(timeZone)} Say nothing before. To bring back open questions, send just the body and time. Above the questions, say what is new and what they have to decide, nothing about the wait. Never repeat the questions. Put a new ask in \`questions\` so it comes back even after Done. Carry out a change or decision silently unless they asked to be told. No receipt, start or progress update. Keep to this topic. Send other topics in their own mail when the user can act on them.`;
+
+const onTheirClock = (at: string, timeZone?: string) =>
+  timeZone === undefined
+    ? at
+    : DateTime.formatIsoZoned(DateTime.setZoneNamedUnsafe(DateTime.makeUnsafe(at), timeZone));
+
+export const waitingReplyNotice = (
+  reply: MailReplyMessageInput["waitingReply"],
+  timeZone?: string,
+) =>
+  reply === undefined
+    ? []
+    : [
+        `Your reply ${named(reply.body)} is waiting for ${onTheirClock(reply.deliverAt, timeZone)}. Any new reply replaces it.`,
+      ];
+
+const openingOf = ({
+  writtenBy,
+  title,
+  mailId,
+  timeZone,
+  takesNoAnswer = null,
+}: MailReplyMessageInput) => {
   const mail = `${named(title)} (${mailId})`;
   switch (writtenBy) {
     case "agent":
@@ -391,7 +418,10 @@ const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReply
           `Go on by the user's words here${isReturned ? ": they come before the ones the policy agent quoted" : ""}. That mail takes no answer, and what you say in this thread doesn't reach it. Only if their words leave something open, send a new mail with \`t3_mail_send\` that asks for that. Otherwise send none, not even to say that it's done.`,
         ];
       }
-      return [`The user answered your mail ${mail}.`, `Do what they asked first. ${whenToReply}`];
+      return [
+        `The user answered your mail ${mail}.`,
+        `Do what they asked first. ${whenToReply(timeZone)}`,
+      ];
     case "t3":
       return [
         `The user answered a mail from T3 Code about this thread, ${mail}.`,
@@ -442,6 +472,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
 
   const fromT3 = [
     openingOf(input).join("\n"),
+    ...(takesNoAnswer === null ? waitingReplyNotice(input.waitingReply, input.timeZone) : []),
     ...(bundle === undefined
       ? []
       : [`This reply went to ${bundle.mails} mails at once. Yours is row ${bundle.row}.`]),

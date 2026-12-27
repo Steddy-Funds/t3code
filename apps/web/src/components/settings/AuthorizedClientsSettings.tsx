@@ -470,6 +470,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
             ) : null}
             <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5">
               <SharedTooltipTrigger
+                onlyWhenTruncated
                 render={
                   <code
                     data-broadcast-private
@@ -800,14 +801,9 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
             </label>
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-xs font-medium text-foreground">
-                    <T>Permissions</T>
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    <T>Limit what the paired client can do.</T>
-                  </p>
-                </div>
+                <h3 className="text-xs font-medium text-foreground">
+                  <T>Permissions</T>
+                </h3>
                 <div className="flex gap-1">
                   <Button
                     size="xs"
@@ -1023,6 +1019,7 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
           </h3>
           {shouldShowEndpointUrl ? (
             <SharedTooltipTrigger
+              onlyWhenTruncated
               render={
                 <p className="min-w-0 truncate text-xs leading-5 text-muted-foreground">
                   {endpoint.httpBaseUrl}

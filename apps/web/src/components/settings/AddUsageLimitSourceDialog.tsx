@@ -7,7 +7,6 @@ import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import {
   Dialog,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -18,6 +17,7 @@ import { Input } from "../ui/input";
 import { sourceIdFromUrl } from "./AddUsageLimitSourceDialog.logic";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { Label } from "../ui/label";
+import { WithSettingsHelp } from "./SettingsHelp";
 
 /** Send the management key once to server secret storage; settings retain only a redaction marker. */
 export function AddUsageLimitSourceDialog({
@@ -91,21 +91,24 @@ export function AddUsageLimitSourceDialog({
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            {http ? <T>Add an HTTP quota source</T> : <T>Add a CLIProxyAPI hub</T>}
-          </DialogTitle>
-          <DialogDescription>
-            {http ? (
-              <T>
-                Read quotas from an endpoint on <Var>{environmentLabel}</Var>.
-              </T>
-            ) : (
-              <T>
-                Show the quota of every Codex, Claude, and Grok account the hub pools, next to the
-                providers on <Var>{environmentLabel}</Var>. The key stays on that server.
-              </T>
-            )}
-          </DialogDescription>
+          <WithSettingsHelp
+            help={
+              http ? (
+                <T>
+                  Read quotas from an endpoint on <Var>{environmentLabel}</Var>.
+                </T>
+              ) : (
+                <T>
+                  Show the quota of every Codex, Claude, and Grok account the hub pools, next to the
+                  providers on <Var>{environmentLabel}</Var>. The key stays on that server.
+                </T>
+              )
+            }
+          >
+            <DialogTitle>
+              {http ? <T>Add an HTTP quota source</T> : <T>Add a CLIProxyAPI hub</T>}
+            </DialogTitle>
+          </WithSettingsHelp>
         </DialogHeader>
         <DialogPanel>
           <form

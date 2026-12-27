@@ -1,4 +1,4 @@
-import { EnvironmentId, MailId, type MailSummary } from "@t3tools/contracts";
+import { EnvironmentId, MailId, MailMessageId, type MailSummary } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -15,6 +15,7 @@ import {
   mailToOpenNextFrom,
   mergeClosedMailPages,
   nextMailboxView,
+  replyBringingMailBack,
 } from "./mailbox.ts";
 
 const laptop = EnvironmentId.make("laptop");
@@ -172,6 +173,50 @@ it("advances to the next delayed mail from Delayed, never to waiting from Delaye
   expect(mailToOpenNextFrom([openNew, delayedFirst], delayedFirst)).toBeNull();
   expect(mailToOpenNextFrom(mails, closedMail)).toBeNull();
   expect(mailToOpenNextFrom(mails, openNew)?.id).toBe(openOld.id);
+});
+
+it("lists a closed mail by its pending reply without moving an open mail or changing a user's delay", () => {
+  const waitingReply = {
+    id: MailMessageId.make("00000000-0000-4000-8000-000000000090"),
+    deliverAt: "2026-12-25T14:00:00.000Z",
+  };
+  const withReply = (id: number, status: MailSummary["status"]) => ({
+    ...summary(`00000000-0000-4000-8000-00000000000${id}`, status),
+    waitingReply,
+  });
+  const open = withReply(1, { state: "open" });
+  const held = withReply(2, {
+    state: "held",
+    outcome: "done",
+    undoUntil: "2026-12-25T12:00:10.000Z",
+  });
+  const closed = withReply(3, {
+    state: "closed",
+    outcome: "answered",
+    closedAt: "2026-12-25T11:00:00.000Z",
+  });
+  const until = "2026-12-26T11:00:00.000Z";
+  const delayed = withReply(4, { state: "delayed", until });
+  const view = nextMailboxView(
+    {},
+    {
+      now: "2026-12-25T12:00:00.000Z",
+      mails: [delayed, open, held],
+      closedWithWaitingReply: [closed],
+      counts: { open: 1, incoming: 0 },
+      closedRevision: 1,
+      newIcons: {},
+      stuck: [],
+    },
+  );
+  expect(mailQueue(view.mails)).toEqual([open]);
+  expect(mailRowTime(open)).toBe(open.queuedAt);
+  expect(mailDelayedCount(view.mails)).toBe(3);
+  expect(mailDelayed(view.mails)).toEqual([held, closed, delayed]);
+  expect(mailRowTime(closed)).toBe(waitingReply.deliverAt);
+  expect(replyBringingMailBack(closed)).toBe(waitingReply);
+  expect(mailRowTime(delayed)).toBe(until);
+  expect(replyBringingMailBack(delayed)).toBeUndefined();
 });
 
 it("merges closed mail pages in order without repeating overlap, and reads closed time", () => {

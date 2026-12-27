@@ -353,6 +353,7 @@ export const ChatHeader = memo(function ChatHeader({
             <WorkspaceBreadcrumbItem className="shrink">
               {onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
+                  onlyWhenTruncated
                   render={
                     <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground" />
                   }
@@ -391,6 +392,7 @@ export const ChatHeader = memo(function ChatHeader({
           <>
             <WorkspaceBreadcrumbItem>
               <SharedTooltipTrigger
+                onlyWhenTruncated
                 render={
                   <button
                     type="button"
@@ -446,6 +448,7 @@ export const ChatHeader = memo(function ChatHeader({
             />
           ) : isServerThread ? (
             <SharedTooltipTrigger
+              onlyWhenTruncated
               render={
                 <button
                   ref={titleButtonRef}
@@ -470,6 +473,7 @@ export const ChatHeader = memo(function ChatHeader({
             </SharedTooltipTrigger>
           ) : (
             <SharedTooltipTrigger
+              onlyWhenTruncated
               render={
                 <h2
                   aria-label={activeThreadTitle}

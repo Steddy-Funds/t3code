@@ -595,7 +595,14 @@ import {
   ScheduledTaskUpsertInput,
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
-import { FireDelivery, FireError, FireInput, FireMoveInput, FireResult } from "./fire.ts";
+import {
+  FireDelivery,
+  FireError,
+  FireInput,
+  FireMoveInput,
+  FireRemindInput,
+  FireResult,
+} from "./fire.ts";
 import { MailFile } from "./mailFile.ts";
 import {
   MailAddFileInput,
@@ -831,6 +838,7 @@ export const WS_METHODS = {
 
   fireSend: "fire.send",
   fireMove: "fire.move",
+  fireRemind: "fire.remind",
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
@@ -2847,6 +2855,12 @@ const WsFireMoveRpc = Rpc.make(WS_METHODS.fireMove, {
   error: Schema.Union([FireError, EnvironmentAuthorizationError]),
 });
 
+const WsFireRemindRpc = Rpc.make(WS_METHODS.fireRemind, {
+  payload: FireRemindInput,
+  success: Schema.Void,
+  error: Schema.Union([FireError, EnvironmentAuthorizationError]),
+});
+
 const WsServedSitesSubscribeRpc = Rpc.make(WS_METHODS.servedSitesSubscribe, {
   payload: Schema.Struct({}),
   success: ServedSitesSnapshot,
@@ -3753,6 +3767,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsMailboxLogoRpc,
   WsFireSendRpc,
   WsFireMoveRpc,
+  WsFireRemindRpc,
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,

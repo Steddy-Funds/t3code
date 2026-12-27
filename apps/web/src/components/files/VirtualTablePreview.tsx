@@ -178,6 +178,7 @@ export default function VirtualTablePreview(props: {
               <div style={{ width: offset(firstColumn), flexShrink: 0 }} />
               {columns.map((column) => (
                 <SharedTooltipTrigger
+                  onlyWhenTruncated
                   key={column}
                   render={
                     <div

@@ -1,4 +1,5 @@
 import {
+  AuthOrchestrationOperateScope,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -57,6 +58,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
+import { Atom } from "effect/reactivity";
 import { RpcClientError } from "effect/rpc";
 
 import {
@@ -65,6 +67,7 @@ import {
   type PreparedConnection,
   type SupervisorConnectionState,
 } from "../connection/model.ts";
+import { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as MessageSigner from "../platform/messageSigner.ts";
 import { isLostTransportCause, RpcPermissionGuard } from "../rpc/client.ts";
@@ -74,6 +77,8 @@ import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFix
 import { shouldRetryThreadOutboxDelivery } from "../state/threadOutbox.ts";
 import {
   MessageSigningFailedError,
+  createFireCommands,
+  signUserSubmission,
   editQueuedRun,
   forkSideChat,
   interruptThreadTurn,
@@ -1481,6 +1486,16 @@ describe("V2 environment commands", () => {
   );
 });
 
+it("requires thread operation permission for every fire command before connecting", () => {
+  const runtime = Atom.runtime(
+    Layer.effect(EnvironmentRegistry, Effect.die("Unexpected connection")),
+  );
+  const { fireSend, fireMove, fireRemind } = createFireCommands(runtime);
+  for (const command of [fireSend, fireMove, fireRemind]) {
+    expect(command.requiredScopes()).toEqual([AuthOrchestrationOperateScope]);
+  }
+});
+
 describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
   const FAKE_ARMORED = "-----BEGIN PGP SIGNATURE-----\nAAAA\n=AAAA\n-----END PGP SIGNATURE-----";
 
@@ -1519,6 +1534,44 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           }),
       }),
     );
+
+  it.effect("binds a fired submission to its original date and full view before sending", () =>
+    Effect.gen(function* () {
+      const supervisor = yield* makeSupervisor({
+        commands: [],
+        projects: [],
+        advertiseSignedMessages: true,
+      });
+      const view = {
+        version: 1,
+        kind: "view",
+        contextId: ComposerContextId.make("ctx-view"),
+        label: "View",
+        payload: { side: null, future: { title: "Review" } },
+      } as const;
+      const messageId = MessageId.make("fire");
+      const firedAt = "2026-06-20T00:00:00.000Z";
+      const signed = yield* signUserSubmission({
+        kind: "message",
+        threadId: v2ThreadId,
+        messageId,
+        date: firedAt,
+        text: "Check this",
+        originalAttachments: [],
+        persistedAttachments: [],
+        context: { version: 1, records: [view] },
+      }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provide(makeMockSigner()),
+      );
+      expect(signed?.statement).toMatchObject({
+        to: { threadId: v2ThreadId, environmentId: TARGET.environmentId },
+        date: firedAt,
+        id: messageId,
+        contextSha256: computeContextSha256([view]),
+      });
+    }),
+  );
 
   it("does not change the answer when another reply finishes during upload", () => {
     const messages = [{ id: "seen", role: "assistant", text: "original" }];

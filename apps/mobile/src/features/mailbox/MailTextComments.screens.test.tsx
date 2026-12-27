@@ -50,7 +50,7 @@ import { createMailDraftStore, StoredMailDraftSchema } from "./mailDraftCore";
 import { MailPinsProvider } from "./MailPinsProvider";
 import { createKeptPerMail } from "./mailStorage";
 import { MailText } from "./MailText";
-import { MailTextCommentsProvider } from "./MailTextComments";
+import { MailCommentableMarkdown, MailTextCommentsProvider } from "./MailTextComments";
 import { SentMailComments } from "./SentMailComments";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -1802,5 +1802,82 @@ describe("MailTextComments on phone", () => {
     expect(rowEl.getAttribute("data-accessibility-actions")).toContain(
       "open-link-0:Open Rollout Plan",
     );
+  });
+
+  it("suppresses nested link activation on release after long-pressing a heading or table row", async () => {
+    const openedLinks: string[] = [];
+    const linkedMsg: AgentMailMessage = {
+      id: MailMessageId.make("00000000-0000-4000-8000-000000000411"),
+      seq: 1,
+      at: AT,
+      by: "agent",
+      body: [
+        "## Read [the guide](https://example.com/guide)",
+        "",
+        "| Option | Link |",
+        "| --- | --- |",
+        "| A | [Details](https://example.com/details) |",
+      ].join("\n"),
+      files: [],
+    } as unknown as AgentMailMessage;
+
+    await renderNode(
+      <MailCommentEditorsProvider mailId={MAIL_A} sending={false}>
+        <MailTextCommentsProvider
+          mailId={MAIL_A}
+          messages={[linkedMsg]}
+          comments={[]}
+          canComment
+          onChange={() => true}
+        >
+          <MailCommentableMarkdown
+            seq={1}
+            file={null}
+            message={linkedMsg}
+            markdown={linkedMsg.body}
+            onLinkPress={(href) => openedLinks.push(href)}
+          />
+        </MailTextCommentsProvider>
+      </MailCommentEditorsProvider>,
+    );
+
+    const heading = dom.querySelector<HTMLElement>('[role="header"]')!;
+    const headingLink = heading.querySelector<HTMLAnchorElement>("a")!;
+    await act(async () => {
+      heading.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
+    await act(async () => {
+      headingLink.click();
+    });
+    expect(openedLinks).toEqual([]);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+    expect(dom.querySelector("[data-form-sheet]")).toBeNull();
+
+    await act(async () => {
+      headingLink.click();
+    });
+    expect(openedLinks).toEqual(["https://example.com/guide"]);
+
+    const row = dom.querySelector<HTMLElement>('[data-long-pressable="true"]:not([role="header"])')!;
+    const rowLink = row.querySelector<HTMLAnchorElement>("a")!;
+    await act(async () => {
+      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    expect(dom.querySelector("[data-form-sheet]")).not.toBeNull();
+    await act(async () => {
+      rowLink.click();
+    });
+    expect(openedLinks).toEqual(["https://example.com/guide"]);
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Cancel"]')!.click();
+    });
+
+    await act(async () => {
+      rowLink.click();
+    });
+    expect(openedLinks).toEqual(["https://example.com/guide", "https://example.com/details"]);
   });
 });

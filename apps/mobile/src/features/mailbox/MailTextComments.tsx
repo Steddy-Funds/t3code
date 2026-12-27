@@ -150,6 +150,7 @@ export interface MailTextCommentsContextValue {
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly comments: ReadonlyArray<MailComment>;
   readonly canComment: boolean;
+  readonly isSheetOpen: boolean;
   readonly activeCommentId: string | null;
   readonly remove: (ids: ReadonlyArray<string>) => boolean;
   readonly startNew: (target: MailTextTarget, anchor: MailTextAnchor) => void;
@@ -253,6 +254,33 @@ export function useWaitingTextComment(comment: MailComment) {
 
 function triggerLongPressHaptic() {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+}
+
+function useLongPressGuardedLinkPress(
+  onLinkPress: ((href: string) => void) | undefined,
+  isSheetOpen: boolean,
+) {
+  const longPressedRef = useRef(false);
+  useEffect(() => {
+    if (!isSheetOpen) longPressedRef.current = false;
+  }, [isSheetOpen]);
+  const onPressIn = () => {
+    longPressedRef.current = false;
+  };
+  const markLongPressed = () => {
+    longPressedRef.current = true;
+  };
+  const guardedOnLinkPress =
+    onLinkPress === undefined
+      ? undefined
+      : (href: string) => {
+          if (longPressedRef.current || isSheetOpen) {
+            longPressedRef.current = false;
+            return;
+          }
+          onLinkPress(href);
+        };
+  return { onPressIn, markLongPressed, guardedOnLinkPress };
 }
 
 function findTextCommentById(
@@ -607,6 +635,7 @@ export function MailTextCommentsProvider(props: {
     messages,
     comments,
     canComment,
+    isSheetOpen: editor !== null || passageChoices !== null,
     activeCommentId,
     remove,
     startNew,
@@ -1093,6 +1122,7 @@ function HeadingBlockView(
 ) {
   const gt = useGT();
   const styles = useMarkdownPreviewStyles();
+  const isSheetOpen = useOptionalMailTextComments()?.isSheetOpen === true;
   const {
     block,
     entries,
@@ -1108,6 +1138,10 @@ function HeadingBlockView(
     onEdit,
     onRemove,
   } = props;
+  const { onPressIn, markLongPressed, guardedOnLinkPress } = useLongPressGuardedLinkPress(
+    onLinkPress,
+    isSheetOpen,
+  );
   const headingSize =
     styles.nativeTextStyle.headingFontSizes?.[block.depth - 1] ??
     styles.nativeTextStyle.fontSize * (1.5 - block.depth * 0.08);
@@ -1173,9 +1207,11 @@ function HeadingBlockView(
         onAccessibilityAction={
           accessibilityActions.length > 0 ? handleAccessibilityAction : undefined
         }
+        onPressIn={canComment ? onPressIn : undefined}
         onLongPress={
           canComment
             ? () => {
+                markLongPressed();
                 triggerLongPressHaptic();
                 startComment();
               }
@@ -1194,7 +1230,7 @@ function HeadingBlockView(
               selectable={false}
               textStyle={headingTextStyle}
               writingDirection={direction ?? markdownProseDirection(block.markdown)}
-              onLinkPress={onLinkPress}
+              onLinkPress={guardedOnLinkPress}
               renderImage={renderImage}
               fileContextMenu={fileContextMenu}
               onFileContextMenuAction={onFileContextMenuAction}
@@ -1268,6 +1304,7 @@ function ProseBlockView(props: {
   readonly block: MailCommentProseBlock;
   readonly entries: ReadonlyArray<MailCommentEntry>;
   readonly canComment: boolean;
+  readonly isSheetOpen: boolean;
   readonly activeCommentId: string | null;
   readonly highlightColors: {
     readonly passive: string;
@@ -1569,6 +1606,7 @@ function CompactTableGrid(
   },
 ) {
   const gt = useGT();
+  const isSheetOpen = useOptionalMailTextComments()?.isSheetOpen === true;
   const {
     block,
     rowComments,
@@ -1584,6 +1622,10 @@ function CompactTableGrid(
     onEdit,
     onRemove,
   } = props;
+  const { onPressIn, markLongPressed, guardedOnLinkPress } = useLongPressGuardedLinkPress(
+    onLinkPress,
+    isSheetOpen,
+  );
 
   return (
     <View className="overflow-hidden rounded-xl border border-border bg-card">
@@ -1669,9 +1711,11 @@ function CompactTableGrid(
                     }
                   : undefined
               }
+              onPressIn={canComment ? onPressIn : undefined}
               onLongPress={
                 canComment
                   ? () => {
+                      markLongPressed();
                       triggerLongPressHaptic();
                       startComment();
                     }
@@ -1706,7 +1750,7 @@ function CompactTableGrid(
                         ? "center"
                         : undefined
                   }
-                  onLinkPress={onLinkPress}
+                  onLinkPress={guardedOnLinkPress}
                   renderImage={renderImage}
                   fileContextMenu={fileContextMenu}
                   onFileContextMenuAction={onFileContextMenuAction}
@@ -1744,6 +1788,7 @@ function StackedTableRowCard(
   },
 ) {
   const gt = useGT();
+  const isSheetOpen = useOptionalMailTextComments()?.isSheetOpen === true;
   const {
     headers,
     row,
@@ -1760,6 +1805,10 @@ function StackedTableRowCard(
     onEdit,
     onRemove,
   } = props;
+  const { onPressIn, markLongPressed, guardedOnLinkPress } = useLongPressGuardedLinkPress(
+    onLinkPress,
+    isSheetOpen,
+  );
   const firstHeader = headers[0];
   const firstCell = row.cells[0];
   const detailPairs = row.cells.slice(1).map((cell, offset) => ({
@@ -1839,9 +1888,11 @@ function StackedTableRowCard(
               }
             : undefined
         }
+        onPressIn={canComment ? onPressIn : undefined}
         onLongPress={
           canComment
             ? () => {
+                markLongPressed();
                 triggerLongPressHaptic();
                 startComment();
               }
@@ -1856,7 +1907,7 @@ function StackedTableRowCard(
                 cell={firstHeader}
                 textRole="caption"
                 className="font-t3-medium text-foreground-muted"
-                onLinkPress={onLinkPress}
+                onLinkPress={guardedOnLinkPress}
                 renderImage={renderImage}
                 fileContextMenu={fileContextMenu}
                 onFileContextMenuAction={onFileContextMenuAction}
@@ -1869,7 +1920,7 @@ function StackedTableRowCard(
                 textRole="footnote"
                 bold
                 className="font-t3-semibold text-foreground"
-                onLinkPress={onLinkPress}
+                onLinkPress={guardedOnLinkPress}
                 renderImage={renderImage}
                 fileContextMenu={fileContextMenu}
                 onFileContextMenuAction={onFileContextMenuAction}
@@ -1929,7 +1980,7 @@ function StackedTableRowCard(
                       textRole="caption"
                       suffix={stackVertically ? undefined : ":"}
                       className="shrink-0 font-t3-medium text-foreground-muted"
-                      onLinkPress={onLinkPress}
+                      onLinkPress={guardedOnLinkPress}
                       renderImage={renderImage}
                       fileContextMenu={fileContextMenu}
                       onFileContextMenuAction={onFileContextMenuAction}
@@ -1941,7 +1992,7 @@ function StackedTableRowCard(
                       cell={cell}
                       textRole="caption"
                       className="min-w-0 flex-1 text-foreground-secondary"
-                      onLinkPress={onLinkPress}
+                      onLinkPress={guardedOnLinkPress}
                       renderImage={renderImage}
                       fileContextMenu={fileContextMenu}
                       onFileContextMenuAction={onFileContextMenuAction}
@@ -1971,6 +2022,7 @@ function StackedTableRowCard(
 function EmbeddedCommentBand(props: {
   readonly entries: ReadonlyArray<MailCommentEntry>;
   readonly canComment: boolean;
+  readonly isSheetOpen: boolean;
   readonly activeCommentId: string | null;
   readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
   readonly onRemove?: ((id: string) => void) | undefined;
@@ -1998,6 +2050,7 @@ function InlineCommentList(props: {
   readonly entries: ReadonlyArray<MailCommentEntry>;
   readonly showLabel: boolean;
   readonly canComment: boolean;
+  readonly isSheetOpen: boolean;
   readonly activeCommentId: string | null;
   readonly onEdit?: ((comment: MailTextComment) => void) | undefined;
   readonly onRemove?: ((id: string) => void) | undefined;

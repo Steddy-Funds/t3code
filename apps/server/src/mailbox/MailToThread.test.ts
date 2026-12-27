@@ -1126,24 +1126,32 @@ describe("the user's message in the thread that sent the mail", () => {
     ),
   );
 
-  it.effect("shows a waiting reply on the user's clock when they write again", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        const { send, outbox, reply, arrived } = yield* world.start;
-        const id = yield* send();
-        yield* outbox.reply({
-          caller: agent,
-          mailId: id,
-          said: { body: "Two colours are available.", deliverAt: at("14:00:00") },
-          waitForMailbox: true,
-        });
-        yield* reply(id, "answer", words("What are the choices?"));
-        yield* arrived(id);
-        const [answer] = yield* world.inThread;
-        assert.include(answer!.text, "08:00:00.000-06:00[America/Chicago]");
-        assert.include(answer!.text, "Any new reply replaces it.");
-      }),
-    ),
+  it.effect(
+    "shows a waiting reply on the user's clock in their next message and its reminder",
+    () =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const { send, outbox, reply, arrived, settled } = yield* world.start;
+          const id = yield* send();
+          yield* outbox.reply({
+            caller: agent,
+            mailId: id,
+            said: { body: "Two colours are available.", deliverAt: at("14:00:00") },
+            waitForMailbox: true,
+          });
+          yield* reply(id, "answer", words("What are the choices?"));
+          yield* arrived(id);
+          const [answer] = yield* world.inThread;
+          yield* world.endTurn("Navy and sky.");
+          yield* settled();
+          const [reminder] = yield* world.reminded;
+          for (const message of [answer, reminder]) {
+            assert.include(message!.text, "Two colours are available.");
+            assert.include(message!.text, "08:00:00.000-06:00[America/Chicago]");
+            assert.include(message!.text, "Any new reply replaces it.");
+          }
+        }),
+      ),
   );
 
   it.effect("steers a running turn", () =>
@@ -1256,8 +1264,14 @@ describe("the user's message in the thread that sent the mail", () => {
   it.effect("follows a thread to another machine, once it has left", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
-        const { send, reply, arrived, isHeld } = yield* world.start;
+        const { send, outbox, reply, arrived, isHeld } = yield* world.start;
         const id = yield* send();
+        yield* outbox.reply({
+          caller: agent,
+          mailId: id,
+          said: { body: "Choose a shade.", deliverAt: at("14:00:00") },
+          waitForMailbox: true,
+        });
         yield* world.move(null, { ...elsewhere, state: "pending" });
         yield* world.move("pending", { ...elsewhere, state: "departing" });
         yield* reply(id, "answer", blue("Not too dark."));
@@ -1280,6 +1294,7 @@ describe("the user's message in the thread that sent the mail", () => {
           clientRequestId: `mail-reply:${says("answer", blue()).mails[0].messageId}`,
         });
         assert.include(String(message), "> Not too dark.");
+        assert.include(String(message), "08:00:00.000-06:00[America/Chicago]");
       }),
     ),
   );

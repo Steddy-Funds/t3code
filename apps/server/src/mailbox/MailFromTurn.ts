@@ -150,6 +150,7 @@ const make = Effect.gen(function* () {
     return {
       mailId,
       title: envelope.draft.title,
+      waitingReply: OutboxStore.waitingReplyOf(said),
       questions: said.flatMap((each) =>
         each.by === "agent" && OutboxStore.inConversation(each)
           ? (each.message.questions ?? [])

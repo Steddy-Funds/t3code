@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type ProviderApprovalDecision,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,
@@ -13,7 +17,24 @@ import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-rean
 import { AppText } from "../../components/ui/AppText";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { approvalSigningMetadata } from "../../state/use-selected-thread-requests";
 import { PendingApprovalCard } from "./PendingApprovalCard";
+
+export function childApprovalResponse(
+  entry: ChildThreadApproval,
+  decision: ProviderApprovalDecision,
+) {
+  return {
+    environmentId: entry.thread.environmentId,
+    input: {
+      threadId: entry.thread.threadId,
+      ...(entry.projectId === undefined ? {} : { projectId: entry.projectId }),
+      approval: approvalSigningMetadata(entry.approval),
+      requestId: entry.approval.requestId,
+      decision,
+    },
+  };
+}
 
 function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   const gt = useGT();
@@ -34,13 +55,10 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
         approval={entry.approval}
         respondingApprovalId={responding ? entry.approval.requestId : null}
         onRespond={async (requestId, decision) => {
-          if (!canRespond || responding) return;
+          if (!canRespond || responding || requestId !== entry.approval.requestId) return;
           setResponding(true);
           setError(null);
-          const result = await respond({
-            environmentId: entry.thread.environmentId,
-            input: { threadId: entry.thread.threadId, requestId, decision },
-          });
+          const result = await respond(childApprovalResponse(entry, decision));
           if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
             const failure = squashAtomCommandFailure(result);
             setError(

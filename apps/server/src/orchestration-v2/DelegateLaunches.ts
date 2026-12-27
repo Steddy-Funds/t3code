@@ -42,6 +42,12 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Redacted from "effect/Redacted";
 import type * as Scope from "effect/Scope";
+import {
+  budgetResumeOrder,
+  compareBudgetResumes,
+  inBudgetOrder,
+  type BudgetResumeOrder,
+} from "../budget/budgetPolicy.ts";
 import { GatewayKeyBudget } from "../gatewayBudget/GatewayKeyBudget.ts";
 import { accessOnKey, type GatewayKeyChoice, GatewayKeys } from "../gatewayBudget/GatewayKeys.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -210,6 +216,8 @@ export interface LaunchSlot {
   /** Hears until when a provider's limit holds the start, and null once it no longer does. */
   readonly setLimitedUntil?: (until: number | null) => Effect.Effect<void>;
   readonly waitsForBudgetOnly?: boolean;
+  readonly resumesBudget?: boolean;
+  readonly readBudgetOrder?: Effect.Effect<BudgetResumeOrder>;
   readonly readGatewayKey?: Effect.Effect<GatewayKeyName>;
 }
 
@@ -226,6 +234,7 @@ interface Job {
   readonly arrival: number;
   parentTurn: number;
   grantOrder?: number;
+  budgetOrder?: BudgetResumeOrder | null;
   ready: Deferred.Deferred<void, DelegateStartRefused>;
   /** Until when a limit holds it, as last sent to `limits`. */
   limitedUntil: number | null;
@@ -700,13 +709,30 @@ function limitedUntil(account: Account, model: string | undefined, now: number) 
   return models && model ? Math.min(until, endpointModel(account, model, now).askAt) : until;
 }
 
+function firstBudgetOrder(account: Account, waiting: ReadonlySet<string>, now: number) {
+  let first: BudgetResumeOrder | undefined;
+  for (const job of account.pending) {
+    if (
+      !job.budgetOrder ||
+      (job.checkout && waiting.has(job.checkout)) ||
+      isJobBlocked(account, job, now)
+    )
+      continue;
+    if (!first || compareBudgetResumes(job.budgetOrder, first) < 0) first = job.budgetOrder;
+  }
+  return first;
+}
+
 function nextJob(account: Account, waiting: ReadonlySet<string>, now: number) {
   // Siblings can inherit different rotation positions when two login queues merge.
+  const firstOrder = firstBudgetOrder(account, waiting, now);
   const heads = new Map<ThreadId, Job>();
   let retry: Job | undefined;
   for (const job of account.pending) {
     if (job.checkout && waiting.has(job.checkout)) continue;
     if (isJobBlocked(account, job, now)) continue;
+    if (firstOrder && job.budgetOrder && compareBudgetResumes(job.budgetOrder, firstOrder) > 0)
+      continue;
     if (job.grantOrder !== undefined) {
       if (job.grantOrder < (retry?.grantOrder ?? Infinity)) retry = job;
       continue;
@@ -1709,7 +1735,24 @@ const make = Effect.gen(function* () {
       )
         due.push({ at, account, key, ask });
     };
-    for (const [key, account] of accounts) {
+    const reopening = new Map<Account, BudgetResumeOrder>();
+    for (const account of accounts.values()) {
+      for (const job of account.pending) {
+        if (budgetHolds(account, job.model, now)) job.budgetOrder = null;
+        else if (job.budgetOrder === null) {
+          job.budgetOrder = job.slot.readBudgetOrder
+            ? yield* job.slot.readBudgetOrder
+            : budgetResumeOrder({});
+        }
+      }
+      const first = firstBudgetOrder(account, waiting, now);
+      if (first) reopening.set(account, first);
+    }
+    const dispatchOrder =
+      reopening.size > 1
+        ? inBudgetOrder([...accounts], ([, account]) => reopening.get(account))
+        : accounts;
+    for (const [key, account] of dispatchOrder) {
       const { launches, pending } = account;
       for (const [model, { reset }] of account.modelResets) {
         if (reset > now) deadline = Math.min(deadline, reset);
@@ -1720,8 +1763,8 @@ const make = Effect.gen(function* () {
       }
       for (const { nextAt, ask } of account.outs.values())
         if (canAskFor(ask)) addDue(nextAt, account, key, ask);
-      for (const job of pending) {
-        if (!isPastTheGate(account, job, now)) continue;
+      const pastGate = [...pending].filter((job) => isPastTheGate(account, job, now));
+      for (const job of inBudgetOrder(pastGate, (job) => job.budgetOrder ?? undefined)) {
         pending.delete(job);
         launches.set(job.attemptId, { launchedAt: now, phase: "granted", checkout: job.checkout });
         yield* Deferred.succeed(job.ready, undefined);
@@ -1817,6 +1860,7 @@ const make = Effect.gen(function* () {
       launches.set(job.attemptId, { launchedAt: now, phase: "granted", checkout: job.checkout });
       deadline = Math.min(deadline, now + OBSERVATION_MS);
       yield* Deferred.succeed(job.ready, undefined);
+      if (dispatchOrder !== accounts && pending.size) yield* signal;
     }
     // Those that waited longest go first. The end of one wakes this for the rest.
     due.sort((a, b) => a.at - b.at);
@@ -2211,6 +2255,7 @@ const make = Effect.gen(function* () {
               parent,
               arrival: ++sequence,
               parentTurn: sequence,
+              ...(slot.resumesBudget && { budgetOrder: null }),
               instanceId,
               gatewayKey,
               model,

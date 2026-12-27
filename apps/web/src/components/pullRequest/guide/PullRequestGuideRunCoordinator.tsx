@@ -10,6 +10,7 @@ import {
   hasDesktopNotifications,
   hasNotificationSound,
   playNotificationSound,
+  showBackgroundNotification,
 } from "~/threadNotifications";
 
 import { toastManager } from "../../ui/toast";
@@ -142,22 +143,8 @@ function watchGuideRun(
       });
       return;
     }
-    if (
-      !hasDesktopNotifications(mode) ||
-      typeof Notification === "undefined" ||
-      Notification.permission !== "granted"
-    )
-      return;
-    try {
-      const notification = new Notification(title, { body, tag: `guide:${runKey}`, silent: true });
-      notification.addEventListener("click", () => {
-        notification.close();
-        window.focus();
-        open();
-      });
-    } catch {
-      // Some browsers expose Notification but reject desktop presentation.
-    }
+    if (!hasDesktopNotifications(mode)) return;
+    showBackgroundNotification({ title, body, tag: `guide:${runKey}`, onClick: open });
   };
   const unsubscribe = registry.subscribe(
     atom,

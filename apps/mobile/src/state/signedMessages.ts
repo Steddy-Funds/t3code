@@ -4,8 +4,10 @@ import type {
   IdentityOverridesSnapshot,
   IdentityRosterSnapshot,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 
+import { mobileSigningKeys, type MobileSigningKeysState } from "../identity/signingKeys";
+import { appAtomRegistry } from "./atom-registry";
 import { identityEnvironment, serverEnvironment } from "./server";
 
 const NO_OVERRIDES_FOR_UNSUPPORTED_HOST: IdentityOverridesSnapshot = {
@@ -71,4 +73,28 @@ export function useEnvironmentOverrides(
   environmentId: EnvironmentId | null | undefined,
 ): IdentityOverridesSnapshot | null {
   return useAtomValue(environmentId ? environmentOverridesAtom(environmentId) : nullOverridesAtom);
+}
+
+export { activeMobileSigningKey, resolveMobileSigningKey } from "../identity/signingKeys";
+
+export const mobileSigningKeysStateAtom = mobileSigningKeys.stateAtom;
+
+export function useMobileSigningKeysLoadState() {
+  const result = useAtomValue(mobileSigningKeysStateAtom);
+  if (AsyncResult.isSuccess(result)) {
+    return { status: "ready", state: result.value } as const;
+  }
+  if (AsyncResult.isInitial(result) || result.waiting) {
+    return { status: "loading", state: null } as const;
+  }
+  return { status: "error", state: null } as const;
+}
+
+export function useMobileSigningKeysState(): MobileSigningKeysState | null {
+  const result = useAtomValue(mobileSigningKeysStateAtom);
+  return AsyncResult.isSuccess(result) ? result.value : null;
+}
+
+export function refreshMobileSigningKeysState() {
+  appAtomRegistry.refresh(mobileSigningKeysStateAtom);
 }

@@ -297,6 +297,7 @@ import { useSidebarCreatedView } from "./sidebar/useSidebarCreatedView";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+import { typingPlace } from "../lib/typingPlace";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
@@ -3807,6 +3808,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const jumpIndex = capture ? null : threadJumpIndexFromCommand(command ?? "");
       if (traversalDirection === null && jumpIndex === null) return;
       if (blockConfirmationShortcut(event)) return;
+      if (command !== null) typingPlace(window).noteCommand(command, event);
       if (traversalDirection !== null) {
         navigateToRowKey(
           resolveAdjacentThreadId({

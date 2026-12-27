@@ -93,6 +93,7 @@ function threadDetailToShell(
     forkedFrom: thread.forkedFrom,
     createdBy: thread.createdBy,
     creationSource: thread.creationSource,
+    fired: thread.fired,
     latestRunId: latestRun?.runId ?? null,
     activeRunId: runtime?.activeRunId ?? null,
     status: runtime?.status ?? "idle",

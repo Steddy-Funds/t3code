@@ -1761,6 +1761,7 @@ describe("a delegated task that the gateway's budget paused", () => {
         });
         assert.equal(steps.childTurns(), 2);
         const { runs } = yield* steps.orchestrator.getThreadProjection(steps.childThreadId);
+        assert.isTrue(runs[1]?.resumesBudget);
         assert.deepEqual(
           runs.map(({ status }) => status),
           ["failed", "running"],

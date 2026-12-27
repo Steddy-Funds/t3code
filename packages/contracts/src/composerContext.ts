@@ -327,6 +327,7 @@ export const QuoteContextRecord = Schema.Struct({
   request: QuoteRequest,
   quote: Schema.optional(Quote),
   fired: ForwardCompatibleOptional(QuoteFired),
+  forwardedFire: ForwardCompatibleOptional(Schema.Literal(true)),
 });
 export type QuoteContextRecord = typeof QuoteContextRecord.Type;
 

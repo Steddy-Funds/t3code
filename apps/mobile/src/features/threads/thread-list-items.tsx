@@ -27,6 +27,7 @@ import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  threadPriorityBadge,
   threadPriorityChoice,
   type ThreadPriorityChoice,
 } from "@t3tools/client-runtime/state/loadPause";
@@ -606,6 +607,12 @@ type ThreadListShelfHeaderProps = {
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
 
 const SHELF_COPY = {
+  fire: {
+    label: msg("Fire and forget"),
+    count: ({ count }: { count: number }) => msg`Fire and forget (${{ count }})`,
+    collapse: msg("Collapses the fire and forget notes."),
+    expand: msg("Expands the fire and forget notes."),
+  },
   review: {
     label: msg({ context: "thread list section" })`PR review`,
     count: ({ count }: { count: number }) =>
@@ -674,7 +681,8 @@ const SHELF_COPY = {
 } as const;
 
 function ThreadListShelfHeader(
-  props: ThreadListShelfHeaderProps & {
+  props: Omit<ThreadListShelfHeaderProps, "count"> & {
+    readonly count: number | null;
     readonly kind: keyof typeof SHELF_COPY;
     readonly accessory?: ReactNode;
   },
@@ -699,7 +707,9 @@ function ThreadListShelfHeader(
   return (
     <Pressable
       accessibilityHint={m(props.expanded ? copy.collapse : copy.expand)}
-      accessibilityLabel={m(copy.count({ count: props.count }))}
+      accessibilityLabel={
+        props.count === null ? m(copy.label) : m(copy.count({ count: props.count }))
+      }
       accessibilityRole="button"
       accessibilityState={{
         disabled: props.disabled,
@@ -718,7 +728,9 @@ function ThreadListShelfHeader(
         className={cn("min-w-0 shrink text-xs font-t3-bold tabular-nums", tone.text)}
         numberOfLines={1}
       >
-        {props.expanded ? m(copy.label) : `${m(copy.label)} (${props.count})`}
+        {props.expanded || props.count === null
+          ? m(copy.label)
+          : `${m(copy.label)} (${props.count})`}
       </Text>
       <View className={cn("h-px min-w-4 flex-1", tone.rule)} />
       {props.accessory}
@@ -796,6 +808,12 @@ export const ThreadListSnoozedShelfHeader = memo(function ThreadListSnoozedShelf
   props: ThreadListShelfHeaderProps,
 ) {
   return <ThreadListShelfHeader {...props} kind="snoozed" />;
+});
+
+export const ThreadListFireShelfHeader = memo(function ThreadListFireShelfHeader(
+  props: Omit<ThreadListShelfHeaderProps, "count"> & { readonly count: number | null },
+) {
+  return <ThreadListShelfHeader {...props} kind="fire" />;
 });
 
 export const ThreadListSettledShelfHeader = memo(function ThreadListSettledShelfHeader(
@@ -2058,6 +2076,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : [],
     [gt, props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
   );
+  const supportsHigh = useAtomValue(
+    serverEnvironment.configValueAtom(thread.environmentId),
+    (config) => config?.environment.capabilities.threadPriorityHigh === true,
+  );
   const priorityMenuItems = useMemo<MenuAction[]>(() => {
     if (props.loadPrioritySupported !== true || !onSetThreadPriority) return [];
     const choice = threadPriorityChoice(thread.source);
@@ -2075,6 +2097,15 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             title: gt`Default (${{ effective }})`,
             state: choice === "default" ? "on" : "off",
           },
+          ...(supportsHigh
+            ? [
+                {
+                  id: "priority:high",
+                  title: gt({ context: "thread priority" })`High`,
+                  state: choice === "high" ? "on" : "off",
+                } satisfies MenuAction,
+              ]
+            : []),
           {
             id: "priority:normal",
             title: gt({ context: "thread priority" })`Normal`,
@@ -2088,7 +2119,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         ],
       } satisfies MenuAction,
     ];
-  }, [gt, onSetThreadPriority, props.loadPrioritySupported, thread.source]);
+  }, [gt, onSetThreadPriority, props.loadPrioritySupported, supportsHigh, thread.source]);
   const autonomyMenuItems = useMemo<MenuAction[]>(() => {
     if (!props.settlementSupported || !onSetThreadAutonomy) return [];
     const autonomy = threadAutonomy(thread.source);
@@ -2382,6 +2413,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (nativeEvent.event === "background") handleSetBackgrounded(true);
       if (nativeEvent.event === "foreground") handleSetBackgrounded(false);
       if (nativeEvent.event === "priority:default") handleSetPriority("default");
+      if (nativeEvent.event === "priority:high") handleSetPriority("high");
       if (nativeEvent.event === "priority:normal") handleSetPriority("normal");
       if (nativeEvent.event === "priority:low") handleSetPriority("low");
       if (nativeEvent.event === "autonomy:default") handleSetAutonomy("default");
@@ -2654,7 +2686,18 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     : muteTitle
       ? rowAppearance.mutedForegroundClassName
       : rowAppearance.foregroundClassName;
+  const priority = threadPriorityBadge(thread.source);
+  const priorityBadge =
+    priority === null ? null : (
+      <Text className={cn("font-t3-medium text-xs", titleColor)}>
+        {priority === "high"
+          ? gt({ context: "thread priority" })`High`
+          : gt({ context: "thread priority" })`Low`}
+        {"  "}
+      </Text>
+    );
   const rowItemContent: ThreadRowItemContent = {
+    priorityBadge,
     environmentId: thread.environmentId,
     title: thread.title,
     titleClassName: cn(
@@ -3068,6 +3111,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               )}
               numberOfLines={1}
             >
+              {priorityBadge}
               {thread.title}
             </Text>
             {!inFolder && providerNameLabel ? (
@@ -3254,6 +3298,7 @@ export function useThreadRowMetrics() {
 export interface ThreadRowItemContent {
   readonly environmentId: EnvironmentId;
   readonly title: string;
+  readonly priorityBadge?: ReactNode;
   readonly titleClassName: string;
   readonly project:
     | (Pick<
@@ -3338,6 +3383,7 @@ export function threadRowItemNode(
           numberOfLines={token.form === "truncate" ? 1 : 2}
           onTextLayout={metrics.onTitleTextLayout}
         >
+          {content.priorityBadge}
           {content.title}
         </Text>
       );

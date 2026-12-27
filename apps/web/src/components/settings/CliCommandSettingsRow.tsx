@@ -98,6 +98,7 @@ export function CliCommandSettingsRow() {
   return (
     <SettingsRow
       {...searchableSetting("cli-command")}
+      descriptionInline={installed || Boolean(state.shadowedBy)}
       description={description}
       control={
         <div className="flex gap-2">

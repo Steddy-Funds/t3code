@@ -77,7 +77,7 @@ import {
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { effectiveThreadPriority, threadAutonomy, type ThreadAutonomy } from "@t3tools/contracts";
 import {
-  loadPriorityControlsShown,
+  threadPriorityControlsShown,
   threadPriorityChoice,
   type ThreadPriorityChoice,
 } from "@t3tools/client-runtime/state/loadPause";
@@ -97,6 +97,8 @@ interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
   "anchor" | "handle"
 > {
+  revealSandbox?: boolean;
+  sandboxRef?: ComponentProps<typeof ThreadDetailsSandbox>["ref"];
   forceNewWorktree?: boolean;
   environmentId: EnvironmentId;
   threadId: ThreadId;
@@ -246,7 +248,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       {(density) => {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
         const show = {
-          environment: density === "full" && visible.environment,
+          environment: !props.isServerThread && density === "full" && visible.environment,
           // A sandboxed thread works in neither a checkout nor a worktree here; its own block says where.
           workspace: density === "full" && visible.workspace && !sandboxed,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
@@ -407,8 +409,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />
           ) : null,
           sandbox:
-            threadRows && visible.sandbox ? (
-              <ThreadDetailsSandbox threadRef={activeThreadRef} />
+            props.isServerThread && ((threadRows && visible.sandbox) || props.revealSandbox) ? (
+              <ThreadDetailsSandbox ref={props.sandboxRef} threadRef={activeThreadRef} />
             ) : null,
           artifacts:
             threadRows && visible.artifacts ? (
@@ -551,9 +553,10 @@ function ThreadDetailsPriority(props: { environmentId: EnvironmentId; threadId: 
   const setPriority = useOrchestrationCommand(threadEnvironment.setPriority, {
     reportFailure: false,
   });
-  if (!thread || !loadPriorityControlsShown(config)) return null;
+  if (!thread || !threadPriorityControlsShown(config)) return null;
   const choice = threadPriorityChoice(thread.source);
-  const effective = effectiveThreadPriority(thread.source) === "low" ? "Low" : "Normal";
+  const current = effectiveThreadPriority(thread.source);
+  const effective = current === "high" ? gt`High` : current === "low" ? gt`Low` : gt`Normal`;
   const change = async (priority: ThreadPriorityChoice) => {
     const result = await setPriority({
       environmentId: props.environmentId,
@@ -587,8 +590,11 @@ function ThreadDetailsPriority(props: { environmentId: EnvironmentId; threadId: 
                 if (value !== choice) void change(value);
               }}
             >
-              <MenuRadioItem value="low">{gt`Low`}</MenuRadioItem>
+              {config?.environment.capabilities.threadPriorityHigh === true && (
+                <MenuRadioItem value="high">{gt`High`}</MenuRadioItem>
+              )}
               <MenuRadioItem value="normal">{gt`Normal`}</MenuRadioItem>
+              <MenuRadioItem value="low">{gt`Low`}</MenuRadioItem>
               <MenuRadioItem value="default">{gt`Default (low when backgrounded)`}</MenuRadioItem>
             </MenuRadioGroup>
           </MenuPopup>

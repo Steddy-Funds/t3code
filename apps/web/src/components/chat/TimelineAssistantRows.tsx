@@ -30,7 +30,7 @@ import { MessageCopyButton } from "./MessageCopyButton";
 import { MessageCitationSource } from "./MessageCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
-import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
+import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
 import { runDialog } from "../../state/compute";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
@@ -330,12 +330,9 @@ function MetaTime({ at }: { readonly at: string }) {
   const { timestampFormat } = use(TimelineRowCtx);
   const m = useMessages();
   return (
-    <SharedTooltipTrigger
-      render={<p className="text-muted-foreground text-xs tabular-nums" />}
-      label={formatChatTimestampTooltip(at, timestampFormat, m)}
-    >
+    <time dateTime={at} className="text-muted-foreground text-xs tabular-nums">
       {formatDayAwareTimestamp(at, timestampFormat, undefined, undefined, m)}
-    </SharedTooltipTrigger>
+    </time>
   );
 }
 

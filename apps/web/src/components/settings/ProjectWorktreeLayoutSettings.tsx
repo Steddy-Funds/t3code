@@ -79,6 +79,7 @@ function CheckoutWorktreeLayout({
       <SettingsSection id="project-worktree-layout" title={gt`Worktree layout`}>
         <SettingsRow
           title={gt`Could not load the worktree layout commands`}
+          descriptionInline
           description={query.error}
           control={
             <Button size="xs" variant="outline" onClick={query.refresh}>

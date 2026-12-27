@@ -4,6 +4,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
+import { localSetupAttachments } from "../../lib/attachmentHashes";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useWorktreeSetup } from "./use-worktree-setup";
@@ -606,19 +607,22 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
     error: detailError,
     errorBeforeConnected,
   });
-  const reopened = reopenedUnproven
-    ? reopenedThreadOutcome({
-        // A subagent opened beside the chat lives in this route's params, not on a route above.
-        alone: focused && params.inspector === undefined,
-        removed: removedByShell,
-        isLoadingConnections: !connectionsReady,
-        environmentRegistered: routeEnvironmentRuntime !== null,
-        connectionState: routeConnectionState,
-        detailStatus,
-        detailHasError,
-        thread: routeThreadShown ? selectedThread : null,
-      })
-    : "keep";
+  const fired = routeThreadShown && selectedThread.source.fired !== undefined;
+  const reopened =
+    reopening !== null && (reopenedUnproven || fired)
+      ? reopenedThreadOutcome({
+          // A subagent opened beside the chat lives in this route's params, not on a route above.
+          alone: focused && params.inspector === undefined,
+          fired,
+          removed: removedByShell,
+          isLoadingConnections: !connectionsReady,
+          environmentRegistered: routeEnvironmentRuntime !== null,
+          connectionState: routeConnectionState,
+          detailStatus,
+          detailHasError,
+          thread: routeThreadShown ? selectedThread : null,
+        })
+      : "keep";
   if (reopened === "close") {
     return (
       <ReopenedThreadClose environmentId={environmentId} threadId={ThreadId.make(threadIdRaw)} />
@@ -804,7 +808,7 @@ function ThreadRouteContent(
   });
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
-  const requests = useSelectedThreadRequests();
+  const requests = useSelectedThreadRequests(selectedThread);
   useThreadStatusAnnouncements({
     threadKey:
       selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)
@@ -1191,6 +1195,7 @@ function ThreadRouteContent(
       }
       return;
     }
+    if (selectedThread.source.fired) return;
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: selectedThread.environmentId,
       threadTitle: selectedThread.title,
@@ -1465,7 +1470,7 @@ function ThreadRouteContent(
           text: setupMessage.text,
           titleText: selectedThread.title,
           ...(setupMessage.context ? { context: setupMessage.context } : {}),
-          uploadedAttachments: setupMessage.attachments,
+          ...localSetupAttachments(selectedThread.environmentId, setupMessage),
           modelSelection: selectedThread.modelSelection,
           runtimeMode: selectedThread.runtimeMode,
           interactionMode: selectedThread.interactionMode,

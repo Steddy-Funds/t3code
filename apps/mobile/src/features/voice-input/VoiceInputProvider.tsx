@@ -41,6 +41,7 @@ import { whenLaunchSettled } from "../../lib/launchSettled";
 import {
   acquireAudioSession,
   activateAudioSession,
+  isAudioSessionOwner,
   releaseAudioSession,
 } from "../../lib/audioSession";
 
@@ -199,6 +200,9 @@ export const voiceInputAtom = Atom.make((get) => {
     requestPermission: permission.requestPermission,
     configureRecording: async () => {
       const token = acquireAudioSession("recording");
+      if (!isAudioSessionOwner(token)) {
+        throw new Error("Another recording is already in progress.");
+      }
       audioToken = token;
       try {
         const current = registry.get(mobilePreferencesAtom);
@@ -215,11 +219,15 @@ export const voiceInputAtom = Atom.make((get) => {
         const builtInMicFirst =
           Platform.OS === "ios" && recordingMicrophoneOrder?.[0]?.kind === "builtIn";
         // iOS doNotMix adds ~800 ms to AVAudioSession.setActive(true) even when idle.
-        await activateAudioSession(token, {
+        const activated = await activateAudioSession(token, {
           allowBluetoothRecording: !builtInMicFirst,
           mixWithOthers: Platform.OS === "ios",
         });
+        if (!activated) {
+          throw new Error("Another recording is already in progress.");
+        }
       } catch (error) {
+        if (audioToken === token) audioToken = null;
         await releaseAudioSession(token).catch(() => {});
         throw error;
       }

@@ -167,6 +167,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("keeps a fired thread quiet even when it has an urgent pin and asks a question", async () => {
+  using phone = setup();
+  const fired = { messageId: "note", firedAt: "2026-09-13T07:00:00.000Z", deliveries: [] };
+  const routing = { ...threadShell("note", "working"), fired };
+  const asking = { ...threadShell("note", "asking"), fired };
+  phone.threads(routing);
+  await settle();
+  phone.threads(asking);
+  await vi.advanceTimersByTimeAsync(2 * MINUTE);
+  expect(phone.sounds).toEqual([]);
+});
+
 it("reminds once per interval while a pinned thread waits and stops when it is answered", async () => {
   using phone = setup();
   phone.threads(threadShell("a", "working"));

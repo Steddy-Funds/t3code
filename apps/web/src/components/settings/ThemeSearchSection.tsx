@@ -431,9 +431,6 @@ export function ThemeSearchSection({
             <p className="text-sm font-medium">
               <T>No supported open-source themes found</T>
             </p>
-            <p className="mt-1 text-muted-foreground text-xs">
-              <T>Try a broader search.</T>
-            </p>
           </div>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">

@@ -3,7 +3,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   loadPauseResumeShown,
-  loadPriorityControlsShown,
+  threadPriorityControlsShown,
   threadPriorityChoice,
 } from "@t3tools/client-runtime/state/loadPause";
 import {
@@ -78,11 +78,18 @@ export function useForkThreadMenu() {
           m,
         );
         return true;
+      case "priority:high":
       case "priority:low":
       case "priority:normal":
       case "priority:default": {
-        const priority =
-          action === "priority:low" ? "low" : action === "priority:normal" ? "normal" : "default";
+        const priority = (
+          {
+            "priority:high": "high",
+            "priority:low": "low",
+            "priority:normal": "normal",
+            "priority:default": "default",
+          } as const
+        )[action];
         reportFailure(
           await setPriority({ environmentId, input: { threadId, priority } }),
           msg("Failed to set priority"),
@@ -114,10 +121,11 @@ export function useForkThreadMenu() {
       ),
       isBackgrounded: backgroundedShelfEnabled ? isBackgroundedThread(thread.source) : undefined,
       pinTags: readPinTagMenuState([thread]),
-      priority: loadPriorityControlsShown(serverConfig)
+      priority: threadPriorityControlsShown(serverConfig)
         ? {
             choice: threadPriorityChoice(thread.source),
             effective: effectiveThreadPriority(thread.source),
+            supportsHigh: serverConfig?.environment.capabilities.threadPriorityHigh === true,
           }
         : undefined,
       loadPaused: loadPauseResumeShown(serverConfig, loadPauseCauseOf(thread)),

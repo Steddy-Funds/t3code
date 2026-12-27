@@ -87,11 +87,12 @@ import { APP_VERSION } from "~/branding";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import * as ConnectionStorage from "~/connection/storage";
 import * as Runtime from "~/lib/runtime";
+import { typingPlace } from "~/lib/typingPlace";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { chooseAudioDestination } from "~/speech/voiceConsent";
 
 import { openPanel } from "../../../../test/composerPanel";
-import { render, stubGlobal } from "../../../../test/render";
+import { fakeTimers, render, stubGlobal } from "../../../../test/render";
 import { GlobalVoiceInputIndicator } from "../../chat/GlobalVoiceInputIndicator";
 import { SharedTooltipProvider } from "../../ui/shared-tooltip";
 import { SidebarProvider } from "../../ui/sidebar";
@@ -5448,6 +5449,26 @@ describe("mailbox bundles", () => {
       text: "",
       answers: { when: { picked: ["yes"] } },
     });
+  });
+
+  it("writes a spoken answer out while the keyboard stays in a page", async () => {
+    const started = startWithTwoQuestions(60);
+    using env = started.env;
+    using _microphone = stubMicrophone();
+    await using opened = await openBundleScreen(started.path);
+    const { first, recordFirst } = twoSpokenQuestions(env, opened);
+    typingPlace(window);
+
+    const finish = await recordFirst();
+    await opened.screen.getByRole("button", { name: "Stop voice input: When do we ship?" }).click();
+    const frame = opened.screen.container.appendChild(document.createElement("iframe"));
+    frame.focus();
+    using _timers = fakeTimers();
+    finish("On Monday");
+
+    await vi.waitFor(() => expect(first.element()).toHaveValue("On Monday"));
+    vi.advanceTimersToNextFrame();
+    expect(document.activeElement).toBe(frame);
   });
 
   it("cancels the recording that waits on Escape and still writes out the one before it", async () => {

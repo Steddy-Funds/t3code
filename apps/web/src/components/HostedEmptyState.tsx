@@ -39,15 +39,11 @@ export function HostedEmptyState() {
             <EmptyTitle>
               {localEnvironmentOff ? <T>This computer is off</T> : <T>No computer connected</T>}
             </EmptyTitle>
-            <EmptyDescription>
-              {localEnvironmentOff ? (
-                <T>Turn it back on, or connect a different computer.</T>
-              ) : cloudEnabled ? (
-                <T>Your agents run on your computer.</T>
-              ) : (
+            {!localEnvironmentOff && !cloudEnabled ? (
+              <EmptyDescription>
                 <T>Your agents run on your computer. Start T3 Code there first.</T>
-              )}
-            </EmptyDescription>
+              </EmptyDescription>
+            ) : null}
           </EmptyHeader>
           <EmptyContent>
             {localEnvironmentOff ? (

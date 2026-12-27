@@ -85,9 +85,11 @@ export function resolveEnvironmentOptionLabel(
 }
 
 export function shouldShowEnvironmentIndicator(input: {
+  isServerThread: boolean;
   activeEnvironment: Pick<EnvironmentOption, "isPrimary"> | null;
   canPickEnvironment: boolean;
 }): boolean {
+  if (input.isServerThread) return false;
   if (input.canPickEnvironment) return true;
   return input.activeEnvironment !== null && !input.activeEnvironment.isPrimary;
 }

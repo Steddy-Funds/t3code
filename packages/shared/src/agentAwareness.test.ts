@@ -7,7 +7,12 @@ import type {
   ThreadId,
   ThreadBudget,
 } from "@t3tools/contracts";
-import { ProviderInstanceId, RuntimeRequestId, ThreadBudgetId } from "@t3tools/contracts";
+import {
+  MessageId,
+  ProviderInstanceId,
+  RuntimeRequestId,
+  ThreadBudgetId,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { projectThreadAwarenessV2, subagentUserWait } from "./agentAwareness.ts";
@@ -247,6 +252,22 @@ describe("projectThreadAwarenessV2", () => {
     // An ordinary question from a finished subagent still does not reach the user.
     expect(finishedChild(false)).toBeNull();
   });
+
+  it.each(["running", "waiting", "completed", "failed"] as const)(
+    "raises no notification or badge for a %s fired thread",
+    (status) => {
+      expect(
+        projectThreadAwarenessV2({
+          environmentId: "env-1" as EnvironmentId,
+          project,
+          thread: {
+            ...v2Thread({ status }),
+            fired: { messageId: MessageId.make("fired-message"), firedAt: NOW, deliveries: [] },
+          },
+        }),
+      ).toBeNull();
+    },
+  );
 
   it("still reports outcomes for threads stored with a null delegatedFrom", () => {
     expect(

@@ -40,9 +40,10 @@ const quoteSlashCommands = (text: string) => text.replace(QUOTED_SLASH_COMMAND, 
 
 /** Providers only run a native command that opens the prompt, so its turn defers inline context to the next one. */
 export const isSlashCommandMessage = (message: {
+  readonly fired?: true | undefined;
   readonly role: string;
   readonly text: string;
-}): boolean => message.role === "user" && SLASH_COMMAND.test(message.text);
+}): boolean => !message.fired && message.role === "user" && SLASH_COMMAND.test(message.text);
 
 /** The provider prompt for a turn that carries inline context ahead of the user's text. */
 export const withInlineContext = (context: string, userText: string): string =>
@@ -92,6 +93,16 @@ export const messageTextForProvider = (
         ),
     options.identity,
   );
+  if (
+    message.fired ||
+    message.context?.records.some(
+      (record) =>
+        record.kind === "quote" &&
+        "request" in record &&
+        (record.fired !== undefined || record.forwardedFire),
+    )
+  )
+    return quoteSlashCommands(text);
   const trailMatch = /\n\n\[T3 Code: [^\]]*\]$/u.exec(text);
   const body = trailMatch ? text.slice(0, trailMatch.index) : text;
   const trail = trailMatch ? trailMatch[0] : "";

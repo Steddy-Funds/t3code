@@ -24,7 +24,7 @@ import type { DraftComposerImageAttachment } from "../lib/composerImages";
 import type { QueuedRunEdit } from "./queued-run-edit";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { sendApprovalFeedback } from "@t3tools/client-runtime/state/thread-requests";
-import { DateTime } from "effect";
+import { Cause, DateTime } from "effect";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -91,7 +91,23 @@ vi.mock("react", () => ({
     vi.fn(),
   ],
 }));
-vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
+vi.mock("expo-file-system", () => ({
+  Paths: { document: { uri: "file:///documents" } },
+  FileMode: { ReadOnly: "r" },
+  File: class {
+    exists = true;
+    size = 3;
+    async bytes() {
+      return new Uint8Array([97, 98, 99]);
+    }
+  },
+}));
+vi.mock("expo-crypto", () => ({
+  randomUUID: () => "uuid",
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  digest: (algorithm: string, bytes: Uint8Array<ArrayBuffer>) =>
+    crypto.subtle.digest(algorithm, bytes),
+}));
 vi.mock("gt-react-native", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react-native")>();
   // The testing entry renders the English source with no provider and no React.
@@ -155,7 +171,7 @@ vi.mock("@effect/atom-react", async () => {
   const { appAtomRegistry } = await import("./atom-registry");
   return { useAtomValue: <A>(atom: Atom.Atom<A>) => appAtomRegistry.get(atom) };
 });
-vi.mock("./entities", () => ({ useEnvironmentServerConfig: () => null }));
+vi.mock("./entities", () => ({ useEnvironmentServerConfig: () => state.serverConfig }));
 vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("./query", () => ({ useEnvironmentQuery: () => ({ data: undefined }) }));
 vi.mock("./session", () => ({
@@ -264,6 +280,7 @@ vi.mock("./use-remote-environment-registry", () => ({ setPendingConnectionError:
 import { Alert } from "react-native";
 import { useThreadComposerState } from "./use-thread-composer-state";
 import { useSelectedThreadRequests } from "./use-selected-thread-requests";
+import { useThreadSelection } from "./use-thread-selection";
 import { appAtomRegistry } from "./atom-registry";
 import {
   questionAttachmentDraftKey,
@@ -272,6 +289,7 @@ import {
 import { appendComposerDraftText, composerDraftsAtom } from "./use-composer-drafts";
 import { makeThreadRequestsResolvedAnnouncer } from "@t3tools/client-runtime/state/thread-requests";
 
+const useRequests = () => useSelectedThreadRequests(useThreadSelection().selectedThread);
 const NO_SIDE_CHATS = { startSideChat: async () => false };
 
 beforeEach(() => {
@@ -300,6 +318,11 @@ beforeEach(() => {
       {
         requestId: RuntimeRequestId.make("approval"),
         requestKind: "command",
+        title: "Run checks",
+        detail: "vp test",
+        reason: "Verify changes",
+        appName: "Terminal",
+        options: [{ decision: "decline", label: "Reject" }],
         createdAt: "2026-09-05T00:00:00.000Z",
         responseCapability: "live",
       },
@@ -316,7 +339,7 @@ describe("mobile task permissions", () => {
   it("consumes an approval reply without queueing a parent message", async () => {
     state.grantedEnvironments.add("secondary");
     const composer = useThreadComposerState(NO_SIDE_CHATS);
-    const requests = useSelectedThreadRequests();
+    const requests = useRequests();
     const approval = { ...state.pendingRequests.approvals[0]!, supportsFeedback: true };
     const messageId = await composer.onSendMessage(undefined, async (text) =>
       (await sendApprovalFeedback(approval, text, requests.onRespondToApproval))
@@ -329,6 +352,15 @@ describe("mobile task permissions", () => {
       input: {
         threadId: "thread",
         requestId: "approval",
+        projectId: "project",
+        approval: {
+          requestKind: "command",
+          title: "Run checks",
+          prompt: "vp test",
+          reason: "Verify changes",
+          appName: "Terminal",
+          options: [{ decision: "decline", label: "Reject" }],
+        },
         decision: "decline",
         feedback: "Keep my draft",
       },
@@ -613,9 +645,25 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).not.toHaveBeenCalled();
   });
 
+  it("alerts on a failed approval signature but stays quiet for interrupted approvals", async () => {
+    state.grantedEnvironments.add("secondary");
+    const requestId = RuntimeRequestId.make("approval");
+    const requests = useRequests();
+    state.approve.mockResolvedValueOnce(AsyncResult.failure(Cause.interrupt()));
+    await requests.onRespondToApproval(requestId, "accept");
+    expect(Alert.alert).not.toHaveBeenCalled();
+    const failure = AsyncResult.failure(Cause.fail(new Error("Signing cancelled")));
+    state.approve.mockResolvedValueOnce(failure);
+    expect(await requests.onRespondToApproval(requestId, "accept")).toBe(failure);
+    expect(Alert.alert).toHaveBeenCalledExactlyOnceWith(
+      "Failed to submit approval decision.",
+      "Signing cancelled",
+    );
+  });
+
   it("rechecks the target environment before an approval response", async () => {
     state.grantedEnvironments.add("secondary");
-    const requests = useSelectedThreadRequests();
+    const requests = useRequests();
     state.grantedEnvironments.delete("secondary");
     await requests.onRespondToApproval(RuntimeRequestId.make("approval"), "accept");
     expect(state.approve).not.toHaveBeenCalled();
@@ -623,7 +671,13 @@ describe("mobile task permissions", () => {
     await requests.onRespondToApproval(RuntimeRequestId.make("approval"), "accept");
     expect(state.approve).toHaveBeenCalledWith({
       environmentId: "secondary",
-      input: { threadId: "thread", requestId: "approval", decision: "accept" },
+      input: {
+        threadId: "thread",
+        projectId: "project",
+        approval: expect.objectContaining({ prompt: "vp test" }),
+        requestId: "approval",
+        decision: "accept",
+      },
     });
   });
 
@@ -673,24 +727,27 @@ describe("mobile task permissions", () => {
       // The mocked draft store serves one draft for every key.
       state.draft.attachments = [image];
       if (typed) {
-        useSelectedThreadRequests().onChangeUserInputCustomAnswer(
-          requestId,
-          state.question.id,
-          typed,
-        );
+        useRequests().onChangeUserInputCustomAnswer(requestId, state.question.id, typed);
       }
 
-      useSelectedThreadRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
+      useRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
 
       expect(state.appendAttachments).toHaveBeenCalledWith(
         "secondary:thread",
         [image],
         expect.anything(),
       );
-      await useSelectedThreadRequests().onSubmitUserInput();
+      await useRequests().onSubmitUserInput();
       expect(state.answer).toHaveBeenCalledWith({
         environmentId: "secondary",
-        input: { threadId: "thread", requestId: "input", answers: { language: "TypeScript" } },
+        input: {
+          threadId: "thread",
+          projectId: "project",
+          questions: [state.question],
+          responseMode: "live",
+          requestId: "input",
+          answers: { language: "TypeScript" },
+        },
       });
     },
   );
@@ -740,13 +797,13 @@ describe("mobile task permissions", () => {
       // One paste or picker batch is one preparation, however many images it holds.
       appAtomRegistry.set(questionAttachmentPreparationAtom, preparing ? { [key]: preparing } : {});
 
-      useSelectedThreadRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
+      useRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
 
       expect(Alert.alert).toHaveBeenCalledWith(alert);
       expect(state.clearDraft).not.toHaveBeenCalled();
       if (preparing) expect(state.appendAttachments).not.toHaveBeenCalled();
       // The image is still the question's answer, with no option beside it.
-      const answer = useSelectedThreadRequests().activePendingUserInputDrafts[state.question.id];
+      const answer = useRequests().activePendingUserInputDrafts[state.question.id];
       expect(answer).toMatchObject({ attachmentCount: 1 });
       expect(answer).not.toHaveProperty("selectedOptionValues");
     },
@@ -772,11 +829,7 @@ describe("mobile task permissions", () => {
         ],
       };
       const typed = "A long answer I typed but did not send";
-      useSelectedThreadRequests().onChangeUserInputCustomAnswer(
-        requestId,
-        state.question.id,
-        typed,
-      );
+      useRequests().onChangeUserInputCustomAnswer(requestId, state.question.id, typed);
 
       const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
       announce([{ id: requestId, status: "pending" }]);
@@ -788,6 +841,96 @@ describe("mobile task permissions", () => {
         ...state.mergeDraft.mock.calls,
       ].filter((write) => JSON.stringify(write).includes(typed));
       expect(threadDraftWrites).not.toEqual([]);
+    },
+  );
+
+  it.each(["mixed", "missing", "truncated", "unowned"] as const)(
+    "binds message-mode answers to exact uploaded bytes (%s)",
+    async (scenario) => {
+      state.grantedEnvironments.add("secondary");
+      const requestId = RuntimeRequestId.make("input-with-files");
+      const environmentId = EnvironmentId.make("secondary");
+      const question = { ...state.question, id: "color", initialAnswer: "Blue" };
+      state.pendingRequests = {
+        approvals: [],
+        userInputs: [
+          {
+            requestId,
+            questions: [question],
+            createdAt: "2026-09-05T00:00:00.000Z",
+            responseCapability: "message",
+            dismissible: true,
+          },
+        ],
+      };
+      const key = questionAttachmentDraftKey(
+        environmentId,
+        ThreadId.make("thread"),
+        requestId,
+        question.id,
+      );
+      const image: DraftComposerImageAttachment = {
+        type: "image",
+        id: "first",
+        name: "first.png",
+        mimeType: "image/png",
+        previewUri: "file:///preview",
+        sizeBytes: 5,
+        contentDigest: "f".repeat(64),
+        uploadedAttachmentId: "upload-one",
+        uploadEnvironmentId: environmentId,
+        ...(scenario === "missing" ? {} : { dataUrl: "data:image/png;base64,aGVsbG8=" }),
+      };
+      const file: DraftComposerImageAttachment = {
+        type: "image",
+        id: "second",
+        name: "second.png",
+        mimeType: "image/png",
+        previewUri: "file:///preview",
+        sizeBytes: scenario === "truncated" ? 4 : 3,
+        uploadedAttachmentId: "upload-two",
+        uploadEnvironmentId: environmentId,
+        fileUri:
+          scenario === "unowned"
+            ? "file:///outside"
+            : "file:///documents/t3-composer-attachments/second.png",
+      };
+      const draft = { text: "", attachments: [image, file] };
+      appAtomRegistry.set(composerDraftsAtom, { [key]: draft });
+      state.questionDrafts = { [key]: draft };
+      state.answer.mockImplementationOnce(async ({ input }) => {
+        expect(input).toMatchObject({
+          projectId: "project",
+          responseMode: "message",
+          questions: [question],
+          attachmentsByQuestionId: { color: [{ id: "upload-one" }, { id: "upload-two" }] },
+        });
+        expect(state.fileHolds).toContain(file.fileUri);
+        if (scenario === "mixed") {
+          await expect(input.attachmentHashes()).resolves.toEqual({
+            "upload-one": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+            "upload-two": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+          });
+          return AsyncResult.success(undefined);
+        }
+        await expect(input.attachmentHashes()).rejects.toThrow();
+        return AsyncResult.failure(
+          Cause.fail(new Error("Could not compute file hash for signing.")),
+        );
+      });
+      await useRequests().onSubmitUserInput();
+      expect(state.answer).toHaveBeenCalledOnce();
+      expect(state.fileHolds).toEqual([]);
+      if (scenario !== "mixed") {
+        expect(state.clearDraft).not.toHaveBeenCalled();
+        expect(Alert.alert).toHaveBeenCalledExactlyOnceWith(
+          "Could not send the answer",
+          "Could not compute file hash for signing.",
+        );
+      } else {
+        expect(Alert.alert).not.toHaveBeenCalled();
+      }
+      appAtomRegistry.set(composerDraftsAtom, {});
     },
   );
 
@@ -805,21 +948,28 @@ describe("mobile task permissions", () => {
       ],
     };
     const requestId = RuntimeRequestId.make("input");
-    useSelectedThreadRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
+    useRequests().onSelectUserInputOption(requestId, state.question, "TypeScript");
     state.grantedEnvironments.add("secondary");
-    const requests = useSelectedThreadRequests();
+    const requests = useRequests();
     expect(requests.activePendingUserInputAnswers).toEqual({ language: "TypeScript" });
     state.grantedEnvironments.delete("secondary");
     await requests.onSubmitUserInput();
     expect(state.answer).not.toHaveBeenCalled();
-    expect(useSelectedThreadRequests().activePendingUserInputAnswers).toEqual({
+    expect(useRequests().activePendingUserInputAnswers).toEqual({
       language: "TypeScript",
     });
     state.grantedEnvironments.add("secondary");
     await requests.onSubmitUserInput();
     expect(state.answer).toHaveBeenCalledWith({
       environmentId: "secondary",
-      input: { threadId: "thread", requestId: "input", answers: { language: "TypeScript" } },
+      input: {
+        threadId: "thread",
+        projectId: "project",
+        questions: [state.question],
+        responseMode: "live",
+        requestId: "input",
+        answers: { language: "TypeScript" },
+      },
     });
   });
 });

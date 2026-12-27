@@ -154,10 +154,12 @@ export const workspaceSelectionCheck: WorkspaceSelectionCheck = {
     if (environmentRemoved(selection.environmentId)) return false;
     const environmentId = selection.environmentId as EnvironmentId;
     const threadId = selection.threadId as ThreadId;
+    const row = appAtomRegistry
+      .get(environmentThreadShells.environmentThreadIndexAtom(environmentId))
+      .get(threadId);
+    if (row?.fired) return false;
     return rememberedThreadReopens({
-      listed: appAtomRegistry
-        .get(environmentThreadShells.environmentThreadIndexAtom(environmentId))
-        .has(threadId),
+      listed: row !== undefined,
       removed: appAtomRegistry
         .get(environmentShell.stateValueAtom(environmentId))
         .removedAt.has(threadId),

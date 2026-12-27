@@ -117,6 +117,7 @@ export function threadDetailErrorIsCurrent<E>(input: {
  */
 export function reopenedThreadOutcome(input: {
   readonly alone: boolean;
+  readonly fired?: boolean;
   /** The shell applied the chat's removal in this session, after the app reopened it. */
   readonly removed: boolean;
   readonly isLoadingConnections: boolean;
@@ -134,7 +135,7 @@ export function reopenedThreadOutcome(input: {
       ? input.detailStatus === "deleted"
       : input.thread.archivedAt !== null || input.thread.deletedAt !== null;
   if (!input.alone) return "keep";
-  if (input.removed) return "close";
+  if (input.fired || input.removed) return "close";
   if (!gone) return "keep";
   const synced = input.thread === null || input.detailStatus === "live";
   const syncComing =

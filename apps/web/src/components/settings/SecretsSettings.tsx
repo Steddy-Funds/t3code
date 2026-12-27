@@ -123,10 +123,7 @@ function EnvironmentSecretProviders({
           </p>
         ) : null}
         {entries.length === 0 ? (
-          <SettingsRow
-            title={gt`No secret providers configured.`}
-            description={gt`Add a 1Password account, then pick it as the source of a provider variable.`}
-          />
+          <SettingsRow title={gt`No secret providers configured.`} />
         ) : (
           entries.map(([id, config]) => {
             const classified = classifySecretProvider(config);
@@ -145,6 +142,7 @@ function EnvironmentSecretProviders({
                     <span className="min-w-0 wrap-anywhere">{config.label}</span>
                   </span>
                 }
+                descriptionInline
                 description={
                   classified.kind === "one_password" && kind ? (
                     <span className="flex min-w-0 items-center gap-1">

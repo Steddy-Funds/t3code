@@ -13,7 +13,7 @@ export function PageEmptyState({
 }: {
   icon: ReactNode;
   title: ReactNode;
-  description: ReactNode;
+  description?: ReactNode;
   children?: ReactNode;
   className?: string;
 }) {
@@ -27,7 +27,9 @@ export function PageEmptyState({
       <EmptyMedia variant="icon">{icon}</EmptyMedia>
       <div className="flex max-w-120 flex-col gap-1.5">
         <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        <p className="text-balance text-sm text-muted-foreground">{description}</p>
+        {description ? (
+          <p className="text-balance text-sm text-muted-foreground">{description}</p>
+        ) : null}
       </div>
       {children}
     </div>

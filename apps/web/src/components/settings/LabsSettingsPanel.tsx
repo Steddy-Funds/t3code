@@ -388,6 +388,7 @@ function GuestLinksRow() {
       settingKeys={["guestSharingEnabled"]}
       // Turning guest links off still works without T3 Connect.
       managed={settings.guestSharingEnabled ? undefined : connectDenial}
+      descriptionInline
       description={
         <T>
           Share a thread with a guest who watches it live in a browser and sends messages you
@@ -766,6 +767,7 @@ function AgentFeedbackRow() {
       serverScoped
       {...searchableSetting("agent-feedback")}
       settingKeys={["agentFeedback"]}
+      descriptionInline={mixed}
       description={
         mixed
           ? gt`The selected machines use different agent feedback modes.`

@@ -1,5 +1,5 @@
 import { T } from "gt-react";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+import { Empty, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { isElectron } from "../env";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
@@ -28,9 +28,6 @@ export function NoActiveThreadState() {
               <EmptyTitle>
                 <T>Pick a thread to continue</T>
               </EmptyTitle>
-              <EmptyDescription>
-                <T>Select an existing thread or create a new one to get started.</T>
-              </EmptyDescription>
             </EmptyHeader>
           </div>
         </Empty>

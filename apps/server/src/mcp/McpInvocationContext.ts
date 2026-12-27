@@ -35,6 +35,7 @@ const ALL_MCP_CAPABILITIES = [
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 
 export interface McpThreadCaller {
+  readonly fired?: true;
   readonly computeRevision?: number;
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
@@ -91,6 +92,7 @@ export const LINK_EXPIRES_AT_HEADER = "t3-link-expires-at";
  */
 export const SENDER_THREAD_HEADER = "t3-sender-thread";
 
+export const HIGH_PRIORITY_HEADER = "t3-accept-high-priority";
 export const SPARE_TOKENS_HEADER = "t3-spare-tokens";
 
 /** A header because older peers reject unknown tool arguments. */
@@ -208,6 +210,7 @@ export interface McpInvocationScope {
   /** The machines a `bound_root` thread may switch to and a `bound_ask` one asks for. It starts nothing on any other. */
   readonly machines?: ReadonlyArray<EnvironmentId>;
   readonly questionCursor?: string | undefined;
+  readonly acceptsHighPriority?: boolean;
   readonly environmentId: EnvironmentId;
   readonly capabilities: ReadonlySet<McpCapability>;
   readonly issuedAt: number;
@@ -299,6 +302,12 @@ export const hiddenWithoutTalkTo = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || (scope.thread !== undefined && scope.talkto === true);
+};
+
+export const onlyInFiredThreads = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.thread?.fired === true;
 };
 
 export const onlyWhereMailIsScreened = (): boolean => {

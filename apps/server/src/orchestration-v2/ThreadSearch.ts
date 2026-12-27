@@ -575,6 +575,7 @@ const LatestUserMessageRow = Schema.Struct({
 });
 
 export interface ThreadSearchHit {
+  readonly fired?: true;
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly title: string;
@@ -944,7 +945,7 @@ export const make = Effect.gen(function* () {
     // Agents call this rarely, and a project has hundreds of threads, not
     // millions, so ranking every active thread in memory stays cheap.
     const candidates = yield* read(titleCandidates({ projectId: input.projectId ?? null }));
-    const titleById = new Map(candidates.map((row) => [row.thread.id, row.thread.title] as const));
+    const threadById = new Map(candidates.map((row) => [row.thread.id, row.thread] as const));
     const titleRanked = yield* rankTitles({
       candidates,
       idOf: (row) => row.thread.id,
@@ -981,6 +982,7 @@ export const make = Effect.gen(function* () {
       threadId: item.thread.id,
       projectId: item.thread.projectId,
       title: item.thread.title,
+      ...(item.thread.fired && { fired: true as const }),
       source: "title",
     }));
     // The message slots are for threads the titles miss: a weaker title match
@@ -994,10 +996,11 @@ export const make = Effect.gen(function* () {
       picks: false,
     });
     const messageHits = matches
-      .filter((match) => titleById.has(match.threadId))
+      .filter((match) => threadById.has(match.threadId))
       .map(({ quality: _quality, hits: _hits, messageId: _messageId, ...match }) => ({
         ...match,
-        title: titleById.get(match.threadId)!,
+        title: threadById.get(match.threadId)!.title,
+        ...(threadById.get(match.threadId)?.fired && { fired: true as const }),
       }));
     // Titles come first, but a fifth of the slots stay for message matches,
     // as the palette keeps its "In messages" section.

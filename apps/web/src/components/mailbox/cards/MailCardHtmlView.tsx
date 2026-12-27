@@ -92,7 +92,7 @@ export function MailCardHtmlView({
   }));
 
   const startComment = (part?: string, quote?: string) => {
-    if (draft !== null) return;
+    if (draft !== null) return false;
     if (comments.length >= MAIL_REPLY_MAX_COMMENTS) {
       toastManager.add(
         stackedThreadToast({
@@ -101,9 +101,10 @@ export function MailCardHtmlView({
           description: gt`Send these first, then go on.`,
         }),
       );
-      return;
+      return false;
     }
     setDraft({ id: randomUUID(), part, quote, text: "", openedWith: "" });
+    return true;
   };
 
   return (
@@ -259,7 +260,7 @@ function HtmlCardFrame({
   readonly mailId: MailId;
   readonly title: string;
   readonly file: MailFileView;
-  readonly onCommentPart: ((context: HtmlRenderCommentPart) => void) | undefined;
+  readonly onCommentPart: ((context: HtmlRenderCommentPart) => boolean) | undefined;
   readonly onUnhandledEscape?: (() => void) | undefined;
 }) {
   const resource = { _tag: "mail-file", mailId, sha256: file.sha256 } as const;

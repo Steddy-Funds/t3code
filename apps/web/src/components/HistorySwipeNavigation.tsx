@@ -5,6 +5,7 @@ import { cn, isMacPlatform } from "../lib/utils";
 import { isGlintDialogOpen } from "../lib/glint";
 import { canNavigateHistory, navigateHistory, type HistoryDirection } from "../navigationHistory";
 import { isMomentumTail, MOMENTUM_SAMPLE_SIZE } from "../lib/trackpadMomentum";
+import { typingPlace } from "../lib/typingPlace";
 import { SWIPE_REPLY_ROW_SELECTOR } from "./chat/messageSwipeReply.logic";
 
 const SWIPE_TRIGGER_DISTANCE = 120;
@@ -135,6 +136,7 @@ export function HistorySwipeNavigation() {
     // The fingers lifted: navigate if the swipe went far enough, then ignore its momentum.
     const release = () => {
       if (gesture?.kind === "tracking" && gesture.distance >= SWIPE_TRIGGER_DISTANCE) {
+        typingPlace(window).userIsHere();
         navigateHistory(gesture.direction);
       }
       gesture = { kind: "ignored" };

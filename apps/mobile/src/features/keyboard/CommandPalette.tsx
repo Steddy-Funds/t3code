@@ -254,7 +254,6 @@ export function CommandPalette(props: {
   const runCommand = props.onCommand;
   const projects = useProjects();
   const sidebarOrderedProjects = useProjectsInSidebarOrder(projects);
-  const threads = usePaletteThreadShells();
   const activeThreadRef = parseActiveThreadPath(props.pathname);
   const activeThread = useQuietThreadShell(activeThreadRef);
   const canOperate = useEnvironmentScope(
@@ -272,6 +271,7 @@ export function CommandPalette(props: {
   const environments = useWorkspaceEnvironments();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const [query, setQuery] = useState("");
+  const threads = usePaletteThreadShells(query.trim().length > 0);
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
   const [now] = useState(() => Date.now());
   const [selection, setSelection] = useState<string | null>(null);
@@ -370,6 +370,21 @@ export function CommandPalette(props: {
         title: gt`Open settings`,
         searchTerms: ["preferences", "configuration"],
         run: () => selectTab("settings"),
+      },
+      {
+        key: "identity",
+        kind: "action",
+        title: gt`Identity`,
+        searchTerms: [
+          "pgp",
+          "gpg",
+          "github",
+          "signing keys",
+          "signed only",
+          "signed messages",
+          "roster",
+        ],
+        run: () => openSettings(navigation, "SettingsIdentity"),
       },
       {
         key: "appearance",

@@ -119,6 +119,7 @@ export function withCreationProvenance(
         linkOrigin: _linkOrigin,
         delegatedFrom: _delegatedFrom,
         initialMessage: _initialMessage,
+        fired: _fired,
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
         budget: _budget,

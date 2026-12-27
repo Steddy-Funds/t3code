@@ -12,7 +12,10 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { saveMobilePreferences } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
-import { extractPastedSignedQuotes } from "@t3tools/client-runtime/signed-message-ui";
+import {
+  extractPastedSignedQuotes,
+  resolveSigningSendState,
+} from "@t3tools/client-runtime/signed-message-ui";
 import { pastedTextDisposition, replaceTextSelection } from "@t3tools/client-runtime/text-paste";
 import {
   AuthOrchestrationOperateScope,
@@ -21,6 +24,7 @@ import {
   type EnvironmentId,
   type MessageId,
   type ModelSelection,
+  type ProjectId,
   type ServerConfig as T3ServerConfig,
   type ThreadComposerPanel,
   type ThreadQuickActions,
@@ -90,7 +94,13 @@ import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useOutageFormat } from "../../state/providerOutages";
 import { useEnvironmentScopeDenied } from "../../state/session";
-import { useSignedMessagesOnly } from "../../state/signedMessages";
+import {
+  resolveMobileSigningKey,
+  useEnvironmentRoster,
+  useMobileSigningKeysLoadState,
+  useOffersSignedMessages,
+  useSignedMessagesOnly,
+} from "../../state/signedMessages";
 import { uuidv4 } from "../../lib/uuid";
 import type { QueuedQuickAction } from "../../state/thread-outbox-model";
 import {
@@ -313,6 +323,25 @@ function SendActionButton(props: {
       {button}
     </Menu>
   );
+}
+
+export function useComposerSigning(
+  environmentId: EnvironmentId | undefined,
+  projectId: ProjectId | undefined,
+) {
+  const keys = useMobileSigningKeysLoadState();
+  const roster = useEnvironmentRoster(environmentId);
+  const offersSignedMessages = useOffersSignedMessages(environmentId);
+  const signedMessagesOnly = useSignedMessagesOnly(environmentId);
+  return resolveSigningSendState({
+    offersSignedMessages,
+    signedMessagesOnly,
+    roster,
+    key:
+      keys.status === "ready"
+        ? resolveMobileSigningKey(keys.state, { environmentId, projectId })
+        : keys.status,
+  });
 }
 
 export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps) {
@@ -694,15 +723,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     },
     messages,
   );
-  const signedMessagesOnly = useSignedMessagesOnly(props.environmentId);
-  const signedOnlyReason = signedMessagesOnly
-    ? gt`This server only accepts signed messages. Send from the Mac app to sign.`
-    : null;
+  const signing = useComposerSigning(props.environmentId, props.selectedThread.projectId);
+  const signingBlock = signing.status === "blocked" ? messages(signing.reason) : null;
+  const signingAlert =
+    signing.status === "blocked" && signing.showAlert !== false ? signingBlock : null;
+  const openIdentity = () => {
+    Keyboard.dismiss();
+    const show = () => navigation.dispatch(StackActions.push("SettingsIdentity"));
+    if (closeInspectorSheet) closeInspectorSheet(show);
+    else show();
+  };
   const contextImports = useAtomValue(composerContextImportsAtom);
   const sendBlockedReason =
     (queuedEdit?.saving === true ? gt`Saving…` : null) ??
     props.sendBlockedReason ??
-    signedOnlyReason ??
+    signingBlock ??
     (pendingPastedTextAttachmentCount > 0 ? gt`Attaching pasted text` : null) ??
     attachmentBlockReason;
   // Dictation adds the content and lifts its own lock before the queued send runs.
@@ -877,6 +912,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       });
     }
     // Arm after send so preference reads and native Activity startup do not delay tap-frame feedback.
+    if (props.selectedThread.source.fired) return;
     armAgentAwarenessLiveActivityForLocalWork({
       environmentId: props.environmentId,
       threadTitle: props.selectedThread.title,
@@ -1194,8 +1230,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               </Text>
             </View>
           ) : null}
-          {signedOnlyReason !== null ? (
-            <View className="flex-row items-center gap-1.5 px-4 py-1.5">
+          {signingAlert !== null || signing.status === "untrusted" ? (
+            <View
+              className={
+                signingAlert !== null
+                  ? "mx-3 flex-row items-center gap-1.5 rounded-xl border border-warning-border bg-warning px-3 py-1.5"
+                  : "flex-row items-center gap-1.5 px-4 py-1.5"
+              }
+            >
               <SymbolView
                 name="exclamationmark.shield"
                 size={13}
@@ -1203,11 +1245,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 type="monochrome"
               />
               <Text
-                accessibilityRole="alert"
+                accessibilityRole={signingAlert !== null ? "alert" : undefined}
                 className="min-w-0 flex-1 text-xs text-warning-foreground"
               >
-                {signedOnlyReason}
+                {signingAlert ?? gt`Signing with an untrusted key`}
               </Text>
+              {signingAlert !== null ? (
+                <Button label={gt`Identity`} size="compact" tone="text" onPress={openIdentity} />
+              ) : null}
             </View>
           ) : null}
           <View

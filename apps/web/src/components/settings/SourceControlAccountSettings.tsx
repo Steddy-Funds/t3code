@@ -686,6 +686,7 @@ export function ProjectSourceControlAccountRow({
           ? gt`${{ label }} account · ${{ environment: environmentLabel }}`
           : gt`${{ label }} account`
       }
+      descriptionInline={Boolean(group.environmentVariable) || stale}
       description={
         group.environmentVariable
           ? gt`${{ variable: group.environmentVariable }} is set on the server, so it overrides this choice until it is unset.`

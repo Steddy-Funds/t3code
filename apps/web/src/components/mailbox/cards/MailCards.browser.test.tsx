@@ -754,7 +754,9 @@ it("keeps page text out of the reader's own comment and queues both part and who
   await expect.element(dialog.getByText("Approve payment")).toBeVisible();
   const editor = dialog.getByRole("textbox");
   await expect.element(editor).toHaveValue("");
-  await editor.fill("Show the tax first");
+  await expect.element(editor).toHaveFocus();
+  await userEvent.keyboard("Show the tax first");
+  await expect.element(editor).toHaveValue("Show the tax first");
   expect(dialog.element().querySelector("iframe")).toBeNull();
   await open.click();
   await frame.getByRole("button", { name: "Items" }).click();

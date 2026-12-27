@@ -290,6 +290,7 @@ describe("thread menu entries of our own", () => {
     ["background", ["setThreadBackgrounded", target, true]],
     ["unbackground", ["setThreadBackgrounded", target, false]],
     ["resume-load-pause", ["resumeLoadPause", { environmentId, input: { threadId } }]],
+    ["priority:high", ["setPriority", { environmentId, input: { threadId, priority: "high" } }]],
     ["priority:low", ["setPriority", { environmentId, input: { threadId, priority: "low" } }]],
     [
       "priority:default",

@@ -16,10 +16,10 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
-export const LOAD_PAUSE_TITLE = "Paused for load";
+const LOAD_PAUSE_TITLE = "Paused for load";
 
 /** Resume now, and "Set priority Normal" (which also resumes) for a low-priority thread. */
-export function useLoadPauseActions(environmentId: EnvironmentId, threadId: ThreadId) {
+function useLoadPauseActions(environmentId: EnvironmentId, threadId: ThreadId) {
   const gt = useGT();
 
   const resumeLoadPause = useOrchestrationCommand(threadEnvironment.resumeLoadPause, {

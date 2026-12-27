@@ -435,6 +435,7 @@ const seedBoxState = (extraBoxEvents: ReadonlyArray<OrchestrationV2DomainEvent> 
           occurredAt: DateTime.makeUnsafe(0),
           payload: {
             ...idleThreadProjection(boxShell).thread,
+            tags: ["priority:high"],
             budget: {
               id: ThreadBudgetId.make("budget:box"),
               startedAt: DateTime.makeUnsafe(0),
@@ -751,7 +752,11 @@ it.effect("an agent here works on a linked environment's threads within its own 
       expect(threads.structuredContent).toMatchObject({
         projectId: boxProject,
         threads: expect.arrayContaining([
-          expect.objectContaining({ threadId: boxThread, runtimeMode: "auto" }),
+          expect.objectContaining({
+            threadId: boxThread,
+            runtimeMode: "auto",
+            effectivePriority: "high",
+          }),
         ]),
       });
 
@@ -1146,7 +1151,10 @@ it.effect("runs any tool that takes a linked environment there", () =>
         threadId: boxThread,
       });
       expect(read.structuredContent).toMatchObject({
-        thread: { budget: { dueAt: "Thu, Jan 31, 2030, 6:00 PM America/New_York" } },
+        thread: {
+          effectivePriority: "high",
+          budget: { dueAt: "Thu, Jan 31, 2030, 6:00 PM America/New_York" },
+        },
       });
       expect(read.structuredContent).not.toHaveProperty("thread.pausedByBudget");
       const stoppedRead = yield* a.call("thread:laptop-full", "t3_thread_read", {

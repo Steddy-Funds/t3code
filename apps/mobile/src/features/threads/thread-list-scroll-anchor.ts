@@ -1,9 +1,11 @@
 import { useRef } from "react";
+import type { FireShelfItem } from "../../state/fire-shelf";
 import type { ThreadListRowItem } from "./threadList";
 import type { ThreadListShelfSpacerItem } from "./thread-list-shelf-anchor";
 
 type ScrollAnchorItem =
   | ThreadListRowItem
+  | FireShelfItem
   | ThreadListShelfSpacerItem
   | { readonly type: "list-show-more"; readonly key: string };
 

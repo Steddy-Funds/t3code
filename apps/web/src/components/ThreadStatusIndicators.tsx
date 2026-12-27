@@ -629,6 +629,7 @@ function PullRequestBadge({
     render,
     props: {
       render: element,
+      "data-thread-pr-url": opensList ? undefined : url,
       "aria-label": presentation.label,
       onPointerEnter: preloadTarget,
       onFocus: preloadTarget,
@@ -1521,13 +1522,14 @@ export function ThreadSearchPullRequestNumber({
     visibleThreadPullRequests(thread.pullRequests ?? []).some(
       (link) => match !== undefined && referencesNameLink(match.references, link.url),
     );
+  const shownUrl = matchesCurrent
+    ? url
+    : match?.references.find((reference) => /^https?:\/\//.test(reference));
   const presentation = resolveThreadPullRequestBadgePresentation(
     {
       badge: inGroup ? badge : null,
       number,
-      url: matchesCurrent
-        ? url
-        : match?.references.find((reference) => /^https?:\/\//.test(reference)),
+      url: shownUrl,
       status: matchesCurrent ? prStatusIndicator(pr, linked?.sourceControlProvider, m) : null,
     },
     m,
@@ -1561,7 +1563,9 @@ export function ThreadSearchPullRequestNumber({
     >
       {number !== undefined ? (
         <>
-          <span className="font-mono">#{number}</span>
+          <span className="font-mono" data-thread-pr-url={shownUrl}>
+            #{number}
+          </span>
           {presentation.more > 0 ? <span className="opacity-60">+{presentation.more}</span> : null}
         </>
       ) : (

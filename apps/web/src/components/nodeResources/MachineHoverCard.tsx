@@ -209,7 +209,7 @@ function MachineCardHeader({
         environmentId={environmentId}
         className="size-4 shrink-0 text-muted-foreground"
       />
-      <span className="max-w-3/5 shrink-0 truncate font-semibold text-foreground">
+      <span className="max-w-3/5 shrink-0 font-semibold text-foreground wrap-anywhere">
         {label ?? gt`Machine`}
       </span>
       {details ? (

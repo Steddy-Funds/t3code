@@ -138,6 +138,51 @@ describe("global voice input", () => {
     },
   );
 
+  it("refuses a second recording while another recording owns the audio session without deleting either recording", async () => {
+    const externalOnCancel = vi.fn();
+    const externalRecording = acquireAudioSession("recording", externalOnCancel);
+    expect(await activateAudioSession(externalRecording)).toBe(true);
+
+    let dictationToken: ReturnType<typeof acquireAudioSession> | null = null;
+    const { session, recorder, deleteRecording } = createSession({
+      configureRecording: async () => {
+        const token = acquireAudioSession("recording");
+        if (!isAudioSessionOwner(token)) throw new Error("Another recording is already in progress.");
+        dictationToken = token;
+        const activated = await activateAudioSession(token);
+        if (!activated) throw new Error("Another recording is already in progress.");
+      },
+      releaseRecording: async () => {
+        if (dictationToken) await releaseAudioSession(dictationToken);
+        dictationToken = null;
+      },
+    });
+
+    await session.start(createVoiceInputTarget("mail-1", () => "", vi.fn(), { start: 0, end: 0 }));
+    expect(externalOnCancel).not.toHaveBeenCalled();
+    expect(isAudioSessionOwner(externalRecording)).toBe(true);
+    expect(recorder.record).not.toHaveBeenCalled();
+    expect(deleteRecording).not.toHaveBeenCalled();
+    expect(session.controller.currentState.phase).toBe("error");
+
+    await releaseAudioSession(externalRecording);
+    session.cancel("mail-1");
+
+    await session.start(createVoiceInputTarget("mail-1", () => "", vi.fn(), { start: 0, end: 0 }));
+    expect(recorder.record).toHaveBeenCalledOnce();
+    expect(session.controller.currentState.phase).toBe("recording");
+
+    const rival = acquireAudioSession("recording");
+    expect(isAudioSessionOwner(rival)).toBe(false);
+    expect(await activateAudioSession(rival)).toBe(false);
+    await releaseAudioSession(rival);
+    expect(session.controller.currentState.phase).toBe("recording");
+    expect(deleteRecording).not.toHaveBeenCalled();
+
+    await session.controller.stop();
+    expect(isAudioSessionOwner(dictationToken!)).toBe(false);
+  });
+
   it.each([{ selection: { start: 6, end: 6 }, expected: "hello spoken text world", cursor: 18 }])(
     "keeps the starting selection $selection after navigation",
     async ({ selection, expected, cursor }) => {

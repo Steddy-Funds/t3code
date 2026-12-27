@@ -53,7 +53,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button, InlineButton } from "../ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import {
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
@@ -585,6 +585,7 @@ export function LocalEnvironmentMcpUrlRow({ entry }: { readonly entry: Connectio
   return (
     <SettingsRow
       {...setting("mcp-url")}
+      descriptionInline
       description={
         tunnelReachability?.status === "reachable"
           ? gt`Tunnel connected. Give this URL to a hosted agent, such as ChatGPT: ${{ url: mcpUrl }}`
@@ -858,6 +859,7 @@ function ConfiguredCloudLinkRow({
       {showSwitch ? (
         <SettingsRow
           title={setting("t3-connect").title}
+          descriptionInline
           description={
             connectDenial !== undefined && !managedTunnelActive
               ? connectDenial
@@ -897,17 +899,20 @@ function ConfiguredCloudLinkRow({
       ) : linkRevoked ? (
         <SettingsRow
           title={setting("t3-connect").title}
+          descriptionInline
           description={gt`This environment was removed from T3 Connect. Run \`t3 connect link\` on the host to link it again.`}
         />
       ) : (
         <SettingsRow
           title={setting("t3-connect").title}
+          descriptionInline
           description={gt`Run \`t3 connect link\` on the host, then restart T3 Code there.`}
         />
       )}
       {signedOut && showSwitch ? null : (
         <SettingsRow
           title={setting("publish-agent-activity").title}
+          descriptionInline
           description={
             signedOut
               ? gt`Sign in to send activity to mobile notifications and Live Activities.`
@@ -948,6 +953,7 @@ function ConfiguredCloudLinkRow({
       {managedTunnelActive && connectDeviceApproval ? (
         <SettingsRow
           title={setting("connect-device-approval").title}
+          descriptionInline
           description={gt`Devices that sign in to your T3 Connect account wait until someone already connected here approves them.`}
           managed={connectDenial}
           control={
@@ -994,6 +1000,7 @@ export function CloudLinkRow({
     return (
       <SettingsRow
         title={gt`T3 Connect`}
+        descriptionInline
         description={gt`To edit these settings, pair this connection with both View relay and Manage relay permissions.`}
       />
     );
@@ -1007,8 +1014,7 @@ export function CloudLinkRow({
   );
 }
 
-function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnabled?: boolean }) {
-  const gt = useGT();
+function EmptyRemoteEnvironments() {
   return (
     <Empty className="min-h-52">
       <EmptyMedia variant="icon">
@@ -1018,11 +1024,6 @@ function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnable
         <EmptyTitle>
           <T>No saved remote environments</T>
         </EmptyTitle>
-        <EmptyDescription>
-          {cloudEnabled
-            ? gt`Click “Add environment” to pair another environment, or connect one from T3 Connect.`
-            : gt`Click “Add environment” to pair another environment.`}
-        </EmptyDescription>
       </EmptyHeader>
     </Empty>
   );
@@ -1053,6 +1054,6 @@ export function CloudRemoteEnvironmentRows({
       empty={<EmptyRemoteEnvironments />}
     />
   ) : savedEnvironments.length === 0 ? (
-    <EmptyRemoteEnvironments cloudEnabled={false} />
+    <EmptyRemoteEnvironments />
   ) : null;
 }

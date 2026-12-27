@@ -166,6 +166,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     if (target?.isConnected) target.focus({ preventScroll: true, focusVisible });
   };
   const popupRef = useRef<HTMLDivElement>(null);
+  const pinOpenerRef = useRef<Element | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // Only a press that starts and ends on the empty area closes; a drag across it does not.
   const emptyAreaPressRef = useRef(false);
@@ -185,10 +186,22 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const openPin = openPinState.index === index ? openPinState.pin : null;
   const setOpenPin = (pin: OpenPin | null) => {
     comments?.onActivity();
-    if (pin !== null) return setOpenPinState({ index, pin });
-    flushSync(() => setOpenPinState({ index, pin }));
+    if (pin !== null) {
+      const openerCanVanishWithCard = pin.kind === "pending";
+      pinOpenerRef.current = openerCanVanishWithCard
+        ? null
+        : (popupRef.current?.ownerDocument.activeElement ?? null);
+    }
+    setOpenPinState({ index, pin });
+  };
+  const focusAfterPinCard = () => {
     const popup = popupRef.current;
-    if (!popup?.contains(popup.ownerDocument.activeElement)) popup?.focus({ preventScroll: true });
+    const active = popup?.ownerDocument.activeElement;
+    const focusMovedOn =
+      active && active !== popup.ownerDocument.body && !active.closest("[data-pin-card]");
+    if (focusMovedOn) return false;
+    const opener = pinOpenerRef.current;
+    return popup?.contains(opener) ? (opener as HTMLElement) : closeButtonRef.current;
   };
   const previewItem = preview.images[index];
   const editedImage = editedImages[index];
@@ -501,6 +514,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                     open={openPin}
                     onOpenChange={setOpenPin}
                     card="beside"
+                    finalFocus={focusAfterPinCard}
                   />
                 ) : null}
               </ZoomableImage>

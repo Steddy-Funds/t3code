@@ -75,6 +75,8 @@ const pinCardPointerProps = {
   onKeyDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
 };
 
+type PinCardFinalFocus = false | (() => HTMLElement | false | null);
+
 const OPAQUE_GLASS = { "--glass-opacity": "100%" } as CSSProperties;
 
 /**
@@ -85,7 +87,7 @@ export function PinCardBeside(props: {
   readonly x: number;
   readonly y: number;
   readonly onClose: (reason: string) => void;
-  readonly finalFocus?: false;
+  readonly finalFocus?: PinCardFinalFocus | undefined;
   readonly opaque?: boolean;
   readonly children: ReactNode;
 }) {
@@ -106,6 +108,7 @@ export function PinCardBeside(props: {
       >
         <PopoverPopup
           anchor={anchorRef}
+          data-pin-card
           finalFocus={props.finalFocus}
           style={props.opaque ? OPAQUE_GLASS : undefined}
           side="right"
@@ -305,7 +308,12 @@ function openPinPoint(props: PinSurfaceProps): { x: number; y: number } | null {
  * `card: "beside"` the open pin's card floats next to it; otherwise the host renders
  * `PinCardContent` where it has room.
  */
-export function ImagePinLayer(props: PinSurfaceProps & { readonly card: "beside" | "host" }) {
+export function ImagePinLayer(
+  props: PinSurfaceProps & {
+    readonly card: "beside" | "host";
+    readonly finalFocus?: PinCardFinalFocus;
+  },
+) {
   const gt = useGT();
   const { comments, open, onOpenChange } = props;
   const group = comments.groupOf(props.image);
@@ -352,7 +360,7 @@ export function ImagePinLayer(props: PinSurfaceProps & { readonly card: "beside"
         <PinCardBeside
           x={point.x}
           y={point.y}
-          finalFocus={false}
+          finalFocus={props.finalFocus}
           onClose={() => onOpenChange(null)}
         >
           <PinCardContent {...props} />

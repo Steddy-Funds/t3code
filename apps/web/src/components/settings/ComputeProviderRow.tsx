@@ -384,12 +384,14 @@ function ProviderEditor({
       {overdue ? (
         <SettingsRow
           title={overdue}
+          descriptionInline
           description={gt`T3 Code keeps asking ${{ provider: title }} to stop. Until it has, this can cost more than your limit.`}
         />
       ) : null}
       {entry.state === "new_link" ? (
         <SettingsRow
           title={gt`Is this still the same machine?`}
+          descriptionInline
           description={computeNewLinkNote(hostName(entry.environmentId), m)}
           control={
             <Button
@@ -492,6 +494,7 @@ function ProviderEditor({
       )}
       <SettingsRow
         title={gt`Create without asking`}
+        descriptionInline
         description={
           lending
             ? gt`Any thread in Auto or Full access may create sandboxes there, inside that machine's limits.`
@@ -509,6 +512,7 @@ function ProviderEditor({
       {replaceable.length > 0 ? (
         <SettingsRow
           title={gt`Replaces`}
+          descriptionInline
           description={gt`Turns off ${{ providers: replaceable.map((one) => one.title).join(", ") }} here. What was spent moves along and counts under the limit of ${{ machine: title }}.`}
           control={
             <Button
@@ -814,6 +818,7 @@ function ExtraStartsRow({
   return (
     <SettingsRow
       title={gt`Use extra starts that cost money`}
+      descriptionInline
       description={gt`When the plan has no starts left, new sandboxes are paid from the wallet of this account. While that is possible, agents’ tasks also use the last starts of the day, which T3 Code otherwise keeps for your own threads.`}
       status={
         limits

@@ -607,6 +607,7 @@ function BrowserRecordingInputSettings({ disabled }: { readonly disabled: boolea
       <SettingsRow
         {...searchableSetting("browser-recording-key-presses")}
         devicePreference
+        descriptionInline
         description={gt`Show pressed keys and shortcuts in new recordings. Password fields are excluded.`}
         control={
           <Switch
@@ -1018,6 +1019,7 @@ function DeviceIntegrationControls({
         {...searchableSetting("device-hub")}
         serverScoped
         settingKeys={["enableDeviceSupport"]}
+        descriptionInline
         description={
           <T>
             Open simulators and emulators in the Device panel. Hub:{" "}
@@ -1057,6 +1059,7 @@ function DeviceIntegrationControls({
         {...searchableSetting("agent-device-access")}
         serverScoped
         settingKeys={["enableAgentDeviceAccess"]}
+        descriptionInline
         description={
           <T>
             New agent sessions can open and drive these devices. agent-device:{" "}
@@ -1112,6 +1115,7 @@ function AgentBrowserAccessSetting() {
       serverScoped
       settingKeys={["enableAgentBrowserAccess"]}
       {...searchableSetting("agent-browser-access")}
+      descriptionInline
       description={
         isProjectScope
           ? gt`Allow agents in this project to use the shared browser. Applies when the agent session next starts.`
@@ -1381,6 +1385,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   return (
     <SettingsRow
       {...searchableSetting("browser-profiles")}
+      descriptionInline
       description={gt`Profiles separate cookies and logins. Incognito data is cleared when the app closes.`}
       control={
         <Menu onOpenChange={(open) => open && loadSources()}>

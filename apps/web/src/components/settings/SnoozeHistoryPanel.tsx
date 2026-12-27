@@ -149,17 +149,15 @@ export function SnoozeHistoryPanel() {
                     : gt`No snoozes`}
               </span>
             }
-            description={
-              isLoading
-                ? gt`Checking connected environments.`
-                : (error ?? gt`Snoozes from now on show here, with the reason you gave.`)
-            }
+            descriptionInline
+            description={isLoading ? gt`Checking connected environments.` : error}
           />
         ) : (
           summary.map((group) => (
             <SettingsRow
               key={group.reasonId ?? ""}
               title={group.label}
+              descriptionInline
               description={
                 group.count === 1
                   ? gt`1 snooze · ${{ duration: formatSnoozeDuration(group.totalSnoozedMs) }} snoozed`
@@ -175,6 +173,7 @@ export function SnoozeHistoryPanel() {
             <SettingsRow
               key={`${entry.environmentId}:${entry.snoozeId}`}
               title={entry.threadTitle ?? gt`Untitled thread`}
+              descriptionInline
               description={entryDescription(entry, nowMs, gt)}
               status={
                 entry.reasonLabel

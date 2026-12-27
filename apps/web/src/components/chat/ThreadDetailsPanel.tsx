@@ -97,6 +97,8 @@ interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
   "anchor" | "handle"
 > {
+  revealSandbox?: boolean;
+  sandboxRef?: ComponentProps<typeof ThreadDetailsSandbox>["ref"];
   forceNewWorktree?: boolean;
   environmentId: EnvironmentId;
   threadId: ThreadId;
@@ -246,7 +248,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       {(density) => {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
         const show = {
-          environment: density === "full" && visible.environment,
+          environment: !props.isServerThread && density === "full" && visible.environment,
           // A sandboxed thread works in neither a checkout nor a worktree here; its own block says where.
           workspace: density === "full" && visible.workspace && !sandboxed,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
@@ -407,8 +409,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />
           ) : null,
           sandbox:
-            threadRows && visible.sandbox ? (
-              <ThreadDetailsSandbox threadRef={activeThreadRef} />
+            props.isServerThread && ((threadRows && visible.sandbox) || props.revealSandbox) ? (
+              <ThreadDetailsSandbox ref={props.sandboxRef} threadRef={activeThreadRef} />
             ) : null,
           artifacts:
             threadRows && visible.artifacts ? (

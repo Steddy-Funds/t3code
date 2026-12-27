@@ -17,7 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon, PauseIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -59,8 +59,6 @@ import { MachineHoverTarget } from "../nodeResources/MachineHoverTarget";
 import { ThreadBudgetTitleBadge } from "../ThreadBudgetMark";
 import { SandboxBadge } from "../compute/SandboxCard";
 import { GuestShareIndicator } from "./GuestShareControls";
-import { LOAD_PAUSE_TITLE, useLoadPauseActions } from "./LoadPauseBanner";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -78,8 +76,7 @@ interface ChatHeaderProps {
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
   onOpenThreadDetails: () => void;
-  loadPaused?: boolean;
-  loadPauseOfferNormal?: boolean;
+  onOpenSandbox: () => void;
 }
 
 function resolveRenameCommit(input: {
@@ -106,8 +103,7 @@ export const ChatHeader = memo(function ChatHeader({
   onOpenProjectSettings,
   onFindInThread,
   onOpenThreadDetails,
-  loadPaused = false,
-  loadPauseOfferNormal = false,
+  onOpenSandbox,
 }: ChatHeaderProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -120,6 +116,13 @@ export const ChatHeader = memo(function ChatHeader({
     : undefined;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const environment = useEnvironment(activeThreadEnvironmentId);
+  const [machineClipped, setMachineClipped] = useState(false);
+  const measureMachine = (label: HTMLSpanElement | null) => {
+    if (!label) return;
+    const measure = () => setMachineClipped(label.scrollWidth > label.clientWidth);
+    measure();
+    return observeResize(label, measure);
+  };
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
@@ -185,14 +188,7 @@ export const ChatHeader = memo(function ChatHeader({
       document.fonts.removeEventListener("loadingdone", measure);
       stopObserving();
     };
-  }, [
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- title, font and rename changes resize breadcrumb text without resizing its container
-    activeProjectName,
-    activeThreadTitle,
-    parentThreadLink,
-    interfaceFont,
-    isRenamingTitle,
-  ]);
+  }, [activeProjectName, activeThreadTitle, parentThreadLink, interfaceFont, isRenamingTitle]);
   const renameCommittedRef = useRef(false);
   const titleButtonRef = useRef<HTMLButtonElement>(null);
   const startRename = () => {
@@ -325,6 +321,7 @@ export const ChatHeader = memo(function ChatHeader({
               <MachineHoverTarget
                 environmentId={environment.environmentId}
                 label={environment.label}
+                labelClipped={machineClipped}
                 side="bottom"
               >
                 <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
@@ -334,7 +331,11 @@ export const ChatHeader = memo(function ChatHeader({
                     environmentId={environment.environmentId}
                     className="size-3.5 shrink-0"
                   />
-                  <WorkspaceBreadcrumbText className="max-w-32">
+                  <WorkspaceBreadcrumbText
+                    key={environment.label}
+                    ref={measureMachine}
+                    className="max-w-32"
+                  >
                     {environment.label}
                   </WorkspaceBreadcrumbText>
                 </span>
@@ -479,13 +480,6 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
-          {renamingTitle === null && loadPaused ? (
-            <LoadPauseBadge
-              environmentId={activeThreadEnvironmentId}
-              threadId={activeThreadId}
-              offerNormal={loadPauseOfferNormal}
-            />
-          ) : null}
           {renamingTitle === null && isServerThread ? (
             <span className="contents max-sm:hidden">
               <ThreadBudgetTitleBadge
@@ -495,7 +489,7 @@ export const ChatHeader = memo(function ChatHeader({
             </span>
           ) : null}
           {renamingTitle === null && isServerThread ? (
-            <SandboxBadge threadRef={activeThreadRef} />
+            <SandboxBadge threadRef={activeThreadRef} onOpen={onOpenSandbox} />
           ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger
@@ -520,29 +514,3 @@ export const ChatHeader = memo(function ChatHeader({
     </div>
   );
 });
-
-function LoadPauseBadge(props: {
-  environmentId: EnvironmentId;
-  threadId: ThreadId;
-  offerNormal: boolean;
-}) {
-  const { pending, resume, setNormal } = useLoadPauseActions(props.environmentId, props.threadId);
-  return (
-    <Menu>
-      <MenuTrigger render={<Badge variant="warning" size="sm" render={<button type="button" />} />}>
-        <PauseIcon aria-hidden className="size-3" />
-        {LOAD_PAUSE_TITLE}
-      </MenuTrigger>
-      <MenuPopup align="start">
-        <MenuItem disabled={pending} onClick={() => void resume()}>
-          <T>Resume now</T>
-        </MenuItem>
-        {props.offerNormal ? (
-          <MenuItem disabled={pending} onClick={() => void setNormal()}>
-            <T>Set priority Normal</T>
-          </MenuItem>
-        ) : null}
-      </MenuPopup>
-    </Menu>
-  );
-}

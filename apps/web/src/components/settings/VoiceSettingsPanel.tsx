@@ -534,6 +534,7 @@ function ProjectDictionaryRow() {
       settingKeys={["speechProjectCustomWords"]}
       {...setting("speech-project-dictionary")}
       title={isProjectScope ? gt`Project dictionary` : gt`Shared dictionary`}
+      descriptionInline
       description={
         isProjectScope
           ? gt`Used by everyone who dictates in ${{ label: scope.scope.label }}.`
@@ -840,6 +841,7 @@ function SpeechModelMemoryRow({
   return (
     <SettingsRow
       title={gt`Model memory`}
+      descriptionInline
       description={<span aria-live="polite">{description}</span>}
       control={
         <Button
@@ -880,6 +882,7 @@ function SpeechEngineRows({
       <SettingsRow
         {...setting("speech-streaming")}
         title={gt`Streaming transcription`}
+        descriptionInline={!supported.supportsStreaming}
         description={
           supported.supportsStreaming
             ? gt`Transcribe while recording. Either way, the draft updates after you stop. Turn off to transcribe after stopping, which may help when transcription falls behind.`
@@ -996,6 +999,7 @@ function SpeechModelSummaryRow({
     return (
       <SettingsRow
         title={title}
+        descriptionInline
         description={gt`This environment can’t transcribe audio: ${{ reason: status.reason }}.`}
       />
     );
@@ -1038,6 +1042,7 @@ function SpeechModelSummaryRow({
   return (
     <SettingsRow
       title={title}
+      descriptionInline
       description={
         <span aria-live="polite">
           {model.name} · {formatSize(model.size)}
@@ -1155,6 +1160,7 @@ function SpeechModelBrowser(props: {
       <SettingsRow
         {...setting("speech-models")}
         title={gt`Models`}
+        descriptionInline
         description={gt`This environment can’t transcribe audio: ${{ reason: status.reason }}.`}
       />
     );
@@ -1553,6 +1559,10 @@ export function VoiceSettingsPanel() {
           {...setting("voice-transcription-destination")}
           devicePreference
           title={gt`Transcribe with`}
+          descriptionInline={
+            Boolean(destination.environmentId && chosenUnsupported) ||
+            Boolean(destinationValue === UNSET && localDefaultEnvironment)
+          }
           description={
             destination.environmentId && chosenUnsupported
               ? gt`${{ label: chosenEnvironment.label }} can’t transcribe audio locally. Choose another destination.`
@@ -1754,6 +1764,7 @@ export function VoiceSettingsPanel() {
         {!destination.cloudProvider && !destination.device && catalog.loading ? (
           <SettingsRow
             title={gt`Language`}
+            descriptionInline
             description={gt`Checking which languages the model supports…`}
             control={<Skeleton shape="card" className="h-8 w-40 sm:h-7" />}
           />
@@ -1807,6 +1818,7 @@ export function VoiceSettingsPanel() {
         <SettingsRow
           {...setting("speech-post-processing")}
           title={gt`Clean up transcripts`}
+          descriptionInline
           description={gt`Off by default. Sends the transcript and nearby draft text, never audio, to the cleanup model.`}
           control={
             <Switch
@@ -1819,6 +1831,7 @@ export function VoiceSettingsPanel() {
         <SettingsRow
           {...setting("voice-raw-audio")}
           devicePreference
+          descriptionInline
           description={gt`Attach a recording instead of transcribing it when the model supports audio.`}
           control={
             <Switch
@@ -1937,6 +1950,7 @@ export function VoiceSettingsPanel() {
             <SettingsRow
               {...setting("remove-filler-words")}
               title={gt`Remove filler words`}
+              descriptionInline={destination.device === true}
               description={
                 destination.device
                   ? gt`Not available with Apple Speech.`

@@ -456,6 +456,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { useSandboxDetails } from "./compute/useSandboxDetails";
 import { useSandboxBannerItem } from "./compute/SandboxStatus";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { ComposerQuickTray } from "./chat/ComposerQuickTray";
@@ -1620,6 +1621,7 @@ export default function ChatView(props: ChatViewProps) {
       (environment) => environment.environmentId === activeThread?.environmentId,
     ) ?? null;
   const showComposerEnvironmentIndicator = shouldShowEnvironmentIndicator({
+    isServerThread,
     activeEnvironment: activeEnvironmentOption,
     canPickEnvironment: hasMultipleEnvironments,
   });
@@ -3103,6 +3105,11 @@ export default function ChatView(props: ChatViewProps) {
       .getState()
       .setThreadPanelOpen(activeThreadRef, threadPanelPresentation, true);
   });
+  const sandboxDetails = useSandboxDetails(
+    activeThreadKey,
+    threadPanelOpen,
+    openThreadDetailsStable,
+  );
   const pullRequestPanelTarget = activeThread
     ? threadPullRequestPanelTarget({
         projectId: activeThread.projectId,
@@ -3368,8 +3375,8 @@ export default function ChatView(props: ChatViewProps) {
   });
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const sandboxBannerItem = useSandboxBannerItem(
-    isServerThread && !sandboxStartShown ? activeThreadRef : null,
-    isWorking,
+    isServerThread && !sandboxStartShown && !sandboxDetails.visible ? activeThreadRef : null,
+    embedded,
   );
   const composerBannerItems = (() => {
     const sandboxItems = sandboxBannerItem === null ? [] : [sandboxBannerItem];
@@ -3423,7 +3430,7 @@ export default function ChatView(props: ChatViewProps) {
           ]
         : [];
     const limitRecoveryItems = [
-      ...(loadPause.banner === null ? [] : [loadPause.banner]),
+      ...(loadPause === null ? [] : [loadPause]),
       ...(limitRecoveryBanner === null ? [] : [limitRecoveryBanner]),
     ];
     const extensionStatusBanner = extensionStatusBannerItem(
@@ -4537,8 +4544,7 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-              loadPaused={loadPause.banner !== null}
-              loadPauseOfferNormal={loadPause.offerNormal}
+              onOpenSandbox={sandboxDetails.open}
             />
           </header>
         )}
@@ -5147,6 +5153,8 @@ export default function ChatView(props: ChatViewProps) {
                 <ThreadDetailsPanel
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}
+                  revealSandbox={sandboxDetails.reveal}
+                  sandboxRef={sandboxDetails.attach}
                   forceNewWorktree={multipleModelSelections !== null}
                   environmentId={detailsEnvironmentId}
                   threadId={detailsThreadId}

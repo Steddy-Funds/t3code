@@ -3,6 +3,8 @@ import {
   computeActions,
   computeCanSaveToo,
   computeEndReason,
+  computeFailureCopy,
+  computeStateLabel,
   computeLostLabel,
   computeMoving,
   computeNeedsAttention,
@@ -134,13 +136,9 @@ export function SaveToo({
   );
 }
 
-/**
- * At the composer: what happened to a sandbox that is not ready, how a move or a switch goes, or that
- * the thread works on the machine, and the ways on. `sending` is whether a message waits for an answer.
- */
 export function useSandboxBannerItem(
   threadRef: ScopedThreadRef | null,
-  sending: boolean,
+  embedded: boolean,
 ): ComposerBannerStackItem | null {
   const m = useMessages();
   const formatTime = useSandboxTime();
@@ -150,21 +148,29 @@ export function useSandboxBannerItem(
   if (threadRef === null || status === null) return null;
   const { binding, connection, leftOut } = status;
   const change = computeSwitchNote(status, hostName(threadRef.environmentId), formatTime, m);
-  const changeItem: ComposerBannerStackItem | null = change && {
-    id: `sandbox:${threadRef.threadId}:switch:${change.kind}`,
-    variant: change.kind === "failed" ? "warning" : change.kind === "waiting" ? "info" : "default",
-    icon: change.kind === "machine" ? <MonitorIcon /> : <BoxIcon />,
-    title: change.title,
-    description: change.detail,
-    actions: <SandboxSwitchActions threadRef={threadRef} status={status} />,
-  };
+  const changeItem: ComposerBannerStackItem | null =
+    change && (embedded || change.kind === "failed")
+      ? {
+          id: `sandbox:${threadRef.threadId}:switch:${change.kind}`,
+          variant:
+            change.kind === "failed" ? "warning" : change.kind === "waiting" ? "info" : "default",
+          icon: change.kind === "machine" ? <MonitorIcon /> : <BoxIcon />,
+          title: change.title,
+          description: change.detail,
+          actions: <SandboxSwitchActions threadRef={threadRef} status={status} />,
+        }
+      : null;
   if (binding === null) return changeItem;
   const id = `sandbox:${threadRef.threadId}:${connection}`;
-  if (binding.state === "bound" && connection === "connecting")
-    return sending
-      ? { id, variant: "info", icon: <BoxIcon />, title: <T>Waiting for the sandbox</T> }
-      : changeItem;
-  const row = computeSandboxRow(binding, status, formatTime, m);
+  const row =
+    connection === "stopped" && status.continues && !status.cannotContinue
+      ? null
+      : (computeSandboxRow(binding, status, formatTime, m) ??
+        (binding.state === "blocked"
+          ? binding.failure
+            ? computeFailureCopy(binding.failure, m)
+            : computeStateLabel(binding, connection, m)
+          : null));
   if (row !== null) {
     const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
     const description = [
@@ -194,7 +200,7 @@ export function useSandboxBannerItem(
   }
   const move = computeMoveNote(status, hostName(threadRef.environmentId), m);
   if (changeItem !== null && move?.kind !== "moving") return changeItem;
-  if (move === null) return null;
+  if (move === null || (!embedded && move.kind !== "failed")) return null;
   return {
     id: `sandbox:${threadRef.threadId}:${move.kind}`,
     variant: move.kind === "failed" ? "warning" : move.kind === "moved" ? "success" : "info",

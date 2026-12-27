@@ -312,6 +312,7 @@ function WordTimingRow({
   return (
     <SettingsRow
       title={gt`Word timing`}
+      descriptionInline={Boolean(error) || downloading}
       description={
         error ? (
           <span role="alert" className="text-destructive">
@@ -488,6 +489,7 @@ function LocalSpeechModelBrowser({
   return (
     <SettingsRow
       title={gt`Models`}
+      descriptionInline
       description={gt`Downloaded once to the selected environment, which reads replies without the text leaving it.`}
       className="@container/voice-models"
     >
@@ -657,6 +659,7 @@ export function ReadAloudSettingsSection() {
       <SettingsSearchTarget id="read-aloud">
         <SettingsRow
           title={gt`Speech provider`}
+          descriptionInline
           description={
             keyMissing && cloudProvider ? (
               <span className="text-destructive">
@@ -957,6 +960,7 @@ export function ReadAloudSettingsSection() {
           />
           <SettingsRow
             title={gt({ context: "noun, a sample of the voice" })`Preview`}
+            descriptionInline={state.id === "read-aloud-preview" && Boolean(state.error)}
             description={
               state.id === "read-aloud-preview" && state.error
                 ? state.error

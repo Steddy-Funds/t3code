@@ -123,7 +123,7 @@ import type { ChatMarkdownContextReference } from "../ChatMarkdown";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
-import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
+import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
 import {
@@ -1240,10 +1240,7 @@ function UserTimelineRow({
           <T>Open thread</T>
         </InlineButton>
       ) : null}
-      <SharedTooltipTrigger
-        render={<p className="text-muted-foreground text-xs tabular-nums" />}
-        label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
-      >
+      <time dateTime={row.message.createdAt} className="text-muted-foreground text-xs tabular-nums">
         {formatDayAwareTimestamp(
           row.message.createdAt,
           ctx.timestampFormat,
@@ -1251,7 +1248,7 @@ function UserTimelineRow({
           undefined,
           m,
         )}
-      </SharedTooltipTrigger>
+      </time>
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
         {typeof keepTurnCount === "number" && (
           <RevertUserMessageButton

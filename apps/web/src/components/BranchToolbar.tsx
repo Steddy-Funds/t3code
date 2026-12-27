@@ -895,9 +895,8 @@ export const BranchToolbar = memo(function BranchToolbar({
     !machineLocked && hasMultipleEnvironments && onEnvironmentChange !== undefined;
   const activeEnvironmentOption =
     availableEnvironments?.find((env) => env.environmentId === environmentId) ?? null;
-  // Started threads get no handler but still show which machine they run on,
-  // matching the strip visibility ChatView computes from the same inputs.
   const showEnvironmentIndicator = shouldShowEnvironmentIndicator({
+    isServerThread,
     activeEnvironment: activeEnvironmentOption,
     canPickEnvironment: hasMultipleEnvironments,
   });
@@ -946,7 +945,8 @@ export const BranchToolbar = memo(function BranchToolbar({
       !!autoEnvironmentLabel ||
       showEnvironmentPicker ||
       (!envLocked && addTargets.length > 0);
-    const showMachineRow = showMachine && (panelSection === "all" || panelSection === "machine");
+    const showMachineRow =
+      !isServerThread && showMachine && (panelSection === "all" || panelSection === "machine");
     const showWorkspaceRow =
       (showGitControls || !showMachine || machineRowHidden) &&
       (panelSection === "all" || panelSection === "workspace");

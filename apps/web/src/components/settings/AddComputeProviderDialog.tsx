@@ -314,6 +314,7 @@ export function AddComputeProviderDialog({
               )}
               <SettingsRow
                 title={gt`Create without asking`}
+                descriptionInline
                 description={
                   lender
                     ? gt`Any thread in Auto or Full access may create sandboxes there, inside that machine's limits.`
@@ -370,6 +371,7 @@ export function AddComputeProviderDialog({
               {lender && replaceable.length > 0 ? (
                 <SettingsRow
                   title={gt`Replaces`}
+                  descriptionInline
                   description={gt`Turned off here. What was spent moves along and counts under the limit of ${{ machine: lender.name }}.`}
                 >
                   <div className="grid gap-2 pt-2 pb-2">

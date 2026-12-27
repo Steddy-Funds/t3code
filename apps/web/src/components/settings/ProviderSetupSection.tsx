@@ -84,10 +84,15 @@ export function ProviderSetupSection(props: ProviderSetupSectionProps) {
         }
       />
       {props.readOnly ? (
-        <SettingsRow title={gt`Setup unavailable`} description={gt`Provider setup is read-only.`} />
+        <SettingsRow
+          title={gt`Setup unavailable`}
+          descriptionInline
+          description={gt`Provider setup is read-only.`}
+        />
       ) : props.provider?.setup === undefined ? (
         <SettingsRow
           title={gt`Update required`}
+          descriptionInline
           description={gt`Update this environment to manage ${{ name }}.`}
         />
       ) : (

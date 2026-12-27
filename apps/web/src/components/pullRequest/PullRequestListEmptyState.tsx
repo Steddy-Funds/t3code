@@ -5,7 +5,7 @@ import { PlusIcon, SearchIcon } from "lucide-react";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { Button } from "../ui/button";
 import { PullRequestListGhost } from "./PullRequestGhosts";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "../ui/empty";
 
 const queryGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -92,9 +92,6 @@ export function PullRequestListEmptyState({
           <EmptyTitle>
             <T>No projects in this workspace</T>
           </EmptyTitle>
-          <EmptyDescription>
-            <T>Add a project, and the pull requests from its repository appear here.</T>
-          </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
@@ -125,12 +122,6 @@ export function PullRequestListEmptyState({
               Nothing matches “<Var>{shownQuery}</Var>”
             </T>
           </EmptyTitle>
-          <EmptyDescription>
-            <T>
-              The hosts were searched for it. Try fewer words, or search by number, author or
-              branch.
-            </T>
-          </EmptyDescription>
         </EmptyHeader>
         <div className="flex flex-wrap justify-center gap-2">
           <Button size="sm" variant="outline" onClick={onClearQuery}>
@@ -151,11 +142,6 @@ export function PullRequestListEmptyState({
       <BranchMark joined={false} />
       <EmptyHeader>
         <EmptyTitle>{filtered ? gt`Nothing under these filters` : gt`No pull requests`}</EmptyTitle>
-        <EmptyDescription>
-          {filtered
-            ? gt`Widen the state, involvement or project filter to see more.`
-            : gt`Pull requests from every project in this workspace appear here.`}
-        </EmptyDescription>
       </EmptyHeader>
       <div className="flex flex-wrap justify-center gap-2">
         {canLoadMore ? (

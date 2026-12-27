@@ -36,6 +36,7 @@ function header(title: string) {
         parentThreadLink={null}
         onOpenThread={() => {}}
         onOpenThreadDetails={() => {}}
+        onOpenSandbox={() => {}}
         rightPanelOpen={false}
         onNewThreadInProject={() => {}}
       />

@@ -343,6 +343,13 @@ function AboutVersionSection() {
       <SettingsRow
         id={setting("app-version").id}
         title={<AboutVersionTitle />}
+        descriptionInline={
+          updateState?.status === "manual" ||
+          updateState?.enabled === false ||
+          action === "download" ||
+          action === "install" ||
+          disabledReason !== null
+        }
         description={description}
         managed={updatesDenial}
         control={
@@ -366,6 +373,7 @@ function AboutVersionSection() {
       {hasDesktopBridge ? (
         <SettingsRow
           {...setting("update-track")}
+          descriptionInline={nightlyDeniedBy !== undefined || unswitchedMachines > 0}
           description={
             nightlyDeniedBy !== undefined ? (
               selectedUpdateChannel === "nightly" ? (
@@ -2630,6 +2638,7 @@ export function ThreadsSettingsPanel() {
             serverScoped
             settingKeys={["responseStreamingMode"]}
             {...setting("response-streaming")}
+            descriptionInline={mixedResponseStreamingMode}
             description={
               mixedResponseStreamingMode
                 ? gt`The selected targets use different streaming modes.`
@@ -2839,6 +2848,7 @@ export function AboutSettingsPanel() {
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}
+            descriptionInline
             description={gt`This environment is managed by ${{ organization: primaryPolicy.organization }}. Some settings and features follow its policy.`}
             control={
               primaryPolicy.supportUrl ? (
@@ -2888,6 +2898,7 @@ export function AboutSettingsPanel() {
       <SettingsSection id="legal" title={gt`Legal`}>
         <SettingsRow
           {...setting("privacy-policy")}
+          descriptionInline
           description={
             telemetryOff === undefined
               ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`

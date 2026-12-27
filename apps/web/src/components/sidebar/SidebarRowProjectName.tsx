@@ -49,7 +49,7 @@ export function SidebarRowProjectName(props: {
       >
         <GitBranchIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
         <span className="flex min-w-0 flex-1">
-          <MiddleTruncate value={props.hoverBranch} showTitle={false} />
+          <MiddleTruncate data-sidebar-thread-branch value={props.hoverBranch} showTitle={false} />
         </span>
       </span>
     </span>

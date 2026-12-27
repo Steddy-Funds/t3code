@@ -1850,7 +1850,7 @@ describe("sidebar thread hover card", () => {
     await userEvent.hover(screen.getByText("Thread 0").first());
 
     const cardLine = () =>
-      Array.from(document.querySelectorAll('[data-slot="tooltip-popup"] .truncate')).find(
+      Array.from(document.querySelectorAll('[data-slot="tooltip-popup"] [dir]')).find(
         (element) => element.textContent === machineName,
       );
     await expect.poll(() => cardLine()?.getAttribute("dir")).toBe("rtl");

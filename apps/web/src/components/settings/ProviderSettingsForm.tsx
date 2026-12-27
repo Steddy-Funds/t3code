@@ -879,6 +879,9 @@ function ProviderSettingsFieldRow({
         title={
           field.control === "switch" ? field.label : <label htmlFor={inputId}>{field.label}</label>
         }
+        descriptionInline={
+          field.secret === true || field.key === "authMethod" || Boolean(field.descriptionLink)
+        }
         description={
           descriptionContent ? <span id={descriptionId}>{descriptionContent}</span> : undefined
         }

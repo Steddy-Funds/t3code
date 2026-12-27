@@ -208,23 +208,34 @@ export function SettingsSearchTarget({
 export const SETTINGS_PICKER_TRIGGER_CLASSNAME =
   "min-w-0 max-w-none shrink-0 border-input bg-background font-normal text-foreground shadow-xs/5 hover:bg-accent/50 dark:bg-input/32 [&_svg[data-composer-control-chevron]]:stroke-[1.75] [&_svg[data-composer-control-chevron]]:opacity-70";
 
-export function PolicyTooltip({ children }: { readonly children: string }) {
+function SettingsHelp({ children, titleId }: { children: ReactNode; titleId: string }) {
   const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const buttonId = useId();
+  const descriptionId = useId();
+  const description = <span id={descriptionId}>{children}</span>;
   return (
-    <Tooltip>
+    <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger
+        id={buttonId}
         delay={200}
+        closeOnClick={false}
+        onClick={() => setOpen(true)}
         render={
           <Button
+            type="button"
             size="icon-micro"
             variant="ghost-muted"
-            aria-label={gt`Background policy details`}
+            aria-label={gt`Show details`}
+            aria-labelledby={`${titleId} ${buttonId}`}
+            aria-describedby={descriptionId}
           >
-            <InfoIcon className="size-3.5" />
+            <InfoIcon aria-hidden className="size-3.5" />
           </Button>
         }
       />
-      <TooltipPopup side="top">{children}</TooltipPopup>
+      {open ? null : <span hidden>{description}</span>}
+      <TooltipPopup role="tooltip">{open ? description : null}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -341,6 +352,7 @@ function projectOverrides(
 export function SettingsRow({
   title,
   description,
+  descriptionInline = false,
   status,
   resetAction,
   onResetOverride,
@@ -358,6 +370,7 @@ export function SettingsRow({
 }: Omit<ComponentPropsWithoutRef<"div">, "title"> & {
   title: ReactNode;
   description?: ReactNode;
+  descriptionInline?: boolean;
   status?: ReactNode;
   resetAction?: ReactNode;
   onResetOverride?: () => void;
@@ -530,6 +543,9 @@ export function SettingsRow({
             <h3 id={titleId} className="min-w-0 text-sm font-medium text-foreground">
               {title}
             </h3>
+            {description && !descriptionInline ? (
+              <SettingsHelp titleId={titleId}>{description}</SettingsHelp>
+            ) : null}
             {renderedReset ? (
               <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
                 {renderedReset}
@@ -549,7 +565,7 @@ export function SettingsRow({
               </span>
             ) : null}
           </div>
-          {description ? (
+          {description && descriptionInline ? (
             <p className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground">
               {description}
             </p>

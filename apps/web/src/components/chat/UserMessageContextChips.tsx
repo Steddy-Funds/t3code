@@ -385,6 +385,10 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
   requiredKinds: COMPOSER_CONTEXT_KINDS,
   handlers: [
     {
+      kind: "view",
+      render: (_record, context) => <UnavailableUserMessageContextChip {...context} />,
+    },
+    {
       kind: "mention",
       canRender: (record) => record.kind === "mention",
       render: (record, context) =>

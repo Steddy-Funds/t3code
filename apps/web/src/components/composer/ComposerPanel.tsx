@@ -178,6 +178,7 @@ function ComposerPanelBody({
           className="flex min-w-0 items-center gap-1 px-2 pt-1 text-2xs text-muted-foreground"
         >
           <SharedTooltipTrigger
+            onlyWhenTruncated
             label={replaced.text}
             render={
               <span className="min-w-0 truncate">

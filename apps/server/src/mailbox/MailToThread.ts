@@ -156,7 +156,7 @@ const make = Effect.gen(function* () {
       const { environmentId, threadId } = received.moved;
       const words = passedOn(
         whatWasAnswered(mail),
-        messageFrom(mail, said, paths, message, new Map()),
+        messageFrom(mail, said, paths, message, new Map(), (yield* clock.current)?.timeZone),
         reception.machine,
       );
       const clientRequestId = `${MAIL_REPLY_ID}${message.id}`;

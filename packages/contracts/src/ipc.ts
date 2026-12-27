@@ -250,6 +250,26 @@ export const DesktopSnapShotEvent = Schema.Union([
 ]);
 export type DesktopSnapShotEvent = typeof DesktopSnapShotEvent.Type;
 
+export const DesktopFireKeyEvent = Schema.Struct({
+  captureId: Schema.optionalKey(DesktopSnapShotId),
+  app: Schema.optionalKey(Schema.String),
+  inFront: Schema.Boolean,
+});
+export type DesktopFireKeyEvent = typeof DesktopFireKeyEvent.Type;
+
+export const DesktopFireCaptureEvent = Schema.Struct({
+  id: DesktopSnapShotId,
+  state: Schema.Literals(["ready", "failed", "off"]),
+  reason: Schema.optionalKey(Schema.Literals(["permission", "disabled", "failed"])),
+});
+export type DesktopFireCaptureEvent = typeof DesktopFireCaptureEvent.Type;
+
+export const DesktopFirePanelBounds = Schema.Struct({
+  width: Schema.Number,
+  height: Schema.Number,
+});
+export type DesktopFirePanelBounds = typeof DesktopFirePanelBounds.Type;
+
 export const DesktopPendingSnapShot = Schema.Struct({
   id: DesktopSnapShotId,
   name: Schema.String,
@@ -1253,6 +1273,17 @@ export interface DesktopBridge {
   setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;
+  allowFirePanel?: (name: string) => Promise<void>;
+  showFirePanel?: (name: string, bounds?: DesktopFirePanelBounds) => Promise<void>;
+  resizeFirePanel?: (name: string, bounds: DesktopFirePanelBounds) => Promise<void>;
+  hideFirePanel?: (name: string) => Promise<void>;
+  getFireFrontmostState?: () => Promise<{ readonly inFront: boolean }>;
+  onFireKey?: (listener: (event: DesktopFireKeyEvent) => void) => () => void;
+  onCapture?: (listener: (event: DesktopFireCaptureEvent) => void) => () => void;
+  readCapture?: (id: DesktopSnapShotId) => Promise<DesktopSnapShot>;
+  acknowledgeCapture?: (id: DesktopSnapShotId) => Promise<void>;
+  discardCapture?: (id: DesktopSnapShotId) => Promise<void>;
+  listPendingCaptures?: () => Promise<readonly DesktopPendingSnapShot[]>;
   requestSnapShotPermissions: (includeAccessibility: boolean) => Promise<void>;
   getSnapShotState: () => Promise<DesktopSnapShotState>;
   setupSnapShot: (action: DesktopSnapShotSetupAction) => Promise<void>;

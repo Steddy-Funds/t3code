@@ -2,6 +2,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { dismissContextMenu } from "../contextMenuFallback";
 import { framedPageGuard } from "./framedPages";
+import { typingPlace } from "./typingPlace";
 import { useRightPanelStore } from "../rightPanelStore";
 import { threadPopoutWindow } from "../threadPopoutStore";
 
@@ -104,6 +105,7 @@ function revealInScrollers(target: HTMLElement) {
 
 /** Keeps area focus local, like VS Code's layout service focusPart/visible-neighbour actions. */
 export function createWorkspaceFocusController(doc: Document) {
+  const view = doc.defaultView ?? window;
   const lastFocused = new Map<string, HTMLElement>();
   let lastArea: string | undefined;
   // An area that took focus itself from the keyboard, or the non-tabbable default (the
@@ -336,6 +338,7 @@ export function createWorkspaceFocusController(doc: Document) {
       if (
         // A requested area is still loading. Focus parked elsewhere would read as the user's choice.
         pending ||
+        typingPlace(view).isInFrame() ||
         doc.activeElement !== doc.body ||
         !doc.hasFocus() ||
         // Scrolling swaps these out; focusing elsewhere would pull a screen reader's cursor along.
@@ -441,7 +444,7 @@ export function createWorkspaceFocusController(doc: Document) {
     move: (direction: 1 | -1, fromArea?: string, closingPalette = false) => {
       cancelRequest();
       hasUserInput = true;
-      framedPageGuard(doc.defaultView ?? window).noteUsersMove();
+      framedPageGuard(view).noteUsersMove();
       return move(direction, fromArea, closingPalette);
     },
     focus,

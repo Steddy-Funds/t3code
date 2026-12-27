@@ -82,6 +82,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import type { Atom } from "effect/reactivity";
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { createEnvironmentRpcCommand } from "../state/runtime.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as MessageSigner from "../platform/messageSigner.ts";
 import {
@@ -455,6 +458,7 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly answers?: SubmissionAnswers;
   readonly attachmentHashes?: AttachmentHashes;
   readonly sendUnsigned?: boolean;
+  readonly signingFingerprint?: string;
   /**
    * Full replacement attachment list for the queued message. Omitted =
    * text-only edit that leaves attachments untouched.
@@ -1121,7 +1125,30 @@ function nextStrictlyLaterIsoDate(now: DateTime.DateTime, previousDate?: string)
   return DateTime.formatIso(now);
 }
 
-const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubmission")(
+function selectedKeySigningFailed() {
+  return new MessageSigningFailedError(
+    translatableMessage(msg("Could not sign this message with the selected key.")),
+  );
+}
+
+export function createFireCommands<R, E>(runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>) {
+  return {
+    fireSend: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:fire:send",
+      tag: WS_METHODS.fireSend,
+    }),
+    fireMove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:fire:move",
+      tag: WS_METHODS.fireMove,
+    }),
+    fireRemind: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:fire:remind",
+      tag: WS_METHODS.fireRemind,
+    }),
+  };
+}
+
+export const signUserSubmission = Effect.fn("EnvironmentCommands.signUserSubmission")(
   function* (input: {
     readonly kind: SignedStatementKind;
     readonly threadId: ThreadId;
@@ -1141,50 +1168,32 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     readonly overrides?: import("@t3tools/contracts").MessageRef | undefined;
     readonly signingFingerprint?: string | undefined;
   }) {
-    if (input.sendUnsigned === true) {
-      if (input.overrides !== undefined) {
-        return yield* new MessageSigningFailedError(
-          translatableMessage(msg("Replacing a message requires signing.")),
-        );
-      }
-      return undefined;
+    function unsignedFallback(reason: "requested" | "signer" | "server") {
+      if (input.signingFingerprint !== undefined) return selectedKeySigningFailed();
+      if (input.overrides === undefined) return Effect.undefined;
+      const message =
+        reason === "requested"
+          ? msg("Replacing a message requires signing.")
+          : reason === "server"
+            ? msg("This server does not support signed message replacement.")
+            : msg("Replacing a message requires a signing key on this Mac.");
+      return new MessageSigningFailedError(translatableMessage(message));
     }
+    if (input.sendUnsigned === true) return yield* unsignedFallback("requested");
     const signer = yield* MessageSigner.MessageSigner;
-    if (signer === MessageSigner.unavailable) {
-      if (input.overrides !== undefined) {
-        return yield* new MessageSigningFailedError(
-          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
-        );
-      }
-      return undefined;
-    }
+    if (signer === MessageSigner.unavailable) return yield* unsignedFallback("signer");
     const config = yield* getInitialServerConfig();
     if (config.environment.capabilities.signedMessages !== true) {
-      if (input.overrides !== undefined) {
-        return yield* new MessageSigningFailedError(
-          translatableMessage(msg("This server does not support signed message replacement.")),
-        );
-      }
-      return undefined;
+      return yield* unsignedFallback("server");
     }
-    const keyOptions =
-      input.projectId !== undefined || input.signingFingerprint !== undefined
-        ? {
-            ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
-            ...(input.signingFingerprint !== undefined
-              ? { fingerprint: input.signingFingerprint }
-              : {}),
-          }
-        : undefined;
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const keyOptions = {
+      environmentId: supervisor.target.environmentId,
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      ...(input.signingFingerprint !== undefined ? { fingerprint: input.signingFingerprint } : {}),
+    };
     const activeKey = yield* signer.resolveKey(keyOptions);
-    if (activeKey.is === "unavailable") {
-      if (input.overrides !== undefined) {
-        return yield* new MessageSigningFailedError(
-          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
-        );
-      }
-      return undefined;
-    }
+    if (activeKey.is === "unavailable") return yield* unsignedFallback("signer");
     if (activeKey.is === "failed") {
       return yield* new MessageSigningFailedError({ message: activeKey.message });
     }
@@ -1229,7 +1238,6 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       );
     }
     const contextSha256 = digest.success;
-    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const statement: SignedStatement = {
       version: 1,
       signers: [...activeKey.signers],
@@ -1246,17 +1254,10 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       ...(contextSha256 !== undefined ? { contextSha256 } : {}),
     };
     const signed = yield* signer.sign(statement, input.text, {
-      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      ...keyOptions,
       fingerprint: input.signingFingerprint ?? activeKey.fingerprint,
     });
-    if (signed.is === "unavailable") {
-      if (input.overrides !== undefined) {
-        return yield* new MessageSigningFailedError(
-          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
-        );
-      }
-      return undefined;
-    }
+    if (signed.is === "unavailable") return yield* unsignedFallback("signer");
     if (signed.is === "failed") {
       return yield* new MessageSigningFailedError({ message: signed.message });
     }
@@ -1294,7 +1295,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       (existingThread !== undefined && input.modelSelection !== undefined
         ? { ...existingThread, modelSelection: input.modelSelection }
         : (yield* getProjection(input.threadId, { fields: [] })).thread);
-    const launchSignature = yield* maybeSignUserSubmission({
+    const launchSignature = yield* signUserSubmission({
       kind: "message",
       threadId: input.threadId,
       messageId: input.message.messageId,
@@ -1377,9 +1378,12 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       ...input.quickAction,
       context,
     });
+    if (resolvedQuickAction === null && input.signingFingerprint !== undefined) {
+      return yield* selectedKeySigningFailed();
+    }
     const quickActionSignature =
       resolvedQuickAction !== null
-        ? yield* maybeSignUserSubmission({
+        ? yield* signUserSubmission({
             kind: "message",
             threadId: input.threadId,
             messageId: input.message.messageId,
@@ -1427,7 +1431,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       attachments.length === 0
         ? MANUAL_CONTINUATION_FALLBACK_TEXT
         : input.message.text;
-    const startSignature = yield* maybeSignUserSubmission({
+    const startSignature = yield* signUserSubmission({
       kind: "message",
       threadId: input.threadId,
       messageId: input.message.messageId,
@@ -1479,7 +1483,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     requestedMode === "queue"
       ? ({ type: "queue_after_active" } as const)
       : ({ type: "start_immediately" } as const);
-  const messageSignature = yield* maybeSignUserSubmission({
+  const messageSignature = yield* signUserSubmission({
     kind: "message",
     threadId: input.threadId,
     messageId: input.message.messageId,
@@ -1641,7 +1645,7 @@ export const respondToThreadApproval = Effect.fn("EnvironmentCommands.respondToT
           : {}),
       },
     ];
-    const signature = yield* maybeSignUserSubmission({
+    const signature = yield* signUserSubmission({
       kind: "approval",
       threadId: input.threadId,
       messageId: approvalMessageId(input.requestId),
@@ -1688,7 +1692,7 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
           : {}),
       },
     ];
-    const signature = yield* maybeSignUserSubmission({
+    const signature = yield* signUserSubmission({
       kind: "answer",
       threadId: input.threadId,
       messageId: asyncAnswerMessageId(input.requestId),
@@ -1758,7 +1762,7 @@ export const signScheduledTaskUpsert = Effect.fn("EnvironmentCommands.signSchedu
         })}`,
       );
     const date = DateTime.formatIso(yield* DateTime.now);
-    const signature = yield* maybeSignUserSubmission({
+    const signature = yield* signUserSubmission({
       kind: "schedule",
       threadId: ThreadId.make(taskId),
       messageId: MessageId.make(taskId),
@@ -1972,6 +1976,9 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
 export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(function* (
   input: EditQueuedRunInput,
 ) {
+  if (input.signingFingerprint !== undefined && input.edit?.messageId === undefined) {
+    return yield* selectedKeySigningFailed();
+  }
   const editDate =
     input.createdAt ?? nextStrictlyLaterIsoDate(yield* DateTime.now, input.previousDate);
   const attachments =
@@ -1985,7 +1992,7 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
   const editMessageId = input.edit?.messageId;
   const signature =
     editMessageId !== undefined
-      ? yield* maybeSignUserSubmission({
+      ? yield* signUserSubmission({
           kind: "edit",
           threadId: input.threadId,
           messageId: editMessageId,
@@ -1998,6 +2005,7 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
           attachmentHashes: input.attachmentHashes,
           context: remappedContext,
           sendUnsigned: input.sendUnsigned,
+          signingFingerprint: input.signingFingerprint,
         })
       : undefined;
   return yield* dispatch({

@@ -30,6 +30,7 @@ import { toastManager } from "../ui/toast";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { WithSettingsHelp } from "./SettingsHelp";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { ScopedSwitch } from "./ScopedSwitch";
 import {
@@ -101,9 +102,6 @@ function LabsWarning({ targetHash }: { readonly targetHash: string }) {
               Everything in Labs is still being built. Features here can change, break, or go away
               in any update, and some act on your threads and machines.
             </T>
-          </p>
-          <p>
-            <T>Turn on only what you want to try. You can turn any of them off here later.</T>
           </p>
         </div>
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -695,11 +693,16 @@ function NativeTrackpadDialogsRow() {
             }}
           />
           <div className="mt-2 flex items-center justify-between gap-3">
-            <p className="text-muted-foreground text-xs">
-              <T>
-                Mini draws dialogs at a quarter of the size, for demos. The trackpad works the same.
-              </T>
-            </p>
+            <WithSettingsHelp
+              help={
+                <T>
+                  Mini draws dialogs at a quarter of the size, for demos. The trackpad works the
+                  same.
+                </T>
+              }
+            >
+              <span className="text-xs">{gt`Dialog size`}</span>
+            </WithSettingsHelp>
             <Select
               value={settings.glintDialogSize}
               onValueChange={(value) => {

@@ -1,10 +1,19 @@
-import { asksForFileWindow, PAGE_ENTERED_MESSAGE } from "@t3tools/shared/htmlRender";
+import {
+  asksForFileWindow,
+  PAGE_ENTERED_MESSAGE,
+  saysPageStarted,
+} from "@t3tools/shared/htmlRender";
 import { flushSync } from "react-dom";
 
-const FOCUS_CHECK_MS = 150;
+import { postMessageFrom } from "./postMessageFrom";
+import { typingPlace } from "./typingPlace";
+
+const FOCUS_CHECK_MS = 50;
 const AWAY_AFTER_MS = 100;
+const SURELY_STAYED_WITHIN_MS = 200;
 const NEVER_FOCUSED_AFTER_MS = 1_500;
 const CHECK_IS_LATE_AFTER_MS = 1_000;
+const OPENING_CLICK_COUNTS_FOR_MS = 1_000;
 const FILE_WINDOW_OPENS_WITHIN_MS = 5_000;
 const LOAD_TIMEOUT_MS = 3_000;
 const SITE_REPORTS_PRESS_WITHIN_MS = 1_000;
@@ -24,7 +33,7 @@ export interface FramedPageState {
 export interface FramedPage {
   readonly state: () => FramedPageState;
   readonly subscribe: (listener: () => void) => () => void;
-  readonly enter: () => boolean;
+  readonly enter: (clickedAt?: number) => boolean;
   readonly isHeld: () => boolean;
   readonly register: () => () => void;
   readonly attach: (frame: HTMLIFrameElement, isIncoming?: boolean) => () => void;
@@ -99,6 +108,7 @@ function focusedElement(document: Document) {
 
 function createGuard(view: Window) {
   const { document } = view;
+  const typing = typingPlace(view);
   const pages = new Set<PageEntry>();
   const loadingFrames = new Set<Element>();
   let lastFocused: HTMLElement | null = null;
@@ -112,8 +122,10 @@ function createGuard(view: Window) {
   let hadFocus = false;
   let withoutFocusSince: number | undefined;
   let checkedAt = 0;
+  let focusedAt = 0;
   let fileWindow: FileWindow | undefined;
   let tookFocusAt = -Infinity;
+  let openingClick: { readonly page: PageEntry; readonly at: number } | undefined;
   let siteLacksFocus: number | undefined;
   let pressedSite: { readonly element: HTMLElement; readonly until: number } | undefined;
   let usersMove: "tab" | "other" | null = null;
@@ -172,6 +184,7 @@ function createGuard(view: Window) {
 
   const resume = (page: PageEntry) => {
     page.wasEntered = true;
+    typing.userIsInFrame();
     if (page.state.waits) flushSync(() => setState(page, { ...page.state, waits: false }));
   };
 
@@ -215,6 +228,7 @@ function createGuard(view: Window) {
     if (document.hasFocus()) {
       hadFocus = true;
       withoutFocusSince = undefined;
+      focusedAt = now;
       return false;
     }
     withoutFocusSince ??= now;
@@ -225,12 +239,14 @@ function createGuard(view: Window) {
   const isLoadingFocused = () =>
     document.activeElement !== null && loadingFrames.has(document.activeElement);
 
-  const regainsFocus = (now: number) => {
+  const regainsFocus = (now: number, isJustClicked: boolean) => {
     const frame = document.activeElement as HTMLIFrameElement;
     entering = true;
     frame.blur();
+    const away = isAway(now);
+    if (away && isJustClicked) frame.focus({ preventScroll: true });
     entering = false;
-    if (isAway(now)) {
+    if (away) {
       tookFocusAt = now;
       return false;
     }
@@ -238,16 +254,52 @@ function createGuard(view: Window) {
     return true;
   };
 
+  const mayHaveLeft = (now: number, since: number) =>
+    now - since > SURELY_STAYED_WITHIN_MS && !isTouchDevice();
+
+  const wasJustClicked = (page: PageEntry, now: number) =>
+    openingClick?.page === page && now - openingClick.at < OPENING_CLICK_COUNTS_FOR_MS;
+
+  const loadingUnwatched = (now: number) =>
+    mayHaveLeft(now, checkedAt)
+      ? [...pages].find(
+          (page) =>
+            page.state.live &&
+            !wasJustClicked(page, now) &&
+            [...page.frames].some(
+              (frame) => loadingFrames.has(frame) && frame === document.activeElement,
+            ),
+        )
+      : undefined;
+
+  const noteLook = (now: number) => {
+    checkedAt = now;
+    if (!mayHaveLeft(now, focusedAt)) isAway(now);
+  };
+
   const leaveWhenAway = () => {
     const now = view.performance.now();
+    const unwatched = loadingUnwatched(now);
+    if (unwatched !== undefined) {
+      checkedAt = now;
+      return makeWait(unwatched);
+    }
+    const lastFocusedAt = focusedAt;
     const hadNoFocus = withoutFocusSince !== undefined;
-    const away = isAway(now) && !(isLoadingFocused() && regainsFocus(now));
+    const isJustClicked =
+      fileWindow === undefined &&
+      [...pages].some(
+        (page) => hasFrame(page, document.activeElement) && wasJustClicked(page, now),
+      );
+    const lacksFocus = isAway(now) && !(isLoadingFocused() && regainsFocus(now, isJustClicked));
+    const away = lacksFocus && (document.hidden || !isJustClicked);
     const isLate = now - checkedAt > CHECK_IS_LATE_AFTER_MS;
     checkedAt = now;
     if (fileWindow !== undefined) {
       const isDue = fileWindow.isOpen || now < fileWindow.opensBefore;
-      if (away && isDue) fileWindow.isOpen = true;
-      else if (away || !isDue || (fileWindow.isOpen && document.hasFocus())) fileWindow = undefined;
+      if (lacksFocus && isDue) fileWindow.isOpen = true;
+      else if (lacksFocus || !isDue || (fileWindow.isOpen && document.hasFocus()))
+        fileWindow = undefined;
     }
     if (away) leaveAllBut(fileWindow?.page);
     const unsure = away
@@ -258,9 +310,9 @@ function createGuard(view: Window) {
     if (unsure?.state.live) return makeWait(unsure);
     const isFocusBack = hadNoFocus && withoutFocusSince === undefined;
     const entered = [...pages].find((page) => hasFrame(page, document.activeElement));
-    if (isFocusBack && entered?.state.waits === false) {
-      tellEntered(document.activeElement as HTMLIFrameElement);
-    }
+    if (!isFocusBack || entered === undefined || entered.state.waits) return;
+    if (mayHaveLeft(now, lastFocusedAt) && !isJustClicked) makeWait(entered);
+    else tellEntered(document.activeElement as HTMLIFrameElement);
   };
 
   const watch = () => {
@@ -269,6 +321,7 @@ function createGuard(view: Window) {
       hadFocus = document.hasFocus();
       withoutFocusSince = undefined;
       checkedAt = view.performance.now();
+      focusedAt = checkedAt;
       timer = view.setInterval(() => {
         leaveWhenAway();
         check();
@@ -280,21 +333,28 @@ function createGuard(view: Window) {
     }
   };
 
-  const tellEntered = (frame: HTMLIFrameElement) =>
-    frame.contentWindow?.postMessage(PAGE_ENTERED_MESSAGE, "*");
+  const tellEntered = ({ contentWindow }: HTMLIFrameElement) => {
+    if (contentWindow !== null) postMessageFrom(view, contentWindow, PAGE_ENTERED_MESSAGE);
+  };
 
-  const focusFrame = (frame: HTMLIFrameElement) => {
+  const focusFrame = (frame: HTMLIFrameElement, isLook = true) => {
     entering = true;
     frame.blur();
+    if (isLook) noteLook(view.performance.now());
     frame.focus({ preventScroll: true });
     frame.contentWindow?.focus();
     tellEntered(frame);
     entering = false;
   };
 
-  const enter = (page: PageEntry) => {
+  const enter = (page: PageEntry, clickedAt?: number) => {
     if (holds > 0) return false;
     pressedSite = undefined;
+    if (clickedAt !== undefined) isAway(view.performance.now());
+    openingClick =
+      clickedAt === undefined
+        ? undefined
+        : { page, at: Math.min(clickedAt, view.performance.now()) };
     leaveAllBut(page);
     if (!page.state.live) flushSync(() => setState(page, LOADING));
     const frame = shownFrame(page);
@@ -330,6 +390,10 @@ function createGuard(view: Window) {
     return document.activeElement === site;
   };
 
+  typing.onDropped(() => {
+    if (!isInLivePage()) leaveAllBut(controlledBy(document.activeElement));
+  });
+
   view.addEventListener("blur", () => {
     if (usersMove === "tab" && isInLivePage()) {
       tellEntered(document.activeElement as HTMLIFrameElement);
@@ -358,7 +422,23 @@ function createGuard(view: Window) {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) leaveWhenAway();
   });
+  const focusStartedFrame = (source: MessageEventSource | null) => {
+    const frame = document.activeElement as HTMLIFrameElement | null;
+    if (frame === null || !loadingFrames.has(frame) || frame.contentWindow !== source) return;
+    const now = view.performance.now();
+    const unwatched = loadingUnwatched(now);
+    if (unwatched !== undefined) return makeWait(unwatched);
+    entering = true;
+    frame.blur();
+    entering = false;
+    tookFocusAt = now;
+    noteLook(now);
+    if (document.hasFocus()) focusFrame(frame);
+    else frame.focus({ preventScroll: true });
+  };
+
   view.addEventListener("message", (event) => {
+    if (saysPageStarted(event.data)) return focusStartedFrame(event.source);
     if (!asksForFileWindow(event.data)) return;
     const page = [...pages].find(
       ({ state, frames }) =>
@@ -403,8 +483,19 @@ function createGuard(view: Window) {
       if (page.state === LEFT_BY_POINTER) setState(page, STILL);
     }
   };
+  const isAgentsPress = (site: HTMLElement) => {
+    const presses = view.__t3PreviewFocus?.presses ?? [];
+    if (presses.length === 0) return false;
+    try {
+      return presses.includes((site as HTMLElementTagNameMap["webview"]).getWebContentsId());
+    } catch {
+      return true;
+    }
+  };
   const leaveForSite = (site: HTMLElement) => {
-    if (view.__t3PreviewFocus?.presses.length) return;
+    if (isAgentsPress(site)) return;
+    const active = document.activeElement;
+    if (active === site || !active?.matches(TYPING_PLACE)) typing.userPressedSite();
     if (pressedSite?.element !== site) pressedSite = undefined;
     const sinceFocusTaken = view.performance.now() - tookFocusAt;
     const mayLackFocus =
@@ -467,7 +558,10 @@ function createGuard(view: Window) {
       let seen = false;
       const observer = new (document.defaultView ?? window).IntersectionObserver((entries) => {
         const isShown = entries.at(-1)?.isIntersecting === true;
-        if (seen && !isShown && page.state.live) setState(page, STILL);
+        if (seen && !isShown && page.state.live) {
+          if (page.wasEntered) typing.frameLeftView();
+          setState(page, STILL);
+        }
         seen = isShown;
       });
       observer.observe(frame);
@@ -479,7 +573,7 @@ function createGuard(view: Window) {
         page.listeners.add(listener);
         return () => page.listeners.delete(listener);
       },
-      enter: () => enter(page),
+      enter: (clickedAt) => enter(page, clickedAt),
       isHeld: () => holds > 0,
       register: () => {
         pages.add(page);
@@ -498,12 +592,18 @@ function createGuard(view: Window) {
       attach: (frame, isIncoming = false) => {
         page.frames.add(frame);
         loadingFrames.add(frame);
-        if (page.handsFocusOver && !isIncoming) focusFrame(frame);
+        if (page.handsFocusOver && !isIncoming) {
+          openingClick = undefined;
+          focusFrame(frame, false);
+        }
         const show = () => {
           if (!page.frames.has(frame)) return;
-          checkedAt = view.performance.now();
+          const now = view.performance.now();
+          const unwatched = loadingUnwatched(now);
+          noteLook(now);
+          if (unwatched === page) makeWait(page);
           if (document.activeElement === frame) {
-            tookFocusAt = checkedAt;
+            tookFocusAt = now;
             focusFrame(frame);
           }
           afterPainting(() => {
@@ -520,8 +620,8 @@ function createGuard(view: Window) {
             }, LOAD_TIMEOUT_MS);
         const onLoad = () => {
           view.clearTimeout(timeout);
-          loadingFrames.delete(frame);
           if (!shownBeforeLoad) show();
+          loadingFrames.delete(frame);
           shownBeforeLoad = false;
         };
         frame.addEventListener("load", onLoad);
@@ -554,5 +654,11 @@ function createGuard(view: Window) {
     };
   };
 
-  return { createPage, noteUsersMove: () => noteUsersMove("other") };
+  return {
+    createPage,
+    noteUsersMove: () => {
+      pressedSite = undefined;
+      noteUsersMove("other");
+    },
+  };
 }

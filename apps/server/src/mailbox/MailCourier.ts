@@ -93,7 +93,8 @@ const make = Effect.gen(function* () {
     yield* store.lost(mailbox, mailIds, now).pipe(store.change("courier.lost"));
   });
 
-  const sayOne = Effect.fn("MailCourier.sayOne")(function* (
+  const sending = new Set<MailMessageId>();
+  const send = Effect.fn("MailCourier.send")(function* (
     carrier: MailCarrier,
     { id: messageId, mailId, message }: OutboxStore.OutgoingSaid,
   ) {
@@ -101,13 +102,25 @@ const make = Effect.gen(function* () {
     const mail = yield* store
       .startSending(mailId, messageId, now)
       .pipe(store.keep("courier.startSending"));
-    if (mail === null) return;
+    if (mail === null) return null;
     const { envelope, key } = mail;
     const { by: _, files: attached, ...said } = message;
-    const result =
-      messageId === MailMessageId.make(mailId)
-        ? { ...(yield* carrier.deliver({ envelope, key })), seq: 1 }
-        : yield* carrier.writeBack({ mailId, key, message: said, files: attached });
+    return messageId === MailMessageId.make(mailId)
+      ? { ...(yield* carrier.deliver({ envelope, key })), seq: 1 }
+      : yield* carrier.writeBack({ mailId, key, message: said, files: attached });
+  });
+
+  const sayOne = Effect.fn("MailCourier.sayOne")(function* (
+    carrier: MailCarrier,
+    said: OutboxStore.OutgoingSaid,
+  ) {
+    const messageId = said.id;
+    const result = yield* Effect.acquireUseRelease(
+      Effect.sync(() => sending.add(messageId)),
+      () => send(carrier, said),
+      () => Effect.sync(() => sending.delete(messageId)),
+    );
+    if (result === null) return;
     yield* store
       .delivered(messageId, result, yield* nowIso)
       .pipe(store.change("courier.delivered"));
@@ -278,7 +291,7 @@ const make = Effect.gen(function* () {
 
     return Effect.gen(function* () {
       const changes = yield* store.changes;
-      const readAsks = store.asks(mailbox).pipe(store.read("courier.asks"));
+      const readAsks = store.asks(mailbox, sending).pipe(store.read("courier.asks"));
       const [moving, ...others] = Arr.chunksOf(yield* readAsks, ASKS_PER_REQUEST);
       if (moving === undefined) return "until_change" as const;
       const other = others[turn++ % Math.max(1, others.length)];

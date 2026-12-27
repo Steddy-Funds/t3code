@@ -46,6 +46,7 @@ import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
 import { ProviderSettingsForm, deriveProviderSettingsFields } from "./ProviderSettingsForm";
 import { WizardPanel, WizardPopup, WizardHeader, WizardFooter } from "../ui/wizard";
+import { WithSettingsHelp } from "./SettingsHelp";
 import {
   ADD_PROVIDER_WIZARD_STEPS,
   ACP_REGISTRY_WIZARD_STEPS,
@@ -560,14 +561,17 @@ export function AddProviderInstanceDialog({
                         <div className="grid gap-4">
                           <div className="flex items-start justify-between gap-3">
                             <div>
-                              <h3 className="text-sm font-medium text-foreground">
-                                {isLocalAcp ? gt`Local ACP command` : gt`Enter manually`}
-                              </h3>
-                              <p className="mt-0.5 text-xs text-muted-foreground">
-                                {isLocalAcp
-                                  ? gt`Run an installed ACP executable on ${{ environment: environmentLabel }}.`
-                                  : gt`Enter an official registry ID and any local executable or auth override.`}
-                              </p>
+                              <WithSettingsHelp
+                                help={
+                                  isLocalAcp
+                                    ? gt`Run an installed ACP executable on ${{ environment: environmentLabel }}.`
+                                    : gt`Enter an official registry ID and any local executable or auth override.`
+                                }
+                              >
+                                <h3 className="text-sm font-medium text-foreground">
+                                  {isLocalAcp ? gt`Local ACP command` : gt`Enter manually`}
+                                </h3>
+                              </WithSettingsHelp>
                             </div>
                             <Button
                               onClick={() => {

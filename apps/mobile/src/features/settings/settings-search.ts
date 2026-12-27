@@ -103,6 +103,16 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`reorder`,
     msg({ context: "settings search keyword" })`hide tabs`,
   ],
+  SettingsIdentity: [
+    "pgp",
+    "gpg",
+    "github",
+    msg({ context: "settings search keyword" })`signing keys`,
+    msg({ context: "settings search keyword" })`signed messages`,
+    msg({ context: "settings search keyword" })`signed only`,
+    msg({ context: "settings search keyword" })`fingerprint`,
+    msg({ context: "settings search keyword" })`roster`,
+  ],
   SettingsKeyboard: [
     msg({ context: "settings search keyword" })`return key`,
     msg({ context: "settings search keyword" })`send message`,

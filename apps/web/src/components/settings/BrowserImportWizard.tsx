@@ -503,9 +503,6 @@ function ImportingStep() {
         <DialogTitle>
           <T>Importing cookies</T>
         </DialogTitle>
-        <DialogDescription>
-          <T>This may take a moment.</T>
-        </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <div className="flex items-center gap-3 py-2">

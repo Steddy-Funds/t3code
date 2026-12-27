@@ -1,8 +1,4 @@
-import {
-  ClientCapabilities,
-  MessageSigner,
-  PlatformConnectionSource,
-} from "@t3tools/client-runtime/platform";
+import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
@@ -22,6 +18,7 @@ import Constants from "expo-constants";
 import * as Network from "expo-network";
 import { AppState } from "react-native";
 
+import * as MobileMessageSigner from "../identity/messageSigner";
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
 import * as MobileStorage from "../persistence/mobile-storage";
@@ -190,7 +187,7 @@ type ConnectionPlatformLayerSource =
   | typeof layerConnectivity
   | typeof layerWakeups
   | typeof layerProvidedCapabilities
-  | typeof MessageSigner.unavailableLayer
+  | typeof MobileMessageSigner.layer
   | typeof layerPlatformConnectionSource
   | typeof EnvironmentOwnedDataCleanup.layer;
 
@@ -204,7 +201,7 @@ export const layer: Layer.Layer<
   layerConnectivity,
   layerWakeups,
   layerProvidedCapabilities,
-  MessageSigner.unavailableLayer,
+  MobileMessageSigner.layer,
   layerPlatformConnectionSource,
   EnvironmentOwnedDataCleanup.layer,
 );

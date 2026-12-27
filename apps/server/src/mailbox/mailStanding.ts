@@ -146,8 +146,12 @@ export const settledAt = (standing: StoredStanding, now: IsoDateTime): StoredSta
       const before = settledAt(standing.before, now);
       return before === standing.before ? standing : { ...standing, before };
     }
+    case "open": {
+      if (standing.undoDelay === undefined) return standing;
+      const { undoDelay, ...open } = standing;
+      return undoDelay.undoUntil <= now || undoDelay.until <= now ? open : standing;
+    }
     case "incoming":
-    case "open":
     case "closed":
       return standing;
   }
@@ -163,6 +167,7 @@ export const wakesAt = (standing: StoredStanding): IsoDateTime | null => {
     case "held":
       return standing.undoUntil;
     case "open":
+      return standing.undoDelay?.undoUntil ?? null;
     case "closed":
       return null;
   }

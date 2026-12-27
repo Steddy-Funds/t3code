@@ -430,6 +430,7 @@ import {
   WorkspaceTitlebarControls,
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
+import { useThreadWorkspaceControls } from "./chat/useThreadWorkspaceControls";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
@@ -2312,7 +2313,7 @@ export default function ChatView(props: ChatViewProps) {
           providerSubagentModels,
           reportedModelSelection,
         );
-  const showComposerContextStrip =
+  const showDraftContextStrip =
     !embedded &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
@@ -2971,6 +2972,21 @@ export default function ChatView(props: ChatViewProps) {
     isGitRepo,
     tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
   });
+  const startedWorkspace =
+    isServerThread &&
+    composerMounted &&
+    activeProject !== null &&
+    !sandboxed &&
+    !activeProjectIsScratch;
+  const workspaceControls = useThreadWorkspaceControls(
+    threadPanelOpen && !embedded,
+    settings.persistComposerContextStrip,
+    isGitRepo,
+    branchToolbarRef,
+  );
+  const showComposerContextStrip = startedWorkspace
+    ? !workspaceControls.inCard
+    : showDraftContextStrip;
   const rememberedWorktreeRepositories = useRememberedWorktreeRepositories(activeProject ?? null);
   const sendEnvMode = resolveSendEnvMode({
     requestedEnvMode: envMode,
@@ -4841,7 +4857,9 @@ export default function ChatView(props: ChatViewProps) {
                       ) : null}
                     </div>
                     <div className="relative">
-                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
+                      <ComposerSurface.Shell
+                        contextRow={startedWorkspace || showComposerContextStrip}
+                      >
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
@@ -5035,7 +5053,7 @@ export default function ChatView(props: ChatViewProps) {
                             )}
                           </div>
                         </ComposerSurface.Host>
-                        <div className="min-h-0">
+                        <div className={startedWorkspace ? "h-9 sm:h-8" : "min-h-0"}>
                           <div
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                             className="relative z-0"
@@ -5123,7 +5141,11 @@ export default function ChatView(props: ChatViewProps) {
                     </div>
                     <div
                       aria-hidden
-                      className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+                      className={
+                        startedWorkspace
+                          ? "h-[env(safe-area-inset-bottom)]"
+                          : "h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+                      }
                     />
                   </div>
                 </div>
@@ -5156,6 +5178,7 @@ export default function ChatView(props: ChatViewProps) {
                   handle={threadPanelPopoverHandle}
                   revealSandbox={sandboxDetails.reveal}
                   sandboxRef={sandboxDetails.attach}
+                  workspaceControls={startedWorkspace ? workspaceControls : undefined}
                   forceNewWorktree={multipleModelSelections !== null}
                   environmentId={detailsEnvironmentId}
                   threadId={detailsThreadId}

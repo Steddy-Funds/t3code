@@ -365,6 +365,21 @@ export function CommandPalette(props: {
         run: () => selectTab("settings"),
       },
       {
+        key: "identity",
+        kind: "action",
+        title: gt`Identity`,
+        searchTerms: [
+          "pgp",
+          "gpg",
+          "github",
+          "signing keys",
+          "signed only",
+          "signed messages",
+          "roster",
+        ],
+        run: () => openSettings(navigation, "SettingsIdentity"),
+      },
+      {
         key: "appearance",
         kind: "action",
         title: gt`Appearance`,

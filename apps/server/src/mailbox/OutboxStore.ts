@@ -266,7 +266,10 @@ export class OutboxStore extends Context.Service<
       now: IsoDateTime,
     ) => Rows<ReadonlyArray<MailMessageId>>;
 
-    readonly asks: (mailbox: EnvironmentId) => Rows<MailAnswersRequest["asks"]>;
+    readonly asks: (
+      mailbox: EnvironmentId,
+      sending: ReadonlySet<MailMessageId>,
+    ) => Rows<MailAnswersRequest["asks"]>;
     readonly takeNews: (
       mailbox: EnvironmentId,
       news: MailAnswersResponse["mails"],
@@ -720,7 +723,7 @@ const make = Effect.gen(function* () {
       return rows.map(({ messageId }) => MailMessageId.make(messageId));
     }),
 
-    asks: Effect.fn("OutboxStore.asks")(function* (mailbox) {
+    asks: Effect.fn("OutboxStore.asks")(function* (mailbox, sending) {
       return yield* sql`
         SELECT mail.mail_id AS "mailId", mail.mail_key AS "key",
           COALESCE((
@@ -739,7 +742,9 @@ const make = Effect.gen(function* () {
         Effect.flatMap(decodeAsks),
         Effect.map((rows) =>
           rows.map(({ waitingReplyId, ...ask }) =>
-            waitingReplyId === null ? ask : { ...ask, waitingReplyId },
+            waitingReplyId === null || sending.has(waitingReplyId)
+              ? ask
+              : { ...ask, waitingReplyId },
           ),
         ),
       );

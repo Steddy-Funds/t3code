@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   AuthSessionId,
+  ChatAttachmentId,
   CommandId,
   EnvironmentId,
   EventId,
@@ -55,6 +56,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { makeProviderSession, makeProviderThread } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
+  createAttachmentId,
   createPendingAttachmentId,
   resolveAttachmentPath,
   resolveAttachmentPathById,
@@ -690,7 +692,7 @@ const makeWorld = Effect.fn("makeWorld")(function* (
     const now = yield* DateTime.now;
     const payload: OrchestrationV2RuntimeRequest = {
       id: RuntimeRequestId.make("request-1"),
-      nodeId: NodeId.make(run.rootNodeId!),
+      nodeId: NodeId.make("node:runtime-request:request-1"),
       providerTurnId: null,
       nativeRequestRef: null,
       kind,
@@ -705,9 +707,35 @@ const makeWorld = Effect.fn("makeWorld")(function* (
           events: [
             {
               id: EventId.make(`event:test:${++ids}`),
+              type: "node.updated",
+              threadId,
+              runId: run.id,
+              nodeId: request.nodeId,
+              occurredAt: now,
+              payload: {
+                id: request.nodeId,
+                threadId,
+                runId: run.id,
+                parentNodeId: run.rootNodeId,
+                rootNodeId: run.rootNodeId!,
+                kind: kind === "user_input" ? "user_input_request" : "approval_request",
+                status: request.status === "pending" ? "waiting" : "completed",
+                countsForRun: false,
+                providerThreadId: run.providerThreadId,
+                providerTurnId: null,
+                nativeItemRef: null,
+                runtimeRequestId: request.id,
+                checkpointScopeId: null,
+                startedAt: now,
+                completedAt: request.resolvedAt,
+              },
+            },
+            {
+              id: EventId.make(`event:test:${++ids}`),
               type: "runtime-request.updated",
               threadId,
               runId: run.id,
+              nodeId: request.nodeId,
               occurredAt: now,
               payload: request,
             },
@@ -1100,24 +1128,32 @@ describe("the user's message in the thread that sent the mail", () => {
     ),
   );
 
-  it.effect("shows a waiting reply on the user's clock when they write again", () =>
-    inAWorld(
-      Effect.fnUntraced(function* (world) {
-        const { send, outbox, reply, arrived } = yield* world.start;
-        const id = yield* send();
-        yield* outbox.reply({
-          caller: agent,
-          mailId: id,
-          said: { body: "Two colours are available.", deliverAt: at("14:00:00") },
-          waitForMailbox: true,
-        });
-        yield* reply(id, "answer", words("What are the choices?"));
-        yield* arrived(id);
-        const [answer] = yield* world.inThread;
-        assert.include(answer!.text, "08:00:00.000-06:00[America/Chicago]");
-        assert.include(answer!.text, "Any new reply replaces it.");
-      }),
-    ),
+  it.effect(
+    "shows a waiting reply on the user's clock in their next message and its reminder",
+    () =>
+      inAWorld(
+        Effect.fnUntraced(function* (world) {
+          const { send, outbox, reply, arrived, settled } = yield* world.start;
+          const id = yield* send();
+          yield* outbox.reply({
+            caller: agent,
+            mailId: id,
+            said: { body: "Two colours are available.", deliverAt: at("14:00:00") },
+            waitForMailbox: true,
+          });
+          yield* reply(id, "answer", words("What are the choices?"));
+          yield* arrived(id);
+          const [answer] = yield* world.inThread;
+          yield* world.endTurn("Navy and sky.");
+          yield* settled();
+          const [reminder] = yield* world.reminded;
+          for (const message of [answer, reminder]) {
+            assert.include(message!.text, "Two colours are available.");
+            assert.include(message!.text, "08:00:00.000-06:00[America/Chicago]");
+            assert.include(message!.text, "Any new reply replaces it.");
+          }
+        }),
+      ),
   );
 
   it.effect("steers a running turn", () =>
@@ -1230,8 +1266,14 @@ describe("the user's message in the thread that sent the mail", () => {
   it.effect("follows a thread to another machine, once it has left", () =>
     inAWorld(
       Effect.fnUntraced(function* (world) {
-        const { send, reply, arrived, isHeld } = yield* world.start;
+        const { send, outbox, reply, arrived, isHeld } = yield* world.start;
         const id = yield* send();
+        yield* outbox.reply({
+          caller: agent,
+          mailId: id,
+          said: { body: "Choose a shade.", deliverAt: at("14:00:00") },
+          waitForMailbox: true,
+        });
         yield* world.move(null, { ...elsewhere, state: "pending" });
         yield* world.move("pending", { ...elsewhere, state: "departing" });
         yield* reply(id, "answer", blue("Not too dark."));
@@ -1254,6 +1296,7 @@ describe("the user's message in the thread that sent the mail", () => {
           clientRequestId: `mail-reply:${says("answer", blue()).mails[0].messageId}`,
         });
         assert.include(String(message), "> Not too dark.");
+        assert.include(String(message), "08:00:00.000-06:00[America/Chicago]");
       }),
     ),
   );
@@ -3043,6 +3086,10 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
     "steered",
     "approval",
     "user_input",
+    "link",
+    "machine",
+    "actions",
+    "panel",
     "terminal",
   ] as const)("restores the previous settlement only after an uneventful reminder (%s)", (after) =>
     inAWorld(
@@ -3051,6 +3098,11 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
         const id = yield* first.send();
         yield* first.reply(id, "question", words("Which blue do you have?"));
         yield* first.arrived(id);
+        if (after === "answered") {
+          yield* world.nextTurn;
+          const resolve = yield* world.openRequest("command", false);
+          yield* resolve;
+        }
         yield* first.stop;
         yield* world.endTurn("Navy and sky.");
         yield* world.checkpointed;
@@ -3064,11 +3116,72 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
         assert.strictEqual((yield* world.reminded).length, 1);
         assert.isNull((yield* shell)!.settledAt);
         if (after === "terminal") world.busyTerminals.add(threadId);
+        if (after === "actions" || after === "panel" || after === "link" || after === "machine") {
+          const { runs } = yield* world.orchestrator.getThreadProjection(threadId);
+          const run = runs.at(-1)!;
+          const offer = {
+            commandId: CommandId.make("command:test:offer"),
+            threadId,
+            runId: run.id,
+          };
+          const card = {
+            ...offer,
+            nodeId: run.rootNodeId!,
+            turnItemId: TurnItemId.make("item:offer"),
+          };
+          switch (after) {
+            case "actions":
+              yield* world.orchestrator.dispatch({
+                ...offer,
+                type: "thread.quick-actions.set",
+                actions: [letItGoOn],
+              });
+              break;
+            case "panel":
+              yield* world.orchestrator.dispatch({
+                ...offer,
+                type: "thread.composer-panel.set",
+                panel: {
+                  title: "Pick a shade",
+                  height: 200,
+                  page: {
+                    attachmentId: ChatAttachmentId.make(createAttachmentId(threadId, "html")!),
+                  },
+                },
+              });
+              break;
+            case "link":
+              yield* world.orchestrator.dispatch({
+                ...card,
+                type: "link_request.record",
+                reason: "Find the palette",
+                linkStatus: "pending",
+              });
+              break;
+            case "machine":
+              yield* world.orchestrator.dispatch({
+                ...card,
+                type: "machine_request.record",
+                machineStatus: "pending",
+                request: {
+                  environmentId: elsewhere.environmentId,
+                  machineName: "Attic",
+                  reason: "Find the palette",
+                  access: "read",
+                  folders: ["/work"],
+                  durationMs: 60_000,
+                },
+              });
+          }
+        }
         if (after === "approval" || after === "user_input") {
           const resolve = yield* world.openRequest(after === "approval" ? "command" : after, false);
           assert.isNull((yield* shell)!.settledAt);
           assert.isNotNull((yield* shell)!.pendingRuntimeRequest);
           yield* resolve;
+        }
+        if (after === "link" || after === "machine") {
+          assert.strictEqual((yield* shell)!.pendingRuntimeRequest?.userOnly, true);
         }
         if (after === "steered") yield* world.userSays("And the window?");
         yield* second.outbox.reply({

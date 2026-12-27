@@ -583,6 +583,11 @@
   "a5d0450a81e31cfa": "Wklej sekret",
   "5b9acf8a434c232e": "Zapisane bezpiecznie i zachowane w prywatności",
   "383ec0d25615ca90": ["Użyj odwołania 1Password, na przykład ", ["example"], "."],
+  "897901a9c1446434": "This server requires a trusted signing key.",
+  "e81e6778bd373429": "Loading signing keys…",
+  "a6c2c87282b95535": "Could not access the selected signing key.",
+  "0405d98ddc83d540": "This server does not trust the selected signing key.",
+  "cbaf0279d15ea7d9": "Could not verify the signing key with this server.",
   "bd2380a09a89996f": "Nie można odczytać podpisu.",
   "5a3199383b33a5d9": "Treść lub podpis zmieniły się po podpisaniu",
   "76f495b505cb33de": "Podpisano dla innego wątku lub serwera.",
@@ -606,7 +611,7 @@
   "1487e84c43224b5b": "Wysłano przez agenta (według deklaracji)",
   "8229f20f53ade866": "Wysłano przez serwer (według deklaracji)",
   "101e6795aaed2724": "Nieznane pochodzenie",
-  "4304f3ced19b36b9": "Ten serwer przyjmuje tylko podpisane wiadomości. Wyślij z aplikacji na Mac, aby podpisać.",
+  "b78089f367f799c4": "This server requires a trusted signing key. Check Identity in Settings.",
   "58fa4651274543f5": "Ten serwer przyjmuje tylko podpisane wiadomości.",
   "cdc35d2f14abaed2": "Twój klucz podpisujący nie jest przypięty na tym serwerze.",
   "08d3a1bd16f4c921": "Cytat",
@@ -3846,6 +3851,7 @@
   "6fe2a1d2cdd2b639": "Może być przeciążony, uśpiony lub poza siecią.",
   "8926458a96d123cb": "To szybkie działanie nie jest już proponowane. Nic nie wysłano.",
   "94bf1f38fc8b649e": [["host"], " nie potwierdził wiadomości w ciągu 60 sekund."],
+  "2367b0c70e0caa36": "Could not sign this message with the selected key.",
   "43f8b64a91308514": "Adres URL gita",
   "6e7f53f8debf9323": "URL",
   "ea08b989910e23f7": "Wpisz pełną nazwę właściciel/repozytorium.",
@@ -8180,6 +8186,7 @@
   "bc426d9d8f686f71": "Brak ukończonych tur.",
   "2c7dd1701c1e4878": "Dostawca nagrał zawartość pliku bez diff.",
   "7af7238975f15a8f": "Wczytywanie kodu...",
+  "d7f062d278bebcdc": "Kliknij miejsce, w którym chcesz pisać",
   "0b9f7b7a24d4faf3": ["Komputer, ", ["label"]],
   "6f06b922ea9c03e7": "Komputer nie jest w tej aplikacji",
   "ad68fc61081a248e": "VM w chmurze",
@@ -11581,6 +11588,7 @@
   "6a15ab9d4cc9d3ec": "Skopiowano tekst",
   "c6897ec42f74d0ff": "Nie udało się przygotować wiadomości do podpisania.",
   "78b1d51a9ff5c383": "Serwer zwrócił inną wiadomość niż ta na ekranie. Podpisywanie zostało anulowane.",
+  "e9be5ee3eb967461": "This message changed. Refresh to review it again.",
   "edd7b87a2f992c82": "Nie udało się podpisać tej wiadomości.",
   "bf9777ec72358bba": "Nie udało się zapisać podpisu na tym serwerze.",
   "6ce23518d5bae6ea": "Podpisano wiadomość",
@@ -17953,7 +17961,6 @@
     ["environment"],
     ", w jego Ustawienia → Udostępnianie i dostęp albo poleceniem `t3 auth pairing create`, i wprowadź go tutaj."
   ],
-  "b8202934a70c3f04": "Sparuj inne środowisko z tym klientem.",
   "6376c778fad07067": "Wprowadź host backendu i kod parowania.",
   "b9ef8b708adba03c": "Użyj lokalnej konfiguracji SSH, agenta i tuneli dla backendu.",
   "e147ee6a5a38e6cd": "Host",
@@ -18203,7 +18210,6 @@
   "1565dfce5dec4b82": "Utwórz link parowania",
   "b40e476b23c85e10": "Wygeneruj jednorazowy link, którego inne urządzenie może użyć do sparowania z tym backendem jako autoryzowany klient.",
   "f9688fef8cc2ff10": "Etykieta klienta (opcjonalnie)",
-  "f65d50129cd76fd7": "Ogranicz, co sparowany klient może robić.",
   "4e3d361728cb9b37": "Tylko odczyt",
   "e9b142be5c4b1e9a": "Wybierz co najmniej jedno uprawnienie.",
   "3ac47fc45cfe7327": "Ten klient może tworzyć albo unieważniać dostęp dla innych urządzeń.",
@@ -18243,7 +18249,6 @@
   "d35e3d78db4d3e28": "Zaawansowane (jedno środowisko)",
   "e0bb6906c1845d91": "Skonfiguruj zaawansowaną aktywność w tle",
   "af663e8520bb5888": "Aktywność w tle",
-  "26684694c93ae9bd": "Dostrój wspólne zasady zasilania i interwały w tle, które je zasilają.",
   "e05df18a60c4310e": "Wspólne zasady",
   "1a242d5421628927": "Kontroluje, czy praca w tle może się wykonywać po uruchomieniu subskrybowanego interwału.",
   "77fdf9a4e5c0285d": "Odświeżaj stan zdalnych gałęzi w tle.",
@@ -18436,7 +18441,6 @@
     "."
   ],
   "2860d54cde04d33f": "Importowanie plików cookie",
-  "81149d282e60295a": "To może chwilę potrwać.",
   "f207560eef7a6e83": "Importowanie…",
   "cc8e87df9bd2d18f": [
     "Sprawdzanie ",
@@ -18588,7 +18592,6 @@
   "0dc44541671c825b": ["Referencja klucza API ", ["company"]],
   "3bb51add3e84fb82": "Podaj klucz API",
   "715783d9968a9d2d": "Podaj klucz API, a nie adres URL ani referencję sekretu.",
-  "8edea18701ee8b41": "Po zaktualizowaniu klucza dyktowanie pozostanie włączone.",
   "92c8d5032c9246f6": "Zostaw puste, aby zachować zapisany klucz.",
   "822380c2ff0a8309": ["Usunąć klucz ", ["company"], "?"],
   "4be7d75a16e7a2a4": ["Zarządzaj kluczem ", ["company"]],
@@ -20315,7 +20318,6 @@
   "29095c755b4a1320": "W tym checkoucie istnieje t3.json, ale nie daje się sparsować, więc każda zadeklarowana w nim akcja i ikona jest ignorowana. Sprawdź składnię JSON i wartości ikon.",
   "df4cf566c6d08a4b": "Zaimportuj skrypty",
   "2aaeffe4fe3d29d7": "Zaimportuj z t3.json",
-  "84f1752d64c3152e": "Dodaj akcje zadeklarowane przez ten checkout bez ich wcześniejszej edycji.",
   "7802c1a28d81ded4": "Ten dostawca nie jest dostępny w tym środowisku.",
   "ac497701853768ee": [["provider"], " jest wyłączony."],
   "200ff55eaf23c2f1": [["provider"], " jest niedostępny."],
@@ -20384,7 +20386,6 @@
   "226f216d4807b637": "Własny emoji",
   "38961df1c9b91935": "Wklej emoji",
   "19fd1473d84aba97": "Wybierz ikonę projektu",
-  "c2bc67f3ce7ee110": "Wybierz ikonę, emoji lub monogram.",
   "9aea02b654162049": "Ikony",
   "78f6d1e1dbb5b986": "Emoji",
   "094ddd39c2536c8d": "Monogram",
@@ -21475,7 +21476,6 @@
       "v": "v"
     }
   ],
-  "9bb9879a90bfb76d": "Ostatnie żądania do adresu URL webhooka tego zadania.",
   "53f3f42caf314bb9": "Ładowanie dostawy…",
   "f906d0b2fa139ae0": "Podpis zweryfikowany",
   "5cc9980a293fe634": "Ładowanie dostaw…",
@@ -22161,7 +22161,6 @@
   "51b6768e2444e508": "Dopasuj do każdego wątku",
   "d2bbafbd1f0b3c3f": "Dostosuj",
   "d09966287c279086": "Wiersze wątków na pasku bocznym",
-  "7d30d1a52baa9b9e": "Wybierz, co i gdzie pokazuje każdy wiersz wątku.",
   "6d49999f19231b80": "Resetuj",
   "5a0b65cefe9ba43f": "Układ · przeciągnij elementy, aby je przenieść",
   "7a867ef413c4517b": "Odstęp",
@@ -22363,7 +22362,6 @@
   "065d4e8c98bf7fd1": "Przeinstaluj pomocnika",
   "96f626130ea0ccc5": "Przechwytywanie wymaga uwagi. Wróć, aby sprawdzić dostęp.",
   "435b1ca4e061c17d": "Nie udało się ukończyć tego kroku. Spróbuj ponownie albo zajrzyj do sekcji Zaawansowane po pomoc.",
-  "cb2d986e3d65b30a": "Dołączone do T3 Code. Bez pobierania.",
   "e67452f247cc5272": "Wyłącz rozszerzenie",
   "199401965e68b97b": "Usuń pomocnika przechwytywania",
   "1da20f6040c60f86": [
@@ -22450,25 +22448,6 @@
     },
     " ",
     "na hoście serwera, a następnie przeskanuj ponownie, aby wybrać tu konta."
-  ],
-  "420e82a6bb74e4f0": [
-    "Wybierz, którego",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " ",
-    "loginu używa każdy host ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    " albo wyłącz hosta."
   ],
   "9e8b725de0072098": "Zalogowano jako",
   "ecb9684abcb07322": [
@@ -26396,7 +26375,6 @@
   "afbadb4e8f9cf280": "Dokończ logowanie w OpenRouter, a potem wróć tutaj.",
   "394673f8222519ae": "lub wklej klucz API",
   "06b1ecea7b15828d": ["Czytać odpowiedzi na głos za pomocą ", ["name"], "?"],
-  "bee4ec4cd3cfddf7": "Po zaktualizowaniu klucza czytanie na głos pozostanie włączone.",
   "d714166664a03cf0": [
     "Wszyscy, którzy używają ",
     {
@@ -26710,7 +26688,6 @@
   "eaf3beb8101eccd9": "Nic nie wybrano",
   "6a1d62b29c4562f0": "Funkcje Labs nie są stabilne",
   "d35a2f7b216acf35": "Wszystko w Labs jest wciąż w budowie. Te funkcje mogą się zmienić, przestać działać lub zniknąć w dowolnej aktualizacji, a niektóre działają na Twoich wątkach i maszynach.",
-  "66825eec862c9c1c": "Włącz tylko to, co chcesz wypróbować. Każdą z nich możesz później wyłączyć tutaj.",
   "454bb336dd9f898e": "Wróć",
   "0cba1f5dd57f69fe": "Rozumiem",
   "7fb7ec3e37bcad13": "Nie udało się zapisać. Spróbuj ponownie.",
@@ -26966,7 +26943,6 @@
   "aaa9c9ba42349d8f": ["Usuń nadpisanie dla ", ["name"]],
   "a53fb5c2c4ea1862": "Konto domyślne",
   "db7510b9fd01d062": "Nadpisania",
-  "4b0d04596075e4c8": "Każde repozytorium używa konta domyślnego. Dodaj nadpisanie, aby użyć innego loginu dla właściciela lub repozytorium.",
   "1c62629150f90c20": "Wszystkie repozytoria tego właściciela",
   "d474542c17ada902": "Dodaj nadpisanie",
   "ba80d9c0b16586dc": ["Every ", ["unit"]],
@@ -28124,7 +28100,6 @@
   "a362aad61a8d65a2": "Any",
   "1d33e1f4145f6407": "Runs once, then waits for this before it can run again. Off: when the condition stops holding.",
   "8b6109221d71e961": "Clear when",
-  "deef7832461c4c42": "Run a prompt automatically on an interval, at a fixed time, once at a set date, when a webhook is called, or when this machine's load crosses a threshold.",
   "166f3f1dff2a75c0": "On load",
   "e74492ca70b1b99c": "Clear condition",
   "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",

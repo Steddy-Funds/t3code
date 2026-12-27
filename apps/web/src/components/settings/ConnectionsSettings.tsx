@@ -99,7 +99,6 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button } from "../ui/button";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -1933,18 +1932,14 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   <p className="text-xs font-medium text-muted-foreground">
                     <T>HTTPS endpoint</T>
                   </p>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <p className="mt-1 truncate text-sm text-foreground">
-                          {pendingTailscaleServeBaseUrl ?? gt`Pending MagicDNS endpoint`}
-                        </p>
-                      }
-                    />
-                    {pendingTailscaleServeBaseUrl ? (
-                      <TooltipPopup side="top">{pendingTailscaleServeBaseUrl}</TooltipPopup>
-                    ) : null}
-                  </Tooltip>
+                  <SharedTooltipTrigger
+                    onlyWhenTruncated
+                    disabled={!pendingTailscaleServeBaseUrl}
+                    label={pendingTailscaleServeBaseUrl}
+                    render={<p className="mt-1 truncate text-sm text-foreground" />}
+                  >
+                    {pendingTailscaleServeBaseUrl ?? gt`Pending MagicDNS endpoint`}
+                  </SharedTooltipTrigger>
                 </div>
               </DialogPanel>
               <DialogFooter>

@@ -1285,9 +1285,9 @@ it.effect("requires provider management to send /logout through chat", () =>
   }).pipe(Effect.scoped),
 );
 
-it.effect("fires and moves a message only for a session that operates threads", () =>
+it.effect("requires thread operation permission for all fire RPCs", () =>
   Effect.gen(function* () {
-    const tested = [WS_METHODS.fireSend, WS_METHODS.fireMove] as const;
+    const tested = [WS_METHODS.fireSend, WS_METHODS.fireMove, WS_METHODS.fireRemind] as const;
     const group = WsRpcGroup.omit(
       ...[...WsRpcGroup.requests.keys()].filter(
         (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
@@ -1301,6 +1301,7 @@ it.effect("fires and moves a message only for a session that operates threads", 
           Layer.mergeAll(
             group.toLayerHandler(WS_METHODS.fireSend, () => refusal),
             group.toLayerHandler(WS_METHODS.fireMove, () => refusal),
+            group.toLayerHandler(WS_METHODS.fireRemind, () => refusal),
             RpcAuthorization.layer(scopes),
           ),
         ),
@@ -1313,6 +1314,12 @@ it.effect("fires and moves a message only for a session that operates threads", 
       attachments: [],
       firedAt: "2026-01-01T00:00:00.000Z",
     });
+    const remind = {
+      device: "Mac",
+      day: "2026-01-01",
+      at: "2026-01-01T18:00:00.000Z",
+      drafts: [],
+    };
     const move = {
       firedThreadId: ThreadId.make("fired"),
       deliveryId: FireDeliveryId.make("delivery"),
@@ -1327,10 +1334,14 @@ it.effect("fires and moves a message only for a session that operates threads", 
       needsOperate,
     );
     expect(yield* others[WS_METHODS.fireMove](move).pipe(Effect.flip)).toMatchObject(needsOperate);
+    expect(yield* others[WS_METHODS.fireRemind](remind).pipe(Effect.flip)).toMatchObject(
+      needsOperate,
+    );
 
     const operator = yield* clientWith([AuthOrchestrationOperateScope]);
     expect(yield* operator[WS_METHODS.fireSend](fire("hi")).pipe(Effect.flip)).toEqual(refusal);
     expect(yield* operator[WS_METHODS.fireMove](move).pipe(Effect.flip)).toEqual(refusal);
+    expect(yield* operator[WS_METHODS.fireRemind](remind).pipe(Effect.flip)).toEqual(refusal);
     expect(yield* operator[WS_METHODS.fireSend](fire("/logout")).pipe(Effect.flip)).toMatchObject({
       requiredPermission: AuthProvidersManageScope,
     });

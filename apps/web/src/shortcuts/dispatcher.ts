@@ -5,6 +5,7 @@ import { isEditableFocused } from "../lib/editableFocus";
 import { eventDocument } from "../lib/ownerWindow";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
+import { typingPlace } from "../lib/typingPlace";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -86,7 +87,8 @@ function scopeCommandHandler(scope: CommandScope, event: KeyboardEvent) {
       readContext: () => ({ ...readFocusContext(event), ...options.context?.() }),
     },
   );
-  return command === null ? undefined : commands[command];
+  const run = command === null ? undefined : commands[command];
+  return command === null || run === undefined ? undefined : { command, run };
 }
 
 function runScope(scope: CommandScope, event: KeyboardEvent): boolean {
@@ -96,7 +98,8 @@ function runScope(scope: CommandScope, event: KeyboardEvent): boolean {
   const handler = scopeCommandHandler(scope, event);
   if (handler === undefined) return false;
   if (blockConfirmationShortcut(event)) return true;
-  return handler(event) !== false;
+  typingPlace(event.view ?? window).noteCommand(handler.command, event);
+  return handler.run(event) !== false;
 }
 
 /**
@@ -173,6 +176,7 @@ export function runMainWindowCommand(command: KeybindingCommand, event: Keyboard
     const scope = globalScopes[index];
     const handler = scope?.options.view === undefined ? scope?.commands[command] : undefined;
     if (!handler || (scope?.options.when && !scope.options.when(event))) continue;
+    typingPlace(window).noteCommand(command, event);
     if (handler(event) !== false) return true;
   }
   return false;

@@ -69,6 +69,7 @@ import {
 } from "./ResourceTelemetryDiagnostics.logic";
 import { SettingsSection } from "./settingsLayout";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { WithSettingsHelp } from "./SettingsHelp";
 
 const HISTORY_WINDOWS = [
   { windowMs: 5 * 60_000, bucketMs: 15_000 },
@@ -699,6 +700,9 @@ function HistoryProcessTable({
               <tr key={processIdentityKey(process.identity)} className="hover:bg-muted/20">
                 <td className="px-4 py-2 sm:pl-5">
                   <SharedTooltipTrigger
+                    onlyWhenTruncated={
+                      !process.command || !process.name || process.command === process.name
+                    }
                     render={
                       <span className="block truncate font-medium text-foreground">
                         {process.name || process.command}
@@ -925,15 +929,18 @@ function ResourceTelemetryDiagnosticsBody({
         <div className="overflow-hidden rounded-[inherit]">
           <div className="flex flex-col gap-3 border-b border-border/60 bg-linear-to-r from-muted/45 via-muted/20 to-transparent px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div>
-              <div className="text-3xs font-semibold uppercase tracking-widest text-muted-foreground/70">
-                <T>T3 system footprint</T>
-              </div>
-              <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">
-                <T>
-                  Live native counters for the server, providers, terminals, desktop processes, and
-                  the monitor itself.
-                </T>
-              </p>
+              <WithSettingsHelp
+                help={
+                  <T>
+                    Live native counters for the server, providers, terminals, desktop processes,
+                    and the monitor itself.
+                  </T>
+                }
+              >
+                <div className="text-3xs font-semibold uppercase tracking-widest text-muted-foreground/70">
+                  <T>T3 system footprint</T>
+                </div>
+              </WithSettingsHelp>
             </div>
             <div className="flex items-center gap-2 text-3xs text-muted-foreground/65">
               <span

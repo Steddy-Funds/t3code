@@ -148,6 +148,7 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
     <>
       <Menu>
         <SharedTooltipTrigger
+          onlyWhenTruncated={!!selectedView}
           render={
             <MenuTrigger render={<Button variant="outline" />} aria-label={savedViewsLabel} />
           }
@@ -172,6 +173,7 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
         <MenuPopup align="start">
           {views.map((view) => (
             <SharedTooltipTrigger
+              onlyWhenTruncated
               key={view.id}
               render={
                 <MenuItem

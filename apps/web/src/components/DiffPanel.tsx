@@ -1600,6 +1600,7 @@ export default function DiffPanel({
                           )}
                         >
                           <SharedTooltipTrigger
+                            onlyWhenTruncated
                             render={
                               <DropdownMenuRadioItem
                                 className="min-w-0 flex-1"

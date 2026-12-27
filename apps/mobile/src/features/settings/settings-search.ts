@@ -212,6 +212,13 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`background compaction`,
     msg({ context: "settings search keyword" })`agent feedback`,
   ],
+  SettingsUsage: [
+    msg({ context: "settings search keyword" })`usage limits`,
+    msg({ context: "usage view tab, subscription limits" })`Limits`,
+    msg({ context: "settings search keyword" })`quota`,
+    msg({ context: "usage view tab" })`Cost`,
+    msg({ context: "usage view tab" })`Tokens`,
+  ],
   SettingsEnvironmentMaintenance: [
     msg({ context: "settings search keyword" })`updates`,
     msg({ context: "settings search keyword" })`provider updates`,

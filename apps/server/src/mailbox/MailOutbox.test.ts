@@ -136,6 +136,51 @@ describe("mail over a link", () => {
     ),
   );
 
+  it.effect(
+    "keeps a question that came due before its replacement when the sender lost the receipt",
+    () =>
+      onTwoMachines(
+        Effect.gen(function* () {
+          const { desk, laptop } = yield* linkedMachines;
+          const first = yield* laptop.start;
+          const { id: mailId } = yield* first.outbox.send({
+            caller: agent,
+            draft: { ...picksAColour, questions: [] },
+          });
+          const ref = { caller: agent, mailId };
+          yield* untilMailIs(desk.mailbox, "open", mailId);
+          yield* first.until(first.outbox.read(ref), isState("open"));
+          laptop.wire.state = "loses_the_reply";
+          const sent = yield* first.outbox.reply({
+            ...ref,
+            said: { body: "The door is ready.", questions: [colour], deliverAt: at("10:05:00") },
+            waitForMailbox: true,
+          });
+          assert.strictEqual(sent.waitingReply?.atMailbox, false);
+          assert.isDefined((yield* desk.mailbox.get(ref)).waitingReply);
+          laptop.wire.state = "down";
+          yield* first.outbox.reply({
+            ...ref,
+            said: { body: "We can paint today.", deliverAt: at("11:00:00") },
+          });
+          yield* first.stop;
+          yield* setTime("10:05:00");
+          yield* snapshotWhere(desk.mailbox, ({ mails }) => mails[0]?.questionCount === 1);
+          yield* desk.mailbox.reply(says("answer", blue, 2, mailId));
+          yield* TestClock.adjust("10 seconds");
+          laptop.wire.state = "up";
+          const next = yield* laptop.start;
+          const command = yield* Queue.take(laptop.dispatches);
+          assert.include(
+            command.type === "message.dispatch" ? command.text : "",
+            '"Which colour?": "Blue"',
+          );
+          const read = yield* next.outbox.read(ref);
+          assert.deepStrictEqual(saidIn(read.messages), ["1 agent", "2 agent", "3 user"]);
+        }),
+      ),
+  );
+
   it.effect("reports what the mailbox did after Done, even with the sender a step behind", () =>
     onTwoMachines(
       Effect.gen(function* () {

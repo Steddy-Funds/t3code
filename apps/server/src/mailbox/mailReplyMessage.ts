@@ -378,7 +378,7 @@ export const clickedAction = (
   mailOpenAsks(earlier).actions.find(({ id, label }) => id === action.id && label === action.label);
 
 export const whenToReply =
-  "They read the mail. Always answer their questions there with `t3_mail`, action `reply`, even if you answered in this thread. Reply once with a result they asked for, when they must act or decide (including a question that blocks you), or with news they need now. Otherwise send nothing. No receipt, start or progress update, or report that you carried out a decision unless requested. Keep to this topic. Send other topics in their own mail when the user can act on them.";
+  "They read the mail. Always answer questions they need answered there with `t3_mail`, action `reply`, even if you answered in this thread. A conditional yes, even a worry phrased as a question, means go ahead silently if the condition holds, else stop and reply first. Reply once with a result they asked for, when they must act or decide (including a question that blocks you), or with news they need now. Otherwise send nothing. No receipt, start or progress update, or report that you carried out a decision unless requested. Keep to this topic. Send other topics in their own mail when the user can act on them.";
 
 const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReplyMessageInput) => {
   const mail = `${named(title)} (${mailId})`;
@@ -391,10 +391,7 @@ const openingOf = ({ writtenBy, title, mailId, takesNoAnswer = null }: MailReply
           `Go on by the user's words here${isReturned ? ": they come before the ones the policy agent quoted" : ""}. That mail takes no answer, and what you say in this thread doesn't reach it. Only if their words leave something open, send a new mail with \`t3_mail_send\` that asks for that. Otherwise send none, not even to say that it's done.`,
         ];
       }
-      return [
-        `The user answered your mail ${mail}.`,
-        `Do what they asked first. ${whenToReply}`,
-      ];
+      return [`The user answered your mail ${mail}.`, `Do what they asked first. ${whenToReply}`];
     case "t3":
       return [
         `The user answered a mail from T3 Code about this thread, ${mail}.`,

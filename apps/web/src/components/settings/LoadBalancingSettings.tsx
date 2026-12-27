@@ -79,23 +79,21 @@ export function LoadBalancingSettings({
           ? summarizeLoadPreferences(environments, settings.loadBalancingWeights, m)
           : gt({ context: "load balancing is turned off" })`Off`
       }
+      titleAction={
+        <SettingsHelp titleId={titleId}>
+          <T>
+            New threads in shared projects start on the machine with the most free CPU and memory,
+            weighted by each machine's preference.
+          </T>
+        </SettingsHelp>
+      }
       control={
-        <>
-          <SettingsHelp titleId={titleId}>
-            <T>
-              New threads in shared projects start on the machine with the most free CPU and memory,
-              weighted by each machine's preference.
-            </T>
-          </SettingsHelp>
-          <Switch
-            aria-label={gt`Automatically balance load`}
-            checked={settings.loadBalancingEnabled}
-            disabled={!settingsHydrated}
-            onCheckedChange={(loadBalancingEnabled) =>
-              updateClientSettings({ loadBalancingEnabled })
-            }
-          />
-        </>
+        <Switch
+          aria-label={gt`Automatically balance load`}
+          checked={settings.loadBalancingEnabled}
+          disabled={!settingsHydrated}
+          onCheckedChange={(loadBalancingEnabled) => updateClientSettings({ loadBalancingEnabled })}
+        />
       }
     >
       {environments.map((environment) => (

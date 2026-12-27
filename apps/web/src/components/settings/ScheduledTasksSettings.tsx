@@ -429,15 +429,17 @@ function Field({
   htmlFor?: string;
   children: ReactNode;
 }) {
-  const fieldLabel = (
-    <Label className="flex items-baseline justify-between" htmlFor={htmlFor}>
-      <span>{label}</span>
-      {hint ? <span className="font-normal text-2xs text-muted-foreground/80">{hint}</span> : null}
-    </Label>
-  );
+  const fieldLabel = <Label htmlFor={htmlFor}>{label}</Label>;
   return (
     <div className="space-y-1.5">
-      {help ? <WithSettingsHelp help={help}>{fieldLabel}</WithSettingsHelp> : fieldLabel}
+      <div className="flex items-baseline justify-between gap-2">
+        {help ? <WithSettingsHelp help={help}>{fieldLabel}</WithSettingsHelp> : fieldLabel}
+        {hint ? (
+          <label htmlFor={htmlFor} className="font-normal text-2xs text-muted-foreground/80">
+            {hint}
+          </label>
+        ) : null}
+      </div>
       {children}
     </div>
   );

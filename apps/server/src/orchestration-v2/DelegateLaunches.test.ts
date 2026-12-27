@@ -17,6 +17,7 @@ import type { GatewayAccess, ProviderInstance } from "@t3tools/provider-core/ser
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { gatewayOpensInMs } from "@t3tools/provider-core/server/outage";
 import type { ThreadTitleGenerationInput } from "@t3tools/provider-core/server/textGeneration";
+import { budgetResumeOrder, type BudgetResumeOrder } from "../budget/budgetPolicy.ts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -357,6 +358,9 @@ const makeLogin = Effect.fnUntraced(function* (
     isAccepted = true,
     isRoots = false,
     wantedKey: GatewayKeyName = "own",
+    readBudgetOrder: Effect.Effect<BudgetResumeOrder> = Effect.succeed(budgetResumeOrder({})),
+    parent = threadId,
+    resumesBudget = false,
   ) =>
     Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
@@ -367,9 +371,9 @@ const makeLogin = Effect.fnUntraced(function* (
       const readGatewayKey = Effect.map(choiceOf(limited, wantedKey), ({ name }) => name);
       const { valid } = yield* launches.acquire(
         limited,
-        threadId,
+        parent,
         attempt,
-        { ...slot, waitsForBudgetOnly: isRoots, readGatewayKey },
+        { ...slot, waitsForBudgetOnly: isRoots, readGatewayKey, readBudgetOrder, resumesBudget },
         model,
       );
       assert.isTrue(yield* valid(yield* readGatewayKey));
@@ -1061,14 +1065,74 @@ it.effect("starts of top-level threads and of sub-agents go one by one once a bu
       words.set("one", keyBudget);
       yield* fail("one", keyBudget);
       yield* TestClock.adjust(1);
-      for (const id of ["a", "b", "c"]) yield* start("one", id, true, id !== "b");
+      let raised = false;
+      for (const [id, tags, due] of [
+        ["low", ["priority:low"], 1],
+        ["undated", [], null],
+        ["later", ["priority:normal"], 20],
+        ["background", ["backgrounded"], 10],
+        ["equal", [], 10],
+        ["raised", [], null],
+      ] as const) {
+        yield* start(
+          "one",
+          id,
+          true,
+          id !== "raised",
+          "own",
+          Effect.sync(() =>
+            budgetResumeOrder({
+              tags: raised && id === "raised" ? ["priority:high"] : tags,
+              budget: { dueAt: due === null ? null : DateTime.makeUnsafe(due), wentOnTo: {} },
+            }),
+          ),
+        );
+      }
       yield* TestClock.adjust("1 minute");
       assert.isEmpty(started);
+      raised = true;
       serves.add("one");
       yield* TestClock.adjust("16 minutes");
-      assert.sameMembers(started, ["a", "b", "c"]);
+      assert.deepEqual(started, ["raised", "background", "equal", "later", "undated", "low"]);
     }).pipe(Effect.provide(layer));
   }),
+);
+
+it.effect.each([true, false])(
+  "keeps recovered siblings together and rotates ordinary parents (resumes budget %s)",
+  (resumesBudget) =>
+    Effect.gen(function* () {
+      const { layer, started, words, serves, fail, start } = yield* makeLogin(endpoint);
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        words.set("one", keyBudget);
+        yield* fail("one", keyBudget);
+        yield* settle;
+        assert.isTrue(yield* launches.isBudgetClosed(limited, "one"));
+        serves.add("one");
+        yield* launches.lookNow(limited, "one");
+        yield* settle;
+        assert.isFalse(yield* launches.isBudgetClosed(limited, "one"));
+        yield* start("one", "already starting", false);
+        yield* settle;
+        const high = Effect.succeed(budgetResumeOrder({ tags: ["priority:high"] }));
+        const low = Effect.succeed(budgetResumeOrder({ tags: ["priority:low"] }));
+        const other = ThreadId.make("other-parent");
+        yield* start("one", "high-a", true, false, "own", high, threadId, resumesBudget);
+        yield* start("one", "high-b", true, false, "own", high, threadId, resumesBudget);
+        yield* start("one", "low", true, false, "own", low, other, resumesBudget);
+        yield* settle;
+        assert.deepEqual(started, ["already starting"]);
+        yield* launches.accepted(RunAttemptId.make("already starting"));
+        yield* TestClock.adjust("3 minutes");
+        assert.deepEqual(
+          started,
+          resumesBudget
+            ? ["already starting", "high-a", "high-b", "low"]
+            : ["already starting", "high-a", "low", "high-b"],
+        );
+      }).pipe(Effect.provide(layer));
+    }),
 );
 
 it.effect("a limit that has ended is out no more, though the look then hears nothing", () =>
@@ -2022,6 +2086,34 @@ describe("where the user's threads have a gateway key of their own", () => {
   const closed = { kind: "key_budget", model: "one", ...ends } as const satisfies ProviderOutage;
   const heard = (outages: ReadonlyArray<ProviderOutage>) =>
     outages.map(({ kind, model, gatewayKeys }) => [kind, model, gatewayKeys]);
+
+  it.effect("gives high the first slot when two key budgets reopen at once", () =>
+    Effect.gen(function* () {
+      const { layer, started, words, resets, silent, fail, start } = yield* makeLogin(
+        endpoint,
+        onKeys,
+      );
+      yield* Effect.gen(function* () {
+        for (const model of ["one", "one on user-key"]) {
+          words.set(model, keyBudgetWithoutEnd);
+          resets.set(model, "1970-01-01T00:30:00.000Z");
+        }
+        yield* fail("one", keyBudget);
+        yield* fail("one", keyBudget, { gatewayKey: "user" });
+        yield* settle;
+        const high = Effect.succeed(budgetResumeOrder({ tags: ["priority:high"] }));
+        const low = Effect.succeed(budgetResumeOrder({ tags: ["priority:low"] }));
+        yield* start("one", "low", true, true, "own", low);
+        yield* start("one", "high", true, true, "user", high);
+        yield* after("1 minute");
+        assert.isEmpty(started);
+        silent.add("one");
+        silent.add("one on user-key");
+        yield* TestClock.adjust("30 minutes");
+        assert.deepEqual(started, ["high", "low"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
 
   it.effect("the agents' closed budget holds their starts, and nothing of the user's", () =>
     Effect.gen(function* () {

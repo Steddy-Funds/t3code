@@ -3609,6 +3609,34 @@ it.effect("logs each snooze with how it ended, and keeps the reason recorded aft
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("keeps priority exclusive when a legacy client replaces high", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const { threadId } = yield* completeAndSnoozeThread("legacy-priority", 60);
+    let sequence = 0;
+    const set = (tag: string, tagged: boolean) =>
+      orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make(`legacy-priority-${++sequence}`),
+        threadId,
+        tag,
+        tagged,
+      });
+    yield* set("backgrounded", true);
+    for (const choice of ["low", "normal"]) {
+      yield* set("priority:high", true);
+      assert.deepEqual((yield* store.getThread(threadId)).tags, ["backgrounded", "priority:high"]);
+      yield* set("priority:low", choice === "low");
+      yield* set("priority:normal", choice === "normal");
+      assert.deepEqual((yield* store.getThread(threadId)).tags, [
+        "backgrounded",
+        `priority:${choice}`,
+      ]);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect(
   "logs the snooze a thread gets by joining a sleeping group, and no tag or group edit",
   () =>

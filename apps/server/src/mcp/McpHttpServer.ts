@@ -610,6 +610,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     return {
       ...limited,
       ...boundary,
+      acceptsHighPriority:
+        limited.client?.linked !== true ||
+        request.headers[McpInvocationContext.HIGH_PRIORITY_HEADER] === "1",
       questionCursor:
         limited.client?.linked === true
           ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]

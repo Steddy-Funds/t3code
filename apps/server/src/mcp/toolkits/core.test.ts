@@ -831,6 +831,7 @@ it.effect("background, set_priority and resume_load_pause dispatch tag and resum
       { action: "unbackground" },
       { action: "set_priority", priority: "low" },
       { action: "set_priority", priority: "normal" },
+      { action: "set_priority", priority: "high" },
       { action: "set_priority", priority: "default" },
       { action: "resume_load_pause" },
     ]) {
@@ -847,16 +848,22 @@ it.effect("background, set_priority and resume_load_pause dispatch tag and resum
       tag("backgrounded", false),
       tag("priority:low", true),
       tag("priority:normal", false),
-      tag("priority:low", false),
+      tag("priority:high", false),
       tag("priority:normal", true),
       tag("priority:low", false),
+      tag("priority:high", false),
+      tag("priority:high", true),
       tag("priority:normal", false),
+      tag("priority:low", false),
+      tag("priority:high", false),
+      tag("priority:normal", false),
+      tag("priority:low", false),
       { type: "thread.metadata.update", threadId, loadPause: { resume: true } },
     ]);
     expect(declaredFailure(yield* organize({ action: "set_priority" }))).toMatchObject({
       code: "invalid_request",
     });
-    expect(dispatched).toHaveLength(9);
+    expect(dispatched).toHaveLength(15);
   }).pipe(
     Effect.provide(
       layerThreadServer({

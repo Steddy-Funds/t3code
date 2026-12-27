@@ -3,8 +3,7 @@ import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
 
 import {
   BACKGROUNDED_THREAD_TAG,
-  LOW_PRIORITY_THREAD_TAG,
-  NORMAL_PRIORITY_THREAD_TAG,
+  threadPriorityChanges,
   type CommandId,
   type ProviderUserInputAnswers,
   isRuntimeModeAbove,
@@ -575,17 +574,14 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           });
         }
         let sequence = 0;
-        for (const [tag, priority] of [
-          [LOW_PRIORITY_THREAD_TAG, "low"],
-          [NORMAL_PRIORITY_THREAD_TAG, "normal"],
-        ] as const) {
+        for (const { tag, tagged } of threadPriorityChanges(input.priority)) {
           const result = yield* threads
             .dispatch({
               commandId: yield* newCommandId(),
               threadId: projection.thread.id,
               type: "thread.tag.set",
               tag,
-              tagged: input.priority === priority,
+              tagged,
             })
             .pipe(Effect.mapError(dispatchFailure));
           sequence = result.sequence;

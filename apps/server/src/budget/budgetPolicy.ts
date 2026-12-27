@@ -1,3 +1,4 @@
+import { explicitThreadPriority } from "@t3tools/contracts";
 import type {
   ThreadBudget,
   ThreadBudgetAlerts,
@@ -45,6 +46,30 @@ export const stopsOf = (
 
 export const dueOf = ({ dueAt, wentOnTo }: Pick<ThreadBudget, "dueAt" | "wentOnTo">) =>
   dueAt === null ? null : later(dueAt, wentOnTo.at);
+
+export const budgetResumeOrder = (thread: {
+  readonly tags?: ReadonlyArray<string> | undefined;
+  readonly budget?: Pick<ThreadBudget, "dueAt" | "wentOnTo"> | null | undefined;
+}) => ({
+  tier: { high: 0, normal: 1, low: 2 }[explicitThreadPriority(thread)],
+  due: (thread.budget && dueOf(thread.budget))?.epochMilliseconds ?? Number.POSITIVE_INFINITY,
+});
+
+export type BudgetResumeOrder = ReturnType<typeof budgetResumeOrder>;
+
+export const compareBudgetResumes = (a: BudgetResumeOrder, b: BudgetResumeOrder) =>
+  a.tier - b.tier || (a.due === b.due ? 0 : a.due - b.due);
+
+export function inBudgetOrder<T>(
+  items: ReadonlyArray<T>,
+  orderOf: (item: T) => BudgetResumeOrder | undefined,
+) {
+  const held = items.filter((item) => orderOf(item) !== undefined);
+  if (held.length < 2) return items;
+  held.sort((a, b) => compareBudgetResumes(orderOf(a)!, orderOf(b)!));
+  let next = 0;
+  return items.map((item) => (orderOf(item) === undefined ? item : held[next++]!));
+}
 
 export const isAhead = (at: DateTime.Utc | null, now: DateTime.Utc): at is DateTime.Utc =>
   at !== null && DateTime.isGreaterThan(at, now);

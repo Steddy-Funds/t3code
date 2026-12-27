@@ -11719,6 +11719,7 @@
   "47e24e1cc965deb3": "Não foi possível alterar a retomada automática",
   "a1e2aa31871695e4": "Cancelar a retomada automática",
   "35caf7a3c7b51ac3": "Retomar agora",
+  "400304cc0ff5f303": "Prioridade: Alta",
   "a6fa2e924e9b2ab2": "Retomar na renovação",
   "f10b3c4292c41962": "Despertar agora",
   "ed41217140d59b44": "Adiar até a renovação",
@@ -25607,6 +25608,7 @@
   "92ccf85f0e849ef5": "Priority: Normal",
   "a0fcdfff9ba602f8": "Low",
   "f7fea8f18f12ca94": "Normal",
+  "08fa77b1f71e7cfe": "Alta",
   "4fa33af55a77467f": "Default (low when backgrounded)",
   "8d959f277c62e47a": "Não foi possível atualizar a thread",
   "641d7ad5d4335ce7": "Failed to resume thread",
@@ -25724,6 +25726,7 @@
       }
     ]
   ],
+  "b8a476b047eed214": "Alta",
   "b5450feee47eeae7": "Could not set priority",
   "a4627c1533e29c7d": "Priority",
   "4ef018d5dbedce23": [["effective"], " (default)"],

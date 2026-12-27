@@ -360,6 +360,7 @@ export const make = Effect.gen(function* () {
       threadUsageTree: true,
       threadUsageStartedBy: true,
       threadBudgets: true,
+      threadPriorityHigh: true,
       scheduledTaskThreadModes: true,
       scheduledTaskSendMode: true,
       scheduledTaskGateScripts: true,

@@ -11493,6 +11493,7 @@
   "47e24e1cc965deb3": "Could not change auto-resume",
   "a1e2aa31871695e4": "Cancel auto-resume",
   "35caf7a3c7b51ac3": "Resume now",
+  "400304cc0ff5f303": "Priority: High",
   "a6fa2e924e9b2ab2": "Resume at reset",
   "f10b3c4292c41962": "Wake now",
   "ed41217140d59b44": "Snooze until reset",
@@ -25258,6 +25259,7 @@
   "92ccf85f0e849ef5": "Priority: Normal",
   "a0fcdfff9ba602f8": "Low",
   "f7fea8f18f12ca94": "Normal",
+  "08fa77b1f71e7cfe": "High",
   "4fa33af55a77467f": "Default (low when backgrounded)",
   "8d959f277c62e47a": "Failed to update thread",
   "641d7ad5d4335ce7": "Failed to resume thread",
@@ -25375,6 +25377,7 @@
       }
     ]
   ],
+  "b8a476b047eed214": "High",
   "b5450feee47eeae7": "Could not set priority",
   "a4627c1533e29c7d": "Priority",
   "4ef018d5dbedce23": [["effective"], " (default)"],

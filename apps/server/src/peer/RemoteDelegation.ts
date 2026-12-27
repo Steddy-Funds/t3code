@@ -22,6 +22,7 @@ import {
   type RunId,
   type ThreadId,
   threadAutonomy,
+  threadPriorityChoice,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -407,6 +408,7 @@ const make = Effect.gen(function* () {
           : undefined;
       const title = input.title ?? parent.thread.title;
       const autonomy = threadAutonomy(parent.thread);
+      const priority = threadPriorityChoice(parent.thread);
       const launch = (place: typeof input.place) =>
         forwarding.call(scope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
           projectId,
@@ -428,6 +430,7 @@ const make = Effect.gen(function* () {
             threadId: parent.thread.id,
             title: parent.thread.title,
             ...(autonomy === "default" ? {} : { autonomy }),
+            ...(priority === "default" ? {} : { priority }),
             ...(input.waitForLimit && { waitForLimit: true }),
           },
           ...(budget && budget.usd !== null && { usd: budget.usd }),

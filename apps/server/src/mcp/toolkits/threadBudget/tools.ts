@@ -41,7 +41,7 @@ const ThreadBudgetTool = Tool.make("t3_thread_budget", {
     ThreadManagementService.ThreadManagementService,
   ],
   description:
-    "A thread's budget: a due date, an amount in US dollars at API list price that its agents share, or both. Most work has none: never set or offer one unasked. The user named the date or the amount: `set` it, and say in your reply what you set, with the time as `dueAt` has it. You worked it out yourself (such as a share of a plan): ask in words with quick actions (`t3_quick_actions`), and `set` it only after their answer. `go_on` moves the stop of a budget that ran out. `read`: used and left, by agent and app. `threadId`: an agent under you, whose budget you may raise within yours. Your own goes up only on the user's word, and never if another agent started this thread. Not the gateway's limits (`t3_gateway_budget`).",
+    "Due date, shared USD at API list price, or both. `set` the date or amount the user gave. An execution plan can also supply an internal deadline. Otherwise never set or offer a budget unasked. Report what you set with the exact `dueAt` when present. For a USD amount you worked out, ask with `t3_quick_actions` first and wait for approval. `go_on` extends an exhausted budget. `read` shows used and left by agent and app. With `threadId` you may raise a child's budget within yours. Raise your own only on the user's word, never if another agent started you. For gateway limits use `t3_gateway_budget`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     action: Schema.Literals(["read", "set", "go_on"]),
@@ -54,7 +54,7 @@ const ThreadBudgetTool = Tool.make("t3_thread_budget", {
     due: Schema.optional(
       Schema.String.annotate({
         description:
-          "A time as the user said it: '18:00', '6pm', '2026-01-31T18:00'. T3 reads it on the user's clock, which isn't yours: add no offset and don't convert it. They named a zone: add its IANA name, '18:00 Europe/London'. Or a span from now, '3 hours'. Left out of `set`, it stays as it was. With no amount, the work stops then.",
+          "User or execution plan deadline, never later than the parent's if set. Use the user's clock ('18:00', '6pm', '2026-01-31T18:00') without conversion or offset. Append any named zone ('18:00 Europe/London'). Or a span ('3 hours'). Omit to keep. Without USD, work stops then.",
       }),
     ),
     remove: Schema.optional(

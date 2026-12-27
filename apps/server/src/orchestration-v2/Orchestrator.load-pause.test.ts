@@ -1006,6 +1006,11 @@ it.effect.each(
     assert.equal(yield* drainCleanup, 1);
     const state = yield* runState(threadId);
     assert.equal(state[1], "way in:queued");
+    const { runs } = yield* orchestrator.getThreadProjection(threadId);
+    assert.deepEqual(
+      runs.map((run) => run.resumesBudget === true),
+      [false, type === "budget", type === "budget"],
+    );
     assert.match(state[2]!, /^Continue where you left off\.:(preparing|starting|running)$/);
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );

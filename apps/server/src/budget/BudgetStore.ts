@@ -4,6 +4,7 @@ import {
   ForwardCompatibleArray,
   isMovedThreadId,
   ProviderInstanceId,
+  StoredThreadTags,
   ThreadBudget,
   ThreadBudgetAbove,
   ThreadBudgetError,
@@ -27,6 +28,7 @@ import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import { replacedLinkSessions } from "../auth/peerLinkSessions.ts";
 import type { PersistenceSqlError } from "../persistence/Errors.ts";
 import { ensurePurgedThreadUsage, senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
+import { budgetResumeOrder, compareBudgetResumes } from "./budgetPolicy.ts";
 import type { BudgetPausedThread } from "./BudgetPauses.ts";
 import {
   type BudgetThread,
@@ -77,6 +79,7 @@ interface ThreadRow {
   readonly budgets_above: string | null;
 }
 
+const decodeTags = Schema.decodeUnknownOption(Schema.fromJsonString(StoredThreadTags));
 const decodeBudget = Schema.decodeUnknownOption(Schema.fromJsonString(ThreadBudget));
 const decodeAbove = Schema.decodeUnknownOption(
   Schema.fromJsonString(ForwardCompatibleArray(ThreadBudgetAbove)),
@@ -266,11 +269,14 @@ const make = Effect.gen(function* () {
   const stopped = sql<{
     readonly thread_id: string;
     readonly budget_id: string;
+    readonly tags: string | null;
+    readonly budget: string | null;
     readonly held_by_load: number;
     readonly at_due_date: number | null;
     readonly used_up_too: number | null;
   }>`
     SELECT t.thread_id, json_extract(cause.value, '$.id') AS budget_id,
+      json_extract(t.payload_json, '$.tags') AS tags, json_extract(t.payload_json, '$.budget') AS budget,
       json_extract(cause.value, '$.stoppedAtDueDate') AS at_due_date,
       json_extract(cause.value, '$.isUsedUpToo') AS used_up_too,
       EXISTS (
@@ -283,15 +289,24 @@ const make = Effect.gen(function* () {
       AND json_extract(cause.value, '$.type') = 'budget'
   `.pipe(
     Effect.map((rows) =>
-      rows.map(({ thread_id, budget_id, held_by_load, at_due_date, used_up_too }) => ({
-        threadId: ThreadId.make(thread_id),
-        budgetId: ThreadBudgetId.make(budget_id),
-        isHeldByLoad: held_by_load === 1,
-        reason: budgetStopReasonOf({
-          ...(at_due_date === 1 && { stoppedAtDueDate: true }),
-          ...(used_up_too === 1 && { isUsedUpToo: true }),
-        }),
-      })),
+      rows
+        .map((row) => ({
+          row,
+          order: budgetResumeOrder({
+            tags: Option.getOrUndefined(decodeTags(row.tags)),
+            budget: Option.getOrNull(decodeBudget(row.budget)),
+          }),
+        }))
+        .sort((a, b) => compareBudgetResumes(a.order, b.order))
+        .map(({ row: { thread_id, budget_id, held_by_load, at_due_date, used_up_too } }) => ({
+          threadId: ThreadId.make(thread_id),
+          budgetId: ThreadBudgetId.make(budget_id),
+          isHeldByLoad: held_by_load === 1,
+          reason: budgetStopReasonOf({
+            ...(at_due_date === 1 && { stoppedAtDueDate: true }),
+            ...(used_up_too === 1 && { isUsedUpToo: true }),
+          }),
+        })),
     ),
   );
 

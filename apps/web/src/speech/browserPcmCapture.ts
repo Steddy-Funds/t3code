@@ -219,32 +219,34 @@ export function createBrowserPcmCapture(
         const pending = prepare(options, canStream, recording.promise, dropStreaming)
           .then((prepared) => {
             options.signal.throwIfAborted();
-            if (!pendingFailed) destination = prepared;
-            if (!pendingFailed && canStream() && prepared.streaming) {
-              const rawStreaming = prepared.streaming;
-              streaming = input.keepAudioForRetry?.()
-                ? {
-                    finish: async (finishOptions) => {
-                      const onAbort = () => {
-                        dropStreaming();
-                        rawStreaming.cancel?.();
-                      };
-                      finishOptions.signal.addEventListener("abort", onAbort, { once: true });
-                      if (finishOptions.signal.aborted) onAbort();
-                      try {
-                        return await rawStreaming.finish(finishOptions);
-                      } catch (error) {
-                        dropStreaming();
-                        throw error;
-                      } finally {
-                        finishOptions.signal.removeEventListener("abort", onAbort);
-                      }
-                    },
-                  }
-                : rawStreaming;
-              feed = rawStreaming.feed;
-              for (const chunk of chunks) feed(chunk);
-              if (!input.keepAudioForRetry?.()) chunks = [];
+            if (!pendingFailed && !destination) {
+              destination = prepared;
+              if (canStream() && prepared.streaming) {
+                const rawStreaming = prepared.streaming;
+                streaming = input.keepAudioForRetry?.()
+                  ? {
+                      finish: async (finishOptions) => {
+                        const onAbort = () => {
+                          dropStreaming();
+                          rawStreaming.cancel?.();
+                        };
+                        finishOptions.signal.addEventListener("abort", onAbort, { once: true });
+                        if (finishOptions.signal.aborted) onAbort();
+                        try {
+                          return await rawStreaming.finish(finishOptions);
+                        } catch (error) {
+                          dropStreaming();
+                          throw error;
+                        } finally {
+                          finishOptions.signal.removeEventListener("abort", onAbort);
+                        }
+                      },
+                    }
+                  : rawStreaming;
+                feed = rawStreaming.feed;
+                for (const chunk of chunks) feed(chunk);
+                if (!input.keepAudioForRetry?.()) chunks = [];
+              }
             }
             return prepared;
           })
@@ -322,7 +324,7 @@ export function createBrowserPcmCapture(
               }
               return prepared.transcribe(uri, transcriptionOptions);
             }
-            const prepared = await pending;
+            const prepared = destination ?? (await pending);
             return prepared.transcribe(uri, transcriptionOptions);
           },
         };

@@ -20,6 +20,7 @@ import {
   type MailInput,
   MailMessageIdReusedError,
   MailMovedOnError,
+  mailNeedsAttention,
   MailNotFoundError,
   MailNotYourTurnError,
   mailOpenAsks,
@@ -66,7 +67,7 @@ import { fileHeaderMimeType } from "../workspace/fileHeaderMimeType.ts";
 import * as MailFiles from "./MailFiles.ts";
 import * as MailApns from "./MailApns.ts";
 import * as MailDevices from "./MailDevices.ts";
-import { announceMail, waitsForUser } from "./mailAnnouncements.ts";
+import { announceMail } from "./mailAnnouncements.ts";
 import {
   admitted,
   agentMessagesOf,
@@ -267,7 +268,7 @@ const make = Effect.gen(function* () {
       ...(closedWithWaitingReply.length === 0 ? {} : { closedWithWaitingReply }),
       newIcons,
       counts: {
-        open: mails.filter(waitsForUser).length,
+        open: mails.filter(mailNeedsAttention).length,
         incoming: mails.filter(({ status }) => status.state === "incoming").length,
       },
       notifications,

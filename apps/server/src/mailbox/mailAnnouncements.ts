@@ -1,4 +1,4 @@
-import { mailAgentName, mailDesktopActive, type MailSummary } from "@t3tools/contracts";
+import { mailAgentName, mailDesktopActive, mailNeedsAttention } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -15,8 +15,6 @@ const WEB_PUSH_LIFETIME = 60 * 60 * 1000;
 const BADGE_DELAY = 3_000;
 const CLEARS_PER_PUSH = 64;
 
-export const waitsForUser = (mail: MailSummary) => mail.status.state === "open";
-
 export const announceMail = Effect.gen(function* () {
   const store = yield* MailStore.MailStore;
   const devices = yield* MailDevices.MailDevices;
@@ -24,7 +22,7 @@ export const announceMail = Effect.gen(function* () {
   const subscription = yield* store.changes;
 
   const waiting = store.inQueue.pipe(
-    Effect.map(({ mails }) => new Map(mails.filter(waitsForUser).map((mail) => [mail.id, mail]))),
+    Effect.map(({ mails }) => new Map(mails.filter(mailNeedsAttention).map((mail) => [mail.id, mail]))),
     store.read("mailbox.waiting"),
   );
 

@@ -26,7 +26,8 @@ export const layerWithoutHtmlRender = Layer.mergeAll(
   MailCourier.layer,
   MailToPolicyAgent.layer,
   MailToThread.layer.pipe(Layer.provide(ReplyAttachments.layer)),
-  MailFromTurn.layer.pipe(Layer.provideMerge(MailOutbox.layer)),
+  MailFromTurn.layer,
+  MailOutbox.layer,
   MailScreening.layer,
 ).pipe(
   Layer.provideMerge(Layer.mergeAll(MailCarriers.layer, OutboxFiles.layer)),

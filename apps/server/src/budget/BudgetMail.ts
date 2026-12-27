@@ -43,10 +43,10 @@ const wantedMail = (one: Budgeted, settings: ThreadBudgetSettings) => {
       key: `${PREFIX}stop:${mailStopKey(budget)}`,
     };
   const alerts = alertsStillOn(budget.alerts, budget, standing, settings);
-  const recent = (at: DateTime.Utc | undefined) =>
-    at !== undefined && DateTime.isGreaterThanOrEqualTo(at, budget.changedAt);
-  const money = recent(alerts?.over?.at);
-  const time = recent(alerts?.late?.at);
+  const current = (at: DateTime.Utc | undefined, extended: boolean) =>
+    at !== undefined && (!extended || DateTime.isGreaterThanOrEqualTo(at, budget.changedAt));
+  const money = current(alerts?.over?.at, budget.wentOnTo.usd !== undefined);
+  const time = current(alerts?.late?.at, budget.wentOnTo.at !== undefined);
   if (stopped || (!money && !time)) return null;
   return {
     ...one,
@@ -128,25 +128,32 @@ export const makeBudgetMail = Effect.gen(function* () {
   let latest = new Map<ThreadId, WantedMail>();
   let comparing = false;
   const active = new Set<ThreadId>();
+  const closed = new Map<ThreadId, string>();
 
-  const nextKey = Effect.fn("BudgetMail.nextKey")(function* (wanted: WantedMail) {
+  const nextKey = Effect.fn("BudgetMail.nextKey")(function* (
+    outbox: OutboxStore["Service"],
+    wanted: WantedMail,
+  ) {
     const threadId = wanted.thread.id;
-    if (!store) return wanted.key;
     let key = wanted.key;
+    let afterReply = false;
     while (true) {
-      const request = yield* store.requestOf({ origin: "t3", threadId }, key);
-      if (!request) return key;
-      const sent = yield* store.mail(request.mailId);
+      const request = yield* outbox.requestOf({ origin: "t3", threadId }, key);
+      if (!request) return { key, afterReply };
+      const sent = yield* outbox.mail(request.mailId);
       if (sent?.closing?.outcome === "withdrawn") {
+        afterReply = false;
         key = `${wanted.key}:after:${sent.id}`;
         continue;
       }
-      if (sent?.closing || !wanted.stopped || wanted.thread.hasTurn) return null;
-      const said = yield* store.said(request.mailId);
+      if (sent?.closing || !wanted.stopped) return "closed" as const;
+      if (wanted.thread.hasTurn) return null;
+      const said = yield* outbox.said(request.mailId);
       const answer = said.findLast((entry) => entry.by === "user");
       if (answer?.arrival?.reached !== "thread") return null;
-      const { text, comments } = answer.message.reply;
-      if (!text.trim() && !comments.length) return null;
+      const { text, comments, files } = answer.message.reply;
+      if (!text.trim() && !comments.length && !files.length) return null;
+      afterReply = true;
       key = `${wanted.key}:after:${request.mailId}`;
     }
   });
@@ -168,9 +175,18 @@ export const makeBudgetMail = Effect.gen(function* () {
       (yield* mail.open).some((ref) => ref.threadId === threadId && ref.key.startsWith(PREFIX))
     )
       return;
-    const key = yield* nextKey(wanted);
-    if (!key) return;
-    const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
+    const next = store
+      ? yield* nextKey(store, wanted).pipe(store.read("budgetMail.nextKey"))
+      : { key: wanted.key, afterReply: false };
+    if (!next) return;
+    if (next === "closed") {
+      closed.set(threadId, wanted.key);
+      return;
+    }
+    const { thread, runs } = yield* orchestrator.getThreadRecords(threadId, ["runs"], {
+      runStatuses: next.afterReply ? ["preparing", "starting", "running", "waiting", "queued"] : [],
+    });
+    if (runs.some((run) => run.status !== "queued" || !run.queueHeld)) return;
     const budget = thread.budget;
     if (
       !budget ||
@@ -186,8 +202,8 @@ export const makeBudgetMail = Effect.gen(function* () {
       (!isStoppedByOwnBudget(thread, budget) || mailStopKey(budget) !== mailStopKey(wanted.budget))
     )
       return;
-    const draft = yield* draftOf(wanted, here, clock);
-    yield* mail.send({ threadId, key, draft });
+    const draft = yield* draftOf({ ...wanted, budget }, here, clock);
+    yield* mail.send({ threadId, key: next.key, draft });
   });
 
   const reconcileLatest = Effect.fn("BudgetMail.reconcileLatest")(function* (
@@ -223,6 +239,7 @@ export const makeBudgetMail = Effect.gen(function* () {
       for (const id of new Set([...open.keys(), ...snapshot.keys()])) {
         if (busy.has(id)) continue;
         const refs = open.get(id) ?? [];
+        if (!refs.length && closed.has(id) && closed.get(id) === snapshot.get(id)?.key) continue;
         if (refs.length === 1 && matches(refs[0]!, snapshot.get(id))) continue;
         active.add(id);
         yield* reconcileLatest(id, refs).pipe(
@@ -249,6 +266,7 @@ export const makeBudgetMail = Effect.gen(function* () {
         if (mailForThread) wanted.set(one.thread.id, mailForThread);
       }
     latest = wanted;
+    for (const [id, key] of closed) if (wanted.get(id)?.key !== key) closed.delete(id);
     if (comparing) return;
     comparing = true;
     yield* compare().pipe(

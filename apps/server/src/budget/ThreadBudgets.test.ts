@@ -814,7 +814,16 @@ describe("budget mail", () => {
   it.effect("brings back a withdrawn stop, but keeps Done final across restarts", () =>
     mailScenario((world, mail) =>
       Effect.gen(function* () {
-        const worker = yield* startServer(world);
+        let requests = 0;
+        const worker = yield* startServer(world).pipe(
+          Effect.provideService(OutboxStore, {
+            ...mail.store,
+            requestOf: (caller, key) => {
+              requests++;
+              return mail.store.requestOf(caller, key);
+            },
+          }),
+        );
         const threadId = yield* working(world, "Inventory");
         yield* worker.budgets.set(user, { threadId, usd: 10 });
         yield* spend(world, threadId, 13);
@@ -838,6 +847,9 @@ describe("budget mail", () => {
         yield* TestClock.adjust("10 seconds");
         yield* mail.until(mail.fromT3.open, (refs) => refs.length === 0);
         yield* mailLook(worker);
+        const afterDone = requests;
+        yield* mailLook(worker);
+        assert.equal(requests, afterDone);
         yield* mailLook(yield* startServer(world));
         assert.lengthOf(yield* mail.fromT3.open, 0);
       }),
@@ -1082,11 +1094,38 @@ describe("budget mail", () => {
         const restart = yield* startServer(world);
         yield* mailLook(restart);
         assert.equal((yield* mail.open(top)).id, stopped.id);
+        const beforeClick = yield* DateTime.now;
         yield* mail.answer(stopped, true);
         assert.isFalse(yield* isStopped(top));
         assert.equal((yield* budgetOf(top))?.wentOnTo.usd, 15);
+        const store = yield* BudgetStore.BudgetStore;
+        assert.isFalse(yield* store.userWroteSince(top, beforeClick));
         yield* mailLook(restart);
         assert.lengthOf(yield* mail.fromT3.open, 0);
+      }),
+    ),
+  );
+
+  it.effect("keeps a warning that still holds when the other limit changes", () =>
+    mailScenario((world, mail) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "Totals");
+        yield* server.budgets.set(user, { threadId: top, usd: 10 });
+        yield* spend(world, top, 11);
+        yield* mailLook(server);
+        const first = yield* mail.open(top);
+        yield* TestClock.adjust("1 minute");
+        yield* server.budgets.set(user, { threadId: top, dueAt: yield* inMinutes(60) });
+        yield* mailLook(server);
+        const over = yield* mail.open(top);
+        assert.notEqual(over.id, first.id);
+        assert.equal(over.amount, "$11 of $10");
+        yield* TestClock.adjust("63 minutes");
+        yield* mailLook(server);
+        const both = yield* mail.open(top);
+        assert.include(both.title, "over budget and late");
+        assert.equal(both.amount, "$11 of $10");
       }),
     ),
   );
@@ -2175,6 +2214,18 @@ describe("Let it go on", () => {
         yield* TestClock.adjust("1 second");
         yield* clickedMessage(top, "typed", { quickAction, typedLength: 12 });
         assert.equal(yield* raise(300), "allowed");
+        yield* TestClock.adjust("1 second");
+        const inMail = { ...quickAction, mailId: "mail" };
+        yield* clickedMessage(top, "bare-mail", {
+          quickAction: inMail,
+          typedLength: inMail.label.length,
+        });
+        assert.equal(yield* raise(400), "notAllowed");
+        yield* clickedMessage(top, "typed-mail", {
+          quickAction: inMail,
+          typedLength: inMail.label.length + "\n\nRaise it".length,
+        });
+        assert.equal(yield* raise(400), "allowed");
       }),
     ),
   );

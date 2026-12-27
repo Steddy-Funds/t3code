@@ -36,6 +36,7 @@ import {
   floatingTabsBarWidth,
   floatingTabsMetrics,
 } from "./floating-workspace-tabs";
+import { useWaitingMailCount } from "../../mailbox/mailboxState";
 
 // Matches RAIL_WIDTH in the native rail.
 export const ANDROID_WORKSPACE_RAIL_WIDTH = 72;
@@ -44,6 +45,7 @@ interface NativeNavigationProps extends ViewProps {
   readonly rail: boolean;
   readonly floating: boolean;
   readonly tabs: readonly string[];
+  readonly tabBadges: Readonly<Record<string, string>>;
   readonly tabTitles: Readonly<Record<string, string>>;
   readonly expandedTabTitles: Readonly<Record<string, string>>;
   readonly newThreadTitle: string;
@@ -95,6 +97,7 @@ export function AndroidWorkspaceNavigation(props: {
   const m = useMessages();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
+  const mailCount = useWaitingMailCount();
   const root = useAndroidWorkspaceRoot();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -138,6 +141,7 @@ export function AndroidWorkspaceNavigation(props: {
         rail={rail}
         floating={floating}
         tabs={tabs}
+        tabBadges={mailCount > 0 ? { mail: String(mailCount) } : {}}
         tabTitles={Object.fromEntries(tabs.map((tab) => [tab, m(TAB_TITLES[tab])]))}
         expandedTabTitles={{ pullRequests: gt`Pull requests` }}
         newThreadTitle={gt`New thread`}

@@ -160,7 +160,7 @@ export function ComposerDictationLevelPill(props: {
 }
 
 function VoiceActionButton(props: {
-  readonly size?: "regular" | "large";
+  readonly size?: "compact" | "regular" | "large";
   readonly accessibilityLabel: string;
   readonly disabled?: boolean;
   readonly icon: AppSymbolName;
@@ -172,7 +172,9 @@ function VoiceActionButton(props: {
   const gt = useGT();
   const loading = props.loading === true;
   const touchIcon = useRef<AppSymbolName | null>(null);
-  const iconSize = Math.round((props.size === "large" ? 24 : 20) * scale);
+  const iconSize = Math.round(
+    (props.size === "large" ? 24 : props.size === "compact" ? 16 : 20) * scale,
+  );
 
   return (
     <Pressable
@@ -180,7 +182,9 @@ function VoiceActionButton(props: {
       accessibilityRole="button"
       accessibilityState={{ busy: props.loading, disabled: props.disabled && !loading }}
       className={cn(
-        "size-[44px] shrink-0 items-center justify-center",
+        props.size === "compact"
+          ? "size-9 shrink-0 items-center justify-center"
+          : "size-[44px] shrink-0 items-center justify-center",
         !props.disabled && "active:opacity-70",
       )}
       accessibilityActions={
@@ -279,9 +283,10 @@ export function ComposerDictationError(props: {
  * and a non-tappable spinner while preparing or finishing.
  */
 export function ComposerDictationButton(props: {
-  readonly size?: "regular" | "large";
+  readonly size?: "compact" | "regular" | "large";
   readonly state: VoiceInputState;
   readonly statusLabel: string | null;
+  readonly fieldName?: string;
   readonly rawAudio?: boolean;
   readonly isAvailable: boolean;
   readonly disabled?: boolean;
@@ -291,6 +296,7 @@ export function ComposerDictationButton(props: {
 }) {
   const gt = useGT();
   const navigation = useNavigation();
+  const { session } = useAtomValue(voiceInputAtom);
   const phase = props.state.phase;
   if (!props.isAvailable) {
     if (phase !== "error" || props.state.errorCode === "no-speech") return null;
@@ -307,23 +313,30 @@ export function ComposerDictationButton(props: {
   }
 
   const openSettings = phase === "error" && props.state.errorAction === "settings";
+  const retries =
+    !props.rawAudio &&
+    phase === "error" &&
+    (props.state.errorCode === "transcription-failed" || session.getSnapshot().hasRecordingToRetry);
   const busy = phase === "preparing" || phase === "transcribing" || phase === "post-processing";
   const recording = phase === "recording";
+  const baseLabel = busy
+    ? (props.statusLabel ?? gt`Preparing voice input`)
+    : recording
+      ? gt`Stop voice input`
+      : openSettings
+        ? gt`Open microphone settings`
+        : retries
+          ? gt`Retry transcription`
+          : props.rawAudio
+            ? gt`Raw audio`
+            : gt`Start dictation`;
+  const accessibilityLabel =
+    props.fieldName === undefined ? baseLabel : `${baseLabel}: ${props.fieldName}`;
 
   return (
     <VoiceActionButton
       size={props.size}
-      accessibilityLabel={
-        busy
-          ? (props.statusLabel ?? gt`Preparing voice input`)
-          : recording
-            ? gt`Stop voice input`
-            : openSettings
-              ? gt`Open microphone settings`
-              : props.rawAudio
-                ? gt`Raw audio`
-                : gt`Start dictation`
-      }
+      accessibilityLabel={accessibilityLabel}
       disabled={busy || (!recording && props.disabled)}
       icon={recording ? "stop.fill" : "mic"}
       loading={busy}

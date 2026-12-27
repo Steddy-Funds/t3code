@@ -1,4 +1,5 @@
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
+import { VERY_LONG_DOCUMENT_CHARS } from "@t3tools/client-runtime/state/mailDocuments";
 import type { AgentMailMessage } from "@t3tools/client-runtime/state/mailReply";
 import {
   EnvironmentId,
@@ -27,7 +28,6 @@ import { MailTextCommentsProvider, MailTextCommentViewport } from "../MailTextCo
 import { MailText } from "../MailText";
 import { SentMailComments } from "../SentMailComments";
 import { MailDocumentBody } from "./MailDocuments";
-import { VERY_LONG_DOCUMENT_CHARS } from "./mailDocuments.logic";
 
 const environmentId = EnvironmentId.make("mail-docs-env");
 

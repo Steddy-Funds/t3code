@@ -44,7 +44,7 @@ import {
 import { getMessages, msg, useMessages } from "gt-react";
 import { translatableError, translatableMessage } from "@t3tools/client-runtime/errors";
 
-export const MAIL_TRANSCRIPTION_TIMEOUT_MS = 120_000;
+const MAIL_TRANSCRIPTION_TIMEOUT_MS = 120_000;
 
 const DIVERTED_RETRY_FAILURE = translatableMessage(
   msg("Option kept. Retry to get your words, or dismiss to discard."),

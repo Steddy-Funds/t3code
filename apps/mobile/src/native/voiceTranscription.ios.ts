@@ -64,17 +64,8 @@ async function prepareVoiceTranscription(
   void model.catch(() => {});
 
   async function ready(signal: AbortSignal) {
-    throwIfVoiceTranscriptionAborted(signal);
-    const cancelled = Promise.withResolvers<void>();
-    const cancel = () => cancelled.resolve();
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-      await Promise.race([model, cancelled.promise]);
-      throwIfVoiceTranscriptionAborted(signal);
-      return locale;
-    } finally {
-      signal.removeEventListener("abort", cancel);
-    }
+    await awaitWithAbort(model, signal);
+    return locale;
   }
   return {
     get locale() {
@@ -133,6 +124,27 @@ async function prepareLocale(
   return supportedLocale;
 }
 
+async function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  throwIfVoiceTranscriptionAborted(signal);
+  const cancelled = Promise.withResolvers<never>();
+  const cancel = () => {
+    try {
+      throwIfVoiceTranscriptionAborted(signal);
+    } catch (error) {
+      cancelled.reject(error);
+    }
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  void promise.catch(() => {});
+  try {
+    const result = await Promise.race([promise, cancelled.promise]);
+    throwIfVoiceTranscriptionAborted(signal);
+    return result;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 async function transcribeVoiceRecording(
   native: AppleSpeechModule,
   uri: string,
@@ -140,10 +152,7 @@ async function transcribeVoiceRecording(
   { signal }: VoiceTranscriptionOptions,
 ): Promise<string> {
   try {
-    throwIfVoiceTranscriptionAborted(signal);
-    const text = await native.transcribeWithAppleSpeech(uri, locale);
-    throwIfVoiceTranscriptionAborted(signal);
-    return text;
+    return await awaitWithAbort(native.transcribeWithAppleSpeech(uri, locale), signal);
   } catch (error) {
     throwIfVoiceTranscriptionAborted(signal);
     throw wrapError("transcription-failed", msg("Voice transcription failed."), error);

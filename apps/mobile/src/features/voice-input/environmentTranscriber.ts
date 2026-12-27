@@ -27,22 +27,36 @@ export function createEnvironmentTranscriber(input: {
     async prepare({ signal }) {
       check(signal);
       let locale = "auto";
-      const ready = input.prepare(signal).then((resolved) => {
-        check(signal);
-        locale = resolved;
-      });
-      void ready.catch(() => {});
+      let ready: Promise<void> | null = null;
+      const ensureReady = (prepareSignal: AbortSignal) => {
+        if (!ready) {
+          const pending = input.prepare(prepareSignal).then(
+            (resolved) => {
+              check(prepareSignal);
+              locale = resolved;
+            },
+            (error) => {
+              if (ready === pending) ready = null;
+              throw error;
+            },
+          );
+          void pending.catch(() => {});
+          ready = pending;
+        }
+        return ready;
+      };
+      ensureReady(signal);
       return {
         get locale() {
           return locale;
         },
         async start(_uri, { signal }) {
-          await ready;
+          await ensureReady(signal);
           check(signal);
           return null;
         },
         async transcribe(uri, { signal }) {
-          await ready;
+          await ensureReady(signal);
           check(signal);
           const decoded = await input.decode(uri);
           check(signal);

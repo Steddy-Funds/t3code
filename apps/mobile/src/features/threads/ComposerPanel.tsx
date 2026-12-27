@@ -1,11 +1,22 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
-  resolveComposerPanel,
+  type ComposerPanelDraft,
+  composerPanelFillFor,
+  type ComposerPanelKey,
   type ComposerPanelProps,
+  pickComposerPanelFill,
+  rememberedComposerPanelFillAtom,
+  resolveComposerPanel,
+  takeBackComposerPanelFill,
 } from "@t3tools/client-runtime/state/composer-panel";
 import type { AssetResource } from "@t3tools/contracts";
-import { clampComposerPanelHeight } from "@t3tools/shared/composerPanel";
+import {
+  clampComposerPanelHeight,
+  remainingComposerPanelFillChars,
+} from "@t3tools/shared/composerPanel";
 import {
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
+  htmlRenderComposerFillLimitMessage,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
 } from "@t3tools/shared/htmlRender";
@@ -17,12 +28,49 @@ import { WebView } from "react-native-webview";
 import { AppText } from "../../components/ui/AppText";
 import { uuidv4 } from "../../lib/uuid";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import {
   canLoadComposerPanel,
   composerPanelRelayDocument,
   readComposerPanelRelay,
 } from "./composerPanelRelay";
+
+export function useComposerPanelFill(
+  key: ComposerPanelKey | null,
+  draft: ComposerPanelDraft,
+  limit?: { readonly draft: string; readonly maxChars: number },
+): {
+  readonly onFill: ComposerPanelProps["onFill"];
+  readonly onRefused: () => void;
+  readonly refused: boolean;
+  readonly maxFillChars: number | undefined;
+} {
+  const remembered = useAtomValue(rememberedComposerPanelFillAtom(key));
+  const lastPick = composerPanelFillFor(remembered, key);
+  const shownPanel = key === null ? null : JSON.stringify(key);
+  const [refusedPanel, setRefusedPanel] = useState<string | null>(null);
+  const maxFillChars =
+    limit !== undefined
+      ? remainingComposerPanelFillChars(limit.draft, lastPick, limit.maxChars)
+      : undefined;
+
+  return {
+    onFill: (rawFill, pick) => {
+      if (key === null) return false;
+      const result = pickComposerPanelFill(appAtomRegistry, key, rawFill, draft, pick);
+      setRefusedPanel(result.picked ? null : shownPanel);
+      return result.picked;
+    },
+    onRefused: () => {
+      if (key === null) return;
+      takeBackComposerPanelFill(appAtomRegistry, key, draft);
+      setRefusedPanel(shownPanel);
+    },
+    refused: shownPanel !== null && refusedPanel === shownPanel,
+    maxFillChars,
+  };
+}
 
 function ComposerPanelFailure({ title }: { readonly title: string }) {
   return (
@@ -34,18 +82,28 @@ function ComposerPanelFailure({ title }: { readonly title: string }) {
   );
 }
 
+function postThemeScript(theme: ReturnType<typeof useHtmlRenderTheme>) {
+  return `window.t3PostTheme?.(${JSON.stringify(htmlRenderThemeMessage(theme)).replaceAll("<", "\\u003c")});true;`;
+}
+
+function postFillLimitScript(maxFillChars: number) {
+  return `window.t3PostFillLimit?.(${JSON.stringify(htmlRenderComposerFillLimitMessage(maxFillChars)).replaceAll("<", "\\u003c")});true;`;
+}
+
 function PanelPage({
   uri,
   title,
   onFill,
   onRefused,
   onFailure,
+  maxFillChars,
 }: {
   readonly uri: string;
   readonly title: string;
   readonly onFill: (text: string) => void;
   readonly onRefused?: (() => void) | undefined;
   readonly onFailure: () => void;
+  readonly maxFillChars?: number | undefined;
 }) {
   const theme = useHtmlRenderTheme();
   const webViewRef = useRef<WebView<object>>(null);
@@ -56,14 +114,18 @@ function PanelPage({
       secret,
       title,
       theme.appearance,
+      maxFillChars,
     ),
   }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the sandboxed WebView relay
   useEffect(() => {
-    webViewRef.current?.injectJavaScript(
-      `window.t3PostTheme?.(${JSON.stringify(htmlRenderThemeMessage(theme)).replaceAll("<", "\\u003c")});true;`,
-    );
+    webViewRef.current?.injectJavaScript(postThemeScript(theme));
   }, [theme]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the remaining reply character budget into the sandboxed WebView relay
+  useEffect(() => {
+    if (maxFillChars === undefined) return;
+    webViewRef.current?.injectJavaScript(postFillLimitScript(maxFillChars));
+  }, [maxFillChars]);
   return (
     <WebView<object>
       ref={webViewRef}
@@ -80,6 +142,12 @@ function PanelPage({
       bounces={false}
       overScrollMode="never"
       style={{ flex: 1, backgroundColor: "transparent" }}
+      onLoadEnd={() => {
+        webViewRef.current?.injectJavaScript(postThemeScript(theme));
+        if (maxFillChars !== undefined) {
+          webViewRef.current?.injectJavaScript(postFillLimitScript(maxFillChars));
+        }
+      }}
       onError={onFailure}
       onHttpError={onFailure}
       onContentProcessDidTerminate={onFailure}
@@ -101,6 +169,7 @@ function ComposerPanelBody({
   onFill,
   onRefused,
   refused,
+  maxFillChars,
 }: ComposerPanelProps & { readonly resource: AssetResource }) {
   const asset = useAssetUrlState(environmentId, resource);
   const refresh = useRefreshAssetUrl(environmentId, resource);
@@ -165,6 +234,7 @@ function ComposerPanelBody({
             onFill={onFill}
             onRefused={onRefused}
             onFailure={onFailure}
+            maxFillChars={maxFillChars}
           />
         ) : null}
       </View>

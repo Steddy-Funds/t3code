@@ -12,6 +12,7 @@ type RootParams = ReactNavigation.RootParamList;
 
 /** A page the workspace's detail column shows on its own: what a list row selects. */
 export type WorkspaceDetail =
+  | { readonly name: "Mail"; readonly params: RootParams["Mail"] }
   | { readonly name: "Thread"; readonly params: RootParams["Thread"] }
   | { readonly name: "PullRequest"; readonly params: RootParams["PullRequest"] }
   | { readonly name: "Issue"; readonly params: RootParams["Issue"] };
@@ -41,6 +42,7 @@ export function selectWorkspaceDetail(
 }
 
 const IDENTITY = {
+  Mail: ["environmentId", "mailId"],
   Thread: ["environmentId", "threadId"],
   PullRequest: ["environmentId", "projectId", "repository", "number", "host"],
   Issue: ["environmentId", "projectId", "tracker", "host", "scope", "issueKey"],
@@ -135,7 +137,12 @@ export function workspaceDetailLinkAction(
   const pages = state.routes.filter((route) => route.name !== "Home");
   const [page] = pages;
   if (pages.length !== 1 || !page || page.state) return undefined;
-  if (page.name !== "Thread" && page.name !== "PullRequest" && page.name !== "Issue")
+  if (
+    page.name !== "Mail" &&
+    page.name !== "Thread" &&
+    page.name !== "PullRequest" &&
+    page.name !== "Issue"
+  )
     return undefined;
   return selectWorkspaceDetail({ name: page.name, params: page.params } as WorkspaceDetail);
 }

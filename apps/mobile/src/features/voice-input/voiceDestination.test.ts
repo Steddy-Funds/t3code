@@ -1,10 +1,32 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
+import {
+  VoiceInputController,
+  resetVoiceInputGlobalsForTests,
+} from "../../../../../packages/client-runtime/src/voice-input/controller";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { transcribeFireAudio } from "../fire-and-forget/fireTranscriber";
 import { chooseVoiceDestination, voiceGrantAtom, voiceRouteAtom } from "./voiceDestination";
 import { readVoiceGrant } from "./voiceGrantStorage";
+
+type MockPresentation = {
+  readonly connection: { readonly phase: string };
+  readonly serverConfig: {
+    readonly environment: {
+      readonly capabilities: {
+        readonly voiceTranscription: boolean;
+        readonly cloudVoiceTranscription: boolean;
+      };
+    };
+  };
+};
+type MockPrepared = Option.Option<{
+  readonly environmentId: string;
+  readonly httpBaseUrl: string;
+  readonly httpAuthorization: { readonly _tag: "Bearer"; readonly token: string };
+}>;
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn<() => Promise<string | null>>(async () => null),
@@ -13,6 +35,8 @@ const mocks = vi.hoisted(() => ({
   markerWrite: vi.fn<(id: string) => void>(),
   probe: vi.fn(),
   fetch: vi.fn<typeof fetch>(),
+  presentationAtoms: new Map<string, Atom.Writable<MockPresentation>>(),
+  preparedAtoms: new Map<string, Atom.Writable<MockPrepared>>(),
 }));
 vi.mock("expo", () => ({
   requireOptionalNativeModule: () => ({ decodeRecording: async () => new Uint8Array([0, 0]) }),
@@ -50,7 +74,9 @@ vi.mock("../../state/presentation", () => ({
   environmentPresentations: {
     presentationAtom: Atom.family((id: string) => {
       mocks.probe(id);
-      return Atom.make({
+      const existing = mocks.presentationAtoms.get(id);
+      if (existing) return existing;
+      const created = Atom.make<MockPresentation>({
         connection: { phase: id === "offline" ? "offline" : "connected" },
         serverConfig: {
           environment: {
@@ -58,22 +84,28 @@ vi.mock("../../state/presentation", () => ({
           },
         },
       });
+      mocks.presentationAtoms.set(id, created);
+      return created;
     }),
   },
 }));
 vi.mock("../../state/session", async () => {
-  const Option = await import("effect/Option");
+  const OptionMod = await import("effect/Option");
   return {
     environmentSession: {
-      preparedConnectionValueAtom: Atom.family((environmentId: string) =>
-        Atom.make(
-          Option.some({
+      preparedConnectionValueAtom: Atom.family((environmentId: string) => {
+        const existing = mocks.preparedAtoms.get(environmentId);
+        if (existing) return existing;
+        const created = Atom.make<MockPrepared>(
+          OptionMod.some({
             environmentId,
             httpBaseUrl: `https://${environmentId}.test`,
-            httpAuthorization: { _tag: "Bearer", token: "fixture" },
+            httpAuthorization: { _tag: "Bearer" as const, token: "fixture" },
           }),
-        ),
-      ),
+        );
+        mocks.preparedAtoms.set(environmentId, created);
+        return created;
+      }),
       sessionStateAtom: Atom.family((_id: string) => Atom.make(true)),
     },
     sessionHasScope: () => true,
@@ -338,6 +370,112 @@ it("cancels a queued transcription when the Voice choice changes instead of uplo
   } finally {
     mocks.fetch.mockReset();
     mocks.probe.mockClear();
+    appAtomRegistry.reset();
+  }
+});
+
+it("keeps a recording waiting on disconnect and retries on its own machine once reconnected", async () => {
+  resetVoiceInputGlobalsForTests();
+  const host = EnvironmentId.make("reconnect-host");
+  const unmount = appAtomRegistry.mount(voiceRouteAtom);
+  const grantChanges = vi.fn();
+  const unsubGrant = appAtomRegistry.subscribe(voiceGrantAtom, grantChanges);
+  try {
+    chooseVoiceDestination(host);
+    grantChanges.mockClear();
+
+    mocks.fetch
+      .mockReset()
+      .mockResolvedValueOnce(
+        Response.json({
+          supported: true,
+          state: "ready",
+          modelId: "fixture",
+          model: "Fixture",
+          size: 1,
+          supportsStreaming: false,
+          supportsTranslation: false,
+          acceleration: "cpu",
+          modelUnloadTimeout: "never",
+          gpuDevices: [],
+          benchmarkTier: "cpu",
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ text: "reconnected words" }));
+
+    const commits: string[] = [];
+    const deleted: string[] = [];
+    const record = vi.fn();
+    const controller = new VoiceInputController({
+      recorder: {
+        uri: "file:///disconnect-retry.m4a",
+        prepareToRecordAsync: async () => {},
+        record,
+        stop: async () => {},
+      },
+      retryFailedRecording: true,
+      getTranscriber: () => appAtomRegistry.get(voiceRouteAtom)?.transcriber ?? null,
+      requestPermission: async () => ({ granted: true, canAskAgain: true }),
+      configureRecording: async () => {},
+      releaseRecording: async () => {},
+      deleteRecording: (uri) => deleted.push(uri),
+      readDraft: () => ({ ownerKey: "mail:reconnect", text: "", selection: { start: 0, end: 0 } }),
+      commitDraft: (text) => commits.push(text),
+      onStateChange: () => {},
+    });
+
+    await controller.start();
+    const presentationAtom = mocks.presentationAtoms.get(host)!;
+    const preparedAtom = mocks.preparedAtoms.get(host)!;
+    appAtomRegistry.set(presentationAtom, {
+      connection: { phase: "offline" },
+      serverConfig: {
+        environment: { capabilities: { voiceTranscription: true, cloudVoiceTranscription: true } },
+      },
+    });
+    expect(grantChanges).not.toHaveBeenCalled();
+    expect(appAtomRegistry.get(voiceRouteAtom)).toEqual({ transcriber: null });
+
+    await controller.stop();
+    expect(controller.currentState).toMatchObject({
+      phase: "error",
+      errorCode: "transcription-failed",
+      error: "Lost the connection to the transcription machine. Retry when it reconnects.",
+    });
+    expect(controller.hasRecordingToRetry).toBe(true);
+    expect(deleted).toEqual([]);
+
+    appAtomRegistry.set(
+      preparedAtom,
+      Option.some({
+        environmentId: host,
+        httpBaseUrl: "https://reconnect-host.test",
+        httpAuthorization: { _tag: "Bearer", token: "fresh-token" },
+      }),
+    );
+    appAtomRegistry.set(presentationAtom, {
+      connection: { phase: "connected" },
+      serverConfig: {
+        environment: { capabilities: { voiceTranscription: true, cloudVoiceTranscription: true } },
+      },
+    });
+    expect(grantChanges).not.toHaveBeenCalled();
+
+    await controller.start();
+    expect(record).toHaveBeenCalledOnce();
+    expect(commits).toEqual(["reconnected words"]);
+    expect(deleted).toEqual(["file:///disconnect-retry.m4a"]);
+    expect(mocks.fetch.mock.calls.map(([url]) => new URL(String(url)).hostname)).toEqual([
+      "reconnect-host.test",
+      "reconnect-host.test",
+    ]);
+  } finally {
+    unsubGrant();
+    unmount();
+    mocks.fetch.mockReset();
+    mocks.probe.mockClear();
+    mocks.presentationAtoms.clear();
+    mocks.preparedAtoms.clear();
     appAtomRegistry.reset();
   }
 });

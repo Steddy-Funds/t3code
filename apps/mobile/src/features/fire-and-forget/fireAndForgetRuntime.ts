@@ -1,42 +1,39 @@
-import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import {
-  isAtomCommandInterrupted,
+  isAtomCommandOutcomeUnknown,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  AuthOrchestrationOperateScope,
-  CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
-  MessageId,
-  ThreadId,
   type EnvironmentId,
+  type FireInput,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { getMessages, msg } from "gt-react-native";
 import { AppState } from "react-native";
 
 import { buildModelOptions, resolveNewTaskModelSelection } from "../../lib/modelOptions";
+import { SerializedAsyncQueue } from "../../lib/serialized-async-queue";
 import { uuidv4 } from "../../lib/uuid";
 import { addFireQueueChangedListener } from "../../native/appIntents";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { projectEnvironment } from "../../state/projects";
 import { environmentServerConfigsAtom } from "../../state/server";
-import { readEnvironmentScope } from "../../state/session";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
-import { environmentThreadShells } from "../../state/threads";
-import { workspaceConnections } from "../../state/workspace";
-import {
-  latestThreadEnvironmentIds,
-  promptLinkScratchEnvironmentId,
-} from "../prompt-links/prompt-link-model";
 import { voiceRouteAtom } from "../voice-input/voiceDestination";
-import { sortFireQueueItems, type FireQueueItem } from "./fireQueueModel";
+import { fireTargetsAtom, pickFireTarget, sendFire } from "./fireEnvironment";
+import {
+  fireSubmission,
+  fireQueueFailure,
+  sortFireQueueItems,
+  type FireQueueItem,
+  type FireQueueTarget,
+} from "./fireQueueModel";
 import {
   getFireAudioUri,
   loadFireQueueItems,
-  persistFireAudioFile,
+  saveFireRecording,
   removeFireQueueItem,
   saveFireQueueItem,
 } from "./fireQueueStore";
@@ -97,26 +94,7 @@ export function closeFireVoiceRecorder(): void {
   appAtomRegistry.set(fireRecorderOpenAtom, false);
 }
 
-export function pickFireTargetEnvironmentId(): EnvironmentId | null {
-  const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
-  const scratchEnvs = appAtomRegistry
-    .get(workspaceConnections.environmentsAtom)
-    .filter(
-      (environment) =>
-        environment.connectionState === "connected" &&
-        readEnvironmentScope(environment.environmentId, AuthOrchestrationOperateScope) &&
-        availableScratchWorkspaceRoot(
-          environment.connectionState,
-          serverConfigs.get(environment.environmentId),
-        ) !== null,
-    )
-    .map((environment) => environment.environmentId);
-  if (scratchEnvs.length === 0) return null;
-  return promptLinkScratchEnvironmentId(
-    latestThreadEnvironmentIds(appAtomRegistry.get(environmentThreadShells.threadShellsAtom)),
-    scratchEnvs,
-  );
-}
+const queueFiles = new SerializedAsyncQueue();
 
 function updateItemInAtom(updated: FireQueueItem): void {
   const current = appAtomRegistry.get(fireQueueItemsAtom);
@@ -134,22 +112,31 @@ function removeItemFromAtom(id: string): void {
   );
 }
 
-export async function reloadFireQueueFromDisk(): Promise<ReadonlyArray<FireQueueItem>> {
-  const diskItems = await loadFireQueueItems();
-  const current = appAtomRegistry.get(fireQueueItemsAtom);
-  const activeStatuses = new Map(
-    current
-      .filter((item) => item.status === "transcribing" || item.status === "sending")
-      .map((item) => [item.id, item.status] as const),
-  );
-  const merged = sortFireQueueItems(
-    diskItems.map((item) => {
-      const liveStatus = activeStatuses.get(item.id);
-      return liveStatus ? { ...item, status: liveStatus } : item;
-    }),
-  );
-  appAtomRegistry.set(fireQueueItemsAtom, merged);
-  return merged;
+function saveItem(item: FireQueueItem) {
+  return queueFiles.run(async () => {
+    await saveFireQueueItem(item);
+    updateItemInAtom(item);
+  });
+}
+
+function removeItem(item: FireQueueItem) {
+  return queueFiles.run(async () => {
+    await removeFireQueueItem(item);
+    removeItemFromAtom(item.id);
+  });
+}
+
+export function reloadFireQueueFromDisk(): Promise<ReadonlyArray<FireQueueItem>> {
+  return queueFiles.run(async () => {
+    const diskItems = await loadFireQueueItems();
+    const liveItems = appAtomRegistry.get(fireQueueItemsAtom);
+    const known = new Set(liveItems.map((item) => item.id));
+    const added = diskItems.filter((item) => !known.has(item.id));
+    if (added.length === 0) return liveItems;
+    const merged = sortFireQueueItems([...liveItems, ...added]);
+    appAtomRegistry.set(fireQueueItemsAtom, merged);
+    return merged;
+  });
 }
 
 export async function enqueueFireVoiceNote(input: {
@@ -157,8 +144,7 @@ export async function enqueueFireVoiceNote(input: {
   readonly durationMs: number;
 }): Promise<FireQueueItem> {
   const id = uuidv4();
-  const audioFileName = await persistFireAudioFile(id, input.recordingUri);
-  const item: FireQueueItem = {
+  const recording: FireQueueItem = {
     id,
     commandId: `fire:${id}`,
     threadId: uuidv4(),
@@ -166,12 +152,14 @@ export async function enqueueFireVoiceNote(input: {
     firedAt: new Date().toISOString(),
     source: "voice-note",
     status: "pending",
-    audioFileName,
     durationMs: input.durationMs,
   };
-  await saveFireQueueItem(item);
-  updateItemInAtom(item);
-  const online = pickFireTargetEnvironmentId() !== null;
+  const item = await queueFiles.run(async () => {
+    const saved = await saveFireRecording(recording, input.recordingUri);
+    updateItemInAtom(saved);
+    return saved;
+  });
+  const online = pickFireTarget() !== null;
   const m = await getMessages();
   showFireToast({
     message: online ? m(msg("Voice note queued")) : m(msg("Saved voice note offline")),
@@ -198,139 +186,63 @@ export async function enqueueFireTextNote(text: string): Promise<FireQueueItem |
     status: "pending",
     text: trimmed,
   };
-  await saveFireQueueItem(item);
-  updateItemInAtom(item);
-  const online = pickFireTargetEnvironmentId() !== null;
+  await saveItem(item);
+  const online = pickFireTarget() !== null;
   const m = await getMessages();
   showFireToast({
     message: online ? m(msg("Sending note")) : m(msg("Saved note offline")),
-    description: online
-      ? m(msg("Starting a new task in the background."))
-      : m(msg("Stored on device. Will send when back online.")),
+    description: online ? undefined : m(msg("Stored on device. Will send when back online.")),
     tone: online ? "default" : "warning",
   });
   void drainFireQueue();
   return item;
 }
 
+function queuedItem(id: string) {
+  return appAtomRegistry.get(fireQueueItemsAtom).find((item) => item.id === id);
+}
+
 export async function retryFireQueueItem(id: string): Promise<void> {
-  const existing = appAtomRegistry.get(fireQueueItemsAtom).find((item) => item.id === id);
-  if (!existing) return;
-  const reset: FireQueueItem = {
-    ...existing,
-    status: "pending",
-    error: undefined,
-  };
-  await saveFireQueueItem(reset);
-  updateItemInAtom(reset);
-  void drainFireQueue();
+  await queueFiles.run(async () => {
+    const item = queuedItem(id);
+    if (item?.status !== "failed") return;
+    const reset: FireQueueItem = { ...item, status: "pending", error: undefined };
+    await saveFireQueueItem(reset);
+    updateItemInAtom(reset);
+  });
+  await drainFireQueue();
+}
+
+export function canDeleteFireItem(item: FireQueueItem) {
+  return item.status === "failed" || (item.status === "pending" && !item.target);
 }
 
 export async function deleteFireQueueItem(id: string): Promise<void> {
-  const existing = appAtomRegistry.get(fireQueueItemsAtom).find((item) => item.id === id);
-  removeItemFromAtom(id);
-  if (existing) {
-    await removeFireQueueItem(existing);
-  }
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim().length > 0) return error.message;
-  return String(error);
-}
-
-async function processSingleItem(
-  item: FireQueueItem,
-  environmentId: EnvironmentId,
-): Promise<boolean> {
-  const m = await getMessages();
-  let working = item;
-
-  // Step 1: transcribe high-quality audio with the best available speech model.
-  if (!working.text && working.audioFileName) {
-    const audioUri = await getFireAudioUri(working.audioFileName);
-    if (!audioUri) {
-      const failed: FireQueueItem = {
-        ...working,
-        status: "failed",
-        error: m(msg("Audio file is missing on device.")),
-      };
-      await saveFireQueueItem(failed);
-      updateItemInAtom(failed);
-      return true;
-    }
-
-    updateItemInAtom({ ...working, status: "transcribing", error: undefined });
+  await queueFiles.run(async () => {
+    const item = queuedItem(id);
+    if (!item || !canDeleteFireItem(item)) return;
+    removeItemFromAtom(id);
     try {
-      const transcribed = await transcribeFireAudio(audioUri, environmentId);
-      if (transcribed.text.length === 0) {
-        const failed: FireQueueItem = {
-          ...working,
-          status: "failed",
-          error: m(msg("No speech detected in recording.")),
-        };
-        await saveFireQueueItem(failed);
-        updateItemInAtom(failed);
-        return true;
-      }
-      working = {
-        ...working,
-        text: transcribed.text,
-        transcriptionModel: transcribed.modelLabel,
-        status: "pending",
-        error: undefined,
-      };
-      await saveFireQueueItem(working);
-      updateItemInAtom(working);
+      await removeFireQueueItem(item);
     } catch (error) {
-      // If we dropped offline mid-transcription, leave pending to retry on reconnect.
-      if (pickFireTargetEnvironmentId() === null) {
-        updateItemInAtom({ ...working, status: "pending" });
-        return false;
-      }
-      const failed: FireQueueItem = {
-        ...working,
-        status: "failed",
-        error: errorMessage(error),
-      };
-      await saveFireQueueItem(failed);
-      updateItemInAtom(failed);
-      return true;
+      updateItemInAtom(item);
+      throw error;
     }
-  }
+  });
+}
 
-  const finalText = working.text?.trim() ?? "";
-  if (!finalText) {
-    await removeFireQueueItem(working);
-    removeItemFromAtom(working.id);
-    return true;
-  }
-
-  // Step 2: open scratch project on target environment and enqueue into T3's durable thread outbox.
-  updateItemInAtom({ ...working, status: "sending", error: undefined });
-  const scratchResult = await runAtomCommand(
+async function sendToScratch(environmentId: EnvironmentId, input: FireInput) {
+  const scratch = await runAtomCommand(
     appAtomRegistry,
     projectEnvironment.openScratch,
     { environmentId, input: {} },
     { reportFailure: false },
   );
-  if (scratchResult._tag === "Failure") {
-    if (isAtomCommandInterrupted(scratchResult) || pickFireTargetEnvironmentId() === null) {
-      updateItemInAtom({ ...working, status: "pending" });
-      return false;
-    }
-    const err = squashAtomCommandFailure(scratchResult);
-    const failed: FireQueueItem = {
-      ...working,
-      status: "failed",
-      error: errorMessage(err),
-    };
-    await saveFireQueueItem(failed);
-    updateItemInAtom(failed);
-    return true;
+  if (scratch._tag === "Failure") {
+    if (isAtomCommandOutcomeUnknown(scratch)) return false;
+    throw squashAtomCommandFailure(scratch);
   }
-
-  const project = scratchResult.value;
+  const project = scratch.value;
   const serverConfig = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
   const modelSelection = resolveNewTaskModelSelection({
     draftSelection: null,
@@ -338,59 +250,100 @@ async function processSingleItem(
     stickySelection: null,
     modelOptions: buildModelOptions(serverConfig, null, undefined, project.id),
   });
-
   if (!modelSelection) {
-    const failed: FireQueueItem = {
-      ...working,
-      status: "failed",
-      error: m(msg("No available model on connected environment.")),
-    };
-    await saveFireQueueItem(failed);
-    updateItemInAtom(failed);
-    return true;
+    const m = await getMessages();
+    throw new Error(m(msg("No available model on connected environment.")));
   }
 
-  const threadId = ThreadId.make(working.threadId);
-  const messageId = MessageId.make(working.messageId);
-  const commandId = CommandId.make(working.commandId);
-
-  try {
-    await enqueueThreadOutboxMessage({
-      environmentId,
-      threadId,
-      messageId,
-      commandId,
-      text: finalText,
-      attachments: [],
-      modelSelection,
-      runtimeMode: serverConfig?.settings?.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE,
-      interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-      restoreToDraft: false,
-      creation: {
-        projectId: project.id,
-        projectTitle: project.title,
-        projectCwd: project.workspaceRoot,
-        workspaceMode: "local",
-        branch: null,
-        worktreePath: null,
-      },
-      createdAt: working.firedAt,
-    });
-  } catch (error) {
-    updateItemInAtom({ ...working, status: "pending" });
-    console.warn("[fire-and-forget] failed to hand item to thread outbox", error);
-    return false;
-  }
-
-  await removeFireQueueItem(working);
-  removeItemFromAtom(working.id);
-  showFireToast({
-    message: m(msg("Sent to Akiva Bot")),
-    description: finalText.length > 72 ? `${finalText.slice(0, 72)}…` : finalText,
-    deepLink: `/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`,
-    tone: "success",
+  await enqueueThreadOutboxMessage({
+    environmentId,
+    threadId: input.threadId,
+    messageId: input.messageId,
+    commandId: input.commandId,
+    text: input.text,
+    attachments: [],
+    modelSelection,
+    runtimeMode: serverConfig?.settings?.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE,
+    interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+    restoreToDraft: false,
+    creation: {
+      projectId: project.id,
+      projectTitle: project.title,
+      projectCwd: project.workspaceRoot,
+      workspaceMode: "local",
+      branch: null,
+      worktreePath: null,
+    },
+    createdAt: input.firedAt,
   });
   return true;
+}
+
+async function sendNote(target: FireQueueTarget, input: FireInput) {
+  const { environmentId } = target;
+  if (target.method === "scratch") return sendToScratch(environmentId, input);
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    sendFire,
+    { environmentId, input },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure") {
+    if (isAtomCommandOutcomeUnknown(result)) return false;
+    throw squashAtomCommandFailure(result);
+  }
+  return result.value.threadId === input.threadId;
+}
+
+async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) {
+  let working = item;
+  updateItemInAtom({ ...item, status: item.text ? "sending" : "transcribing" });
+  const m = await getMessages();
+  try {
+    if (!item.text && item.audioFileName) {
+      const audioUri = await getFireAudioUri(item.audioFileName);
+      if (!audioUri) throw new Error(m(msg("Audio file is missing on device.")));
+      const transcription = await transcribeFireAudio(audioUri, initial.environmentId);
+      working = {
+        ...item,
+        text: transcription.text,
+        transcriptionModel: transcription.modelLabel,
+      };
+    }
+    const text = working.text?.trim();
+    if (!text) throw new Error(m(msg("No speech detected in recording.")));
+    const target = pickFireTarget(working.target);
+    if (!target) {
+      await saveItem(working);
+      return;
+    }
+
+    const { sending, input } = fireSubmission(working, target, text);
+    await saveItem(sending);
+    working = sending;
+    if (!(await sendNote(target, input))) {
+      updateItemInAtom({ ...working, status: "pending" });
+      return;
+    }
+
+    await removeItem(working);
+    if (target.method === "scratch") {
+      showFireToast({
+        message: m(msg("Note queued")),
+        description: text.length > 72 ? `${text.slice(0, 72)}…` : text,
+        deepLink: `/threads/${encodeURIComponent(target.environmentId)}/${encodeURIComponent(input.threadId)}`,
+      });
+    }
+  } catch (error) {
+    const failed = fireQueueFailure(
+      working,
+      error,
+      pickFireTarget(working.target ?? initial) !== null,
+      m,
+    );
+    if (failed.status === "pending") updateItemInAtom(failed);
+    else await saveItem(failed).catch(() => updateItemInAtom(failed));
+  }
 }
 
 export async function drainFireQueue(): Promise<void> {
@@ -402,16 +355,11 @@ export async function drainFireQueue(): Promise<void> {
   try {
     do {
       drainRequested = false;
-      const items = appAtomRegistry.get(fireQueueItemsAtom);
-      const pending = items.filter((item) => item.status === "pending");
-      if (pending.length === 0) break;
-      const environmentId = pickFireTargetEnvironmentId();
-      if (environmentId === null) break;
-      for (const item of pending) {
-        const currentEnvId = pickFireTargetEnvironmentId();
-        if (currentEnvId === null) break;
-        const shouldContinue = await processSingleItem(item, currentEnvId);
-        if (!shouldContinue) break;
+      for (const { id } of appAtomRegistry.get(fireQueueItemsAtom)) {
+        const item = queuedItem(id);
+        if (item?.status !== "pending") continue;
+        const target = pickFireTarget(item.target);
+        if (target) await processSingleItem(item, target);
       }
     } while (drainRequested);
   } finally {
@@ -434,10 +382,7 @@ export function installFireAndForgetRuntime(): () => void {
   const appStateSub = AppState.addEventListener("change", (state) => {
     if (state === "active") syncAndDrain();
   });
-  const unsubEnvs = appAtomRegistry.subscribe(workspaceConnections.environmentsAtom, () => {
-    void drainFireQueue();
-  });
-  const unsubConfigs = appAtomRegistry.subscribe(environmentServerConfigsAtom, () => {
+  const unsubTargets = appAtomRegistry.subscribe(fireTargetsAtom, () => {
     void drainFireQueue();
   });
   const unsubVoice = appAtomRegistry.subscribe(voiceRouteAtom, () => {
@@ -447,8 +392,7 @@ export function installFireAndForgetRuntime(): () => void {
   return () => {
     removeNativeListener();
     appStateSub.remove();
-    unsubEnvs();
-    unsubConfigs();
+    unsubTargets();
     unsubVoice();
   };
 }

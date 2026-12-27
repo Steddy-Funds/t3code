@@ -50,11 +50,7 @@ export async function removeFireQueueItem(
 ): Promise<void> {
   const { File } = await import("expo-file-system");
   const queueFile = new File(await getQueueDirectory(), itemFileName(item.id));
-  if (queueFile.exists) {
-    try {
-      queueFile.delete();
-    } catch {}
-  }
+  if (queueFile.exists) queueFile.delete();
   if (item.audioFileName) {
     const audioFile = new File(await getAudioDirectory(), item.audioFileName);
     if (audioFile.exists) {
@@ -65,23 +61,30 @@ export async function removeFireQueueItem(
   }
 }
 
-export async function persistFireAudioFile(id: string, sourceUri: string): Promise<string> {
+export async function saveFireRecording(
+  item: FireQueueItem,
+  sourceUri: string,
+): Promise<FireQueueItem> {
   const { File } = await import("expo-file-system");
   const extensionMatch = /\.([a-zA-Z0-9]{1,8})(?:$|\?)/.exec(sourceUri);
   const extension = extensionMatch?.[1]?.toLowerCase() ?? "m4a";
-  const fileName = `${encodeURIComponent(id)}.${extension}`;
+  const fileName = `${encodeURIComponent(item.id)}.${extension}`;
   const destination = new File(await getAudioDirectory(), fileName);
   const source = new File(sourceUri);
-  if (destination.exists) {
+  const saved = { ...item, audioFileName: fileName };
+  try {
+    await source.copy(destination);
+    await saveFireQueueItem(saved);
+  } catch (error) {
     try {
-      destination.delete();
+      if (destination.exists) destination.delete();
     } catch {}
+    throw error;
   }
-  source.copy(destination);
   try {
     source.delete();
   } catch {}
-  return fileName;
+  return saved;
 }
 
 export async function getFireAudioUri(audioFileName: string): Promise<string | null> {

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AudioModule, RecordingPresets } from "expo-audio";
 import { File } from "expo-file-system";
 import * as Haptics from "expo-haptics";
-import { useGT } from "gt-react-native";
+import { part, plural, useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AppState, Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { Toast } from "../../components/ui/Toast";
 import {
@@ -18,6 +19,7 @@ import {
   releaseAudioSession,
 } from "../../lib/audioSession";
 import {
+  canDeleteFireItem,
   closeFireVoiceRecorder,
   deleteFireQueueItem,
   dismissFireToast,
@@ -27,9 +29,9 @@ import {
   fireRecorderOpenAtom,
   fireToastAtom,
   openFireVoiceRecorder,
-  pickFireTargetEnvironmentId,
   retryFireQueueItem,
 } from "./fireAndForgetRuntime";
+import { fireTargetsAtom } from "./fireEnvironment";
 import { formatFireDuration, type FireQueueItem } from "./fireQueueModel";
 
 const { ios: IOS_RECORDING_OPTIONS, android: ANDROID_RECORDING_OPTIONS } =
@@ -149,12 +151,20 @@ function FireVoiceRecorderModal() {
   );
   const [errorText, setErrorText] = useState<string | null>(null);
   const [typedText, setTypedText] = useState("");
-  const isOnline = pickFireTargetEnvironmentId() !== null;
+  const isOnline = useAtomValue(
+    fireTargetsAtom,
+    ({ ready, targets, preferred }) =>
+      ready && targets.some(({ environmentId }) => !preferred || environmentId === preferred),
+  );
 
   const recorderRef = useRef<InstanceType<typeof AudioModule.AudioRecorder> | null>(null);
   const audioTokenRef = useRef<ReturnType<typeof acquireAudioSession> | null>(null);
   const startedAtRef = useRef<number>(0);
   const finalizedRef = useRef(false);
+  const [unsaved, setUnsaved] = useState<{
+    readonly recordingUri: string;
+    readonly durationMs: number;
+  } | null>(null);
 
   async function releaseResources(deleteTempFile: boolean) {
     const recorder = recorderRef.current;
@@ -168,13 +178,23 @@ function FireVoiceRecorderModal() {
     if (finalizedRef.current) return;
     finalizedRef.current = true;
     setPhase("saving");
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     const { uri, durationMs } = await releaseResources(false);
-    closeFireVoiceRecorder();
-    if (uri) {
-      await enqueueFireVoiceNote({ recordingUri: uri, durationMs }).catch((error: unknown) => {
-        console.warn("[fire-and-forget] failed to save voice note", error);
-      });
+    const recording = unsaved ?? (uri ? { recordingUri: uri, durationMs } : null);
+    if (!recording) {
+      finalizedRef.current = false;
+      setErrorText(gt`Could not read the recording.`);
+      setPhase("error");
+      return;
+    }
+    try {
+      await enqueueFireVoiceNote(recording);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      closeFireVoiceRecorder();
+    } catch {
+      finalizedRef.current = false;
+      setUnsaved(recording);
+      setErrorText(gt`Could not save the recording on this device.`);
+      setPhase("error");
     }
   }
 
@@ -182,6 +202,11 @@ function FireVoiceRecorderModal() {
     if (finalizedRef.current) return;
     finalizedRef.current = true;
     await releaseResources(true);
+    if (unsaved) {
+      try {
+        new File(unsaved.recordingUri).delete();
+      } catch {}
+    }
     closeFireVoiceRecorder();
   }
 
@@ -191,9 +216,13 @@ function FireVoiceRecorderModal() {
     if (!trimmed) return;
     finalizedRef.current = true;
     await releaseResources(true);
-    setTypedText("");
-    closeFireVoiceRecorder();
-    await enqueueFireTextNote(trimmed);
+    try {
+      await enqueueFireTextNote(trimmed);
+      closeFireVoiceRecorder();
+    } catch {
+      finalizedRef.current = false;
+      Dialog.alert(gt`Could not save the note on this device.`);
+    }
   }
 
   async function switchToTyping() {
@@ -313,11 +342,15 @@ function FireVoiceRecorderModal() {
             <View className="mt-4 gap-3">
               <AppText className="text-sm text-danger-foreground">{errorText}</AppText>
               <View className="flex-row items-center justify-between gap-3">
-                <Button label={gt`Close`} tone="secondary" onPress={() => void handleCancel()} />
                 <Button
-                  label={gt`Type note`}
+                  label={unsaved ? gt`Discard` : gt`Close`}
+                  tone="secondary"
+                  onPress={() => void handleCancel()}
+                />
+                <Button
+                  label={unsaved ? gt`Retry` : gt`Type note`}
                   tone="primary"
-                  onPress={() => void switchToTyping()}
+                  onPress={() => (unsaved ? void handleSaveRecording() : void switchToTyping())}
                 />
               </View>
             </View>
@@ -381,7 +414,7 @@ function FireQueueSheetModal(props: {
 }) {
   const gt = useGT();
   const insets = useSafeAreaInsets();
-  const isOnline = pickFireTargetEnvironmentId() !== null;
+  const { targets, preferred, ready } = useAtomValue(fireTargetsAtom);
 
   return (
     <Modal visible={props.visible} transparent animationType="slide" onRequestClose={props.onClose}>
@@ -391,16 +424,9 @@ function FireQueueSheetModal(props: {
           style={{ paddingBottom: Math.max(insets.bottom, 16) + 12 }}
         >
           <View className="mb-3 flex-row items-center justify-between">
-            <View>
-              <AppText className="font-t3-bold text-lg text-foreground">
-                {gt`Pending fire-and-forget`}
-              </AppText>
-              <AppText className="text-xs text-foreground-muted">
-                {isOnline
-                  ? gt`Connected · sending automatically`
-                  : gt`Offline · saved on device until connected`}
-              </AppText>
-            </View>
+            <AppText className="flex-1 font-t3-bold text-lg text-foreground">
+              {gt`Pending fire-and-forget`}
+            </AppText>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt`Close pending notes`}
@@ -412,66 +438,88 @@ function FireQueueSheetModal(props: {
           </View>
 
           <ScrollView className="max-h-[380px]" contentContainerClassName="gap-2.5 pb-4">
-            {props.items.map((item) => (
-              <View key={item.id} className="rounded-2xl border border-border bg-screen p-3.5">
-                <View className="flex-row items-center justify-between gap-2">
-                  <View className="flex-row items-center gap-2">
-                    <SymbolView
-                      name={item.audioFileName ? "waveform" : "arrow.up.circle"}
-                      size={14}
-                      tintColorClassName="accent-primary"
-                    />
-                    <AppText className="font-t3-medium text-xs text-foreground-muted">
-                      {item.audioFileName
-                        ? gt`Voice note · ${formatFireDuration(item.durationMs)}`
-                        : item.source === "siri"
-                          ? gt`Siri note`
-                          : gt`Note`}
+            {props.items.map((item) => {
+              const online = item.target
+                ? targets.some(
+                    (target) =>
+                      target.environmentId === item.target?.environmentId &&
+                      target.method === item.target.method,
+                  )
+                : ready &&
+                  targets.some(({ environmentId }) => !preferred || environmentId === preferred);
+              return (
+                <View key={item.id} className="rounded-2xl border border-border bg-screen p-3.5">
+                  <View className="flex-row items-center justify-between gap-2">
+                    <View className="flex-row items-center gap-2">
+                      <SymbolView
+                        name={item.audioFileName ? "waveform" : "arrow.up.circle"}
+                        size={14}
+                        tintColorClassName="accent-primary"
+                      />
+                      <AppText className="font-t3-medium text-xs text-foreground-muted">
+                        {item.audioFileName
+                          ? gt`Voice note · ${{ duration: formatFireDuration(item.durationMs) }}`
+                          : item.source === "siri"
+                            ? gt`Siri note`
+                            : gt`Note`}
+                      </AppText>
+                    </View>
+                    <AppText className="text-xs text-foreground-muted">
+                      {item.status === "transcribing"
+                        ? gt`Transcribing…`
+                        : item.status === "sending"
+                          ? gt`Sending…`
+                          : item.status === "failed"
+                            ? gt`Failed`
+                            : item.target
+                              ? gt`Awaiting confirmation`
+                              : online
+                                ? gt`Queued`
+                                : gt`Saved offline`}
                     </AppText>
                   </View>
-                  <AppText className="text-xs text-foreground-muted">
-                    {item.status === "transcribing"
-                      ? gt`Transcribing…`
-                      : item.status === "sending"
-                        ? gt`Sending…`
-                        : item.status === "failed"
-                          ? gt`Failed`
-                          : isOnline
-                            ? gt`Queued`
-                            : gt`Saved offline`}
-                  </AppText>
-                </View>
 
-                {item.text ? (
-                  <AppText className="mt-1.5 text-sm text-foreground" numberOfLines={3}>
-                    {item.text}
-                  </AppText>
-                ) : null}
-
-                {item.error ? (
-                  <AppText className="mt-1 text-xs text-danger-foreground" numberOfLines={2}>
-                    {item.error}
-                  </AppText>
-                ) : null}
-
-                <View className="mt-2.5 flex-row items-center justify-end gap-2">
-                  {item.status === "failed" || item.status === "pending" ? (
-                    <Button
-                      label={gt`Retry`}
-                      size="compact"
-                      tone="secondary"
-                      onPress={() => void retryFireQueueItem(item.id)}
-                    />
+                  {item.text ? (
+                    <AppText className="mt-1.5 text-sm text-foreground" numberOfLines={3}>
+                      {item.text}
+                    </AppText>
                   ) : null}
-                  <Button
-                    label={gt`Delete`}
-                    size="compact"
-                    tone="danger"
-                    onPress={() => void deleteFireQueueItem(item.id)}
-                  />
+
+                  {item.error ? (
+                    <AppText className="mt-1 text-sm text-danger-foreground">{item.error}</AppText>
+                  ) : null}
+
+                  {item.status === "failed" || item.status === "pending" ? (
+                    <View className="mt-2.5 flex-row items-center justify-end gap-2">
+                      {item.status === "failed" || online ? (
+                        <Button
+                          label={gt`Retry`}
+                          size="compact"
+                          tone="secondary"
+                          onPress={() =>
+                            void retryFireQueueItem(item.id).catch(() =>
+                              Dialog.alert(gt`Could not save the note on this device.`),
+                            )
+                          }
+                        />
+                      ) : null}
+                      {canDeleteFireItem(item) ? (
+                        <Button
+                          label={gt`Delete`}
+                          size="compact"
+                          tone="danger"
+                          onPress={() =>
+                            void deleteFireQueueItem(item.id).catch(() =>
+                              Dialog.alert(gt`Could not delete the note.`),
+                            )
+                          }
+                        />
+                      ) : null}
+                    </View>
+                  ) : null}
                 </View>
-              </View>
-            ))}
+              );
+            })}
           </ScrollView>
 
           <View className="pt-2">
@@ -500,6 +548,7 @@ export function FireAndForgetHost(props: { readonly onOpen: (deepLink: string) =
   const toast = useAtomValue(fireToastAtom);
   const [sheetOpen, setSheetOpen] = useState(false);
 
+  if (sheetOpen && items.length === 0) setSheetOpen(false);
   const busy = items.some((item) => item.status === "transcribing" || item.status === "sending");
   const failedCount = items.filter((item) => item.status === "failed").length;
   const pillLabel = busy
@@ -507,8 +556,8 @@ export function FireAndForgetHost(props: { readonly onOpen: (deepLink: string) =
       ? gt`Transcribing voice note…`
       : gt`Sending note…`
     : failedCount > 0
-      ? gt`${failedCount} failed note(s)`
-      : gt`${items.length} saved offline`;
+      ? gt`${plural({ count: failedCount }, { one: "1 failed note", other: part`${{ count: failedCount }} failed notes` })}`
+      : gt`${plural({ count: items.length }, { one: "1 pending note", other: part`${{ count: items.length }} pending notes` })}`;
 
   return (
     <>

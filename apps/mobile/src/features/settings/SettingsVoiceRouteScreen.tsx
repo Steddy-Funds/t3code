@@ -6,11 +6,12 @@ import { AsyncResult } from "effect/reactivity";
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from "expo-audio";
 import { useNavigation } from "@react-navigation/native";
 import { useState } from "react";
-import { Linking, Platform, useWindowDimensions, View } from "react-native";
+import { Linking, Platform, Pressable, useWindowDimensions, View } from "react-native";
 import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { type AppSymbolName } from "../../components/ui/AppSymbol";
+import { Menu } from "../../components/ui/Menu";
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
@@ -241,6 +242,20 @@ export function SettingsVoiceRouteScreen() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const { grant, environments, isReady, grantEnvironment } = useGrantEnvironment();
+  const fireEnvironmentId = AsyncResult.isSuccess(preferences)
+    ? (preferences.value.fireEnvironmentId ?? null)
+    : null;
+  const fireChoices = [
+    { id: "auto", title: gt`Automatic`, value: null },
+    ...environments.map(({ environmentId, label }) => ({
+      id: `env:${environmentId}`,
+      title: label,
+      value: environmentId,
+    })),
+  ];
+  const fireLabel = gt`Fire and forget`;
+  const fireSelection =
+    fireChoices.find((choice) => choice.value === fireEnvironmentId)?.title ?? gt`No longer paired`;
   // An environment whose cloud sheet is open; it may not hold the grant yet.
   const [cloudSheet, setCloudSheet] = useState<EnvironmentId | null>(null);
   // A sheet whose environment lost cloud transcription is gone, so its pending choice is too.
@@ -292,6 +307,38 @@ export function SettingsVoiceRouteScreen() {
             onValueChange={(dictationEnabled) => void savePreferences({ dictationEnabled })}
           />
         </SettingsSection>
+        {isReady &&
+        AsyncResult.isSuccess(preferences) &&
+        !preferences.waiting &&
+        (environments.length > 0 || fireEnvironmentId !== null) ? (
+          <SettingsSection>
+            <Menu
+              actions={fireChoices.map(({ id, title, value }) => ({
+                id,
+                title,
+                state: value === fireEnvironmentId ? "on" : "off",
+              }))}
+              onPressAction={({ nativeEvent }) => {
+                const choice = fireChoices.find(({ id }) => id === nativeEvent.event);
+                if (choice) void savePreferences({ fireEnvironmentId: choice.value });
+              }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`${{ label: fireLabel }}, ${{ value: fireSelection }}`}
+                className="active:opacity-70"
+              >
+                <ListRowLayout
+                  label={fireLabel}
+                  detail={fireSelection}
+                  accessory={
+                    <SymbolView name="chevron.down" size={14} tintColorClassName="accent-chevron" />
+                  }
+                />
+              </Pressable>
+            </Menu>
+          </SettingsSection>
+        ) : null}
         <SettingsSection title={gt`Transcribe on`}>
           <ListChoiceRow
             label={gt`This device`}

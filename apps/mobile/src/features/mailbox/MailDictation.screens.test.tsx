@@ -59,6 +59,7 @@ import { AudioModule } from "expo-audio";
 import * as Clipboard from "expo-clipboard";
 import { act, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Keyboard } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentCatalog } from "../../connection/catalog";
@@ -2129,5 +2130,61 @@ describe("mobile mailbox dictation", () => {
       b1.detail.id,
       b2.detail.id,
     ]);
+  });
+
+  it("keeps the fire typing card above the keyboard and dismisses only the keyboard on backdrop tap", async () => {
+    const audioModule = AudioModule as unknown as {
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+    const dismissSpy = vi.spyOn(Keyboard, "dismiss");
+    audioModule.requestRecordingPermissionsAsync = async () => ({ granted: false });
+
+    try {
+      const dom = await renderNode(<FireAndForgetHost onOpen={vi.fn()} />);
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flush();
+
+      await click(dom.querySelector('[aria-label="Type note"]'));
+      await flush();
+
+      const avoiding = dom.querySelector('[data-keyboard-avoiding="padding"]');
+      expect(avoiding).not.toBeNull();
+      const scrollCard = avoiding?.querySelector(
+        '[data-scroll-view][data-keyboard-persist-taps="handled"]',
+      );
+      expect(scrollCard).not.toBeNull();
+
+      const input = scrollCard?.querySelector(
+        'input[placeholder="Type a note to send now or when back online…"]',
+      ) as HTMLInputElement | null;
+      expect(input).not.toBeNull();
+      await typeInto(input!, "Keep this draft open");
+
+      const backdrop = avoiding?.querySelector('[data-testid="fire-recorder-backdrop"]');
+      expect(backdrop).not.toBeNull();
+      await click(backdrop!);
+      await flush();
+
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+      expect(dom.textContent).toContain("Fire and forget");
+      expect(
+        (
+          dom.querySelector(
+            'input[placeholder="Type a note to send now or when back online…"]',
+          ) as HTMLInputElement | null
+        )?.value,
+      ).toBe("Keep this draft open");
+
+      await click(dom.querySelector('[aria-label="Cancel"]'));
+      await flush();
+      expect(dom.textContent).not.toContain("Fire and forget");
+    } finally {
+      dismissSpy.mockRestore();
+      closeFireVoiceRecorder();
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+    }
   });
 });

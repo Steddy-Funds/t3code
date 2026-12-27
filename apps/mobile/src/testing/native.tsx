@@ -47,6 +47,7 @@ type HostProps = {
   readonly onPressIn?: () => void;
   readonly ref?: Ref<HTMLElement>;
   readonly selectable?: boolean;
+  readonly testID?: string;
 };
 
 const hostAttributes = (props: HostProps) => ({
@@ -65,6 +66,7 @@ const hostAttributes = (props: HostProps) => ({
     : undefined,
   "data-long-pressable": props.onLongPress ? "true" : undefined,
   "data-selectable": props.selectable ? "true" : undefined,
+  "data-testid": props.testID,
 });
 
 const content = ({ children }: HostProps) =>
@@ -163,16 +165,41 @@ export function View(props: HostProps) {
   );
 }
 
-export function ScrollView(props: HostProps & { readonly refreshControl?: ReactNode }) {
-  const { ref, onLayout, onMomentumScrollEnd, refreshControl, ...rest } = props;
+export function ScrollView(
+  props: HostProps & {
+    readonly keyboardShouldPersistTaps?: "always" | "never" | "handled" | boolean;
+    readonly refreshControl?: ReactNode;
+  },
+) {
+  const { keyboardShouldPersistTaps, ref, onLayout, onMomentumScrollEnd, refreshControl, ...rest } =
+    props;
   return (
     <div
       {...hostAttributes(rest)}
       ref={(element) => attachHostRef(element, ref, onLayout, true, onMomentumScrollEnd)}
       data-scroll-view=""
+      data-keyboard-persist-taps={
+        keyboardShouldPersistTaps === undefined ? undefined : String(keyboardShouldPersistTaps)
+      }
       data-has-layout={onLayout ? "" : undefined}
     >
       {refreshControl}
+      {content(props)}
+    </div>
+  );
+}
+
+export function KeyboardAvoidingView(
+  props: HostProps & { readonly behavior?: "height" | "position" | "padding" },
+) {
+  const { behavior, ref, onLayout, ...rest } = props;
+  return (
+    <div
+      {...hostAttributes(rest)}
+      ref={(element) => attachHostRef(element, ref, onLayout, false)}
+      data-has-layout={onLayout ? "" : undefined}
+      data-keyboard-avoiding={behavior ?? "none"}
+    >
       {content(props)}
     </div>
   );
@@ -779,7 +806,6 @@ export {
   View as GlassView,
   View as Host,
   View as HStack,
-  View as KeyboardAvoidingView,
   View as KeyboardStickyView,
   View as Picker,
   View as RNHostView,

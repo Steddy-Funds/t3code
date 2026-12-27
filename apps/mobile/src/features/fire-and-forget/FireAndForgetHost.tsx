@@ -4,7 +4,19 @@ import { File } from "expo-file-system";
 import * as Haptics from "expo-haptics";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { AppState, Modal, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import {
+  AppState,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -181,6 +193,7 @@ async function stopAndReleaseRecorder(
 function FireVoiceRecorderModal() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
   const [phase, setPhase] = useState<"starting" | "recording" | "saving" | "typing" | "error">(
     "starting",
   );
@@ -372,121 +385,153 @@ function FireVoiceRecorderModal() {
   }, []);
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={handleCancel}>
-      <View
-        className="flex-1 justify-end bg-black/55 px-4"
-        style={{ paddingBottom: Math.max(insets.bottom, 20) + 12 }}
-      >
-        <View className="rounded-3xl border border-border bg-card p-5 shadow-xl">
-          <View className="flex-row flex-wrap items-center justify-between gap-2">
-            <View className="flex-row items-center gap-2">
-              <View className="size-2.5 rounded-full bg-danger" />
-              <AppText className="font-t3-bold text-base text-foreground">
-                {phase === "typing" ? gt`Fire and forget` : gt`Voice note`}
-              </AppText>
-            </View>
-            <AppText className="font-t3-medium text-xs text-foreground-muted">
-              {status === "ready"
-                ? gt`Online · best model`
-                : status === "offline"
-                  ? gt`Offline · saving on device`
-                  : gt`Saving on device`}
-            </AppText>
-          </View>
+    <Modal
+      visible
+      transparent
+      statusBarTranslucent
+      animationType="fade"
+      onRequestClose={handleCancel}
+    >
+      <View className="flex-1 bg-black/55">
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          className="flex-1"
+        >
+          <View
+            className="flex-1 justify-end px-4"
+            style={{
+              paddingTop: Math.max(insets.top, 12) + 12,
+              paddingBottom: keyboardVisible ? 12 : Math.max(insets.bottom, 20) + 12,
+            }}
+          >
+            <Pressable
+              accessible={false}
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+              testID="fire-recorder-backdrop"
+              onPress={() => Keyboard.dismiss()}
+              style={StyleSheet.absoluteFill}
+            />
+            <View className="max-h-[88%] w-full rounded-3xl border border-border bg-card shadow-xl">
+              <ScrollView
+                bounces={false}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                className="grow-0 rounded-3xl"
+                contentContainerClassName="p-5"
+              >
+                <View className="flex-row flex-wrap items-center justify-between gap-2">
+                  <View className="flex-row items-center gap-2">
+                    <View className="size-2.5 rounded-full bg-danger" />
+                    <AppText className="font-t3-bold text-base text-foreground">
+                      {phase === "typing" ? gt`Fire and forget` : gt`Voice note`}
+                    </AppText>
+                  </View>
+                  <AppText className="font-t3-medium text-xs text-foreground-muted">
+                    {status === "ready"
+                      ? gt`Online · best model`
+                      : status === "offline"
+                        ? gt`Offline · saving on device`
+                        : gt`Saving on device`}
+                  </AppText>
+                </View>
 
-          {phase === "typing" ? (
-            <View className="mt-4 gap-3">
-              <TextInput
-                autoFocus
-                multiline
-                value={typedText}
-                onChangeText={setTypedText}
-                placeholder={gt`Type a note to send now or when back online…`}
-                placeholderTextColor="#888888"
-                className="min-h-[96px] rounded-2xl border border-border bg-screen p-3 text-base text-foreground"
-                textAlignVertical="top"
-              />
-              <View className="flex-row flex-wrap items-center justify-between gap-3">
-                <Button label={gt`Cancel`} tone="secondary" onPress={handleCancel} />
-                <Button
-                  label={saveLabel}
-                  icon="arrow.up.circle"
-                  tone="primary"
-                  disabled={typedText.trim().length === 0}
-                  onPress={() => void handleSendTyped()}
-                />
-              </View>
+                {phase === "typing" ? (
+                  <View className="mt-4 gap-3">
+                    <TextInput
+                      autoFocus
+                      multiline
+                      value={typedText}
+                      onChangeText={setTypedText}
+                      placeholder={gt`Type a note to send now or when back online…`}
+                      placeholderTextColor="#888888"
+                      className="max-h-40 min-h-[96px] rounded-2xl border border-border bg-screen p-3 text-base text-foreground"
+                      textAlignVertical="top"
+                    />
+                    <View className="flex-row flex-wrap items-center justify-between gap-3">
+                      <Button label={gt`Cancel`} tone="secondary" onPress={handleCancel} />
+                      <Button
+                        label={saveLabel}
+                        icon="arrow.up.circle"
+                        tone="primary"
+                        disabled={typedText.trim().length === 0}
+                        onPress={() => void handleSendTyped()}
+                      />
+                    </View>
+                  </View>
+                ) : phase === "error" ? (
+                  <View className="mt-4 gap-3">
+                    <AppText className="text-sm text-danger-foreground">{errorText}</AppText>
+                    <View className="flex-row flex-wrap items-center justify-between gap-3">
+                      <Button
+                        label={unsaved ? gt`Discard` : gt`Close`}
+                        tone="secondary"
+                        onPress={handleCancel}
+                      />
+                      <Button
+                        label={unsaved ? gt`Retry` : gt`Type note`}
+                        tone="primary"
+                        onPress={() => (unsaved ? void handleSaveRecording() : switchToTyping())}
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <View className="mt-5 items-center gap-4">
+                    <View className="h-14 w-full flex-row items-center justify-center gap-1.5">
+                      {METER_SLOTS.map((slot, idx) => (
+                        <View
+                          key={slot}
+                          className="w-1.5 rounded-full bg-primary"
+                          style={{ height: Math.round(8 + (bars[idx] ?? 0.16) * 44) }}
+                        />
+                      ))}
+                    </View>
+                    <AppText className="font-t3-bold text-2xl text-foreground">
+                      {formatFireDuration(elapsedMs)}
+                    </AppText>
+                    <AppText className="text-center text-xs text-foreground-muted">
+                      {phase === "saving"
+                        ? gt`Saving voice note…`
+                        : status === "ready"
+                          ? gt`The best available model transcribes your voice note.`
+                          : status === "offline"
+                            ? gt`No network needed · stored on device until you reconnect`
+                            : fireWaitReason(status, m)}
+                    </AppText>
+                    <View className="mt-2 w-full flex-row flex-wrap items-center justify-between gap-2">
+                      <Button
+                        label={gt`Cancel`}
+                        size="compact"
+                        tone="secondary"
+                        disabled={phase === "saving"}
+                        onPress={handleCancel}
+                      />
+                      <Button
+                        label={
+                          phase === "recording"
+                            ? gt`Discard and type`
+                            : gt({ context: "verb, switch to typing" })`Type`
+                        }
+                        size="compact"
+                        tone="text"
+                        disabled={phase === "saving"}
+                        onPress={switchToTyping}
+                      />
+                      <Button
+                        label={saveLabel}
+                        icon="arrow.up.circle"
+                        tone="primary"
+                        loading={phase === "saving"}
+                        disabled={phase === "starting"}
+                        onPress={() => void handleSaveRecording()}
+                      />
+                    </View>
+                  </View>
+                )}
+              </ScrollView>
             </View>
-          ) : phase === "error" ? (
-            <View className="mt-4 gap-3">
-              <AppText className="text-sm text-danger-foreground">{errorText}</AppText>
-              <View className="flex-row flex-wrap items-center justify-between gap-3">
-                <Button
-                  label={unsaved ? gt`Discard` : gt`Close`}
-                  tone="secondary"
-                  onPress={handleCancel}
-                />
-                <Button
-                  label={unsaved ? gt`Retry` : gt`Type note`}
-                  tone="primary"
-                  onPress={() => (unsaved ? void handleSaveRecording() : switchToTyping())}
-                />
-              </View>
-            </View>
-          ) : (
-            <View className="mt-5 items-center gap-4">
-              <View className="h-14 w-full flex-row items-center justify-center gap-1.5">
-                {METER_SLOTS.map((slot, idx) => (
-                  <View
-                    key={slot}
-                    className="w-1.5 rounded-full bg-primary"
-                    style={{ height: Math.round(8 + (bars[idx] ?? 0.16) * 44) }}
-                  />
-                ))}
-              </View>
-              <AppText className="font-t3-bold text-2xl text-foreground">
-                {formatFireDuration(elapsedMs)}
-              </AppText>
-              <AppText className="text-center text-xs text-foreground-muted">
-                {phase === "saving"
-                  ? gt`Saving voice note…`
-                  : status === "ready"
-                    ? gt`The best available model transcribes your voice note.`
-                    : status === "offline"
-                      ? gt`No network needed · stored on device until you reconnect`
-                      : fireWaitReason(status, m)}
-              </AppText>
-              <View className="mt-2 w-full flex-row flex-wrap items-center justify-between gap-2">
-                <Button
-                  label={gt`Cancel`}
-                  size="compact"
-                  tone="secondary"
-                  disabled={phase === "saving"}
-                  onPress={handleCancel}
-                />
-                <Button
-                  label={
-                    phase === "recording"
-                      ? gt`Discard and type`
-                      : gt({ context: "verb, switch to typing" })`Type`
-                  }
-                  size="compact"
-                  tone="text"
-                  disabled={phase === "saving"}
-                  onPress={switchToTyping}
-                />
-                <Button
-                  label={saveLabel}
-                  icon="arrow.up.circle"
-                  tone="primary"
-                  loading={phase === "saving"}
-                  disabled={phase === "starting"}
-                  onPress={() => void handleSaveRecording()}
-                />
-              </View>
-            </View>
-          )}
-        </View>
+          </View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );

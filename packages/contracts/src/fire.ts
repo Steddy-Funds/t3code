@@ -143,6 +143,7 @@ export const FireReceiveInput = Schema.Struct({
   to: Schema.Union([Schema.Struct({ threadId: ThreadId }), Schema.Struct(NewThreadTarget)]),
   carried: Schema.optional(TrimmedNonEmptyString),
   unsigned: Schema.optional(PeerAttestedQuote),
+  focus: Schema.optional(TrimmedNonEmptyString),
   chips: Schema.Array(QuotedChipSummary),
   fired: QuoteFired,
   pictures: Schema.Array(ChatAttachmentId),

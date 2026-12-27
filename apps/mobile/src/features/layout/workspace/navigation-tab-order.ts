@@ -8,9 +8,8 @@ export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | UnlistedTab;
 const SHARED_SLOT_TABS = ["pullRequests", "issues"] as const;
 export type SharedSlotTab = (typeof SHARED_SLOT_TABS)[number];
 
-/** Pull requests and issues leave the bar by default and stay reachable from Settings. */
-export const DEFAULT_HIDDEN_NAVIGATION_TABS = SHARED_SLOT_TABS;
-export const NAVIGATION_TABS_PREFERENCE_VERSION = 2;
+export const DEFAULT_HIDDEN_NAVIGATION_TABS = [...SHARED_SLOT_TABS, "usage"] as const;
+export const NAVIGATION_TABS_PREFERENCE_VERSION = 3;
 
 export function isSharedSlotTab(value: unknown): value is SharedSlotTab {
   return SHARED_SLOT_TABS.some((tab) => tab === value);
@@ -97,10 +96,11 @@ export function resolveHiddenNavigationTabs(
 ): readonly NavigationTab[] {
   if (saved === undefined) return [...DEFAULT_HIDDEN_NAVIGATION_TABS];
   const known = [...new Set(saved.filter(isNavigationTab))];
-  if ((version ?? 1) < NAVIGATION_TABS_PREFERENCE_VERSION) {
-    return [...new Set([...known, ...DEFAULT_HIDDEN_NAVIGATION_TABS])];
-  }
-  return known;
+  const savedVersion = version ?? 1;
+  const added: NavigationTab[] = [];
+  if (savedVersion < 2) added.push(...SHARED_SLOT_TABS);
+  if (savedVersion < 3) added.push("usage");
+  return added.length > 0 ? [...new Set([...known, ...added])] : known;
 }
 
 export function toggleNavigationTabVisibility(

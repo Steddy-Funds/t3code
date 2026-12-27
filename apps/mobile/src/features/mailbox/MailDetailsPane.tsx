@@ -9,7 +9,6 @@ import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { useContentTopInset } from "../../components/ui/useBarInset";
 import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useThreadShell } from "../../state/entities";
@@ -26,7 +25,6 @@ export function MailDetailsPane(props: {
 }) {
   const gt = useGT();
   const closeInspector = use(InspectorCloseContext);
-  const contentTopInset = useContentTopInset();
   const { mail, environmentId, showOriginal, onToggleOriginal } = props;
   const { claimed } = mail.origin;
   const machine = mailMachine(mail.origin);
@@ -43,8 +41,7 @@ export function MailDetailsPane(props: {
       />
       <ScreenContent>
         <ScrollComponent
-          contentInsetAdjustmentBehavior="never"
-          contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+          contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{
             paddingHorizontal: 16,
             paddingTop: 12,

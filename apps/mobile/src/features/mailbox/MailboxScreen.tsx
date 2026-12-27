@@ -17,8 +17,16 @@ import type { EnvironmentId, MailProjectIcon, MailSummary } from "@t3tools/contr
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { part, plural, T, useGT, useMessages } from "gt-react-native";
-import { use, useMemo, useState } from "react";
-import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { use, useMemo, useRef, useState } from "react";
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { RelativeTime } from "../../components/RelativeTime";
@@ -73,16 +81,24 @@ export function MailboxScreen(props: {
   const supportsDelay = useMailboxSupportsDelay();
   const stuck = useStuckMail();
   const [list, setList] = useState<MailList>("waiting");
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const delayedCount =
     mailbox.state === "ready" && supportsDelay ? mailDelayedCount(mailbox.view.mails) : 0;
   if (list === "delayed" && mailbox.state === "ready" && delayedCount === 0) setList("waiting");
-  useHardwareBack(!sidebar && list !== "waiting" && mailbox.state === "ready", () => {
-    setList("waiting");
-    return true;
-  });
   const workspace = useWorkspaceTabControls();
   const insets = useSafeAreaInsets();
   const contentTopInset = useContentTopInset();
+  const changeList = (next: MailList) => {
+    setList(next);
+    scrollRef.current?.scrollTo({
+      y: Platform.OS === "ios" ? -contentTopInset : 0,
+      animated: false,
+    });
+  };
+  useHardwareBack(!sidebar && list !== "waiting" && mailbox.state === "ready", () => {
+    changeList("waiting");
+    return true;
+  });
   const columnSafeBottom = useNativeColumnLayoutMetrics()?.safeArea.bottom;
   const bottomSafeArea =
     Platform.OS === "ios" ? (columnSafeBottom ?? insets.bottom) : insets.bottom;
@@ -114,16 +130,18 @@ export function MailboxScreen(props: {
   return (
     <View className={sidebar ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
       <ScrollComponent
-        key={list}
+        ref={scrollRef}
         alwaysBounceVertical
         showsVerticalScrollIndicator={Platform.OS !== "android"}
-        contentInsetAdjustmentBehavior="never"
-        contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
           flexGrow: 1,
-          paddingTop: Platform.OS === "ios" ? 12 : 12,
+          paddingTop: 12,
           paddingHorizontal: sidebar ? 12 : 16,
-          paddingBottom: noticeBottom + noticeHeight + 8,
+          paddingBottom:
+            (Platform.OS === "ios" ? Math.max(0, noticeBottom - bottomSafeArea) : noticeBottom) +
+            noticeHeight +
+            8,
           gap: 12,
         }}
         refreshControl={
@@ -131,7 +149,6 @@ export function MailboxScreen(props: {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => void handleRefresh()}
-              progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
             />
           ) : undefined
         }
@@ -147,7 +164,7 @@ export function MailboxScreen(props: {
           <MailboxList
             list={list}
             delayedCount={delayedCount}
-            onChange={setList}
+            onChange={changeList}
             environmentId={mailbox.environmentId}
             view={mailbox.view}
             sidebar={sidebar}

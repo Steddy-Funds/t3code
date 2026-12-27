@@ -7,7 +7,6 @@ import { Platform, ScrollView, View } from "react-native";
 import { AppBar } from "../../../components/ui/AppBar";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
-import { useContentTopInset } from "../../../components/ui/useBarInset";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { InspectorCloseContext } from "../../layout/inspector-bar-store";
 import { MailDetailRow, MailThreadDetailRow } from "../MailDetailsPane";
@@ -19,7 +18,6 @@ export function MailBundleDetailsPane(props: {
 }) {
   const gt = useGT();
   const closeInspector = use(InspectorCloseContext);
-  const contentTopInset = useContentTopInset();
   const { environmentId, rows } = props;
   const ScrollComponent = Platform.OS === "ios" ? NativeScrollView : ScrollView;
 
@@ -70,8 +68,7 @@ export function MailBundleDetailsPane(props: {
       />
       <ScreenContent>
         <ScrollComponent
-          contentInsetAdjustmentBehavior="never"
-          contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+          contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{
             paddingHorizontal: 16,
             paddingTop: 12,

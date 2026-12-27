@@ -133,9 +133,14 @@ export function OpenMailBundle(props: {
   const scrollToElement = useStableCallback((node: ViewInstance) => {
     const host = contentRef.current;
     if (!host || typeof node.measureLayout !== "function") return;
+    const topInset = Platform.OS === "ios" ? contentTopInset : 0;
     node.measureLayout(
       host,
-      (_x, y) => scrollRef.current?.scrollTo({ y: Math.max(0, y - 24), animated: true }),
+      (_x, y) =>
+        scrollRef.current?.scrollTo({
+          y: Math.max(-topInset, y - topInset - 24),
+          animated: true,
+        }),
       () => undefined,
     );
   });
@@ -184,8 +189,9 @@ export function OpenMailBundle(props: {
   const revealBlocker = useStableCallback(() => {
     const current = control.blocker;
     if (current === null) return;
+    const topInset = Platform.OS === "ios" ? contentTopInset : 0;
     if (blockerRef.current !== null) scrollToElement(blockerRef.current);
-    else scrollRef.current?.scrollTo({ y: 0, animated: true });
+    else scrollRef.current?.scrollTo({ y: -topInset, animated: true });
     if (Platform.OS === "ios") {
       AccessibilityInfo.announceForAccessibility(`${current.title}. ${current.description}`);
     }
@@ -273,8 +279,7 @@ export function OpenMailBundle(props: {
             <ScrollComponent
               ref={scrollRef}
               className="flex-1"
-              contentInsetAdjustmentBehavior="never"
-              contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
+              contentInsetAdjustmentBehavior="automatic"
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="interactive"
               scrollEventThrottle={120}
@@ -300,9 +305,11 @@ export function OpenMailBundle(props: {
                 }
               }}
               onScroll={(event) => {
+                const topInset = Platform.OS === "ios" ? contentTopInset : 0;
                 const nextBand =
                   Math.floor(
-                    Math.max(0, event.nativeEvent.contentOffset.y) / BUNDLE_SCROLL_BAND_PX,
+                    Math.max(0, event.nativeEvent.contentOffset.y + topInset) /
+                      BUNDLE_SCROLL_BAND_PX,
                   ) * BUNDLE_SCROLL_BAND_PX;
                 if (nextBand !== scrollBand) setScrollBand(nextBand);
               }}
@@ -310,7 +317,6 @@ export function OpenMailBundle(props: {
                 <RefreshControl
                   refreshing={pullRefreshing && control.isRefreshing}
                   onRefresh={handleRefresh}
-                  progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
                 />
               }
               contentContainerStyle={{

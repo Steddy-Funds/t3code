@@ -1,6 +1,8 @@
 {
+  "0e4b2d3b2f5a4cd8": "Option kept. Retry to get your words, or dismiss to discard.",
   "a412efdadf33bfca": "This model accepts audio. You can turn on raw audio in Voice settings.",
   "86e2b95d33827ca8": "Voice settings",
+  "bf9d7a6c162c2b33": ["Finish or discard the recording in \"", ["label"], "\" first"],
   "fb3692e31c480e22": "Record audio",
   "e5b62c3f63ffccc9": "Attach a recording instead of transcribing it when the model supports audio.",
   "50b334d6f70f8d11": "Raw audio",
@@ -9384,6 +9386,7 @@
   "1b97c33e42a717f1": "The draft's environment is unavailable for transcript cleanup.",
   "1db011556ef33d67": "The original transcript was added.",
   "6efe47ed9a984825": "Transcript cleanup failed",
+  "339d87ba0cf03367": "Voice transcription timed out. Try again.",
   "148bdf408bc16284": "The t3 command is unavailable.",
   "1fd1fd941607f813": "Failed to load the t3 command state.",
   "9b0bc9933df21dd0": "Desktop network access is unavailable.",
@@ -28487,5 +28490,6 @@
     ]
   ],
   "e9b217ab43753d0e": [["items"], ". Pick other options or edit your reply before sending."],
-  "e64d0e82ac82a7db": ["Done (", ["count"], ")"]
+  "e64d0e82ac82a7db": ["Done (", ["count"], ")"],
+  "7d64caa450476aa3": "Your answer changed on another device, so it wasn't sent."
 }

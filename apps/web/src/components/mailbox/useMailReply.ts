@@ -31,15 +31,42 @@ import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
+import {
+  isVoiceSendPending,
+  type SpokenSubmission,
+  useIsVoiceSendPending,
+  withdrawVoiceSubmissions,
+} from "~/speech/voiceInputSession";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { toastManager } from "../ui/toast";
-import { useToastLeftBeforeSending } from "./mailDictation";
-import { changeMailDraft, readMailDraft, resumeMailDraft, useMailDraft } from "./mailDraft";
+import {
+  mailReplyVoiceOwnerKey,
+  parseMailAnswerVoiceOwnerKey,
+  useDivertOutsidePickedQuestion,
+  useToastDraftChangedElsewhere,
+  useToastLeftBeforeSending,
+} from "./mailDictation";
+import {
+  captureMailDraftOutsideBaseline,
+  changeMailDraft,
+  hasOutsideDraftChange,
+  type MailDraftOutsideBaseline,
+  readLoadedMail,
+  readMailDraft,
+  resumeMailDraft,
+  useExternalMailDraftVersion,
+  useMailDraft,
+} from "./mailDraft";
 import { finishMail, type MailSendResult, sendMailReply, useIsMailSending } from "./mailSend";
 import type { MailRef } from "./mailStorage";
 import { addMailFiles, stopMailUpload, useMailUploads } from "./mailUploads";
 import { useMailboxAway } from "./useMailboxAway";
+
+export interface MailSendSnapshot {
+  readonly reply: MailReply;
+  readonly outsideBaseline: MailDraftOutsideBaseline;
+}
 
 export type MailReplyControl = ReturnType<typeof useMailReply>;
 
@@ -121,7 +148,10 @@ export function useMailReply(
   const attachFiles = useAttachMailFiles();
   const toastUnclear = useToastUnclearMailSend();
   const toastLeftBeforeSending = useToastLeftBeforeSending();
+  const toastDraftChangedElsewhere = useToastDraftChangedElsewhere();
+  const divertOutsidePickedQuestion = useDivertOutsidePickedQuestion();
   const isMountedRef = useRef(false);
+  const waitingSendBaselineRef = useRef<MailDraftOutsideBaseline | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a send that waits for dictation has to know whether they left the mail
   useEffect(() => {
     isMountedRef.current = true;
@@ -168,21 +198,92 @@ export function useMailReply(
       });
     }
   };
-  const send = useStableCallback(async (text: string, seen: number, chip?: MailChip) => {
-    if (!isMountedRef.current) {
-      toastLeftBeforeSending({ title: mail.title, areWordsKept: true });
+  const voiceGroup = mailReplyVoiceOwnerKey(ref.environmentId, mail);
+  const voiceSendPending = useIsVoiceSendPending(voiceGroup);
+  const externalDraftVersion = useExternalMailDraftVersion(ref);
+  const checkOutsideDraftChange = useStableCallback(
+    (liveMail: MailDetail | null = readLoadedMail(ref), liveExternalVersion?: number): boolean => {
+      const baseline = waitingSendBaselineRef.current;
+      if (baseline === null || !isVoiceSendPending(voiceGroup)) return false;
+      if (!hasOutsideDraftChange(ref, baseline, liveMail, liveExternalVersion)) return false;
+      waitingSendBaselineRef.current = null;
+      divertOutsidePickedQuestion(voiceGroup);
+      withdrawVoiceSubmissions(new Set([voiceGroup]));
+      toastDraftChangedElsewhere();
+      return true;
+    },
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- withdraws a waiting dictated Send when another device changes this mail's draft
+  useEffect(() => {
+    if (!voiceSendPending) {
+      waitingSendBaselineRef.current = null;
       return;
     }
-    const { action: _ignoredAction, ...latest } = openMailReply(
+    checkOutsideDraftChange(mail, externalDraftVersion);
+  }, [voiceSendPending, mail, externalDraftVersion, checkOutsideDraftChange]);
+  const captureSendSnapshot = (): MailSendSnapshot => {
+    const { action: _ignoredAction, ...captured } = openMailReply(
       readMailDraft(ref, mail),
       answerableQuestions,
     );
-    const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
-    if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
-    const newest = newestAgentSeq(mail.messages);
-    if (seen < newest) return tellMovedOn(newest);
-    settle(await sendMailReply(ref, mail, seen, typed), isPolicyOnlyReply(messages, typed));
-  });
+    const outsideBaseline = captureMailDraftOutsideBaseline(ref, mail);
+    waitingSendBaselineRef.current = outsideBaseline;
+    return { reply: captured, outsideBaseline };
+  };
+  const send = useStableCallback(
+    async (
+      text: string,
+      seen: number,
+      chip?: MailChip,
+      snapshot?: MailSendSnapshot,
+      spoken?: SpokenSubmission,
+    ) => {
+      if (!isMountedRef.current) {
+        toastLeftBeforeSending({ title: mail.title, areWordsKept: true });
+        return;
+      }
+      if (
+        snapshot !== undefined &&
+        hasOutsideDraftChange(ref, snapshot.outsideBaseline, readLoadedMail(ref))
+      ) {
+        if (waitingSendBaselineRef.current === snapshot.outsideBaseline) {
+          waitingSendBaselineRef.current = null;
+          toastDraftChangedElsewhere();
+        }
+        return;
+      }
+      waitingSendBaselineRef.current = null;
+      const base =
+        snapshot?.reply ??
+        (() => {
+          const { action: _ignoredAction, ...latest } = openMailReply(
+            readMailDraft(ref, mail),
+            answerableQuestions,
+          );
+          return latest;
+        })();
+      let merged: MailReply;
+      if (snapshot === undefined || spoken === undefined) {
+        merged = { ...base, text };
+      } else if (spoken.ownerKey === voiceGroup) {
+        merged = spoken.diverted ? base : { ...base, text: spoken.text };
+      } else {
+        const spokenAnswer = parseMailAnswerVoiceOwnerKey(spoken.ownerKey);
+        merged =
+          !spoken.diverted &&
+          spokenAnswer !== null &&
+          spokenAnswer.environmentId === ref.environmentId &&
+          spokenAnswer.mailId === ref.mailId
+            ? withMailAnswer(base, spokenAnswer.questionId, { typed: spoken.text })
+            : base;
+      }
+      const typed = chip ? replyWithChip(merged, chip) : merged;
+      if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
+      const newest = newestAgentSeq(mail.messages);
+      if (seen < newest) return tellMovedOn(newest);
+      settle(await sendMailReply(ref, mail, seen, typed), isPolicyOnlyReply(messages, typed));
+    },
+  );
 
   return {
     mailRef: ref,
@@ -205,10 +306,12 @@ export function useMailReply(
     setText: (text: string) => change((before) => ({ ...before, text })),
     setAnswer: (questionId: string, answer: MailAnswer | null) =>
       change((before) => withMailAnswer(before, questionId, answer)),
-    removeFile: (name: string) =>
-      change((before) => ({ ...before, files: before.files.filter((file) => file.name !== name) })),
+    removeFile: (name: string) => {
+      if (!canReply || sending || isVoiceSendPending(voiceGroup)) return;
+      change((before) => ({ ...before, files: before.files.filter((file) => file.name !== name) }));
+    },
     addFiles: (files: ReadonlyArray<File>) => {
-      if (!canReply || sending) return;
+      if (!canReply || sending || isVoiceSendPending(voiceGroup)) return;
       attachFiles({
         ref,
         messages: mail.messages,
@@ -216,8 +319,13 @@ export function useMailReply(
         files,
       });
     },
-    stopUpload: (upload: (typeof uploads)[number]) => stopMailUpload(ref, upload),
+    stopUpload: (upload: (typeof uploads)[number]) => {
+      if (isVoiceSendPending(voiceGroup)) return;
+      stopMailUpload(ref, upload);
+    },
     seen,
+    captureSendSnapshot,
+    checkOutsideDraftChange,
     send,
     finish: async () => settle(await finishMail(ref, seen)),
   };

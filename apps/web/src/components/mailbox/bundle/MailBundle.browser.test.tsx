@@ -68,6 +68,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
@@ -143,7 +144,10 @@ function stubMicrophone() {
     getTracks: () => [{ stop() {}, addEventListener() {} }],
   } as unknown as MediaStream;
   resources.use(vi.spyOn(navigator.mediaDevices, "getUserMedia").mockResolvedValue(media));
-  return { [Symbol.dispose]: () => resources.dispose() };
+  return {
+    feed: (data: Float32Array<ArrayBuffer>) => receive?.({ data }),
+    [Symbol.dispose]: () => resources.dispose(),
+  };
 }
 
 const ENV_ID = EnvironmentId.make("bundle-browser-test-env");
@@ -870,6 +874,13 @@ function createBundleController() {
   );
 
   let voiceTranscript: Promise<string> | null = null;
+  let voiceStreaming: {
+    readonly supportsStreaming: boolean;
+    readonly supportsBufferedStreaming: boolean;
+    readonly ticket?: () => Promise<Response>;
+    readonly status?: () => Promise<Response>;
+  } | null = null;
+  let voiceTranscribeAudio: Array<Array<number>> = [];
 
   const installHttp = (): Disposable => {
     const realFetch = globalThis.fetch;
@@ -900,14 +911,15 @@ function createBundleController() {
         );
       }
       if (url.pathname === "/api/voice/status") {
+        if (voiceStreaming?.status) return await voiceStreaming.status();
         return Response.json({
           supported: true,
           state: "ready",
           modelId: "test-model",
           model: "Test",
           size: 1,
-          supportsStreaming: false,
-          supportsBufferedStreaming: false,
+          supportsStreaming: voiceStreaming?.supportsStreaming ?? false,
+          supportsBufferedStreaming: voiceStreaming?.supportsBufferedStreaming ?? false,
           supportsTranslation: false,
           languages: ["en"],
           supportsLanguageDetection: false,
@@ -917,10 +929,23 @@ function createBundleController() {
           gpuDevices: [],
         });
       }
+      if (url.pathname.startsWith("/api/auth/websocket-ticket/")) {
+        if (voiceStreaming?.ticket) return await voiceStreaming.ticket();
+        return Response.json({
+          ticket: "stream-ticket",
+          expiresAt: "2030-01-01T00:00:00.000Z",
+        });
+      }
       if (url.pathname === "/api/voice/models/prepare") {
         return new Response(null, { status: 204 });
       }
       if (url.pathname === "/api/voice/transcribe") {
+        const request = new Request(input, init);
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        if (bytes.byteLength > 0) {
+          const decoded = decodeSpeechPcmRequest(bytes);
+          voiceTranscribeAudio.push([...new Float32Array(decoded.pcm.slice().buffer)]);
+        }
         const text = await (voiceTranscript ?? Promise.resolve("dictated reply"));
         return Response.json({ text });
       }
@@ -985,6 +1010,8 @@ function createBundleController() {
       nextReplyGate = null;
       nextUndoGate = null;
       undoTooLateOnce = null;
+      voiceStreaming = null;
+      voiceTranscribeAudio = [];
       for (const stored of initial) mails.set(stored.detail.id, stored);
       if (!online) reconnect();
       publish();
@@ -1040,6 +1067,17 @@ function createBundleController() {
         setVoiceTranscript: (transcript: Promise<string> | null) => {
           voiceTranscript = transcript;
         },
+        setVoiceStreaming: (
+          config: {
+            readonly supportsStreaming: boolean;
+            readonly supportsBufferedStreaming: boolean;
+            readonly ticket?: () => Promise<Response>;
+            readonly status?: () => Promise<Response>;
+          } | null,
+        ) => {
+          voiceStreaming = config;
+        },
+        voiceTranscribeAudio: () => voiceTranscribeAudio,
         setAssetUrl: (sha256: MailFileHash, relativeUrl: string) => {
           assetUrls.set(sha256, relativeUrl);
         },
@@ -6441,5 +6479,67 @@ describe("mailbox bundles", () => {
         }),
       ]);
     }
+  });
+
+  it("keeps and retries the recorded PCM when the connection drops while a streaming finish waits for Send", async () => {
+    const started = startWithTwoQuestions(70);
+    using env = started.env;
+    env.setVoiceStreaming({ supportsStreaming: true, supportsBufferedStreaming: true });
+    let finishSent = false;
+    using _socket = stubGlobal(
+      "WebSocket",
+      class extends EventTarget {
+        constructor(_url: string) {
+          super();
+          queueMicrotask(() => this.dispatchEvent(new Event("open")));
+        }
+        send(data: string | Uint8Array) {
+          if (typeof data !== "string") return;
+          const parsed = JSON.parse(data) as { type?: string };
+          if (parsed.type === "start") {
+            queueMicrotask(() =>
+              this.dispatchEvent(
+                new MessageEvent("message", { data: JSON.stringify({ type: "ready" }) }),
+              ),
+            );
+          } else if (parsed.type === "finish") {
+            finishSent = true;
+          }
+        }
+        close() {}
+      },
+    );
+    using _microphone = stubMicrophone();
+    using getUserMediaSpy = vi.spyOn(navigator.mediaDevices, "getUserMedia");
+    await using opened = await openBundleScreen(started.path);
+    const { screen } = opened;
+    const { first, recordFirst, send } = twoSpokenQuestions(env, opened);
+
+    await recordFirst();
+    const micCallsAfterRecord = getUserMediaSpy.mock.calls.length;
+    await send();
+    await vi.waitFor(() => expect(finishSent).toBe(true));
+    await expect
+      .element(screen.getByRole("button", { name: "Sending", exact: true }))
+      .toBeDisabled();
+
+    env.disconnect("offline");
+    await expect.element(screen.getByRole("button", { name: "Retry transcription" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Discard recording" })).toBeVisible();
+    expect(env.replyCalls()).toHaveLength(0);
+
+    env.reconnect();
+    const retryWords = speak(env);
+    await screen.getByRole("button", { name: "Retry transcription" }).click();
+    retryWords("Recovered from stream drop");
+    await expect.element(first).toHaveValue("Recovered from stream drop");
+    expect(getUserMediaSpy.mock.calls.length).toBe(micCallsAfterRecord);
+    expect(env.voiceTranscribeAudio()).toEqual([[Math.fround(0.1), Math.fround(0.2)]]);
+
+    await send();
+    await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+    expect(env.replyCalls()[0]!.mails[0]!.reply.answers).toEqual({
+      when: { typed: "Recovered from stream drop" },
+    });
   });
 });

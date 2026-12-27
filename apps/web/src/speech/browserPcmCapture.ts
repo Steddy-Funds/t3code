@@ -19,7 +19,10 @@ import {
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
 type PreparedBrowserTranscription = PreparedVoiceTranscription & {
-  readonly streaming?: VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
+  readonly streaming?: VoiceStreamingSession & {
+    readonly feed: (pcm: Float32Array) => void;
+    readonly cancel?: () => void;
+  };
 };
 
 export function createBrowserPcmCapture(
@@ -221,11 +224,19 @@ export function createBrowserPcmCapture(
               streaming = input.keepAudioForRetry?.()
                 ? {
                     finish: async (finishOptions) => {
+                      const onAbort = () => {
+                        dropStreaming();
+                        rawStreaming.cancel?.();
+                      };
+                      finishOptions.signal.addEventListener("abort", onAbort, { once: true });
+                      if (finishOptions.signal.aborted) onAbort();
                       try {
                         return await rawStreaming.finish(finishOptions);
                       } catch (error) {
                         dropStreaming();
                         throw error;
+                      } finally {
+                        finishOptions.signal.removeEventListener("abort", onAbort);
                       }
                     },
                   }

@@ -1,20 +1,43 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { RegistryContext } from "@effect/atom-react";
+import * as runtimeState from "@t3tools/client-runtime/state/runtime";
+import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import * as Exit from "effect/Exit";
+import { AudioModule } from "expo-audio";
+import { File } from "expo-file-system";
 import type { LiveActivityComponent, LiveActivityEnvironment } from "expo-widgets";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import * as modelOptions from "../../lib/modelOptions";
+import { appAtomRegistry } from "../../state/atom-registry";
+import * as threadOutbox from "../../state/thread-outbox";
 import FireVoiceActivity, {
   type FireVoiceActivityPhase,
   type FireVoiceActivityProps,
 } from "../../widgets/FireVoiceActivity";
+import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { FireAndForgetHost } from "./FireAndForgetHost";
 import {
-  dismissFireLiveActivity as dismissFallbackFireLiveActivity,
-  finishFireLiveActivity as finishFallbackFireLiveActivity,
-  startOrUpdateFireLiveActivity as startOrUpdateFallbackFireLiveActivity,
-} from "./fireLiveActivity";
+  closeFireVoiceRecorder,
+  deleteFireQueueItem,
+  dismissFireToast,
+  drainFireQueue,
+  enqueueFireVoiceNote,
+  fireQueueItemsAtom,
+  openFireVoiceRecorder,
+  pendingFireResultsAtom,
+} from "./fireAndForgetRuntime";
+import * as fireEnvironment from "./fireEnvironment";
+import * as fireLiveActivityFallback from "./fireLiveActivity";
 import {
   dismissFireLiveActivity,
   finishFireLiveActivity,
   startOrUpdateFireLiveActivity,
 } from "./fireLiveActivity.ios";
+import type { FireQueueItem } from "./fireQueueModel";
+import * as fireQueueStore from "./fireQueueStore";
+import * as fireTranscriber from "./fireTranscriber";
 
 const FIXED_NOW = Date.parse("2026-12-27T20:00:00.000Z");
 
@@ -329,10 +352,15 @@ describe("fireLiveActivity.ios", () => {
 describe("fireLiveActivity non-iOS fallback", () => {
   it("exports safe no-op helpers", () => {
     expect(() =>
-      startOrUpdateFallbackFireLiveActivity({ phase: "recording", title: "Recording" }),
+      fireLiveActivityFallback.startOrUpdateFireLiveActivity({
+        phase: "recording",
+        title: "Recording",
+      }),
     ).not.toThrow();
-    expect(() => finishFallbackFireLiveActivity({ phase: "sent", title: "Sent" }, 4)).not.toThrow();
-    expect(() => dismissFallbackFireLiveActivity()).not.toThrow();
+    expect(() =>
+      fireLiveActivityFallback.finishFireLiveActivity({ phase: "sent", title: "Sent" }, 4),
+    ).not.toThrow();
+    expect(() => fireLiveActivityFallback.dismissFireLiveActivity()).not.toThrow();
   });
 });
 
@@ -406,6 +434,458 @@ describe("FireVoiceActivity layout", () => {
       );
       expect(collectStrings(layout.banner)).toContain("Akiva Bot");
       expect(collectStrings(layout.banner)).toContain("url:t3code://threads/env-1/thread-1");
+    }
+  });
+});
+
+const RUNTIME_ENV_ID = EnvironmentId.make("env-live-1");
+
+function makeQueueItem(id: string, overrides: Partial<FireQueueItem> = {}): FireQueueItem {
+  return {
+    id,
+    commandId: `fire:${id}`,
+    threadId: `thread-${id}`,
+    messageId: `msg-${id}`,
+    firedAt: "2026-12-27T20:00:00.000Z",
+    source: "voice-note",
+    status: "pending",
+    ...overrides,
+  };
+}
+
+describe("fireAndForgetRuntime Live Activity transitions", () => {
+  afterEach(() => {
+    appAtomRegistry.set(fireQueueItemsAtom, []);
+    appAtomRegistry.set(pendingFireResultsAtom, []);
+    dismissFireToast();
+  });
+
+  it("transitions an audio note through transcribing, sending, and sent with thread deep link", async () => {
+    const startSpy = vi.spyOn(fireLiveActivityFallback, "startOrUpdateFireLiveActivity");
+    const finishSpy = vi.spyOn(fireLiveActivityFallback, "finishFireLiveActivity");
+    const dismissSpy = vi.spyOn(fireLiveActivityFallback, "dismissFireLiveActivity");
+
+    vi.spyOn(fireEnvironment, "pickFireTarget").mockReturnValue({
+      environmentId: RUNTIME_ENV_ID,
+      method: "fire.send",
+    });
+    vi.spyOn(fireQueueStore, "getFireAudioUri").mockResolvedValue("file:///audio/voice-1.m4a");
+    vi.spyOn(fireQueueStore, "saveFireQueueItem").mockResolvedValue(undefined);
+    vi.spyOn(fireQueueStore, "removeFireQueueItem").mockResolvedValue(undefined);
+    vi.spyOn(fireTranscriber, "transcribeFireAudio").mockResolvedValue({
+      text: "Check the deploy status",
+      modelLabel: "cloud:openai",
+    });
+    vi.spyOn(runtimeState, "runAtomCommand").mockImplementation(async (_reg, _cmd, arg) => {
+      const payload = arg as { readonly input: { readonly threadId?: ThreadId } };
+      if ("threadId" in payload.input && payload.input.threadId) {
+        return Exit.succeed({ threadId: payload.input.threadId }) as never;
+      }
+      return Exit.succeed(payload.input) as never;
+    });
+
+    appAtomRegistry.set(fireQueueItemsAtom, [
+      makeQueueItem("item-1", {
+        audioFileName: "item-1.m4a",
+        durationMs: 14_000,
+      }),
+    ]);
+
+    await drainFireQueue();
+
+    expect(startSpy.mock.calls).toEqual([
+      [
+        {
+          phase: "transcribing",
+          title: "Transcribing voice note",
+          durationLabel: "0:14",
+        },
+      ],
+      [
+        {
+          phase: "sending",
+          title: "Sending note",
+          durationLabel: "0:14",
+          transcriptPreview: "Check the deploy status",
+        },
+      ],
+    ]);
+    expect(finishSpy).toHaveBeenCalledTimes(1);
+    expect(finishSpy).toHaveBeenCalledWith(
+      {
+        phase: "sent",
+        title: "Sent to agent",
+        durationLabel: "0:14",
+        transcriptPreview: "Check the deploy status",
+        deepLink: "t3code://threads/env-live-1/thread-item-1",
+      },
+      4,
+    );
+    expect(dismissSpy).not.toHaveBeenCalled();
+  });
+
+  it("finishes with queued on device for scratch delivery", async () => {
+    const startSpy = vi.spyOn(fireLiveActivityFallback, "startOrUpdateFireLiveActivity");
+    const finishSpy = vi.spyOn(fireLiveActivityFallback, "finishFireLiveActivity");
+
+    vi.spyOn(fireEnvironment, "pickFireTarget").mockReturnValue({
+      environmentId: RUNTIME_ENV_ID,
+      method: "scratch",
+    });
+    vi.spyOn(fireQueueStore, "saveFireQueueItem").mockResolvedValue(undefined);
+    vi.spyOn(fireQueueStore, "removeFireQueueItem").mockResolvedValue(undefined);
+    vi.spyOn(threadOutbox, "enqueueThreadOutboxMessage").mockResolvedValue(undefined as never);
+    vi.spyOn(runtimeState, "runAtomCommand").mockResolvedValue(
+      Exit.succeed({
+        id: ProjectId.make("proj-scratch"),
+        title: "Scratch",
+        workspaceRoot: "/tmp/scratch",
+      }) as never,
+    );
+    vi.spyOn(modelOptions, "resolveNewTaskModelSelection").mockReturnValue({
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.4",
+    });
+
+    appAtomRegistry.set(fireQueueItemsAtom, [
+      makeQueueItem("scratch-1", {
+        source: "in-app",
+        text: "Draft a release checklist",
+      }),
+    ]);
+
+    await drainFireQueue();
+
+    expect(startSpy).toHaveBeenCalledWith({
+      phase: "sending",
+      title: "Sending note",
+      durationLabel: undefined,
+      transcriptPreview: "Draft a release checklist",
+    });
+    expect(finishSpy).toHaveBeenCalledWith(
+      {
+        phase: "queued",
+        title: "Queued on device",
+        subtitle: "Waiting to deliver",
+        transcriptPreview: "Draft a release checklist",
+      },
+      3,
+    );
+  });
+
+  it("finishes with failed on permanent failure and queued on transient/mid-flight failures", async () => {
+    const finishSpy = vi.spyOn(fireLiveActivityFallback, "finishFireLiveActivity");
+    const target = { environmentId: RUNTIME_ENV_ID, method: "fire.send" as const };
+
+    vi.spyOn(fireQueueStore, "getFireAudioUri").mockResolvedValue("file:///audio/voice.m4a");
+    vi.spyOn(fireQueueStore, "saveFireQueueItem").mockResolvedValue(undefined);
+    vi.spyOn(fireQueueStore, "removeFireQueueItem").mockResolvedValue(undefined);
+
+    const pickSpy = vi.spyOn(fireEnvironment, "pickFireTarget").mockReturnValue(target);
+    vi.spyOn(fireTranscriber, "transcribeFireAudio").mockResolvedValue({
+      text: "   ",
+      modelLabel: "cloud:openai",
+    });
+
+    appAtomRegistry.set(fireQueueItemsAtom, [
+      makeQueueItem("perm-fail", { audioFileName: "perm.m4a", durationMs: 5_000 }),
+    ]);
+    await drainFireQueue();
+
+    expect(finishSpy).toHaveBeenLastCalledWith(
+      {
+        phase: "failed",
+        title: "Could not send note",
+        subtitle: "No speech detected in recording.",
+      },
+      5,
+    );
+
+    finishSpy.mockClear();
+    vi.spyOn(fireTranscriber, "transcribeFireAudio").mockResolvedValue({
+      text: "Check logs",
+      modelLabel: "cloud:openai",
+    });
+    pickSpy.mockReturnValueOnce(target).mockReturnValueOnce(null);
+    appAtomRegistry.set(fireQueueItemsAtom, [
+      makeQueueItem("mid-flight-offline", { audioFileName: "mid.m4a", durationMs: 6_000 }),
+    ]);
+    await drainFireQueue();
+
+    expect(finishSpy).toHaveBeenLastCalledWith(
+      {
+        phase: "queued",
+        title: "Saved on device",
+        subtitle: "Will send when back online",
+      },
+      3,
+    );
+
+    finishSpy.mockClear();
+    pickSpy.mockReturnValue(target);
+    vi.spyOn(runtimeState, "runAtomCommand").mockImplementation(async (_reg, _cmd, arg) => {
+      const payload = arg as { readonly input: { readonly threadId?: ThreadId } };
+      if ("threadId" in payload.input && payload.input.threadId) {
+        return Exit.succeed({ threadId: ThreadId.make("different-thread") }) as never;
+      }
+      return Exit.succeed(payload.input) as never;
+    });
+    appAtomRegistry.set(fireQueueItemsAtom, [
+      makeQueueItem("unknown-send", { text: "Retry later" }),
+    ]);
+    await drainFireQueue();
+
+    expect(finishSpy).toHaveBeenLastCalledWith(
+      {
+        phase: "queued",
+        title: "Saved on device",
+        subtitle: "Will send when back online",
+      },
+      3,
+    );
+
+    finishSpy.mockClear();
+    pickSpy.mockReturnValueOnce(target).mockReturnValueOnce(null);
+    vi.spyOn(fireTranscriber, "transcribeFireAudio").mockRejectedValueOnce(
+      new Error("Temporary network error"),
+    );
+    appAtomRegistry.set(fireQueueItemsAtom, [
+      makeQueueItem("transient-fail", { audioFileName: "transient.m4a", durationMs: 4_000 }),
+    ]);
+    await drainFireQueue();
+
+    expect(finishSpy).toHaveBeenLastCalledWith(
+      {
+        phase: "queued",
+        title: "Saved on device",
+        subtitle: "Will send when back online",
+      },
+      3,
+    );
+  });
+
+  it("dismisses Live Activity on deleteFireQueueItem only when no other item is actively processing", async () => {
+    const dismissSpy = vi.spyOn(fireLiveActivityFallback, "dismissFireLiveActivity");
+    vi.spyOn(fireQueueStore, "removeFireQueueItem").mockResolvedValue(undefined);
+
+    appAtomRegistry.set(fireQueueItemsAtom, [
+      makeQueueItem("active-1", { status: "sending", text: "In flight" }),
+      makeQueueItem("failed-1", { status: "failed", text: "Failed note", error: "Oops" }),
+    ]);
+
+    await deleteFireQueueItem("failed-1");
+    expect(dismissSpy).not.toHaveBeenCalled();
+
+    appAtomRegistry.set(fireQueueItemsAtom, [
+      makeQueueItem("pending-1", { status: "pending", text: "Pending note" }),
+    ]);
+
+    await deleteFireQueueItem("pending-1");
+    expect(dismissSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("finishes recording Live Activity as queued when enqueueFireVoiceNote saves while offline", async () => {
+    const finishSpy = vi.spyOn(fireLiveActivityFallback, "finishFireLiveActivity");
+    vi.spyOn(fireEnvironment, "pickFireTarget").mockReturnValue(null);
+    vi.spyOn(fireQueueStore, "saveFireRecording").mockImplementation(async (item) => ({
+      ...item,
+      audioFileName: `${item.id}.m4a`,
+    }));
+
+    await enqueueFireVoiceNote({ recordingUri: "file:///tmp/offline.m4a", durationMs: 8_000 });
+
+    expect(finishSpy).toHaveBeenCalledWith(
+      {
+        phase: "queued",
+        title: "Saved on device",
+        subtitle: "Will send when back online",
+      },
+      3,
+    );
+  });
+});
+
+describe("FireVoiceRecorderModal Live Activity transitions", () => {
+  const flushHost = async (turns = 12) => {
+    for (let i = 0; i < turns; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+  };
+
+  afterEach(() => {
+    closeFireVoiceRecorder();
+    appAtomRegistry.set(fireQueueItemsAtom, []);
+    dismissFireToast();
+  });
+
+  it("starts Live Activity once on recording start and dismisses on cancel, typing, error, and save failure but not save success", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const startSpy = vi.spyOn(fireLiveActivityFallback, "startOrUpdateFireLiveActivity");
+    const dismissSpy = vi.spyOn(fireLiveActivityFallback, "dismissFireLiveActivity");
+    const audioModule = AudioModule as unknown as {
+      requestRecordingPermissionsAsync?: () => Promise<{ granted: boolean }>;
+    };
+    const originalRequestPerm = audioModule.requestRecordingPermissionsAsync;
+    const sizeSpy = vi.spyOn(File.prototype, "size", "get").mockReturnValue(2048);
+
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+
+    try {
+      audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+      vi.useFakeTimers();
+
+      await act(async () => {
+        root.render(
+          <RegistryContext value={appAtomRegistry}>
+            <AppearancePreferencesProvider>
+              <FireAndForgetHost onOpen={vi.fn()} />
+            </AppearancePreferencesProvider>
+          </RegistryContext>,
+        );
+      });
+
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      expect(startSpy).toHaveBeenCalledWith({
+        phase: "recording",
+        title: "Recording voice note",
+        subtitle: "Tap to return to Akiva Bot",
+      });
+
+      await act(async () => {
+        vi.advanceTimersByTime(450);
+      });
+      expect(startSpy).toHaveBeenCalledTimes(1);
+
+      const cancelButton = container.querySelector('[aria-label="Cancel"]');
+      expect(cancelButton).not.toBeNull();
+      await act(async () => {
+        cancelButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await flushHost();
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+
+      startSpy.mockClear();
+      dismissSpy.mockClear();
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+      expect(startSpy).toHaveBeenCalledTimes(1);
+
+      const typeButton = container.querySelector(
+        '[aria-label="Discard and type"], [aria-label="Type"]',
+      );
+      expect(typeButton).not.toBeNull();
+      await act(async () => {
+        typeButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await flushHost();
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        closeFireVoiceRecorder();
+      });
+      await flushHost();
+
+      startSpy.mockClear();
+      dismissSpy.mockClear();
+      audioModule.requestRecordingPermissionsAsync = async () => ({ granted: false });
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+      expect(startSpy).not.toHaveBeenCalled();
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        closeFireVoiceRecorder();
+      });
+      await flushHost();
+
+      startSpy.mockClear();
+      dismissSpy.mockClear();
+      audioModule.requestRecordingPermissionsAsync = async () => ({ granted: true });
+      vi.spyOn(fireQueueStore, "saveFireRecording").mockRejectedValueOnce(new Error("Disk full"));
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+      expect(startSpy).toHaveBeenCalledTimes(1);
+
+      const saveFailButton = container.querySelector(
+        '[aria-label="Save"], [aria-label="Save offline"], [aria-label="Fire"]',
+      );
+      expect(saveFailButton).not.toBeNull();
+      await act(async () => {
+        saveFailButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await flushHost();
+      expect(dismissSpy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        closeFireVoiceRecorder();
+      });
+      await flushHost();
+
+      startSpy.mockClear();
+      dismissSpy.mockClear();
+      vi.spyOn(fireEnvironment, "pickFireTarget").mockReturnValue({
+        environmentId: RUNTIME_ENV_ID,
+        method: "fire.send",
+      });
+      vi.spyOn(fireQueueStore, "saveFireRecording").mockImplementation(async (item) => ({
+        ...item,
+        audioFileName: `${item.id}.m4a`,
+      }));
+      vi.spyOn(fireQueueStore, "getFireAudioUri").mockResolvedValue("file:///audio/saved.m4a");
+      vi.spyOn(fireQueueStore, "saveFireQueueItem").mockResolvedValue(undefined);
+      vi.spyOn(fireQueueStore, "removeFireQueueItem").mockResolvedValue(undefined);
+      vi.spyOn(fireTranscriber, "transcribeFireAudio").mockResolvedValue({
+        text: "Ship it",
+        modelLabel: "cloud:openai",
+      });
+      vi.spyOn(runtimeState, "runAtomCommand").mockImplementation(async (_reg, _cmd, arg) => {
+        const payload = arg as { readonly input: { readonly threadId?: ThreadId } };
+        if ("threadId" in payload.input && payload.input.threadId) {
+          return Exit.succeed({ threadId: payload.input.threadId }) as never;
+        }
+        return Exit.succeed(payload.input) as never;
+      });
+
+      await act(async () => {
+        openFireVoiceRecorder();
+      });
+      await flushHost();
+
+      const saveButton = container.querySelector(
+        '[aria-label="Save"], [aria-label="Save offline"], [aria-label="Fire"]',
+      );
+      expect(saveButton).not.toBeNull();
+      await act(async () => {
+        saveButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await flushHost();
+
+      expect(dismissSpy).not.toHaveBeenCalled();
+      expect(startSpy.mock.calls.map(([props]) => props.phase)).toEqual([
+        "recording",
+        "transcribing",
+        "sending",
+      ]);
+    } finally {
+      sizeSpy.mockRestore();
+      audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
     }
   });
 });

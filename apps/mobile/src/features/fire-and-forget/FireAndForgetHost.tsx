@@ -48,6 +48,7 @@ import {
 } from "./fireAndForgetRuntime";
 import { FireResultToast } from "./FireDelivery";
 import { fireTargetsAtom } from "./fireEnvironment";
+import { dismissFireLiveActivity, startOrUpdateFireLiveActivity } from "./fireLiveActivity";
 import {
   fireQueueStatusLabel,
   fireTargetStatus,
@@ -262,6 +263,7 @@ function FireVoiceRecorderModal() {
     const { uri, durationMs } = await releaseResources(false);
     const recording = unsaved ?? (uri ? { recordingUri: uri, durationMs } : null);
     if (!recording) {
+      dismissFireLiveActivity();
       if (options?.fromBackground) {
         closeFireVoiceRecorder();
         return;
@@ -276,6 +278,7 @@ function FireVoiceRecorderModal() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       closeFireVoiceRecorder();
     } catch {
+      dismissFireLiveActivity();
       finalizedRef.current = false;
       setUnsaved(recording);
       setErrorText(gt`Could not save the recording on this device.`);
@@ -287,6 +290,7 @@ function FireVoiceRecorderModal() {
     if (finalizedRef.current) return;
     finalizedRef.current = true;
     startCancelledRef.current = true;
+    dismissFireLiveActivity();
     void releaseResources(true);
     if (unsaved) {
       try {
@@ -314,6 +318,7 @@ function FireVoiceRecorderModal() {
 
   function switchToTyping() {
     startCancelledRef.current = true;
+    dismissFireLiveActivity();
     void releaseResources(true);
     setPhase("typing");
   }
@@ -321,12 +326,20 @@ function FireVoiceRecorderModal() {
   const awaitingRecorder = useEffectEvent(
     () => phase === "starting" && !finalizedRef.current && !startCancelledRef.current,
   );
+  const startRecordingLiveActivity = useEffectEvent(() => {
+    startOrUpdateFireLiveActivity({
+      phase: "recording",
+      title: gt`Recording voice note`,
+      subtitle: gt`Tap to return to ${{ appName: "Akiva Bot" }}`,
+    });
+  });
   const saveOnBackground = useEffectEvent(() => {
     void handleSaveRecording({ fromBackground: true });
   });
   const failActiveRecording = useEffectEvent((message?: string | null) => {
     if (finalizedRef.current) return;
     startCancelledRef.current = true;
+    dismissFireLiveActivity();
     void releaseResources(true);
     setErrorText(message || gt`This recording couldn’t be read. Try recording again.`);
     setPhase("error");
@@ -334,6 +347,7 @@ function FireVoiceRecorderModal() {
 
   const showRecorderError = useEffectEvent(
     (failure: Extract<StartedRecorderSession, { ok: false }>) => {
+      dismissFireLiveActivity();
       setErrorText(
         failure.permissionDenied
           ? gt`Microphone access is off. Allow it in Settings or type a note.`
@@ -404,6 +418,7 @@ function FireVoiceRecorderModal() {
           }
         }) ?? null;
       setPhase("recording");
+      startRecordingLiveActivity();
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 
       pollTimer = setInterval(() => {
@@ -432,6 +447,7 @@ function FireVoiceRecorderModal() {
         recorderRef.current = null;
         const token = audioTokenRef.current;
         audioTokenRef.current = null;
+        if (recorder) dismissFireLiveActivity();
         void stopAndReleaseRecorder(recorder, token, startedAtRef.current, true);
       }
     };

@@ -17,7 +17,12 @@ import { InboxIcon } from "lucide-react";
 import { getClientSettings, subscribeClientSettings } from "~/hooks/useSettings";
 import type { MessageResolver } from "~/i18n/messages";
 import { isWindowsPlatform } from "~/lib/utils";
-import { desktopMailShownAtom, getDesktopId, shouldPresentMail } from "~/mailboxDevices";
+import {
+  desktopMailShownAtom,
+  getDesktopId,
+  registerDevice,
+  shouldPresentMail,
+} from "~/mailboxDevices";
 import { mailboxStateAtom, type MailboxState } from "~/state/mailbox";
 import {
   hasDesktopNotifications,
@@ -78,6 +83,7 @@ export function startMailNotifications(
   let snapshot: MailNotificationSnapshot | null = null;
   let notificationSequence = 0;
   const attempted = new Set<number>();
+  const presented = new Map<MailId, { eventId: number; opened: boolean }>();
   const openToasts = new Map<string, Array<TrackedToast>>();
   const pendingDesktop = new Map<string, TrackedDesktop>();
 
@@ -127,6 +133,10 @@ export function startMailNotifications(
     const openById = new Map<MailId, MailSummary>();
     for (const mail of mails) {
       if (mailNeedsAttention(mail)) openById.set(mail.id, mail);
+    }
+    for (const id of presented.keys()) {
+      const mail = openById.get(id);
+      if (!mail || mail.opened) presented.delete(id);
     }
     const gone = (key: string, entry: { readonly wasUnopened: boolean }) => {
       if (!key.startsWith(`${environmentId}:`)) return true;
@@ -220,6 +230,13 @@ export function startMailNotifications(
     for (const event of attempted) if (!outstanding.has(event)) attempted.delete(event);
     if (!offers.length) return;
     const waiting = new Map(view.mails.map((mail) => [mail.id, mail]));
+    const shown: number[] = [];
+    const opened: number[] = [];
+    const remember = (mailId: MailId, eventId: number, visible: boolean) => {
+      presented.set(mailId, { eventId, opened: visible });
+      shown.push(eventId);
+      if (visible) opened.push(eventId);
+    };
     const fresh = offers
       .flatMap(({ eventId, mailId }) => {
         const mail = waiting.get(mailId);
@@ -232,22 +249,40 @@ export function startMailNotifications(
         )
           return [];
         attempted.add(eventId);
+        const prior = presented.get(mailId);
+        if (isAppInForeground() && isMailOnScreen(environmentId, mailId)) {
+          remember(mailId, eventId, true);
+          return [];
+        }
+        if (prior?.eventId === eventId) {
+          remember(mailId, eventId, prior.opened);
+          return [];
+        }
         return [{ eventId, mail }];
       })
       .sort((a, b) => b.eventId - a.eventId);
     const newest = fresh.slice(0, 3);
     const sent = await Promise.allSettled(newest.map(({ mail }) => present(environmentId, mail)));
-    const shown = newest.flatMap(({ eventId }, i) => {
-      const result = sent[i];
-      return result?.status === "fulfilled" && result.value ? [eventId] : [];
-    });
-    if (shown.length && snapshot?.environmentId === environmentId) {
-      shown.push(...fresh.slice(3).map(({ eventId }) => eventId));
-      registry.set(desktopMailShownAtom, { environmentId, shown });
+    if (snapshot?.environmentId !== environmentId) return;
+    const accepted = sent.some((result) => result.status === "fulfilled" && result.value);
+    if (accepted) {
+      fresh.forEach(({ mail, eventId }, i) => {
+        const result = sent[i];
+        if (!result || (result.status === "fulfilled" && result.value))
+          remember(mail.id, eventId, false);
+      });
+    }
+    if (shown.length) {
+      registry.set(desktopMailShownAtom, {
+        environmentId,
+        shown,
+        ...(opened.length ? { opened } : {}),
+      });
     }
   };
 
   const onMailboxChange = (mailbox: MailboxState) => {
+    if (mailbox.state !== "ready" || mailbox.away) attempted.clear();
     if (mailbox.state === "too_old") {
       snapshot = null;
       closeToasts(() => true);
@@ -259,14 +294,20 @@ export function startMailNotifications(
       environmentId: mailbox.environmentId,
       mails: mailbox.view.mails,
     });
-    if (snapshot?.environmentId !== next.environmentId) attempted.clear();
+    if (snapshot?.environmentId !== next.environmentId) {
+      attempted.clear();
+      presented.clear();
+    }
     snapshot = next;
     pruneNotices(mailbox.environmentId, mailbox.view.mails);
-    if (window.desktopBridge?.onMailPresence && mailbox.view.notifications?.desktopNotices) {
+    const desktop = !!window.desktopBridge?.onMailPresence;
+    const canRegister =
+      desktop && registry.get(registerDevice.permissionAtom(mailbox.environmentId));
+    if (canRegister && mailbox.view.notifications?.desktopNotices) {
       void presentAssigned(mailbox);
       return;
     }
-    if (!shouldPresentMail(mailbox.view.notifications)) return;
+    if ((!desktop || canRegister) && !shouldPresentMail(mailbox.view.notifications)) return;
     for (const mail of arrived) void present(mailbox.environmentId, mail);
   };
 

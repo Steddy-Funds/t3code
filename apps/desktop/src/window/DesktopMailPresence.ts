@@ -2,11 +2,27 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import type * as Electron from "electron";
 
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
+import { LEAVE_MAILBOX_CHANNEL } from "../ipc/channels.ts";
 
 const IDLE_SECONDS = 120;
 const HEARTBEAT_MS = 30_000;
+
+export const leaveMailbox = (window: Electron.BrowserWindow) =>
+  Effect.callback<void>((resume) => {
+    if (window.isDestroyed() || window.webContents.isDestroyed() || window.webContents.isCrashed())
+      return resume(Effect.void);
+    const contents = window.webContents;
+    const ipc = contents.ipc;
+    const sent = () => resume(Effect.void);
+    ipc.once(LEAVE_MAILBOX_CHANNEL, sent);
+    contents.send(LEAVE_MAILBOX_CHANNEL);
+    return Effect.sync(() => {
+      ipc.removeListener(LEAVE_MAILBOX_CHANNEL, sent);
+    });
+  }).pipe(Effect.timeoutOption("1 second"), Effect.ignoreCause);
 
 export const watchMailPresence = Effect.fn("desktop.window.watchMailPresence")(function* <E>(
   publish: (active: boolean) => Effect.Effect<void, E>,

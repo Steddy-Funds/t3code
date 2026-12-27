@@ -19,7 +19,8 @@ computer, disconnect it and remove it from the list to forget that choice.
 
 The desktop app uses your preferences in **Settings → General → Notifications**. On a Mac,
 also turn on **Allow Notifications** for **T3 Code** in **System Settings → Notifications**.
-Click an alert to open the mail. Opening or answering it on any device clears the alert.
+You can close the Mac window and still get alerts while T3 Code is running. Click an alert
+to bring the window back and open that mail. Opening or answering it clears the alert.
 
 While you're using a computer with mail alerts on, browser tabs stay quiet. After two minutes
 of inactivity, or as soon as you lock the screen or put the computer to sleep, it shows as
@@ -27,9 +28,10 @@ of inactivity, or as soon as you lock the screen or put the computer to sleep, i
 The number beside **Mail** includes the rest.
 
 When all app devices are off or the list is empty, **Notify me** lets you sign up for browser
-alerts that work even after you close T3 Code. Browsers you've signed up can receive these
-alerts when no enabled desktop is connected. You'll need HTTPS. On an iPhone or iPad, add
-T3 Code to the Home Screen first.
+alerts that work even after you close T3 Code. You'll need HTTPS. On an iPhone or iPad, add
+T3 Code to the Home Screen first. Browsers you've signed up can receive alerts when no
+enabled desktop is connected and no phone can take them. You can turn browser alerts off
+here even while app alerts are on.
 
 ## Answer a mail
 

@@ -1236,7 +1236,9 @@ export interface DesktopBridge {
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onSystemResume: (listener: () => void) => () => void;
-  onMailPresence?: (listener: (presence: DesktopMailPresence) => void) => () => void;
+  onMailPresence?: (
+    listener: (presence: DesktopMailPresence) => void | Promise<void>,
+  ) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
   /**

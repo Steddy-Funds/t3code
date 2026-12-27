@@ -80,6 +80,8 @@ function makeFakeBrowserWindow() {
   let zoomLevel = 0;
   const webContents = {
     id: 1,
+    isCrashed: vi.fn(() => false),
+    ipc: { once: vi.fn(), removeListener: vi.fn() },
     session: {
       setPermissionRequestHandler: vi.fn(),
       availableSpellCheckerLanguages: ["en-GB", "en-US"],
@@ -410,6 +412,45 @@ const captureOne = DesktopSnapShotId.make("11111111-1111-4111-8111-111111111111"
 const captureTwo = DesktopSnapShotId.make("22222222-2222-4222-8222-222222222222");
 
 describe("DesktopWindow", () => {
+  it.effect.each(["darwin", "linux", "win32"] as const)(
+    "keeps reporting from a hidden Mac window but leaves before a real close on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const fake = makeFakeBrowserWindow();
+        const layer = layerTest({
+          platform,
+          window: fake.window,
+          createCount: yield* Ref.make(0),
+          mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        });
+        yield* Effect.gen(function* () {
+          const desktop = yield* DesktopWindow.DesktopWindow;
+          yield* desktop.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          fake.windowListeners.get("ready-to-show")?.();
+          fake.webContentsListeners.get("did-finish-load")!();
+          yield* TestClock.adjust(1);
+          const preventDefault = vi.fn();
+          fake.windowListeners.get("close")?.({ preventDefault });
+          yield* TestClock.adjust(1);
+          assert.lengthOf(preventDefault.mock.calls, 1);
+          if (platform === "darwin") {
+            assert.lengthOf(vi.mocked(fake.window.hide).mock.calls, 1);
+            yield* TestClock.adjust("30 seconds");
+            assert.lengthOf(
+              fake.send.mock.calls.filter(([name]) => name === "desktop:mail-presence"),
+              2,
+            );
+            assert.isFalse(fake.send.mock.calls.some(([name]) => name === "desktop:leave-mailbox"));
+          } else {
+            assert.isTrue(fake.send.mock.calls.some(([name]) => name === "desktop:leave-mailbox"));
+            assert.isEmpty(vi.mocked(fake.window.close).mock.calls);
+            yield* TestClock.adjust("1 second");
+            assert.lengthOf(vi.mocked(fake.window.close).mock.calls, 1);
+          }
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
   it.effect(
     "sends initial mail presence even if Electron still reports loading at did-finish-load",
     () =>

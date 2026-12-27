@@ -35,6 +35,7 @@ import * as MailArrivals from "./MailArrivals.ts";
 import type { MailCarrier } from "./mailCarrier.ts";
 import * as MailCarriers from "./MailCarriers.ts";
 import * as Mailbox from "./Mailbox.ts";
+import * as MailDevices from "./MailDevices.ts";
 import * as MailFiles from "./MailFiles.ts";
 import * as MailPush from "./MailPush.ts";
 import * as MailScreener from "./MailScreener.ts";
@@ -60,7 +61,12 @@ const layerMailbox = ({
   notify = () => Effect.succeed({ reached: 0 }),
   draw = () => Effect.void,
 }: Helpers) =>
-  Layer.mergeAll(Mailbox.layerWithApns, MailArrivals.layer, MailScreening.layer).pipe(
+  Layer.mergeAll(
+    Mailbox.layerWithApns,
+    MailArrivals.layer,
+    MailScreening.layer,
+    MailDevices.layer,
+  ).pipe(
     Layer.provide(apns),
     Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
     Layer.provide(
@@ -105,6 +111,7 @@ export const startMailboxWith = Effect.fnUntraced(function* (helpers: Helpers) {
   const services = yield* Layer.buildWithScope(Layer.fresh(layerMailbox(helpers)), scope);
   return {
     mailbox: Context.get(services, Mailbox.Mailbox),
+    devices: Context.get(services, MailDevices.MailDevices),
     arrivals: Context.get(services, MailArrivals.MailArrivals),
     screening: Context.get(services, MailScreening.MailScreening),
     stop: Scope.close(scope, Exit.void),

@@ -42,7 +42,7 @@ import {
   TRACKPAD_SCROLL_END_CHANNEL,
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
-import { watchMailPresence } from "./DesktopMailPresence.ts";
+import { leaveMailbox, watchMailPresence } from "./DesktopMailPresence.ts";
 import {
   PASSKEY_BRIDGE_ARGUMENT,
   PRIMARY_PASTE_DISABLED_ARGUMENT,
@@ -1072,6 +1072,8 @@ export const make = Effect.gen(function* () {
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
     let hideAfterLeavingFullscreen = false;
+    let awaitingMail = false;
+    let leaving = false;
     window.on("close", (event) => {
       runFork(flushBoundsPersist);
       if (
@@ -1087,6 +1089,15 @@ export const make = Effect.gen(function* () {
         } else {
           window.hide();
         }
+      } else if (rendererReady && !leaving && !Ref.getUnsafe(desktopState.quitting)) {
+        event.preventDefault();
+        if (awaitingMail) return;
+        awaitingMail = true;
+        reportMailPresence("close");
+        void runPromise(leaveMailbox(window)).finally(() => {
+          leaving = true;
+          if (!window.isDestroyed()) window.close();
+        });
       }
     });
 
@@ -1203,6 +1214,7 @@ export const make = Effect.gen(function* () {
       },
     );
     window.webContents.on("render-process-gone", (_event, details) => {
+      reportMailPresence("close");
       closeRendererWindows();
       const recoverable =
         details.reason === "crashed" ||

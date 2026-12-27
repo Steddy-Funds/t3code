@@ -97,10 +97,7 @@ export function MailboxSettings({
 
   const mailboxMachine = machines.find(({ environmentId }) => environmentId === chosen) ?? null;
   const canScreen = mailboxMachine?.canScreen === true;
-  const canNotify =
-    mailboxMachine?.canPush === true &&
-    !deviceSettings?.notifications.devices.some((device) => device.enabled) &&
-    canShowMailPushSetting(pushEnv);
+  const canNotify = mailboxMachine?.canPush === true && canShowMailPushSetting(pushEnv);
   const differing = machinesWithAnotherMailbox(connected, chosen);
   if (
     !canChoose &&
@@ -260,6 +257,9 @@ export function MailboxSettings({
       {canNotify ? (
         <MailPushSetting
           {...notifySetting}
+          existingOnly={
+            deviceSettings?.notifications.devices.some((device) => device.enabled) ?? false
+          }
           environmentId={chosen}
           connected={mailboxMachine?.connected === true}
           {...(pushEnv === undefined ? {} : { env: pushEnv })}

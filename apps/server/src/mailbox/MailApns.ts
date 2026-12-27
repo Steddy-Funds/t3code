@@ -36,7 +36,7 @@ export type PhoneNotice = { readonly badge: number } & (
   | { readonly mailId: MailId; readonly sender: string }
   | { readonly clearedMailIds: ReadonlyArray<MailId> }
 );
-type Delivery = "sent" | "invalid" | "failed" | "cancelled";
+export type Delivery = "sent" | "invalid" | "failed" | "retry" | "cancelled";
 
 export class MailApns extends Context.Service<
   MailApns,
@@ -47,6 +47,7 @@ export class MailApns extends Context.Service<
       phone: Phone,
       notice: PhoneNotice,
       stillWanted: Effect.Effect<boolean, MailboxStorageError>,
+      retrying?: boolean,
     ) => Effect.Effect<Delivery, MailboxStorageError>;
   }
 >()("t3/mailbox/MailApns") {}
@@ -170,80 +171,83 @@ const make = Effect.fn("MailApns.make")(function* (
     lock.withPermit,
   );
 
-  const send: MailApns["Service"]["send"] = Effect.fn("MailApns.send")(
-    function* (phone, notice, stillWanted) {
-      const alert = "mailId" in notice;
-      const body = yield* encodePayload({
-        environmentId,
-        ...(alert
-          ? {
-              mailId: notice.mailId,
-              aps: {
-                alert: { title: "New mail", body: notice.sender.slice(0, 256) },
-                badge: notice.badge,
-                sound: "default",
-              },
-            }
-          : {
-              clearedMailIds: notice.clearedMailIds,
-              aps: { badge: notice.badge, "content-available": 1 },
-            }),
-      }).pipe(
-        Effect.mapError((cause) => new MailboxStorageError({ operation: "apns.payload", cause })),
-      );
-      let refreshed = false;
-      for (let attempt = 0; ;) {
-        if (!(yield* stillWanted)) return "cancelled" as const;
-        const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-        if (!credentials) return "cancelled" as const;
-        if (!token || now < token.iat || now - token.iat >= TOKEN_REUSE_SECONDS) {
-          token = jwtFor(credentials, now);
-        }
-        const used = token;
-        const response = yield* Effect.suspend(() => {
-          const session = sessionFor(phone.environment);
-          return request(
-            session,
-            {
-              ":method": "POST",
-              ":path": `/3/device/${Redacted.value(phone.token)}`,
-              authorization: `bearer ${Redacted.value(used.jwt)}`,
-              "content-type": "application/json",
-              "apns-push-type": "alert",
-              "apns-priority": alert ? "10" : "5",
-              "apns-topic": phone.bundleId,
-              "apns-expiration": String(now + 86_400),
-              ...(alert ? { "apns-collapse-id": notice.mailId } : {}),
+  const send: MailApns["Service"]["send"] = Effect.fn("MailApns.send")(function* (
+    phone,
+    notice,
+    stillWanted,
+    retrying = false,
+  ) {
+    const alert = "mailId" in notice;
+    const body = yield* encodePayload({
+      environmentId,
+      ...(alert
+        ? {
+            mailId: notice.mailId,
+            aps: {
+              alert: { title: "New mail", body: notice.sender.slice(0, 256) },
+              badge: notice.badge,
+              sound: "default",
             },
-            body,
-          ).pipe(
-            Effect.timeout("10 seconds"),
-            Effect.onExit((exit) =>
-              Effect.sync(() => {
-                if (exit._tag === "Failure" || exit.value.status === 0) session.destroy();
-              }),
-            ),
-          );
-        }).pipe(Effect.catchCause(() => Effect.succeed<Reply>({ status: 0 })));
-        const { status, reason } = response;
-        if (status === 200) return "sent" as const;
-        if (status === 410 || (status === 400 && reason === "BadDeviceToken"))
-          return "invalid" as const;
-        if (!alert) return "failed" as const;
-        if (status === 403 && reason === "ExpiredProviderToken" && !refreshed) {
-          if (used === token) token = null;
-          refreshed = true;
-          continue;
-        }
-        if (attempt === 3 || !(status === 0 || status === 408 || status === 429 || status >= 500)) {
-          yield* Effect.logWarning("Apple didn't accept a mail notification.", { status });
-          return "failed" as const;
-        }
-        yield* Effect.sleep(1000 * 2 ** attempt);
-        attempt += 1;
+          }
+        : {
+            clearedMailIds: notice.clearedMailIds,
+            aps: { badge: notice.badge, "content-available": 1 },
+          }),
+    }).pipe(
+      Effect.mapError((cause) => new MailboxStorageError({ operation: "apns.payload", cause })),
+    );
+    let refreshed = false;
+    for (let attempt = 0; ;) {
+      if (!(yield* stillWanted)) return "cancelled" as const;
+      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+      if (!credentials) return "cancelled" as const;
+      if (!token || now < token.iat || now - token.iat >= TOKEN_REUSE_SECONDS) {
+        token = jwtFor(credentials, now);
       }
-    },
-  );
+      const used = token;
+      const response = yield* Effect.suspend(() => {
+        const session = sessionFor(phone.environment);
+        return request(
+          session,
+          {
+            ":method": "POST",
+            ":path": `/3/device/${Redacted.value(phone.token)}`,
+            authorization: `bearer ${Redacted.value(used.jwt)}`,
+            "content-type": "application/json",
+            "apns-push-type": "alert",
+            "apns-priority": alert ? "10" : "5",
+            "apns-topic": phone.bundleId,
+            "apns-expiration": String(now + 86_400),
+            ...(alert ? { "apns-collapse-id": notice.mailId } : {}),
+          },
+          body,
+        ).pipe(
+          Effect.timeout("10 seconds"),
+          Effect.onExit((exit) =>
+            Effect.sync(() => {
+              if (exit._tag === "Failure" || exit.value.status === 0) session.destroy();
+            }),
+          ),
+        );
+      }).pipe(Effect.catchCause(() => Effect.succeed<Reply>({ status: 0 })));
+      const { status, reason } = response;
+      if (status === 200) return "sent" as const;
+      if (status === 410 || (status === 400 && reason === "BadDeviceToken"))
+        return "invalid" as const;
+      if (status === 403 && reason === "ExpiredProviderToken" && !refreshed) {
+        if (used === token) token = null;
+        refreshed = true;
+        continue;
+      }
+      if (!(status === 0 || status === 408 || status === 429 || status >= 500)) {
+        yield* Effect.logWarning("Apple didn't accept a mail notification.", { status });
+        return "failed" as const;
+      }
+      if (!alert || retrying || attempt === 3) return "retry" as const;
+      yield* Effect.sleep(1000 * 2 ** attempt);
+      attempt += 1;
+    }
+  });
 
   return MailApns.of({ hasKey: Effect.sync(() => credentials !== null), setKey, send });
 });

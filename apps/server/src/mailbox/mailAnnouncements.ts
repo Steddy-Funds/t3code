@@ -16,29 +16,48 @@ const RECEIPT_WAIT = 30_000;
 const BADGE_DELAY = 3_000;
 const CLEARS_PER_PUSH = 64;
 
+interface Pause {
+  readonly at: number;
+  readonly delay: number;
+}
+
+interface PhonePause extends Pause {
+  readonly revision: number;
+}
+
+const refused: Pause = { at: Infinity, delay: 0 };
+
+function pauseAfter(now: number, previous: Pause | undefined, quiet = false): Pause {
+  const last = previous?.delay ?? 0;
+  const delay =
+    quiet && last < 4_000
+      ? Math.max(1_000, last * 2)
+      : Math.min(15 * 60_000, Math.max(60_000, last * 2));
+  return { at: now + delay, delay };
+}
+
 interface Delivery {
   readonly desktops: Map<string, { visit: symbol; until: number }>;
-  readonly failed: Map<string, number>;
+  readonly phones: Map<string, PhonePause>;
   readonly cleared: Set<string>;
-  attemptedWeb: boolean;
+  web?: Pause;
 }
 
 const newDelivery = (): Delivery => ({
   desktops: new Map(),
-  failed: new Map(),
+  phones: new Map(),
   cleared: new Set(),
-  attemptedWeb: false,
 });
 
 type Targets = Effect.Success<MailDevices.MailDevices["Service"]["current"]>;
 
-function availablePhones({ notifications, badges, phoneRevision }: Targets, delivery: Delivery) {
-  return notifications.hasApnsKey
-    ? [...badges.keys()].filter((id) => delivery.failed.get(id) !== phoneRevision)
-    : [];
+function phonePause(delivery: Delivery, id: string, revision: number) {
+  const pause = delivery.phones.get(id);
+  return pause?.revision === revision ? pause : undefined;
 }
 
 function awaitingDesktop(targets: Targets, delivery: Delivery, now: number) {
+  if (targets.reconnecting) return true;
   for (const [id, { active, visit }] of targets.desktops) {
     const attempt = delivery.desktops.get(id);
     if (active && (attempt?.visit !== visit || attempt.until > now)) return true;
@@ -65,18 +84,22 @@ export const announceMail = Effect.gen(function* () {
     progress: MailPush.MailNoticeProgress,
   ) {
     const now = yield* DateTime.now;
-    if (now.epochMilliseconds > Date.parse(notice.queuedAt) + WEB_PUSH_LIFETIME) return false;
+    if (
+      !progress.retrying &&
+      now.epochMilliseconds > Date.parse(notice.queuedAt) + WEB_PUSH_LIFETIME
+    )
+      return { reached: 0, retry: false };
     const record = yield* store
       .load(notice.mailId, DateTime.formatIso(now))
       .pipe(store.read("mailbox.notify"));
-    if (record.opened) return false;
+    if (record.opened) return { reached: 0, retry: false };
     const { kind, title } = record.envelope.draft;
     const agentMessages = agentMessagesOf(record);
     const body =
       agentMessages.length === 1 && record.written !== null
         ? record.written.message
         : (agentMessages.at(-1)?.body ?? "");
-    const { reached } = yield* web.notify(
+    return yield* web.notify(
       {
         mailId: notice.mailId,
         kind,
@@ -86,7 +109,6 @@ export const announceMail = Effect.gen(function* () {
       },
       progress,
     );
-    return reached + notice.reached.length > 0;
   });
 
   const scope = yield* Effect.scope;
@@ -135,11 +157,14 @@ export const announceMail = Effect.gen(function* () {
         !awaitingDesktop(yield* devices.current, delivery, yield* MailDevices.monotonicMillis)
       );
     });
-    const outcome = yield* devices.send(id, { mailId, badge, sender }, stillWanted);
+    const previous = phonePause(delivery, id, revision);
+    const outcome = yield* devices.send(id, { mailId, badge, sender }, stillWanted, !!previous);
     if (outcome === "sent") {
       yield* store.noticeReached(eventId, `iphone:${id}`).pipe(store.keep("mailbox.noticeReached"));
-    } else if (outcome === "failed") {
-      delivery.failed.set(id, revision);
+    } else if (outcome === "failed" || outcome === "retry") {
+      const pause =
+        outcome === "retry" ? pauseAfter(yield* MailDevices.monotonicMillis, previous) : refused;
+      delivery.phones.set(id, { ...pause, revision });
     }
   });
 
@@ -151,16 +176,21 @@ export const announceMail = Effect.gen(function* () {
     const { eventId } = notice;
     const stillWanted = Effect.gen(function* () {
       const targets = yield* devices.current;
+      const now = yield* MailDevices.monotonicMillis;
       if (
         targets.reconnecting ||
         targets.desktops.size ||
-        availablePhones(targets, delivery).length
+        (targets.notifications.hasApnsKey &&
+          Array.from(targets.badges.keys()).some(
+            (id) => (phonePause(delivery, id, targets.phoneRevision)?.at ?? 0) <= now,
+          ))
       )
         return false;
       return yield* store.noticePending(eventId).pipe(store.read("mailbox.noticePending"));
     }).pipe(Effect.orElseSucceed(() => false));
-    const sent = yield* notifyBrowser(notice, openCount, {
+    const result = yield* notifyBrowser(notice, openCount, {
       reached: notice.reached,
+      retrying: !!delivery.web,
       onReached: (endpoint) =>
         store.noticeReached(eventId, endpoint).pipe(
           store.keep("mailbox.webReached"),
@@ -168,11 +198,14 @@ export const announceMail = Effect.gen(function* () {
         ),
       stillWanted,
     });
-    if (sent) yield* store.noticeGiven(eventId).pipe(store.keep("mailbox.webGiven"));
-    else delivery.attemptedWeb = yield* stillWanted;
+    if (result.retry) {
+      delivery.web = pauseAfter(yield* MailDevices.monotonicMillis, delivery.web);
+    } else if (result.reached || notice.reached.length) {
+      yield* store.noticeGiven(eventId).pipe(store.keep("mailbox.webGiven"));
+    } else if (yield* stillWanted) delivery.web = refused;
   });
 
-  const clearAt = new Map<string, number>();
+  const clearAt = new Map<string, PhonePause>();
   const scan = Effect.gen(function* () {
     const reserved = new Map(busy);
     const inFlight = new Set(reserved.values());
@@ -222,10 +255,20 @@ export const announceMail = Effect.gen(function* () {
         next = Math.min(next, attempt.until);
         return true;
       };
-      const phones = availablePhones(targets, delivery).filter(
-        (id) => !reached.includes(`iphone:${id}`),
-      );
-      for (const id of phones) phonesWaiting.add(id);
+      const phones: string[] = [];
+      let phoneRetry = false;
+      if (!webReached && notifications.hasApnsKey) {
+        for (const id of badges.keys()) {
+          if (reached.includes(`iphone:${id}`)) continue;
+          const at = phonePause(delivery, id, phoneRevision)?.at ?? 0;
+          if (at === Infinity) continue;
+          phonesWaiting.add(id);
+          if (at > now) {
+            next = Math.min(next, at);
+            phoneRetry = true;
+          } else phones.push(id);
+        }
+      }
       if (!phoneReached && !webReached) {
         let waitingOnMac = false;
         for (const [id, { active, visit }] of desktops) {
@@ -247,7 +290,7 @@ export const announceMail = Effect.gen(function* () {
         continue;
       }
       if (phoneReached) {
-        yield* store.noticeSent(eventId).pipe(store.keep("mailbox.phoneGiven"));
+        if (!phoneRetry) yield* store.noticeSent(eventId).pipe(store.keep("mailbox.phoneGiven"));
       } else if (!desktopReached) {
         if (desktops.size) {
           if (webReached) yield* store.noticeGiven(eventId).pipe(store.keep("mailbox.webGiven"));
@@ -255,7 +298,9 @@ export const announceMail = Effect.gen(function* () {
             for (const [id, { active, visit }] of desktops) {
               if (!active && offer(id, visit)) break;
             }
-        } else if (!delivery.attemptedWeb) {
+        } else if (delivery.web && delivery.web.at > now) {
+          next = Math.min(next, delivery.web.at);
+        } else {
           yield* launch(webId, eventId, sendWeb(notice, delivery, mails.size));
         }
       }
@@ -277,10 +322,14 @@ export const announceMail = Effect.gen(function* () {
           clearAt.delete(id);
           continue;
         }
-        const due = clearAt.get(id) ?? now + BADGE_DELAY;
+        const scheduled = clearAt.get(id);
+        const due =
+          scheduled?.revision === phoneRevision
+            ? scheduled
+            : { at: now + BADGE_DELAY, delay: 0, revision: phoneRevision };
         clearAt.set(id, due);
-        if (now < due) {
-          next = Math.min(next, due);
+        if (now < due.at) {
+          next = Math.min(next, due.at);
           continue;
         }
         if (reserved.has(id)) continue;
@@ -292,8 +341,15 @@ export const announceMail = Effect.gen(function* () {
           0,
           Effect.gen(function* () {
             const result = yield* devices.send(id, { badge, clearedMailIds }, Effect.succeed(true));
-            if (result !== "cancelled")
+            if (result === "sent") {
               for (const { eventId } of batch) deliveries.get(eventId)?.cleared.add(id);
+            } else if (result !== "cancelled") {
+              const pause =
+                result === "retry"
+                  ? pauseAfter(yield* MailDevices.monotonicMillis, due, true)
+                  : refused;
+              clearAt.set(id, { ...pause, revision: phoneRevision });
+            }
           }),
         );
       }

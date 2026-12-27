@@ -11,7 +11,7 @@ import {
   __setClientSettingsForTests,
   persistClientSettingsPatch,
 } from "~/hooks/useSettings";
-import { desktopMailShownAtom } from "~/mailboxDevices";
+import { desktopMailShownAtom, getDesktopId, registerDevice } from "~/mailboxDevices";
 import type { MailboxState } from "~/state/mailbox";
 
 import { stubGlobal } from "../../../test/render";
@@ -57,7 +57,7 @@ function ready(
   mails: ReadonlyArray<MailSummary>,
   environmentId: EnvironmentId = ONE,
   notifications?: MailboxView["notifications"],
-): MailboxState {
+): Extract<MailboxState, { state: "ready" }> {
   const view: MailboxView = {
     ...(notifications ? { notifications } : {}),
     now: "2026-12-25T12:00:00.000Z",
@@ -83,14 +83,20 @@ class TestNotification extends EventTarget {
   }
 }
 
-function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notifications" }) {
+function setup(
+  initialSettings: ClientSettingsPatch = { notificationMode: "notifications" },
+  canRegister = true,
+) {
   const stack = new DisposableStack();
   const registry = AtomRegistry.make();
+  stack.use(vi.spyOn(registerDevice, "permissionAtom").mockReturnValue(Atom.make(canRegister)));
   const mailboxAtom = Atom.make<MailboxState>({ state: "loading" }).pipe(Atom.keepAlive);
   const shown: number[] = [];
+  const opened: number[] = [];
   stack.defer(
     registry.subscribe(desktopMailShownAtom, (receipt) => {
       if (receipt) shown.push(...receipt.shown);
+      if (receipt?.opened) opened.push(...receipt.opened);
     }),
   );
   const routeListeners = new Set<() => void>();
@@ -128,6 +134,7 @@ function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notif
 
   return {
     shown,
+    opened,
     navigate,
     playSound,
     toastAdd,
@@ -156,6 +163,72 @@ function setup(initialSettings: ClientSettingsPatch = { notificationMode: "notif
 }
 
 describe("startMailNotifications", () => {
+  const bridge = {
+    onMailPresence: () => () => {},
+    onNotificationBadgeClear: () => () => {},
+  };
+  const assigned = (eventId: number) => {
+    const id = getDesktopId();
+    return ready([mail(MAIL_A, "A follow-up", { state: "open" })], ONE, {
+      devices: [
+        { kind: "desktop", id, name: "Studio", enabled: true, active: true, connected: true },
+      ],
+      hasApnsKey: false,
+      desktopNotices: [{ deviceId: id, mailId: MAIL_A, eventId }],
+    });
+  };
+
+  it("counts a follow-up as shown and opened only in the focused mail", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using app = setup();
+    app.start();
+    app.openMail(MAIL_A);
+    app.setFocused(true);
+    app.push(assigned(1));
+    await vi.waitFor(() => expect(app.shown).toEqual([1]));
+    expect(app.opened).toEqual([1]);
+    expect(TestNotification.sent).toHaveLength(0);
+    app.setFocused(false);
+    app.push(assigned(2));
+    await vi.waitFor(() => expect(app.shown).toEqual([1, 2]));
+    expect(app.opened).toEqual([1]);
+    expect(TestNotification.sent).toHaveLength(1);
+  });
+
+  it("repeats only the receipt when an already shown offer returns after reconnect", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using app = setup();
+    app.start();
+    const active = assigned(21);
+    app.push(active);
+    await vi.waitFor(() => expect(app.shown).toEqual([21]));
+    app.push({ ...active, away: "reconnecting" });
+    app.push(active);
+    await vi.waitFor(() => expect(app.shown).toEqual([21, 21]));
+    app.push({ ...active, away: "offline" });
+    app.push(
+      ready(active.view.mails, ONE, {
+        devices: [],
+        desktopNotices: [],
+        hasApnsKey: false,
+      }),
+    );
+    app.push(active);
+    await vi.waitFor(() => expect(app.shown).toEqual([21, 21, 21]));
+    expect(TestNotification.sent).toHaveLength(1);
+  });
+
+  it("still alerts on new mail over a read-only desktop connection", () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using app = setup(undefined, false);
+    const notifications = { devices: [], hasApnsKey: false, desktopNotices: [] };
+    app.push(ready([], ONE, notifications));
+    app.start();
+    app.push(ready([mail(MAIL_A, "Read only", { state: "open" })], ONE, notifications));
+    expect(TestNotification.sent.map((item) => item.title)).toEqual(["Read only"]);
+    expect(app.shown).toEqual([]);
+  });
+
   it("on a server without receipts, only alerts on this desktop when enabled and in use", () => {
     using _bridge = stubGlobal("desktopBridge", {
       onMailPresence: () => () => {},

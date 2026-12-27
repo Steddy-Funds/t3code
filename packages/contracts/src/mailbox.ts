@@ -778,10 +778,7 @@ export const MailStatus = Schema.Union([
     state: Schema.Literal("incoming"),
     waitsFor: Schema.Literals(["writer", "screener"]),
   }),
-  Schema.Struct({
-    state: Schema.Literal("open"),
-    waitingOnAgent: Schema.optionalKey(IsoDateTime),
-  }),
+  Schema.Struct({ state: Schema.Literal("open") }),
   Schema.Struct({ state: Schema.Literal("delayed"), until: IsoDateTime }),
   Schema.Struct({
     state: Schema.Literal("held"),
@@ -797,7 +794,7 @@ export const MailStatus = Schema.Union([
 export type MailStatus = typeof MailStatus.Type;
 
 export const mailNeedsAttention = ({ status }: Pick<MailSummary, "status">) =>
-  status.state === "open" && status.waitingOnAgent === undefined;
+  status.state === "open";
 
 export const MailBundle = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -947,6 +944,7 @@ export const MailDesktopPresence = Schema.Struct({
   id: deviceIdentity.id,
   active: Schema.Boolean,
   shown: Schema.optionalKey(Schema.Array(PositiveInt)),
+  opened: Schema.optionalKey(Schema.Array(PositiveInt)),
 });
 export type MailDesktopPresence = typeof MailDesktopPresence.Type;
 

@@ -947,6 +947,26 @@ describe("mail notification devices", () => {
     expect(toggle.query()).toBeNull();
   });
 
+  it("lets a subscribed browser turn alerts off while a phone is on", async () => {
+    const harness = createSettingsHarness([session]);
+    using _http = harness.installHttp();
+    const { env, getActiveSubscription } = makePushEnv();
+    await using screen = await renderMailboxSettings(harness, env);
+    const phone = screen.getByRole("switch", { name: "Phone" });
+    const browser = screen.getByRole("switch", { name: "Notify me" });
+    await userEvent.click(phone);
+    await expect.element(browser).toBeEnabled();
+    await userEvent.click(browser);
+    await expect.element(browser).toBeChecked();
+    await userEvent.click(phone);
+    await expect.element(phone).toBeChecked();
+    await expect.element(browser).toBeChecked();
+    await userEvent.click(browser);
+    await expect.element(browser).not.toBeInTheDocument();
+    expect(harness.pushUnsubscribes()).toHaveLength(1);
+    expect(getActiveSubscription()).toBeNull();
+  });
+
   it("disables device controls while the mailbox is offline", async () => {
     const harness = createSettingsHarness([session]);
     using _http = harness.installHttp();
@@ -1064,9 +1084,18 @@ describe("mail notification devices", () => {
       report({ ...presence, active: false });
       await vi.waitFor(() => expect(harness.heartbeats).toEqual([{ id, active: false }]));
       expect(harness.registrations).toHaveLength(1);
-      screen.registry.set(desktopMailShownAtom, { environmentId: DESK, shown: [1, 2] });
+      screen.registry.set(desktopMailShownAtom, {
+        environmentId: DESK,
+        shown: [1, 2],
+        opened: [2],
+      });
       await vi.waitFor(() =>
-        expect(harness.heartbeats.at(-1)).toEqual({ id, active: false, shown: [1, 2] }),
+        expect(harness.heartbeats.at(-1)).toEqual({
+          id,
+          active: false,
+          shown: [1, 2],
+          opened: [2],
+        }),
       );
       await runAtomCommand(screen.registry, removeDevice, { environmentId: DESK, input: { id } });
       await expect.element(screen.getByRole("switch", { name: "Studio" })).not.toBeInTheDocument();

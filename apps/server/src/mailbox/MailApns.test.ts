@@ -207,7 +207,7 @@ describe("mail to Apple over HTTP/2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerMachine)),
   );
 
-  it.effect("ends retries after four alert attempts and never retries a stale badge", () =>
+  it.effect("reports temporary failures for the mailbox to retry with current state", () =>
     Effect.gen(function* () {
       const { apns, requests, received } = yield* fixtureApns("hang", "hang", "hang", "hang", {
         status: 429,
@@ -217,11 +217,24 @@ describe("mail to Apple over HTTP/2", () => {
         yield* Queue.take(received);
         yield* TestClock.adjust(delay * 1000);
       }
-      assert.strictEqual(yield* Fiber.join(sending), "failed");
+      assert.strictEqual(yield* Fiber.join(sending), "retry");
       assert.lengthOf(requests, 4);
       const badge = { badge: 1, clearedMailIds: [mailId] };
-      assert.strictEqual(yield* apns.send(phone, badge, Effect.succeed(true)), "failed");
+      assert.strictEqual(yield* apns.send(phone, badge, Effect.succeed(true)), "retry");
       assert.lengthOf(requests, 5);
+    }).pipe(Effect.scoped, Effect.provide(layerMachine)),
+  );
+
+  it.effect("renews an expired provider token for a clear too", () =>
+    Effect.gen(function* () {
+      const { apns, requests } = yield* fixtureApns(
+        { status: 403, reason: "ExpiredProviderToken" },
+        { status: 200 },
+      );
+      const clear = { badge: 0, clearedMailIds: [mailId] };
+      assert.strictEqual(yield* apns.send(phone, clear, Effect.succeed(true)), "sent");
+      assert.notStrictEqual(jwt(requests[0]!), jwt(requests[1]!));
+      assert.deepStrictEqual(requests[1]!.payload, requests[0]!.payload);
     }).pipe(Effect.scoped, Effect.provide(layerMachine)),
   );
 

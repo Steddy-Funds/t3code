@@ -13,7 +13,7 @@ import { randomUUID } from "./lib/utils";
 import { mailboxStateAtom } from "./state/mailbox";
 import { environmentSession } from "./state/session";
 
-const registerDevice = createEnvironmentRpcCommand(connectionAtomRuntime, {
+export const registerDevice = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "mailbox:register-device",
   tag: WS_METHODS.mailboxRegisterDevice,
 });
@@ -73,6 +73,7 @@ export function shouldPresentMail(notifications: MailNotifications | undefined):
 export const desktopMailShownAtom = Atom.make<{
   readonly environmentId: EnvironmentId;
   readonly shown: ReadonlyArray<number>;
+  readonly opened?: ReadonlyArray<number>;
 } | null>(null);
 
 const connectedMailbox = Atom.make((get) => {
@@ -90,9 +91,10 @@ interface DesktopConnection {
   readonly environmentId: EnvironmentId;
   readonly sessionId: string;
   readonly shown: Set<number>;
+  readonly opened: Set<number>;
   listed: boolean;
   registered: boolean;
-  sending: boolean;
+  sending: Promise<void> | null;
   pending: boolean;
 }
 
@@ -111,26 +113,29 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
     retry = undefined;
   };
 
-  const send = async () => {
-    const connection = current;
-    if (!connection || !latest) return;
-    if (connection.sending) {
-      connection.pending = true;
-      return;
-    }
+  const flush = async (connection: DesktopConnection) => {
     cancelRetry();
     const { environmentId } = connection;
-    connection.sending = true;
     do {
+      if (!latest) return;
       connection.pending = false;
       const { name, active } = latest;
       const registered = connection.registered;
       const shown = [...connection.shown];
+      const opened = [...connection.opened];
       const result = registered
         ? await runAtomCommand(
             registry,
             desktopPresence,
-            { environmentId, input: { id, active, ...(shown.length ? { shown } : {}) } },
+            {
+              environmentId,
+              input: {
+                id,
+                active,
+                ...(shown.length ? { shown } : {}),
+                ...(opened.length ? { opened } : {}),
+              },
+            },
             quiet,
           )
         : await runAtomCommand(
@@ -143,7 +148,10 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
       if (result._tag === "Success") {
         failures = 0;
         connection.registered = true;
-        if (registered) for (const event of shown) connection.shown.delete(event);
+        if (registered) {
+          for (const event of shown) connection.shown.delete(event);
+          for (const event of opened) connection.opened.delete(event);
+        }
         if (connection.shown.size) connection.pending = true;
       } else {
         connection.registered = false;
@@ -152,16 +160,28 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
         }
       }
     } while (connection.pending);
-    connection.sending = false;
+  };
+  const send = () => {
+    const connection = current;
+    if (!connection || !latest) return;
+    if (connection.sending) {
+      connection.pending = true;
+    } else {
+      connection.sending = flush(connection).finally(() => {
+        connection.sending = null;
+      });
+    }
+    return connection.sending;
   };
   const unsubscribeReceipts = registry.subscribe(desktopMailShownAtom, (receipt) => {
     if (!current || receipt?.environmentId !== current.environmentId) return;
     for (const event of receipt.shown) current.shown.add(event);
+    for (const event of receipt.opened ?? []) current.opened.add(event);
     void send();
   });
   const unsubscribePresence = subscribe((presence) => {
     latest = presence;
-    void send();
+    return send();
   });
   const unsubscribeMailbox = registry.subscribe(
     connectedMailbox,
@@ -181,8 +201,9 @@ export function startDesktopMailSync(registry: AtomRegistry.AtomRegistry) {
       current = next && {
         ...next,
         shown: new Set(),
+        opened: new Set(),
         registered: false,
-        sending: false,
+        sending: null,
         pending: false,
       };
       void send();

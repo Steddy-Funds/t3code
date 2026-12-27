@@ -679,4 +679,51 @@ describe("VoiceInputController", () => {
     expect(harness.commits[0]?.text).toBe("hello saved before background");
     expect(harness.deleted).toEqual(["file:///voice.m4a"]);
   });
+
+  it("retains the recording for retry when stop rejects during transcribing", async () => {
+    const live = deferred<string | null>();
+    const start = vi.fn((_uri: string, { signal }: { signal: AbortSignal }) => {
+      signal.addEventListener("abort", () => live.resolve(null), { once: true });
+      return live.promise;
+    });
+    const transcribe = vi.fn(async () => "recovered after stop failure");
+    const prepare = vi.fn(async () => ({
+      locale: "en-US",
+      start,
+      transcribe,
+    }));
+    const harness = createHarness({
+      retryFailedRecording: true,
+      getTranscriber: () => ({ prepare }),
+    });
+    harness.recorder.stop.mockRejectedValueOnce(new Error("The microphone could not stop."));
+
+    await harness.controller.start();
+    const stopping = harness.controller.stop();
+    // Status error emitted after Stop already moved the controller into transcribing.
+    await harness.controller.handleRecorderStatus({
+      isFinished: true,
+      hasError: true,
+      error: "The microphone could not stop.",
+      url: "file:///voice.m4a",
+    });
+    await stopping;
+
+    expect(harness.controller.currentState).toMatchObject({
+      phase: "error",
+      errorCode: "finish-failed",
+      errorAction: "retry",
+    });
+    expect(harness.controller.hasRecordingToRetry).toBe(true);
+    expect(harness.deleted).toEqual([]);
+    expect(harness.commits).toEqual([]);
+
+    await harness.controller.start();
+    expect(harness.recorder.record).toHaveBeenCalledOnce();
+    expect(transcribe).toHaveBeenCalledWith("file:///voice.m4a", {
+      signal: expect.any(AbortSignal),
+    });
+    expect(harness.commits[0]?.text).toBe("hello recovered after stop failure");
+    expect(harness.deleted).toEqual(["file:///voice.m4a"]);
+  });
 });

@@ -830,6 +830,26 @@ export class VoiceInputController {
           this.setFailure(transcriptionFailure(error), "retry");
           return;
         }
+        let recorderUri: string | null = null;
+        try {
+          recorderUri = this.dependencies.recorder.uri;
+        } catch {}
+        const uri = completedUri ?? this.recordingUri ?? recorderUri;
+        this.rememberRecordingUri(uri);
+        if (
+          this.dependencies.retryFailedRecording &&
+          this.recordingHandler === null &&
+          this.transcription !== null &&
+          !this.transcription.streaming &&
+          uri &&
+          this.capturedDraft
+        ) {
+          this.retryRecording = {
+            uri,
+            ownerKey: this.capturedDraft.ownerKey,
+            transcription: null,
+          };
+        }
         this.setError(msg("Could not finish voice recording."), "retry", "finish-failed");
       }
     } finally {

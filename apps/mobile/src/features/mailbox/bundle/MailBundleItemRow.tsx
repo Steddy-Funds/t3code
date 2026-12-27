@@ -84,6 +84,7 @@ interface MailBundleItemRowProps {
   readonly pendingComment: MailComment | null;
   readonly rowWidth: number;
   readonly scrollToElement: (node: ViewInstance) => void;
+  readonly onFocusInputNode?: ((node: ViewInstance | null) => void) | undefined;
   readonly onScrollToQuestion?: ((mailId: MailId, questionId: string) => void) | undefined;
   readonly onRegisterNode: (mailId: MailId, node: ViewInstance | null) => void;
   readonly onRegisterQuestionNode: (
@@ -125,6 +126,7 @@ function areBundleRowPropsEqual(
     prev.pendingComment === next.pendingComment &&
     prev.rowWidth === next.rowWidth &&
     prev.scrollToElement === next.scrollToElement &&
+    prev.onFocusInputNode === next.onFocusInputNode &&
     prev.onScrollToQuestion === next.onScrollToQuestion &&
     prev.onRegisterNode === next.onRegisterNode &&
     prev.onRegisterQuestionNode === next.onRegisterQuestionNode &&
@@ -160,6 +162,7 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
     pendingComment,
     rowWidth,
     scrollToElement,
+    onFocusInputNode,
     onScrollToQuestion,
     onRegisterNode,
     onRegisterQuestionNode,
@@ -197,6 +200,7 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
       isExpanded={isExpanded}
       isCommenting={isCommenting}
       rowWidth={rowWidth}
+      onFocusInputNode={onFocusInputNode}
       onScrollToQuestion={onScrollToQuestion}
       onRegisterQuestionNode={onRegisterQuestionNode}
     />
@@ -273,6 +277,7 @@ function BundleItemRowContent(props: {
   readonly isExpanded: boolean;
   readonly isCommenting: boolean;
   readonly rowWidth: number;
+  readonly onFocusInputNode?: ((node: ViewInstance | null) => void) | undefined;
   readonly onScrollToQuestion?: ((mailId: MailId, questionId: string) => void) | undefined;
   readonly onRegisterQuestionNode: (
     mailId: MailId,
@@ -284,6 +289,7 @@ function BundleItemRowContent(props: {
   const { fontScale } = useWindowDimensions();
   const setSpokenWordsAside = useSetSpokenWordsAside();
   const commentInputRef = useRef<TextInputInstance>(null);
+  const noteContainerRef = useRef<ViewInstance>(null);
   const [showOriginal, setShowOriginal] = useState(false);
 
   const {
@@ -297,6 +303,7 @@ function BundleItemRowContent(props: {
     isExpanded,
     isCommenting,
     rowWidth,
+    onFocusInputNode,
     onScrollToQuestion,
     onRegisterQuestionNode,
   } = props;
@@ -631,7 +638,7 @@ function BundleItemRowContent(props: {
       ) : null}
 
       {showNote ? (
-        <View className="gap-1 px-4 pb-3">
+        <View ref={noteContainerRef} collapsable={false} className="gap-1 px-4 pb-3">
           <View className="flex-row items-center gap-2">
             <TextInput
               ref={commentInputRef}
@@ -645,6 +652,8 @@ function BundleItemRowContent(props: {
               cursorColorClassName="accent-focus"
               selectionHandleColorClassName="accent-focus"
               value={row.note}
+              onFocus={() => onFocusInputNode?.(noteContainerRef.current)}
+              onBlur={() => onFocusInputNode?.(null)}
               onChangeText={(value) => actions.setRowNote(mailId, value)}
               className={cn(
                 "min-h-[40px] flex-1 rounded-xl border border-border bg-screen px-3 py-2 text-sm text-foreground",

@@ -20,7 +20,7 @@ import {
   type ScrollViewInstance,
   type ViewInstance,
 } from "react-native";
-import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
 
 import { useComposerBottomInset } from "../../../components/ComposerSurface";
 import { RelativeTime } from "../../../components/RelativeTime";
@@ -74,10 +74,12 @@ export function OpenMailBundle(props: {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const contentTopInset = useContentTopInset();
   const composerBottomInset = useComposerBottomInset();
+  const keyboardHeight = useKeyboardState((keyboard) => (keyboard.isVisible ? keyboard.height : 0));
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const contentRef = useRef<ViewInstance>(null);
   const blockerRef = useRef<ViewInstance>(null);
+  const focusedInputNodeRef = useRef<ViewInstance | null>(null);
   const lastContentSizeRef = useRef({ width: 0, height: 0 });
   const rowNodesRef = useRef<Map<MailId, ViewInstance>>(new Map());
   const questionNodesRef = useRef<Map<string, ViewInstance>>(new Map());
@@ -163,6 +165,11 @@ export function OpenMailBundle(props: {
       return;
     }
     scrollToRow(mailId);
+  });
+
+  const handleFocusInputNode = useStableCallback((node: ViewInstance | null) => {
+    focusedInputNodeRef.current = node;
+    if (node !== null) scrollToElement(node);
   });
 
   const control = useMailBundle(environmentId, bundle, {
@@ -288,6 +295,9 @@ export function OpenMailBundle(props: {
                   return;
                 }
                 lastContentSizeRef.current = { width, height };
+                if (focusedInputNodeRef.current !== null && keyboardHeight > 0) {
+                  scrollToElement(focusedInputNodeRef.current);
+                }
                 if (control.expandedMailIds.size > 0) {
                   setLayoutVersion((version) => version + 1);
                 }
@@ -309,7 +319,7 @@ export function OpenMailBundle(props: {
               contentContainerStyle={{
                 paddingHorizontal: 16,
                 paddingTop: 12,
-                paddingBottom: composerHeight + 28,
+                paddingBottom: composerHeight + keyboardHeight + 28,
               }}
             >
               <View
@@ -458,6 +468,7 @@ export function OpenMailBundle(props: {
                         }
                         rowWidth={rowWidth}
                         scrollToElement={scrollToElement}
+                        onFocusInputNode={handleFocusInputNode}
                         onScrollToQuestion={scrollToQuestion}
                         onRegisterNode={registerRowNode}
                         onRegisterQuestionNode={registerQuestionNode}

@@ -35,7 +35,7 @@ import {
   type ScrollViewInstance,
   type ViewInstance,
 } from "react-native";
-import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
 
 import { useComposerBottomInset } from "../../components/ComposerSurface";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -340,6 +340,7 @@ function MailPage(props: {
   const { height: windowHeight } = useWindowDimensions();
   const contentTopInset = useContentTopInset();
   const composerBottomInset = useComposerBottomInset();
+  const keyboardHeight = useKeyboardState((keyboard) => (keyboard.isVisible ? keyboard.height : 0));
   const scrollRef = useRef<ScrollViewInstance>(null);
   const contentRef = useRef<ViewInstance>(null);
   const lastContentSizeRef = useRef({ width: 0, height: 0 });
@@ -555,7 +556,7 @@ function MailPage(props: {
                       contentContainerStyle={{
                         paddingHorizontal: 16,
                         paddingTop: 12,
-                        paddingBottom: composerHeight + 28,
+                        paddingBottom: composerHeight + keyboardHeight + 28,
                       }}
                     >
                       <View

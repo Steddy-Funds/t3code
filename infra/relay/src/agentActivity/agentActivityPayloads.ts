@@ -111,7 +111,9 @@ export function sanitizeApnsNotificationPayload(
 }
 
 export function notificationForActivity(
-  row: RelayAgentActivityAggregateRow & { readonly budgetAlert?: RelayAgentBudgetAlert },
+  row: RelayAgentActivityAggregateRow & {
+    readonly budgetAlert?: RelayAgentBudgetAlert | undefined;
+  },
 ): ApnsNotificationPayload {
   const activity = sanitizeAgentActivityAggregateRow(row);
   return sanitizeApnsNotificationPayload({

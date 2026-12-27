@@ -158,7 +158,7 @@ describe("projectThreadAwarenessV2", () => {
           budget: withMailbox,
           pendingRuntimeRequest: {
             id: RuntimeRequestId.make("approval"),
-            kind: "command_approval",
+            kind: "command",
             createdAt: updatedAt,
           },
         })?.budgetAlert,

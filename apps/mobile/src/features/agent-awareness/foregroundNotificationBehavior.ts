@@ -28,9 +28,7 @@ export async function foregroundNotificationBehavior(
   notification: Notification,
   deepLinkOnScreen: string | null,
   deepLinksRingingHere: ReadonlySet<string>,
-  budgetAlertHandledByMailbox?: (
-    alert: AgentNotificationBudgetAlert,
-  ) => boolean | Promise<boolean>,
+  budgetAlertHandledByMailbox?: (alert: AgentNotificationBudgetAlert) => boolean | Promise<boolean>,
 ): Promise<NotificationBehavior> {
   const target = extractAgentNotificationDeepLink({ notification });
   if (isSameNotificationDeepLink(target, deepLinkOnScreen)) {

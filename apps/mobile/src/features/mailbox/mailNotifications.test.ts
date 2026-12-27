@@ -164,16 +164,22 @@ describe("deliverMailArrival", () => {
 
     const tracker = createMailArrivalTracker();
     let resolveSchedule: (() => void) | undefined;
+    let markScheduleStarted: (() => void) | undefined;
+    const scheduleStarted = new Promise<void>((resolve) => {
+      markScheduleStarted = resolve;
+    });
     const inFlight = deliverMailArrival(
       {
         os: "ios",
         getDeepLinkOnScreen: () => null,
         getPermissions: async () => ({ granted: true, ios: { allowsSound: true } }),
         ensureAndroidChannel: async () => undefined,
-        scheduleNotification: () =>
-          new Promise<void>((resolve) => {
+        scheduleNotification: () => {
+          markScheduleStarted?.();
+          return new Promise<void>((resolve) => {
             resolveSchedule = resolve;
-          }),
+          });
+        },
         showNotice: () => undefined,
       },
       ENV,
@@ -183,6 +189,7 @@ describe("deliverMailArrival", () => {
 
     const pendingCheck = tracker.didBudgetMailRing(target, new Set([String(MAIL_ID)]));
     expect(pendingCheck).toBeInstanceOf(Promise);
+    await scheduleStarted;
     resolveSchedule?.();
     expect(await pendingCheck).toBe(true);
     expect(tracker.didBudgetMailRing(target, new Set([String(MAIL_ID)]))).toBe(true);

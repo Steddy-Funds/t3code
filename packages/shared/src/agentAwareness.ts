@@ -194,6 +194,8 @@ export function projectThreadAwarenessV2(
       : phase === "failed"
         ? "The agent run failed."
         : undefined;
+  const budgetAlertMailbox =
+    budgetAlert === null ? undefined : thread.budget?.alerts?.[budgetAlert.kind]?.mailbox;
   return {
     environmentId,
     threadId: thread.id,
@@ -218,7 +220,7 @@ export function projectThreadAwarenessV2(
             kind: budgetAlert.kind,
             key: budgetAlert.key,
             at: DateTime.formatIso(budgetAlert.at),
-            ...(budgetAlert.mailbox === undefined ? {} : { mailbox: budgetAlert.mailbox }),
+            ...(budgetAlertMailbox === undefined ? {} : { mailbox: budgetAlertMailbox }),
           },
         }),
   };

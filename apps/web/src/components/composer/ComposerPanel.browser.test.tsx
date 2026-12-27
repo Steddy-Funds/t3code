@@ -692,6 +692,7 @@ it("a panel stays open while the reader chooses a file, and takes keys once they
 
   hasFocus.mockReturnValue(true);
   await reply.cover.click();
+  await expect.element(reply.cover).not.toBeInTheDocument();
   await userEvent.keyboard("n");
   await vi.waitFor(() => expect(reply.onFill.mock.calls).toEqual([["Next week"]]));
 

@@ -207,10 +207,16 @@ export function ReopenClosedViewShortcut() {
         sideChatExists:
           entry.kind !== "panel-tab" ||
           entry.surface.kind !== "thread" ||
-          readThreadShell(scopeThreadRef(ref.environmentId, entry.surface.threadId)) !== null ||
+          readThreadShell(
+            scopeThreadRef(
+              entry.surface.environmentId ?? ref.environmentId,
+              entry.surface.threadId,
+            ),
+          ) !== null ||
           // The shell leaves idle subagents out, so one it does not list may still exist.
-          appAtomRegistry.get(serverEnvironment.configValueAtom(ref.environmentId))
-            ?.shellThreadFamilies === true,
+          appAtomRegistry.get(
+            serverEnvironment.configValueAtom(entry.surface.environmentId ?? ref.environmentId),
+          )?.shellThreadFamilies === true,
         shellLive,
         panel,
       };

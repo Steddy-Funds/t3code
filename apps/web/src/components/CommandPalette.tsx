@@ -324,6 +324,8 @@ import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
+import { FiredMessagesDialog } from "~/fire/list/FiredMessagesList";
+import { FireResults } from "~/fire/results/FireResults";
 import { openFiredMessagesList } from "~/fire/list";
 import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "./ui/command";
 import { Button } from "./ui/button";
@@ -400,6 +402,8 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   return (
     <ComposerHandleContext value={composerHandleRef}>
       <ThreadContextDragGhost />
+      <FiredMessagesDialog />
+      <FireResults />
       <CommandDialog
         open={state.open}
         onOpenChange={(open, eventDetails) => {

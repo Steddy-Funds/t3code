@@ -171,6 +171,32 @@ describe("rightPanelStore", () => {
     expect(deviceIds(refA)).toEqual(["device:nucbox:emulator-5580"]);
   });
 
+  it("opens direct and linked fire targets beside the main thread, preserving identity and panel choices", () => {
+    const store = useRightPanelStore.getState();
+    const target = { environmentId: EnvironmentId.make("env-2"), threadId: refA.threadId };
+    const revision = store.getUserActionRevision(refA);
+    expect(store.openProactive(refA, { kind: "thread", target: refA }, revision)).toBe(false);
+    expect(store.openProactive(refA, { kind: "thread", target }, revision)).toBe(true);
+    const direct = selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA);
+    expect(direct).toMatchObject({ kind: "thread", ...target });
+    expect(store.getUserActionRevision(refA)).toBe(revision);
+    const linked = {
+      ...target,
+      viaEnvironmentId: refA.environmentId,
+      label: "Laptop",
+      title: "Photo upload",
+    };
+    expect(store.openProactive(refA, { kind: "linked-thread", target: linked }, revision)).toBe(
+      true,
+    );
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA),
+    ).toMatchObject({ kind: "linked-thread", ...linked });
+    store.open(refA, "files");
+    expect(store.openProactive(refA, { kind: "thread", target }, revision)).toBe(false);
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("files");
+  });
+
   const completedDiff = { kind: "diff", turnId: RunId.make("turn-1") } as const;
   const linkedPullRequest = pullRequestSurface({
     projectId: "project-a",

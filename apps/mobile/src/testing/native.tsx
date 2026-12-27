@@ -202,7 +202,9 @@ type StandInMenuAction = {
 
 function renderStandInMenuActions(
   actions: ReadonlyArray<StandInMenuAction> | undefined,
-  onPressAction: ((event: { readonly nativeEvent: { readonly event: string } }) => void) | undefined,
+  onPressAction:
+    | ((event: { readonly nativeEvent: { readonly event: string } }) => void)
+    | undefined,
   parentDisabled = false,
 ): ReactNode {
   return actions?.map((action, index) => {

@@ -65,7 +65,12 @@ import {
 } from "../mailSend";
 import { mailKey } from "../mailStorage";
 import type { LocalMailUploadFile } from "../mailUpload";
-import { addMailFiles, type MailUpload, stopMailUpload, useMailUploadsByMail } from "../mailUploads";
+import {
+  addMailFiles,
+  type MailUpload,
+  stopMailUpload,
+  useMailUploadsByMail,
+} from "../mailUploads";
 import { useMailboxAway } from "../useMailboxAway";
 import { type MailReplyNotice, readMailTurn } from "../useMailReply";
 import {
@@ -987,7 +992,12 @@ export function useMailBundle(
   };
 
   const addRowFiles = (mailId: MailId, filesToAdd: ReadonlyArray<LocalMailUploadFile>) => {
-    if (!canReply || sending || isAnyMailSending(environmentId, mailIds) || filesToAdd.length === 0) {
+    if (
+      !canReply ||
+      sending ||
+      isAnyMailSending(environmentId, mailIds) ||
+      filesToAdd.length === 0
+    ) {
       return;
     }
     const row = rows.find(({ summary }) => summary.id === mailId);

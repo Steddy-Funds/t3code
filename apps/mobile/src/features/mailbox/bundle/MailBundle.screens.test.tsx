@@ -1011,7 +1011,9 @@ describe("mobile mailbox bundles", () => {
     expect(dom.querySelector('[aria-label="Remove report.pdf for Alpha"]')).not.toBeNull();
     expect(dom.querySelector('[aria-label="Attach file for Alpha"]')).not.toBeNull();
     expect(dom.querySelector('[aria-label="Attach file for Beta"]')).not.toBeNull();
-    const composerAttachMenu = dom.querySelector<HTMLElement>('[aria-label="Attach file to a row"]');
+    const composerAttachMenu = dom.querySelector<HTMLElement>(
+      '[aria-label="Attach file to a row"]',
+    );
     expect(composerAttachMenu).not.toBeNull();
     expect(composerAttachMenu?.dataset.menuTitle).toBe("Attach file to…");
 
@@ -2022,16 +2024,18 @@ describe("mobile mailbox bundles", () => {
     await flush();
 
     expect(dom.textContent).toContain("beta-row.pdf");
-    expect(dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled")).toBe(
-      "true",
-    );
+    expect(
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')?.getAttribute("aria-disabled"),
+    ).toBe("true");
 
     await act(async () => {
       finishUpload?.({ status: 200 });
     });
     await flush();
 
-    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).files).toEqual([]);
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).files).toEqual(
+      [],
+    );
     expect(
       readMailDraft({ environmentId: ENV, mailId: m2.detail.id }, m2.detail).files.map(
         ({ name }) => name,
@@ -2067,7 +2071,9 @@ describe("mobile mailbox bundles", () => {
         ({ name }) => name,
       ),
     ).toEqual(["beta-row.pdf", "composer-beta.pdf"]);
-    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).files).toEqual([]);
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }, m1.detail).files).toEqual(
+      [],
+    );
 
     await act(async () => {
       dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
@@ -2266,7 +2272,9 @@ describe("mobile mailbox bundles", () => {
 
     // Unclear Done uses plural wording ("These mails may be closed already.").
     const doneBundle: MailBundle = { id: "b-scoped-done", title: "Done cut" };
-    const d1 = harness.add(makeMail({ title: "D1", agent: "Alpha", body: "1", bundle: doneBundle }));
+    const d1 = harness.add(
+      makeMail({ title: "D1", agent: "Alpha", body: "1", bundle: doneBundle }),
+    );
     harness.add(makeMail({ title: "D2", agent: "Beta", body: "2", bundle: doneBundle }));
     harness.nextDoneMode = "cut_before";
     harness.publish();
@@ -2435,7 +2443,9 @@ describe("mobile mailbox bundles", () => {
     expect(dom.querySelector('[data-pane="bundle"]')!.textContent).not.toContain(
       "Global split alert",
     );
-    expect(dom.querySelector('[data-pane="solo"]')!.textContent).not.toContain("Global split alert");
+    expect(dom.querySelector('[data-pane="solo"]')!.textContent).not.toContain(
+      "Global split alert",
+    );
 
     // Bundle-scoped unclear-send notice still renders on OpenMailBundle in split view.
     const bundlePane = dom.querySelector('[data-pane="bundle"]')!;

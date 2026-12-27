@@ -6,6 +6,10 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import * as Base64 from "effect/encoding/Base64";
 import * as Result from "effect/Result";
 import type { ApprovalSigningMetadata } from "@t3tools/client-runtime/operations";
+import {
+  atomCommandFailureMessage,
+  isAtomCommandInterrupted,
+} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveOwnedComposerAttachmentFileUri } from "../lib/composerAttachmentFiles";
 import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
@@ -279,14 +283,14 @@ async function questionAttachmentHashes(attachments: readonly DraftComposerAttac
 
 export function useSelectedThreadRequests(selectedThreadShell: EnvironmentThreadShell | null) {
   const m = useMessages();
-  const respondToApproval = useAtomCommand(
-    threadEnvironment.respondToApproval,
-    "thread approval response",
-  );
-  const respondToUserInput = useAtomCommand(
-    threadEnvironment.respondToUserInput,
-    "thread user input response",
-  );
+  const respondToApproval = useAtomCommand(threadEnvironment.respondToApproval, {
+    label: "thread approval response",
+    reportFailure: false,
+  });
+  const respondToUserInput = useAtomCommand(threadEnvironment.respondToUserInput, {
+    label: "thread user input response",
+    reportFailure: false,
+  });
   const dismissUserInput = useAtomCommand(
     threadEnvironment.dismissUserInput,
     "thread user input dismissal",
@@ -459,6 +463,12 @@ export function useSelectedThreadRequests(selectedThreadShell: EnvironmentThread
       },
     });
     setRespondingApprovalId((current) => (current === requestId ? null : current));
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      Dialog.alert(
+        m(msg("Failed to submit approval decision.")),
+        atomCommandFailureMessage(result, m),
+      );
+    }
     return result;
   };
 
@@ -527,41 +537,40 @@ export function useSelectedThreadRequests(selectedThreadShell: EnvironmentThread
     const releaseFiles = draftAttachments
       .filter(isFileBackedComposerAttachment)
       .map(retainComposerAttachmentFileForPreview);
-    try {
-      const result = await respondToUserInput({
-        environmentId: selectedThreadShell.environmentId,
-        input: {
-          threadId: selectedThreadShell.id,
-          requestId: activePendingUserInput.requestId,
-          projectId: selectedThreadShell.projectId,
-          questions: activePendingUserInput.questions,
-          responseMode:
-            activePendingUserInput.responseCapability === "message" ? "message" : "live",
-          answers: activePendingUserInputAnswers,
-          ...questionAnswerModel(activePendingUserInput, selectedThreadShell.modelSelection, pick),
-          ...(attachmentsByQuestionId.size > 0
-            ? {
-                attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId),
-                attachmentHashes: () => questionAttachmentHashes(draftAttachments),
-              }
-            : {}),
-        },
-      });
-      if (result._tag === "Success") {
-        collectAnsweredRequestDrafts(
-          selectedThreadShell.environmentId,
-          selectedThreadShell.id,
-          activePendingUserInput.requestId,
-        );
-      }
-      return result;
-    } finally {
+    const result = await respondToUserInput({
+      environmentId: selectedThreadShell.environmentId,
+      input: {
+        threadId: selectedThreadShell.id,
+        requestId: activePendingUserInput.requestId,
+        projectId: selectedThreadShell.projectId,
+        questions: activePendingUserInput.questions,
+        responseMode: activePendingUserInput.responseCapability === "message" ? "message" : "live",
+        answers: activePendingUserInputAnswers,
+        ...questionAnswerModel(activePendingUserInput, selectedThreadShell.modelSelection, pick),
+        ...(attachmentsByQuestionId.size > 0
+          ? {
+              attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId),
+              attachmentHashes: () => questionAttachmentHashes(draftAttachments),
+            }
+          : {}),
+      },
+    }).finally(() => {
       for (const release of releaseFiles) release();
       userInputResponsesInFlight.current.delete(responseKey);
       setRespondingUserInputId((current) =>
         current === activePendingUserInput.requestId ? null : current,
       );
+    });
+    if (result._tag === "Success") {
+      collectAnsweredRequestDrafts(
+        selectedThreadShell.environmentId,
+        selectedThreadShell.id,
+        activePendingUserInput.requestId,
+      );
+    } else if (!isAtomCommandInterrupted(result)) {
+      Dialog.alert(m(msg("Could not send the answer")), atomCommandFailureMessage(result, m));
     }
+    return result;
   };
 
   const onDismissUserInput = async () => {

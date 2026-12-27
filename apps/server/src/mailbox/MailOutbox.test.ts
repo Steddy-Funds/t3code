@@ -159,10 +159,17 @@ describe("mail over a link", () => {
         const first = yield* reply(later);
         const second = yield* reply({ ...later, deliverAt: at("12:00:00") });
         assert.notStrictEqual(second.waitingReply?.id, first.waitingReply?.id);
+        laptop.wire.state = "loses_the_reply";
+        assert.strictEqual(
+          (yield* Effect.flip(outbox.withdraw(ref)))._tag,
+          "MailboxUnreachableError",
+        );
+        laptop.wire.state = "up";
         const kept = yield* outbox.withdraw(ref);
         assert.strictEqual(kept.cancelledReplyId, second.waitingReply!.id);
         assert.strictEqual(kept.waitingReply, undefined);
         assert.strictEqual(kept.status.state, "closed");
+        assert.strictEqual((yield* outbox.withdraw(ref)).cancelledReplyId, kept.cancelledReplyId);
         yield* reply(later);
         const back = yield* reply({
           body: "And the frame?",

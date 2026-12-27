@@ -1330,6 +1330,7 @@ export type MailAnswersResponse = typeof MailAnswersResponse.Type;
 export const MailWithdrawRequest = Schema.Struct({
   ...MailAndKey.fields,
   reason: Schema.optionalKey(MailWithdrawReason),
+  waitingReplyId: Schema.optionalKey(MailMessageId),
 });
 export type MailWithdrawRequest = typeof MailWithdrawRequest.Type;
 

@@ -83,8 +83,8 @@ export type OutboxSaid = OutgoingSaid | ReceivedSaid;
 export const inConversation = (each: OutboxSaid) =>
   each.by === "user" || each.seq !== null || each.message.deliverAt === undefined;
 
-export const waitingReplyOf = (said: ReadonlyArray<OutboxSaid>) => {
-  const last = said.reduce<OutgoingSaid | undefined>(
+export const lastAgentMessage = (said: ReadonlyArray<OutboxSaid>) =>
+  said.reduce<OutgoingSaid | undefined>(
     (latest, each) =>
       each.by === "agent" &&
       each.refusedAt === null &&
@@ -93,6 +93,9 @@ export const waitingReplyOf = (said: ReadonlyArray<OutboxSaid>) => {
         : latest,
     undefined,
   );
+
+export const waitingReplyOf = (said: ReadonlyArray<OutboxSaid>) => {
+  const last = lastAgentMessage(said);
   return last !== undefined &&
     last.seq === null &&
     last.disposition !== "cancelled" &&

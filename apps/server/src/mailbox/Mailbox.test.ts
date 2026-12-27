@@ -996,6 +996,10 @@ describe("a reply that waits at the mailbox", () => {
           outcome,
           cancelledReplyId: request.message.id,
         });
+        assert.deepStrictEqual(
+          yield* arrivals.withdraw({ mailId, key, waitingReplyId: request.message.id }),
+          { outcome, cancelledReplyId: request.message.id },
+        );
         yield* TestClock.adjust("1 hour");
         const detail = yield* mailbox.get({ mailId });
         assert.deepInclude(detail.status, { state: "closed", outcome });

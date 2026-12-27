@@ -297,7 +297,7 @@ const make = Effect.gen(function* () {
   }, Effect.scoped);
 
   const withdraw: MailArrivals["Service"]["withdraw"] = Effect.fn("MailArrivals.withdraw")(
-    function* ({ mailId, key, ...why }) {
+    function* ({ mailId, key, waitingReplyId, ...why }) {
       const keyHash = yield* hashOf(key);
       const now = yield* nowIso;
       return yield* Effect.gen(function* () {
@@ -305,6 +305,14 @@ const make = Effect.gen(function* () {
         const { standing, waitingReply } = record;
         const cancelled = waitingReply === null ? {} : { cancelledReplyId: waitingReply.id };
         if (standing.state === "held" || standing.state === "closed") {
+          if (
+            waitingReply === null &&
+            waitingReplyId !== undefined &&
+            !agentMessagesOf(record).some(({ id }) => id === waitingReplyId) &&
+            (yield* store.scheduled(mailId, waitingReplyId)) !== null
+          ) {
+            return { outcome: standing.outcome, cancelledReplyId: waitingReplyId };
+          }
           if (waitingReply !== null) yield* store.update(record, { waitingReply: null }, now);
           return { outcome: standing.outcome, ...cancelled };
         }

@@ -7,6 +7,8 @@ import {
   CheckpointScopeId,
   ComposerContextId,
   EnvironmentId,
+  FireDeliveryId,
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   MessageId,
   NodeId,
   ProviderDriverKind,
@@ -35,6 +37,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { seededIdentityRosterAtom } from "~/state/signedMessages";
 import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { observeResize } from "~/lib/observeResize";
@@ -3376,5 +3379,212 @@ it("restores timeline minimap interactivity after mouse release in a thread pop-
   });
   await vi.waitFor(() => {
     expect(rail.className).toContain("pointer-events-auto");
+  });
+});
+
+describe("a message delivered by a fired thread", () => {
+  const words = "The photo picker should remember the last album.";
+  const from = {
+    environmentId: ENVIRONMENT_ID,
+    threadId: ThreadId.make("routing"),
+    title: "Release captain",
+  };
+  const view = {
+    kind: "view" as const,
+    version: 1 as const,
+    contextId: ComposerContextId.make("view_meeting"),
+    label: "Release captain",
+    payload: {
+      thread: { ...from, atEnd: true, startsWith: "The album screen was open.", messageIds: [] },
+    },
+  };
+  const shot = {
+    version: 1 as const,
+    kind: "image" as const,
+    contextId: ComposerContextId.make("image_picker"),
+    label: "Picker",
+    attachmentId: "picker",
+    name: "Picker.png",
+    mimeType: "image/png",
+    sizeBytes: 70,
+    source: {
+      kind: "snap-shot" as const,
+      capturedAt: CREATED_AT,
+      appName: "Photos",
+      windowTitle: "Last album",
+    },
+  };
+  const request = { messageId: MessageId.make("original") };
+  const quote = {
+    kind: "quote" as const,
+    version: 1 as const,
+    contextId: ComposerContextId.make("quote_picker"),
+    label: "Original",
+    request,
+    quote: {
+      found: "original" as const,
+      source: { ...request, ...from },
+      text: [
+        formatComposerContextReference(view),
+        words,
+        formatComposerContextReference(shot),
+      ].join(" "),
+      sentAt: CREATED_AT,
+      author: { createdBy: "user" as const },
+      signer: { person: "Sam", role: "person" as const, github: [] },
+      laterFromSigner: { signed: 0, unsigned: 0 },
+    },
+  };
+  const fired = {
+    by: from,
+    deliveryId: FireDeliveryId.make("to-photos"),
+    note: "The upload work is here.",
+  };
+  const wrapped = formatComposerContextReference(quote);
+
+  it.each([1, 3, "files only"] as const)(
+    "shows the quote's proof, view and pictures with screenshot metadata %s",
+    async (passed) => {
+      using registry = new DisposableStack();
+      const atoms = AtomRegistry.make();
+      registry.defer(() => atoms.dispose());
+      atoms.set(
+        seededIdentityRosterAtom,
+        new Map([
+          [
+            ENVIRONMENT_ID,
+            {
+              ...EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+              keys: [
+                {
+                  person: "Sam",
+                  role: "person" as const,
+                  github: [],
+                  fingerprint: "sam",
+                  publicKey: "test",
+                  pinnedAt: CREATED_AT,
+                  manuallyPinned: true,
+                },
+              ],
+            },
+          ],
+        ]),
+      );
+      const entry = message(wrapped, {
+        createdBy: "agent",
+        creationSource: "mcp",
+        context: {
+          version: 1,
+          records: [
+            view,
+            shot,
+            {
+              ...quote,
+              fired: {
+                ...fired,
+                ...(passed === "files only"
+                  ? {
+                      leftOut: ["albums", "recent"].map((name) => ({
+                        name,
+                        sha256: "a".repeat(64),
+                      })),
+                    }
+                  : { screenshots: { passed, of: 3 } }),
+              },
+            },
+          ],
+        },
+        attachments: [
+          {
+            type: "image",
+            id: "picker",
+            name: shot.name,
+            mimeType: "image/png",
+            sizeBytes: 70,
+            previewUrl:
+              "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+          },
+        ],
+      });
+      await using screen = await renderElement(
+        <RegistryContext value={atoms}>
+          <MessagesTimeline {...baseProps()} timelineEntries={[entry]} />
+        </RegistryContext>,
+      );
+      await expect.element(screen.getByText(words)).toBeVisible();
+      const bubble = screen.container.querySelector<HTMLElement>("[data-user-message-bubble]")!;
+      expect(bubble.textContent).not.toContain("Release captain");
+      expect(screen.container.querySelector("[data-user-message-attribution=agent]")).toBeNull();
+      expect(screen.container.querySelector("[data-quote-card]")).toBeNull();
+      expect(screen.container.querySelector("[data-message-standing=person]")).not.toBeNull();
+      expect(
+        screen.container.querySelector("img")!.compareDocumentPosition(bubble) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(screen.text()).toContain("Photos");
+      expect(screen.text()).not.toContain("The album screen was open.");
+      await click(screen.button("Release captain"));
+      expect(screen.text()).toContain("The album screen was open.");
+      await click(screen.button("Fire and forget"));
+      const details = page.getByRole("dialog");
+      await expect.element(details.getByText("Passed on by")).toBeVisible();
+      await expect.element(details.getByText("Sam")).toBeVisible();
+      await expect.element(details.getByText(fired.note)).toBeVisible();
+      if (passed === 3) {
+        await expect.element(details.getByText(/Screenshots:/)).not.toBeInTheDocument();
+      } else {
+        await expect
+          .element(details.getByRole("button", { name: "Screenshots: 2 of 3 left out" }))
+          .toBeVisible();
+      }
+    },
+  );
+
+  it("marks the subject of a delivery without dropping the rest of the fired words", async () => {
+    const focus = "Keep the last album.";
+    const text = focus + " Also, check the import dates.";
+    await using screen = await renderTimeline([
+      message(wrapped, {
+        createdBy: "agent",
+        creationSource: "mcp",
+        context: {
+          version: 1,
+          records: [{ ...quote, fired, quote: { ...quote.quote, text, focus } }],
+        },
+      }),
+    ]);
+    const bubble = screen.container.querySelector("[data-user-message-body]");
+    expect(bubble?.textContent).toBe(text);
+    expect(bubble?.querySelector("mark")?.textContent).toBe(focus);
+  });
+
+  it("leaves an unsigned remote forwarding visibly attributed to the agent as a quote", async () => {
+    const source = { ...quote.quote.source, environmentId: EnvironmentId.make("remote") };
+    const record = {
+      ...quote,
+      forwardedFire: true as const,
+      quote: {
+        ...quote.quote,
+        source,
+        text: words,
+        signer: undefined,
+        attestedBy: source.environmentId,
+      },
+    };
+    await using screen = await renderTimeline([
+      message(wrapped, {
+        createdBy: "agent",
+        creationSource: "mcp",
+        context: { version: 1, records: [record] },
+      }),
+    ]);
+    await expect.element(screen.getByText(words)).toBeVisible();
+    expect(
+      screen.container.querySelector(
+        "[data-user-message-attribution=agent] [data-quote-card=original]",
+      ),
+    ).not.toBeNull();
+    expect(screen.buttons("Fire and forget")).toHaveLength(0);
+    expect(screen.container.querySelector("[data-fired-user-message]")).toBeNull();
   });
 });

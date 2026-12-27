@@ -818,7 +818,12 @@ function SurfaceIcon({
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
-      return <SideChatTabIcon environmentId={environmentId} threadId={surface.threadId} />;
+      return (
+        <SideChatTabIcon
+          environmentId={surface.environmentId ?? environmentId}
+          threadId={surface.threadId}
+        />
+      );
     case "linked-thread":
       return <MessagesSquare className="size-3 shrink-0" />;
     case "machine":
@@ -855,7 +860,7 @@ const SIDE_CHAT_STATE_LABELS = {
 
 /** What a side chat tab's dot shows and its title's accessible name says. */
 function sideChatTabState(shell: EnvironmentThreadShell | null) {
-  if (shell === null) return null;
+  if (shell === null || shell.source?.fired !== undefined) return null;
   if (shell.hasPendingApprovals || shell.pendingSubagentRequest?.kind === "approval") {
     return "needs approval";
   }
@@ -867,11 +872,13 @@ function sideChatTabState(shell: EnvironmentThreadShell | null) {
 
 const NO_THREAD_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
 const selectIsSubagentTab = (shell: EnvironmentThreadShell | null) =>
-  shell !== null && shell.lineage.sideChat !== true;
+  shell !== null &&
+  shell.lineage.sideChat !== true &&
+  shell.lineage.relationshipToParent === "subagent";
 const selectSideChatTabTitle = (shell: EnvironmentThreadShell | null) =>
   shell === null
     ? null
-    : shell.lineage.sideChat === true
+    : !selectIsSubagentTab(shell)
       ? shell.title
       : formatSubagentDisplayTitle(shell.title);
 
@@ -1146,7 +1153,7 @@ function RightPanelTab(
   const sideChatShellAtom =
     surface.kind === "thread" && props.environmentId !== null
       ? environmentThreadShells.quietThreadShellAtom(
-          scopeThreadRef(props.environmentId, surface.threadId),
+          scopeThreadRef(surface.environmentId ?? props.environmentId, surface.threadId),
         )
       : NO_THREAD_SHELL;
   const sideChatTitle = useAtomValue(sideChatShellAtom, selectSideChatTabTitle);

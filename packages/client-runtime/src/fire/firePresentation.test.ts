@@ -5,10 +5,15 @@ import {
   MessageId,
   ThreadId,
 } from "@t3tools/contracts";
-import { mSource } from "gt-react-native";
+import { mSource } from "gt-i18n";
 import { expect, it } from "vite-plus/test";
 
-import { fireDestinations, fireMoveRequest, fireRoutingStatus } from "./firePresentation";
+import {
+  fireAttention,
+  fireDestinations,
+  fireMoveRequest,
+  fireRoutingStatus,
+} from "./firePresentation.ts";
 
 const origin = { environmentId: EnvironmentId.make("source"), threadId: ThreadId.make("note") };
 const to = {
@@ -60,7 +65,12 @@ it("rebuilds a moved result from the shell and keeps the first thread openable o
     { label: "New topic is still running", open: to, movable: null },
     arrived,
   ]);
-  expect(fireDestinations([second], mSource)[0]?.label).toBe("Added to Existing topic");
+  const existing = { ...second, candidates: [to] };
+  expect(fireDestinations([existing], mSource)[0]).toMatchObject({
+    label: "Added to Existing topic",
+    open: second.to,
+    movable: existing,
+  });
 });
 
 it("never claims arrival for a pending, failed, held, or future state", () => {
@@ -68,12 +78,32 @@ it("never claims arrival for a pending, failed, held, or future state", () => {
   expect(fireRoutingStatus(route, mSource)).toBe("Finding a thread…");
   expect(fireRoutingStatus({ ...route, status: "completed" }, mSource)).toBe("Not delivered");
   expect(fireDestinations([{ ...sent, state: "failed" }], mSource)).toMatchObject([
-    { label: "Not delivered to New topic", open: null, movable: null },
+    { label: "Not delivered to New topic", open: null, movable: { candidates: [candidate] } },
   ]);
-  expect(fireDestinations([{ ...sent, state: "held" }], mSource)[0]?.label).toBe(
-    "Waiting for New topic",
+  expect(fireDestinations([{ ...sent, state: "held" }], mSource)[0]).toMatchObject({
+    label: "Waiting for New topic",
+    movable: null,
+  });
+  expect(fireDestinations([{ ...sent, state: null }], mSource)[0]).toMatchObject({
+    label: "Delivery status unknown for New topic",
+    movable: null,
+  });
+});
+
+it("counts a message once when a delivery is held, fails or needs help, and clears after recovery", () => {
+  const route = { status: "running", pendingRuntimeRequest: null } as const;
+  const fired = { messageId: sent.to.messageId, firedAt: sent.at, deliveries: [] };
+  const finished = { ...route, status: "completed", fired } as const;
+  expect(fireAttention({ ...route, fired })).toBeNull();
+  expect(fireAttention(finished)).toBe("stuck");
+  expect(fireAttention({ ...route, fired, lastError: "Stopped" })).toBe("stuck");
+  const held = { ...sent, state: "held" } as const;
+  const failed = { ...sent, state: "failed" } as const;
+  expect(fireAttention({ ...finished, fired: { ...fired, deliveries: [sent, held] } })).toBe(
+    "waiting",
   );
-  expect(fireDestinations([{ ...sent, state: null }], mSource)[0]?.label).toBe(
-    "Delivery status unknown for New topic",
+  expect(fireAttention({ ...finished, fired: { ...fired, deliveries: [failed, held] } })).toBe(
+    "stuck",
   );
+  expect(fireAttention({ ...finished, fired: { ...fired, deliveries: [sent] } })).toBeNull();
 });

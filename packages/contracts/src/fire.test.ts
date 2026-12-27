@@ -88,6 +88,12 @@ describe("FireReceiveInput", () => {
     expect(accepts({ ...input, carried: "signed block", unsigned })).toBe(false);
   });
 
+  it("accepts only view and image records on a delivery", () => {
+    const view = { version: 1, kind: "view", contextId: "view", label: "View", payload: {} };
+    expect(accepts({ ...input, unsigned, records: [view] })).toBe(true);
+    expect(accepts({ ...input, unsigned, records: [quote] })).toBe(false);
+  });
+
   it("refuses a quote marked with another delivery's id", () => {
     expect(accepts({ ...input, unsigned, deliveryId: "delivery-2" })).toBe(false);
   });

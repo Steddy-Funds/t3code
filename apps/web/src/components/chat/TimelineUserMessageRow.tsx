@@ -86,7 +86,7 @@ import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { MessageIdentityMenu } from "./MessageIdentityMenu";
 import { MessageStandingMark } from "./MessageStandingMark";
-import { FoldedQuoteChips, QuoteCard } from "./QuoteCard";
+import { FoldedQuoteChips, QuoteCard, renderWithFocus } from "./QuoteCard";
 import { identityEnvironment } from "../../state/identity";
 import {
   activeDesktopSigningKey,
@@ -102,11 +102,7 @@ import { toastManager } from "../ui/toast";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
-import {
-  asKnownContextRecord,
-  resolveUserMessageContext,
-  selectedMessageContextFragment,
-} from "~/lib/composerContextRecords";
+import { asKnownContextRecord, selectedMessageContextFragment } from "~/lib/composerContextRecords";
 import {
   collectComposerContextReferences,
   formatComposerContextHref,
@@ -142,11 +138,14 @@ import {
 } from "./TimelineRowParts";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { SavedSecretChip } from "./SavedSecretChip";
+import { FiredMessageDetails } from "~/fire/results/FiredMessageDetails";
+import { FiredView } from "~/fire/results/FireViewChip";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
   LONE_IMAGE_MIN_SIDE_PX,
   loneImageFrameSize,
   resolvePreviewAnnotationImage,
+  timelineUserMessage,
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -728,7 +727,19 @@ function UserTimelineRow({
   const messageWithPreviews = projectPreviews(row.message, (attachment) =>
     previewUrlsById.get(attachment.id),
   );
-  const userImages = (messageWithPreviews.attachments ?? []).filter(isImageAttachment);
+  const { presentation: userMessage, resolved: resolvedContext } = timelineUserMessage(row.message);
+  const { fired } = userMessage;
+  const userImages = (messageWithPreviews.attachments ?? [])
+    .filter(isImageAttachment)
+    .map((image) => {
+      if (!fired || image.source) return image;
+      const record = resolvedContext.records.find(
+        (item) => item.kind === "image" && "attachmentId" in item && item.attachmentId === image.id,
+      );
+      return record?.kind === "image" && "source" in record && record.source
+        ? { ...image, source: record.source }
+        : image;
+    });
   const userFiles = (row.message.attachments ?? []).filter(isFileAttachment);
   const userVideos = userFiles.filter(isVideoAttachment);
   const userAudio = userFiles.filter(
@@ -742,13 +753,15 @@ function UserTimelineRow({
   const unknownAttachments = (row.message.attachments ?? []).filter(
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );
-  const userMessage = resolveUserMessagePresentation(row.message);
   const ownerAuthor =
     use(OwnerMessageAuthorContext) ?? gt({ context: "author of the user's own message" })`You`;
-  const author = userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
+  const author = !fired && userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
-  const folded = userMessage.attribution === "agent";
-  const [expanded, setExpanded] = useState(false);
+  const folded = !fired && userMessage.attribution === "agent";
+  const quoteRecords = extractQuoteRecordsFromContext(row.message.context);
+  const forwardedFire = quoteRecords.some((record) => record.forwardedFire);
+  const [foldOpen, setExpanded] = useState<boolean>();
+  const expanded = foldOpen ?? forwardedFire;
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const senderShellTitle = useQuietThreadShellSelector(folded ? senderRef : null, selectShellTitle);
   const senderTitle = senderShellTitle || row.message.linkedSender?.title.trim();
@@ -759,11 +772,9 @@ function UserTimelineRow({
   const canOpenSender =
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
-  const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
   const fileQuoteSplit = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
   const signedQuoteSplit = splitUserMessageQuotes(fileQuoteSplit.text, resolvedContext.records);
   const body = { text: signedQuoteSplit.text, quotes: fileQuoteSplit.quotes };
-  const quoteRecords = extractQuoteRecordsFromContext(row.message.context);
   const roster = useEnvironmentRoster(ctx.activeThreadEnvironmentId);
   const overridesSnapshot = useEnvironmentOverrides(ctx.activeThreadEnvironmentId);
   const desktopKeys = useDesktopSigningKeys();
@@ -1325,40 +1336,46 @@ function UserTimelineRow({
       </div>
     </div>
   );
-  const standingMark =
-    roster !== null && roster.keys.length > 0 && (!folded || expanded) ? (
-      <MessageStandingMark
-        environmentId={ctx.activeThreadEnvironmentId}
-        messageRef={messageRef}
-        createdBy={messageCreatedBy}
-        editedByAgent={row.message.context?.editedByAgent === true}
-        text={signedText}
-        createdAt={row.message.createdAt}
-        signature={row.message.signature}
-        clientSurface={row.message.clientSurface}
-        creationSource={row.message.creationSource}
-        roster={roster}
-        localCheck={localCheck}
-        override={messageOverride}
-        replaces={messageReplaces}
-        timestampFormat={ctx.timestampFormat}
-        answersPreview={answersPreview}
-        onSignMessage={
-          !folded &&
-          userMessage.attribution === null &&
-          canBackSign &&
-          hasLocalSigningKey &&
-          sourceThreadId !== undefined
-            ? handleSignMessage
-            : undefined
-        }
-        onOpenMessageRef={(ref) =>
-          ctx.onOpenMessageRef
-            ? ctx.onOpenMessageRef(ref)
-            : ctx.onOpenThread(ref.threadId, ref.environmentId)
-        }
-      />
-    ) : null;
+  const standingMark = fired ? (
+    <FiredMessageDetails
+      pictureCount={userImages.length}
+      fired={fired}
+      environmentId={ctx.activeThreadEnvironmentId}
+      timestampFormat={ctx.timestampFormat}
+    />
+  ) : roster !== null && roster.keys.length > 0 && (!folded || expanded) ? (
+    <MessageStandingMark
+      environmentId={ctx.activeThreadEnvironmentId}
+      messageRef={messageRef}
+      createdBy={messageCreatedBy}
+      editedByAgent={row.message.context?.editedByAgent === true}
+      text={signedText}
+      createdAt={row.message.createdAt}
+      signature={row.message.signature}
+      clientSurface={row.message.clientSurface}
+      creationSource={row.message.creationSource}
+      roster={roster}
+      localCheck={localCheck}
+      override={messageOverride}
+      replaces={messageReplaces}
+      timestampFormat={ctx.timestampFormat}
+      answersPreview={answersPreview}
+      onSignMessage={
+        !folded &&
+        userMessage.attribution === null &&
+        canBackSign &&
+        hasLocalSigningKey &&
+        sourceThreadId !== undefined
+          ? handleSignMessage
+          : undefined
+      }
+      onOpenMessageRef={(ref) =>
+        ctx.onOpenMessageRef
+          ? ctx.onOpenMessageRef(ref)
+          : ctx.onOpenThread(ref.threadId, ref.environmentId)
+      }
+    />
+  ) : null;
   const footerActions =
     !folded || expanded ? (
       <div
@@ -1380,8 +1397,9 @@ function UserTimelineRow({
     <div
       className="group @container flex flex-col items-end gap-1"
       data-user-message-attribution={folded ? "agent" : undefined}
+      data-fired-user-message={fired?.deliveryId}
     >
-      {userMessage.attribution === "t3code" ? (
+      {!fired && userMessage.attribution === "t3code" ? (
         <p
           className="me-1 text-2xs text-muted-foreground/70"
           data-user-message-attribution="t3code"
@@ -1455,10 +1473,12 @@ function UserTimelineRow({
             fitLabel={!senderTitle}
             summary={foldSummary}
             trailing={
-              quoteRecords.length > 0 ? <FoldedQuoteChips records={quoteRecords} /> : undefined
+              (!forwardedFire || !expanded) && quoteRecords.length > 0 ? (
+                <FoldedQuoteChips records={quoteRecords} />
+              ) : undefined
             }
             expanded={expanded}
-            onToggle={() => setExpanded((value) => !value)}
+            onToggle={() => setExpanded(!expanded)}
           />
         ) : null}
         {/* Find reads the DOM, so a folded message stays mounted but hidden while find is open. */}
@@ -1599,6 +1619,7 @@ function UserTimelineRow({
                   <CurrentMessageIdContext value={row.message.id}>
                     <CollapsibleUserMessageBody
                       text={body.text}
+                      focus={fired?.focus}
                       quotes={body.quotes}
                       signedQuotes={signedQuoteSplit.quotes}
                       overridden={isOverridden}
@@ -1628,6 +1649,9 @@ function UserTimelineRow({
           </div>
         ) : null}
       </div>
+      {fired ? (
+        <FiredView records={row.message.context?.records} summaries={fired.quote.chips} />
+      ) : null}
       <UserMessageProjectedStatus row={row} />
       {note ? (
         <div className="flex w-full max-w-[80%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
@@ -1716,6 +1740,7 @@ const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(
 
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
   text: string;
+  focus?: string | undefined;
   quotes: ReturnType<typeof splitUserMessageFileQuotes>["quotes"];
   signedQuotes?: ReadonlyArray<{
     readonly record: QuoteContextRecord;
@@ -1769,12 +1794,18 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
             >
               {props.text.trim().length > 0 ? (
                 <div className={props.overridden ? "line-through opacity-70" : undefined}>
-                  <UserMessageBody
-                    text={props.text}
-                    renderContextReference={props.renderContextReference}
-                    skills={props.skills}
-                    markdownCwd={props.markdownCwd}
-                  />
+                  {props.focus && props.text.includes(props.focus) ? (
+                    <div className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
+                      {renderWithFocus(props.text, props.focus)}
+                    </div>
+                  ) : (
+                    <UserMessageBody
+                      text={props.text}
+                      renderContextReference={props.renderContextReference}
+                      skills={props.skills}
+                      markdownCwd={props.markdownCwd}
+                    />
+                  )}
                 </div>
               ) : null}
               {props.quotes.map(({ record, start }) => (

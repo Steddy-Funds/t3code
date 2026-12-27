@@ -170,7 +170,10 @@ export function useProactivePanels(input: {
       });
       const activeChildRef =
         openSurface?.kind === "thread"
-          ? scopeThreadRef(threadRef.environmentId, openSurface.threadId)
+          ? scopeThreadRef(
+              openSurface.environmentId ?? threadRef.environmentId,
+              openSurface.threadId,
+            )
           : null;
       const activeThreadKind =
         activeChildRef === null

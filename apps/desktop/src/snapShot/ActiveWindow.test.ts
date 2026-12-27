@@ -4,7 +4,7 @@ const { execFileMock } = vi.hoisted(() => ({ execFileMock: vi.fn() }));
 
 vi.mock("node:child_process", () => ({ execFile: execFileMock }));
 
-import { activeWindow } from "./ActiveWindow.ts";
+import { activeWindow, macCaptureTarget } from "./ActiveWindow.ts";
 
 beforeEach(() => {
   execFileMock.mockReset();
@@ -39,6 +39,21 @@ function macLookup(
     windows: windows.map((window) => ({ ...window, alpha: window.alpha ?? 1 })),
   });
 }
+
+it("identifies the foreground app without requesting a window when capturing is off", async () => {
+  stubMacLookup(
+    JSON.stringify({
+      owner: { name: "T3 Code", processId: process.pid, path: "", bundleId: "" },
+      windows: [],
+    }),
+  );
+  assert.deepEqual(await macCaptureTarget(false), {
+    inFront: true,
+    app: "T3 Code",
+    active: undefined,
+  });
+  assert.equal(execFileMock.mock.calls[0]![1].at(-1), "app");
+});
 
 it("parses the frontmost macOS window from the osascript lookup", async () => {
   stubMacLookup(

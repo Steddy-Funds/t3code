@@ -54,6 +54,7 @@ import {
   type PrimaryEnvironmentTarget,
 } from "../environments/primary/target";
 import { clearComposerDraftsEnvironment } from "../composerDraftStore";
+import { fireEntries } from "../fire/outbox/store";
 import { isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { randomUUID } from "../lib/utils";
@@ -906,6 +907,9 @@ const layerEnvironmentOwnedDataCleanup = Layer.succeed(
       }).pipe(
         Effect.andThen(
           Effect.ignore(browserThreadTriageOutboxStore.clearEnvironment(environmentId)),
+        ),
+        Effect.andThen(
+          Effect.ignore(Effect.promise(() => fireEntries.clearEnvironment(environmentId))),
         ),
       );
     }),

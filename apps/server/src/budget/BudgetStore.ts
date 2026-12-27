@@ -26,6 +26,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import { replacedLinkSessions } from "../auth/peerLinkSessions.ts";
+import { onOneLine } from "../mailbox/mailReplyMessage.ts";
 import type { PersistenceSqlError } from "../persistence/Errors.ts";
 import { ensurePurgedThreadUsage, senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
 import { budgetResumeOrder, compareBudgetResumes } from "./budgetPolicy.ts";
@@ -314,22 +315,29 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     since: DateTime.Utc,
   ) {
-    const rows = yield* sql`
-      SELECT 1 FROM orchestration_v2_projection_messages
+    const rows = yield* sql<{
+      readonly typed: number | null;
+      readonly action: string | null;
+      readonly mail_label: string | null;
+    }>`
+      SELECT json_extract(payload_json, '$.context.typedLength') AS typed,
+        json_extract(payload_json, '$.context.quickAction.id') AS action,
+        CASE WHEN json_extract(payload_json, '$.context.quickAction.mailId') IS NOT NULL
+          THEN json_extract(payload_json, '$.context.quickAction.label')
+        END AS mail_label
+      FROM orchestration_v2_projection_messages
       WHERE thread_id = ${threadId}
         AND created_at > ${DateTime.formatIso(since)}
         AND role = 'user'
         AND json_extract(payload_json, '$.createdBy') = 'user'
         AND json_extract(payload_json, '$.creationSource') IN ('web', 'mobile')
         AND json_extract(payload_json, '$.scheduledTaskId') IS NULL
-        AND NOT (
-          json_extract(payload_json, '$.context.typedLength') IS 0
-          AND coalesce(json_extract(payload_json, '$.context.quickAction.id'), '')
-            LIKE ${`${BUDGET_GO_ON_ACTION}%`}
-        )
-      LIMIT 1
     `;
-    return rows.length > 0;
+    return rows.some(({ typed, action, mail_label }) => {
+      if (!action?.startsWith(BUDGET_GO_ON_ACTION)) return true;
+      if (mail_label === null) return typed !== 0;
+      return typed !== null && typed > onOneLine(mail_label).length;
+    });
   });
 
   const linkSessionsBehind = Effect.fnUntraced(function* (sessionId: string) {

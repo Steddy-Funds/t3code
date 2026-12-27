@@ -24,7 +24,9 @@ export function useOpenSurfaceInMainView(panelRef: ScopedThreadRef | null) {
     }
     void navigate({
       to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(panelRef.environmentId, surface.threadId)),
+      params: buildThreadRouteParams(
+        scopeThreadRef(surface.environmentId ?? panelRef.environmentId, surface.threadId),
+      ),
     });
   };
 }

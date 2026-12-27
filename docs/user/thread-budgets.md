@@ -29,6 +29,8 @@ To hide the budget, turn off **Due date and budget** in **Settings → Appearanc
 
 From 90% on, a thread shows what is left, such as `$48 left` or `18m left`, then how far over or late it is. While the thread runs, the same mark is at the top of the chat, or in a row above the composer in a narrow window. Click it to open the thread details.
 
+For a top-level thread, **Mail** tells you when work runs over budget, runs late or stops. A stop replaces the earlier alert, and you can choose **Let it go on** right in the mail.
+
 ## When a thread stops
 
 The thread shows **Out of budget** or **Past due**, and a line in the chat says why. Its agents stop with it, and their chats link the thread that ran out.

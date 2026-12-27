@@ -148,7 +148,7 @@ export async function checkNiriCaptureSupport(path: string): Promise<void> {
   // 25.11 introduced both caller-selected screenshot paths and completion events.
   const match = /^(?:niri )?(\d+)\.(\d+)/.exec(version);
   if (!match || Number(match[1]) < 25 || (Number(match[1]) === 25 && Number(match[2]) < 11))
-    throw new Error("SnapShots require Niri 25.11 or newer.");
+    throw new Error("Screenshots require Niri 25.11 or newer.");
 }
 
 async function activateNiriWindow(path: string, title: string, signal: AbortSignal): Promise<void> {
@@ -246,10 +246,7 @@ export async function captureNiriWindow(path: string): Promise<LinuxWindowSnapsh
           }
         : {}),
       feedback: {
-        animationStarted: false,
         activate: (title) => activateNiriWindow(path, title, feedback.signal),
-        animateTo: async () => undefined,
-        complete: async () => feedback.abort(),
         close: () => feedback.abort(),
       },
     };

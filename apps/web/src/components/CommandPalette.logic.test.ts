@@ -1,7 +1,13 @@
 import { newThreadNoProjectIndex } from "./CommandPalette.logic";
 import { resolveCommandPaletteProject } from "./CommandPalette.logic";
-import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
@@ -80,6 +86,49 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
 }
 
 describe("buildThreadActionItems", () => {
+  it("keeps fired titles and content below ordinary threads without a status indicator", ({
+    onTestFinished,
+  }) => {
+    vi.setSystemTime("2026-03-02T10:10:00Z");
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const note = makeThread({ title: "Photo", id: ThreadId.make("fire") });
+    const fired = {
+      messageId: MessageId.make("note"),
+      firedAt: "2026-03-02T10:00:00Z",
+      deliveries: [],
+    };
+    const items = buildThreadActionItems({
+      threads: [
+        { ...note, source: { ...note.source, fired } },
+        makeThread({ title: "Project photo picker" }),
+      ],
+      icon: "thread",
+      firedIcon: "plane",
+      renderLeadingContent: () => "unread",
+      renderTrailingContent: () => "activity",
+      projectByKey: new Map(),
+      runThread: async () => undefined,
+    });
+    const groups = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "photo",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: items,
+      threadMessageItems: [{ ...items[0]!, value: "message-match" }],
+    });
+    expect(groups.flatMap((group) => group.items.map((item) => item.icon))).toEqual([
+      "thread",
+      "plane",
+      "plane",
+    ]);
+    expect(items[0]?.timestamp).toEqual("10m ago");
+    expect(items[0]?.titleLeadingContent).toBeUndefined();
+    expect(items[0]?.titleTrailingContent).toBeUndefined();
+  });
+
   it("orders groups by their best match, so a strong thread is not under a weak action", () => {
     const action = (value: string, title: string) => ({
       kind: "action" as const,

@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  MessageId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2GetShellSnapshotError,
   ProjectId,
@@ -162,6 +163,17 @@ it("counts older threads the client does not hold, once", () => {
     { source: row("snoozed-old", { settledDay: 10 }), environmentId },
     { source: row("paged-old", { settledDay: 20 }), environmentId },
     { source: row("recent", { settledDay: 60 }), environmentId },
+    {
+      source: {
+        ...row("fired", { settledDay: 10 }),
+        fired: {
+          messageId: MessageId.make("fire"),
+          firedAt: DateTime.formatIso(DateTime.makeUnsafe(10 * DAY)),
+          deliveries: [],
+        },
+      },
+      environmentId,
+    },
   ];
   const olderSettled = () => older;
   expect(

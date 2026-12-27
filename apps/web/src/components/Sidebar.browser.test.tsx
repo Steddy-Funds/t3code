@@ -1,3 +1,4 @@
+import { RegistryContext } from "@effect/atom-react";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -23,7 +24,9 @@ import {
   BACKGROUNDED_THREAD_TAG,
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
+  FireDeliveryId,
   IssueTrackerKind,
+  MessageId,
   ProjectId,
   PLAIN_PIN_TAG_DEFINITION,
   ProviderInstanceId,
@@ -35,7 +38,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -67,7 +70,7 @@ import { sandboxDialog } from "../state/compute";
 import { serverEnvironment } from "../state/server";
 import { readEnvironmentScope } from "../state/session";
 import { readCanMoveThreads } from "../state/threadHandoff";
-import { threadEnvironment } from "../state/threads";
+import { environmentThreadShells, threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -951,6 +954,94 @@ describe("sidebar settled pagination", () => {
 
     await expect.poll(settledRows).toBe(35);
   });
+});
+
+it("keeps a fired thread below Settled and opens only its own row on request", async () => {
+  using stack = new DisposableStack();
+  const activeProject = project("active");
+  const settled = makeThreadFixture({
+    environmentId: activeProject.environmentId,
+    projectId: activeProject.id,
+    id: ThreadId.make("ordinary"),
+    title: "Settled thread",
+    settledOverride: "settled",
+    settledAt: "2026-01-01T00:00:00.000Z",
+  });
+  const note = makeThreadFixture({
+    ...settled,
+    id: ThreadId.make("note"),
+    title: "Keep the last album",
+  });
+  const fire = {
+    ...note,
+    source: {
+      ...note.source,
+      id: note.id,
+      title: note.title,
+      fired: {
+        firedAt: "2026-01-01T00:00:00.000Z",
+        messageId: MessageId.make("fire"),
+        deliveries: [
+          {
+            id: FireDeliveryId.make("delivered"),
+            to: {
+              environmentId: activeProject.environmentId,
+              threadId: settled.id,
+              messageId: MessageId.make("copy"),
+              title: "Photo upload",
+            },
+            started: false,
+            state: "sent" as const,
+            at: "2026-01-01T00:00:30.000Z",
+          },
+        ],
+      },
+    },
+  };
+  const threads = [fire, settled];
+  const registry = AtomRegistry.make({
+    initialValues: [[environmentThreadShells.navigationThreadShellsAtom, threads]],
+  });
+  stack.defer(() => registry.dispose());
+  vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:20");
+  vi.mocked(useProjects).mockReturnValue([activeProject]);
+  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(useServerConfigs).mockReturnValue(
+    new Map([
+      [
+        activeProject.environmentId,
+        { environment: { capabilities: { fire: true } } } as unknown as EnvironmentServerConfig,
+      ],
+    ]),
+  );
+  stack.defer(() => {
+    vi.mocked(useProjects).mockRestore();
+    vi.mocked(useQuietThreadShells).mockRestore();
+    vi.mocked(useServerConfigs).mockRestore();
+    vi.mocked(useNowMinute).mockRestore();
+  });
+
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    </RegistryContext>,
+  );
+  const toggle = screen.getByRole("button", { name: /Fire and forget.*1/ });
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+  const shelves = [...screen.container.querySelectorAll('[data-sidebar-row^="shelf:"]')];
+  expect(shelves.slice(-2).map((node) => node.getAttribute("data-sidebar-row"))).toEqual([
+    "shelf:settled",
+    "shelf:fire",
+  ]);
+  expect(shelves.at(-2)?.textContent).toContain("1");
+  expect(screen.container.textContent).not.toContain(note.title);
+  await toggle.click();
+  const row = screen.getByRole("button", { name: /Keep the last album/ });
+  expect(row.element().textContent).toContain("20mAdded to Photo upload");
+  await row.click();
+  await expect.poll(() => screen.router!.state.location.pathname).toBe("/local/note");
 });
 
 describe("sidebar settled placement", () => {

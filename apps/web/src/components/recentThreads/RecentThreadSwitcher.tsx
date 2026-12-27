@@ -99,7 +99,7 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
   const openableThreadKeys = () => {
     const active = registry
       .get(environmentThreadShells.visibleThreadShellsAtom)
-      .filter((t) => t.archivedAt === null);
+      .filter((t) => t.archivedAt === null && t.source?.fired === undefined);
     const moved = movedThreadCopyKeys(active);
     return new Set(
       active
@@ -137,11 +137,14 @@ function createRecentThreadSwitcher(router: AnyRouter, registry: AtomRegistry.At
 
   const readList = (backwards: boolean) => {
     const { keys, ownCount } = recentThreadList(readThreadVisits(), openableThreadKeys(), () =>
-      registry.get(environmentThreadShells.liveNavigationThreadShellsAtom).map((thread) => ({
-        key: threadKeyOf(thread),
-        // Not `threadSearchSubject`: its cache holds one subject per shell, the palette's.
-        recentUse: threadRecentUse(threadSearchRecency(thread)),
-      })),
+      registry
+        .get(environmentThreadShells.liveNavigationThreadShellsAtom)
+        .filter((thread) => thread.source?.fired === undefined)
+        .map((thread) => ({
+          key: threadKeyOf(thread),
+          // Not `threadSearchSubject`: its cache holds one subject per shell, the palette's.
+          recentUse: threadRecentUse(threadSearchRecency(thread)),
+        })),
     );
     // The first row is covered unless the window is on its thread. The latest location already
     // names a switch that has not resolved yet, so a quick second tap sees where the first went.

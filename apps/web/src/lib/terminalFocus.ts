@@ -50,6 +50,15 @@ let enteredThreadKey: string | null = null;
 // Drawer visibility reruns reuse the root; a remounted chat must not inherit parked requests.
 const lastEnteredThreadByRoot = new WeakMap<HTMLElement, string>();
 let navigationRequestThreadKey: string | null = null;
+let passiveEntry: { readonly key: string } | null = null;
+
+export function preserveFocusOnThreadEntry(threadRef: ScopedThreadRef): () => void {
+  const entry = { key: scopedThreadKey(threadRef) };
+  passiveEntry = entry;
+  return () => {
+    if (passiveEntry === entry) passiveEntry = null;
+  };
+}
 const reentryTargets = new Set<{
   readonly threadKey: string;
   readonly doc: Document;
@@ -138,6 +147,7 @@ export function restoreFocusOnThreadEnter(
   content: { readonly root: HTMLElement; readonly focusComposer: () => void },
 ): () => void {
   const threadKey = scopedThreadKey(threadRef);
+  if (passiveEntry?.key !== threadKey) passiveEntry = null;
   const requestedByHandler =
     navigationRequestThreadKey === threadKey ||
     (lastEnteredThreadByRoot.get(content.root) === threadKey &&
@@ -176,11 +186,13 @@ export function restoreFocusOnThreadEnter(
     }
   };
   const onPointerDown = (event: Event) => {
+    passiveEntry = null;
     if (pendingFocus?.threadKey !== threadKey) return;
     if (typeof Element === "undefined" || !(event.target instanceof Element)) return;
     if (!isTerminalElement(event.target)) pendingFocus = null;
   };
   const onKeyDown = (event: Event) => {
+    passiveEntry = null;
     if (pendingFocus?.threadKey !== threadKey) return;
     if (typeof Element === "undefined" || !(event.target instanceof Element)) return;
     const key = "key" in event && typeof event.key === "string" ? event.key : "";
@@ -222,7 +234,7 @@ export function restoreFocusOnThreadEnter(
       focusTerminal(threadRef, drawer.activeTerminalId);
     } else content.focusComposer();
   };
-  if (requestedByHandler) remember();
+  if (requestedByHandler || passiveEntry !== null) remember();
   else restore();
   const reentry = { threadKey, doc: content.root.ownerDocument, restore };
   reentryTargets.add(reentry);

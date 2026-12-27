@@ -33,6 +33,7 @@ export function useTextFieldSpeech(input: {
   readonly onTextChange: (text: string) => boolean | void;
   readonly reveal?: (() => void) | undefined;
   readonly disabled?: boolean | undefined;
+  readonly cancelOnEscape?: boolean | undefined;
 }) {
   const latest = useRef(input);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed field callbacks to the asynchronous recording controller
@@ -90,6 +91,7 @@ export function useTextFieldSpeech(input: {
     keybindings,
     speech,
     disabled: input.disabled ?? false,
+    cancelOnEscape: input.cancelOnEscape,
     group: input.group,
     terminalOpen: false,
     modelPickerOpen: false,

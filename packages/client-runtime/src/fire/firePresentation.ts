@@ -5,12 +5,12 @@ import type {
   ScopedThreadRef,
   ThreadPlace,
 } from "@t3tools/contracts";
-import { msg, type M } from "gt-react-native";
+import { msg, type M } from "gt-i18n";
 
 export interface FireDestination {
   readonly id: string;
   readonly label: string;
-  readonly open: ThreadPlace | null;
+  readonly open: FireDelivery["to"] | null;
   readonly movable: FireDelivery | null;
 }
 
@@ -57,7 +57,8 @@ export function fireDestinations(deliveries: ReadonlyArray<FireDelivery>, m: M):
       id,
       label,
       open: state === "failed" ? null : to,
-      movable: state !== "failed" && delivery.candidates?.length ? delivery : null,
+      movable:
+        (state === "sent" || state === "failed") && delivery.candidates?.length ? delivery : null,
     });
   }
   return rows;
@@ -79,6 +80,22 @@ export function awaitingFireDelivery(thread: RoutingThread): boolean {
       thread.status === "waiting" ||
       (thread.status === "idle" && !thread.latestRunCompletedAt))
   );
+}
+
+export function fireAttention(
+  thread: RoutingThread & Pick<OrchestrationV2ThreadShell, "fired">,
+): "stuck" | "waiting" | null {
+  if (!thread.fired) return null;
+  const { deliveries } = thread.fired;
+  if (
+    thread.pendingRuntimeRequest ||
+    thread.lastError ||
+    thread.status === "failed" ||
+    deliveries.some(({ state }) => state === "failed") ||
+    (!deliveries.length && !awaitingFireDelivery(thread))
+  )
+    return "stuck";
+  return deliveries.some(({ state }) => state === "held") ? "waiting" : null;
 }
 
 export function fireRoutingStatus(thread: RoutingThread, m: M): string {

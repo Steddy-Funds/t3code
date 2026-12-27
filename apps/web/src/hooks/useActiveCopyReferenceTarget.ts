@@ -118,7 +118,10 @@ function readActiveCopyReferenceTarget(
     activeSurface?.kind === "thread" && panelEnvironmentId !== null
       ? (registry.get(
           environmentThreadShells.threadShellAtom(
-            scopeThreadRef(panelEnvironmentId, activeSurface.threadId),
+            scopeThreadRef(
+              activeSurface.environmentId ?? panelEnvironmentId,
+              activeSurface.threadId,
+            ),
           ),
         )?.title ?? null)
       : null;
@@ -209,7 +212,7 @@ export function useActiveCopyReferenceTarget(
       : (fallbackEnvironmentId ?? null);
   const sideThreadRef =
     activeSurface?.kind === "thread" && panelEnvironmentId !== null
-      ? scopeThreadRef(panelEnvironmentId, activeSurface.threadId)
+      ? scopeThreadRef(activeSurface.environmentId ?? panelEnvironmentId, activeSurface.threadId)
       : null;
   const sideThreadShell = useQuietThreadShell(sideThreadRef);
 

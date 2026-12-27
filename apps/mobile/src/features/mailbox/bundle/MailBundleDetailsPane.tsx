@@ -1,14 +1,12 @@
 import { mailMachine, mailThreads } from "@t3tools/client-runtime/state/mailbox";
 import type { EnvironmentId, MailThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
-import { use } from "react";
 import { Platform, ScrollView, View } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
-import { InspectorCloseContext } from "../../layout/inspector-bar-store";
 import { MailDetailRow, MailThreadDetailRow } from "../MailDetailsPane";
 import type { BundleRowState } from "./useMailBundle";
 
@@ -17,7 +15,6 @@ export function MailBundleDetailsPane(props: {
   readonly rows: ReadonlyArray<BundleRowState>;
 }) {
   const gt = useGT();
-  const closeInspector = use(InspectorCloseContext);
   const { environmentId, rows } = props;
   const ScrollComponent = Platform.OS === "ios" ? NativeScrollView : ScrollView;
 
@@ -61,11 +58,7 @@ export function MailBundleDetailsPane(props: {
 
   return (
     <View className="flex-1 bg-screen">
-      <AppBar
-        title={gt`Request details`}
-        onClose={closeInspector ?? undefined}
-        closeAccessibilityLabel={gt`Close request details`}
-      />
+      <AppBar title={gt`Request details`} />
       <ScreenContent>
         <ScrollComponent
           contentInsetAdjustmentBehavior="automatic"

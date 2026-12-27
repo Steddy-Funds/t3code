@@ -14,7 +14,13 @@ import {
   MailId,
   MailMessageId,
 } from "@t3tools/contracts";
-import type { NavigationState } from "@react-navigation/native";
+import {
+  NavigationContext,
+  NavigationRouteContext,
+  type NavigationProp,
+  type NavigationState,
+  type ParamListBase,
+} from "@react-navigation/native";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -28,10 +34,13 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { AppearancePreferencesProvider } from "../settings/appearance/AppearancePreferencesProvider";
+import { InspectorCloseContext } from "../layout/inspector-bar-store";
+import { MailBundleDetailsPane } from "./bundle/MailBundleDetailsPane";
 import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { mailboxStateAtom, type MailboxState } from "./mailboxState";
 import { MailCommentStrip } from "./MailCommentStrip";
 import { MailComposer } from "./MailComposer";
+import { MailDetailsPane } from "./MailDetailsPane";
 import { MailFiles, MailViewportProvider, planPictureGroups } from "./MailPictures";
 import { useMailPins, type MailPins } from "./MailPins";
 import { MailPinsProvider } from "./MailPinsProvider";
@@ -501,5 +510,94 @@ describe("MailFiles viewport culling", () => {
       (domLower.querySelector('[aria-label="Open pic-75.png"]')?.children.length ?? 0) +
         (domLower.querySelector('[aria-label="Open pic-80.png"]')?.children.length ?? 0),
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("MailDetailsPane and MailBundleDetailsPane", () => {
+  it("renders only the inspector close button without adding a second close button", async () => {
+    const closeInspector = vi.fn();
+    let captured: Record<string, unknown> = {};
+    const navigation = {
+      addListener: () => () => {},
+      canGoBack: () => false,
+      getState: () => ({ routes: [{ key: "details", name: "Mail" }], index: 0 }),
+      setOptions: (options: Record<string, unknown>) => {
+        captured = { ...captured, ...options };
+      },
+    } as unknown as NavigationProp<ParamListBase>;
+    const detail = makeDetail(MAIL_A, "Approve spend");
+
+    const wrap = (node: ReactNode) => (
+      <NavigationContext value={navigation}>
+        <NavigationRouteContext value={{ key: "details", name: "Mail" }}>
+          <InspectorCloseContext value={closeInspector}>{node}</InspectorCloseContext>
+        </NavigationRouteContext>
+      </NavigationContext>
+    );
+
+    const headerButtons = () => {
+      const left =
+        typeof captured.unstable_headerLeftItems === "function"
+          ? (captured.unstable_headerLeftItems as () => ReadonlyArray<{ label?: string }>)()
+          : [];
+      const right =
+        typeof captured.unstable_headerRightItems === "function"
+          ? (captured.unstable_headerRightItems as () => ReadonlyArray<{ label?: string }>)()
+          : [];
+      return { left, right };
+    };
+
+    await renderNode(
+      wrap(
+        <MailDetailsPane
+          environmentId={ENV}
+          mail={detail}
+          showOriginal={false}
+          onToggleOriginal={vi.fn()}
+        />,
+      ),
+    );
+    expect(headerButtons().left).toEqual([]);
+    expect(headerButtons().right.map((item) => item.label)).toEqual(["Close inspector"]);
+
+    captured = {};
+    await renderNode(
+      wrap(
+        <MailBundleDetailsPane
+          environmentId={ENV}
+          rows={[
+            {
+              summary: {
+                id: MAIL_A,
+                revision: 1,
+                kind: "question",
+                status: { state: "open" },
+                title: "Approve spend",
+                sentAt: AT,
+                queuedAt: AT,
+                opened: true,
+                questionCount: 0,
+                fileCount: 0,
+                origin,
+              } as never,
+              detail,
+              loaded: true,
+              loading: false,
+              error: null,
+              usersTurn: true,
+              reply: EMPTY_MAIL_REPLY,
+              uploads: [],
+              chips: [],
+              seen: true,
+              hasOwnContent: false,
+              hasSharedText: false,
+              isEmpty: true,
+            },
+          ]}
+        />,
+      ),
+    );
+    expect(headerButtons().left).toEqual([]);
+    expect(headerButtons().right.map((item) => item.label)).toEqual(["Close inspector"]);
   });
 });

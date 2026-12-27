@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule, type EventSubscription } from "expo";
 
-export type FireBackgroundOutcome = "sent" | "queued" | "failed";
+export type FireBackgroundOutcome = "sent" | "queued" | "failed" | "cancelled";
 
 export interface FireQueueChangedEvent {
   readonly itemId?: string;

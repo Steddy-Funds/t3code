@@ -8,6 +8,7 @@ public class T3AppIntentsModule: Module {
   private static let launchNotification = Notification.Name("T3PendingLaunchHref")
   private static let fireQueueNotification = Notification.Name("T3FireAndForgetQueueChanged")
   private static let fireQueuePingNotification = Notification.Name("T3FireAndForgetQueuePing")
+  private static let fireRuntimeReadyNotification = Notification.Name("T3FireAndForgetRuntimeReady")
   private static let fireItemSettledNotification = Notification.Name("T3FireAndForgetItemSettled")
   /// Long enough to cover a cold launch, short enough that a stale request never replays.
   private static let maxAgeSeconds: TimeInterval = 120
@@ -15,6 +16,24 @@ public class T3AppIntentsModule: Module {
   private var launchObserver: NSObjectProtocol?
   private var fireQueueObserver: NSObjectProtocol?
   private var pingObserver: NSObjectProtocol?
+
+  private func removeLaunchObserver() {
+    if let observer = self.launchObserver {
+      NotificationCenter.default.removeObserver(observer)
+      self.launchObserver = nil
+    }
+  }
+
+  private func removeFireQueueObservers() {
+    if let observer = self.fireQueueObserver {
+      NotificationCenter.default.removeObserver(observer)
+      self.fireQueueObserver = nil
+    }
+    if let observer = self.pingObserver {
+      NotificationCenter.default.removeObserver(observer)
+      self.pingObserver = nil
+    }
+  }
 
   public func definition() -> ModuleDefinition {
     Name("T3AppIntents")
@@ -39,12 +58,21 @@ public class T3AppIntentsModule: Module {
       )
     }
 
-    OnStartObserving {
+    OnStartObserving("onLaunchHref") {
+      self.removeLaunchObserver()
       self.launchObserver = NotificationCenter.default.addObserver(
         forName: Self.launchNotification, object: nil, queue: .main
       ) { [weak self] _ in
         self?.sendEvent("onLaunchHref", [:])
       }
+    }
+
+    OnStopObserving("onLaunchHref") {
+      self.removeLaunchObserver()
+    }
+
+    OnStartObserving("onFireQueueChanged") {
+      self.removeFireQueueObservers()
       self.fireQueueObserver = NotificationCenter.default.addObserver(
         forName: Self.fireQueueNotification, object: nil, queue: .main
       ) { [weak self] notification in
@@ -56,24 +84,20 @@ public class T3AppIntentsModule: Module {
       }
       self.pingObserver = NotificationCenter.default.addObserver(
         forName: Self.fireQueuePingNotification, object: nil, queue: nil
-      ) { notification in
+      ) { [weak self] notification in
+        guard self != nil else { return }
         (notification.userInfo?["ack"] as? () -> Void)?()
       }
+      NotificationCenter.default.post(name: Self.fireRuntimeReadyNotification, object: nil)
     }
 
-    OnStopObserving {
-      if let observer = self.launchObserver {
-        NotificationCenter.default.removeObserver(observer)
-      }
-      if let observer = self.fireQueueObserver {
-        NotificationCenter.default.removeObserver(observer)
-      }
-      if let observer = self.pingObserver {
-        NotificationCenter.default.removeObserver(observer)
-      }
-      self.launchObserver = nil
-      self.fireQueueObserver = nil
-      self.pingObserver = nil
+    OnStopObserving("onFireQueueChanged") {
+      self.removeFireQueueObservers()
+    }
+
+    OnDestroy {
+      self.removeLaunchObserver()
+      self.removeFireQueueObservers()
     }
   }
 }

@@ -73,12 +73,13 @@ enum T3FireQueueStore {
           url.stopAccessingSecurityScopedResource()
         }
       }
+      let resolvedURL = url.resolvingSymlinksInPath()
       let tempURL = audioDir.appendingPathComponent(".\(id).\(ext).tmp")
       if fm.fileExists(atPath: tempURL.path) {
         try? fm.removeItem(at: tempURL)
       }
       do {
-        try fm.copyItem(at: url, to: tempURL)
+        try fm.copyItem(at: resolvedURL, to: tempURL)
         let values = try tempURL.resourceValues(forKeys: [.fileSizeKey])
         guard let fileSize = values.fileSize, fileSize > 0 else {
           try? fm.removeItem(at: tempURL)
@@ -88,7 +89,12 @@ enum T3FireQueueStore {
         return true
       } catch {
         try? fm.removeItem(at: tempURL)
-        throw error
+        let fallbackData = file.data
+        guard !fallbackData.isEmpty else {
+          throw error
+        }
+        try fallbackData.write(to: audioTarget, options: .atomic)
+        return true
       }
     }
 
@@ -106,7 +112,7 @@ enum T3FireQueueStore {
       return nil
     }
     let seconds = CMTimeGetSeconds(dur)
-    guard seconds.isFinite, seconds > 0 else {
+    guard seconds.isFinite, seconds > 0, seconds < 86_400 else {
       return nil
     }
     return Int((seconds * 1000).rounded())
@@ -153,8 +159,6 @@ enum T3FireQueueStore {
       return nil
     }
 
-    let durationMs = await readDurationMs(at: audioTarget)
-
     let entry = QueuedEntry(
       id: id,
       commandId: "fire:\(id)",
@@ -165,7 +169,7 @@ enum T3FireQueueStore {
       status: "pending",
       text: nil,
       audioFileName: audioFileName,
-      durationMs: durationMs
+      durationMs: nil
     )
     let target = queueDir.appendingPathComponent("\(id).json")
     do {
@@ -175,6 +179,7 @@ enum T3FireQueueStore {
       try? fm.removeItem(at: audioTarget)
       throw error
     }
+    let durationMs = await readDurationMs(at: audioTarget)
     return (id: id, durationMs: durationMs)
   }
 }
@@ -183,40 +188,108 @@ enum T3FireBackgroundOutcome: String, Sendable {
   case sent
   case queued
   case failed
+  case cancelled
   case cold
 }
 
 enum T3FireBackgroundBridge {
   static let pingNotification = Notification.Name("T3FireAndForgetQueuePing")
+  static let runtimeReadyNotification = Notification.Name("T3FireAndForgetRuntimeReady")
   static let settledNotification = Notification.Name("T3FireAndForgetItemSettled")
 
   private final class AckFlag {
     var observed = false
   }
 
-  private final class SettlementWaiter: @unchecked Sendable {
+  private final class BackgroundTaskLease: @unchecked Sendable {
     private let lock = NSLock()
-    private var finished = false
-    private var settledOutcome: T3FireBackgroundOutcome?
-    private var continuation: CheckedContinuation<T3FireBackgroundOutcome, Never>?
-    private var observer: NSObjectProtocol?
-    private var timeoutTask: Task<Void, Never>?
-    private var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
+    private var taskId: UIBackgroundTaskIdentifier = .invalid
+    private var ended = false
+    private var expired = false
+    private var onExpire: (@Sendable () -> Void)?
 
-    func setBackgroundTaskId(_ id: UIBackgroundTaskIdentifier) {
-      let shouldEndImmediately: Bool
+    func setTaskId(_ id: UIBackgroundTaskIdentifier) {
+      let shouldEnd: Bool
       lock.lock()
-      if finished {
-        shouldEndImmediately = true
+      if ended {
+        shouldEnd = true
       } else {
-        backgroundTaskId = id
-        shouldEndImmediately = false
+        taskId = id
+        shouldEnd = false
       }
       lock.unlock()
-      if shouldEndImmediately && id != .invalid {
-        endBackgroundTask(id)
+      if shouldEnd && id != .invalid {
+        endTaskOnMain(id)
       }
     }
+
+    func setExpirationHandler(_ handler: (@Sendable () -> Void)?) {
+      let alreadyExpired: Bool
+      lock.lock()
+      onExpire = handler
+      alreadyExpired = expired
+      lock.unlock()
+      if alreadyExpired {
+        handler?()
+      }
+    }
+
+    func handleSystemExpiration() {
+      let handler: (@Sendable () -> Void)?
+      let idToEnd: UIBackgroundTaskIdentifier
+      lock.lock()
+      expired = true
+      handler = onExpire
+      onExpire = nil
+      idToEnd = ended ? .invalid : taskId
+      ended = true
+      taskId = .invalid
+      lock.unlock()
+
+      if idToEnd != .invalid {
+        endTaskOnMain(idToEnd)
+      }
+      handler?()
+    }
+
+    func end() {
+      let idToEnd: UIBackgroundTaskIdentifier
+      lock.lock()
+      guard !ended else {
+        lock.unlock()
+        return
+      }
+      ended = true
+      onExpire = nil
+      idToEnd = taskId
+      taskId = .invalid
+      lock.unlock()
+
+      if idToEnd != .invalid {
+        endTaskOnMain(idToEnd)
+      }
+    }
+
+    private func endTaskOnMain(_ id: UIBackgroundTaskIdentifier) {
+      if Thread.isMainThread {
+        MainActor.assumeIsolated {
+          UIApplication.shared.endBackgroundTask(id)
+        }
+      } else {
+        Task { @MainActor in
+          UIApplication.shared.endBackgroundTask(id)
+        }
+      }
+    }
+  }
+
+  private final class SingleShotWaiter<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finished = false
+    private var settledValue: Value?
+    private var continuation: CheckedContinuation<Value, Never>?
+    private var observer: NSObjectProtocol?
+    private var timeoutTask: Task<Void, Never>?
 
     func setObserver(_ token: NSObjectProtocol) {
       let shouldRemoveImmediately: Bool
@@ -248,26 +321,25 @@ enum T3FireBackgroundBridge {
       }
     }
 
-    func attachContinuation(_ continuation: CheckedContinuation<T3FireBackgroundOutcome, Never>) {
-      let immediateOutcome: T3FireBackgroundOutcome?
+    func attachContinuation(_ continuation: CheckedContinuation<Value, Never>) {
+      let immediateValue: Value?
       lock.lock()
-      if let outcome = settledOutcome {
-        immediateOutcome = outcome
+      if let value = settledValue {
+        immediateValue = value
       } else {
         self.continuation = continuation
-        immediateOutcome = nil
+        immediateValue = nil
       }
       lock.unlock()
-      if let outcome = immediateOutcome {
-        continuation.resume(returning: outcome)
+      if let value = immediateValue {
+        continuation.resume(returning: value)
       }
     }
 
-    func finish(_ outcome: T3FireBackgroundOutcome) {
-      let cont: CheckedContinuation<T3FireBackgroundOutcome, Never>?
+    func finish(_ value: Value) {
+      let cont: CheckedContinuation<Value, Never>?
       let token: NSObjectProtocol?
       let task: Task<Void, Never>?
-      let taskId: UIBackgroundTaskIdentifier
 
       lock.lock()
       guard !finished else {
@@ -275,37 +347,20 @@ enum T3FireBackgroundBridge {
         return
       }
       finished = true
-      settledOutcome = outcome
+      settledValue = value
       cont = continuation
       continuation = nil
       token = observer
       observer = nil
       task = timeoutTask
       timeoutTask = nil
-      taskId = backgroundTaskId
-      backgroundTaskId = .invalid
       lock.unlock()
 
       task?.cancel()
       if let token {
         NotificationCenter.default.removeObserver(token)
       }
-      if taskId != .invalid {
-        endBackgroundTask(taskId)
-      }
-      cont?.resume(returning: outcome)
-    }
-
-    private func endBackgroundTask(_ id: UIBackgroundTaskIdentifier) {
-      if Thread.isMainThread {
-        MainActor.assumeIsolated {
-          UIApplication.shared.endBackgroundTask(id)
-        }
-      } else {
-        Task { @MainActor in
-          UIApplication.shared.endBackgroundTask(id)
-        }
-      }
+      cont?.resume(returning: value)
     }
   }
 
@@ -322,18 +377,53 @@ enum T3FireBackgroundBridge {
     return flag.observed
   }
 
+  private static func waitForRuntimeReady(
+    graceSeconds: TimeInterval,
+    lease: BackgroundTaskLease
+  ) async -> Bool {
+    let waiter = SingleShotWaiter<Bool>()
+    lease.setExpirationHandler {
+      waiter.finish(false)
+    }
+    defer { lease.setExpirationHandler(nil) }
+
+    let graceNanos = UInt64(max(0, graceSeconds) * 1_000_000_000)
+
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        let observer = NotificationCenter.default.addObserver(
+          forName: runtimeReadyNotification,
+          object: nil,
+          queue: nil
+        ) { _ in
+          waiter.finish(true)
+        }
+        waiter.setObserver(observer)
+
+        if isRuntimeObserving() {
+          waiter.attachContinuation(continuation)
+          waiter.finish(true)
+          return
+        }
+
+        let timeoutTask = Task {
+          if (try? await Task.sleep(nanoseconds: graceNanos)) != nil {
+            waiter.finish(false)
+          }
+        }
+        waiter.setTimeoutTask(timeoutTask)
+        waiter.attachContinuation(continuation)
+      }
+    } onCancel: {
+      waiter.finish(false)
+    }
+  }
+
   static func notifyAndWaitForDelivery(
     itemId: String,
-    timeoutSeconds: TimeInterval = 20
+    timeoutSeconds: TimeInterval = 20,
+    readyGraceSeconds: TimeInterval = 1.0
   ) async -> T3FireBackgroundOutcome {
-    if !isRuntimeObserving() {
-      NotificationCenter.default.post(
-        name: T3FireQueueStore.notification,
-        object: nil,
-        userInfo: ["itemId": itemId]
-      )
-      return .cold
-    }
     if Task.isCancelled {
       NotificationCenter.default.post(
         name: T3FireQueueStore.notification,
@@ -343,13 +433,36 @@ enum T3FireBackgroundBridge {
       return .queued
     }
 
-    let waiter = SettlementWaiter()
+    let lease = BackgroundTaskLease()
     await MainActor.run {
       let taskId = UIApplication.shared.beginBackgroundTask(withName: "T3 fire background send") {
-        waiter.finish(.queued)
+        lease.handleSystemExpiration()
       }
-      waiter.setBackgroundTaskId(taskId)
+      lease.setTaskId(taskId)
     }
+    defer { lease.end() }
+
+    let isReady: Bool
+    if isRuntimeObserving() {
+      isReady = true
+    } else {
+      isReady = await waitForRuntimeReady(graceSeconds: readyGraceSeconds, lease: lease)
+    }
+
+    guard isReady else {
+      NotificationCenter.default.post(
+        name: T3FireQueueStore.notification,
+        object: nil,
+        userInfo: ["itemId": itemId]
+      )
+      return .cold
+    }
+
+    let waiter = SingleShotWaiter<T3FireBackgroundOutcome>()
+    lease.setExpirationHandler {
+      waiter.finish(.queued)
+    }
+    defer { lease.setExpirationHandler(nil) }
 
     let timeoutNanos = UInt64(max(0, timeoutSeconds) * 1_000_000_000)
 
@@ -423,6 +536,7 @@ struct T3FireResultSnippetView: View {
 }
 
 @available(iOS 16.0, *)
+@MainActor
 private struct T3FireIntentFeedback {
   let dialog: IntentDialog
   let view: T3FireResultSnippetView
@@ -474,12 +588,12 @@ private struct T3FireIntentFeedback {
       )
     case .cold:
       return T3FireIntentFeedback(
-        dialog: "Saved on this device. Open app to send.",
+        dialog: "Saved on this device. Open the app to send.",
         view: T3FireResultSnippetView(
           systemImage: "arrow.up.circle.fill",
           tint: .orange,
           title: "Saved on this device",
-          subtitle: withDuration("Open app to send")
+          subtitle: withDuration("Open the app to send")
         )
       )
     case .failed:
@@ -490,6 +604,16 @@ private struct T3FireIntentFeedback {
           tint: .red,
           title: "Couldn't send",
           subtitle: withDuration("Open app to retry")
+        )
+      )
+    case .cancelled:
+      return T3FireIntentFeedback(
+        dialog: "Removed from queue.",
+        view: T3FireResultSnippetView(
+          systemImage: "minus.circle.fill",
+          tint: .secondary,
+          title: "Removed from queue",
+          subtitle: withDuration("Not saved")
         )
       )
     }

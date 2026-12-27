@@ -589,6 +589,18 @@ describe("createMobileNetworkState", () => {
         yield* Effect.promise(() => fake.reads[2]!.promise.then(() => undefined));
         expect(yield* Queue.size(subscriber.queue)).toBe(0);
 
+        mobileNetwork.refresh();
+        const orderedRead = mobileNetwork.readNetworkState();
+        expect(fake.readCalls).toBe(4);
+        fake.emitNetworkState({ isConnected: false, type: NONE });
+        expect(yield* Queue.take(subscriber.queue)).toBe("offline");
+        fake.reads[3]!.resolve({ isConnected: true, type: WIFI });
+        expect(yield* Effect.promise(() => orderedRead)).toEqual({
+          isConnected: false,
+          type: NONE,
+        });
+        expect(yield* Queue.size(subscriber.queue)).toBe(0);
+
         yield* subscriber.close;
         expect(fake.activeNetworkListeners).toBe(0);
         expect(fake.activeAppStateListeners).toBe(0);

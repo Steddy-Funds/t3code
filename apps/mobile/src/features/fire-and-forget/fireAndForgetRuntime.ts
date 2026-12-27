@@ -14,11 +14,13 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import * as Network from "expo-network";
 import { getMessages, msg } from "gt-react-native";
 import { AppState } from "react-native";
 
-import { triggerBackgroundConnectionWakeup } from "../../connection/platform";
+import {
+  readMobileNetworkState,
+  triggerBackgroundConnectionWakeup,
+} from "../../connection/platform";
 import { buildModelOptions, resolveNewTaskModelSelection } from "../../lib/modelOptions";
 import { SerializedAsyncQueue } from "../../lib/serialized-async-queue";
 import { uuidv4 } from "../../lib/uuid";
@@ -31,6 +33,7 @@ import { workspaceConnections } from "../../state/workspace";
 import { voiceRouteAtom } from "../voice-input/voiceDestination";
 import {
   createFireBackgroundSettlementCoordinator,
+  fireDeliverySettlementOutcome,
   type FireBackgroundSettlementCoordinator,
 } from "./fireBackgroundSettlement";
 import { fireTargetsAtom, pickFireTarget, sendFire } from "./fireEnvironment";
@@ -256,7 +259,7 @@ export async function deleteFireQueueItem(id: string): Promise<void> {
     removeItemFromAtom(id);
     try {
       await removeFireQueueItem(item);
-      activeBackgroundSettlement?.settle(id, "queued");
+      activeBackgroundSettlement?.settle(id, "cancelled");
     } catch (error) {
       updateItemInAtom(item);
       throw error;
@@ -361,7 +364,7 @@ async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) 
     const target = pickFireTarget(working.target);
     if (!target) {
       await saveItem(working);
-      activeBackgroundSettlement?.settle(working.id, "queued");
+      activeBackgroundSettlement?.requeue(working.id);
       return;
     }
 
@@ -370,12 +373,12 @@ async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) 
     working = sending;
     if (!(await sendNote(target, input))) {
       updateItemInAtom({ ...working, status: "pending" });
-      activeBackgroundSettlement?.settle(working.id, "queued");
+      activeBackgroundSettlement?.requeue(working.id);
       return;
     }
 
     await removeItem(working);
-    activeBackgroundSettlement?.settle(working.id, "sent");
+    activeBackgroundSettlement?.settle(working.id, fireDeliverySettlementOutcome(target));
     if (target.method === "fire.send") {
       appAtomRegistry.update(pendingFireResultsAtom, (refs) => [
         ...refs,
@@ -400,7 +403,7 @@ async function processSingleItem(item: FireQueueItem, initial: FireQueueTarget) 
     );
     if (failed.status === "pending") {
       updateItemInAtom(failed);
-      activeBackgroundSettlement?.settle(working.id, "queued");
+      activeBackgroundSettlement?.requeue(working.id);
     } else {
       await saveItem(failed).catch(() => updateItemInAtom(failed));
       activeBackgroundSettlement?.settle(working.id, "failed");
@@ -442,7 +445,7 @@ export function installFireAndForgetRuntime(): () => void {
   const backgroundSettlement = createFireBackgroundSettlementCoordinator({
     getAppState: () => AppState.currentState,
     wakeConnection: triggerBackgroundConnectionWakeup,
-    getNetworkState: () => Network.getNetworkStateAsync(),
+    getNetworkState: readMobileNetworkState,
     reloadQueue: reloadFireQueueFromDisk,
     getQueuedItem: queuedItem,
     getTargetStatus: (pinned) => fireTargetStatus(appAtomRegistry.get(fireTargetsAtom), pinned),

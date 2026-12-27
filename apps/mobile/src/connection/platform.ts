@@ -39,6 +39,10 @@ const networkPathChanges = mobileNetworkState.networkPathChanges;
 
 const backgroundWakeupListeners = new Set<() => void>();
 
+export function readMobileNetworkState(): Promise<Network.NetworkState> {
+  return mobileNetworkState.readNetworkState();
+}
+
 export function triggerBackgroundConnectionWakeup(): void {
   mobileNetworkState.refresh();
   for (const listener of Array.from(backgroundWakeupListeners)) {

@@ -28,10 +28,12 @@ import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import type { MobilePublicKey } from "../../identity/openPgp";
+import { inspectMobilePublicKey, type MobilePublicKey } from "../../identity/openPgp";
 import {
   connectMobileRoster,
   createMobileRosterHostsAtom,
+  hasTrustedReplacement,
+  hasUnreadableConnectedRoster,
   trustedLocalKeys,
   type MobileRosterHost,
 } from "../../identity/roster";
@@ -40,6 +42,7 @@ import {
   mobileSigningProjectKey,
   type MobileSigningKeyInfo,
   type MobileSigningKeysState,
+  type PendingRosterProof,
 } from "../../identity/signingKeys";
 import { useProjects } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
@@ -95,6 +98,18 @@ function useIdentityAction() {
 
 type IdentityAction = ReturnType<typeof useIdentityAction>;
 
+async function confirmSignedChanges(
+  request: Omit<Dialog.ConfirmDialogRequest, "onConfirm" | "onCancel">,
+) {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  await Dialog.confirm({
+    ...request,
+    onConfirm: () => resolve(true),
+    onCancel: () => resolve(false),
+  });
+  return promise;
+}
+
 function Fingerprint({ value }: { readonly value: string }) {
   return (
     <Text selectable textRole="footnote" className="font-mono text-foreground-muted">
@@ -133,7 +148,7 @@ function Picker({
   return (
     <Menu
       accessibilityRole="button"
-      accessibilityLabel={[label, detail].join(", ")}
+      accessibilityLabel={[label, detail].filter(Boolean).join(", ")}
       title={label}
       actions={options.map(({ id, title }) => ({ id, title, state: value === id ? "on" : "off" }))}
       onPressAction={({ nativeEvent }) => {
@@ -363,11 +378,12 @@ function DeviceKey({
   const offline = hosts.filter((host) => host.status === "offline");
   const targets = [
     ...trusted,
-    ...offline.filter((host) => includeOffline.includes(host.environmentId)),
+    ...offline.filter((host) => trusted.length && includeOffline.includes(host.environmentId)),
   ];
+  const skipped = offline.filter((host) => !targets.includes(host)).map((host) => host.label);
   const rotationReason = trusted.some((host) => !host.canOperate)
     ? gt`You need permission to update every selected roster.`
-    : !trusted.length && hosts.some((host) => !host.snapshot && host.status !== "unsupported")
+    : !trusted.length && hasUnreadableConnectedRoster(hosts)
       ? gt`Connect to a trusted environment to rotate this key.`
       : undefined;
   const rotate = async () => {
@@ -385,17 +401,20 @@ function DeviceKey({
     });
     if (pending.length) Dialog.alert(gt`Key rotation pending`, pending.join("\n"));
   };
-  const confirmRotate = () =>
+  const confirmRotate = () => {
+    const message =
+      targets.length > 0
+        ? gt`Add the replacement before revoking the old key on ${{ names: targets.map((host) => host.label).join(", ") }}. The old secret is retired after the first confirmation. Publish the new key separately.`
+        : gt`This permanently replaces the local secret. No connected environment trusts this key. You’ll need to enroll the new key separately.`;
+    const offlineNotice = gt`Offline environments left out of this rotation (${{ names: skipped.join(", ") }}) will still trust the old key if it was enrolled there.`;
     Dialog.confirm({
       title: gt`Rotate the key for @${{ github }}?`,
-      message:
-        targets.length > 0
-          ? gt`Add the replacement before revoking the old key on ${{ names: targets.map((host) => host.label).join(", ") }}. The old secret is retired after the first confirmation. Publish the new key separately.`
-          : gt`This permanently replaces the local secret. No connected environment trusts this key. You’ll need to enroll the new key separately.`,
+      message: skipped.length ? [message, offlineNotice].join("\n\n") : message,
       confirmText: gt`Rotate key`,
       destructive: true,
       onConfirm: () => action.run(rotate),
     });
+  };
   return (
     <SettingsSection title={`@${github}`}>
       <ListRowLayout
@@ -564,6 +583,7 @@ function AddPerson({
         onPerson={setPerson}
         onGitHub={(value) => {
           setGithub(value);
+          setPerson("");
           setResults(null);
           setSelected(null);
         }}
@@ -579,7 +599,7 @@ function AddPerson({
             setSelected(null);
             const found = await action.roster.fetchGitHubKeys(host.environmentId, username);
             setResults(found);
-            if (existing) setPerson(existing.person);
+            if (existing && !person.trim()) setPerson(existing.person);
           })
         }
       />
@@ -650,11 +670,18 @@ function HostSection({
   const { environmentId, label, snapshot, status, canOperate, canPin } = host;
   const local = state?.supported ? state.keys : [];
   const signers = trustedLocalKeys(snapshot, local);
+  const trustedReplacement = hasTrustedReplacement(snapshot, local);
   const signer = signers.find((key) => key.fingerprint === signerChoice) ?? signers[0];
   const empty = snapshot?.log.length === 0;
   const pending =
     state?.pendingProofs.filter((proof) => proof.targetEnvironmentIds.includes(environmentId)) ??
     [];
+  const reviewable = pending.filter((proof, index) => {
+    const old = proof.rotationFingerprint;
+    if (!old) return true;
+    if (!state?.supported || local.some((key) => key.fingerprint === old)) return false;
+    return pending.findIndex((item) => item.rotationFingerprint === old) === index;
+  });
   const missing = missingSignedEntriesForRoster(snapshot, history);
   const statusLabel = {
     offline: gt`Offline`,
@@ -664,6 +691,56 @@ function HostSection({
     failed: gt`Could not load this roster.`,
     ready: "",
   }[status];
+
+  const reviewSync = async (entries: readonly SignedRosterEntry[]) => {
+    const changes: string[] = [];
+    for (const entry of entries) {
+      const publicKey = await inspectMobilePublicKey(entry.publicKey);
+      if (!publicKey) throw new Error(gt`Could not read a public key in these changes.`);
+      const name = entry.person;
+      const change = entry.kind === "key-add" ? gt`Add ${{ name }}` : gt`Revoke ${{ name }}`;
+      changes.push([change, formatFingerprintFull(publicKey.fingerprint)].join("\n"));
+    }
+    return confirmSignedChanges({
+      title: gt`Sync changes to ${{ label }}?`,
+      message: [gt`Compare these fingerprints before changing trust.`, ...changes].join("\n\n"),
+      confirmText: gt`Sync changes`,
+    });
+  };
+
+  const reviewPending = async (proof: PendingRosterProof) => {
+    const { entry, rotationFingerprint } = proof;
+    const name = entry.person;
+    const target = rotationFingerprint
+      ? pending.find(
+          (item) =>
+            item.rotationFingerprint === rotationFingerprint && item.entry.kind === "key-add",
+        )?.entry
+      : entry;
+    const publicKey = target && (await inspectMobilePublicKey(target.publicKey));
+    const fingerprint = publicKey
+      ? formatFingerprintFull(publicKey.fingerprint)
+      : gt`Unable to read the saved public key.`;
+    const notice = gt`Discarding this retry leaves changes already recorded on ${{ label }} in place.`;
+    const discard = await confirmSignedChanges({
+      title: rotationFingerprint
+        ? gt`Discard the saved rotation for ${{ name }} on ${{ label }}?`
+        : entry.kind === "key-add"
+          ? gt`Discard the addition of ${{ name }} on ${{ label }}?`
+          : gt`Discard the revocation for ${{ name }} on ${{ label }}?`,
+      message: rotationFingerprint
+        ? [
+            gt`The old secret has been retired. If you discard these signed changes, this device can’t retry the rotation on ${{ label }}.`,
+            gt`Old key\n${{ oldKey: formatFingerprintFull(rotationFingerprint) }}`,
+            gt`Replacement\n${{ fingerprint }}`,
+            notice,
+          ].join("\n\n")
+        : [fingerprint, notice].join("\n\n"),
+      confirmText: rotationFingerprint ? gt`Discard rotation` : gt`Discard change`,
+      destructive: true,
+    });
+    if (discard) await action.roster.discardPendingProof(environmentId, proof);
+  };
 
   const confirmPin = (key: RosterPerson, recovery: boolean) => {
     const fingerprint = formatFingerprintFull(key.fingerprint);
@@ -742,6 +819,21 @@ function HostSection({
           onPress={() => action.run(() => action.roster.retryPending(environmentId))}
         />
       ) : null}
+      {reviewable.map((proof) => (
+        <ListActionRow
+          key={proof.entry.armored}
+          label={
+            proof.rotationFingerprint
+              ? gt`Review saved rotation for ${{ name: proof.entry.person }}`
+              : proof.entry.kind === "key-add"
+                ? gt`Review addition for ${{ name: proof.entry.person }}`
+                : gt`Review revocation for ${{ name: proof.entry.person }}`
+          }
+          detail={new Date(proof.entry.createdAt).toLocaleString()}
+          disabled={action.pending}
+          onPress={() => action.run(() => reviewPending(proof))}
+        />
+      ))}
       {snapshot ? (
         <>
           {snapshot.hasRecoveryBreak ? (
@@ -811,14 +903,7 @@ function HostSection({
               detail={String(missing.length)}
               icon="arrow.triangle.2.circlepath"
               disabled={!canOperate || action.pending}
-              onPress={() =>
-                Dialog.confirm({
-                  title: gt`Sync changes to ${{ label }}?`,
-                  message: gt`This applies signed key additions and revocations from your other environments.`,
-                  confirmText: gt`Sync changes`,
-                  onConfirm: () => action.run(() => action.roster.syncRoster(environmentId)),
-                })
-              }
+              onPress={() => action.run(() => action.roster.syncRoster(environmentId, reviewSync))}
             />
           ) : null}
           {!empty && !canOperate && (signer || missing.length > 0) ? (
@@ -868,7 +953,9 @@ function HostSection({
                 : null}
             </>
           ) : null}
-          {!empty && !signer && local.length > 0 ? (
+          {trustedReplacement ? (
+            <ListRowLayout label={gt`Retry rotation to use the trusted replacement key.`} />
+          ) : !empty && !signer && local.length > 0 ? (
             <>
               <ListRowLayout label={gt`Ask a trusted device to add your key.`} />
               {canPin ? (
@@ -905,11 +992,13 @@ export function SettingsIdentityRouteScreen({
   const insets = useSafeAreaInsets();
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const load = useMobileSigningKeysLoadState();
+  const [loaded, setLoaded] = useState(load.state);
+  if (load.status !== "loading" && load.state !== loaded) setLoaded(load.state);
   const hosts = useAtomValue(mobileRosterHostsAtom);
   const { availableTargets } = useSettingsEnvironmentFilter();
   const targets = resolveMobileSettingsTargets(availableTargets, null);
   const action = useIdentityAction();
-  const state = load.state;
+  const state = load.status === "loading" ? loaded : load.state;
   const history = collectAllSignedEntries(hosts.map((host) => host.snapshot));
   const { people, removed } = aggregateRosterPeople({
     machineRosters: hosts,
@@ -925,7 +1014,7 @@ export function SettingsIdentityRouteScreen({
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        {load.status === "loading" ? (
+        {load.status === "loading" && !state ? (
           <SettingsSection>
             <ListRowLayout label={gt`Loading signing keys…`} />
           </SettingsSection>

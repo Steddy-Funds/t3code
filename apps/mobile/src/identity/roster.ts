@@ -8,6 +8,7 @@ import {
   missingSignedEntriesForRoster,
   normalizeFingerprint,
   normalizeGitHubUsername,
+  normalizePublicKey,
   unrecordedRosterEntries,
   wasRevoked,
   type RosterPerson,
@@ -25,6 +26,7 @@ import {
   type IdentityRosterSnapshot,
   type SignedRosterEntry,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-react-native";
 
@@ -74,11 +76,11 @@ export function createMobileRosterHostsAtom(dependencies: {
               ? session._tag === "Initial"
                 ? "loading"
                 : "denied"
-              : roster?._tag === "Failure"
-                ? "failed"
-                : roster?._tag !== "Success" || roster.waiting
-                  ? "loading"
-                  : "ready";
+              : roster?._tag === "Success"
+                ? "ready"
+                : roster?._tag === "Failure" && !roster.waiting
+                  ? "failed"
+                  : "loading";
       hosts.push({
         environmentId,
         label,
@@ -120,6 +122,30 @@ export function trustedLocalKeys(
   return keys.filter((key) => activeRosterPerson(roster, key.fingerprint));
 }
 
+export function hasTrustedReplacement(
+  roster: IdentityRosterSnapshot | null,
+  keys: readonly MobileSigningKeyInfo[],
+) {
+  return keys.some(
+    (key) => key.replacedByFingerprint && activeRosterPerson(roster, key.replacedByFingerprint),
+  );
+}
+
+function savedRotationTargets(key: MobileSigningKeyInfo, proofs: readonly PendingRosterProof[]) {
+  const targets = new Set(key.rotationTargetEnvironmentIds);
+  for (const proof of proofs) {
+    if (proof.rotationFingerprint !== key.fingerprint) continue;
+    for (const id of proof.targetEnvironmentIds) targets.add(id);
+  }
+  return targets;
+}
+
+export function hasUnreadableConnectedRoster(hosts: readonly MobileRosterHost[]) {
+  return hosts.some(
+    (host) => !host.snapshot && host.status !== "offline" && host.status !== "unsupported",
+  );
+}
+
 function checkedUsername(value: string) {
   const username = normalizeGitHubUsername(value);
   if (!isValidGitHubUsername(username)) {
@@ -134,6 +160,37 @@ function verifyRecorded(roster: IdentityRosterSnapshot, entries: readonly Signed
       msg("This environment did not record every signed change. Refresh and try again."),
     );
   }
+}
+
+function nextSyncBatch(
+  roster: IdentityRosterSnapshot,
+  remaining: readonly SignedRosterEntry[],
+  missing: readonly SignedRosterEntry[],
+) {
+  const eligible = new Set(missing);
+  const seenTargets = new Set<string>();
+  const revoked = new Set<string>();
+  const entries: SignedRosterEntry[] = [];
+  for (const entry of remaining) {
+    const target = normalizePublicKey(entry.publicKey);
+    const repeated = seenTargets.has(target);
+    seenTargets.add(target);
+    if (!eligible.has(entry)) continue;
+    if (
+      entries.length &&
+      (repeated ||
+        entry.kind !== entries[0]!.kind ||
+        revoked.has(normalizeFingerprint(entry.signedBy)))
+    )
+      break;
+    entries.push(entry);
+    if (entry.kind === "key-remove") {
+      const removed = roster.keys.find((key) => normalizePublicKey(key.publicKey) === target);
+      if (removed) revoked.add(normalizeFingerprint(removed.fingerprint));
+    }
+    if (entries.length === 500) break;
+  }
+  return entries;
 }
 
 export function makeMobileRoster({
@@ -208,6 +265,9 @@ export function makeMobileRoster({
     if (!recovery && snapshot.log.length !== 0) {
       throw translatableError(msg("Ask a trusted device to add this key."));
     }
+    if (recovery && hasTrustedReplacement(snapshot, local)) {
+      throw translatableError(msg("Retry rotation to use the trusted replacement key."));
+    }
     if (recovery && (snapshot.log.length === 0 || trustedLocalKeys(snapshot, local).length > 0)) {
       throw translatableError(
         msg("Recovery is only for a roster with no usable local signing key."),
@@ -233,9 +293,10 @@ export function makeMobileRoster({
     environmentId: EnvironmentId,
     snapshot: IdentityRosterSnapshot,
     entry: SignedRosterEntry,
+    targetFingerprint: string,
   ) {
     if (!unrecordedRosterEntries(snapshot, [entry]).length) return snapshot;
-    if (!canChainOnSnapshot(entry, snapshot)) {
+    if (!canChainOnSnapshot(entry, snapshot, targetFingerprint)) {
       throw translatableError(msg("This change needs a fresh signature from a trusted device."));
     }
     destination(environmentId, "operate");
@@ -252,14 +313,16 @@ export function makeMobileRoster({
   ) {
     const state = await keys.getKeysState();
     const snapshot = destination(environmentId, "operate");
-    const signer = trustedLocalKeys(snapshot, state.keys).find(
-      (key) => key.fingerprint === signingFingerprint,
-    );
-    if (!signer || !snapshot.log.length) {
+    const signer = state.keys.find((key) => key.fingerprint === signingFingerprint);
+    const signerPin = signer && activeRosterPerson(snapshot, signer.fingerprint);
+    if (!signer || !signerPin || !snapshot.log.length) {
       throw translatableError(msg("Use an active person key trusted by this environment."));
     }
+    const previous = snapshot.keys.find(
+      (key) => normalizeFingerprint(key.fingerprint) === normalizeFingerprint(person.fingerprint),
+    );
     const target = activeRosterPerson(snapshot, person.fingerprint);
-    if (kind === "key-remove" ? !target : target !== undefined) {
+    if (kind === "key-remove" ? !target : previous && !previous.removedAt) {
       throw translatableError(msg("This key’s trust has changed. Refresh the roster."));
     }
     const selected = target ?? person;
@@ -271,7 +334,13 @@ export function makeMobileRoster({
     ) {
       throw translatableError(msg("The selected public key does not match its fingerprint."));
     }
+    const after = Math.max(
+      Date.parse(signerPin.pinnedAt),
+      previous ? Date.parse(previous.removedAt ?? previous.pinnedAt) : 0,
+    );
+    const createdAt = Math.max(DateTime.toEpochMillis(DateTime.nowUnsafe()), after + 1);
     const signed = await keys.signRosterEntry({
+      createdAt: DateTime.formatIso(DateTime.makeUnsafe(createdAt)),
       person: selected.person.trim(),
       github: selected.github.map(checkedUsername),
       role: "person",
@@ -285,20 +354,47 @@ export function makeMobileRoster({
     }
     const proof = { entry: signed.entry, targetEnvironmentIds: [environmentId] };
     await keys.addPendingProof(proof);
-    const result = await append(environmentId, destination(environmentId, "operate"), signed.entry);
+    const result = await append(
+      environmentId,
+      destination(environmentId, "operate"),
+      signed.entry,
+      publicKey.fingerprint,
+    );
+    for (const prior of state.pendingProofs) {
+      if (
+        !prior.rotationFingerprint &&
+        prior.targetEnvironmentIds.includes(environmentId) &&
+        prior.entry.armored !== signed.entry.armored &&
+        Date.parse(prior.entry.createdAt) <= Date.parse(signed.entry.createdAt) &&
+        (normalizePublicKey(prior.entry.publicKey) === normalizePublicKey(signed.entry.publicKey) ||
+          (await inspect(prior.entry.publicKey))?.fingerprint === publicKey.fingerprint)
+      ) {
+        await keys.removePendingProof(prior, environmentId);
+      }
+    }
     await keys.removePendingProof(proof, environmentId);
     return result;
   }
 
-  async function syncRoster(environmentId: EnvironmentId) {
-    let remaining = collectAllSignedEntries(hosts().map((host) => host.snapshot));
+  async function syncRoster(
+    environmentId: EnvironmentId,
+    review?: (entries: readonly SignedRosterEntry[]) => Promise<boolean>,
+  ) {
     let roster = destination(environmentId, "operate");
+    let remaining = unrecordedRosterEntries(
+      roster,
+      collectAllSignedEntries(hosts().map((host) => host.snapshot)),
+    );
+    const reviewed = new Set<SignedRosterEntry>();
     while (remaining.length > 0) {
       const missing = missingSignedEntriesForRoster(roster, remaining);
       if (!missing.length) return roster;
-      let entries = missing.slice(0, 500);
-      const nextKind = entries.findIndex((entry) => entry.kind !== entries[0]?.kind);
-      if (nextKind > 0) entries = entries.slice(0, nextKind);
+      if (review) {
+        const changes = missing.filter((entry) => !reviewed.has(entry));
+        if (changes.length && !(await review(changes))) return roster;
+        for (const entry of changes) reviewed.add(entry);
+      }
+      const entries = nextSyncBatch(roster, remaining, missing);
       destination(environmentId, "operate");
       const result = await rpc.syncRoster({ environmentId, input: { entries } });
       if (result.rejected > 0) {
@@ -332,7 +428,7 @@ export function makeMobileRoster({
     ) {
       throw translatableError(msg("The replacement key is invalid."));
     }
-    const afterAdd = await append(environmentId, snapshot, add.entry);
+    const afterAdd = await append(environmentId, snapshot, add.entry, replacement.fingerprint);
     const trusted = activeRosterPerson(afterAdd, replacement.fingerprint, old?.github);
     if (
       !trusted ||
@@ -342,7 +438,9 @@ export function makeMobileRoster({
     ) {
       throw translatableError(msg("The new key is not trusted yet. The old key was kept."));
     }
-    const result = remove ? await append(environmentId, afterAdd, remove.entry) : afterAdd;
+    const result = remove
+      ? await append(environmentId, afterAdd, remove.entry, oldFingerprint)
+      : afterAdd;
     if (
       !activeRosterPerson(result, replacement.fingerprint, old?.github) ||
       !wasRevoked(result, oldFingerprint)
@@ -367,36 +465,70 @@ export function makeMobileRoster({
       throw translatableError(msg("The saved rotation is incomplete. Refresh the roster."));
     }
     const rotations = new Set<string>();
+    let deferred: { error: unknown } | undefined;
     for (const proof of pending) {
       if (proof.rotationFingerprint) {
         if (rotations.has(proof.rotationFingerprint)) continue;
         rotations.add(proof.rotationFingerprint);
-        roster = await deliverRotation(
-          environmentId,
-          roster,
-          pending.filter((other) => other.rotationFingerprint === proof.rotationFingerprint),
-        );
+        try {
+          roster = await deliverRotation(
+            environmentId,
+            roster,
+            pending.filter((other) => other.rotationFingerprint === proof.rotationFingerprint),
+          );
+        } catch (error) {
+          if (
+            rotationFingerprint ||
+            (await keys.getKeysState()).keys.some(
+              (key) => key.fingerprint === proof.rotationFingerprint,
+            )
+          )
+            throw error;
+          deferred ??= { error };
+        }
       } else {
-        roster = await append(environmentId, roster, proof.entry);
+        const target = await inspect(proof.entry.publicKey);
+        if (target && canChainOnSnapshot(proof.entry, roster, target.fingerprint)) {
+          roster = await append(environmentId, roster, proof.entry, target.fingerprint);
+        }
         await keys.removePendingProof(proof, environmentId);
       }
     }
+    if (deferred) throw deferred.error;
     return roster;
+  }
+
+  async function discardPendingProof(environmentId: EnvironmentId, proof: PendingRosterProof) {
+    const pending = await keys.listPendingProofs(environmentId);
+    const stored = pending.find((item) => item.entry.armored === proof.entry.armored);
+    if (!stored) return;
+    if (!stored.rotationFingerprint && !proof.rotationFingerprint) {
+      await keys.removePendingProof(stored, environmentId);
+      return;
+    }
+    if (
+      !stored.rotationFingerprint ||
+      stored.rotationFingerprint !== proof.rotationFingerprint ||
+      (await keys.getKeysState()).keys.some((key) => key.fingerprint === stored.rotationFingerprint)
+    ) {
+      throw translatableError(msg("Use Retry rotation to finish replacing this key."));
+    }
+    const rotation = pending.filter(
+      (item) => item.rotationFingerprint === stored.rotationFingerprint,
+    );
+    for (const item of rotation.sort((a, b) => compareSignedRosterEntries(b.entry, a.entry))) {
+      await keys.removePendingProof(item, environmentId);
+    }
   }
 
   async function rotateKey(fingerprint: string, targetEnvironmentIds: readonly EnvironmentId[]) {
     const state = await keys.getKeysState();
     const key = state.keys.find((candidate) => candidate.fingerprint === fingerprint);
     if (!key) throw translatableError(msg("The selected signing key is unavailable."));
-    const targets = new Set(
-      key.replacedByFingerprint ? key.rotationTargetEnvironmentIds : targetEnvironmentIds,
-    );
-    if (key.replacedByFingerprint) {
-      for (const proof of state.pendingProofs) {
-        if (proof.rotationFingerprint !== fingerprint) continue;
-        for (const id of proof.targetEnvironmentIds) targets.add(id);
-      }
-    } else {
+    const targets = key.replacedByFingerprint
+      ? savedRotationTargets(key, state.pendingProofs)
+      : new Set(targetEnvironmentIds);
+    if (!key.replacedByFingerprint) {
       let roster: IdentityRosterSnapshot | undefined;
       let latestPin = -Infinity;
       const current = hosts();
@@ -423,11 +555,7 @@ export function makeMobileRoster({
           roster = snapshot;
         }
       }
-      if (
-        !roster &&
-        (targets.size > 0 ||
-          current.some((host) => !host.snapshot && host.status !== "unsupported"))
-      ) {
+      if (!roster && (targets.size > 0 || hasUnreadableConnectedRoster(current))) {
         throw translatableError(msg("Connect to a trusted environment to rotate this key."));
       }
       await keys.startKeyRotation({
@@ -453,11 +581,13 @@ export function makeMobileRoster({
   }
 
   async function abandonKeyRotation(fingerprint: string) {
-    const key = (await keys.getKeysState()).keys.find((item) => item.fingerprint === fingerprint);
+    const state = await keys.getKeysState();
+    const key = state.keys.find((item) => item.fingerprint === fingerprint);
     const replacement = key?.replacedByFingerprint;
+    const current = hosts();
     if (
       replacement &&
-      hosts().some(
+      current.some(
         ({ snapshot }) =>
           snapshot &&
           wasRevoked(snapshot, fingerprint) &&
@@ -467,6 +597,18 @@ export function makeMobileRoster({
       throw translatableError(
         msg("An environment already replaced this key. Retry rotation to keep the new secret."),
       );
+    }
+    if (key && replacement) {
+      for (const id of savedRotationTargets(key, state.pendingProofs)) {
+        const host = current.find((item) => item.environmentId === id);
+        if (!host?.snapshot || host.status !== "ready") {
+          throw translatableError(
+            msg(
+              "Reconnect and load every target roster before abandoning rotation. An environment may already trust only the replacement key.",
+            ),
+          );
+        }
+      }
     }
     await keys.abandonKeyRotation(fingerprint);
   }
@@ -482,6 +624,7 @@ export function makeMobileRoster({
     syncRoster,
     rotateKey,
     retryPending,
+    discardPendingProof,
     abandonKeyRotation,
   };
 }

@@ -258,13 +258,13 @@ export function SignedOnlyRow({
   const enabled = target.settings.signedMessagesOnly;
   const rosterReason = enabled
     ? undefined
-    : roster._tag === "Failure"
-      ? m(msg("Keys unavailable"))
-      : roster._tag === "Initial" || roster.waiting
-        ? m(msg("Loading"))
-        : !roster.value.keys.some((key) => key.role === "person" && key.removedAt === undefined)
-          ? m(msg("Pin a person’s key here first"))
-          : undefined;
+    : roster._tag === "Success"
+      ? roster.value.keys.some((key) => key.role === "person" && key.removedAt === undefined)
+        ? undefined
+        : m(msg("Pin a person’s key here first"))
+      : roster._tag === "Failure" && !roster.waiting
+        ? m(msg("Keys unavailable"))
+        : m(msg("Loading"));
   const reason = managed ?? (!writable ? m(msg("No permission to change settings")) : rosterReason);
   return (
     <SettingsSwitchRow

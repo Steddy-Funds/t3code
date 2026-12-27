@@ -77,6 +77,26 @@ const ready: MobileSigningKeysState = {
   projectKeyOverrides: {},
 };
 
+const addSam: SignedRosterEntry = {
+  kind: "key-add",
+  role: "person",
+  github: [other.github],
+  person: other.person,
+  publicKey: other.publicKey,
+  signedBy: key.fingerprint,
+  armored: "signed endorsement",
+  createdAt: "2026-12-03T00:00:00.000Z",
+};
+const revokeMaya: SignedRosterEntry = {
+  ...addSam,
+  kind: "key-remove",
+  person: key.person,
+  github: [key.github],
+  publicKey: key.publicKey,
+  armored: "signed removal",
+  createdAt: "2026-12-04T00:00:00.000Z",
+};
+
 function pinned(person: MobileSigningKeyInfo): IdentityRosterSnapshot {
   const shared = {
     person: person.person,
@@ -114,6 +134,7 @@ async function open(
     readonly scopes?: readonly AuthEnvironmentScope[];
     readonly managed?: boolean;
     readonly offlineHost?: boolean;
+    readonly linuxRoster?: IdentityRosterSnapshot;
   } = {},
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -134,7 +155,7 @@ async function open(
   };
   holds(connectionAtomRuntime.layer, Layer.effectDiscard(Effect.never) as never);
   holds(mobilePreferencesAtom, AsyncResult.success({}));
-  const environments = options.offlineHost ? [mac, linux] : [mac];
+  const environments = options.offlineHost || options.linuxRoster ? [mac, linux] : [mac];
   holds(environmentCatalog.catalogValueAtom, {
     isReady: true,
     entries: new Map(
@@ -156,56 +177,51 @@ async function open(
       ),
     ),
   });
-  if (options.offlineHost) {
+  for (const id of environments) {
+    const roster = id === mac ? options.roster : options.linuxRoster;
     holds(
-      environmentCatalog.stateAtom(linux),
-      AsyncResult.success({ ...AVAILABLE_CONNECTION_STATE, phase: "connecting" }),
+      environmentCatalog.stateAtom(id),
+      AsyncResult.success({
+        ...AVAILABLE_CONNECTION_STATE,
+        phase: roster ? "connected" : "connecting",
+      }),
     );
-    holds(serverEnvironment.configValueAtom(linux), null);
-    holds(serverEnvironment.connectedProvidersAtom(linux), []);
-    holds(environmentSession.sessionStateAtom(linux), AsyncResult.initial());
-  }
-  holds(
-    environmentCatalog.stateAtom(mac),
-    AsyncResult.success({
-      ...AVAILABLE_CONNECTION_STATE,
-      phase: options.roster ? "connected" : "connecting",
-    }),
-  );
-  holds(serverEnvironment.configValueAtom(mac), {
-    environment: {
-      environmentId: mac,
-      label: "Mac",
-      capabilities: { signedMessages: true },
-      platform: { os: "darwin", arch: "arm64" },
-      serverVersion: "1.0",
-    },
-    settings: DEFAULT_SERVER_SETTINGS,
-    providers: [],
-    ...(options.managed
-      ? { managedPolicy: { organization: "Acme", lockedSettings: ["signedMessagesOnly"] } }
-      : {}),
-  } as unknown as ServerConfig);
-  holds(serverEnvironment.connectedProvidersAtom(mac), []);
-  holds(
-    environmentSession.sessionStateAtom(mac),
-    AsyncResult.success({
-      authenticated: true,
-      auth: {
-        policy: "remote-reachable",
-        bootstrapMethods: ["one-time-token"],
-        sessionMethods: ["bearer-access-token"],
-        sessionCookieName: "session",
+    holds(serverEnvironment.configValueAtom(id), {
+      environment: {
+        environmentId: id,
+        label: id,
+        capabilities: { signedMessages: true },
+        platform: { os: "darwin", arch: "arm64" },
+        serverVersion: "1.0",
       },
-      scopes: options.scopes ?? [
-        AuthAccessWriteScope,
-        AuthOrchestrationOperateScope,
-        AuthOrchestrationReadScope,
-        AuthSettingsWriteScope,
-      ],
-    }),
-  );
-  if (options.roster) holds(identityEnvironment.roster(mac), AsyncResult.success(options.roster));
+      settings: DEFAULT_SERVER_SETTINGS,
+      providers: [],
+      ...(options.managed
+        ? { managedPolicy: { organization: "Acme", lockedSettings: ["signedMessagesOnly"] } }
+        : {}),
+    } as unknown as ServerConfig);
+    holds(serverEnvironment.connectedProvidersAtom(id), []);
+    holds(
+      environmentSession.sessionStateAtom(id),
+      AsyncResult.success({
+        authenticated: true,
+        auth: {
+          policy: "remote-reachable",
+          bootstrapMethods: ["one-time-token"],
+          sessionMethods: ["bearer-access-token"],
+          sessionCookieName: "session",
+        },
+        scopes: options.scopes ?? [
+          AuthAccessWriteScope,
+          AuthOrchestrationOperateScope,
+          AuthOrchestrationReadScope,
+          AuthSettingsWriteScope,
+        ],
+      }),
+    );
+    if (roster)
+      holds(identityEnvironment.roster(id), AsyncResult.success(roster, { waiting: true }));
+  }
   holds(
     environmentProjects.projectsAtom,
     environments.map((environmentId) => ({
@@ -242,6 +258,12 @@ async function open(
   return {
     text: () => container.textContent!,
     byLabel,
+    refreshKeys: (waiting: boolean) =>
+      act(async () => {
+        registry
+          .ensureNode(mobileSigningKeys.stateAtom)
+          .setInitialValue(AsyncResult.success(ready, { waiting }));
+      }),
     press: (label: string) => act(async () => byLabel(label).click()),
     enter: (label: string, value: string) =>
       act(async () => {
@@ -439,16 +461,7 @@ describe("Settings Identity", () => {
         keys: [{ ...other, emails: [], canSign: true }],
       }),
     );
-    const entry: SignedRosterEntry = {
-      kind: "key-add",
-      role: "person",
-      github: [other.github],
-      person: other.person,
-      publicKey: other.publicKey,
-      signedBy: key.fingerprint,
-      armored: "signed endorsement",
-      createdAt: "2026-12-03T00:00:00.000Z",
-    };
+    const entry = addSam;
     const roster = pinned(key);
     using sign = vi
       .spyOn(mobileSigningKeys, "signRosterEntry")
@@ -480,6 +493,7 @@ describe("Settings Identity", () => {
     expect(sign).toHaveBeenCalledExactlyOnceWith({
       kind: "key-add",
       role: "person",
+      createdAt: expect.any(String),
       github: ["sam"],
       person: "Sam",
       publicKey: other.publicKey,
@@ -488,6 +502,195 @@ describe("Settings Identity", () => {
     expect(save).toHaveBeenCalledBefore(append);
     expect(append.mock.calls[0]?.[1]).toEqual({ environmentId: mac, input: { entry } });
     expect(clear).toHaveBeenCalledExactlyOnceWith({ entry, targetEnvironmentIds: [mac] }, mac);
+  });
+
+  it("retains an open key form, management controls and publication during key storage refresh", async () => {
+    using _inputs = nativeInputs();
+    using _lookup = vi
+      .spyOn(identityEnvironment.checkGitHubKey, "run")
+      .mockReturnValue(
+        Effect.succeed({ username: key.github, fingerprint: key.fingerprint, published: true }),
+      );
+    await using screen = await open({ roster: pinned(key) });
+    await screen.press("Check GitHub");
+    await screen.press("Manage key");
+    await screen.press("Create signing key");
+    await screen.enter("GitHub username", "sam");
+    await screen.enter("Person name", "Sam");
+    for (const waiting of [true, false]) {
+      await screen.refreshKeys(waiting);
+      expect(screen.text()).toContain("Published");
+      expect(screen.text()).toContain("Delete local key");
+      expect((screen.byLabel("Person name") as HTMLInputElement).value).toBe("Sam");
+    }
+  });
+
+  it("clears a previous person name when the GitHub account changes", async () => {
+    using _inputs = nativeInputs();
+    await using screen = await open({ roster: pinned(key) });
+    await screen.press("Add person from GitHub");
+    await screen.enter("GitHub username", "sam");
+    await screen.enter("Person name", "Sam");
+    await screen.enter("GitHub username", "lee");
+    expect((screen.byLabel("Person name") as HTMLInputElement).value).toBe("");
+  });
+
+  it("suggests the existing person on GitHub lookup only while the name field is empty", async () => {
+    using _inputs = nativeInputs();
+    using _lookup = vi
+      .spyOn(identityEnvironment.fetchGitHubKeys, "run")
+      .mockReturnValue(Effect.succeed({ username: key.github, keys: [] }));
+    await using screen = await open({ roster: pinned(key) });
+    await screen.press("Add person from GitHub");
+    await screen.enter("GitHub username", key.github);
+    await screen.press("Find GitHub keys");
+    expect((screen.byLabel("Person name") as HTMLInputElement).value).toBe(key.person);
+    await screen.enter("Person name", "Maya Work");
+    await screen.press("Find GitHub keys");
+    expect((screen.byLabel("Person name") as HTMLInputElement).value).toBe("Maya Work");
+  });
+
+  it("omits empty details from the accessible picker name", async () => {
+    using _menu = vi
+      .spyOn(Menu, "Menu")
+      .mockImplementation(({ accessibilityLabel }) => <button aria-label={accessibilityLabel} />);
+    await using screen = await open({
+      state: { ...ready, keys: [key, other], defaultFingerprint: "FF".repeat(20) },
+    });
+    expect(screen.byLabel("Device default").getAttribute("aria-label")).toBe("Device default");
+  });
+
+  it("points to rotation instead of recovery when the replacement is already trusted", async () => {
+    await using screen = await open({
+      roster: pinned({ ...key, fingerprint: other.fingerprint, publicKey: other.publicKey }),
+      state: {
+        ...ready,
+        keys: [
+          { ...key, replacedByFingerprint: other.fingerprint, rotationTargetEnvironmentIds: [mac] },
+        ],
+      },
+    });
+    expect(screen.text()).not.toContain("Recover lost access");
+    expect(screen.text()).not.toContain("Ask a trusted device");
+    expect(screen.text()).toContain("Retry rotation to use the trusted replacement");
+  });
+
+  it("reviews a pending change offline before discarding only that retry, keeping rotations protected", async () => {
+    using confirm = vi.spyOn(Dialog, "confirm").mockResolvedValue(undefined);
+    using _inspect = vi
+      .spyOn(OpenPgp, "inspectMobilePublicKey")
+      .mockResolvedValue({ ...other, canSign: true });
+    const proof = { entry: addSam, targetEnvironmentIds: [mac, linux] };
+    const rotation = {
+      entry: revokeMaya,
+      targetEnvironmentIds: [mac],
+      rotationFingerprint: key.fingerprint,
+    };
+    using _list = vi
+      .spyOn(mobileSigningKeys, "listPendingProofs")
+      .mockResolvedValue([proof, rotation]);
+    using remove = vi.spyOn(mobileSigningKeys, "removePendingProof").mockResolvedValue(undefined);
+    await using screen = await open({ state: { ...ready, pendingProofs: [proof, rotation] } });
+    expect(screen.text()).not.toContain("Review revocation for Maya");
+    await screen.press("Review addition for Sam");
+    const dialog = confirm.mock.calls[0]![0];
+    expect(dialog.message?.replace(/\s/g, "")).toContain(other.fingerprint);
+    expect(dialog.confirmText).toBe("Discard change");
+    expect(remove).not.toHaveBeenCalled();
+    await act(async () => dialog.onConfirm());
+    expect(remove).toHaveBeenCalledExactlyOnceWith(proof, mac);
+  });
+
+  it("offers a single explicit discard for a retired key’s saved rotation on one environment", async () => {
+    using confirm = vi.spyOn(Dialog, "confirm").mockResolvedValue(undefined);
+    using _inspect = vi
+      .spyOn(OpenPgp, "inspectMobilePublicKey")
+      .mockResolvedValue({ ...other, canSign: true });
+    const proofs = [addSam, revokeMaya].map((entry) => ({
+      entry,
+      rotationFingerprint: key.fingerprint,
+      targetEnvironmentIds: [mac, linux],
+    }));
+    const state = {
+      ...ready,
+      keys: [other],
+      defaultFingerprint: other.fingerprint,
+      pendingProofs: proofs,
+    };
+    using _state = vi.spyOn(mobileSigningKeys, "getKeysState").mockResolvedValue(state);
+    using _list = vi.spyOn(mobileSigningKeys, "listPendingProofs").mockResolvedValue(proofs);
+    using remove = vi.spyOn(mobileSigningKeys, "removePendingProof").mockResolvedValue(undefined);
+    await using screen = await open({ state });
+    expect(screen.text().match(/Review saved rotation/g)).toHaveLength(1);
+    await screen.press("Review saved rotation for Sam");
+    const dialog = confirm.mock.calls[0]![0];
+    expect(dialog.message).toContain("old secret");
+    expect(dialog.message?.replace(/\s/g, "")).toContain(key.fingerprint);
+    expect(dialog.message?.replace(/\s/g, "")).toContain(other.fingerprint);
+    expect(remove).not.toHaveBeenCalled();
+    await act(async () => dialog.onConfirm());
+    expect(remove.mock.calls).toEqual([
+      [proofs[1], mac],
+      [proofs[0], mac],
+    ]);
+  });
+
+  it("confirms the action, name and full fingerprint of each signed change before syncing", async () => {
+    using confirm = vi.spyOn(Dialog, "confirm").mockResolvedValue(undefined);
+    using _inspect = vi
+      .spyOn(OpenPgp, "inspectMobilePublicKey")
+      .mockImplementation(async (armor) => ({
+        ...(armor === key.publicKey ? key : other),
+        canSign: true,
+      }));
+    const roster = pinned(key);
+    const linuxRoster = {
+      ...roster,
+      keys: [{ ...roster.keys[0]!, removedAt: revokeMaya.createdAt }, ...pinned(other).keys],
+      log: [...roster.log, addSam, revokeMaya],
+    };
+    using sync = vi
+      .spyOn(identityEnvironment.syncRoster, "run")
+      .mockReturnValueOnce(
+        Effect.succeed({
+          roster: {
+            ...roster,
+            keys: [...roster.keys, ...pinned(other).keys],
+            log: [...roster.log, addSam],
+          },
+          added: 1,
+          rejected: 0,
+        }),
+      )
+      .mockReturnValueOnce(Effect.succeed({ roster: linuxRoster, added: 1, rejected: 0 }));
+    await using screen = await open({ roster, linuxRoster });
+    await screen.press("Sync signed changes");
+    const dialog = confirm.mock.calls[0]![0];
+    expect(dialog.title).toContain("Mac");
+    expect(dialog.message).toContain("Add Sam");
+    expect(dialog.message).toContain("Revoke Maya");
+    expect(dialog.message?.replace(/\s/g, "")).toContain(other.fingerprint);
+    expect(dialog.message?.replace(/\s/g, "")).toContain(key.fingerprint);
+    expect(sync).not.toHaveBeenCalled();
+    await act(async () => dialog.onCancel?.());
+    expect(sync).not.toHaveBeenCalled();
+    await screen.press("Sync signed changes");
+    await act(async () => confirm.mock.calls[1]![0].onConfirm());
+    expect(sync.mock.calls.map(([, request]) => request.input.entries)).toEqual([
+      [addSam],
+      [revokeMaya],
+    ]);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it("explains that an unselected offline host keeps trusting the old key without blocking device-only rotation", async () => {
+    using confirm = vi.spyOn(Dialog, "confirm").mockResolvedValue(undefined);
+    await using screen = await open({ roster: EMPTY_IDENTITY_ROSTER_SNAPSHOT, offlineHost: true });
+    await screen.press("Manage key");
+    await screen.press("Rotate key");
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm.mock.calls[0]?.[0].message).toContain("Linux");
+    expect(confirm.mock.calls[0]?.[0].message).toContain("trust the old key");
   });
 
   it("shows publication, lookup errors and environment trust independently and opens the GitHub GPG form", async () => {
@@ -576,7 +779,7 @@ describe("Settings Identity", () => {
       ],
     };
     using _state = vi.spyOn(mobileSigningKeys, "getKeysState").mockResolvedValue(state);
-    await using screen = await open({ state });
+    await using screen = await open({ state, roster: pinned(key) });
     expect(screen.text()).toContain("Retry rotation");
     expect(screen.text()).not.toContain("Delete local key");
     await screen.press("Abandon rotation");

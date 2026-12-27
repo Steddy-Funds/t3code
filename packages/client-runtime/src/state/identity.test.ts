@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   activeRosterPerson,
   aggregateRosterPeople,
+  canChainOnSnapshot,
   collectAllSignedEntries,
   isValidGitHubUsername,
   missingSignedEntriesForRoster,
@@ -81,6 +82,17 @@ describe("shared identity roster", () => {
       removal,
     ]);
     expect(missingSignedEntriesForRoster(EMPTY_IDENTITY_ROSTER_SNAPSHOT, entries)).toEqual([]);
+  });
+
+  it("matches an inspected target by full fingerprint across differently armored exports", () => {
+    const entry = { ...added, publicKey: "another export of lin" };
+    expect(canChainOnSnapshot(entry, snapshot, anchor.fingerprint)).toBe(false);
+    expect(canChainOnSnapshot({ ...entry, kind: "key-remove" }, snapshot, anchor.fingerprint)).toBe(
+      true,
+    );
+    expect(
+      canChainOnSnapshot({ ...entry, kind: "key-remove" }, snapshot, anchor.fingerprint.slice(-16)),
+    ).toBe(false);
   });
 
   it("keeps revocation local to the destination and recovers the signed removal proof", () => {

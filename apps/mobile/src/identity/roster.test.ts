@@ -1,4 +1,5 @@
 import * as NodeCrypto from "node:crypto";
+import type { EnvironmentPresentation } from "@t3tools/client-runtime/connection";
 import {
   EMPTY_IDENTITY_ROSTER_SNAPSHOT,
   EnvironmentId,
@@ -6,10 +7,13 @@ import {
   type SignedRosterEntry,
 } from "@t3tools/contracts";
 import { computeRosterFromLog, validateRosterAdmission } from "@t3tools/shared/signatureVerify";
+import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { makeMobileOpenPgp, makeMobileOpenPgpCrypto } from "./openPgp";
-import { makeMobileRoster, type MobileRosterHost } from "./roster";
+import { createMobileRosterHostsAtom, makeMobileRoster, type MobileRosterHost } from "./roster";
 import {
   makeMobileSigningKeys,
   type MobileSigningKeyInfo,
@@ -70,6 +74,26 @@ function device() {
     }),
   );
   const keys = makeMobileSigningKeys({ storage, openPgp });
+  async function saveAdd(
+    signer: MobileSigningKeyInfo,
+    target: MobileSigningKeyInfo,
+    createdAt: string,
+    targetEnvironmentIds: readonly EnvironmentId[] = [mac],
+  ) {
+    const signed = await keys.signRosterEntry({
+      kind: "key-add",
+      role: "person",
+      signingFingerprint: signer.fingerprint,
+      person: target.person,
+      publicKey: target.publicKey,
+      github: [target.github],
+      createdAt,
+    });
+    if (signed.is !== "signed") throw new Error("Expected a signed addition");
+    const proof = { entry: signed.entry, targetEnvironmentIds };
+    await keys.addPendingProof(proof);
+    return proof;
+  }
   const byId = new Map<EnvironmentId, MobileRosterHost>();
   function host(environmentId: EnvironmentId, patch: Partial<MobileRosterHost> = {}) {
     const result: MobileRosterHost = {
@@ -133,10 +157,39 @@ function device() {
       keys: makeMobileSigningKeys({ storage, openPgp }),
       rpc,
     });
-  return { keys, host, snapshot, rpc, roster: restart(), restart, secrets };
+  return { keys, host, snapshot, rpc, roster: restart(), restart, secrets, saveAdd };
 }
 
 describe("mobile identity enrollment", () => {
+  it("uses the latest successful roster while the live subscription waits for its next event", () => {
+    const environment = {
+      entry: { target: { label: "Mac" } },
+      connection: { phase: "connected" },
+      serverConfig: { environment: { capabilities: { signedMessages: true } } },
+    } as unknown as EnvironmentPresentation;
+    const result = Atom.make<AsyncResult.AsyncResult<IdentityRosterSnapshot>>(
+      AsyncResult.success(EMPTY_IDENTITY_ROSTER_SNAPSHOT, { waiting: true }),
+    );
+    const hosts = createMobileRosterHostsAtom({
+      presentationsAtom: Atom.make(new Map([[mac, environment]])),
+      sessionStateAtom: () => Atom.make(AsyncResult.initial()),
+      sessionHasScope: () => true,
+      roster: () => result,
+    });
+    const registry = AtomRegistry.make();
+    try {
+      expect(registry.get(hosts)).toMatchObject([
+        { environmentId: mac, status: "ready", snapshot: EMPTY_IDENTITY_ROSTER_SNAPSHOT },
+      ]);
+      registry.set(result, AsyncResult.failure(Cause.die("offline")));
+      expect(registry.get(hosts)[0]?.status).toBe("failed");
+      registry.set(result, AsyncResult.failure(Cause.die("retrying"), { waiting: true }));
+      expect(registry.get(hosts)[0]?.status).toBe("loading");
+    } finally {
+      registry.dispose();
+    }
+  });
+
   it("requires an empty log and access:write for the first pin and never self-endorses onto another roster", async () => {
     const { keys, host, roster, rpc } = device();
     const phone = await keys.createKey(first);
@@ -234,9 +287,116 @@ describe("mobile identity enrollment", () => {
     expect(rpc.pinFirst).toHaveBeenCalledOnce();
   });
 
-  it("completes a device-only rotation without enrolling it or leaving an empty delivery behind", async () => {
-    const { keys, roster, rpc, secrets } = device();
+  it("skips stale and already-applied changes without blocking a later proof or clearing another host", async () => {
+    const { keys, roster, rpc, saveAdd, restart } = device();
+    const signer = await keys.createKey(first);
+    const existing = await keys.createKey(second);
+    const next = await device().keys.createKey({ person: "Lee", github: "lee" });
+    await roster.pinFirst(mac, person(signer));
+    await roster.changePerson(mac, "key-add", person(existing), signer.fingerprint);
+    await saveAdd(signer, next, "2026-11-30T00:00:00.000Z");
+    const applied = await saveAdd(signer, existing, "2026-12-03T00:00:00.000Z", [mac, linux]);
+    const valid = await saveAdd(signer, next, DateTime.formatIso(DateTime.nowUnsafe()));
+    rpc.appendRosterEntry.mockClear();
+    const result = await restart().retryPending(mac);
+    expect(result.keys).toHaveLength(3);
+    expect(rpc.appendRosterEntry).toHaveBeenCalledExactlyOnceWith({
+      environmentId: mac,
+      input: { entry: valid.entry },
+    });
+    expect(await keys.listPendingProofs(mac)).toEqual([]);
+    expect(await keys.listPendingProofs(linux)).toEqual([
+      { ...applied, targetEnvironmentIds: [linux] },
+    ]);
+  });
+
+  it("recognizes an applied addition by fingerprint when a host pinned a different public export", async () => {
+    const { keys, host, roster, saveAdd, rpc } = device();
+    const signer = await keys.createKey(first);
+    const target = await keys.createKey(second);
+    const initial = await roster.pinFirst(mac, person(signer));
+    const { snapshot } = await computeRosterFromLog([
+      ...initial.log,
+      {
+        ...initial.log[0]!,
+        ...person(target),
+        publicKey: target.publicKey.replace("\n", "\nComment: another export\n"),
+        createdAt: "2026-12-02T00:00:00.000Z",
+      },
+    ]);
+    expect(snapshot.keys).toHaveLength(2);
+    host(mac, { snapshot });
+    await saveAdd(signer, target, DateTime.formatIso(DateTime.nowUnsafe()));
+    await roster.retryPending(mac);
+    expect(rpc.appendRosterEntry).not.toHaveBeenCalled();
+    expect(await keys.listPendingProofs(mac)).toEqual([]);
+    await roster.changePerson(mac, "key-remove", person(target), signer.fingerprint);
+    expect(rpc.appendRosterEntry).toHaveBeenCalledOnce();
+  });
+
+  it("retires only the superseded proof for the same host and key after a fresh change succeeds", async () => {
+    const { keys, roster, saveAdd, rpc } = device();
+    const signer = await keys.createKey(first);
+    const target = await keys.createKey(second);
+    const different = await device().keys.createKey({ person: "Lee", github: "lee" });
+    await roster.pinFirst(mac, person(signer));
+    const older = await saveAdd(signer, target, "2026-12-02T00:00:00.000Z", [mac, linux]);
+    const unrelated = await saveAdd(signer, different, "2026-12-03T00:00:00.000Z");
+    rpc.appendRosterEntry.mockRejectedValueOnce(new Error("offline"));
+    await expect(
+      roster.changePerson(mac, "key-add", person(target), signer.fingerprint),
+    ).rejects.toThrow("offline");
+    expect(await keys.listPendingProofs(mac)).toContainEqual(older);
+    await roster.changePerson(mac, "key-add", person(target), signer.fingerprint);
+    expect(await keys.listPendingProofs(mac)).toEqual([unrelated]);
+    expect(await keys.listPendingProofs(linux)).toEqual([
+      { ...older, targetEnvironmentIds: [linux] },
+    ]);
+  });
+
+  it("discards an ordinary change for one host offline and protects saved rotation proofs", async () => {
+    const { keys, roster, saveAdd, host } = device();
+    const signer = await keys.createKey(first);
+    const target = await keys.createKey(second);
+    const initial = await roster.pinFirst(mac, person(signer));
+    const ordinary = await saveAdd(signer, target, "2026-12-02T00:00:00.000Z", [mac, linux]);
+    const { proofs } = await keys.startKeyRotation({
+      fingerprint: signer.fingerprint,
+      targetEnvironmentIds: [mac],
+      roster: initial,
+    });
+    host(mac, { status: "offline", snapshot: null });
+    await roster.discardPendingProof(mac, ordinary);
+    expect(await keys.listPendingProofs(linux)).toEqual([
+      { ...ordinary, targetEnvironmentIds: [linux] },
+    ]);
+    await expect(roster.discardPendingProof(mac, proofs[0]!)).rejects.toThrow(/rotation/i);
+    await expect(
+      roster.discardPendingProof(mac, { entry: proofs[1]!.entry, targetEnvironmentIds: [mac] }),
+    ).rejects.toThrow(/rotation/i);
+    expect(await keys.listPendingProofs(mac)).toEqual(proofs);
+  });
+
+  it("dates a fresh endorsement after the signer pin even when the device clock trails the host", async () => {
+    const { keys, roster, host, rpc } = device();
+    const signer = await keys.createKey(first);
+    const target = await keys.createKey(second);
+    const initial = await roster.pinFirst(mac, person(signer));
+    const future = DateTime.formatIso(DateTime.add(DateTime.nowUnsafe(), { seconds: 10 }));
+    const { snapshot } = await computeRosterFromLog(
+      initial.log.map((entry) => ({ ...entry, createdAt: future })),
+    );
+    host(mac, { snapshot });
+    await roster.changePerson(mac, "key-add", person(target), signer.fingerprint);
+    expect(Date.parse(rpc.appendRosterEntry.mock.calls[0]![0].input.entry.createdAt)).toBe(
+      Date.parse(future) + 1,
+    );
+  });
+
+  it("completes a device-only rotation with an unselected offline host and no enrollment", async () => {
+    const { keys, roster, rpc, secrets, host } = device();
     const old = await keys.createKey(first);
+    host(linux, { status: "offline", snapshot: null });
     expect(await roster.rotateKey(old.fingerprint, [])).toEqual([]);
     const state = await keys.getKeysState();
     expect(state.keys).toHaveLength(1);
@@ -281,6 +441,29 @@ describe("mobile identity enrollment", () => {
     expect(await keys.listPendingProofs()).toHaveLength(0);
   });
 
+  it("lets a diverged host discard both retired-key proofs without losing unrelated retries", async () => {
+    const { keys, host, roster, saveAdd, restart, snapshot } = device();
+    const old = await keys.createKey(first);
+    const signer = await keys.createKey(second);
+    const target = await device().keys.createKey({ person: "Lee", github: "lee" });
+    await roster.pinFirst(mac, person(old));
+    const diverged = await roster.pinFirst(linux, person(signer));
+    host(linux, { status: "offline", snapshot: null });
+    await roster.rotateKey(old.fingerprint, [mac, linux]);
+    const rotation = await keys.listPendingProofs(linux);
+    expect(rotation).toHaveLength(2);
+    expect(
+      (await keys.getKeysState()).keys.some((item) => item.fingerprint === old.fingerprint),
+    ).toBe(false);
+    await saveAdd(signer, target, DateTime.formatIso(DateTime.nowUnsafe()), [linux]);
+    host(linux, { status: "ready", snapshot: diverged });
+    await expect(restart().retryPending(linux)).rejects.toThrow(/trusted device/);
+    expect(snapshot(linux).keys.some((item) => item.fingerprint === target.fingerprint)).toBe(true);
+    expect(await keys.listPendingProofs(linux)).toEqual(rotation);
+    await restart().discardPendingProof(linux, rotation[0]!);
+    expect(await keys.listPendingProofs(linux)).toEqual([]);
+  });
+
   it("preserves the accepted replacement after a lost removal response and resumes only saved destinations", async () => {
     const { roster, keys, host, rpc, restart, secrets, snapshot } = device();
     const old = await keys.createKey(first);
@@ -295,6 +478,8 @@ describe("mobile identity enrollment", () => {
     expect(
       snapshot(mac).keys.find((item) => item.fingerprint === old.fingerprint)?.removedAt,
     ).toBeDefined();
+    await expect(restart().recover(mac, person(old))).rejects.toThrow(/retry rotation/i);
+    expect(rpc.pinFirst).toHaveBeenCalledOnce();
     await expect(restart().abandonKeyRotation(old.fingerprint)).rejects.toThrow(/already replaced/);
     expect(secrets.size).toBe(2);
     expect(await restart().rotateKey(old.fingerprint, [])).toMatchObject([
@@ -323,7 +508,7 @@ describe("mobile identity enrollment", () => {
     expect(firstPin.keys[0]?.github).toEqual([]);
     await expect(roster.recover(mac, person(old))).rejects.toThrow(/Recovery/);
     await expect(roster.rotateKey(old.fingerprint, [])).rejects.toThrow(/environments changed/);
-    host(mac, { status: "offline", snapshot: null });
+    host(mac, { status: "loading", snapshot: null });
     await expect(roster.rotateKey(old.fingerprint, [])).rejects.toThrow(/Connect/);
     expect(secrets.size).toBe(1);
     host(mac, { status: "ready", snapshot: firstPin });
@@ -345,6 +530,29 @@ describe("mobile identity enrollment", () => {
     expect(secrets.size).toBe(1);
   });
 
+  it("keeps the replacement secret until every targeted host can be checked before abandonment", async () => {
+    const { keys, roster, host, secrets, restart } = device();
+    const old = await keys.createKey(first);
+    const initial = await roster.pinFirst(mac, person(old));
+    await keys.startKeyRotation({
+      fingerprint: old.fingerprint,
+      targetEnvironmentIds: [mac, linux],
+      roster: initial,
+    });
+    for (const status of ["offline", "denied", "loading", "failed"] as const) {
+      host(linux, { status, snapshot: null });
+      await expect(restart().abandonKeyRotation(old.fingerprint)).rejects.toThrow(
+        /reconnect|load.*roster/i,
+      );
+      expect(secrets.size).toBe(2);
+      expect(await keys.listPendingProofs(linux)).toHaveLength(2);
+    }
+    host(linux, { status: "ready", snapshot: initial });
+    await roster.abandonKeyRotation(old.fingerprint);
+    expect(secrets.size).toBe(1);
+    expect((await keys.getKeysState()).keys).toEqual([old]);
+  });
+
   it("syncs only missing signed history, re-plans a newly authorized chain and checks the destination grant", async () => {
     const { keys, host, roster, rpc, snapshot } = device();
     const one = await keys.createKey(first);
@@ -361,6 +569,92 @@ describe("mobile identity enrollment", () => {
     expect(rpc.syncRoster.mock.calls.map(([call]) => call.input.entries.length)).toEqual([1, 1]);
     await roster.syncRoster(linux);
     expect(rpc.syncRoster).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks again before applying a newly eligible endorsement that was absent from the first review", async () => {
+    const { keys, host, roster, rpc, snapshot } = device();
+    const signer = await keys.createKey(first);
+    const next = await keys.createKey(second);
+    const third = await device().keys.createKey({ person: "Lee", github: "lee" });
+    const anchor = await roster.pinFirst(mac, person(signer));
+    host(linux, { snapshot: anchor });
+    await roster.changePerson(mac, "key-add", person(next), signer.fingerprint);
+    await roster.changePerson(mac, "key-add", person(third), next.fingerprint);
+    const review = vi.fn(
+      async (entries: readonly SignedRosterEntry[]) => entries[0]?.person === next.person,
+    );
+    await roster.syncRoster(linux, review);
+    expect(review.mock.calls.map(([entries]) => entries.map((entry) => entry.person))).toEqual([
+      [next.person],
+      [third.person],
+    ]);
+    expect(rpc.syncRoster).toHaveBeenCalledOnce();
+    expect(snapshot(linux).keys).toHaveLength(2);
+  });
+
+  it.each(["duplicate revocation", "revoked signer"] as const)(
+    "replans after a revocation before submitting a %s from another host",
+    async (conflict) => {
+      const { keys, host, roster, rpc } = device();
+      const signer = await keys.createKey(first);
+      const target = await keys.createKey(second);
+      const peer = EnvironmentId.make("peer");
+      await roster.pinFirst(mac, person(signer));
+      const active = await roster.changePerson(mac, "key-add", person(target), signer.fingerprint);
+      host(linux, { snapshot: active });
+      host(peer, { snapshot: active });
+      await roster.changePerson(mac, "key-remove", person(target), signer.fingerprint);
+      await roster.changePerson(
+        peer,
+        "key-remove",
+        person(conflict === "duplicate revocation" ? target : signer),
+        target.fingerprint,
+      );
+      const synced = await roster.syncRoster(linux);
+      expect(synced.keys.filter((item) => item.removedAt)).toHaveLength(1);
+      expect(rpc.syncRoster.mock.calls.map(([request]) => request.input.entries.length)).toEqual([
+        1,
+      ]);
+    },
+  );
+
+  it("syncs add, remove, and re-add of the same key in three successive batches", async () => {
+    const { keys, host, roster, rpc, snapshot } = device();
+    const signer = await keys.createKey(first);
+    const target = await keys.createKey(second);
+    const initial = await roster.pinFirst(mac, person(signer));
+    host(linux, { snapshot: initial });
+    for (const kind of ["key-add", "key-remove", "key-add"] as const) {
+      await roster.changePerson(mac, kind, person(target), signer.fingerprint);
+    }
+    const synced = await roster.syncRoster(linux);
+    expect(
+      rpc.syncRoster.mock.calls.map(([request]) =>
+        request.input.entries.map((entry) => entry.kind),
+      ),
+    ).toEqual([["key-add"], ["key-remove"], ["key-add"]]);
+    expect(synced.log).toEqual(snapshot(mac).log);
+  });
+
+  it("lets an earlier endorsement become eligible before batching a later addition of the same key", async () => {
+    const { keys, host, roster, rpc } = device();
+    const signer = await keys.createKey(first);
+    const next = await keys.createKey(second);
+    const third = await device().keys.createKey({ person: "Lee", github: "lee" });
+    const peer = EnvironmentId.make("peer");
+    const initial = await roster.pinFirst(mac, person(signer));
+    host(linux, { snapshot: initial });
+    host(peer, { snapshot: initial });
+    await roster.changePerson(mac, "key-add", person(next), signer.fingerprint);
+    await roster.changePerson(mac, "key-add", person(third), next.fingerprint);
+    await roster.changePerson(peer, "key-add", person(third), signer.fingerprint);
+    const synced = await roster.syncRoster(linux);
+    expect(synced.keys.find((item) => item.fingerprint === third.fingerprint)?.signedBy).toBe(
+      next.fingerprint,
+    );
+    expect(rpc.syncRoster.mock.calls.map(([request]) => request.input.entries.length)).toEqual([
+      1, 1,
+    ]);
   });
 
   it("orders batches of at most 500, stops on rejection and verifies every returned log entry", async () => {

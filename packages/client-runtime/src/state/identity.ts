@@ -281,12 +281,15 @@ export type RosterPerson = Pick<RosterKey, "person" | "github" | "publicKey" | "
 export function canChainOnSnapshot(
   entry: SignedRosterEntry,
   snapshot: IdentityRosterSnapshot | null,
+  targetFingerprint?: string,
 ): boolean {
   if (snapshot === null) return false;
   const signer = activeRosterPerson(snapshot, entry.signedBy);
   if (!signer || Date.parse(signer.pinnedAt) > Date.parse(entry.createdAt)) return false;
-  const target = snapshot.keys.find(
-    (key) => normalizePublicKey(key.publicKey) === normalizePublicKey(entry.publicKey),
+  const target = snapshot.keys.find((key) =>
+    targetFingerprint === undefined
+      ? normalizePublicKey(key.publicKey) === normalizePublicKey(entry.publicKey)
+      : normalizeFingerprint(key.fingerprint) === normalizeFingerprint(targetFingerprint),
   );
   if (entry.kind === "key-remove") {
     return (

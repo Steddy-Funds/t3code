@@ -3529,5 +3529,17 @@ describe("mobile mailbox bundles", () => {
       noteInput.focus();
     });
     expect(scrollView.dataset.scrollY).toBe("276");
+
+    // When a tall row header pushes the note below the remaining viewport, fall back to the note.
+    let tallCursor: HTMLElement | null = noteInput.parentElement;
+    while (tallCursor !== null && tallCursor !== rowRoot) {
+      tallCursor.dataset.layoutY = "1100";
+      tallCursor = tallCursor.parentElement;
+    }
+    await act(async () => {
+      noteInput.blur();
+      noteInput.focus();
+    });
+    expect(scrollView.dataset.scrollY).toBe("1076");
   });
 });

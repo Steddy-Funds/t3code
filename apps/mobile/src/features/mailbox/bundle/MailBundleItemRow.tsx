@@ -84,7 +84,9 @@ interface MailBundleItemRowProps {
   readonly pendingComment: MailComment | null;
   readonly rowWidth: number;
   readonly scrollToElement: (node: ViewInstance) => void;
-  readonly onFocusInputNode?: ((node: ViewInstance | null) => void) | undefined;
+  readonly onFocusInputNode?:
+    | ((note: ViewInstance | null, row?: ViewInstance | null) => void)
+    | undefined;
   readonly onScrollToQuestion?: ((mailId: MailId, questionId: string) => void) | undefined;
   readonly onRegisterNode: (mailId: MailId, node: ViewInstance | null) => void;
   readonly onRegisterQuestionNode: (
@@ -279,7 +281,9 @@ function BundleItemRowContent(props: {
   readonly isCommenting: boolean;
   readonly rowWidth: number;
   readonly rowNodeRef: { readonly current: ViewInstance | null };
-  readonly onFocusInputNode?: ((node: ViewInstance | null) => void) | undefined;
+  readonly onFocusInputNode?:
+    | ((note: ViewInstance | null, row?: ViewInstance | null) => void)
+    | undefined;
   readonly onScrollToQuestion?: ((mailId: MailId, questionId: string) => void) | undefined;
   readonly onRegisterQuestionNode: (
     mailId: MailId,
@@ -655,7 +659,7 @@ function BundleItemRowContent(props: {
               cursorColorClassName="accent-focus"
               selectionHandleColorClassName="accent-focus"
               value={row.note}
-              onFocus={() => onFocusInputNode?.(rowNodeRef.current ?? noteContainerRef.current)}
+              onFocus={() => onFocusInputNode?.(noteContainerRef.current, rowNodeRef.current)}
               onBlur={() => onFocusInputNode?.(null)}
               onChangeText={(value) => actions.setRowNote(mailId, value)}
               className={cn(

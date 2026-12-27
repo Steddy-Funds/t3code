@@ -79,7 +79,10 @@ export function OpenMailBundle(props: {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const contentRef = useRef<ViewInstance>(null);
   const blockerRef = useRef<ViewInstance>(null);
-  const focusedInputNodeRef = useRef<ViewInstance | null>(null);
+  const focusedInputNodeRef = useRef<{
+    readonly note: ViewInstance;
+    readonly row: ViewInstance | null;
+  } | null>(null);
   const lastContentSizeRef = useRef({ width: 0, height: 0 });
   const rowNodesRef = useRef<Map<MailId, ViewInstance>>(new Map());
   const questionNodesRef = useRef<Map<string, ViewInstance>>(new Map());
@@ -172,10 +175,46 @@ export function OpenMailBundle(props: {
     scrollToRow(mailId);
   });
 
-  const handleFocusInputNode = useStableCallback((node: ViewInstance | null) => {
-    focusedInputNodeRef.current = node;
-    if (node !== null) scrollToElement(node);
-  });
+  const scrollToFocusedNote = useStableCallback(
+    (target: { readonly note: ViewInstance; readonly row: ViewInstance | null }) => {
+      const host = contentRef.current;
+      const { note, row } = target;
+      if (!host || typeof note.measureLayout !== "function") return;
+      if (row === null || typeof row.measureLayout !== "function") {
+        scrollToElement(note);
+        return;
+      }
+      const topInset = Platform.OS === "ios" ? contentTopInset : 0;
+      const availableHeight = viewportHeight - topInset - composerHeight - keyboardHeight;
+      row.measureLayout(
+        host,
+        (_rowX, rowY) => {
+          note.measureLayout(
+            host,
+            (_noteX, noteY, _noteW, noteH) => {
+              const rowTarget = Math.max(-topInset, rowY - topInset - 24);
+              const noteBottomFromTop = noteY + noteH - (rowTarget + topInset);
+              const fitsBoth = availableHeight <= 0 || noteBottomFromTop + 16 <= availableHeight;
+              scrollRef.current?.scrollTo({
+                y: fitsBoth ? rowTarget : Math.max(-topInset, noteY - topInset - 24),
+                animated: true,
+              });
+            },
+            () => scrollToElement(row),
+          );
+        },
+        () => scrollToElement(note),
+      );
+    },
+  );
+
+  const handleFocusInputNode = useStableCallback(
+    (note: ViewInstance | null, row?: ViewInstance | null) => {
+      const next = note === null ? null : { note, row: row ?? null };
+      focusedInputNodeRef.current = next;
+      if (next !== null) scrollToFocusedNote(next);
+    },
+  );
 
   const control = useMailBundle(environmentId, bundle, {
     onSent: goOn,
@@ -299,7 +338,7 @@ export function OpenMailBundle(props: {
                 }
                 lastContentSizeRef.current = { width, height };
                 if (focusedInputNodeRef.current !== null && keyboardHeight > 0) {
-                  scrollToElement(focusedInputNodeRef.current);
+                  scrollToFocusedNote(focusedInputNodeRef.current);
                 }
                 if (control.expandedMailIds.size > 0) {
                   setLayoutVersion((version) => version + 1);

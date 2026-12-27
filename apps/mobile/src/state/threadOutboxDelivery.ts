@@ -4,6 +4,8 @@ import { changeRequestTermKind } from "../lib/changeRequestTerm";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   extractSignedOnlyRejection,
+  isMessageSigningFailedError,
+  resolveSigningSendState,
   signedOnlyRejectionMessage,
 } from "@t3tools/client-runtime/signed-message-ui";
 import * as Dialog from "../components/ui/Dialog";
@@ -18,7 +20,10 @@ import {
   reportAtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { threadFamilyRead, type ThreadFamilyRead } from "@t3tools/client-runtime/state/threads";
-import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import {
+  deriveThreadTitleSeed,
+  type StartThreadTurnInput,
+} from "@t3tools/client-runtime/operations";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import {
   AuthOrchestrationOperateScope,
@@ -28,6 +33,7 @@ import {
   MessageId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type EnvironmentId,
+  type ProjectId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -39,8 +45,13 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type M, getMessages, msg, select } from "gt-react-native";
 
+import { AppState } from "react-native";
 import { createDebugLogger } from "../lib/debugLog";
-import type { DraftComposerAttachment } from "../lib/composerImages";
+import {
+  type DraftComposerAttachment,
+  isFileBackedComposerAttachment,
+} from "../lib/composerImages";
+import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { buildProjectThreadStartTurnInput } from "../lib/projectThreadStartTurn";
 import { serializeComposerMessageForServer, uploadedComposerContext } from "../lib/composerContext";
@@ -62,7 +73,7 @@ import {
 } from "./pending-thread-creation";
 import { orchestrationEnvironment } from "./orchestration";
 import { environmentProjects } from "./projects";
-import { environmentServerConfigsAtom, serverEnvironment } from "./server";
+import { environmentServerConfigsAtom, identityEnvironment, serverEnvironment } from "./server";
 import { uploadComposerAttachmentShared } from "./composer-attachment-uploads";
 import { gitEnvironment } from "./git";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
@@ -748,6 +759,19 @@ const deliveryCommand = <W, A, E>(
     }),
   );
 
+const MOBILE_SIGNING_LOCKED_MESSAGE = "Unlock the device to sign this message.";
+const MOBILE_SIGNING_CANCELLED_MESSAGE = "Signing was canceled.";
+
+function submissionSigning(message: QueuedThreadMessage, projectId: ProjectId) {
+  return {
+    projectId: message.projectId ?? projectId,
+    ...(message.signingFingerprint !== undefined
+      ? { signingFingerprint: message.signingFingerprint }
+      : {}),
+    ...(message.answers !== undefined ? { answers: message.answers } : {}),
+  };
+}
+
 function reportCommandFailure(
   queuedMessage: QueuedThreadMessage,
   commandResult: AtomCommandResult<unknown, unknown>,
@@ -887,6 +911,134 @@ export function createThreadOutboxDelivery(): {
     blockedRecoveries.set(queuedMessage.messageId, { message: queuedMessage, unsubscribe });
   });
 
+  const foregroundWaits = new Map<MessageId, ReturnType<typeof AppState.addEventListener>>();
+  const signingFailures = new WeakMap<QueuedThreadMessage, string>();
+
+  function waitForForeground(messageId: MessageId) {
+    if (disposed || foregroundWaits.has(messageId)) return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") return;
+      subscription.remove();
+      foregroundWaits.delete(messageId);
+      wakeThreads();
+    });
+    foregroundWaits.set(messageId, subscription);
+  }
+
+  const signingFailure = Effect.fn("ThreadOutbox.signingFailure")(function* (
+    message: QueuedThreadMessage,
+    reason: string,
+  ) {
+    if (
+      reason === MOBILE_SIGNING_LOCKED_MESSAGE ||
+      (reason !== MOBILE_SIGNING_CANCELLED_MESSAGE && AppState.currentState !== "active")
+    ) {
+      waitForForeground(message.messageId);
+      return;
+    }
+    signingFailures.set(message, reason);
+    yield* restoreQueuedMessage(message, reason);
+  });
+
+  const prepareSigning = Effect.fn("ThreadOutbox.prepareSigning")(function* (
+    message: QueuedThreadMessage,
+    projectId: ProjectId,
+    m: M,
+  ) {
+    const { environmentId, messageId, signingFingerprint } = message;
+    const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+    if (!config) return yield* retryDelivery;
+    const strict = config.settings?.signedMessagesOnly === true;
+    if (config.environment.capabilities.signedMessages !== true) {
+      if (signingFingerprint === undefined && !strict) return true;
+      yield* signingFailure(message, m(msg("This server no longer supports signed messages.")));
+      return false;
+    }
+    if (signingFingerprint !== undefined && AppState.currentState !== "active") {
+      waitForForeground(messageId);
+      return false;
+    }
+    if (!strict && signingFingerprint !== undefined) return true;
+    const revision = threadOutboxRevision(messageId);
+    const { makeMobileMessageSigner } = yield* Effect.promise(
+      () => import("../identity/messageSigner"),
+    );
+    const key = yield* makeMobileMessageSigner().resolveKey({
+      environmentId,
+      projectId,
+      ...(signingFingerprint !== undefined ? { fingerprint: signingFingerprint } : {}),
+    });
+    if (key.is === "failed") {
+      yield* signingFailure(message, key.message);
+      return false;
+    }
+    const roster =
+      strict && key.is === "available"
+        ? yield* awaitAtomResult(appAtomRegistry, identityEnvironment.roster(environmentId)).pipe(
+            Effect.catch(() => retryDelivery),
+          )
+        : null;
+    if (!isQueuedMessagePayloadCurrent(message, revision) || isEditingQueuedMessage(messageId))
+      return false;
+    const signing = resolveSigningSendState({
+      offersSignedMessages: true,
+      signedMessagesOnly: strict,
+      key,
+      roster,
+    });
+    if (signing.status === "blocked") {
+      yield* signingFailure(message, m(signing.reason));
+      return false;
+    }
+    if (signing.status !== "unsigned" && signingFingerprint === undefined) {
+      yield* Effect.promise(() =>
+        updateThreadOutboxMessage(
+          {
+            ...message,
+            projectId,
+            signingFingerprint: signing.signingFingerprint,
+          },
+          revision,
+        ),
+      );
+      return false;
+    }
+    return true;
+  });
+
+  const startQueuedTurn = Effect.fn("ThreadOutbox.startQueuedTurn")(function* (
+    message: QueuedThreadMessage,
+    input: StartThreadTurnInput,
+    m: M,
+  ) {
+    const { environmentId } = message;
+    const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+    if (!config) return yield* retryDelivery;
+    if (message.signingFingerprint === undefined && config.settings?.signedMessagesOnly === true) {
+      yield* signingFailure(message, m(msg("This server requires a trusted signing key.")));
+      return null;
+    }
+    if (message.signingFingerprint !== undefined) {
+      if (AppState.currentState !== "active") {
+        waitForForeground(message.messageId);
+        return null;
+      }
+      if (config.environment.capabilities.signedMessages !== true) {
+        yield* signingFailure(message, m(msg("This server no longer supports signed messages.")));
+        return null;
+      }
+    }
+    const result = yield* deliveryCommand(threadEnvironment.startTurn, { environmentId, input });
+    if (AsyncResult.isFailure(result)) {
+      const error = Cause.squash(result.cause);
+      if (isMessageSigningFailedError(error)) {
+        yield* signingFailure(message, error.message);
+        return null;
+      }
+    }
+    return result;
+  });
+
   const sendQueuedMessage = Effect.fn("ThreadOutbox.sendQueuedMessage")(function* (
     queuedMessage: QueuedThreadMessage,
     thread: EnvironmentThreadShell,
@@ -1013,9 +1165,10 @@ export function createThreadOutboxDelivery(): {
     if (queuedMessage.compactBeforeSend === true) {
       if (!hasAccess()) return;
       // Queued, since steering a running turn with a compaction is rejected.
-      const compactionResult = yield* deliveryCommand(threadEnvironment.startTurn, {
-        environmentId: queuedMessage.environmentId,
-        input: {
+      const compactionResult = yield* startQueuedTurn(
+        persistedMessage,
+        {
+          ...submissionSigning(queuedMessage, thread.projectId),
           commandId: settingsCommandId(queuedMessage, "compact"),
           creationSource: "mobile",
           threadId: queuedMessage.threadId,
@@ -1033,7 +1186,9 @@ export function createThreadOutboxDelivery(): {
           dispatchMode: "queue",
           resendAfterSocketLoss: false,
         },
-      });
+        m,
+      );
+      if (compactionResult === null) return;
       if (AsyncResult.isFailure(compactionResult) && !hasAccess()) return;
       const compactionFailure = reportCommandFailure(
         queuedMessage,
@@ -1057,9 +1212,11 @@ export function createThreadOutboxDelivery(): {
       ),
     );
     const { quickAction } = queuedMessage;
-    const deliveryResult = yield* deliveryCommand(threadEnvironment.startTurn, {
-      environmentId: queuedMessage.environmentId,
-      input: {
+    const deliveryResult = yield* startQueuedTurn(
+      persistedMessage,
+      {
+        ...submissionSigning(queuedMessage, thread.projectId),
+        attachmentHashes: prepared.attachmentHashes,
         commandId: queuedMessage.commandId,
         creationSource: "mobile",
         threadId: queuedMessage.threadId,
@@ -1092,7 +1249,9 @@ export function createThreadOutboxDelivery(): {
         ...(queuedMessage.freshContext ? { freshContext: true } : {}),
         resendAfterSocketLoss: false,
       },
-    });
+      m,
+    );
+    if (deliveryResult === null) return;
     if (AsyncResult.isFailure(deliveryResult) && !hasAccess()) return;
     const failure = reportCommandFailure(queuedMessage, deliveryResult, "start-turn", m);
     if (failure?.action === "retry") {
@@ -1253,11 +1412,12 @@ export function createThreadOutboxDelivery(): {
       };
     }
     launchedCreations.set(persistedMessage.messageId, { revision: deliveryRevision, workspace });
-    const deliveryResult = yield* deliveryCommand(threadEnvironment.startTurn, {
-      environmentId: queuedMessage.environmentId,
-      input: buildProjectThreadStartTurnInput(
+    const deliveryResult = yield* startQueuedTurn(
+      persistedMessage,
+      buildProjectThreadStartTurnInput(
         {
-          projectId: creation.projectId,
+          ...submissionSigning(queuedMessage, creation.projectId),
+          attachmentHashes: prepared.attachmentHashes,
           projectCwd,
           threadId: queuedMessage.threadId,
           commandId: queuedMessage.commandId,
@@ -1292,7 +1452,9 @@ export function createThreadOutboxDelivery(): {
         },
         m,
       ),
-    });
+      m,
+    );
+    if (deliveryResult === null) return;
     if (AsyncResult.isFailure(deliveryResult) && !hasAccess()) return;
     const failure = reportCommandFailure(queuedMessage, deliveryResult, "start-turn", m);
     if (failure?.action === "retry") {
@@ -1350,7 +1512,7 @@ export function createThreadOutboxDelivery(): {
         ),
       };
     }
-    if (editingQueuedMessageIds[messageId]) {
+    if (editingQueuedMessageIds[messageId] || foregroundWaits.has(messageId)) {
       return { _tag: "Wait" };
     }
     const blockedRecovery = blockedRecoveries.get(messageId);
@@ -1363,6 +1525,14 @@ export function createThreadOutboxDelivery(): {
     }
     if (retryNotBefore(messageId) > Date.now()) {
       return { _tag: "Wait", until: retryNotBefore(messageId) };
+    }
+    const recovery = signingFailures.get(nextQueuedMessage);
+    if (recovery !== undefined) {
+      return {
+        _tag: "Dispatch",
+        messageId,
+        run: restoreQueuedMessage(nextQueuedMessage, recovery),
+      };
     }
     let thread = findThread(threads, nextQueuedMessage);
     if (thread && scopedThreadKey(thread.environmentId, thread.id) !== threadKey) {
@@ -1530,14 +1700,35 @@ export function createThreadOutboxDelivery(): {
           "[thread-outbox] failed to remove message for a missing thread",
         );
       }
-      if (creation !== undefined) {
-        return yield* creationProjectCwd !== null
-          ? sendQueuedCreation(nextQueuedMessage, creation, creationProjectCwd)
-          : removeQueuedMessage("[thread-outbox] dropped pending task for a missing project");
+      if (creation !== undefined && creationProjectCwd === null) {
+        return yield* removeQueuedMessage(
+          "[thread-outbox] dropped pending task for a missing project",
+        );
       }
-      return yield* thread !== undefined
-        ? sendQueuedMessage(nextQueuedMessage, thread)
-        : retryDelivery;
+      const projectId = nextQueuedMessage.projectId ?? creation?.projectId ?? thread?.projectId;
+      if (projectId !== undefined && !(yield* prepareSigning(nextQueuedMessage, projectId, m)))
+        return;
+      const dispatch =
+        creation !== undefined && creationProjectCwd !== null
+          ? sendQueuedCreation(nextQueuedMessage, creation, creationProjectCwd)
+          : thread !== undefined
+            ? sendQueuedMessage(nextQueuedMessage, thread)
+            : retryDelivery;
+      if (
+        nextQueuedMessage.signingFingerprint === undefined ||
+        nextQueuedMessage.attachments.length === 0
+      )
+        return yield* dispatch;
+      const holds = nextQueuedMessage.attachments
+        .filter(isFileBackedComposerAttachment)
+        .map(retainComposerAttachmentFileForPreview);
+      return yield* dispatch.pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            for (const release of holds) release();
+          }),
+        ),
+      );
     });
     return { _tag: "Dispatch", messageId, run };
   }
@@ -1621,6 +1812,12 @@ export function createThreadOutboxDelivery(): {
     readyEnvironmentIds = ready;
 
     const queuedMessageIds = new Set(queued.map((message) => message.messageId));
+    for (const [messageId, subscription] of foregroundWaits) {
+      if (!queuedMessageIds.has(messageId)) {
+        subscription.remove();
+        foregroundWaits.delete(messageId);
+      }
+    }
     for (const messageId of acknowledgedExistingThreadMessageIds) {
       if (!queuedMessageIds.has(messageId)) acknowledgedExistingThreadMessageIds.delete(messageId);
     }
@@ -1683,6 +1880,8 @@ export function createThreadOutboxDelivery(): {
       }
       threadFibers.clear();
       retries.clear();
+      for (const subscription of foregroundWaits.values()) subscription.remove();
+      foregroundWaits.clear();
       appAtomRegistry.set(retryingQueuedMessageIdsAtom, {});
       for (const blocked of blockedRecoveries.values()) blocked.unsubscribe();
       blockedRecoveries.clear();

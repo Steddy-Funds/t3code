@@ -4,6 +4,8 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   extractSignedOnlyRejection,
   signedOnlyRejectionMessage,
+  resolveSigningSendState,
+  type SigningSendState,
 } from "@t3tools/client-runtime/signed-message-ui";
 import * as Effect from "effect/Effect";
 import * as Dialog from "../components/ui/Dialog";
@@ -44,6 +46,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type EnvironmentId,
   type ModelSelection,
+  type ProjectId,
   type RuntimeMode,
   type ScopedThreadRef,
   type ThreadId,
@@ -58,7 +61,7 @@ import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/mod
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { offeredComposerPanel } from "@t3tools/client-runtime/state/composer-panel";
 import { offeredQuickActions } from "@t3tools/client-runtime/state/quick-actions";
-import type { QueuedQuickAction } from "./thread-outbox-model";
+import { captureSubmissionSigning, type QueuedQuickAction } from "./thread-outbox-model";
 import type { UpgradedLegacyContext } from "@t3tools/shared/composerContextLegacy";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import { trimMessageText } from "@t3tools/shared/model";
@@ -124,6 +127,7 @@ import { Atom } from "effect/reactivity";
 import { AsyncResult } from "effect/reactivity";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
+import { mobileAttachmentHashes } from "../lib/attachmentHashes";
 import { DEFAULT_FOLLOW_UP_BEHAVIOR } from "../lib/followUpBehavior";
 import { mobilePreferencesAtom } from "./preferences";
 import { environmentThreadDetails } from "./threads";
@@ -238,6 +242,32 @@ export function useThreadDraftForThread(input: {
   };
 }
 
+async function readComposerSigning(thread: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}) {
+  const { environmentId, projectId } = thread;
+  const {
+    mobileSigningKeysStateAtom,
+    resolveMobileSigningKey,
+    environmentRosterAtom,
+    offersSignedMessagesAtom,
+    signedMessagesOnlyAtom,
+  } = await import("./signedMessages");
+  const keys = appAtomRegistry.get(mobileSigningKeysStateAtom);
+  return resolveSigningSendState({
+    offersSignedMessages: appAtomRegistry.get(offersSignedMessagesAtom(environmentId)),
+    signedMessagesOnly: appAtomRegistry.get(signedMessagesOnlyAtom(environmentId)),
+    roster: appAtomRegistry.get(environmentRosterAtom(environmentId)),
+    key:
+      keys.waiting || AsyncResult.isInitial(keys)
+        ? "loading"
+        : AsyncResult.isSuccess(keys)
+          ? resolveMobileSigningKey(keys.value, { environmentId, projectId })
+          : "error",
+  });
+}
+
 export function useThreadComposerState(input: {
   readonly workspaceMissing?: boolean;
   /** Forks the thread into a side chat that gets `message`; resolves false when it did not start. */
@@ -296,6 +326,11 @@ export function useThreadComposerState(input: {
     }));
   };
   const selectedThreadMessages = selectedThreadProjection?.projection.messages;
+  const submissionMessages = () =>
+    selectedThreadDetailRef
+      ? appAtomRegistry.get(environmentThreadDetails.threadAtom(selectedThreadDetailRef))
+          ?.projection.messages
+      : selectedThreadMessages;
   const hasAcknowledgedForThread =
     selectedThreadKey !== null &&
     acknowledgedMessages.some(
@@ -345,6 +380,9 @@ export function useThreadComposerState(input: {
   const selectedThreadQueueCount = selectedThreadQueuedMessages.length;
   const selectedThread = selectedThreadShell;
   const serverConfig = selectedEnvironmentRuntime?.serverConfig;
+  const checksSigning =
+    serverConfig?.environment.capabilities.signedMessages === true ||
+    serverConfig?.settings?.signedMessagesOnly === true;
   const threadModelSelection = selectedThread
     ? resolveThreadModelSelection(serverConfig, selectedThread)
     : null;
@@ -526,7 +564,7 @@ export function useThreadComposerState(input: {
     removeQueuedRunEditAttachment(selectedThreadKey, attachmentId);
   };
 
-  const saveQueuedRunEdit = async () => {
+  const saveQueuedRunEdit = async (signing: Exclude<SigningSendState, { status: "blocked" }>) => {
     const thread = selectedThreadShell;
     if (!thread || savingQueuedEditRef.current) return;
     const threadKey = scopedThreadKey(thread.environmentId, thread.id);
@@ -569,85 +607,116 @@ export function useThreadComposerState(input: {
       );
       return;
     }
+    const messages = submissionMessages();
+    const editSigning = captureSubmissionSigning(
+      signing,
+      thread.projectId,
+      { text, context: draft.context },
+      messages,
+    );
+    const previousDate = (edit as { previousSignedDate?: string }).previousSignedDate;
+    const original = messages?.find((message) => message.id === edit.messageId);
+    const retainedAttachments = keptAttachments.map((attachment) => {
+      const index = original?.attachments.findIndex((item) => item.id === attachment.id);
+      const file = index === undefined ? undefined : original?.signature?.statement.files[index];
+      return file ? { ...attachment, sha256: file.sha256 } : attachment;
+    });
     const finishSave = startQueuedRunEditSave(threadKey);
     if (finishSave === null) return;
     savingQueuedEditRef.current = true;
     setIsSavingQueuedEdit(true);
     const capabilities = selectedEnvironmentRuntime?.serverConfig?.environment.capabilities;
-    const prepared = await settlePromise(() =>
-      Effect.runPromise(
-        prepareTurnAttachments({
-          environmentId: thread.environmentId,
-          attachments: draft.attachments,
-          supportsImageUploads: capabilities !== undefined,
-          uploadAttachment: (attachment) =>
-            uploadComposerAttachmentShared(thread.environmentId, attachment),
-        }),
-      ),
-    );
-    if (AsyncResult.isFailure(prepared)) {
-      savingQueuedEditRef.current = false;
-      setIsSavingQueuedEdit(false);
-      finishSave(false);
-      const error = squashAtomCommandFailure(prepared);
-      Dialog.alert(
-        resolve(msg("Could not save the queued message")),
-        errorDisplayMessage(error, resolve) ?? resolve(msg("Your edit is still in the composer.")),
+    const fileHolds = draft.attachments
+      .filter(isFileBackedComposerAttachment)
+      .map(retainComposerAttachmentFileForPreview);
+    const save = async () => {
+      const prepared = await settlePromise(() =>
+        Effect.runPromise(
+          prepareTurnAttachments({
+            environmentId: thread.environmentId,
+            attachments: draft.attachments,
+            supportsImageUploads: capabilities !== undefined,
+            uploadAttachment: (attachment) =>
+              uploadComposerAttachmentShared(thread.environmentId, attachment),
+          }),
+        ),
       );
-      return;
-    }
-    if (prepared.value.status !== "ready") {
-      savingQueuedEditRef.current = false;
-      setIsSavingQueuedEdit(false);
-      finishSave(false);
-      return;
-    }
-    const payload = resolveQueuedEditPayload({
-      edit,
-      draftContext: draft.context,
-      draftAttachments: draft.attachments,
-      uploaded: prepared.value.attachments,
-    });
-    const result = await editQueuedRun({
-      environmentId: thread.environmentId,
-      input: {
-        threadId: thread.id,
-        runId: edit.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
-        ...(!edit.followsThreadSelection || draft.modelSelection
-          ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
-          : {}),
-        edit: {
-          messageId: edit.messageId,
-          attachments: payload.attachments,
-          ...(payload.context ? { context: payload.context } : {}),
-        },
-      },
-    });
-    savingQueuedEditRef.current = false;
-    setIsSavingQueuedEdit(false);
-    if (result._tag !== "Success") {
-      // The run left the queue during the save; its exit already told the composer what happened.
-      if (!finishSave(false)) return;
-      const error =
-        "cause" in result && result.cause !== undefined ? squashAtomCommandFailure(result) : null;
-      const rejection = error !== null ? extractSignedOnlyRejection(error) : null;
-      Dialog.alert(
-        resolve(msg("Could not save the queued message")),
-        rejection
-          ? resolve(signedOnlyRejectionMessage(rejection, { isMobile: true }))
-          : ((error !== null ? errorDisplayMessage(error, resolve) : null) ??
-              resolve(msg("It may have already started. Your edit is still in the composer."))),
-      );
-      return;
-    }
-    // False when the edit was cancelled or begun again meanwhile; its draft is the newer edit's.
-    if (finishSave(true)) {
-      clearComposerDraft(draftKey, {
-        deferAttachmentCleanup: true,
+      if (AsyncResult.isFailure(prepared)) {
+        savingQueuedEditRef.current = false;
+        setIsSavingQueuedEdit(false);
+        finishSave(false);
+        const error = squashAtomCommandFailure(prepared);
+        Dialog.alert(
+          resolve(msg("Could not save the queued message")),
+          errorDisplayMessage(error, resolve) ??
+            resolve(msg("Your edit is still in the composer.")),
+        );
+        return;
+      }
+      if (prepared.value.status !== "ready") {
+        savingQueuedEditRef.current = false;
+        setIsSavingQueuedEdit(false);
+        finishSave(false);
+        return;
+      }
+      const payload = resolveQueuedEditPayload({
+        edit,
+        draftContext: draft.context,
+        draftAttachments: draft.attachments,
+        uploaded: prepared.value.attachments,
       });
-    }
-    scheduleUnusedComposerAttachmentCleanup(draft.attachments);
+      const result = await editQueuedRun({
+        environmentId: thread.environmentId,
+        input: {
+          threadId: thread.id,
+          runId: edit.runId,
+          ...editSigning,
+          ...(previousDate === undefined ? {} : { previousDate }),
+          attachmentHashes: mobileAttachmentHashes({
+            environmentId: thread.environmentId,
+            draftAttachments: prepared.value.draftAttachments,
+            attachments: prepared.value.attachments,
+            retainedAttachments,
+          }),
+          text: restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
+          ...(!edit.followsThreadSelection || draft.modelSelection
+            ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
+            : {}),
+          edit: {
+            messageId: edit.messageId,
+            attachments: payload.attachments,
+            ...(payload.context ? { context: payload.context } : {}),
+          },
+        },
+      });
+      savingQueuedEditRef.current = false;
+      setIsSavingQueuedEdit(false);
+      if (result._tag !== "Success") {
+        // The run left the queue during the save; its exit already told the composer what happened.
+        if (!finishSave(false)) return;
+        const error =
+          "cause" in result && result.cause !== undefined ? squashAtomCommandFailure(result) : null;
+        const rejection = error !== null ? extractSignedOnlyRejection(error) : null;
+        Dialog.alert(
+          resolve(msg("Could not save the queued message")),
+          rejection
+            ? resolve(signedOnlyRejectionMessage(rejection, { isMobile: true }))
+            : ((error !== null ? errorDisplayMessage(error, resolve) : null) ??
+                resolve(msg("It may have already started. Your edit is still in the composer."))),
+        );
+        return;
+      }
+      // False when the edit was cancelled or begun again meanwhile; its draft is the newer edit's.
+      if (finishSave(true)) {
+        clearComposerDraft(draftKey, {
+          deferAttachmentCleanup: true,
+        });
+      }
+      scheduleUnusedComposerAttachmentCleanup(draft.attachments);
+    };
+    await save().finally(() => {
+      for (const release of fileHolds) release();
+    });
   };
 
   const onSendMessage = async (
@@ -673,9 +742,13 @@ export function useThreadComposerState(input: {
       return null;
     }
 
+    const signing = checksSigning
+      ? await readComposerSigning(selectedThreadShell)
+      : { status: "unsigned" as const };
+    if (signing.status === "blocked") return null;
     const editKey = scopedThreadKey(selectedThreadShell.environmentId, selectedThreadShell.id);
     if (getQueuedRunEdit(editKey) !== null) {
-      await saveQueuedRunEdit();
+      await saveQueuedRunEdit(signing);
       return null;
     }
     if (input.workspaceMissing) return null;
@@ -760,6 +833,14 @@ export function useThreadComposerState(input: {
       } else if (modelUnavailable) {
         alertModelUnavailable();
       } else {
+        const sideSigning = checksSigning
+          ? captureSubmissionSigning(
+              signing,
+              thread.projectId,
+              { text: sideChat.prompt, context: draft.context },
+              submissionMessages(),
+            )
+          : undefined;
         startingSideChatRef.current = true;
         // Cleared at send, like a queued message, so nothing in it can vanish mid-start. The
         // holds keep the local files until the side chat has them or the draft has them back.
@@ -789,6 +870,7 @@ export function useThreadComposerState(input: {
                 uploadedComposerContext(draft.context, attachments, prepared.attachments),
               ),
               attachments: prepared.attachments,
+              ...(sideSigning && { ...sideSigning, attachmentHashes: prepared.attachmentHashes }),
               titleSeed: deriveThreadTitleSeed({ text: sideChat.prompt, attachments }, resolve),
             },
             {
@@ -951,6 +1033,12 @@ export function useThreadComposerState(input: {
     const enqueuePromise = enqueueThreadOutboxMessage({
       environmentId: selectedThreadShell.environmentId,
       threadId: selectedThreadShell.id,
+      ...captureSubmissionSigning(
+        signing,
+        thread.projectId,
+        { text, context: draft.context, quickAction },
+        submissionMessages(),
+      ),
       messageId,
       commandId: CommandId.make(metadata.commandId),
       text,
@@ -1035,6 +1123,13 @@ export function useThreadComposerState(input: {
       return null;
     }
     const thread = selectedThreadShell;
+    const signing = checksSigning
+      ? await readComposerSigning(thread)
+      : { status: "unsigned" as const };
+    if (signing.status === "blocked") {
+      Dialog.alert(resolve(msg("Could not send the command")), resolve(signing.reason));
+      return null;
+    }
     // Goal commands belong to the thread itself, not the model or modes picked in the draft.
     const serverConfig = selectedEnvironmentRuntime?.serverConfig;
     const modelSelection = resolveThreadModelSelection(serverConfig, thread);
@@ -1056,6 +1151,7 @@ export function useThreadComposerState(input: {
     await enqueueThreadOutboxMessage({
       environmentId: thread.environmentId,
       threadId: thread.id,
+      ...captureSubmissionSigning(signing, thread.projectId, { text }, submissionMessages()),
       messageId,
       commandId: CommandId.make(metadata.commandId),
       text,

@@ -2188,12 +2188,12 @@ describe("mobile mailbox dictation", () => {
     }
   });
 
-  it("announces double tap to cancel on the Preparing dictation button and cancels on press", async () => {
+  it("announces double tap to cancel on Preparing only, and ignores ordinary taps while transcribing or post-processing", async () => {
     const onStart = vi.fn();
     const onStop = vi.fn();
     const onCancel = vi.fn();
 
-    const dom = await renderNode(
+    const prepDom = await renderNode(
       <ComposerDictationButton
         state={{ phase: "preparing", error: null, errorAction: null }}
         statusLabel="Preparing"
@@ -2204,14 +2204,46 @@ describe("mobile mailbox dictation", () => {
       />,
     );
 
-    const button = dom.querySelector<HTMLElement>('[aria-label="Preparing"]');
-    expect(button).not.toBeNull();
-    expect(button?.getAttribute("aria-description")).toBe("Double tap to cancel");
-    expect(button?.getAttribute("aria-disabled")).toBeNull();
+    const prepButton = prepDom.querySelector<HTMLElement>('[aria-label="Preparing"]');
+    expect(prepButton).not.toBeNull();
+    expect(prepButton?.getAttribute("aria-description")).toBe("Double tap to cancel");
+    expect(prepButton?.getAttribute("aria-disabled")).toBeNull();
 
-    await click(button);
+    await click(prepButton);
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onStart).not.toHaveBeenCalled();
     expect(onStop).not.toHaveBeenCalled();
+
+    for (const [phase, statusLabel] of [
+      ["transcribing", "Transcribing"],
+      ["post-processing", "Cleaning up"],
+    ] as const) {
+      onCancel.mockClear();
+      const finishDom = await renderNode(
+        <ComposerDictationButton
+          state={{ phase, error: null, errorAction: null }}
+          statusLabel={statusLabel}
+          isAvailable
+          onStart={onStart}
+          onStop={onStop}
+          onCancel={onCancel}
+        />,
+      );
+      const finishButton = finishDom.querySelector<HTMLElement>(`[aria-label="${statusLabel}"]`);
+      expect(finishButton).not.toBeNull();
+      expect(finishButton?.getAttribute("aria-description")).toBeNull();
+
+      await click(finishButton);
+      expect(onCancel).not.toHaveBeenCalled();
+      expect(onStart).not.toHaveBeenCalled();
+      expect(onStop).not.toHaveBeenCalled();
+
+      await act(async () => {
+        finishButton?.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+      expect(onCancel).toHaveBeenCalledTimes(1);
+    }
   });
 });

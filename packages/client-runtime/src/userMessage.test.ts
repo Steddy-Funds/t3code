@@ -149,6 +149,21 @@ describe("resolveUserMessagePresentation", () => {
     });
   });
 
+  it("keeps the source of a forwarded unsigned quote distinct from the user's own message", () => {
+    for (const record of [{ quote }, { quote, fired }]) {
+      expect(resolveUserMessagePresentation(delivered({ ...record, forwardedFire: true }))).toEqual(
+        plain,
+      );
+    }
+    const screenshots = { passed: 1, of: 3 };
+    expect(
+      resolveUserMessagePresentation(delivered({ quote, fired: { ...fired, screenshots } })),
+    ).toMatchObject({
+      attribution: "agent",
+      fired: { screenshots },
+    });
+  });
+
   it("never shows an agent's or a missing message as fired by the user", () => {
     for (const other of [
       { ...quote, author: { createdBy: "agent" as const } },

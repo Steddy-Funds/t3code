@@ -27,6 +27,9 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { FiredMessageDetails } from "~/fire/results/FiredMessageDetails";
+import { FiredView } from "~/fire/results/FireViewChip";
+import { firedMessageWords } from "./TimelineUserMessageRow.logic";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import {
@@ -595,7 +598,9 @@ function QueuedMessage(props: {
 }) {
   const gt = useGT();
   const presentation = props.message ? resolveUserMessagePresentation(props.message) : null;
-  const attribution = presentation?.attribution ?? null;
+  const fired = presentation?.fired;
+  const attribution = fired ? null : (presentation?.attribution ?? null);
+  const text = fired ? firedMessageWords(fired.text) : props.previewText;
   const scheduledTaskId = presentation?.scheduledTaskId;
   const senderThreadId = props.message?.senderThreadId;
   // A linked environment's agent sent it from a thread there.
@@ -635,6 +640,35 @@ function QueuedMessage(props: {
           }
         : null;
   const bodyVisible = fold === null || expanded;
+  const thumbnails =
+    props.thumbnails.length > 0 ? (
+      <span className="flex flex-wrap items-center gap-1">
+        {props.thumbnails.map((thumbnail) => (
+          <button
+            key={thumbnail.id}
+            type="button"
+            aria-label={gt`Preview ${{ name: thumbnail.name }}`}
+            disabled={!thumbnail.previewUrl}
+            className="size-8 overflow-hidden rounded-md border border-border/70 bg-background enabled:cursor-zoom-in"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => {
+              const preview = buildExpandedImagePreview(props.thumbnails, thumbnail.id);
+              if (preview) props.onImageExpand(preview);
+            }}
+          >
+            {thumbnail.previewUrl ? (
+              <img
+                src={thumbnail.previewUrl}
+                alt={thumbnail.name}
+                className="size-full object-cover"
+              />
+            ) : (
+              <span aria-label={thumbnail.name} className="block size-full bg-muted/60" />
+            )}
+          </button>
+        ))}
+      </span>
+    ) : null;
 
   return (
     <>
@@ -646,6 +680,7 @@ function QueuedMessage(props: {
       {presentation?.guestName === undefined ? null : (
         <GuestMessageName name={presentation.guestName} />
       )}
+      {fired ? thumbnails : null}
       {/* Dashed and unfilled: a turn that has not been sent yet. */}
       <div
         className={cn(
@@ -676,39 +711,22 @@ function QueuedMessage(props: {
               fold !== null && "max-h-96 overflow-auto px-3 pb-2",
             )}
           >
-            {props.thumbnails.length > 0 ? (
-              <span className="flex flex-wrap items-center gap-1">
-                {props.thumbnails.map((thumbnail) => (
-                  <button
-                    key={thumbnail.id}
-                    type="button"
-                    aria-label={gt`Preview ${{ name: thumbnail.name }}`}
-                    disabled={!thumbnail.previewUrl}
-                    className="size-8 overflow-hidden rounded-md border border-border/70 bg-background enabled:cursor-zoom-in"
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      const preview = buildExpandedImagePreview(props.thumbnails, thumbnail.id);
-                      if (preview) props.onImageExpand(preview);
-                    }}
-                  >
-                    {thumbnail.previewUrl ? (
-                      <img
-                        src={thumbnail.previewUrl}
-                        alt={thumbnail.name}
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      <span aria-label={thumbnail.name} className="block size-full bg-muted/60" />
-                    )}
-                  </button>
-                ))}
-              </span>
-            ) : null}
+            {fired ? null : thumbnails}
             {/* In full, like a sent turn: a queued message is read before it is sent. */}
-            {props.previewText ? <QueuedMessageText text={props.previewText} /> : null}
+            {text ? <QueuedMessageText text={text} /> : null}
           </div>
         ) : null}
       </div>
+      {fired ? (
+        <>
+          <FiredView records={props.message?.context?.records} summaries={fired.quote.chips} />
+          <FiredMessageDetails
+            fired={fired}
+            environmentId={props.environmentId}
+            timestampFormat={props.timestampFormat}
+          />
+        </>
+      ) : null}
       <div className="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
         {props.message ? (
           <span className="me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">

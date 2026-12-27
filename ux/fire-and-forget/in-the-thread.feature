@@ -4,6 +4,15 @@ Feature: A fired message in the thread that got it
 
   Sources: REQUEST.md, its lines as intent-<line>; the wireframes, group received; DESIGN.md v7
   Approved: 2026-12-26, "Go — start building"
+  Code: packages/client-runtime/src/userMessage.ts
+  Code: apps/web/src/components/chat/MessagesTimeline.logic.ts
+  Code: apps/web/src/components/chat/QueuedRunsControl.tsx
+  Code: apps/web/src/components/chat/TimelineUserMessageRow.logic.ts
+  Code: apps/web/src/components/chat/TimelineUserMessageRow.tsx
+  Code: apps/web/src/components/chat/UserMessageContextChips.tsx
+  Code: apps/web/src/fire/results/FiredMessageDetails.tsx
+  Code: apps/web/src/fire/results/FireViewChip.tsx
+  Code: apps/web/src/fire/results/useFireTarget.ts
 
   Background:
     Given "The photo picker should remember the last album." was fired from "Release captain"

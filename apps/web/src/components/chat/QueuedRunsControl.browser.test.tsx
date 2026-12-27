@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import { RunId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import * as DateTime from "effect/DateTime";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { createRef, Profiler, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -224,4 +225,61 @@ it("shows a queued code fragment with its first line's indentation", async () =>
   const bubble = page.getByText("retries: 3", { exact: false });
   await expect.element(bubble).toBeVisible();
   expect(bubble.element().textContent).toBe(fragment);
+});
+
+it("shows a queued fire with the sender's words and folded summary when there is no full view", async () => {
+  setup();
+  const text = "[Fired](t3-context://v1/quote/quote_q)";
+  const source = {
+    environmentId: baseProps.environmentId,
+    threadId: "routing",
+    messageId: "original",
+  };
+  const context = {
+    version: 1,
+    records: [
+      {
+        kind: "quote",
+        version: 1,
+        contextId: "quote_q",
+        label: "Fired",
+        request: source,
+        quote: {
+          found: "original",
+          source,
+          sentAt: "2026-03-17T19:12:28.000Z",
+          author: { createdBy: "user" },
+          text: "[Photo upload](t3-context://v1/view/view_q) Remember the last album.",
+          chips: [{ kind: "view", label: "Photo upload", content: "Last album" }],
+        },
+        fired: { by: { ...source, title: "Release captain" }, deliveryId: "copy" },
+      },
+    ],
+  };
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    canPromoteToSteer: false,
+    queuedRuns: [
+      {
+        run: { id: RunId.make("run:fire"), userMessageId: "message:fire" },
+        text,
+        attachments: [],
+        context,
+        message: {
+          text,
+          role: "user",
+          createdBy: "agent",
+          context,
+          createdAt: DateTime.makeUnsafe(0),
+        },
+        stopBlocksPromotion: false,
+      },
+    ],
+  };
+  await using screen = await renderQueue();
+  await expect.element(page.getByText("Remember the last album.", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Fire and forget" })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Last album");
+  await page.getByRole("button", { name: "Photo upload" }).click();
+  await expect.element(page.getByText("Last album", { exact: true })).toBeVisible();
 });

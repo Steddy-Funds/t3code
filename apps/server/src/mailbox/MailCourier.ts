@@ -38,14 +38,12 @@ const growingPause = (failures: number) =>
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
 const whatIsAsked = (asks: MailAnswersRequest["asks"]) =>
-  asks
-    .slice(0, ASKS_PER_REQUEST)
-    .map(({ mailId, after, closedAt, waitingReplyId }) => ({
-      mailId,
-      after,
-      closedAt,
-      waitingReplyId,
-    }));
+  asks.slice(0, ASKS_PER_REQUEST).map(({ mailId, after, closedAt, waitingReplyId }) => ({
+    mailId,
+    after,
+    closedAt,
+    waitingReplyId,
+  }));
 
 interface FileOnItsWay {
   readonly offset: number;

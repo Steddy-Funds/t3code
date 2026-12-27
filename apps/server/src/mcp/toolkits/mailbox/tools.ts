@@ -88,8 +88,7 @@ const cards = Schema.Record(Schema.String, MailCard).check(Schema.isPropertyName
 
 const saidParameters = {
   deliverAt: Schema.optional(draftFields.deliverAt.schema).annotate({
-    description:
-      "ISO with offset. Send now. The mailbox holds it until then.",
+    description: "ISO with offset. Send now. The mailbox holds it until then.",
   }),
   panel: Schema.optional(draftFields.panel.schema).annotate({
     description:

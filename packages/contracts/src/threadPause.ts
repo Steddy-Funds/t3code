@@ -82,6 +82,7 @@ export const OrchestrationV2ThreadPause = Schema.Struct({
 export type OrchestrationV2ThreadPause = typeof OrchestrationV2ThreadPause.Type;
 
 export const OrchestrationV2PauseContinuation = Schema.Struct({
+  resumesBudget: Schema.optional(Schema.Literal(true)),
   afterRunId: RunId,
   cutRunId: RunId,
   cutOnlyBackgroundWork: OrchestrationV2ThreadPause.fields.cutOnlyBackgroundWork,

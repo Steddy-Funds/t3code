@@ -4,7 +4,7 @@ import { parseUrl } from "@t3tools/shared/url";
 import { Globe, History, RadioTower } from "lucide-react";
 
 import type { BrowserHistoryEntry } from "~/browserHistoryStore";
-import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
+import { Empty, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { DiscoveryList } from "../ui/discovery-list";
 
 import { PreviewLocalServerCard } from "./PreviewLocalServerCard";
@@ -47,12 +47,6 @@ export function PreviewEmptyState({
         <EmptyTitle>
           <T>No preview yet</T>
         </EmptyTitle>
-        <EmptyDescription>
-          <T>
-            Type a URL above, or run a dev script. Local servers this thread starts will show up
-            here automatically.
-          </T>
-        </EmptyDescription>
       </Empty>
     );
   }

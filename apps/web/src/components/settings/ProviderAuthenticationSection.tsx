@@ -184,6 +184,7 @@ export function ProviderAuthenticationSection({
   return (
     <SettingsRow
       title={gt`Account`}
+      descriptionInline
       description={
         signedIn && !active && provider.auth.email?.trim() ? (
           <span>

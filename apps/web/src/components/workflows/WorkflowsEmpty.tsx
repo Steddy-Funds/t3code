@@ -8,7 +8,7 @@ export function WorkflowsEmpty({
   description,
 }: {
   readonly title: string;
-  readonly description: ReactNode;
+  readonly description?: ReactNode;
 }) {
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center p-6">
@@ -18,7 +18,7 @@ export function WorkflowsEmpty({
             <WorkflowIcon />
           </EmptyMedia>
           <EmptyTitle>{title}</EmptyTitle>
-          <EmptyDescription>{description}</EmptyDescription>
+          {description ? <EmptyDescription>{description}</EmptyDescription> : null}
         </EmptyHeader>
       </Empty>
     </div>

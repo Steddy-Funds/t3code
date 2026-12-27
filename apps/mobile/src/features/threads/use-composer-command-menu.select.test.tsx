@@ -1,6 +1,9 @@
 import { RegistryContext } from "@effect/atom-react";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import {
+  presentThreadShell,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/shell";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -53,6 +56,7 @@ vi.mock("../../state/server", async () => {
 
 import * as Effect from "effect/Effect";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { makeRawThreadShell } from "../../test-fixtures";
 import { useVisibleThreadShells } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
@@ -159,22 +163,18 @@ function threadShell(
   title: string,
   opensScore: number,
   openedAt: number,
+  fired?: EnvironmentThreadShell["source"]["fired"],
 ): EnvironmentThreadShell {
-  return {
-    id: ThreadId.make(id),
-    environmentId: EnvironmentId.make("env-1"),
-    projectId: ProjectId.make("proj-1"),
-    title,
-    branch: null,
-    worktreePath: null,
-    createdAt: "2026-12-01T00:00:00.000Z",
-    updatedAt: "2026-12-01T00:00:00.000Z",
-    archivedAt: null,
-    latestUserMessageAt: "2026-12-01T00:00:00.000Z",
-    latestUserAuthoredMessageAt: "2026-12-01T00:00:00.000Z",
-    lineage: { kind: "root", parentThreadId: null, sideChat: false },
-    opens: { score: opensScore, openedAt, picks: [] },
-  } as unknown as EnvironmentThreadShell;
+  return presentThreadShell(
+    EnvironmentId.make("env-1"),
+    makeRawThreadShell({
+      id: ThreadId.make(id),
+      projectId: ProjectId.make("proj-1"),
+      title,
+      opens: { score: opensScore, openedAt, picks: [] },
+      fired,
+    }),
+  );
 }
 
 it("follows the selected command across edits only while it remains eligible", async () => {
@@ -238,6 +238,11 @@ it("gates visible thread shell subscriptions until @ is typed and reflects live 
     threadShell("t4", "Alpha four", 20, now),
     threadShell("t5", "Alpha five", 10, now),
     threadShell("t6", "Alpha six", 1, now),
+    threadShell("note", "Alpha note", 1000, now, {
+      messageId: MessageId.make("note"),
+      firedAt: new Date(now).toISOString(),
+      deliveries: [],
+    }),
   ];
   appAtomRegistry.set(visibleThreadShellsAtom, initialShells);
 
@@ -286,6 +291,7 @@ it("gates visible thread shell subscriptions until @ is typed and reflects live 
       .filter((item) => item.type === "thread")
       .map((item) => item.thread.threadId);
     expect(idsBefore).toHaveLength(5);
+    expect(idsBefore).not.toContain(ThreadId.make("note"));
     expect(idsBefore).not.toContain(ThreadId.make("t6"));
 
     // When t6's opens.score rises while '@' is open, live shells promote it into the top 5.

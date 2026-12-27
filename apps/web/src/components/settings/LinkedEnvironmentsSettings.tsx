@@ -161,14 +161,15 @@ export function LinkedEnvironmentsSettings({
       }
     >
       {links.error ? (
-        <SettingsRow title={gt`Could not load linked environments`} description={links.error} />
+        <SettingsRow
+          title={gt`Could not load linked environments`}
+          descriptionInline
+          description={links.error}
+        />
       ) : !links.data ? (
         <SettingsRow title={gt`Loading linked environments…`} role="status" />
       ) : links.data.links.length === 0 ? (
-        <SettingsRow
-          title={gt`No linked environments`}
-          description={gt`Link another machine running T3 Code, such as a VPS, so agents here can launch and drive threads there.`}
-        />
+        <SettingsRow title={gt`No linked environments`} />
       ) : (
         links.data.links.map((link) => (
           <LinkedEnvironmentRow

@@ -50,6 +50,7 @@ export function LocalEnvironmentSetting() {
     <>
       <SettingsRow
         {...searchableSetting("local-environment")}
+        descriptionInline={!enabled}
         description={
           enabled
             ? gt`Run agents on this computer. Turn off to use T3 Code only with remote environments.`

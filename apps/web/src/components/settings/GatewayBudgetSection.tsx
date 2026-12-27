@@ -205,6 +205,7 @@ export function GatewayBudgetSection({
         <>
           <SettingsRow
             title={gt`Gateway key`}
+            descriptionInline
             description={gt`A manager key lets the managing thread change budgets. Any other key only reads them.`}
             control={
               <div className="flex w-full min-w-0 items-start gap-1.5 sm:w-72">

@@ -141,6 +141,11 @@ it.effect(
       const linkOrigin = { sessionId: "mcp-session:fork-source", label: "Linked laptop" };
       const sourceThread: OrchestrationV2AppThread = {
         ...makeSourceThread(),
+        fired: {
+          messageId: MessageId.make("original"),
+          firedAt: DateTime.formatIso(sourceCreatedAt),
+          deliveries: [],
+        },
         lastSnoozeWakeAt: snoozedAt,
         promotedAt: snoozedAt,
         pinnedAt: snoozedAt,
@@ -207,6 +212,7 @@ it.effect(
       assert.equal(result.targetThread.pullRequests?.[0]?.number, 42);
       assert.isUndefined(result.targetThread.pullRequests?.[0]?.reviewTarget);
       assert.isUndefined(result.targetThread.delegatedFrom);
+      assert.isUndefined(result.targetThread.fired);
       assert.isUndefined(result.targetThread.handoff);
       assert.isUndefined(result.targetThread.budget);
       assert.isUndefined(result.targetThread.budgetsAbove);

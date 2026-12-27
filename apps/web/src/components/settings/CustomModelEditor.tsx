@@ -362,7 +362,7 @@ export function CustomModelEditor({
         </div>
         {draft.descriptors.length === 0 ? (
           <p className="text-xs text-muted-foreground/70">
-            <T>No custom options. The composer uses the provider's default options.</T>
+            <T>No custom options.</T>
           </p>
         ) : null}
         {draft.descriptors.map(renderDescriptor)}

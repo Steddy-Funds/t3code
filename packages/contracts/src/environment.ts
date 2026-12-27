@@ -309,6 +309,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadUsageTree: Schema.optionalKey(Schema.Boolean),
   threadUsageStartedBy: Schema.optionalKey(Schema.Boolean),
   threadBudgets: Schema.optionalKey(Schema.Boolean),
+  threadPriorityHigh: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `threadMode`; older servers ignore it. */
   scheduledTaskThreadModes: Schema.optionalKey(Schema.Boolean),
   /** Server stores a scheduled task's `sendMode`; older servers drop it and always queue. */

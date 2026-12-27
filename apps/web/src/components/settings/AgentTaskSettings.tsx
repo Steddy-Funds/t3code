@@ -34,6 +34,7 @@ export function AgentTaskSettings() {
         settingKeys={["agentTaskMachineMode"]}
         mixed={mixedMachine}
         {...searchableSetting("agent-task-machine-mode")}
+        descriptionInline
         description={gt`The most a task or thread may do on the machine when an agent, the t3 thread start command or another MCP client starts it.`}
         resetAction={
           agentTaskMachineMode !== defaults.agentTaskMachineMode ? (
@@ -60,6 +61,7 @@ export function AgentTaskSettings() {
         settingKeys={["agentTaskSandboxMode"]}
         mixed={mixedSandbox}
         {...searchableSetting("agent-task-sandbox-mode")}
+        descriptionInline
         description={gt`The most a task or thread may do in a sandbox when an agent, the t3 thread start command or another MCP client starts it.`}
         resetAction={
           agentTaskSandboxMode !== defaults.agentTaskSandboxMode ? (

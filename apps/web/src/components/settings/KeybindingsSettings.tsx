@@ -1135,9 +1135,10 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow(props: Keybind
       id={anchorId}
       className="group/row rounded-none"
       title={<KeybindingRowTitle row={row} />}
+      descriptionInline
       description={
         row.isUnassigned && !editor.isDirty ? (
-          <T>No keyboard shortcut assigned. Click Unassigned to set one.</T>
+          <T>No keyboard shortcut assigned.</T>
         ) : (
           <KeybindingRowWhen row={row} editor={editor} variables={variables} />
         )
@@ -1417,6 +1418,7 @@ function NewKeybindingSettingsRow(props: NewKeybindingProps) {
     <SettingsRow
       className="bg-muted/15"
       title={gt`New keybinding`}
+      descriptionInline
       description={
         <span className="flex h-6 items-center gap-1.5">
           <span className="text-xs leading-none text-muted-foreground/70">
@@ -1784,6 +1786,7 @@ export function KeybindingsSettingsPanel() {
         />
         <SettingsRow
           {...searchableSetting("double-shift-search")}
+          descriptionInline={snapShotTakesShift}
           description={
             snapShotTakesShift
               ? gt`Off while SnapShot captures with both Shift keys.`

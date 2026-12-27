@@ -1,0 +1,7 @@
+{
+  "platforms": ["apple"],
+  "apple": {
+    "modules": ["T3AppIntentsModule"],
+    "podspecPath": "ios/T3AppIntents.podspec"
+  }
+}

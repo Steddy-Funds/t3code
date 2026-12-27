@@ -561,6 +561,7 @@ const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenWhileReviewNotesOff,
   McpInvocationContext.hiddenWithoutTalkTo,
   McpInvocationContext.onlyWhereMailIsScreened,
+  McpInvocationContext.onlyInFiredThreads,
 ]);
 
 /**

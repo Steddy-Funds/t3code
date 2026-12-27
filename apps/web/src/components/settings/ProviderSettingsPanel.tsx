@@ -131,7 +131,6 @@ import {
   PROVIDER_HEALTH_INTERVAL_STEP_SECONDS,
 } from "./SettingsPanels.logic";
 import {
-  PolicyTooltip,
   SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
@@ -257,7 +256,7 @@ function ProviderSettingsPlaceholder({
   readonly deviceTabs?: ReactNode;
   readonly icon: ReactNode;
   readonly title: string;
-  readonly description: string;
+  readonly description?: string;
   readonly children?: ReactNode;
 }) {
   const searchableSetting = useSearchableSetting();
@@ -277,7 +276,7 @@ function ProviderSettingsPlaceholder({
           <EmptyMedia variant="icon">{icon}</EmptyMedia>
           <EmptyHeader>
             <EmptyTitle>{title}</EmptyTitle>
-            <EmptyDescription>{description}</EmptyDescription>
+            {description ? <EmptyDescription>{description}</EmptyDescription> : null}
           </EmptyHeader>
           {children ? <EmptyContent className="max-w-xl">{children}</EmptyContent> : null}
         </Empty>
@@ -1145,6 +1144,7 @@ export function EnvironmentProviderSettings({
           <SettingsGroup divided={false} className="overflow-hidden">
             <SettingsRow
               title={gt`Limited permissions`}
+              descriptionInline
               description={gt`This session can view ${{ environment: environmentLabel }}'s providers but can't change their settings.`}
             />
           </SettingsGroup>
@@ -1241,16 +1241,13 @@ export function EnvironmentProviderSettings({
           }
         />
         <SettingsRow
-          id={searchableSetting("provider-health-check-interval").id}
-          title={
-            <span className="inline-flex items-center gap-1.5">
-              {searchableSetting("provider-health-check-interval").title}
-              <PolicyTooltip>
-                {gt`This interval is configured here, then the shared Background activity policy decides whether provider probes may run when the timer fires. Custom intervals appear as Advanced in Maintenance settings.`}
-              </PolicyTooltip>
-            </span>
+          {...searchableSetting("provider-health-check-interval")}
+          description={
+            <>
+              {gt`Refresh provider status, versions, and models in the background. Set to 0 to disable.`}{" "}
+              {gt`This interval is configured here, then the shared Background activity policy decides whether provider probes may run when the timer fires. Custom intervals appear as Advanced in Maintenance settings.`}
+            </>
           }
-          description={gt`Refresh provider status, versions, and models in the background. Set to 0 to disable.`}
           resetAction={
             providerHealthRefreshIntervalSeconds !== defaultProviderHealthRefreshIntervalSeconds ? (
               <span
@@ -1540,6 +1537,7 @@ function ProviderInstanceRow({
           liveProvider?.setup?.canAuthenticate === false ? (
           <SettingsRow
             title={gt`Grok Build account`}
+            descriptionInline
             description={gt`Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.`}
           />
         ) : null

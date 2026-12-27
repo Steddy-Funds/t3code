@@ -423,7 +423,7 @@ import { ThreadWorkflowOpening, useWorkflowOpening } from "./thread-workflow-ope
 import { useAtomCommand } from "../../state/use-atom-command";
 import { identityEnvironment } from "../../state/server";
 import { useEnvironmentOverrides, useEnvironmentRoster } from "../../state/signedMessages";
-import { MessageStandingMark } from "./MessageStandingMark";
+import { FiredMessageDetails, MessageStandingMark } from "./MessageStandingMark";
 import { QuoteCard } from "./QuoteCard";
 import { useV2ItemSupport } from "../../state/v2-item-support";
 import {
@@ -2869,17 +2869,20 @@ function renderFeedEntry(
     const { message } = entry;
     const isUser = message.role === "user";
     const presentation = resolveUserMessagePresentation(message);
+    const { fired } = presentation;
+    const displayText = fired?.text ?? presentation.text;
+    const displayContext = fired ? undefined : message.context;
     const styles = isUser ? markdownStyles.user : markdownStyles.assistant;
     const attachments = message.attachments ?? [];
     const pendingAttachments = entry.pendingMessage?.attachments ?? [];
     const renderedText = isUser
       ? withoutVoiceReferences(
-          presentation.text,
-          message.context,
+          displayText,
+          displayContext,
           attachments.length > 0 ? attachments : pendingAttachments,
         )
-      : presentation.text;
-    const hasReviewCommentContext = presentation.text.includes("<review_comment");
+      : displayText;
+    const hasReviewCommentContext = displayText.includes("<review_comment");
     // Android does not reposition children after maxWidth clamps bubbles; definite width prevents wide-block overlap.
     const hasWideBlock = hasWideMarkdownBlock(renderedText, WIDE_MARKDOWN_BLOCK_OPTIONS);
     const assistantTurnStillInProgress =
@@ -2934,8 +2937,8 @@ function renderFeedEntry(
       return (
         <ThreadAutomationMessageRow
           environmentId={props.environmentId}
-          text={presentation.text}
-          context={message.context}
+          text={displayText}
+          context={displayContext}
           scheduledTaskId={presentation.scheduledTaskId}
           timestampLabel={props.formatMessageTime(message.createdAt)}
           expanded={props.expandedWorkRows[rowId] ?? false}
@@ -2956,7 +2959,8 @@ function renderFeedEntry(
     if (isUser) {
       const enterAnimated = isFreshTimestamp(message.createdAt);
       const bubbleContentMaxWidth = props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2;
-      const foldRowId = presentation.attribution === "agent" ? `agent:${message.id}` : null;
+      const foldRowId =
+        !fired && presentation.attribution === "agent" ? `agent:${message.id}` : null;
       // A linked environment's agent sent it from a thread there.
       const senderRef =
         message.linkedSender ??
@@ -2976,7 +2980,7 @@ function renderFeedEntry(
         collectComposerContextReferences(renderedText).map((reference) => reference.contextId),
       );
       const inlineAttachmentIds = new Set(
-        message.context?.records.flatMap((record) =>
+        displayContext?.records.flatMap((record) =>
           "attachmentId" in record && referenceIds.has(record.contextId)
             ? [record.attachmentId]
             : [],
@@ -2998,9 +3002,9 @@ function renderFeedEntry(
         : pendingAttachments;
       const fileCards = standaloneMedia
         ? resolveUserMessageFileCards({
-            text: presentation.text,
+            text: displayText,
             attachments: attachments.length > 0 ? attachments : pendingAttachments,
-            context: message.context,
+            context: displayContext,
           })
         : null;
       const voiceOnly =
@@ -3019,7 +3023,7 @@ function renderFeedEntry(
           className={cn("items-end", props.userMessageGrouping.groupedWithNext ? "mb-1" : "mb-2")}
           {...(enterAnimated ? { entering: FadeInDown.duration(220) } : {})}
         >
-          {presentation.attribution === "t3code" ? (
+          {!fired && presentation.attribution === "t3code" ? (
             <Text className="mb-1 pr-1 font-t3-medium text-2xs text-foreground-muted opacity-60">
               {m(msg("Sent by T3 Code"))}
             </Text>
@@ -3195,7 +3199,7 @@ function renderFeedEntry(
                           // Linked titles can change the line count without updating the message.
                           hasThreadLinks(renderedText)
                             ? null
-                            : `${props.environmentId}\0${message.id}\0${message.updatedAt}\0${renderedText.length}\0${message.context?.records.length ?? 0}`
+                            : `${props.environmentId}\0${message.id}\0${message.updatedAt}\0${renderedText.length}\0${displayContext?.records.length ?? 0}`
                         }
                         availableWidth={bubbleContentMaxWidth}
                         typographyKey={`${props.workRowSizing.textSizeKey}:${styles.nativeTextStyle.fontFamily ?? ""}:${styles.nativeTextStyle.monoFontFamily}`}
@@ -3211,7 +3215,7 @@ function renderFeedEntry(
                           environmentId={props.environmentId}
                           threadId={props.threadId}
                           messageId={message.id}
-                          context={message.context}
+                          context={displayContext}
                           markdownStyles={styles}
                           reviewCommentColors={props.reviewCommentColors}
                           skills={props.skills}
@@ -3227,7 +3231,12 @@ function renderFeedEntry(
             </View>
           ) : null}
           {bubbleBodyVisible ? (
-            <View className="mt-1 flex-row items-center justify-end gap-1 pr-0.5">
+            <View
+              className={cn(
+                "mt-1 flex-row items-center justify-end gap-1 pr-0.5",
+                fired && "flex-wrap",
+              )}
+            >
               {foldRowId !== null && senderRef ? (
                 <OpenSenderThreadButton
                   environmentId={senderRef.environmentId}
@@ -3304,16 +3313,16 @@ function renderFeedEntry(
                       message.signature !== undefined) ? (
                       <UserMessageCopyButton
                         text={renderedText}
-                        rawText={message.text}
+                        rawText={fired?.text ?? message.text}
                         environmentId={props.environmentId}
                         threadId={sourceThreadId}
                         messageId={message.id}
-                        records={message.context?.records}
+                        records={displayContext?.records}
                         signature={foldRowId === null ? message.signature : undefined}
                         isUserMessage={foldRowId === null && presentation.attribution === null}
                         onBeforeCopy={props.onCancelPendingWorkRowCopy}
                         onCopy={
-                          message.context && presentation.attribution !== "guest"
+                          displayContext && presentation.attribution !== "guest"
                             ? () =>
                                 writeComposerContextClipboard(message.text, {
                                   version: 1,
@@ -3321,27 +3330,31 @@ function renderFeedEntry(
                                     environmentId: props.environmentId,
                                     messageId: message.id,
                                   },
-                                  records: message.context!.records,
+                                  records: displayContext.records,
                                 })
                             : undefined
                         }
                         tintColor={iconSubtleColor}
                       />
                     ) : null}
-                    <UserMessageSignedMark
-                      environmentId={props.environmentId}
-                      threadId={sourceThreadId}
-                      messageId={message.id}
-                      createdBy={
-                        foldRowId !== null || message.createdBy === "agent" ? "agent" : "user"
-                      }
-                      editedByAgent={message.context?.editedByAgent === true}
-                      createdAt={message.createdAt}
-                      signature={message.signature}
-                      clientSurface={message.clientSurface}
-                      creationSource={message.creationSource}
-                      answersPreview={answersPreview}
-                    />
+                    {fired ? (
+                      <FiredMessageDetails environmentId={props.environmentId} fired={fired} />
+                    ) : (
+                      <UserMessageSignedMark
+                        environmentId={props.environmentId}
+                        threadId={sourceThreadId}
+                        messageId={message.id}
+                        createdBy={
+                          foldRowId !== null || message.createdBy === "agent" ? "agent" : "user"
+                        }
+                        editedByAgent={displayContext?.editedByAgent === true}
+                        createdAt={message.createdAt}
+                        signature={message.signature}
+                        clientSurface={message.clientSurface}
+                        creationSource={message.creationSource}
+                        answersPreview={answersPreview}
+                      />
+                    )}
                   </>
                 );
               })()}
@@ -5809,7 +5822,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 ) {
                   return "message:assistant-progress";
                 }
-                const { attribution } = resolveUserMessagePresentation(entry.message);
+                const { attribution, fired } = resolveUserMessagePresentation(entry.message);
+                if (fired) return "message:user";
                 return attribution === "automation" || attribution === "agent"
                   ? `message:${attribution}`
                   : `message:${entry.message.role}`;

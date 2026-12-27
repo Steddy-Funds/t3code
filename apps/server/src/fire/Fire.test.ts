@@ -1,0 +1,473 @@
+import { expect, it } from "@effect/vitest";
+import {
+  ChatAttachmentId,
+  withMessageSenderNote,
+  CommandId,
+  EventId,
+  FireDeliverResult,
+  NodeId,
+  ProviderSessionId,
+  RuntimeRequestId,
+  type FireInput,
+  MessageId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { IdentityRoster } from "../identity/IdentityRoster.ts";
+import * as Signing from "../identity/signing.testkit.ts";
+import { SignatureCheck } from "../identity/SignatureCheck.ts";
+import { EventSinkV2 } from "../orchestration-v2/EventSink.ts";
+import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
+import * as Fire from "./Fire.ts";
+import * as DeliveryOutbox from "./DeliveryOutbox.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import { ServerActivation } from "../serverActivation.ts";
+import {
+  here,
+  baseLayer,
+  awaitDelivery,
+  model,
+  router,
+  testLayer,
+  fireInput,
+  startTarget,
+  readDelivery,
+  decodeQuoteRecord,
+} from "./Fire.testkit.ts";
+
+const decodeDeliveryResult = Schema.decodeUnknownEffect(FireDeliverResult);
+
+it.effect(
+  "replays a fire and a delivery once, preserving the original bytes and the user's date",
+  () =>
+    Effect.gen(function* () {
+      const fire = yield* Fire.Fire;
+      const threads = yield* ThreadManagementService;
+      const input = fireInput();
+      const sent = yield* Effect.all([fire.send(input), fire.send(input)], {
+        concurrency: "unbounded",
+      });
+      expect(sent.map((r) => r.resumed).sort()).toEqual([false, true]);
+      const { thread, messages, turnItems } = yield* threads.getThreadProjection(input.threadId);
+      expect(thread).toMatchObject({
+        title: "Please check the export. Keep this line.",
+        modelSelection: router,
+        fired: { messageId: input.messageId, firedAt: input.firedAt, deliveries: [] },
+      });
+      expect(messages).toMatchObject([
+        { id: input.messageId, text: input.text, fired: true, createdBy: "user" },
+      ]);
+      expect(turnItems.find((item) => item.type === "user_message")).toMatchObject({ fired: true });
+      const target = {
+        to: { title: "Exports" },
+        focus: "check the export",
+        note: "Found no match.",
+      };
+      const first = yield* fire.deliver(input.threadId, target);
+      expect(first.state).toBe("sent");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        UPDATE orchestration_v2_projection_threads SET payload_json = json_set(
+          payload_json, '$.fired.deliveries[0].leftOut', json('true'),
+          '$.fired.deliveries[0].screenshots', json('[]')
+        ) WHERE thread_id = ${input.threadId}
+      `;
+      expect(yield* decodeDeliveryResult({ ...first, show: true })).toMatchObject(first);
+      expect(yield* fire.deliver(input.threadId, target)).toEqual(first);
+      const updated = yield* threads.getThreadShell(input.threadId);
+      expect(updated?.fired?.deliveries).toHaveLength(1);
+      const delivery = updated!.fired!.deliveries[0]!;
+      const result = yield* threads.getThreadProjection(delivery.to.threadId);
+      expect(result.thread.fired).toBeUndefined();
+      expect(result.thread.modelSelection).toEqual(model);
+      expect(result.messages).toMatchObject([
+        {
+          createdBy: "agent",
+          senderThreadId: input.threadId,
+          context: {
+            records: [
+              {
+                kind: "quote",
+                fired: {
+                  by: { threadId: input.threadId, environmentId: here },
+                  deliveryId: delivery.id,
+                  note: target.note,
+                },
+                quote: { text: input.text, sentAt: input.firedAt, focus: target.focus },
+              },
+            ],
+          },
+        },
+      ]);
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("the signed-only setting returns the same rejection as ordinary intake", () =>
+  Effect.gen(function* () {
+    const fire = yield* Fire.Fire;
+    const input = fireInput();
+    expect(yield* Effect.flip(fire.send(input))).toMatchObject({
+      signedOnly: { reason: "unsigned" },
+    });
+    expect(yield* (yield* ThreadManagementService).getThreadShell(input.threadId)).toBeNull();
+  }).pipe(Effect.provide(testLayer(true))),
+);
+
+const deliverToNew = Effect.fn("test.deliverToNew")(function* (input: FireInput) {
+  const fire = yield* Fire.Fire;
+  yield* fire.send(input);
+  const threadId = yield* startTarget(input.threadId);
+  yield* fire.deliver(input.threadId, {
+    to: { title: "Uncertain export" },
+    candidates: [{ threadId }],
+  });
+  const first = yield* readDelivery(input.threadId);
+  expect(first.candidates).toEqual([{ environmentId: here, threadId, title: "Chosen thread" }]);
+  return {
+    first,
+    move: {
+      firedThreadId: input.threadId,
+      deliveryId: first.id,
+      to: { environmentId: here, threadId },
+    },
+  };
+});
+
+const say = Effect.fn("test.say")(function* (threadId: ThreadId) {
+  yield* (yield* OrchestratorV2).dispatch({
+    type: "message.dispatch",
+    threadId,
+    commandId: CommandId.make("user-wrote"),
+    messageId: MessageId.make("reply"),
+    createdBy: "user",
+    creationSource: "mobile",
+    text: "Keep working here.",
+    attachments: [],
+    dispatchMode: { type: "queue_after_active" },
+  });
+});
+
+it.effect.each(["none", "reply", "fire"] as const)(
+  "moves once without removing files, later user message = %s",
+  (later) =>
+    Effect.gen(function* () {
+      const wrote = later !== "none";
+      const input = fireInput();
+      const threads = yield* ThreadManagementService;
+      const fire = yield* Fire.Fire;
+      const { first, move } = yield* deliverToNew(input);
+      const previousId = first.to.threadId;
+      const filesystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const previous = yield* threads.getThreadProjection(previousId);
+      const file = path.join(previous.thread.worktreePath!, "work.txt");
+      yield* filesystem.writeFileString(file, "Uncommitted work.");
+      if (later === "reply") yield* say(previousId);
+      if (later === "fire") {
+        const next = fireInput("second", "And check the totals.");
+        yield* fire.send(next);
+        yield* fire.deliver(next.threadId, { to: { threadId: previousId } });
+        expect((yield* readDelivery(next.threadId)).state).toBe("sent");
+      }
+      const [moved, again] = yield* Effect.all([fire.move(move), fire.move(move)], {
+        concurrency: "unbounded",
+      });
+      expect(moved).toEqual(again);
+      expect(moved.to.threadId).toBe(move.to.threadId);
+      expect(moved.state).toBe("sent");
+      const chosen = yield* threads.getThreadProjection(move.to.threadId);
+      expect(chosen.messages).toMatchObject([
+        {
+          context: { records: [{ quote: { text: input.text }, fired: { deliveryId: moved.id } }] },
+        },
+      ]);
+      const from = yield* readDelivery(input.threadId);
+      expect(from).toMatchObject({ state: "moved", movedTo: moved.id });
+      expect(from.leftRunning === true).toBe(wrote);
+      const after = yield* threads.getThreadProjection(previousId);
+      expect(after.thread.deletedAt).toBeNull();
+      expect(after.thread.settledAt !== null).toBe(!wrote);
+      if (wrote) {
+        expect((yield* threads.getThreadShell(previousId))?.activeRunId).toBe(previous.runs[0]!.id);
+        expect(after.runs[1]?.status).toBe("queued");
+      } else {
+        expect(after.runs[0]?.status).toMatch(/cancelled|interrupted/);
+        expect(after.turnItems).toContainEqual(
+          expect.objectContaining({
+            type: "system_notice",
+            message: expect.stringContaining(move.to.threadId),
+          }),
+        );
+      }
+      expect(yield* filesystem.readFileString(file)).toBe("Uncommitted work.");
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect(
+  "a signed message verifies after delivery and move, including with an unknown field on the fired quote",
+  () =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.gen(function* () {
+          const person = yield* Signing.key("sender");
+          yield* (yield* IdentityRoster).pinFirst(person);
+          const input = fireInput("signed", Signing.text);
+          const signature = yield* Signing.signed(person, {
+            to: { environmentId: here, threadId: input.threadId },
+            id: input.messageId,
+          });
+          const { first, move } = yield* deliverToNew({ ...input, signature });
+          const second = yield* (yield* Fire.Fire).move(move);
+          const verify = yield* SignatureCheck;
+          const threads = yield* ThreadManagementService;
+          for (const delivery of [first, second]) {
+            const projection = yield* threads.getThreadProjection(delivery.to.threadId);
+            const stored = projection.messages[0]!.context!.records[0]!;
+            const { fired, quote } = decodeQuoteRecord({
+              ...stored,
+              futureField: "future",
+              fired: { ...decodeQuoteRecord(stored).fired, futureField: true },
+            });
+            expect(fired?.deliveryId).toBe(delivery.id);
+            expect(quote?.text).toBe(input.text);
+            if (!quote || quote.found === "not_found" || !quote.signature)
+              return yield* Effect.die("missing signature");
+            expect(quote.signature.armored).toBe(signature.armored);
+            expect(
+              (yield* verify.check(quote.signature, quote.text, {
+                expectedTo: signature.statement.to,
+                expectedMessageId: input.messageId,
+              })).verdict.is,
+            ).toBe("valid");
+          }
+        }).pipe(Effect.provide(testLayer(true))),
+      ),
+    ),
+);
+
+it.effect.each(["user_input", "command"] as const)(
+  "preserves a pending %s and strips the mark on an agent edit",
+  (kind) =>
+    Effect.gen(function* () {
+      const fire = yield* Fire.Fire;
+      const threads = yield* ThreadManagementService;
+      const input = fireInput();
+      yield* fire.send(input);
+      const threadId = yield* startTarget(input.threadId);
+      yield* say(threadId);
+      const run = (yield* threads.getThreadProjection(threadId)).runs[0]!;
+      const now = yield* DateTime.now;
+      const requestId = RuntimeRequestId.make("waiting");
+      yield* (yield* EventSinkV2).write({
+        events: [
+          {
+            id: EventId.make("await-answer"),
+            type: "runtime-request.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              id: requestId,
+              nodeId: NodeId.make(run.rootNodeId!),
+              kind,
+              status: "pending",
+              nativeRequestRef: null,
+              providerTurnId: null,
+              createdAt: now,
+              resolvedAt: null,
+              responseCapability: {
+                type: "live",
+                providerSessionId: ProviderSessionId.make("session"),
+              },
+            },
+          },
+        ],
+      });
+      yield* fire.deliver(input.threadId, { to: { threadId } });
+      const result = yield* threads.getThreadProjection(threadId);
+      expect(result.runtimeRequests).toMatchObject([{ id: requestId, status: "pending" }]);
+      const delivery = yield* readDelivery(input.threadId);
+      const queued = result.runs.find((item) => item.userMessageId === delivery.to.messageId);
+      expect(queued?.status).toBe("queued");
+      yield* (yield* OrchestratorV2).dispatch({
+        type: "queued-run.edit",
+        commandId: CommandId.make("agent-edit"),
+        threadId,
+        runId: queued!.id,
+        createdBy: "agent",
+        text: "Different text",
+      });
+      const edited = yield* threads.getThreadProjection(threadId);
+      const message = edited.messages.find((item) => item.id === delivery.to.messageId);
+      const item = edited.turnItems.find(
+        (entry) => entry.type === "user_message" && entry.messageId === delivery.to.messageId,
+      );
+      expect(message).toBeDefined();
+      expect(item !== undefined).toBe(
+        result.turnItems.some(
+          (entry) => entry.type === "user_message" && entry.messageId === delivery.to.messageId,
+        ),
+      );
+      for (const row of item ? [message, item] : [message]) {
+        expect(row).toMatchObject({ text: "Different text", context: { editedByAgent: true } });
+        expect(JSON.stringify(row)).not.toContain('"fired"');
+      }
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("refuses attachments, reusing an id for other words and routing to another fire", () =>
+  Effect.gen(function* () {
+    const fire = yield* Fire.Fire;
+    const input = fireInput();
+    const attachment = {
+      type: "file" as const,
+      id: ChatAttachmentId.make("file"),
+      name: "memo.txt",
+      mimeType: "text/plain",
+      sizeBytes: 10,
+    };
+    expect(
+      (yield* Effect.flip(fire.send({ ...input, attachments: [attachment] }))).detail,
+    ).toContain("only accepts text");
+    expect(yield* (yield* ThreadManagementService).getThreadShell(input.threadId)).toBeNull();
+    yield* fire.send(input);
+    yield* Effect.flip(fire.send({ ...input, text: "Someone else's message" }));
+    const another = fireInput("another");
+    yield* fire.send(another);
+    expect(
+      (yield* Effect.flip(fire.deliver(input.threadId, { to: { threadId: another.threadId } })))
+        .reason,
+    ).toBe("refused");
+    expect(
+      (yield* (yield* ThreadManagementService).getThreadProjection(another.threadId)).messages,
+    ).toHaveLength(1);
+    const chosen = yield* startTarget(input.threadId);
+    expect((yield* Effect.flip(fire.deliver(chosen, { to: { title: "New" } }))).reason).toBe(
+      "refused",
+    );
+  }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect(
+  "the server default routes slash commands as words and lets a person follow up normally",
+  () =>
+    Effect.gen(function* () {
+      const fire = yield* Fire.Fire;
+      const threads = yield* ThreadManagementService;
+      for (const text of ["/logout", "/goal update", "/compact"]) {
+        const input = fireInput(text.slice(1).split(" ")[0], text);
+        yield* fire.send(input);
+        const result = yield* threads.getThreadProjection(input.threadId);
+        expect(result.thread.modelSelection).toEqual(model);
+        expect(result.messages).toMatchObject([{ text, fired: true }]);
+        expect(result.runs).toHaveLength(1);
+        const prompt = withMessageSenderNote(result.messages[0]!, text);
+        expect(prompt).toContain("t3_fire_deliver");
+        expect(prompt.endsWith(text)).toBe(true);
+      }
+    }).pipe(Effect.provide(testLayer(false, undefined, false))),
+);
+
+it.effect.each(["after-accept", "before-retire", "after-retire"] as const)(
+  "recovers a signed move after a restart at %s",
+  (point) =>
+    Signing.clock(13).pipe(
+      Effect.andThen(
+        Effect.gen(function* () {
+          const threads = yield* ThreadManagementService;
+          const orchestrator = yield* OrchestratorV2;
+          const outbox = yield* DeliveryOutbox.make;
+          const person = yield* Signing.key("sender");
+          yield* (yield* IdentityRoster).pinFirst(person);
+          const input = fireInput("signed", Signing.text);
+          const signature = yield* Signing.signed(person, {
+            to: { environmentId: here, threadId: input.threadId },
+            id: input.messageId,
+          });
+          const { first, move } = yield* deliverToNew({ ...input, signature }).pipe(
+            Effect.provide(Layer.fresh(Fire.layer)),
+          );
+          const crash = Effect.die("simulated server exit");
+          const interrupted = Fire.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(ServerActivation, Effect.never),
+                Layer.succeed(ThreadManagementService, {
+                  ...threads,
+                  sendToThread: (request) =>
+                    point === "after-accept"
+                      ? threads.sendToThread(request).pipe(Effect.andThen(crash))
+                      : threads.sendToThread(request),
+                }),
+                Layer.succeed(OrchestratorV2, {
+                  ...orchestrator,
+                  dispatch: (command) =>
+                    command.type !== "thread.fire.retire"
+                      ? orchestrator.dispatch(command)
+                      : point === "before-retire"
+                        ? crash
+                        : orchestrator.dispatch(command).pipe(Effect.andThen(crash)),
+                }),
+              ),
+            ),
+            Layer.fresh,
+          );
+          const exit = yield* Fire.Fire.pipe(
+            Effect.flatMap((service) => service.move(move)),
+            Effect.exit,
+            Effect.provide(interrupted),
+          );
+          expect(exit._tag).toBe("Failure");
+          const [id] = yield* outbox.waiting;
+          expect(id).toBeDefined();
+          const pending = yield* outbox.get(id!);
+          expect(pending?.replaces).toBe(first.id);
+          expect(pending?.received === undefined).toBe(point === "after-accept");
+          expect((yield* threads.getThreadProjection(move.to.threadId)).messages).toHaveLength(1);
+          expect((yield* threads.getThreadShell(first.to.threadId))?.settledAt !== null).toBe(
+            point === "after-retire",
+          );
+          const second = yield* startTarget(input.threadId, "second");
+          yield* Effect.gen(function* () {
+            const fire = yield* Fire.Fire;
+            const refused = yield* Effect.flip(
+              fire.move({ ...move, to: { ...move.to, threadId: second } }),
+            );
+            expect(refused.reason).toBe("refused");
+          }).pipe(
+            Effect.provide(
+              Fire.layer.pipe(
+                Layer.provide(Layer.succeed(ServerActivation, Effect.never)),
+                Layer.fresh,
+              ),
+            ),
+          );
+          yield* Effect.gen(function* () {
+            const fire = yield* Fire.Fire;
+            yield* awaitDelivery(input.threadId, "moved");
+            const result = yield* fire.move(move);
+            expect(result.id).toBe(id);
+            expect((yield* readDelivery(input.threadId)).movedTo).toBe(id);
+            expect(yield* outbox.waiting).toEqual([]);
+          }).pipe(Effect.provide(Layer.fresh(Fire.layer)));
+          expect((yield* threads.getThreadShell(first.to.threadId))?.settledAt).not.toBeNull();
+          expect((yield* threads.getThreadProjection(second)).messages).toHaveLength(0);
+          const target = yield* threads.getThreadProjection(move.to.threadId);
+          expect(target.messages).toHaveLength(1);
+          const record = decodeQuoteRecord(target.messages[0]!.context!.records[0]);
+          expect(record.quote).toMatchObject({
+            text: input.text,
+            signature: { armored: signature.armored, verdict: { is: "valid" } },
+          });
+          expect(record.fired?.deliveryId).toBe(id);
+        }).pipe(Effect.provide(DocumentText.layer.pipe(Layer.provideMerge(baseLayer(true))))),
+      ),
+    ),
+);

@@ -197,6 +197,7 @@ export function ProjectActionsSettings() {
       {mixed ? (
         <SettingsRow
           title={gt`Different actions across checkouts`}
+          descriptionInline
           description={gt`Narrow the selection above to one checkout to edit its list. Adding an action here adds it to every selected checkout.`}
         />
       ) : (
@@ -238,6 +239,7 @@ export function ProjectActionsSettings() {
       {t3File.status === "invalid" ? (
         <SettingsRow
           title={gt`t3.json is invalid`}
+          descriptionInline
           description={gt`A t3.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.`}
           className="text-warning"
         />

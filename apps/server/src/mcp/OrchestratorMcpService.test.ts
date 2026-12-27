@@ -4011,6 +4011,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             Effect.provide(layerTool),
           );
         const parent = by(parentThreadId);
+        const owner = yield* Orchestrator.OrchestratorV2;
+        yield* owner.dispatch({
+          type: "thread.tag.set",
+          threadId: parentThreadId,
+          commandId: CommandId.make("planner:priority"),
+          tag: "priority:high",
+          tagged: true,
+        });
         assert.deepInclude(yield* parent({ action: "read" }), { budget: null });
         yield* parent({ action: "set", usd: 100, due: "1970-01-01T06:00:00Z" });
         const own = yield* parent({ action: "set", usd: 200 });
@@ -4051,6 +4059,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         );
         yield* parent({ action: "go_on", threadId: childThreadId!, due: "1970-01-01T05:30:00Z" });
         const { thread } = yield* service.readThread(scope, { threadId: childThreadId! });
+        assert.equal(thread.effectivePriority, "high");
+        const legacy = yield* service.readThread(
+          { ...scope, acceptsHighPriority: false },
+          { threadId: childThreadId! },
+        );
+        assert.isUndefined(legacy.thread.effectivePriority);
         assert.deepInclude(thread.budget, {
           usd: 20,
           dueAt: "Thu, Jan 1, 1970, 12:30 AM America/New_York",
@@ -6162,8 +6176,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
       },
     },
     {
-      ...shell("thread:d-pinned-normal", "project:d", false),
-      tags: ["backgrounded", "priority:normal"],
+      ...shell("thread:d-pinned-high", "project:d", false),
+      tags: ["backgrounded", "priority:high"],
     },
   ];
   const shellRequests: Array<ReadonlyArray<ThreadId>> = [];
@@ -6284,6 +6298,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
     Effect.gen(function* () {
       const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
       const listed = yield* mcp.listThreads(client, { projectId: ProjectId.make("project:d") });
+      const legacy = yield* mcp.listThreads(
+        { ...client, acceptsHighPriority: false },
+        { projectId: ProjectId.make("project:d") },
+      );
+      assert.deepEqual(
+        legacy.threads.map((thread) => thread.effectivePriority),
+        ["low", undefined],
+      );
       assert.deepStrictEqual(
         listed.threads.map(({ threadId, loadPaused, effectivePriority }) => ({
           threadId,
@@ -6297,9 +6319,9 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
             effectivePriority: "low",
           },
           {
-            threadId: ThreadId.make("thread:d-pinned-normal"),
+            threadId: ThreadId.make("thread:d-pinned-high"),
             loadPaused: undefined,
-            effectivePriority: "normal",
+            effectivePriority: "high",
           },
         ],
       );

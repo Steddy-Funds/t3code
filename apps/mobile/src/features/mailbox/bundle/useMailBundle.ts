@@ -414,6 +414,7 @@ export function useMailBundle(
   });
 
   const allLoaded = details.every((detail) => detail !== null);
+  const isRefreshing = detailResults.some((result) => result !== undefined && result.waiting);
 
   const builtRows = bundle.mails.map((summary, index) => {
     const result = detailResults[index];
@@ -1315,6 +1316,7 @@ export function useMailBundle(
     bundle,
     rows,
     allLoaded,
+    isRefreshing,
     hasLoadedOnce,
     canReply,
     sending,

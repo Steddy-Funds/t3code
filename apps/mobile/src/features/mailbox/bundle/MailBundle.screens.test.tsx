@@ -2449,4 +2449,34 @@ describe("mobile mailbox bundles", () => {
     await flush();
     expect(bundlePane.textContent).toContain("Lost the connection while sending");
   });
+
+  it("keeps pull-to-refresh active while bundle mail refreshes are in flight", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "b-refresh", title: "Pull refresh" };
+    const m1 = harness.add(makeMail({ title: "Row 1", agent: "Alpha", body: "1", bundle }));
+    harness.add(makeMail({ title: "Row 2", agent: "Beta", body: "2", bundle }));
+    installBundleRpc(harness);
+
+    const dom = await renderNode(openRoute(m1.detail.id).element);
+    await flush();
+
+    const refreshButton = dom.querySelector<HTMLButtonElement>("[data-refresh-control]");
+    expect(refreshButton).not.toBeNull();
+    expect(refreshButton?.dataset.refreshing).toBe("false");
+
+    harness.holdGetResolvers.set(m1.detail.id, () => undefined);
+    await act(async () => {
+      refreshButton!.click();
+    });
+    await flush();
+    expect(refreshButton?.dataset.refreshing).toBe("true");
+
+    const release = harness.holdGetResolvers.get(m1.detail.id);
+    harness.holdGetResolvers.delete(m1.detail.id);
+    await act(async () => {
+      release?.();
+    });
+    await flush();
+    expect(refreshButton?.dataset.refreshing).toBe("false");
+  });
 });

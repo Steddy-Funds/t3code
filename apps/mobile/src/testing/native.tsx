@@ -162,8 +162,8 @@ export function View(props: HostProps) {
   );
 }
 
-export function ScrollView(props: HostProps) {
-  const { ref, onLayout, onMomentumScrollEnd, ...rest } = props;
+export function ScrollView(props: HostProps & { readonly refreshControl?: ReactNode }) {
+  const { ref, onLayout, onMomentumScrollEnd, refreshControl, ...rest } = props;
   return (
     <div
       {...hostAttributes(rest)}
@@ -171,8 +171,24 @@ export function ScrollView(props: HostProps) {
       data-scroll-view=""
       data-has-layout={onLayout ? "" : undefined}
     >
+      {refreshControl}
       {content(props)}
     </div>
+  );
+}
+
+export function RefreshControl(props: {
+  readonly refreshing?: boolean;
+  readonly onRefresh?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-hidden="true"
+      data-refresh-control=""
+      data-refreshing={props.refreshing ? "true" : "false"}
+      onClick={() => props.onRefresh?.()}
+    />
   );
 }
 
@@ -738,7 +754,6 @@ export {
   Nothing as LinearGradient,
   Nothing as Path,
   Nothing as Rect,
-  Nothing as RefreshControl,
   Nothing as SearchBar,
   Nothing as Spacer,
   Nothing as Stop,

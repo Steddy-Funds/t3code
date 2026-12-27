@@ -147,8 +147,7 @@ export function OpenMailBundle(props: {
     onScrollToRow: scrollToRow,
   });
 
-  const anyLoading = control.rows.some((row) => row.isLoading);
-  if (pullRefreshing && !anyLoading) setPullRefreshing(false);
+  if (pullRefreshing && !control.isRefreshing) setPullRefreshing(false);
 
   const blockerSeq = control.blocker?.seq ?? 0;
   const revealBlocker = useStableCallback(() => {
@@ -259,7 +258,7 @@ export function OpenMailBundle(props: {
             }}
             refreshControl={
               <RefreshControl
-                refreshing={pullRefreshing && anyLoading}
+                refreshing={pullRefreshing && control.isRefreshing}
                 onRefresh={handleRefresh}
                 progressViewOffset={Platform.OS === "ios" ? 60 : undefined}
               />

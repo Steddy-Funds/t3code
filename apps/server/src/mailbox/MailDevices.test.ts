@@ -728,7 +728,9 @@ describe("mail delivery through the apps", () => {
         files: [],
       });
       yield* mailbox.delay({ mailIds: [mailId], until: null, waitingReplyId: id });
-      assert.isTrue((yield* mailbox.get({ mailId })).broughtBack);
+      const detail = yield* mailbox.get({ mailId });
+      assert.isUndefined(detail.broughtBack);
+      assert.strictEqual(detail.messages.at(-1)?.id, id);
       yield* devices.presence(desktopSession, away);
       yield* setTime("10:02:01");
       assert.deepStrictEqual((yield* Queue.take(pushes)).notice, { badge: 1, clearedMailIds: [] });

@@ -79,6 +79,16 @@ export { activeMobileSigningKey, resolveMobileSigningKey } from "../identity/sig
 
 export const mobileSigningKeysStateAtom = mobileSigningKeys.stateAtom;
 
+export function useMobileSigningKeysLoadState() {
+  const result = useAtomValue(mobileSigningKeysStateAtom);
+  if (result.waiting || AsyncResult.isInitial(result)) {
+    return { status: "loading", state: null } as const;
+  }
+  return AsyncResult.isSuccess(result)
+    ? ({ status: "ready", state: result.value } as const)
+    : ({ status: "error", state: null } as const);
+}
+
 export function useMobileSigningKeysState(): MobileSigningKeysState | null {
   const result = useAtomValue(mobileSigningKeysStateAtom);
   return AsyncResult.isSuccess(result) ? result.value : null;

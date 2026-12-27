@@ -21,9 +21,11 @@ import {
   verifyMessageSignature,
 } from "@t3tools/shared/signatureVerify";
 import { encodeSpeechWav } from "@t3tools/shared/speech";
-import { readKey, readSignature } from "openpgp";
+import * as DateTime from "effect/DateTime";
+import { generateKey, readKey, readSignature } from "openpgp";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { generateOpenPgpModule } from "../../scripts/generate-openpgp.mts";
 import { makeMobileOpenPgp, makeMobileOpenPgpCrypto } from "./openPgp";
 
 const nodeCrypto = {
@@ -109,6 +111,7 @@ async function signVectors() {
     }
     expect(globalThis.crypto).toBeUndefined();
     expect(globalThis.ReadableStream).toBeUndefined();
+    expect("openpgp" in globalThis).toBe(false);
     return { pin, fingerprint: key.fingerprint, rosterEntry, messages };
   } finally {
     vi.unstubAllGlobals();
@@ -116,6 +119,70 @@ async function signVectors() {
 }
 
 describe("mobile OpenPGP", () => {
+  it("accepts a signing key created five seconds ahead of the local clock", async () => {
+    const { publicKey } = await generateKey({
+      type: "ecc",
+      curve: "ed25519Legacy",
+      config: { v6Keys: false },
+      subkeys: [],
+      userIDs: [{ name: person, email: "mobile-tester@users.noreply.github.com" }],
+      date: DateTime.toDateUtc(DateTime.add(DateTime.nowUnsafe(), { seconds: 5 })),
+    });
+    const pgp = makeMobileOpenPgp(makeMobileOpenPgpCrypto(nodeCrypto));
+    expect((await inspectPublicKey(publicKey))?.canSign).toBe(true);
+    expect((await pgp.inspectMobilePublicKey(publicKey))?.canSign).toBe(true);
+  });
+
+  it("publishes complete factory files atomically across concurrent builds and rejects changed wrappers", async () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "mobile-pgp-factory-"));
+    const dist = NodePath.join(root, "dist");
+    const output = NodePath.join(root, "output");
+    const source = NodePath.join(dist, "openpgp.min.js");
+    const header = "/*! OpenPGP.js v6.3.3 - test */";
+    const files = ["LICENSE", "index.js", "openpgp.min.js.map", "package.json"];
+    try {
+      NodeFS.mkdirSync(dist);
+      NodeFS.mkdirSync(output);
+      NodeFS.writeFileSync(source, header + "\r\nvar openpgp=function(){return {}}();");
+      NodeFS.writeFileSync(NodePath.join(dist, "openpgp.min.js.map"), "{}");
+      NodeFS.writeFileSync(NodePath.join(root, "LICENSE"), "license");
+      for (const file of files) {
+        const destination = NodePath.join(output, file);
+        NodeFS.writeFileSync(destination, "old");
+        NodeFS.linkSync(destination, NodePath.join(root, "previous-" + file));
+      }
+      await Promise.all(Array.from({ length: 4 }, () => generateOpenPgpModule(output, dist)));
+      for (const file of files) {
+        expect(NodeFS.readFileSync(NodePath.join(root, "previous-" + file), "utf8")).toBe("old");
+        expect(NodeFS.readFileSync(NodePath.join(output, file), "utf8")).not.toBe("old");
+      }
+      expect(NodeFS.readdirSync(output).sort()).toEqual(files);
+      const destination = NodePath.join(output, "index.js");
+      NodeFS.unlinkSync(destination);
+      NodeFS.mkdirSync(destination);
+      await expect(generateOpenPgpModule(output, dist)).rejects.toThrow();
+      expect(NodeFS.readdirSync(output).sort()).toEqual(files);
+      NodeFS.writeFileSync(source, header + "\nwindow.openpgp = {};");
+      await expect(generateOpenPgpModule(output, dist)).rejects.toThrow("Retest");
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("retries factory initialization after a transient failure", async () => {
+    const factory = await import("@t3tools/mobile-openpgp");
+    using create = vi.spyOn(factory, "createMobileOpenPgp").mockImplementationOnce(() => {
+      throw new Error("native startup failed");
+    });
+    const pgp = makeMobileOpenPgp(makeMobileOpenPgpCrypto(nodeCrypto));
+    await expect(pgp.generateMobileSigningKey({ person, github })).rejects.toThrow(
+      "native startup failed",
+    );
+    const key = await pgp.generateMobileSigningKey({ person, github });
+    expect(key.fingerprint).toMatch(/^[0-9A-F]{40}$/);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
   it("signs text, voice, confirmations and roster entries without WebCrypto or streams", async () => {
     const { pin, fingerprint, rosterEntry, messages } = await signVectors();
     const parsed = await inspectPublicKey(pin.publicKey);
@@ -180,7 +247,9 @@ describe("mobile OpenPGP", () => {
     for (const name of ["SHA-1", "SHA-512"]) {
       const expected = NodeCrypto.createHash(name).update(view).digest("hex");
       expect(Buffer.from(await subtle.digest(name, view)).toString("hex")).toBe(expected);
+      expect(Buffer.from(await subtle.digest({ name }, view)).toString("hex")).toBe(expected);
     }
+    await expect(subtle.digest("UNKNOWN", view)).rejects.toThrow("Unsupported");
     expect(mobileOpenPgpCrypto.getRandomValues(view)).toBe(view);
     expect([...bytes]).toEqual([1, 0, 0, 4]);
     await expect(subtle.generateKey()).rejects.toMatchObject({ name: "NotSupportedError" });

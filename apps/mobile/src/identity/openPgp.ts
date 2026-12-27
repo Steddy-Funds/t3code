@@ -34,8 +34,8 @@ export function makeMobileOpenPgpCrypto<Algorithm>(expo: {
       return array;
     },
     subtle: {
-      digest(algorithm, data) {
-        const hash = hashes.get(algorithm);
+      async digest(algorithm, data) {
+        const hash = hashes.get(typeof algorithm === "string" ? algorithm : algorithm.name);
         if (hash === undefined) throw new Error("Unsupported OpenPGP digest.");
         const bytes = ArrayBuffer.isView(data)
           ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
@@ -72,9 +72,14 @@ export interface GeneratedMobileSigningKey extends MobileSigningSecret {
 export function makeMobileOpenPgp(crypto?: MobileOpenPgpCrypto) {
   let openPgp: Promise<typeof import("openpgp")> | undefined;
   function loadOpenPgp() {
-    return (openPgp ??= import("@t3tools/mobile-openpgp").then(async ({ createMobileOpenPgp }) =>
-      createMobileOpenPgp(crypto ?? makeMobileOpenPgpCrypto(await import("expo-crypto"))),
-    ));
+    return (openPgp ??= import("@t3tools/mobile-openpgp")
+      .then(async ({ createMobileOpenPgp }) =>
+        createMobileOpenPgp(crypto ?? makeMobileOpenPgpCrypto(await import("expo-crypto"))),
+      )
+      .catch((error: unknown) => {
+        openPgp = undefined;
+        throw error;
+      }));
   }
 
   async function inspectMobilePublicKey(armoredKey: string): Promise<MobilePublicKey | null> {
@@ -82,7 +87,7 @@ export function makeMobileOpenPgp(crypto?: MobileOpenPgpCrypto) {
     const pgp = await loadOpenPgp();
     const key = await pgp.readKey({ armoredKey }).catch(() => null);
     if (!key || key.isPrivate()) return null;
-    const signingKey = await key.getSigningKey().catch(() => null);
+    const signingKey = await key.getSigningKey(undefined, null).catch(() => null);
     return {
       fingerprint: key.getFingerprint().toUpperCase(),
       keyId: key.getKeyID().toHex().toUpperCase(),

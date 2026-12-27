@@ -43,6 +43,7 @@ const KeyInfo = Schema.Struct({
   publicKey: PublicArmor,
   createdAt: TrimmedNonEmptyString,
   replacedByFingerprint: Schema.optionalKey(Fingerprint),
+  rotationTargetEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
 });
 export type MobileSigningKeyInfo = typeof KeyInfo.Type;
 
@@ -60,6 +61,7 @@ const KeyIndex = Schema.Struct({
   projectKeyOverrides: Schema.Record(Schema.String, Fingerprint),
   pendingProofs: Schema.Array(Proof),
   pendingSecretDeletion: Schema.optionalKey(KeyReference),
+  pendingSecretDeletions: Schema.optionalKey(Schema.Array(KeyReference)),
 });
 type KeyIndex = typeof KeyIndex.Type;
 const decodeProof = Schema.decodeSync(Proof);
@@ -222,7 +224,16 @@ export function resolveMobileSigningKey(
   options: MessageSigner.MessageSignOptions = {},
 ): MessageSigner.ActiveSigningKey {
   try {
-    if (!state.supported) throw new MobileSigningKeyError({ code: "storage" });
+    if (!state.supported) {
+      if (
+        state.keys.length === 0 &&
+        state.defaultFingerprint === null &&
+        Object.keys(state.projectKeyOverrides).length === 0 &&
+        options.fingerprint === undefined
+      )
+        return { is: "unavailable", why: "client" };
+      throw new MobileSigningKeyError({ code: "storage" });
+    }
     const key = selectedKey(state, options);
     if (!key) return { is: "unavailable", why: "no_key" };
     return { is: "available", fingerprint: key.fingerprint, signers: [`github:${key.github}`] };
@@ -262,15 +273,24 @@ function writeIndex(storage: MobileSigningKeyStorage, index: KeyIndex) {
   return storage.writeIndex(json);
 }
 
-async function finishSecretDeletion(storage: MobileSigningKeyStorage, index: KeyIndex) {
-  const { pendingSecretDeletion: key, ...clean } = index;
-  if (!key) return index;
-  if (index.keys.some((item) => item.fingerprint === key.fingerprint)) {
+function keyReference({ fingerprint, requireAuthentication }: KeyRef): KeyRef {
+  return { fingerprint, requireAuthentication };
+}
+
+async function finishSecretDeletions(storage: MobileSigningKeyStorage, index: KeyIndex) {
+  const { pendingSecretDeletion, pendingSecretDeletions, ...clean } = index;
+  if (!pendingSecretDeletion && !pendingSecretDeletions) return index;
+  const removals = pendingSecretDeletion
+    ? [pendingSecretDeletion, ...(pendingSecretDeletions ?? [])]
+    : (pendingSecretDeletions ?? []);
+  if (removals.some((key) => index.keys.some((item) => item.fingerprint === key.fingerprint))) {
     throw new MobileSigningKeyError({ code: "storage" });
   }
-  await Effect.runPromise(
-    storage.secureStorage.removeItem(secretName(key), secretOptions(storage, key)),
-  );
+  for (const key of removals) {
+    await Effect.runPromise(
+      storage.secureStorage.removeItem(secretName(key), secretOptions(storage, key)),
+    );
+  }
   await writeIndex(storage, clean);
   return clean;
 }
@@ -284,10 +304,7 @@ async function installSecret(
 ) {
   const staged = {
     ...index,
-    pendingSecretDeletion: {
-      fingerprint: key.fingerprint,
-      requireAuthentication: key.requireAuthentication,
-    },
+    pendingSecretDeletions: [keyReference(key)],
   };
   await writeIndex(storage, staged);
   try {
@@ -298,7 +315,7 @@ async function installSecret(
       throw new MobileSigningKeyError({ code: "storage" });
     await writeIndex(storage, next);
   } catch (error) {
-    await finishSecretDeletion(storage, staged);
+    await finishSecretDeletions(storage, staged);
     throw error;
   }
 }
@@ -318,6 +335,7 @@ function removeTarget(
   proofs: readonly PendingRosterProof[],
   matches: (proof: PendingRosterProof) => boolean,
   environmentId?: EnvironmentId,
+  retainForRotation = false,
 ) {
   return proofs.flatMap((proof) => {
     if (!matches(proof)) return [proof];
@@ -325,8 +343,23 @@ function removeTarget(
       environmentId === undefined
         ? []
         : proof.targetEnvironmentIds.filter((id) => id !== environmentId);
-    return remaining.length ? [{ ...proof, targetEnvironmentIds: remaining }] : [];
+    return remaining.length || retainForRotation
+      ? [{ ...proof, targetEnvironmentIds: remaining }]
+      : [];
   });
+}
+
+function isPending(proof: PendingRosterProof) {
+  return !proof.rotationFingerprint || proof.targetEnvironmentIds.length > 0;
+}
+
+function rotationTargets(old: MobileSigningKeyInfo, index: KeyIndex) {
+  const targets = new Set(old.rotationTargetEnvironmentIds);
+  for (const proof of index.pendingProofs) {
+    if (proof.rotationFingerprint !== old.fingerprint) continue;
+    for (const id of proof.targetEnvironmentIds) targets.add(id);
+  }
+  return targets;
 }
 
 type OpenPgpDriver = ReturnType<typeof OpenPgp.makeMobileOpenPgp>;
@@ -345,22 +378,17 @@ function assertCanCreate(storage: MobileSigningKeyStorage, requireAuthentication
   }
 }
 
-async function retireKey(
+async function removeKeys(
   storage: MobileSigningKeyStorage,
-  pgp: OpenPgpDriver,
   index: KeyIndex,
-  key: MobileSigningKeyInfo,
+  removed: ReadonlyArray<MobileSigningKeyInfo>,
+  replacement?: MobileSigningKeyInfo,
 ) {
-  const replacement = key.replacedByFingerprint
-    ? findKey(index.keys, key.replacedByFingerprint)
-    : undefined;
-  if (replacement) {
-    await pgp.validateMobileSigningSecret(await signingSecret(storage, replacement));
-  }
-  const keys = index.keys.filter((item) => item.fingerprint !== key.fingerprint);
+  const fingerprints = new Set(removed.map((key) => key.fingerprint));
+  const keys = index.keys.filter((item) => !fingerprints.has(item.fingerprint));
   const projectKeyOverrides = Object.fromEntries(
     Object.entries(index.projectKeyOverrides).flatMap(([project, fp]) =>
-      fp !== key.fingerprint
+      !fingerprints.has(fp)
         ? [[project, fp]]
         : replacement
           ? [[project, replacement.fingerprint]]
@@ -368,7 +396,7 @@ async function retireKey(
     ),
   );
   const defaultFingerprint =
-    index.defaultFingerprint === key.fingerprint
+    index.defaultFingerprint !== null && fingerprints.has(index.defaultFingerprint)
       ? (replacement?.fingerprint ?? visibleKeys({ ...index, keys })[0]?.fingerprint ?? null)
       : index.defaultFingerprint;
   const next = {
@@ -376,13 +404,10 @@ async function retireKey(
     keys,
     defaultFingerprint,
     projectKeyOverrides,
-    pendingSecretDeletion: {
-      fingerprint: key.fingerprint,
-      requireAuthentication: key.requireAuthentication,
-    },
+    pendingSecretDeletions: removed.map(keyReference),
   };
   await writeIndex(storage, next);
-  return finishSecretDeletion(storage, next);
+  return finishSecretDeletions(storage, next);
 }
 
 export function makeMobileSigningKeys(
@@ -412,7 +437,7 @@ export function makeMobileSigningKeys(
           throw new MobileSigningKeyError({ code: "storage" });
         if (json !== null) indexExists = true;
         const stored = json === null ? emptyIndex : decodeIndex(json);
-        const index = await finishSecretDeletion(storage, stored);
+        const index = await finishSecretDeletions(storage, stored);
         if (index !== stored) notify();
         return await operation(index, storage);
       } catch (error) {
@@ -452,7 +477,7 @@ export function makeMobileSigningKeys(
         keys: visibleKeys(index),
         defaultFingerprint: index.defaultFingerprint,
         projectKeyOverrides: index.projectKeyOverrides,
-        pendingProofs: index.pendingProofs,
+        pendingProofs: index.pendingProofs.filter(isPending),
       };
     });
   }
@@ -491,7 +516,27 @@ export function makeMobileSigningKeys(
 
   function deleteLocalKey(fingerprint: string) {
     return mutate(async (index, storage) => {
-      await retireKey(storage, pgp, index, findKey(visibleKeys(index), fingerprint));
+      const old = findKey(visibleKeys(index), fingerprint);
+      const removed = [old];
+      if (old.replacedByFingerprint) removed.push(findKey(index.keys, old.replacedByFingerprint));
+      const pendingProofs = index.pendingProofs.filter(
+        (proof) => proof.rotationFingerprint !== old.fingerprint,
+      );
+      await removeKeys(storage, { ...index, pendingProofs }, removed);
+    });
+  }
+
+  function abandonKeyRotation(fingerprint: string) {
+    return mutate(async (index, storage) => {
+      const old = findKey(visibleKeys(index), fingerprint);
+      const { replacedByFingerprint, rotationTargetEnvironmentIds: _targets, ...restored } = old;
+      if (!replacedByFingerprint) throw new MobileSigningKeyError({ code: "rotation" });
+      const replacement = findKey(index.keys, replacedByFingerprint);
+      const keys = index.keys.map((key) => (key === old ? restored : key));
+      const pendingProofs = index.pendingProofs.filter(
+        (proof) => proof.rotationFingerprint !== old.fingerprint,
+      );
+      await removeKeys(storage, { ...index, keys, pendingProofs }, [replacement]);
     });
   }
 
@@ -521,13 +566,19 @@ export function makeMobileSigningKeys(
     });
   }
 
+  function sign<T>(operation: (index: KeyIndex, storage: MobileSigningKeyStorage) => Promise<T>) {
+    return run((index, storage) => operation(index, storage).catch(mobileSigningFailure)).catch(
+      mobileSigningFailure,
+    );
+  }
+
   function signMessage(
     input: MessageSigner.MessageSignOptions & {
       readonly statement: SignedStatement;
       readonly text: string;
     },
   ): Promise<SignResult> {
-    return run<SignResult>(async (index, storage) => {
+    return sign<SignResult>(async (index, storage) => {
       const { statement, text } = input;
       if (input.environmentId !== undefined && input.environmentId !== statement.to.environmentId) {
         throw new MobileSigningKeyError({ code: "mismatch" });
@@ -550,7 +601,7 @@ export function makeMobileSigningKeys(
       const secret = await signingSecret(storage, key);
       const armored = await pgp.signStatement({ ...secret, statement, text });
       return { is: "signed", armored };
-    }).catch(mobileSigningFailure);
+    });
   }
 
   async function signedEntry(
@@ -564,7 +615,7 @@ export function makeMobileSigningKeys(
   function signRosterEntry(
     input: DesktopSignRosterEntryInput,
   ): Promise<DesktopSignRosterEntryResult> {
-    return run<DesktopSignRosterEntryResult>(async (index, storage) => {
+    return sign<DesktopSignRosterEntryResult>(async (index, storage) => {
       const key = selectedKey(
         { ...index, keys: visibleKeys(index) },
         { fingerprint: input.signingFingerprint },
@@ -583,7 +634,7 @@ export function makeMobileSigningKeys(
         createdAt: input.createdAt ?? DateTime.formatIso(DateTime.nowUnsafe()),
       });
       return { is: "signed", entry };
-    }).catch(mobileSigningFailure);
+    });
   }
 
   function addPendingProof(proof: PendingRosterProof) {
@@ -596,22 +647,34 @@ export function makeMobileSigningKeys(
   }
 
   function removePendingProof(proof: PendingRosterProof, environmentId?: EnvironmentId) {
-    return mutate((index, storage) =>
-      writeIndex(storage, {
+    return mutate((index, storage) => {
+      const armored = armorSignature(proof.entry.armored);
+      const stored = index.pendingProofs.find((item) => item.entry.armored === armored);
+      const rotating = index.keys.find(
+        (key) => key.replacedByFingerprint && key.fingerprint === stored?.rotationFingerprint,
+      );
+      const keys = index.keys.map((key) =>
+        key === rotating
+          ? { ...key, rotationTargetEnvironmentIds: [...rotationTargets(key, index)] }
+          : key,
+      );
+      return writeIndex(storage, {
         ...index,
+        keys,
         pendingProofs: removeTarget(
           index.pendingProofs,
-          (item) => item.entry.armored === proof.entry.armored,
+          (item) => item === stored,
           environmentId,
+          rotating !== undefined,
         ),
-      }),
-    );
+      });
+    });
   }
 
   function listPendingProofs(environmentId?: EnvironmentId) {
     return run(async (index) =>
       environmentId === undefined
-        ? index.pendingProofs
+        ? index.pendingProofs.filter(isPending)
         : index.pendingProofs.filter((proof) => proof.targetEnvironmentIds.includes(environmentId)),
     );
   }
@@ -621,8 +684,22 @@ export function makeMobileSigningKeys(
       const old = findKey(visibleKeys(index), input.fingerprint);
       if (old.replacedByFingerprint) {
         const replacement = findKey(index.keys, old.replacedByFingerprint);
-        const proofs = index.pendingProofs.filter(
-          (item) => item.rotationFingerprint === old.fingerprint,
+        const targets = rotationTargets(old, index);
+        const added = [...new Set(input.targetEnvironmentIds)].filter((id) => !targets.has(id));
+        const rotationTargetEnvironmentIds = [...targets, ...added];
+        const pendingProofs = index.pendingProofs.map((proof) =>
+          proof.rotationFingerprint === old.fingerprint
+            ? { ...proof, targetEnvironmentIds: [...proof.targetEnvironmentIds, ...added] }
+            : proof,
+        );
+        if (added.length || old.rotationTargetEnvironmentIds?.length !== targets.size) {
+          const keys = index.keys.map((key) =>
+            key === old ? { ...old, rotationTargetEnvironmentIds } : key,
+          );
+          await writeIndex(storage, { ...index, keys, pendingProofs });
+        }
+        const proofs = pendingProofs.filter(
+          (item) => item.rotationFingerprint === old.fingerprint && isPending(item),
         );
         return { replacement, proofs };
       }
@@ -637,9 +714,12 @@ export function makeMobileSigningKeys(
       const generated = await pgp.generateMobileSigningKey(old);
       const replacement = publicKeyInfo(generated, requireAuthentication);
       const secret = await signingSecret(storage, old);
+      const aliases = rosterKey?.github ?? [];
       const common = {
         person: rosterKey?.person ?? old.person,
-        github: rosterKey?.github.length ? rosterKey.github : [old.github],
+        github: aliases.some((alias) => alias.toLowerCase() === old.github.toLowerCase())
+          ? aliases
+          : [...aliases, old.github],
         role: "person" as const,
         signedBy: old.fingerprint,
       };
@@ -659,13 +739,16 @@ export function makeMobileSigningKeys(
         publicKey: old.publicKey,
         createdAt: DateTime.formatIso(DateTime.makeUnsafe(addAt + 1)),
       });
+      const rotationTargetEnvironmentIds = [...new Set(input.targetEnvironmentIds)];
       const proofs = [add, remove].map((entry) => ({
         entry,
-        targetEnvironmentIds: [...new Set(input.targetEnvironmentIds)],
+        targetEnvironmentIds: rotationTargetEnvironmentIds,
         rotationFingerprint: old.fingerprint,
       }));
       const keys = index.keys.map((key) =>
-        key === old ? { ...key, replacedByFingerprint: replacement.fingerprint } : key,
+        key === old
+          ? { ...key, replacedByFingerprint: replacement.fingerprint, rotationTargetEnvironmentIds }
+          : key,
       );
       await installSecret(storage, index, replacement, generated.privateKey, {
         ...index,
@@ -676,19 +759,33 @@ export function makeMobileSigningKeys(
     });
   }
 
+  async function promoteReplacement(
+    storage: MobileSigningKeyStorage,
+    index: KeyIndex,
+    old: MobileSigningKeyInfo,
+    environmentId?: EnvironmentId,
+  ) {
+    if (!old.replacedByFingerprint) throw new MobileSigningKeyError({ code: "rotation" });
+    const replacement = findKey(index.keys, old.replacedByFingerprint);
+    await pgp.validateMobileSigningSecret(await signingSecret(storage, replacement));
+    const pendingProofs = removeTarget(
+      index.pendingProofs,
+      (proof) =>
+        proof.rotationFingerprint === old.fingerprint &&
+        (environmentId !== undefined || !isPending(proof)),
+      environmentId,
+    );
+    return removeKeys(storage, { ...index, pendingProofs }, [old], replacement);
+  }
+
   function completeKeyRotation(fingerprint: string, environmentId?: EnvironmentId) {
     return mutate(async (index, storage) => {
-      const old = findKey(visibleKeys(index), fingerprint);
-      if (!old.replacedByFingerprint) throw new MobileSigningKeyError({ code: "rotation" });
-      const pendingProofs =
-        environmentId === undefined
-          ? index.pendingProofs
-          : removeTarget(
-              index.pendingProofs,
-              (proof) => proof.rotationFingerprint === old.fingerprint,
-              environmentId,
-            );
-      await retireKey(storage, pgp, { ...index, pendingProofs }, old);
+      await promoteReplacement(
+        storage,
+        index,
+        findKey(visibleKeys(index), fingerprint),
+        environmentId,
+      );
     });
   }
 
@@ -701,12 +798,7 @@ export function makeMobileSigningKeys(
       let next = index;
       for (const old of visibleKeys(index)) {
         if (!old.replacedByFingerprint) continue;
-        const targeted = index.pendingProofs.some(
-          (proof) =>
-            proof.rotationFingerprint === old.fingerprint &&
-            proof.targetEnvironmentIds.includes(environmentId),
-        );
-        if (!targeted) continue;
+        if (!rotationTargets(old, index).has(environmentId)) continue;
         const replacement = findKey(index.keys, old.replacedByFingerprint);
         const removed = roster.keys.some(
           (item) =>
@@ -720,12 +812,7 @@ export function makeMobileSigningKeys(
             item.github.some((handle) => handle.toLowerCase() === replacement.github.toLowerCase()),
         );
         if (!removed || !trusted) continue;
-        const pendingProofs = removeTarget(
-          next.pendingProofs,
-          (proof) => proof.rotationFingerprint === old.fingerprint,
-          environmentId,
-        );
-        next = await retireKey(storage, pgp, { ...next, pendingProofs }, old);
+        next = await promoteReplacement(storage, next, old, environmentId);
         completed.push(old.fingerprint);
       }
       return completed;
@@ -758,6 +845,7 @@ export function makeMobileSigningKeys(
     signMessage,
     signRosterEntry,
     startKeyRotation,
+    abandonKeyRotation,
     completeKeyRotation,
     reconcileRotationWithRoster,
     addPendingProof,

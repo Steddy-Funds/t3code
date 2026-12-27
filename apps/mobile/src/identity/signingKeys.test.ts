@@ -111,7 +111,7 @@ function device() {
       if (
         disk.failActivation &&
         json.includes('"publicKey"') &&
-        !json.includes('"pendingSecretDeletion"')
+        !json.includes('"pendingSecretDeletions"')
       ) {
         throw new Error("disk full");
       }
@@ -286,12 +286,33 @@ describe("mobile signing keys", () => {
     disk.deleteError = true;
     await expect(keys.createKey(identity)).rejects.toMatchObject({ code: "storage" });
     expect(secrets.size).toBe(1);
-    expect(disk.index).toContain("pendingSecretDeletion");
+    const { pendingSecretDeletions, ...previous } = JSON.parse(disk.index!);
+    expect(pendingSecretDeletions).toHaveLength(1);
+    disk.index = JSON.stringify({ ...previous, pendingSecretDeletion: pendingSecretDeletions[0] });
     disk.failActivation = false;
     disk.deleteError = false;
     expect((await restart().getKeysState()).keys).toEqual([]);
     expect(secrets.size).toBe(0);
     expect(disk.index).not.toContain("pendingSecretDeletion");
+  });
+
+  it("keeps unsigned sending on unsupported devices only when no key is configured or requested", async () => {
+    const { keys, disk } = device();
+    disk.available = false;
+    const empty = await keys.getKeysState();
+    expect(resolveMobileSigningKey(empty)).toEqual({ is: "unavailable", why: "client" });
+    const fingerprint = "A".repeat(40);
+    expect(resolveMobileSigningKey(empty, { fingerprint }).is).toBe("failed");
+    expect(resolveMobileSigningKey({ ...empty, defaultFingerprint: fingerprint }).is).toBe(
+      "failed",
+    );
+    expect(
+      resolveMobileSigningKey({ ...empty, projectKeyOverrides: { [projectId]: fingerprint } }).is,
+    ).toBe("failed");
+    disk.available = true;
+    await keys.createKey(identity);
+    disk.available = false;
+    expect(resolveMobileSigningKey(await keys.getKeysState()).is).toBe("failed");
   });
 
   it.effect("reserves no_key for an empty index and fails closed after key selection", () =>
@@ -317,7 +338,7 @@ describe("mobile signing keys", () => {
       for (const reason of ["cancelled", "locked", secret]) {
         disk.secretError = new Error(reason);
         const result = yield* sign();
-        expect(result.is).toBe("failed");
+        expect(result).toMatchObject({ is: "failed", message: expect.stringContaining("Unlock") });
         expect(JSON.stringify(result).includes("PRIVATE KEY")).toBe(false);
       }
       disk.secretError = null;
@@ -328,7 +349,10 @@ describe("mobile signing keys", () => {
       expect((yield* sign()).is).toBe("failed");
       secrets.set(stored, secret);
       disk.failSigning = true;
-      expect((yield* sign()).is).toBe("failed");
+      expect(yield* sign()).toMatchObject({
+        is: "failed",
+        message: expect.stringContaining("Unlock"),
+      });
       disk.failSigning = false;
       expect(
         (yield* signer.sign({ ...payload, signers: ["github:tester", "github:other"] }, "hello"))
@@ -360,6 +384,174 @@ describe("mobile signing keys", () => {
       expect((yield* resolve()).is).toBe("failed");
     }),
   );
+
+  it("deletes both secrets and pending proofs without promoting a rotating key", async () => {
+    const { keys, secrets, calls, restart } = device();
+    const old = await keys.createKey(identity);
+    await keys.setProjectKeyOverride({
+      environmentId: home,
+      projectId,
+      fingerprint: old.fingerprint,
+    });
+    await keys.startKeyRotation({ fingerprint: old.fingerprint, targetEnvironmentIds: [home] });
+    calls.length = 0;
+    await keys.deleteLocalKey(old.fingerprint);
+    expect(await restart().getKeysState()).toMatchObject({
+      keys: [],
+      projectKeyOverrides: {},
+      defaultFingerprint: null,
+      pendingProofs: [],
+    });
+    expect(calls.map((call) => call.operation)).toEqual(["delete", "delete"]);
+    expect(secrets.size).toBe(0);
+  });
+
+  it("allows a fresh key for the same account after removing two invalidated rotation secrets", async () => {
+    const { keys, disk, secrets, calls } = device();
+    const old = await keys.createKey(identity);
+    await keys.startKeyRotation({ fingerprint: old.fingerprint, targetEnvironmentIds: [home] });
+    disk.returnNull = true;
+    calls.length = 0;
+    await keys.deleteLocalKey(old.fingerprint);
+    expect(calls.some((call) => call.operation === "read")).toBe(false);
+    expect(secrets.size).toBe(0);
+    disk.returnNull = false;
+    expect((await keys.createKey(identity)).fingerprint).not.toBe(old.fingerprint);
+  });
+
+  it("abandons rotation without unlocking either key and keeps the old key and its settings", async () => {
+    const { keys, disk, calls, secrets, secretId, restart } = device();
+    const old = await keys.createKey(identity);
+    const oldId = secretId(old);
+    await keys.setProjectKeyOverride({ projectId, fingerprint: old.fingerprint });
+    const { replacement } = await keys.startKeyRotation({
+      fingerprint: old.fingerprint,
+      targetEnvironmentIds: [home, remote],
+    });
+    const newId = secretId(replacement);
+    disk.returnNull = true;
+    calls.length = 0;
+    await restart().abandonKeyRotation(old.fingerprint);
+    expect(calls).toEqual([expect.objectContaining({ operation: "delete", key: newId })]);
+    expect([...secrets.keys()]).toEqual([oldId]);
+    expect(await keys.getKeysState()).toMatchObject({
+      defaultFingerprint: old.fingerprint,
+      projectKeyOverrides: { [projectId]: old.fingerprint },
+      pendingProofs: [],
+    });
+    expect((await keys.getKeysState()).keys).toEqual([old]);
+  });
+
+  it("recovers both pending deletions after an interrupted local removal", async () => {
+    const { keys, disk, secrets, restart } = device();
+    const old = await keys.createKey(identity);
+    await keys.startKeyRotation({ fingerprint: old.fingerprint, targetEnvironmentIds: [home] });
+    disk.deleteError = true;
+    await expect(keys.deleteLocalKey(old.fingerprint)).rejects.toMatchObject({ code: "storage" });
+    expect(JSON.parse(disk.index!).pendingSecretDeletions).toHaveLength(2);
+    disk.deleteError = false;
+    expect((await restart().getKeysState()).keys).toEqual([]);
+    expect(secrets.size).toBe(0);
+    expect(disk.index).not.toContain("pendingSecretDeletion");
+  });
+
+  it("reconciles an acknowledged rotation after both delivery proofs have been cleared", async () => {
+    const { keys, restart } = device();
+    const old = await keys.createKey(identity);
+    const { replacement, proofs } = await keys.startKeyRotation({
+      fingerprint: old.fingerprint,
+      targetEnvironmentIds: [home],
+    });
+    const { snapshot } = await validateRosterAdmission(
+      [pin(old)],
+      proofs.map((proof) => proof.entry),
+    );
+    for (const proof of proofs) await keys.removePendingProof(proof, home);
+    expect(await keys.listPendingProofs()).toEqual([]);
+    expect(await restart().reconcileRotationWithRoster(home, snapshot)).toEqual([old.fingerprint]);
+    expect((await keys.getKeysState()).keys).toEqual([replacement]);
+  });
+
+  it("merges new rotation targets into both proofs and retains acknowledged hosts across restarts", async () => {
+    const { keys, restart } = device();
+    const old = await keys.createKey(identity);
+    const input = { fingerprint: old.fingerprint, targetEnvironmentIds: [home] };
+    const first = await keys.startKeyRotation(input);
+    const resumed = await restart().startKeyRotation({
+      ...input,
+      targetEnvironmentIds: [remote, home],
+    });
+    expect(resumed.replacement).toEqual(first.replacement);
+    expect(resumed.proofs).toEqual(
+      first.proofs.map((proof) => ({ ...proof, targetEnvironmentIds: [home, remote] })),
+    );
+    expect(await keys.listPendingProofs(remote)).toEqual(resumed.proofs);
+    expect((await keys.getKeysState()).keys[0]?.rotationTargetEnvironmentIds).toEqual([
+      home,
+      remote,
+    ]);
+    for (const proof of resumed.proofs) await keys.removePendingProof(proof, home);
+    const { snapshot } = await validateRosterAdmission(
+      [pin(old)],
+      resumed.proofs.map((proof) => proof.entry),
+    );
+    expect(await restart().reconcileRotationWithRoster(home, snapshot)).toEqual([old.fingerprint]);
+    expect(await keys.listPendingProofs(remote)).toHaveLength(2);
+  });
+
+  it("reuses already delivered authorizations for a new host without requiring another unlock", async () => {
+    const { keys, disk, restart } = device();
+    const old = await keys.createKey(identity);
+    const input = { fingerprint: old.fingerprint, targetEnvironmentIds: [home] };
+    const { proofs } = await keys.startKeyRotation(input);
+    for (const proof of proofs) await keys.removePendingProof(proof, home);
+    expect((await keys.getKeysState()).pendingProofs).toEqual([]);
+    disk.returnNull = true;
+    const resumed = await restart().startKeyRotation({
+      ...input,
+      targetEnvironmentIds: [home, remote],
+    });
+    expect(resumed.proofs).toEqual(
+      proofs.map((proof) => ({ ...proof, targetEnvironmentIds: [remote] })),
+    );
+    expect(await keys.listPendingProofs(home)).toEqual([]);
+    expect(await keys.listPendingProofs(remote)).toEqual(resumed.proofs);
+  });
+
+  it("keeps legacy rotation targets when acknowledging the last pending delivery", async () => {
+    const { keys, disk, restart } = device();
+    const old = await keys.createKey(identity);
+    const { proofs } = await keys.startKeyRotation({
+      fingerprint: old.fingerprint,
+      targetEnvironmentIds: [home],
+    });
+    const legacy = JSON.parse(disk.index!);
+    delete legacy.keys[0].rotationTargetEnvironmentIds;
+    disk.index = JSON.stringify(legacy);
+    const recovered = restart();
+    for (const proof of proofs) await recovered.removePendingProof(proof, home);
+    const { snapshot } = await validateRosterAdmission(
+      [pin(old)],
+      proofs.map((proof) => proof.entry),
+    );
+    expect(await restart().reconcileRotationWithRoster(home, snapshot)).toEqual([old.fingerprint]);
+  });
+
+  it("includes the local handle alongside a host's other aliases on rotation", async () => {
+    const { keys } = device();
+    const old = await keys.createKey(identity);
+    const { snapshot: roster } = await computeRosterFromLog([{ ...pin(old), github: ["alias"] }]);
+    const { proofs } = await keys.startKeyRotation({
+      fingerprint: old.fingerprint,
+      roster,
+      targetEnvironmentIds: [home],
+    });
+    expect(proofs.map((proof) => proof.entry.github)).toEqual([
+      ["alias", old.github],
+      ["alias", old.github],
+    ]);
+  });
+
   it("persists old-key authorizations before switching, resumes without generating another key and retries offline targets", async () => {
     const { keys, secrets, secretId, writes, restart, disk } = device();
     const old = await keys.createKey(identity);
@@ -381,7 +573,13 @@ describe("mobile signing keys", () => {
     const recovered = restart();
     expect(await recovered.startKeyRotation(rotation)).toEqual({ replacement, proofs });
     const pending = await recovered.getKeysState();
-    expect(pending.keys).toEqual([{ ...old, replacedByFingerprint: replacement.fingerprint }]);
+    expect(pending.keys).toEqual([
+      {
+        ...old,
+        replacedByFingerprint: replacement.fingerprint,
+        rotationTargetEnvironmentIds: [home, remote],
+      },
+    ]);
     expect(pending.pendingProofs).toEqual(proofs);
     expect(resolveMobileSigningKey(pending, { fingerprint: replacement.fingerprint }).is).toBe(
       "failed",
@@ -485,7 +683,7 @@ describe("mobile signing keys", () => {
   });
 
   it("queues only public signed roster entries and acknowledges each destination independently", async () => {
-    const { keys, restart, secrets, secretId, writes } = device();
+    const { keys, restart, secrets, secretId, writes, disk } = device();
     const one = await keys.createKey(identity);
     const two = await keys.createKey(other);
     const input = {
@@ -504,7 +702,10 @@ describe("mobile signing keys", () => {
     await keys.addPendingProof({ entry, targetEnvironmentIds: [home, remote] });
     const pending = await restart().listPendingProofs();
     expect(pending).toEqual([{ entry, targetEnvironmentIds: [home, remote] }]);
-    await keys.removePendingProof(pending[0]!, home);
+    await keys.removePendingProof(
+      { ...pending[0]!, entry: { ...entry, armored: entry.armored.replaceAll("\n", "\r\n") } },
+      home,
+    );
     expect(await restart().listPendingProofs()).toEqual([
       { entry, targetEnvironmentIds: [remote] },
     ]);
@@ -517,5 +718,10 @@ describe("mobile signing keys", () => {
       }),
     ).rejects.toMatchObject({ code: "storage" });
     expect(writes.some((value) => value.includes("PRIVATE KEY"))).toBe(false);
+    disk.secretError = new Error("cancelled");
+    expect(await keys.signRosterEntry(input)).toMatchObject({
+      is: "failed",
+      message: expect.stringContaining("Unlock"),
+    });
   });
 });

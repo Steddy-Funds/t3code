@@ -1568,6 +1568,7 @@ function previewQuotes(
             state: quote.found,
             source: quote.source,
             author: quote.author,
+            ...(quote.clientSurface === undefined ? {} : { clientSurface: quote.clientSurface }),
             ...(quote.signer === undefined ? {} : { signer: quote.signer }),
             ...(quote.removedKey === undefined ? {} : { removedKey: quote.removedKey }),
             sentAt: quote.sentAt,
@@ -1760,6 +1761,7 @@ function timelineItem(input: {
     createdBy:
       message === undefined ? null : idleCompactionOf(message) ? "system" : message.createdBy,
     creationSource: message?.creationSource ?? null,
+    ...(message?.clientSurface === undefined ? {} : { clientSurface: message.clientSurface }),
     ...(message?.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
     type: input.row.item.type,
     ...(operation === undefined ? {} : { fileOperation: operation }),

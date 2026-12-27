@@ -796,6 +796,7 @@ describe("quote context projection (A7)", () => {
             },
             signature: validSignature,
             sentAt: "2026-12-25T19:32:15.747Z",
+            clientSurface: "mobile",
             signedAt: "2026-12-25T19:32:15.747Z",
             answers: [
               { messageId: "ans-1" as never, text: "Deploy?", covered: true, hashMatches: true },
@@ -826,6 +827,7 @@ describe("quote context projection (A7)", () => {
     });
 
     expect(projected).toContain("proof: signed by Test User (GitHub octocat)");
+    expect(projected).toContain("sentAt: 2026-12-25T19:32:15.747Z\nsentFrom: mobile");
     expect(projected).toContain("not checked: domain:example.test");
     expect(projected).toContain("later messages from signer in that thread: 2 signed, 1 unsigned");
     expect(projected).toContain("status: withdrawn at 2026-12-25T19:40:00.000Z");

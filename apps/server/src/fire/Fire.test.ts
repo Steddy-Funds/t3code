@@ -111,7 +111,12 @@ it.effect(
                   deliveryId: delivery.id,
                   note: target.note,
                 },
-                quote: { text: input.text, sentAt: input.firedAt, focus: target.focus },
+                quote: {
+                  text: input.text,
+                  sentAt: input.firedAt,
+                  clientSurface: "mobile",
+                  focus: target.focus,
+                },
               },
             ],
           },

@@ -220,6 +220,9 @@ const fallbackAnnotations = (
   quote: Extract<Quote, { readonly found: "original" | "carried" }>,
 ): ReadonlyArray<string> => {
   const lines: string[] = [];
+  if (quote.clientSurface !== undefined) {
+    lines.push(`Sent from: ${stripControls(quote.clientSurface)}`);
+  }
   if (quote.focus !== undefined) {
     lines.push(`Focus: ${stripControls(quote.focus)}`);
   }
@@ -1103,6 +1106,9 @@ const make = Effect.gen(function* () {
             ? {}
             : { senderThreadId: input.message.senderThreadId }),
         },
+        ...(input.message.clientSurface === undefined
+          ? {}
+          : { clientSurface: input.message.clientSurface }),
         ...(signer === undefined ? {} : { signer }),
         ...(removedKey === undefined ? {} : { removedKey }),
         sentAt,
@@ -1214,6 +1220,7 @@ const make = Effect.gen(function* () {
         source: rest.source,
         text: rest.text,
         author: rest.author,
+        ...(rest.clientSurface === undefined ? {} : { clientSurface: rest.clientSurface }),
         laterFromSigner: rest.laterFromSigner,
         ...(rest.chips === undefined ? {} : { chips: rest.chips }),
       };
@@ -1938,6 +1945,9 @@ const make = Effect.gen(function* () {
               ? {}
               : { senderThreadId: foundItem.senderThreadId }),
           },
+          ...(foundItem.clientSurface === undefined
+            ? {}
+            : { clientSurface: foundItem.clientSurface }),
           ...(removedKey === undefined ? {} : { removedKey }),
           sentAt: foundItem.sentAt ?? parsed.statement.sent ?? parsed.statement.date,
           signedAt: parsed.statement.date,
@@ -1971,6 +1981,9 @@ const make = Effect.gen(function* () {
               ? {}
               : { senderThreadId: foundItem.senderThreadId }),
           },
+          ...(foundItem.clientSurface === undefined
+            ? {}
+            : { clientSurface: foundItem.clientSurface }),
           ...(signer === undefined ? {} : { signer }),
           sentAt: foundItem.sentAt ?? parsed.statement.sent ?? parsed.statement.date,
           signedAt: parsed.statement.date,
@@ -2000,6 +2013,7 @@ const make = Effect.gen(function* () {
           ? {}
           : { senderThreadId: foundItem.senderThreadId }),
       },
+      ...(foundItem.clientSurface === undefined ? {} : { clientSurface: foundItem.clientSurface }),
       sentAt: foundItem.sentAt ?? foundItem.updatedAt,
       attestedBy: input.environmentId,
       ...(input.focus === undefined ? {} : { focus: input.focus }),
@@ -2085,6 +2099,7 @@ const make = Effect.gen(function* () {
       const answers = resolveAnswersFromBlock(block, localEnvId, options.caller?.peerAnswers);
       const chips = chipsFromCarriedBlock(block, peerMeta?.chips);
       const author = peerMeta?.author ?? { createdBy: "user" as const };
+      const peerClientSurface = peerMeta?.clientSurface;
       const laterFromSigner = peerMeta?.laterFromSigner ?? { signed: 0, unsigned: 0 };
       if (checked?.verdict.is === "unknown_key") {
         const overridden = yield* overrideOf(source);
@@ -2093,6 +2108,7 @@ const make = Effect.gen(function* () {
           source,
           text: block.words,
           author,
+          ...(peerClientSurface === undefined ? {} : { clientSurface: peerClientSurface }),
           attestedBy: options.attestedBy,
           ...(answers.length > 0
             ? {
@@ -2119,6 +2135,7 @@ const make = Effect.gen(function* () {
           source,
           text: block.words,
           author,
+          ...(peerClientSurface === undefined ? {} : { clientSurface: peerClientSurface }),
           ...(removedKey === undefined ? {} : { removedKey }),
           sentAt: block.statement.sent ?? block.statement.date,
           signedAt: block.statement.date,
@@ -2139,6 +2156,7 @@ const make = Effect.gen(function* () {
           source,
           text: block.words,
           author,
+          ...(peerClientSurface === undefined ? {} : { clientSurface: peerClientSurface }),
           ...(signer === undefined ? {} : { signer }),
           sentAt: block.statement.sent ?? block.statement.date,
           signedAt: block.statement.date,
@@ -2194,6 +2212,7 @@ const make = Effect.gen(function* () {
 
     const checked = externalUntrusted ? checkedForExternal : yield* checkBlockLocally(block);
     const carriedAuthor = peerMeta?.author ?? { createdBy: "user" as const };
+    const carriedClientSurface = peerMeta?.clientSurface;
     const carriedLater = peerMeta?.laterFromSigner ?? { signed: 0, unsigned: 0 };
     if (
       checked !== undefined &&
@@ -2210,6 +2229,7 @@ const make = Effect.gen(function* () {
         source,
         text: block.words,
         author: carriedAuthor,
+        ...(carriedClientSurface === undefined ? {} : { clientSurface: carriedClientSurface }),
         ...(removedKey === undefined ? {} : { removedKey }),
         sentAt: block.statement.sent ?? block.statement.date,
         signedAt: block.statement.date,
@@ -2232,6 +2252,7 @@ const make = Effect.gen(function* () {
         source,
         text: block.words,
         author: carriedAuthor,
+        ...(carriedClientSurface === undefined ? {} : { clientSurface: carriedClientSurface }),
         ...(signer === undefined ? {} : { signer }),
         sentAt: block.statement.sent ?? block.statement.date,
         signedAt: block.statement.date,
@@ -2497,6 +2518,7 @@ const make = Effect.gen(function* () {
         source: item.source,
         text: item.text,
         author: item.author,
+        ...(item.clientSurface === undefined ? {} : { clientSurface: item.clientSurface }),
         sentAt: item.sentAt,
         attestedBy,
         ...(item.answers !== undefined && item.answers.length > 0

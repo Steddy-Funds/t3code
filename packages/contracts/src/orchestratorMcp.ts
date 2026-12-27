@@ -5,9 +5,11 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { ThreadPriority } from "./threadTags.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
+  ClientSurface,
   ContextTransferId,
   EnvironmentId,
   ForwardCompatibleArray,
+  ForwardCompatibleOptional,
   GitRefName,
   IsoDateTime,
   MessageId,
@@ -757,6 +759,7 @@ const QuotePreview = Schema.Struct({
   state: Schema.Literals(["original", "carried", "not_found"]),
   source: Schema.optional(MessageRef),
   author: Schema.optional(Quoted.fields.author),
+  clientSurface: ForwardCompatibleOptional(ClientSurface),
   signer: Schema.optional(QuotedSigner),
   removedKey: Schema.optional(QuotedRemovedKey),
   sentAt: Schema.optional(IsoDateTime),
@@ -782,6 +785,7 @@ export const OrchestratorMcpThreadTimelineItem = Schema.Struct({
   messageId: Schema.NullOr(MessageId),
   createdBy: Schema.NullOr(OrchestrationV2Actor),
   creationSource: Schema.NullOr(OrchestrationV2CreationSource),
+  clientSurface: ForwardCompatibleOptional(ClientSurface),
   senderThreadId: Schema.optional(ThreadId),
   type: Schema.String,
   fileOperation: Schema.optional(OrchestrationV2FileOperation),

@@ -134,9 +134,14 @@ const errors = {
   missing: "The requested signing key was not found on this device.",
   mismatch: "The signing key does not match the claimed signer.",
   signing: "Could not sign with this key. Unlock the device and try again.",
+  locked: "Unlock the device to sign this message.",
+  cancelled: "Signing was canceled.",
   roster: "Could not verify the roster key.",
   rotation: "Could not recover the pending key rotation.",
 } as const;
+
+export const MOBILE_SIGNING_LOCKED_MESSAGE = errors.locked;
+export const MOBILE_SIGNING_CANCELLED_MESSAGE = errors.cancelled;
 
 export class MobileSigningKeyError extends Schema.TaggedError<MobileSigningKeyError>()(
   "MobileSigningKeyError",
@@ -149,10 +154,45 @@ export class MobileSigningKeyError extends Schema.TaggedError<MobileSigningKeyEr
 
 const isMobileSigningKeyError = Schema.is(MobileSigningKeyError);
 
+function nativeSigningMessage(value: unknown) {
+  if (value === -25308 || value === "-25308") return errors.locked;
+  if (value === -128 || value === "-128") return errors.cancelled;
+  if (typeof value !== "string") return undefined;
+  if (
+    /\b(?:errSecUserCanceled|user cancel(?:l)?ed the (?:operation|authentication))\b/i.test(value)
+  ) {
+    return errors.cancelled;
+  }
+  if (
+    /\b(?:errSecInteractionNotAllowed|user interaction is not allowed|UserNotAuthenticatedException|(?:device|keystore) is locked)\b/i.test(
+      value,
+    ) ||
+    /cannot display biometric prompt when the app is not in the foreground/i.test(value)
+  ) {
+    return errors.locked;
+  }
+  return undefined;
+}
+
+function signingFailureMessage(error: unknown): string {
+  const seen = new Set<object>();
+  let nativeMessage: string | undefined;
+  while (typeof error === "object" && error !== null && !seen.has(error)) {
+    if (isMobileSigningKeyError(error)) return errors[error.code];
+    seen.add(error);
+    nativeMessage ??=
+      nativeSigningMessage("code" in error ? error.code : undefined) ??
+      nativeSigningMessage("name" in error ? error.name : undefined) ??
+      nativeSigningMessage("message" in error ? error.message : undefined);
+    error = "cause" in error ? error.cause : undefined;
+  }
+  return nativeMessage ?? nativeSigningMessage(error) ?? errors.signing;
+}
+
 export function mobileSigningFailure(error: unknown) {
   return {
     is: "failed" as const,
-    message: isMobileSigningKeyError(error) ? errors[error.code] : errors.signing,
+    message: signingFailureMessage(error),
   };
 }
 

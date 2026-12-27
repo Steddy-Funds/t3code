@@ -147,6 +147,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
     <>
       <SettingsRow
         title={member.environmentLabel ?? gt`Environment`}
+        descriptionInline
         description={member.workspaceRoot}
         control={
           <Button
@@ -184,6 +185,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
                 ) : null}
               </span>
             }
+            descriptionInline
             description={
               <code className="block max-w-full truncate font-mono">
                 {trackedFolderDisplayPath(folder.path, member.workspaceRoot)}
@@ -223,6 +225,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
               </Badge>
             </span>
           }
+          descriptionInline
           description={
             <code className="block max-w-full truncate font-mono">
               {trackedFolderDisplayPath(folder.path, member.workspaceRoot)}

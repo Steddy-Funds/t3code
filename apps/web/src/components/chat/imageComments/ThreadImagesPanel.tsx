@@ -190,7 +190,7 @@ export function ThreadImagesPanel() {
         <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-muted-foreground">
           <ImageIcon className="size-6" aria-hidden="true" />
           <p>
-            <T>No image comments yet. Open an image in this thread and click on it to pin one.</T>
+            <T>No image comments yet.</T>
           </p>
         </div>
       ) : (

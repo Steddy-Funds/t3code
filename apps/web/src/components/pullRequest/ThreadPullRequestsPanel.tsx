@@ -696,12 +696,6 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
         <p className="text-sm font-medium">
           <T>No linked pull requests</T>
         </p>
-        <p className="max-w-60 text-xs text-muted-foreground">
-          <T>
-            Pull requests the agent opens from this thread land here. Link one yourself from a URL
-            or a number.
-          </T>
-        </p>
         <Button size="sm" variant="outline" onClick={openLinkDialog}>
           <PlusIcon className="size-3.5" />
           <T>Link pull request</T>

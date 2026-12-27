@@ -82,6 +82,7 @@ export function DatabaseStorageNotice({
     <SettingsSection id="storage-database" title={gt`Database`}>
       <SettingsRow
         title={gt`Reclaim freed database space`}
+        descriptionInline
         description={
           visible.every((recommendation) => recommendation.reclaimable)
             ? gt`These databases still hold space freed by history cleanup.`
@@ -110,6 +111,7 @@ export function DatabaseStorageNotice({
           <SettingsRow
             key={environmentId}
             title={gt`${{ amount: formatGiB(status.reclaimableBytes) }} on ${{ environment: label }}`}
+            descriptionInline
             description={<code className="select-text break-all">{status.compactCommand}</code>}
             control={
               <div className="flex flex-wrap items-center gap-1.5">
@@ -177,6 +179,7 @@ function ReclaimRow({
   return (
     <SettingsRow
       title={gt`${{ amount }} on ${{ environment: label }}`}
+      descriptionInline
       description={
         status.reclaimFailure === undefined
           ? gt`Restarts T3 Code there. It will be offline for about ${{ minutes }} min.`

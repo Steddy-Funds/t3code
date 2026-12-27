@@ -338,6 +338,20 @@ async function fillTitleAndPrompt() {
 }
 
 describe("ScheduledTasksSettings", () => {
+  it("shows why the linked task is missing and still lets you use a template", async () => {
+    setup();
+    state.tasks = [];
+    await using screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await expect.element(screen.getByText("Task unavailable")).toBeVisible();
+    await expect.element(screen.getByText(/This task was deleted/)).toBeVisible();
+    await expect.element(screen.getByText("No scheduled tasks yet")).toBeVisible();
+    await expect.element(screen.getByText("How a run works")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Use template" }).first().click();
+    await expect
+      .element(page.getByRole("dialog").getByRole("textbox", { name: "Name" }))
+      .not.toHaveValue("");
+  });
+
   it("only deletes a scheduled task after confirmation, including after cancelling", async () => {
     setup();
     await using screen = await render(

@@ -1,15 +1,8 @@
 import { Atom } from "effect/reactivity";
-import {
-  NAVIGATION_TAB_ORDER,
-  navigationCustomizationAvailable,
-  resolveNavigationTabOrder,
-  type NavigationTab,
-} from "./navigation-tab-order";
+import { resolveNavigationTabOrder, type NavigationTab } from "./navigation-tab-order";
 
 export function resolveWorkspaceTabOrder(saved: readonly unknown[] | undefined) {
-  return navigationCustomizationAvailable()
-    ? resolveNavigationTabOrder(saved)
-    : NAVIGATION_TAB_ORDER;
+  return resolveNavigationTabOrder(saved);
 }
 
 export type WorkspaceTab = NavigationTab;

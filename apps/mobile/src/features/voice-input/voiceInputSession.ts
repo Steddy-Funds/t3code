@@ -395,6 +395,14 @@ export class VoiceInputSession {
     return this.queueSend(this.ownerKey, send, onLeft);
   }
 
+  hasPendingSend(group?: string | null, ownerKey?: string | null): boolean {
+    if (this.pendingSend === null) return false;
+    return (
+      (ownerKey != null && this.pendingSend.ownerKey === ownerKey) ||
+      (group != null && this.target?.group === group)
+    );
+  }
+
   withdrawGroupSend(group: string): void {
     if (this.pendingSend === null || this.target?.group !== group) return;
     this.pendingSend = null;

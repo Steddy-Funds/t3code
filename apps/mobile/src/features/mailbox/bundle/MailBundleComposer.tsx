@@ -557,7 +557,7 @@ export function MailBundleComposer(props: {
               />
             )}
 
-            {sending ? (
+            {sending || voiceInput.sendPending ? (
               <View
                 accessible
                 accessibilityRole="progressbar"

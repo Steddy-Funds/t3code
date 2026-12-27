@@ -462,7 +462,7 @@ export function MailComposer(props: {
                 />
               )}
 
-              {sending ? (
+              {sending || voiceInput.sendPending ? (
                 <View
                   accessible
                   accessibilityRole="progressbar"

@@ -821,7 +821,15 @@ describe("mobile mailbox dictation", () => {
     await renderNode(mailScreen(m1.detail.id));
     await flush();
     await click(dom.querySelector('[aria-label="Start dictation"]'));
-    await click(dom.querySelector('[aria-label="Send"]'));
+    const sendButton = dom.querySelector('[aria-label="Send"]');
+    expect(sendButton).not.toBeNull();
+    await act(async () => {
+      sendButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      sendButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flush();
+    expect(dom.querySelector('[aria-label="Send"]')).toBeNull();
+    expect(dom.querySelector('[aria-label="Sending"]')).not.toBeNull();
     expect(harness.replyCalls).toHaveLength(0);
     expect(voice.pending).toHaveLength(2);
 

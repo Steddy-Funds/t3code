@@ -235,10 +235,12 @@ export function useVoiceInputController(input: {
   const submitAfterDictation = (send: () => void) => {
     if (latestInput.current.disabled || groupPreparing) return;
     const group = latestInput.current.group ?? null;
+    if (session.hasPendingSend(group, latestInput.current.ownerKey)) return;
     if (group !== null && session.revealRecordingToRetry(group)) return;
     if (group !== null && groupBusy) {
       const onLeft = latestInput.current.onLeftBeforeSending;
-      if (session.queueGroupSend(group, send, onLeft)) return;
+      session.queueGroupSend(group, send, onLeft);
+      return;
     }
     send();
   };

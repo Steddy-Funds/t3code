@@ -455,6 +455,7 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly answers?: SubmissionAnswers;
   readonly attachmentHashes?: AttachmentHashes;
   readonly sendUnsigned?: boolean;
+  readonly signingFingerprint?: string;
   /**
    * Full replacement attachment list for the queued message. Omitted =
    * text-only edit that leaves attachments untouched.
@@ -1124,6 +1125,12 @@ function nextStrictlyLaterIsoDate(now: DateTime.DateTime, previousDate?: string)
   return DateTime.formatIso(now);
 }
 
+function selectedKeySigningFailed() {
+  return new MessageSigningFailedError(
+    translatableMessage(msg("Could not sign this message with the selected key.")),
+  );
+}
+
 const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubmission")(
   function* (input: {
     readonly kind: SignedStatementKind;
@@ -1144,31 +1151,23 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
     readonly overrides?: import("@t3tools/contracts").MessageRef | undefined;
     readonly signingFingerprint?: string | undefined;
   }) {
-    if (input.sendUnsigned === true) {
-      if (input.overrides !== undefined) {
-        return yield* new MessageSigningFailedError(
-          translatableMessage(msg("Replacing a message requires signing.")),
-        );
-      }
-      return undefined;
+    function unsignedFallback(reason: "requested" | "signer" | "server") {
+      if (input.signingFingerprint !== undefined) return selectedKeySigningFailed();
+      if (input.overrides === undefined) return Effect.undefined;
+      const message =
+        reason === "requested"
+          ? msg("Replacing a message requires signing.")
+          : reason === "server"
+            ? msg("This server does not support signed message replacement.")
+            : msg("Replacing a message requires a signing key on this Mac.");
+      return new MessageSigningFailedError(translatableMessage(message));
     }
+    if (input.sendUnsigned === true) return yield* unsignedFallback("requested");
     const signer = yield* MessageSigner.MessageSigner;
-    if (signer === MessageSigner.unavailable) {
-      if (input.overrides !== undefined) {
-        return yield* new MessageSigningFailedError(
-          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
-        );
-      }
-      return undefined;
-    }
+    if (signer === MessageSigner.unavailable) return yield* unsignedFallback("signer");
     const config = yield* getInitialServerConfig();
     if (config.environment.capabilities.signedMessages !== true) {
-      if (input.overrides !== undefined) {
-        return yield* new MessageSigningFailedError(
-          translatableMessage(msg("This server does not support signed message replacement.")),
-        );
-      }
-      return undefined;
+      return yield* unsignedFallback("server");
     }
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const keyOptions = {
@@ -1177,14 +1176,7 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       ...(input.signingFingerprint !== undefined ? { fingerprint: input.signingFingerprint } : {}),
     };
     const activeKey = yield* signer.resolveKey(keyOptions);
-    if (activeKey.is === "unavailable") {
-      if (input.overrides !== undefined) {
-        return yield* new MessageSigningFailedError(
-          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
-        );
-      }
-      return undefined;
-    }
+    if (activeKey.is === "unavailable") return yield* unsignedFallback("signer");
     if (activeKey.is === "failed") {
       return yield* new MessageSigningFailedError({ message: activeKey.message });
     }
@@ -1248,14 +1240,7 @@ const maybeSignUserSubmission = Effect.fn("EnvironmentCommands.maybeSignUserSubm
       ...keyOptions,
       fingerprint: input.signingFingerprint ?? activeKey.fingerprint,
     });
-    if (signed.is === "unavailable") {
-      if (input.overrides !== undefined) {
-        return yield* new MessageSigningFailedError(
-          translatableMessage(msg("Replacing a message requires a signing key on this Mac.")),
-        );
-      }
-      return undefined;
-    }
+    if (signed.is === "unavailable") return yield* unsignedFallback("signer");
     if (signed.is === "failed") {
       return yield* new MessageSigningFailedError({ message: signed.message });
     }
@@ -1376,6 +1361,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       ...input.quickAction,
       context,
     });
+    if (resolvedQuickAction === null && input.signingFingerprint !== undefined) {
+      return yield* selectedKeySigningFailed();
+    }
     const quickActionSignature =
       resolvedQuickAction !== null
         ? yield* maybeSignUserSubmission({
@@ -1971,6 +1959,9 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
 export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(function* (
   input: EditQueuedRunInput,
 ) {
+  if (input.signingFingerprint !== undefined && input.edit?.messageId === undefined) {
+    return yield* selectedKeySigningFailed();
+  }
   const editDate =
     input.createdAt ?? nextStrictlyLaterIsoDate(yield* DateTime.now, input.previousDate);
   const attachments =
@@ -1997,6 +1988,7 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
           attachmentHashes: input.attachmentHashes,
           context: remappedContext,
           sendUnsigned: input.sendUnsigned,
+          signingFingerprint: input.signingFingerprint,
         })
       : undefined;
   return yield* dispatch({

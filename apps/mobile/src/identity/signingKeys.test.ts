@@ -24,6 +24,10 @@ import { makeMobileOpenPgp, makeMobileOpenPgpCrypto } from "./openPgp";
 import {
   activeMobileSigningKey,
   makeMobileSigningKeys,
+  MOBILE_SIGNING_CANCELLED_MESSAGE,
+  MOBILE_SIGNING_LOCKED_MESSAGE,
+  MobileSigningKeyError,
+  mobileSigningFailure,
   mobileSigningProjectKey,
   resolveMobileSigningKey,
   type MobileSigningKeyInfo,
@@ -143,6 +147,71 @@ function device() {
 }
 
 describe("mobile signing keys", () => {
+  it("identifies locked devices and background prompts without exposing native messages", () => {
+    expect(MOBILE_SIGNING_LOCKED_MESSAGE).toBe("Unlock the device to sign this message.");
+    for (const error of [
+      new Error("Keychain: User interaction is not allowed."),
+      { code: "errSecInteractionNotAllowed" },
+      { code: -25308 },
+      { code: "-25308" },
+      new Error("Cannot display biometric prompt when the app is not in the foreground"),
+      { name: "android.security.keystore.UserNotAuthenticatedException" },
+      new Error("The device is locked"),
+      new Error("Could not decrypt value: keystore is locked"),
+    ]) {
+      expect(mobileSigningFailure(error)).toEqual({
+        is: "failed",
+        message: MOBILE_SIGNING_LOCKED_MESSAGE,
+      });
+    }
+  });
+
+  it("distinguishes user cancellation from a locked device on iOS and Android", () => {
+    expect(MOBILE_SIGNING_CANCELLED_MESSAGE).toBe("Signing was canceled.");
+    for (const error of [
+      new Error("User canceled the operation."),
+      { code: "errSecUserCanceled" },
+      { code: -128 },
+      { code: "-128" },
+      new Error("Could not authenticate the user: User canceled the authentication"),
+    ]) {
+      expect(mobileSigningFailure(error)).toEqual({
+        is: "failed",
+        message: MOBILE_SIGNING_CANCELLED_MESSAGE,
+      });
+    }
+  });
+
+  it.effect(
+    "classifies nested SecureStore causes through the signer and keeps unknown errors private",
+    () =>
+      Effect.gen(function* () {
+        const { keys, disk, signer } = device();
+        const key = yield* Effect.promise(() => keys.createKey(identity));
+        const sign = () => signer.sign(statement(key), "send", { fingerprint: key.fingerprint });
+        const secureFailure = (cause: unknown) =>
+          new Error("Mobile secure storage operation read failed for key private-device-key.", {
+            cause: new Error("Native details must stay private", { cause }),
+          });
+        disk.secretError = secureFailure({ code: -25308 });
+        expect(yield* sign()).toEqual({ is: "failed", message: MOBILE_SIGNING_LOCKED_MESSAGE });
+        disk.secretError = secureFailure({ message: "User canceled the authentication" });
+        expect(yield* sign()).toEqual({ is: "failed", message: MOBILE_SIGNING_CANCELLED_MESSAGE });
+        const cycle = new Error("private-device-key");
+        cycle.cause = cycle;
+        disk.secretError = secureFailure(cycle);
+        expect(yield* sign()).toEqual({
+          is: "failed",
+          message: "Could not sign with this key. Unlock the device and try again.",
+        });
+        const typed = new MobileSigningKeyError({ code: "missing" });
+        expect(mobileSigningFailure(Object.assign(typed, { cause: { code: -128 } }))).toEqual({
+          is: "failed",
+          message: typed.message,
+        });
+      }),
+  );
+
   it.effect(
     "publishes only verified public metadata and observes key changes without reading private keys",
     () =>

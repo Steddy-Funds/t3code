@@ -23,6 +23,7 @@ import {
   MailId,
   MailMessageId,
   MailMessageIdReusedError,
+  mailNeedsAttention,
   MailNotFoundError,
   ORCHESTRATION_PROTOCOL_VERSION,
   ServerConfig,
@@ -72,11 +73,13 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import * as ConnectionStorage from "~/connection/storage";
 import * as Runtime from "~/lib/runtime";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { useWaitingMailCount } from "~/state/mailbox";
 
 import { act, fakeTimers, render } from "../../../test/render";
 import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
 import { SidebarProvider } from "../ui/sidebar";
 import { MailboxPage } from "./MailboxPage";
+import { MailQueue } from "./MailQueue";
 
 const MAILBOX_ENV_ID = EnvironmentId.make("mailbox-connection-test-env");
 const BASE_TIME = "2026-12-25T20:00:00.000Z";
@@ -297,6 +300,7 @@ function createMailboxController() {
   let replyCalls: RecordedReplyCall[] = [];
   let undoCalls: MailUndoInput[] = [];
   let saveDraftCalls: MailSaveDraftInput[] = [];
+  let verdict: MailSaveDraftResult["verdict"];
   let addFileCalls: Array<{ readonly input: MailAddFileInput; readonly returned: MailFile }> = [];
   let uploadUrlCalls = 0;
   let getCalls: MailId[] = [];
@@ -317,7 +321,7 @@ function createMailboxController() {
       mails: active.map(toSummary),
       newIcons: {},
       counts: {
-        open: active.filter(({ detail }) => detail.status.state === "open").length,
+        open: active.filter(({ detail }) => mailNeedsAttention(detail)).length,
         incoming: active.filter(({ detail }) => detail.status.state === "incoming").length,
       },
       closedRevision,
@@ -347,13 +351,16 @@ function createMailboxController() {
       lastSeen: entry.lastSeen,
       surface,
       reply: entry.reply,
+      ...(entry.kind === undefined ? {} : { kind: entry.kind }),
       ...(stored.undoWindowMs > 0 ? { undoUntil: heldUntil } : {}),
       delivery: { reached: "not_yet" },
     };
-    const nextStatus =
-      stored.undoWindowMs > 0
-        ? ({ state: "held", outcome: "answered", undoUntil: heldUntil } as const)
-        : ({ state: "closed", outcome: "answered", closedAt: BASE_TIME } as const);
+    const nextStatus: MailDetail["status"] =
+      entry.kind?.is === "chat"
+        ? { state: "open", waitingOnAgent: BASE_TIME }
+        : stored.undoWindowMs > 0
+          ? ({ state: "held", outcome: "answered", undoUntil: heldUntil } as const)
+          : ({ state: "closed", outcome: "answered", closedAt: BASE_TIME } as const);
     stored.revision += 1;
     if (nextStatus.state === "closed") closedRevision += 1;
     stored.detail = {
@@ -511,6 +518,7 @@ function createMailboxController() {
             Effect.succeed({
               outcome,
               draft: stored.detail.draft,
+              ...(input.predictKind && verdict !== undefined ? { verdict } : {}),
             } satisfies MailSaveDraftResult);
           if (input.newest < lastUserSeq) return answered("already_sent");
           if (
@@ -779,6 +787,7 @@ function createMailboxController() {
       replyCalls = [];
       undoCalls = [];
       saveDraftCalls = [];
+      verdict = undefined;
       addFileCalls = [];
       uploadUrlCalls = 0;
       getCalls = [];
@@ -794,6 +803,15 @@ function createMailboxController() {
         },
         setUndoWindowMs: (ms: number) => {
           mails.get(mailId)!.undoWindowMs = ms;
+        },
+        setVerdict: (value: MailSaveDraftResult["verdict"]) => {
+          verdict = value;
+        },
+        update: (change: (detail: MailDetail) => MailDetail) => {
+          stored.revision += 1;
+          stored.detail = { ...change(stored.detail), revision: stored.revision };
+          if (stored.detail.status.state === "closed") closedRevision += 1;
+          publishSnapshot();
         },
         draftElsewhere: (text: string) =>
           putDraft(mails.get(mailId)!, { text, answers: {}, comments: [], files: [] }),
@@ -825,12 +843,26 @@ function ConnectionSetup({ children }: { readonly children: ReactNode }) {
   return children;
 }
 
-function makeMailboxRouter(initialPath: string) {
-  const rootRoute = createRootRoute({
+function QueueWithCount() {
+  const count = useWaitingMailCount();
+  return (
+    <aside className="flex w-64 shrink-0 flex-col bg-sidebar">
+      <output>Waiting: {count}</output>
+      <MailQueue />
+    </aside>
+  );
+}
+
+function makeMailboxRouter(initialPath: string, showQueue = false) {
+  const rootRoute = createRootRoute();
+  const chat = createRoute({
+    getParentRoute: () => rootRoute,
+    id: "_chat",
     component: () => (
-      <SidebarProvider defaultOpen={false}>
+      <SidebarProvider defaultOpen={showQueue}>
         <AnchoredToastProvider>
           <ToastProvider>
+            {showQueue ? <QueueWithCount /> : null}
             <Outlet />
           </ToastProvider>
         </AnchoredToastProvider>
@@ -838,12 +870,12 @@ function makeMailboxRouter(initialPath: string) {
     ),
   });
   const mailboxIndexRoute = createRoute({
-    getParentRoute: () => rootRoute,
+    getParentRoute: () => chat,
     path: "/mailbox",
     component: () => <MailboxPage />,
   });
   const mailRoute = createRoute({
-    getParentRoute: () => rootRoute,
+    getParentRoute: () => chat,
     path: "/mailbox/$mailId",
     component: function MailDetailRoute() {
       const { mailId } = mailRoute.useParams();
@@ -851,14 +883,14 @@ function makeMailboxRouter(initialPath: string) {
     },
   });
   return createRouter({
-    routeTree: rootRoute.addChildren([mailboxIndexRoute, mailRoute]),
+    routeTree: rootRoute.addChildren([chat.addChildren([mailboxIndexRoute, mailRoute])]),
     history: createMemoryHistory({ initialEntries: [initialPath] }),
     disableGlobalCatchBoundary: true,
   });
 }
 
-async function openMailPage(mailId: MailId) {
-  const router = makeMailboxRouter(`/mailbox/${mailId}`);
+async function openMailPage(mailId: MailId, showQueue = false) {
+  const router = makeMailboxRouter(`/mailbox/${mailId}`, showQueue);
   await router.load();
   await using stack = new AsyncDisposableStack();
   const screen = stack.use(
@@ -899,6 +931,121 @@ async function addCartPin(screen: Awaited<ReturnType<typeof render>>, note: stri
   await expect.element(screen.getByText(note)).toBeVisible();
 }
 
+describe("chat and answers in one mail", () => {
+  it("keeps Send still, honors the flip and shows the agent's reply inline", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000011");
+    using mailbox = mailboxController.start(mailId, { undoWindowMs: 10_000 });
+    mailbox.setVerdict("answer");
+    await using opened = await openMailPage(mailId, true);
+    const { screen } = opened;
+    const stays = screen.getByRole("button", { name: "Stays open" });
+    const leaves = screen.getByRole("button", { name: "Leaves when sent" });
+    await opened.composer().fill("What changed in the cart?");
+    const sendRect = () => opened.sendButton().element().getBoundingClientRect().toJSON();
+    const before = sendRect();
+    expect(stays.query()).toBeNull();
+    expect(leaves.query()).toBeNull();
+    await expect.element(leaves).toBeVisible();
+    expect(mailbox.saveDraftCalls()[0]?.predictKind).toBe(true);
+    expect(sendRect()).toEqual(before);
+    await leaves.click();
+    await expect.element(stays).toBeVisible();
+    expect(sendRect()).toEqual(before);
+    await opened.sendButton().click();
+    const conversation = screen.getByRole("list", { name: "Conversation" });
+    await expect.element(conversation.getByText("What changed in the cart?")).toBeVisible();
+    await expect.element(conversation.getByRole("button", { name: "Undo" })).toBeVisible();
+    expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "user", is: "chat" });
+    await expect.element(screen.getByText("The agent is on it")).toBeVisible();
+    await expect.element(screen.getByText("Waiting: 0")).toBeVisible();
+    await expect.element(opened.composer()).toHaveValue("");
+    mailbox.update((mail) => ({
+      ...mail,
+      status: { state: "open" },
+      messages: [
+        ...mail.messages,
+        {
+          by: "agent",
+          id: MailMessageId.make("aabbccdd-0000-4000-8000-000000000012"),
+          seq: 3,
+          at: UNDO_TIME,
+          body: "The total now includes tax.",
+          files: [],
+        },
+      ],
+    }));
+    await expect.element(conversation.getByText("The total now includes tax.")).toBeVisible();
+    await expect.element(screen.getByText("Waiting: 1")).toBeVisible();
+    expect(screen.getByText("The agent is on it").query()).toBeNull();
+    expect(opened.router.state.location.pathname).toBe(`/mailbox/${mailId}`);
+  });
+
+  it("drops a flip on editing and moves on when the new draft is an answer", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000013");
+    using mailbox = mailboxController.start(mailId);
+    mailbox.setVerdict("chat");
+    await using opened = await openMailPage(mailId);
+    const stays = opened.screen.getByRole("button", { name: "Stays open" });
+    const leaves = opened.screen.getByRole("button", { name: "Leaves when sent" });
+    await opened.composer().fill("Why change it?");
+    await stays.click();
+    await expect.element(leaves).toBeVisible();
+    mailbox.setVerdict("answer");
+    await opened.composer().fill("Use the new version.");
+    expect(leaves.query()).toBeNull();
+    expect(stays.query()).toBeNull();
+    await expect.element(leaves).toBeVisible();
+    await opened.sendButton().click();
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+    expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "t3", is: "answer" });
+  });
+
+  it("sends before the verdict and keeps a late answer in view only until leaving", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000014");
+    using mailbox = mailboxController.start(mailId, { undoWindowMs: 10_000 });
+    await using opened = await openMailPage(mailId, true);
+    await opened.composer().fill("Go ahead.");
+    await opened.sendButton().click();
+    const row = opened.screen.getByRole("link", { name: /Release review/ });
+    await expect.element(row.getByText("The agent is on it")).toBeVisible();
+    expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "t3", is: "chat" });
+    const last = mailbox.mail().detail.messages.at(-1);
+    if (last?.by !== "user") throw new Error("Missing submitted reply");
+    mailbox.update((mail) => ({
+      ...mail,
+      status: { state: "held", outcome: "answered", undoUntil: UNDO_TIME },
+      messages: [mail.messages[0], { ...last, kind: { is: "answer", by: "t3" } }],
+    }));
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Done" }))
+      .not.toBeInTheDocument();
+    await expect.element(row).toBeVisible();
+    mailbox.update((mail) => ({
+      ...mail,
+      status: { state: "closed", outcome: "answered", closedAt: UNDO_TIME },
+    }));
+    await expect.element(opened.screen.getByText("Go ahead.")).toBeVisible();
+    await expect.element(row).toBeVisible();
+    await act(async () => {
+      await opened.router.navigate({ to: "/mailbox" });
+    });
+    await expect.element(row).not.toBeInTheDocument();
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+  });
+
+  it("treats a button without any words as an answer immediately", async () => {
+    const mailId = MailId.make("aabbccdd-0000-4000-8000-000000000015");
+    using mailbox = mailboxController.start(mailId, {
+      actions: [{ id: "ship", label: "Ship it" }],
+    });
+    await using opened = await openMailPage(mailId);
+    await opened.screen.getByRole("button", { name: "Ship it" }).click();
+    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+    expect(mailbox.replyCalls()[0]?.input.mails[0].kind).toEqual({ by: "t3", is: "answer" });
+    expect(mailbox.saveDraftCalls()).toHaveLength(0);
+  });
+});
+
 describe("mailbox reply over a cut or unreachable connection", () => {
   it("reuses the same messageId, words, and marked copies when the connection cuts before the reply arrives", async () => {
     const mailId = MailId.make("11111111-1111-4111-8111-111111111111");
@@ -932,10 +1079,11 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await opened.sendButton().click();
 
     await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
-    await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
+    await expect.element(opened.screen.getByRole("list", { name: "Conversation" })).toBeVisible();
 
     const secondPosted = mailbox.replyCalls()[1]!.input.mails[0];
     expect(secondPosted.messageId).toBe(firstPosted.messageId);
+    expect(secondPosted.kind).toEqual(firstPosted.kind);
     expect(secondPosted.reply.text).toBe("Fix the padding");
     expect(secondPosted.reply.files).toEqual(firstPosted.reply.files);
     expect(secondPosted.reply.comments).toEqual(firstPosted.reply.comments);
@@ -1017,7 +1165,7 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await opened.screen.getByRole("button", { name: "Ship it", exact: true }).click();
 
     await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
-    await expect.element(opened.screen.getByText('Sent "Ship it"')).toBeVisible();
+    await expect.element(opened.screen.getByRole("list", { name: "Conversation" })).toBeVisible();
 
     const firstPosted = mailbox.replyCalls()[0]!.input.mails[0];
     const firstCopy = firstPosted.reply.files[0]!;
@@ -1025,6 +1173,7 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     expect(firstCopy.name).toBe("cart-pins.png");
     expect(mailbox.addFileCalls()).toHaveLength(1);
 
+    mailbox.setVerdict("answer");
     await opened.screen.getByRole("button", { name: "Undo", exact: true }).click();
 
     await vi.waitFor(() => expect(mailbox.undoCalls()).toHaveLength(1));
@@ -1035,6 +1184,9 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await expect.element(opened.screen.getByText("Check spacing")).toBeVisible();
 
     mailbox.setUndoWindowMs(0);
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Leaves when sent" }))
+      .toBeVisible();
     await opened.sendButton().click();
 
     await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(2));
@@ -1078,6 +1230,7 @@ describe("mailbox reply over a cut or unreachable connection", () => {
 
     const conversation = opened.screen.getByRole("list", { name: "Conversation" });
     await expect.element(conversation.getByText("Ready after icon fix")).toBeVisible();
+    mailbox.setVerdict("answer");
     await conversation.getByRole("button", { name: "Undo", exact: true }).click();
 
     await vi.waitFor(() => expect(mailbox.undoCalls()).toHaveLength(1));
@@ -1085,6 +1238,9 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await expect.element(opened.screen.getByText("Align icon")).toBeVisible();
 
     mailbox.setUndoWindowMs(0);
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Leaves when sent" }))
+      .toBeVisible();
     await opened.sendButton().click();
 
     await expect.element(opened.screen.getByText("Mailbox empty")).toBeVisible();
@@ -1114,7 +1270,11 @@ describe("mailbox reply over a cut or unreachable connection", () => {
       expect(mailbox.mail().detail.messages.filter((msg) => msg.by === "user")).toHaveLength(0);
     };
 
+    mailbox.setVerdict("answer");
     await opened.composer().fill(words);
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Leaves when sent" }))
+      .toBeVisible();
     await expect.element(opened.sendButton()).toBeEnabled();
     {
       using _timers = fakeTimers();

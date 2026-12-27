@@ -13241,6 +13241,8 @@
   "e3ab2e2511c53475": "Sending",
   "fa0a5b9eecf63d72": "Files are still uploading",
   "f31917b6fa995267": "Send",
+  "7f18a3e65d22e9e2": "Stays open",
+  "8b5202a3364fe3a5": "Leaves when sent",
   "a0d2096ba137d22e": "Policy agent",
   "cd510d9826cff631": "Question",
   "49702871e455a897": [
@@ -13334,6 +13336,7 @@
     ]
   },
   "d3cefa3c951eb2b9": "Writing…",
+  "f0b1df47abb235bd": "The agent is on it",
   "dce884789b47e43e": "Answered by your policy agent",
   "2158db48a0c156f1": "Show less",
   "125c28af399d3808": "Show more",

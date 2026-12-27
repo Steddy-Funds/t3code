@@ -109,6 +109,8 @@ const compareInstants = (left: string, right: string): number => {
 export const mailRowTime = (mail: MailSummary): string => {
   if (mail.status.state === "closed") return mail.status.closedAt;
   if (mail.status.state === "delayed") return mail.status.until;
+  if (mail.status.state === "open" && mail.status.waitingOnAgent !== undefined)
+    return mail.status.waitingOnAgent;
   return mailQueueTime(mail);
 };
 

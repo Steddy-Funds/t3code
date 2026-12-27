@@ -271,6 +271,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
                   )}
                 </span>
                 <TextFieldSpeechControls speech={speech} disabled={locked} />
+                <MailKindButton control={control} disabled={locked || speech.freezesEditor} />
                 <button
                   type="submit"
                   className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
@@ -291,6 +292,40 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
         </ComposerSurface.Host>
       </ComposerSurface.Shell>
     </div>
+  );
+}
+
+function MailKindButton({
+  control: { kind, flip },
+  disabled,
+}: {
+  control: MailReplyControl;
+  disabled: boolean;
+}) {
+  const gt = useGT();
+  const stays = gt`Stays open`;
+  const leaves = gt`Leaves when sent`;
+  return (
+    <button
+      type="button"
+      className="grid min-w-0 cursor-pointer items-center justify-items-end rounded-md px-1 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-hidden:invisible"
+      aria-hidden={kind === undefined}
+      disabled={disabled || kind === undefined}
+      onClick={flip}
+    >
+      <span
+        className="col-start-1 row-start-1 max-w-full truncate aria-hidden:invisible"
+        aria-hidden={kind?.is !== "chat"}
+      >
+        {stays}
+      </span>
+      <span
+        className="col-start-1 row-start-1 max-w-full truncate aria-hidden:invisible"
+        aria-hidden={kind?.is !== "answer"}
+      >
+        {leaves}
+      </span>
+    </button>
   );
 }
 

@@ -22,6 +22,20 @@ Pick answers in the mail, write in the composer, or do both, then send. A button
 such as **Ship it**, is an answer the agent offers: it sends right away, together with anything you
 picked or wrote. A mail that asks nothing has a **Done** button instead.
 
+On web and desktop, pause while typing a reply to see what will happen when you send it. Click
+**Stays open** or **Leaves when sent** beside Send to switch for this message. Editing your reply
+clears that choice. T3 Code uses a text model on the mailbox machine's configured provider to read
+the draft before you send.
+
+- **Stays open** keeps a question or a conversation in the list. While the agent has it, the mail
+  shows how long you've been waiting and doesn't count beside **Mail**. The agent's reply appears below
+  yours and brings the mail back to your attention.
+- **Leaves when sent** moves on to the next mail. A decision or work you hand over to the agent
+  usually goes this way. Picking an option without writing anything counts as an answer.
+
+You can send text before a label appears. The mail stays on screen. If T3 Code recognizes an answer
+during Undo, the mail leaves the list when you move on. A reply to several mails at once always moves on.
+
 Your reply goes to the agent's thread after 10 seconds. Until then, **Undo** takes it back and puts
 your words back in the composer. When the agent answers, the mail returns to the top of the list with
 the whole conversation.

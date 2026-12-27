@@ -20,6 +20,7 @@ import {
   MailMessageId,
   mailOpenAsks,
   MailReply,
+  MailReplyKind,
   mailReplyProblem,
   type MailSurface,
 } from "@t3tools/contracts";
@@ -290,7 +291,10 @@ const letGo = (gone: UndoableMail) => {
   dropHeld((each) => heldSignature(each) === target);
 };
 
-const useSentHere = create<{ readonly ids: ReadonlySet<string> }>(() => ({ ids: new Set() }));
+const useSentHere = create<{
+  readonly ids: ReadonlySet<string>;
+  readonly chat: (MailRef & { readonly messageId: MailMessageId }) | null;
+}>(() => ({ ids: new Set(), chat: null }));
 
 export const useWasSentHere = (id: string | null): boolean =>
   useSentHere(({ ids }) => id !== null && ids.has(id));
@@ -298,11 +302,24 @@ export const useWasSentHere = (id: string | null): boolean =>
 const sendsHere = (id: string) =>
   useSentHere.setState(({ ids }) => ({ ids: new Set([...ids, id]) }));
 
+export const useChatInView = (environmentId: EnvironmentId, mailId: string | null) =>
+  useSentHere(({ chat }) =>
+    chat?.environmentId === environmentId && chat.mailId === mailId ? chat : null,
+  );
+
+export function leaveChat(environmentId: EnvironmentId, mailId: MailId) {
+  const { chat } = useSentHere.getState();
+  if (chat?.environmentId === environmentId && chat.mailId === mailId) {
+    useSentHere.setState({ chat: null });
+  }
+}
+
 const OneMail = Schema.Struct({
   mailId: MailId,
   messageId: MailMessageId,
   lastSeen: Schema.Number,
   reply: MailReply,
+  kind: Schema.optionalKey(MailReplyKind),
 });
 type OneMail = typeof OneMail.Type;
 
@@ -383,7 +400,7 @@ export const isAnyMailSending = (
 };
 
 export type MailSendResult =
-  | { readonly state: "sent" }
+  | { readonly state: "sent"; readonly staysOpen?: boolean }
   | { readonly state: "sending" }
   | { readonly state: "moved_on"; readonly mailId: MailId | null; readonly newest: number }
   | { readonly state: "unclear"; readonly what: "reply" | "done" }
@@ -393,6 +410,7 @@ export interface MailBatchEntry {
   readonly mail: MailDetail;
   readonly lastSeen: number;
   readonly reply: MailReply;
+  readonly kind?: MailReplyKind;
 }
 
 export type MailDelayResult =
@@ -447,6 +465,11 @@ async function postBatch(
   const [first, ...rest] = mails;
   if (first === undefined) {
     return { state: "refused", mailId: null, why: msg("There is nothing to send.") };
+  }
+  if (first.kind?.is === "chat" && first.kind.by === "t3") {
+    useSentHere.setState({
+      chat: { environmentId, mailId: first.mailId, messageId: first.messageId },
+    });
   }
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -530,7 +553,7 @@ export function sendMailBatch({
           messageId: each.messageId,
           lastSeen: each.lastSeen,
           reply,
-          staysOpen: isPolicyOnlyReply(entry.mail.messages, reply),
+          staysOpen: each.kind?.is === "chat" || isPolicyOnlyReply(entry.mail.messages, reply),
         };
       });
       const allStayOpen = itemsWithStaysOpen.every((item) => item.staysOpen);
@@ -552,7 +575,7 @@ export function sendMailBatch({
         },
         result.held,
       );
-      return { state: "sent" };
+      return { state: "sent", staysOpen: allStayOpen };
     };
 
     const before = readUnclearSend(key, isSingleMail);
@@ -580,7 +603,7 @@ export function sendMailBatch({
     }
 
     const mails: Array<OneMail> = [];
-    for (const { mail, lastSeen, reply } of entries) {
+    for (const { mail, lastSeen, reply, kind } of entries) {
       const withCopies = await withMarkedCopies({
         environmentId,
         mailId: mail.id,
@@ -596,6 +619,7 @@ export function sendMailBatch({
         messageId: MailMessageId.make(randomUUID()),
         lastSeen,
         reply: withCopies,
+        ...(isSingleMail && kind !== undefined ? { kind } : {}),
       });
     }
 
@@ -613,10 +637,11 @@ export const sendMailReply = (
   mail: MailDetail,
   lastSeen: number,
   typed: MailReply,
+  kind?: MailReplyKind,
 ): Promise<MailSendResult> =>
   sendMailBatch({
     environmentId: ref.environmentId,
-    entries: [{ mail, lastSeen, reply: typed }],
+    entries: [{ mail, lastSeen, reply: typed, ...(kind === undefined ? {} : { kind }) }],
   });
 
 export const doneId = (mailId: MailId, lastSeen: number): string => `${mailId}@${lastSeen}`;

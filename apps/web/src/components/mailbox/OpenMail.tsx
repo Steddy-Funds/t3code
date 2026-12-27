@@ -50,7 +50,7 @@ import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
 import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
-import { getHeldMailIds, isMailSending, MAIL_SURFACE } from "./mailSend";
+import { getHeldMailIds, isMailSending, leaveChat, MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
 import { MailTextCommentsProvider, MailTextCommentViewport } from "./MailTextComments";
 import { MailUndoNotice } from "./MailUndoNotice";
@@ -171,9 +171,10 @@ function useTellMailIsOpen(environmentId: EnvironmentId, mailId: MailId, canTell
     window.addEventListener("pagehide", tellLeft);
     return () => {
       window.removeEventListener("pagehide", tellLeft);
+      leaveChat(environmentId, mailId);
       tellLeft();
     };
-  }, [canTell, tell]);
+  }, [canTell, environmentId, mailId, tell]);
 }
 
 function useGoOn(mail: MailDetail, queue: ReadonlyArray<MailSummary>) {

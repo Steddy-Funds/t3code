@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import {
-  answerableMailQuestions,
-  isPolicyOnlyReply,
-} from "@t3tools/client-runtime/state/mailQuestions";
+import { answerableMailQuestions } from "@t3tools/client-runtime/state/mailQuestions";
 import { mailAgentName } from "@t3tools/client-runtime/state/mailbox";
 import {
   isMailReplyEmpty,
@@ -35,7 +32,14 @@ import { mailboxEnvironment } from "~/state/mailbox";
 
 import { toastManager } from "../ui/toast";
 import { useToastLeftBeforeSending } from "./mailDictation";
-import { changeMailDraft, readMailDraft, resumeMailDraft, useMailDraft } from "./mailDraft";
+import {
+  changeMailDraft,
+  mailKindAtSend,
+  readMailDraft,
+  resumeMailDraft,
+  useMailDraft,
+  useMailDraftKind,
+} from "./mailDraft";
 import { finishMail, type MailSendResult, sendMailReply, useIsMailSending } from "./mailSend";
 import type { MailRef } from "./mailStorage";
 import { addMailFiles, stopMailUpload, useMailUploads } from "./mailUploads";
@@ -143,6 +147,7 @@ export function useMailReply(
   if (shownSeq !== shownBefore) setShownSeq(shownSeq);
 
   const isEmpty = isMailReplyEmpty(reply);
+  const { kind, flip } = useMailDraftKind(ref, mail, reply);
   const agent = mailAgentName(mail.origin);
   const change = (update: (reply: MailReply) => MailReply) => changeMailDraft(ref, update);
 
@@ -156,8 +161,8 @@ export function useMailReply(
       description: gt`Nothing was sent. Read the new message, then send again.`,
     });
   };
-  const settle = (result: MailSendResult, staysOpen = false) => {
-    if (result.state === "sent") onSent(staysOpen);
+  const settle = (result: MailSendResult) => {
+    if (result.state === "sent") onSent(result.staysOpen === true);
     if (result.state === "moved_on") tellMovedOn(result.newest);
     if (result.state === "unclear") toastUnclear(result.what);
     if (result.state === "refused") {
@@ -181,7 +186,7 @@ export function useMailReply(
     if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
     const newest = newestAgentSeq(mail.messages);
     if (seen < newest) return tellMovedOn(newest);
-    settle(await sendMailReply(ref, mail, seen, typed), isPolicyOnlyReply(messages, typed));
+    settle(await sendMailReply(ref, mail, seen, typed, mailKindAtSend(ref, mail, typed)));
   });
 
   return {
@@ -198,6 +203,8 @@ export function useMailReply(
     sending,
     awayReason,
     reply,
+    kind,
+    flip,
     isEmpty,
     uploads,
     chips: usersTurn ? mailChips(messages) : [],

@@ -120,6 +120,7 @@ export interface AuthenticatedSession {
   readonly subject: string;
   readonly method: ServerAuthSessionMethod;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly deviceType?: AuthClientMetadata["deviceType"];
   readonly issuedByCli?: true;
   readonly proofKeyThumbprint?: string;
   readonly expiresAt?: DateTime.DateTime;
@@ -130,6 +131,7 @@ const authenticatedSession = (session: SessionStore.VerifiedSession): Authentica
   subject: session.subject,
   method: session.method,
   scopes: session.scopes,
+  ...(session.client.deviceType ? { deviceType: session.client.deviceType } : {}),
   ...(session.client.deviceType === "bot" &&
     session.client.userAgent === undefined && { issuedByCli: true }),
   ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),

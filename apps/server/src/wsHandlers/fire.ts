@@ -31,9 +31,7 @@ export const fireHandlers = Effect.fn("ws.fireHandlers")(function* (
       : action;
   const socketSurface = fireSurfaceOf(socketClientSurface);
   const sessionSurface: FireClientSurface | undefined =
-    session.client.deviceType === "mobile" || session.client.deviceType === "tablet"
-      ? "mobile"
-      : undefined;
+    session.deviceType === "mobile" || session.deviceType === "tablet" ? "mobile" : undefined;
   return handlerGroup<`fire.${string}`>()({
     [WS_METHODS.fireSend]: (input) => {
       const clientSurface = socketSurface ?? sessionSurface ?? input.clientSurface;

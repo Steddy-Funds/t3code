@@ -1120,6 +1120,7 @@ export function MailCommentableMarkdown(props: {
       <View ref={bindBlockNode("source")} collapsable={false}>
         <SelectableMarkdownText
           markdown={markdown}
+          selectable={ctx?.isSheetOpen ? false : undefined}
           textStyle={styles.nativeTextStyle}
           writingDirection={markdownProseDirection(markdown)}
           onLinkPress={onLinkPress}
@@ -1562,6 +1563,7 @@ function ProseBlockView(props: {
   readonly onRemove?: ((id: string) => void) | undefined;
 }) {
   const styles = useMarkdownPreviewStyles();
+  const isSheetOpen = useOptionalMailTextComments()?.isSheetOpen === true;
   const {
     doc,
     block,
@@ -1602,6 +1604,7 @@ function ProseBlockView(props: {
     <View ref={nodeRef} collapsable={false} className="gap-1.5">
       <SelectableMarkdownText
         markdown={block.markdown}
+        selectable={isSheetOpen ? false : undefined}
         textStyle={styles.nativeTextStyle}
         writingDirection={markdownProseDirection(block.markdown)}
         onLinkPress={onLinkPress}

@@ -44,6 +44,7 @@ import {
   seededOffersSignedMessagesAtom,
   setComposerSigningNotice,
   useLocalMessageCheck,
+  useSignedOnlyRecipient,
 } from "../../state/signedMessages";
 import { identityEnvironment } from "../../state/identity";
 import {
@@ -425,6 +426,43 @@ describe("QuoteCard (A4, design v7)", () => {
 });
 
 describe("SigningComposerBanner (A6)", () => {
+  it("selects the second signed-only recipient when only the first trusts the active key", async () => {
+    const other = EnvironmentId.make("second-mail-host");
+    using _desktop = stubFullDesktopIdentity({});
+    appAtomRegistry.set(seededDesktopKeysStateAtom, MARA_DESKTOP_KEYS);
+    appAtomRegistry.set(
+      seededIdentityRosterAtom,
+      new Map([
+        [ENV_ID, ROSTER],
+        [other, { ...ROSTER, keys: [REMOVED_KEY] }],
+      ]),
+    );
+    function Recipient() {
+      return <span>{useSignedOnlyRecipient([ENV_ID, other])}</span>;
+    }
+    try {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <Recipient />
+        </AppAtomRegistryProvider>,
+      );
+      await expect.element(screen.getByText(other)).toBeVisible();
+      await act(async () => {
+        appAtomRegistry.set(
+          seededIdentityRosterAtom,
+          new Map([
+            [ENV_ID, ROSTER],
+            [other, ROSTER],
+          ]),
+        );
+      });
+      await expect.element(screen.getByText(ENV_ID)).toBeVisible();
+    } finally {
+      appAtomRegistry.set(seededDesktopKeysStateAtom, null);
+      appAtomRegistry.set(seededIdentityRosterAtom, new Map());
+    }
+  });
+
   it("renders signing failure actions and signed-only refusal banner with Identity settings link", async () => {
     setup();
     const onRetrySend = vi.fn();

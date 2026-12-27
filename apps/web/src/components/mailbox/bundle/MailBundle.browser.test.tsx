@@ -2344,6 +2344,36 @@ describe("mailbox bundles", () => {
     await expect.element(opened.screen.getByText(/Too long for one message/u)).toBeVisible();
   });
 
+  it("drops a failed Yes to all retry when the user edits a bundle", async () => {
+    const { m1, m2, bundle } = makeCaseIds(96);
+    const both = bundle();
+    using env = controller.start(
+      [m1, m2].map((id, index) =>
+        makeStoredMail({
+          id,
+          title: `Plan ${index}`,
+          agent: `Builder ${index}`,
+          body: "Ready?",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: both,
+          questions: [yesNoQuestion("proceed", "Proceed?")],
+        }),
+      ),
+    );
+    env.signing.failOn(2, "Key locked");
+    await using opened = await openBundleScreen(`/mailbox/${m1}`);
+    await opened.screen.getByRole("button", { name: "Yes to all 2" }).click();
+    await expect.element(opened.screen.getByText(/Key locked/)).toBeVisible();
+    await opened.screen.getByRole("textbox", { name: "Reply to all 2" }).fill("Hold off");
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Send unsigned" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Try again" }))
+      .not.toBeInTheDocument();
+    expect(env.replyCalls()).toHaveLength(0);
+  });
+
   it.each(["Try again", "Send unsigned"])(
     "sends no part of a bundle on signing failure and keeps the rows for %s",
     async (choice) => {

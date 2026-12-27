@@ -111,6 +111,7 @@ export function useReviewCommentSends({
       /** The thread the comments were written for; another thread showing now refuses them. */
       readonly threadRef?: ScopedThreadRef;
       readonly retrySigning?: (sendUnsigned: boolean) => void;
+      readonly dismissSigning?: () => void;
       readonly sendUnsigned?: boolean;
     },
     detachedOverride?: DetachedSend,
@@ -138,6 +139,7 @@ export function useReviewCommentSends({
         images: options?.images,
         keepOutOfDraft,
         retrySigning: options?.retrySigning,
+        dismissSigning: options?.dismissSigning,
       },
       detachedOverride,
       undefined,

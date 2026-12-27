@@ -2305,6 +2305,82 @@ describe("signed mailbox replies", () => {
     ),
   );
 
+  it.effect("verifies every signed image even when the provider can take only 80 MiB", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const signer = yield* testSigningKey("jordan");
+        yield* world.laptop.roster.pinFirst(signer);
+        yield* world.laptop.settings.updateSettings({ signedMessagesOnly: true });
+        const { send, mailbox, heldBack, arrived } = yield* world.start;
+        const { attachmentsDir, fileSystem } = world.laptop;
+        const id = yield* send();
+        yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+        const bytes = new Uint8Array(9 * 1024 * 1024);
+        bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
+        const files = [];
+        for (let i = 0; i < 9; i++) {
+          bytes[8] = i;
+          const attachmentId = createPendingAttachmentId("png");
+          const name = MailFileName.make(`photo-${i}.png`);
+          yield* fileSystem.writeFile(`${attachmentsDir}/${attachmentId}.png`, bytes);
+          files.push(yield* mailbox.addFile({ mailId: id, attachmentId, name }));
+        }
+        const row = yield* signedReply(
+          signer,
+          yield* mailbox.get({ mailId: id }),
+          words("Photos", { files }),
+        );
+        yield* mailbox.reply({ surface: "desktop", mails: [row] });
+        yield* TestClock.adjust("10 seconds");
+        const [delivery] = yield* Effect.race(arrived(id), heldBack(id));
+        assert.equal(delivery?.reached, "thread");
+        const message = (yield* world.orchestrator.getThreadProjection(threadId)).messages.at(-1)!;
+        assert.equal(message.signature?.verdict.is, "valid");
+        assert.lengthOf(message.signature!.statement.files!, 9);
+        assert.deepStrictEqual(
+          message.attachments.map(({ name }) => name),
+          files.slice(0, 8).map(({ name }) => name),
+        );
+      }),
+    ),
+  );
+
+  it.effect("admits a signed follow-up while an earlier unsigned reply stays held", () =>
+    inAWorld(
+      Effect.fnUntraced(function* (world) {
+        const signer = yield* testSigningKey("jordan");
+        yield* world.laptop.roster.pinFirst(signer);
+        yield* world.laptop.settings.updateSettings({ signedMessagesOnly: true });
+        const { send, reply, mailbox, heldBack, hears, store, arrived } = yield* world.start;
+        const id = yield* send();
+        yield* reply(id, "unsigned", blue("First reply"));
+        assert.deepStrictEqual(yield* heldBack(id), [waitsForSignedOnly(threadId)]);
+        const row = yield* signedReply(
+          signer,
+          yield* mailbox.get({ mailId: id }),
+          words("Second reply"),
+        );
+        yield* hears(id, "signed", 3, row.reply, { signature: row.signature });
+        yield* TestClock.adjust("5 minutes");
+        const entries = (yield* store.said(id).pipe(store.read("test"))).filter(
+          (each) => each.by === "user",
+        );
+        assert.equal(entries[0]?.wait?.reason, "signed_only");
+        assert.isNull(entries[0]?.arrival);
+        assert.isNull(entries[1]?.wait);
+        assert.equal(entries[1]?.arrival?.reached, "thread");
+        const { messages } = yield* world.orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(messages, 1);
+        assert.equal(messages[0]?.signature?.verdict.is, "valid");
+        assert.equal(messages[0]?.signature?.signedText, "Second reply");
+        yield* world.laptop.settings.updateSettings({ signedMessagesOnly: false });
+        yield* TestClock.adjust("5 minutes");
+        yield* arrived(id, 2);
+        assert.lengthOf(yield* world.inThread, 2);
+      }),
+    ),
+  );
+
   it.effect(
     "re-hashes a cached file before admitting its reply and reports the blocked signature",
     () =>

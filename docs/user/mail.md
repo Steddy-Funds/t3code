@@ -47,8 +47,9 @@ gets a separate signed reply, including the policy agent when it asks you a ques
 
 If signing fails, your draft stays in Mail. Choose **Try again** or, when the receiving machine allows
 it, **Send unsigned**. A browser sends unsigned replies. A machine that requires **Signed only** holds
-an unsigned reply and shows why it’s waiting. If the machine doesn’t recognize your key, pin it in
-**Settings → Identity**. Mail retries delivery automatically.
+an unsigned reply and shows why it’s waiting. Turning **Signed only** off releases held unsigned
+replies. If the machine doesn’t recognize your key, pin it in **Settings → Identity**. Mail retries
+delivery automatically.
 
 ### Put a mail off
 

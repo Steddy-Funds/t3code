@@ -2328,13 +2328,16 @@ export function useComposerSend(input: ComposerSendInput) {
             message: thrownErrorMessage(error, m) ?? m(msg("Could not sign this message.")),
             canSendUnsigned,
             onRetry: () => retryFailedSend(false),
+            onDismiss: reviewSend?.dismissSigning,
             ...(canSendUnsigned ? { onSendUnsigned: () => retryFailedSend(true) } : {}),
           });
         } else if (signedOnlyRejection) {
           setComposerSigningNotice(routeThreadKey, {
             kind: "signed_only",
             rejection: signedOnlyRejection,
-            ...(reviewSend ? { onRetry: () => retryFailedSend(false) } : {}),
+            ...(reviewSend
+              ? { onRetry: () => retryFailedSend(false), onDismiss: reviewSend.dismissSigning }
+              : {}),
           });
         } else if (isQuickActionStale(error)) {
           toastManager.add({

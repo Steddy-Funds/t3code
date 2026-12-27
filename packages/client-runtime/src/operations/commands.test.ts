@@ -1580,6 +1580,58 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
     }),
   );
 
+  it.effect("leaves external mail unsigned without asking a failing signer for a key", () =>
+    Effect.gen(function* () {
+      const supervisor = yield* makeSupervisor({
+        commands: [],
+        projects: [],
+        advertiseSignedMessages: true,
+        advertiseSignedMailReplies: true,
+      });
+      const resolveCalls: number[] = [];
+      const mailId = MailId.make("11111111-1111-4111-8111-111111111111");
+      const row = {
+        messageId: MailMessageId.make("22222222-2222-4222-8222-222222222222"),
+        lastSeen: 1,
+        reply: { text: "Thanks", answers: {}, comments: [], files: [] },
+      };
+      const result = yield* signMailReplyBatch([
+        {
+          ...row,
+          mail: {
+            id: mailId,
+            originalTitle: "External mail",
+            messages: [
+              {
+                by: "agent",
+                body: "Any thoughts?",
+                at: "2026-01-01T00:00:00.000Z",
+                id: MailMessageId.make("33333333-3333-4333-8333-333333333333"),
+                seq: 1,
+                files: [],
+              },
+            ],
+            origin: {
+              arrivedOver: { via: "this_machine", machine: "Mailbox" },
+              claimed: {
+                origin: "external",
+                environmentId: TARGET.environmentId,
+                machine: "External",
+              },
+            },
+          },
+        },
+      ]).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provide(
+          makeMockSigner({ resolveCalls, resolveResult: { is: "failed", message: "Key locked" } }),
+        ),
+      );
+      expect(resolveCalls).toHaveLength(0);
+      expect(result).toEqual([{ mailId, ...row }]);
+    }),
+  );
+
   it.effect(
     "signs only the recipient's share of each mail after the mailbox advertises support",
     () =>
@@ -1631,6 +1683,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         const signedCalls: Array<{ readonly statement: SignedStatement; readonly text: string }> =
           [];
         const resolveCalls: number[] = [];
+        const requestedKeys: Array<MessageSigner.MessageSignOptions | undefined> = [];
         const run = Effect.fnUntraced(function* (advertiseSignedMailReplies: boolean) {
           const supervisor = yield* makeSupervisor({
             commands: [],
@@ -1640,7 +1693,7 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
           });
           return yield* signMailReplyBatch([entry]).pipe(
             Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-            Effect.provide(makeMockSigner({ signedCalls, resolveCalls })),
+            Effect.provide(makeMockSigner({ signedCalls, resolveCalls, requestedKeys })),
           );
         });
         const [legacy] = yield* run(false);
@@ -1652,7 +1705,10 @@ describe("signed messages in client-runtime commands (A4, A5, A6)", () => {
         });
         expect(resolveCalls).toHaveLength(0);
         const [signed] = yield* run(true);
-        expect(resolveCalls).toHaveLength(1);
+        expect(resolveCalls).toHaveLength(2);
+        expect(
+          requestedKeys.filter((key) => !key?.fingerprint).map((key) => key?.environmentId),
+        ).toEqual([sender, TARGET.environmentId]);
         expect(signed?.signature?.statement).toMatchObject({
           id: `mail-reply:${entry.messageId}`,
           to: { environmentId: sender, threadId: v2ThreadId },

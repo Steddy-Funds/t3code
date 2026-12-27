@@ -397,6 +397,7 @@ export type SendReviewComments = (
     readonly keepOutOfDraft?: boolean;
     readonly threadRef?: ScopedThreadRef;
     readonly retrySigning?: (sendUnsigned: boolean) => void;
+    readonly dismissSigning?: () => void;
     readonly sendUnsigned?: boolean;
   },
 ) => Promise<ReviewSendOutcome>;
@@ -518,6 +519,10 @@ async function flushImageComments(key: string, batch: ImageCommentBatch, retry?:
         return await batch.binding.send(comments, {
           ...options,
           ...(retry?.sendUnsigned ? { sendUnsigned: true } : {}),
+          dismissSigning: () => {
+            if (batches.get(key) === batch && hasFeedback(readPending(key)))
+              touchImageComments(key);
+          },
           retrySigning: (sendUnsigned) => {
             if (batches.get(key) !== batch || batch.sending) return;
             armImageCommentBatch(key, batch, 0, { items, sendUnsigned });

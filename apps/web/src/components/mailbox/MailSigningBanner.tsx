@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, MailDetail } from "@t3tools/contracts";
 
 import { environmentPresentations } from "~/state/presentation";
+import { useSignedOnlyRecipient } from "~/state/signedMessages";
 import { ComposerBannerStack } from "../chat/ComposerBannerStack";
 import { useSigningBannerItems } from "../chat/SigningComposerBanner";
 
@@ -23,10 +24,10 @@ export function MailSigningBanner({
     ...(claimed.thread && claimed.origin !== "external" ? [claimed.environmentId] : []),
     ...(policyTarget ? [environmentId] : []),
   ]);
-  const target =
-    recipients.find((id) => configs.get(id)?.settings.signedMessagesOnly) ??
-    recipients.find((id) => configs.has(id)) ??
-    environmentId;
+  const strict = useSignedOnlyRecipient([
+    ...new Set(recipients.filter((id) => configs.get(id)?.settings.signedMessagesOnly)),
+  ]);
+  const target = strict ?? recipients.find((id) => configs.has(id)) ?? environmentId;
   const items = useSigningBannerItems({
     environmentId: target,
     notice:
@@ -41,7 +42,7 @@ export function MailSigningBanner({
     onSendUnsigned: () => signing.retry(true),
     onDismiss: signing.dismiss,
   });
-  if (recipients.length === 0) return null;
+  if (recipients.length === 0 && signing.error === undefined) return null;
   return (
     <ComposerBannerStack
       items={

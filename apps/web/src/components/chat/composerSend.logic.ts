@@ -61,6 +61,7 @@ export type DirectComposerSend =
       /** The caller keeps the comments when the send does not go; they never enter the draft. */
       readonly keepOutOfDraft?: boolean | undefined;
       readonly retrySigning?: ((sendUnsigned: boolean) => void) | undefined;
+      readonly dismissSigning?: (() => void) | undefined;
     }
   | {
       readonly kind: "quick-action";

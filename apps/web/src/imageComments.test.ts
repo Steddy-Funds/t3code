@@ -327,6 +327,26 @@ describe("automatic image comments", () => {
     expect(batch.send).toHaveBeenCalledTimes(2);
   });
 
+  it("restarts the signed debounce after dismissing a blocked pin batch", async () => {
+    vi.useFakeTimers();
+    const batch = queue("dismissed");
+    batch.send.mockResolvedValueOnce({ status: "failed", reason: "locked", signingBlocked: true });
+    batch.bind([pending("first")]);
+    await vi.advanceTimersByTimeAsync(2 * idle);
+    expect(batch.send).toHaveBeenCalledOnce();
+    const dismiss = batch.send.mock.calls[0]![1]!.dismissSigning!;
+    dismiss();
+    await vi.advanceTimersByTimeAsync(idle - 1);
+    expect(batch.send).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(batch.send).toHaveBeenCalledTimes(2);
+    expect(batch.send.mock.calls[1]![1]?.sendUnsigned).toBeUndefined();
+    expect(batch.read()).toEqual([]);
+    dismiss();
+    await vi.advanceTimersByTimeAsync(idle);
+    expect(batch.send).toHaveBeenCalledTimes(2);
+  });
+
   it("does not let a stale unsigned retry authorize edited pins", async () => {
     vi.useFakeTimers();
     const batch = queue("changed");
@@ -372,6 +392,7 @@ describe("automatic image comments", () => {
       keepOutOfDraft: true,
       threadRef: second.threadRef,
       retrySigning: expect.any(Function),
+      dismissSigning: expect.any(Function),
     });
     expect(second.freshSrc).not.toHaveBeenCalled();
     first.bind([pending("a"), reply]);

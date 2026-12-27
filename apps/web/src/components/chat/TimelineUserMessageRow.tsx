@@ -796,7 +796,8 @@ function UserTimelineRow({
       ? findOverriddenByMessage(overridesSnapshot.overrides, messageRef)
       : null;
   const isOverridden = messageOverride !== null;
-  const firstAnswerId = row.message.signature?.statement.answers?.[0]?.id;
+  const statement = row.message.signature?.statement;
+  const firstAnswerId = statement?.kind === "mail-reply" ? undefined : statement?.answers?.[0]?.id;
   const threadProjection = useQuietThreadProjection(firstAnswerId ? ctx.threadRef : null);
   const answersPreview = firstAnswerId
     ? threadProjection?.projection.messages

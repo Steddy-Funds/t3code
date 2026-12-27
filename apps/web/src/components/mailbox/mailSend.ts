@@ -1,7 +1,7 @@
 import type { MailReplyToSign } from "@t3tools/client-runtime/operations";
 import { isMessageSigningFailedError } from "@t3tools/client-runtime/signed-message-ui";
 import type { Marked } from "@t3tools/client-runtime/errors";
-import { errorI18nMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage, errorI18nMessage } from "@t3tools/client-runtime/errors";
 import { isPolicyOnlyReply, picksTooFew } from "@t3tools/client-runtime/state/mailQuestions";
 import type { MailboxView } from "@t3tools/client-runtime/state/mailbox";
 import type { MailMessages } from "@t3tools/client-runtime/state/mailReply";
@@ -30,7 +30,7 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import { create } from "zustand";
 
 import { isElectron } from "~/env";
@@ -613,7 +613,10 @@ export function sendMailBatch({
       if (signed._tag === "Failure") {
         const error = squashAtomCommandFailure(signed);
         return isMessageSigningFailedError(error)
-          ? { state: "signing_failed", message: error.message }
+          ? {
+              state: "signing_failed",
+              message: errorDisplayMessage(error, await getMessages()) ?? error.message,
+            }
           : refusal(error);
       }
       mails = signed.value;

@@ -27,6 +27,7 @@ import {
   mailOpenAsks,
   type MailReply,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -172,25 +173,39 @@ export function useMailReply(
     readonly message: string;
     readonly seen: number;
     readonly chip: MailChip | undefined;
+    readonly draft: MailReply;
   } | null>(null);
+  if (
+    failed &&
+    (uploads.length > 0 || failed.seen !== seen || !Equal.equals(failed.draft, reply))
+  ) {
+    setFailed(null);
+  }
   const send = useStableCallback(
-    async (text: string, seen: number, chip?: MailChip, sendUnsigned: boolean = false) => {
+    async (
+      text: string,
+      seen: number,
+      chip?: MailChip,
+      retry?: { draft: MailReply; unsigned: boolean },
+    ) => {
       if (!isMountedRef.current) {
         toastLeftBeforeSending({ title: mail.title, areWordsKept: true });
         return;
       }
-      const { action: _ignoredAction, ...latest } = openMailReply(
-        readMailDraft(ref, mail),
-        answerableQuestions,
-      );
+      const current = openMailReply(readMailDraft(ref, mail), answerableQuestions);
+      if (retry && !Equal.equals(current, retry.draft)) {
+        setFailed(null);
+        return;
+      }
+      const { action: _ignoredAction, ...latest } = current;
       const typed = chip ? replyWithChip({ ...latest, text }, chip) : { ...latest, text };
       if (!canReply || awayReason !== null || uploads.length > 0 || isMailReplyEmpty(typed)) return;
       const newest = newestAgentSeq(mail.messages);
       if (seen < newest) return tellMovedOn(newest);
       setFailed(null);
-      const result = await sendMailReply(ref, mail, seen, typed, sendUnsigned);
+      const result = await sendMailReply(ref, mail, seen, typed, retry?.unsigned);
       if (result.state === "signing_failed") {
-        setFailed({ message: result.message, seen, chip });
+        setFailed({ message: result.message, seen, chip, draft: { ...current, text } });
         return;
       }
       settle(result, isPolicyOnlyReply(messages, typed));
@@ -201,7 +216,8 @@ export function useMailReply(
     signing: {
       error: failed?.message,
       retry: (unsigned: boolean) => {
-        if (failed) void send(reply.text, failed.seen, failed.chip, unsigned);
+        if (failed)
+          void send(reply.text, failed.seen, failed.chip, { draft: failed.draft, unsigned });
       },
       dismiss: () => setFailed(null),
     },

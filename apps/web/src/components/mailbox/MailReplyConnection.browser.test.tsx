@@ -80,6 +80,7 @@ import { act, fakeTimers, render } from "../../../test/render";
 import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
 import { SidebarProvider } from "../ui/sidebar";
 import { MailboxPage } from "./MailboxPage";
+import { MailSigningBanner } from "./MailSigningBanner";
 
 const MAILBOX_ENV_ID = EnvironmentId.make("mailbox-connection-test-env");
 const BASE_TIME = "2026-12-25T20:00:00.000Z";
@@ -921,6 +922,20 @@ async function addCartPin(screen: Awaited<ReturnType<typeof render>>, note: stri
 }
 
 describe("mailbox reply over a cut or unreachable connection", () => {
+  it("shows a signing failure even when the reply has no recipients left", async () => {
+    const retry = vi.fn();
+    await using screen = await render(
+      <MailSigningBanner
+        environmentId={MAILBOX_ENV_ID}
+        mails={[]}
+        signing={{ error: "Key locked", retry, dismiss: vi.fn() }}
+      />,
+    );
+    await expect.element(screen.getByText(/Key locked/)).toBeVisible();
+    await screen.getByRole("button", { name: "Try again" }).click();
+    expect(retry).toHaveBeenCalledWith(false);
+  });
+
   it("rejects an upload when the returned hash differs from the bytes chosen for signing", async () => {
     const mailId = MailId.make("11111111-1111-4111-8111-111111111115");
     using mailbox = mailboxController.start(mailId, { mismatchedHash: true });
@@ -966,6 +981,26 @@ describe("mailbox reply over a cut or unreachable connection", () => {
     await opened.screen.getByRole("button", { name: "Try again", exact: true }).click();
     await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
     expect(mailbox.replyCalls()[0]!.input.mails[0].signature).toBeDefined();
+  });
+
+  it("drops a failed action and unsigned retry when the user edits the reply", async () => {
+    const id = MailId.make("11111111-1111-4111-8111-111111111118");
+    using mailbox = mailboxController.start(id, { actions: [{ id: "ship", label: "Ship it" }] });
+    mailbox.signing.failOn(1, "Key locked");
+    await using opened = await openMailPage(id);
+    await opened.composer().fill("Ready");
+    await opened.screen.getByRole("button", { name: "Ship it", exact: true }).click();
+    await expect.element(opened.screen.getByText(/Key locked/)).toBeVisible();
+    await opened.composer().fill("Please wait");
+    await expect
+      .element(opened.screen.getByRole("button", { name: "Send unsigned" }))
+      .not.toBeInTheDocument();
+    await opened.screen.getByRole("button", { name: "Send", exact: true }).click();
+    await vi.waitFor(() => expect(mailbox.replyCalls()).toHaveLength(1));
+    const sent = mailbox.replyCalls()[0]!.input.mails[0];
+    expect(sent.reply.action).toBeUndefined();
+    expect(sent.reply.text).toBe("Please wait");
+    expect(sent.signature).toBeDefined();
   });
 
   it.each(["Try again", "Send unsigned"])(

@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { findOverrideForMessage, sameMessageRef } from "@t3tools/client-runtime/signed-message-ui";
+import {
+  findOverrideForMessage,
+  findRosterKey,
+  sameMessageRef,
+  signedOnlyComposerBlocker,
+} from "@t3tools/client-runtime/signed-message-ui";
 import { backSignMessage, type BackSigningInput } from "@t3tools/client-runtime/back-signing";
 import type {
   DesktopIdentityBridge,
@@ -101,6 +106,33 @@ export function useEnvironmentRoster(
 ): IdentityRosterSnapshot | null {
   return useAtomValue(
     environmentId === null ? nullRosterAtom : environmentRosterAtom(environmentId),
+  );
+}
+
+const recipientRostersAtom = Atom.family((key: string) => {
+  const ids = JSON.parse(key) as EnvironmentId[];
+  return Atom.make((get) => ids.map((id) => ({ id, roster: get(environmentRosterAtom(id)) }))).pipe(
+    Atom.withLabel(`signed-messages:recipient-rosters:${key}`),
+  );
+});
+
+export function useSignedOnlyRecipient(recipients: ReadonlyArray<EnvironmentId>) {
+  const keys = useDesktopSigningKeys();
+  const active = activeDesktopSigningKey(keys);
+  const rosters = useAtomValue(
+    recipientRostersAtom(JSON.stringify(active && recipients.length > 1 ? recipients : [])),
+  );
+  return (
+    rosters.find(
+      ({ roster }) =>
+        signedOnlyComposerBlocker({
+          hasBridge: isMacDesktopSigningAvailable(),
+          keysLoaded: keys !== null,
+          hasKey: active !== null,
+          roster,
+          rosterKey: findRosterKey(roster, active?.fingerprint),
+        }) === "unknown_key",
+    )?.id ?? recipients[0]
   );
 }
 
@@ -397,6 +429,7 @@ export function useComposerReplacingMessage(
 export type ComposerSigningNotice =
   | {
       readonly kind: "signing_failed";
+      readonly onDismiss?: (() => void) | undefined;
       readonly message: string;
       readonly canSendUnsigned: boolean;
       readonly onRetry?: (() => void) | undefined;
@@ -404,6 +437,7 @@ export type ComposerSigningNotice =
     }
   | {
       readonly kind: "signed_only";
+      readonly onDismiss?: (() => void) | undefined;
       readonly rejection: SignedOnlyRejection;
       readonly onRetry?: () => void;
     };

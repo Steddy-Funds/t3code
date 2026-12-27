@@ -3,6 +3,7 @@ import {
   type MailAgentMessage,
   type MailArrival,
   type MailId,
+  type MailMessageId,
   type MailReply,
   type MailUserMessage,
   type MailWait,
@@ -151,7 +152,9 @@ const make = Effect.gen(function* () {
     const noteWait = (wait: MailWait) =>
       Equal.equals(wait, next.wait)
         ? Effect.void
-        : store.recordWait(mail.id, wait).pipe(store.change("toThread.recordWait"));
+        : store
+            .recordWait(mail.id, wait, wait.reason === "signed_only" ? next.id : undefined)
+            .pipe(store.change("toThread.recordWait"));
 
     const signed = message.signature && {
       signature: message.signature,
@@ -184,7 +187,7 @@ const make = Effect.gen(function* () {
       return arrival;
     }
 
-    const attached = yield* attachments.fetch({
+    const { attached, verifiedAttachments } = yield* attachments.fetch({
       mailbox: mail.mailbox,
       key: mail.key,
       mailId: mail.id,
@@ -208,7 +211,10 @@ const make = Effect.gen(function* () {
         ),
         attachments: [...attached.values()],
         claimClick: clickIn(mail, said, next),
-        signed,
+        signed: signed && {
+          signature: signed.signature,
+          expected: { ...signed.expected, attachments: verifiedAttachments },
+        },
         noteWait,
       })
       .pipe(
@@ -267,6 +273,7 @@ const make = Effect.gen(function* () {
   });
 
   const deliverAll = Effect.fn("MailToThread.deliverAll")(function* (mailId: MailId) {
+    const heldForSignature = new Set<MailMessageId>();
     while (true) {
       const { mail, said, returned } = yield* Effect.all({
         mail: store.mail(mailId),
@@ -279,14 +286,41 @@ const make = Effect.gen(function* () {
         yield* store.returnTold(mailId, yield* nowIso).pipe(store.change("toThread.returnTold"));
         continue;
       }
-      const next = said.find((each) => each.by === "user" && each.arrival === null);
-      if (next?.by !== "user") return "all_arrived" as const;
+      const next = said.find(
+        (each) =>
+          each.by === "user" &&
+          each.arrival === null &&
+          (heldForSignature.size === 0 ||
+            (each.message.signature !== undefined && !heldForSignature.has(each.id))),
+      );
+      if (next?.by !== "user")
+        return heldForSignature.size > 0 ? ("held" as const) : ("all_arrived" as const);
       const sentTo = mail.threadId === null ? [] : [mail.threadId];
       if (next.wait !== null && (yield* reception.isOver(next.wait, sentTo))) {
         yield* store.recordWait(mailId, null).pipe(store.change("toThread.waitIsOver"));
         continue;
       }
-      const arrival = yield* deliver(mail, said, next);
+      const arrival = yield* deliver(mail, said, next).pipe(
+        Effect.catchTags({
+          SignedOnlyRejectionError: ({ signedOnly }) =>
+            Effect.as(
+              next.wait?.reason === "signed_only"
+                ? Effect.void
+                : Effect.logWarning(
+                    "mail reply refused while Signed only is on; waiting to retry",
+                    {
+                      mailId,
+                      reason: signedOnly.reason,
+                    },
+                  ),
+              "signed_only" as const,
+            ),
+        }),
+      );
+      if (arrival === "signed_only") {
+        heldForSignature.add(next.id);
+        continue;
+      }
       if (arrival === null) return "held" as const;
       yield* store
         .recordArrival(next.id, arrival)

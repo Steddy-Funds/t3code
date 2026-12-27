@@ -210,7 +210,9 @@ const hashClaimedAttachments = Effect.fn("ThreadMessageIntake.hashClaimedAttachm
   return { files, hashes };
 });
 
-export type MailReplySignatureExpectation = ReturnType<typeof composeSignedMailReply>;
+export type MailReplySignatureExpectation = ReturnType<typeof composeSignedMailReply> & {
+  readonly attachments?: ReadonlyArray<ChatAttachment>;
+};
 
 export function mailReplyProblem(
   { kind, contextSha256, answers, files, overrides, sent }: SignedMessageSubmission["statement"],
@@ -259,7 +261,8 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
         message: "Cannot check this message's signature.",
       });
     }
-    const { files, hashes } = yield* hashClaimedAttachments(input.attachments);
+    const attachments = mailReply?.attachments ?? input.attachments;
+    const { files, hashes } = yield* hashClaimedAttachments(attachments);
     const digest = yield* Effect.try({
       try: () =>
         mailReply?.contextSha256 ?? computeContextSha256(input.context?.records ?? [], hashes),
@@ -267,7 +270,7 @@ const verifyIncomingSignature = Effect.fn("ThreadMessageIntake.verifyIncomingSig
     }).pipe(Effect.option);
     const contextSha256 = Option.getOrUndefined(digest);
     const extraProblem =
-      files.length !== input.attachments.length ||
+      files.length !== attachments.length ||
       (mailReply !== undefined && mailReply.files.length !== files.length)
         ? ("file_changed" as const)
         : mailReply

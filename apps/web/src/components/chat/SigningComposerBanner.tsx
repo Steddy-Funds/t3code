@@ -34,7 +34,10 @@ export function useSigningComposerBannerItems(input: {
   return useSigningBannerItems({
     ...input,
     notice,
-    onDismiss: () => setComposerSigningNotice(input.routeThreadKey, null),
+    onDismiss: () => {
+      setComposerSigningNotice(input.routeThreadKey, null);
+      notice?.onDismiss?.();
+    },
   });
 }
 

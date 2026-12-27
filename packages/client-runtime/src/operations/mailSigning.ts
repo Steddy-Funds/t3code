@@ -1,4 +1,9 @@
-import type { MailDetail, MailReplyInput } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  MailDetail,
+  MailReplyInput,
+  SignedStatement,
+} from "@t3tools/contracts";
 import {
   buildMailReplyStatement,
   replyForPolicyAgent,
@@ -32,16 +37,37 @@ export const signMailReplyBatch = Effect.fn("MessageSigner.signMailReplyBatch")(
     ...entry,
     mailId: mail.id,
   }));
+  if (
+    !entries.some(
+      ({
+        mail: {
+          origin: { claimed },
+          policyTarget,
+        },
+      }) => policyTarget || (claimed.origin !== "external" && claimed.thread),
+    )
+  )
+    return rows;
   const service = yield* Effect.serviceOption(MessageSigner);
   if (Option.isNone(service) || service.value === unavailable) return rows;
   const config = yield* getInitialServerConfig();
   if (config.environment.capabilities.mailboxSignedReplies !== true) return rows;
   const signer = service.value;
   const { target } = yield* EnvironmentSupervisor;
-  const key = yield* resolveSigningKey(signer, { environmentId: target.environmentId });
-  if (key === undefined) return rows;
-  const sign = Effect.fnUntraced(function* (input: Parameters<typeof buildMailReplyStatement>[0]) {
-    const signature = yield* signWithKey(signer, key, buildMailReplyStatement(input));
+  const keys = new Map<EnvironmentId, Effect.Success<ReturnType<typeof resolveSigningKey>>>();
+  const sign = Effect.fnUntraced(function* (
+    to: SignedStatement["to"],
+    compose: (
+      headers: Pick<SignedStatement, "to" | "signers">,
+    ) => ReturnType<typeof buildMailReplyStatement>,
+  ) {
+    const { environmentId } = to;
+    if (!keys.has(environmentId)) {
+      keys.set(environmentId, yield* resolveSigningKey(signer, { environmentId }));
+    }
+    const key = keys.get(environmentId);
+    if (!key) return undefined;
+    const signature = yield* signWithKey(signer, key, compose({ to, signers: key.signers }));
     if (!signature) return yield* selectedKeySigningFailed();
     return signature;
   });
@@ -51,19 +77,23 @@ export const signMailReplyBatch = Effect.fn("MessageSigner.signMailReplyBatch")(
     Effect.fnUntraced(function* (row, index): Effect.fn.Return<Reply, MessageSigningFailedError> {
       const { mail } = entries[index]!;
       const { claimed } = mail.origin;
-      const base = { ...row, title: mail.originalTitle, date, signers: key.signers };
+      const base = { ...row, title: mail.originalTitle, date };
       const policy = mail.policyTarget;
       const sender = replyForSender(row.reply, policy?.questionId ?? null);
       const answer = policy && replyForPolicyAgent(row.reply, policy.questionId);
       const signature =
         sender && claimed.origin !== "external" && claimed.thread
-          ? yield* sign({
-              ...base,
-              scope: "sender",
-              reply: sender,
-              messages: mail.messages,
-              to: { environmentId: claimed.environmentId, threadId: claimed.thread.threadId },
-            })
+          ? yield* sign(
+              { environmentId: claimed.environmentId, threadId: claimed.thread.threadId },
+              (headers) =>
+                buildMailReplyStatement({
+                  ...base,
+                  ...headers,
+                  scope: "sender",
+                  reply: sender,
+                  messages: mail.messages,
+                }),
+            )
           : undefined;
       if (policy && answer) {
         const question = mail.messages
@@ -75,14 +105,22 @@ export const signMailReplyBatch = Effect.fn("MessageSigner.signMailReplyBatch")(
           return yield* new MessageSigningFailedError(
             translatableMessage(msg("Could not hash message context for signing.")),
           );
-        const policySignature = yield* sign({
-          ...base,
-          scope: "policy_agent",
-          reply: answer,
-          question,
-          to: { environmentId: target.environmentId, threadId: policy.threadId },
-        });
-        return { ...row, ...(signature ? { signature } : {}), policySignature };
+        const policySignature = yield* sign(
+          { environmentId: target.environmentId, threadId: policy.threadId },
+          (headers) =>
+            buildMailReplyStatement({
+              ...base,
+              ...headers,
+              scope: "policy_agent",
+              reply: answer,
+              question,
+            }),
+        );
+        return {
+          ...row,
+          ...(signature ? { signature } : {}),
+          ...(policySignature ? { policySignature } : {}),
+        };
       }
       return signature ? { ...row, signature } : row;
     }),

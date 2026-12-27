@@ -169,6 +169,9 @@ export interface BundleRowBridge {
   readonly openCardComment: (comment: MailComment) => boolean;
 }
 
+const signingDrafts = (sources: ReadonlyArray<BundleRowReplySource>) =>
+  sources.map(({ mail, draft, action }) => ({ id: mail.id, draft, action }));
+
 const EMPTY_MAILS_ATOM = Atom.make<
   ReadonlyArray<Atom.Type<ReturnType<typeof mailboxEnvironment.mail>>>
 >([]).pipe(Atom.withLabel("web-mailbox:bundle-mails:empty"));
@@ -1107,14 +1110,25 @@ export function useMailBundle(
     readonly message: string;
     readonly mode: "normal" | "yes_all";
     readonly snapshot: BundleSendSnapshot;
+    readonly drafts: ReturnType<typeof signingDrafts>;
+    readonly text: string;
   } | null>(null);
+  if (
+    failed &&
+    (uploads.length > 0 ||
+      failed.text !== composerText ||
+      bundleSnapshotDrift(failed.snapshot, rows) !== null ||
+      !Equal.equals(failed.drafts, signingDrafts(sources)))
+  ) {
+    setFailed(null);
+  }
   const send = useStableCallback(
     async (
       text: string,
       mode: "normal" | "yes_all" = "normal",
       snapshot?: BundleSendSnapshot,
       offscreenSaved: boolean = true,
-      sendUnsigned: boolean = false,
+      retry?: { drafts: ReturnType<typeof signingDrafts>; unsigned: boolean },
     ) => {
       if (!mountedRef.current) {
         toastLeftBeforeSending({ title: bundle.title, areWordsKept: offscreenSaved });
@@ -1151,6 +1165,11 @@ export function useMailBundle(
           openQuestions: row.openQuestions,
         };
       });
+      const drafts = signingDrafts(latestSources);
+      if (retry && !Equal.equals(drafts, retry.drafts)) {
+        setFailed(null);
+        return;
+      }
       const plan = mode === "yes_all" ? bundleYesAllPlan(latestSources) : null;
       if (mode === "yes_all" && plan === null) return;
 
@@ -1212,10 +1231,16 @@ export function useMailBundle(
         bundleId: bundle.id,
         entries: built.entries,
         label: chipLabel,
-        sendUnsigned,
+        sendUnsigned: retry?.unsigned ?? false,
       });
       if (result.state === "signing_failed") {
-        setFailed({ message: result.message, mode, snapshot: snapshot ?? captureSendSnapshot() });
+        setFailed({
+          message: result.message,
+          mode,
+          snapshot: snapshot ?? captureSendSnapshot(),
+          drafts,
+          text: sharedOnScreen,
+        });
         return;
       }
       settle(result, allStayOpen);
@@ -1255,7 +1280,11 @@ export function useMailBundle(
     signing: {
       error: failed?.message,
       retry: (unsigned: boolean) => {
-        if (failed) void send(composerText, failed.mode, failed.snapshot, true, unsigned);
+        if (failed)
+          void send(composerText, failed.mode, failed.snapshot, true, {
+            drafts: failed.drafts,
+            unsigned,
+          });
       },
       dismiss: () => setFailed(null),
     },

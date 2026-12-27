@@ -222,6 +222,50 @@ it("advertises card shapes once and still validates cards on replies", () => {
 });
 
 it.layer(NodeServices.layer)("mail tools", (it) => {
+  it.effect("a timed reply keeps the offset and reports the mailbox that accepted it", () =>
+    Effect.gen(function* () {
+      const deliverAt = "2026-12-28T13:00:00.000Z";
+      const { call } = yield* harness({
+        outbox: {
+          reply: ({ said, waitForMailbox }) => {
+            expect(said).toEqual({ body: "Still a good time?", deliverAt });
+            expect(waitForMailbox).toBe(true);
+            return Effect.succeed({
+              ...sentMail,
+              mailboxName: "Desk",
+              status: { state: "waiting", atMailbox: true, deliverAt },
+            });
+          },
+        },
+      });
+      const decode = Schema.decodeUnknownSync(MailboxToolkit.tools.t3_mail.parametersSchema);
+      const reply = decode({
+        action: "reply",
+        mailId,
+        body: "Still a good time?",
+        deliverAt: "2026-12-28T08:00:00-05:00",
+      });
+      expect(yield* call("t3_mail", reply)).toMatchObject({
+        mail: { mailbox: "Desk", status: { state: "waiting", atMailbox: true, deliverAt } },
+        next: expect.stringContaining("Desk"),
+      });
+    }),
+  );
+
+  it.effect("a quiet addition says what will bring the mail back", () =>
+    Effect.gen(function* () {
+      const { call } = yield* harness({
+        outbox: {
+          reply: () => Effect.succeed({ ...sentMail, status: { state: "quiet" } }),
+        },
+      });
+      expect(yield* call("t3_mail", { action: "reply", mailId, body: "A detail." })).toMatchObject({
+        mail: { status: { state: "quiet" } },
+        next: expect.stringMatching(/quietly.*questions.*new mail/),
+      });
+    }),
+  );
+
   it.effect("a mail goes out as its own thread's, with files and threads the outbox can use", () =>
     Effect.gen(function* () {
       const { checkout, sent, call } = yield* harness();

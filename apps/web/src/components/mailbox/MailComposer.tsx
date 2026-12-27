@@ -316,7 +316,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
                     busySending ? gt`Sending` : gt({ context: "verb, sends the reply" })`Send`
                   }
                 >
-                  {busySending ? (
+                  {sending ? (
                     <Spinner size="sm" aria-hidden />
                   ) : (
                     <ArrowUpIcon aria-hidden className="size-4" />

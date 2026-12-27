@@ -27,6 +27,7 @@ import {
   type MailCombinedAnswer,
   type MailDelayInput,
   type MailDetail,
+  MailFileHash,
   type MailHeldResult,
   MailId,
   MailMessageId,
@@ -394,11 +395,15 @@ function installRpc(harness: DictationHarness) {
                 const stored = current.mails.get(entry.mailId);
                 if (stored === undefined) continue;
                 stored.revision += 1;
+                const [firstMessage, ...restMessages] = stored.detail.messages;
                 stored.detail = {
                   ...stored.detail,
                   revision: stored.revision,
                   status: { state: "open" },
-                  messages: stored.detail.messages.filter(({ id }) => id !== entry.messageId),
+                  messages: [
+                    firstMessage,
+                    ...restMessages.filter(({ id }) => id !== entry.messageId),
+                  ],
                 };
               }
               current.publish();
@@ -1600,9 +1605,9 @@ describe("mobile mailbox dictation", () => {
     const earlierId = nextMsgId();
     const restoredFile = {
       name: "plan.txt",
-      sha256: "a".repeat(64),
+      sha256: MailFileHash.make("a".repeat(64)),
       bytes: 120,
-      mime: "text/plain",
+      mimeType: "text/plain",
     };
     const futureUndo = IsoDateTime.make("2099-12-27T12:00:00.000Z");
     m1.detail = {
@@ -1665,10 +1670,8 @@ describe("mobile mailbox dictation", () => {
         questions: [yesNoQuestion("q1", "Deploy API?")],
       }),
     );
-    const bundle: MailBundle = { id: "bundle-keep-type", title: "Release", count: 2 };
-    const b1 = harness.add(
-      makeMail({ title: "Row one", agent: "API Bot", body: "One.", bundle }),
-    );
+    const bundle: MailBundle = { id: "bundle-keep-type", title: "Release" };
+    const b1 = harness.add(makeMail({ title: "Row one", agent: "API Bot", body: "One.", bundle }));
     harness.add(makeMail({ title: "Row two", agent: "Web Bot", body: "Two.", bundle }));
     installRpc(harness);
     const voice = await armTranscriber();

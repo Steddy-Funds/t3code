@@ -61,7 +61,8 @@ function createDictation(options: { readonly retryFailedRecording?: boolean } = 
     recorder,
     retryFailedRecording: options.retryFailedRecording,
     getTranscriber: () => ({
-      prepare: async (prepareOptions) => (await getLocalVoiceTranscriber())!.prepare(prepareOptions),
+      prepare: async (prepareOptions) =>
+        (await getLocalVoiceTranscriber())!.prepare(prepareOptions),
     }),
     requestPermission: async () => ({ granted: true, canAskAgain: true }),
     configureRecording: async () => {},

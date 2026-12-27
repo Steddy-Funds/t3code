@@ -178,7 +178,7 @@ const sender = createMailSender({
       withdrawVoiceSendForGroup(
         mailReplyVoiceOwnerKey(environmentId, {
           id: mailId,
-          status: { state: "closed" },
+          status: { state: "open" },
           bundle: undefined,
         }),
       );

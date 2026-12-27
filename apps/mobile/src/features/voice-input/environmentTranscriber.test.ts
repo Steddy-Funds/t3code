@@ -3,7 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 import {
   VoiceInputController,
   resetVoiceInputGlobalsForTests,
-} from "../../../../packages/client-runtime/src/voice-input/controller";
+} from "../../../../../packages/client-runtime/src/voice-input/controller";
 import { createEnvironmentTranscriber } from "./environmentTranscriber";
 
 it("never uploads a recording whose grant changed while the phone decoded it", async () => {

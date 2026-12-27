@@ -106,7 +106,8 @@ it.each([
 it("keeps audio on disk when Android live transcription fails and retries with transcribe()", async () => {
   vi.resetAllMocks();
   resetVoiceInputGlobalsForTests();
-  const startLive = vi.fn<(id: number, uri: string, locale: string, mode: number) => Promise<string>>();
+  const startLive =
+    vi.fn<(id: number, uri: string, locale: string, mode: number) => Promise<string>>();
   mocks.startLive = startLive;
   try {
     mocks.checkAvailability.mockResolvedValue(true);

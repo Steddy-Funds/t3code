@@ -5,11 +5,28 @@ import { expect, it, vi } from "vite-plus/test";
 import {
   VoiceInputController,
   resetVoiceInputGlobalsForTests,
-} from "../../../../packages/client-runtime/src/voice-input/controller";
+} from "../../../../../packages/client-runtime/src/voice-input/controller";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { transcribeFireAudio } from "../fire-and-forget/fireTranscriber";
 import { chooseVoiceDestination, voiceGrantAtom, voiceRouteAtom } from "./voiceDestination";
 import { readVoiceGrant } from "./voiceGrantStorage";
+
+type MockPresentation = {
+  readonly connection: { readonly phase: string };
+  readonly serverConfig: {
+    readonly environment: {
+      readonly capabilities: {
+        readonly voiceTranscription: boolean;
+        readonly cloudVoiceTranscription: boolean;
+      };
+    };
+  };
+};
+type MockPrepared = Option.Option<{
+  readonly environmentId: string;
+  readonly httpBaseUrl: string;
+  readonly httpAuthorization: { readonly _tag: "Bearer"; readonly token: string };
+}>;
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn<() => Promise<string | null>>(async () => null),
@@ -18,8 +35,8 @@ const mocks = vi.hoisted(() => ({
   markerWrite: vi.fn<(id: string) => void>(),
   probe: vi.fn(),
   fetch: vi.fn<typeof fetch>(),
-  presentationAtoms: new Map<string, ReturnType<typeof Atom.make<unknown>>>(),
-  preparedAtoms: new Map<string, ReturnType<typeof Atom.make<unknown>>>(),
+  presentationAtoms: new Map<string, Atom.Writable<MockPresentation>>(),
+  preparedAtoms: new Map<string, Atom.Writable<MockPrepared>>(),
 }));
 vi.mock("expo", () => ({
   requireOptionalNativeModule: () => ({ decodeRecording: async () => new Uint8Array([0, 0]) }),
@@ -57,19 +74,18 @@ vi.mock("../../state/presentation", () => ({
   environmentPresentations: {
     presentationAtom: Atom.family((id: string) => {
       mocks.probe(id);
-      let atom = mocks.presentationAtoms.get(id);
-      if (!atom) {
-        atom = Atom.make({
-          connection: { phase: id === "offline" ? "offline" : "connected" },
-          serverConfig: {
-            environment: {
-              capabilities: { voiceTranscription: true, cloudVoiceTranscription: true },
-            },
+      const existing = mocks.presentationAtoms.get(id);
+      if (existing) return existing;
+      const created = Atom.make<MockPresentation>({
+        connection: { phase: id === "offline" ? "offline" : "connected" },
+        serverConfig: {
+          environment: {
+            capabilities: { voiceTranscription: true, cloudVoiceTranscription: true },
           },
-        });
-        mocks.presentationAtoms.set(id, atom);
-      }
-      return atom;
+        },
+      });
+      mocks.presentationAtoms.set(id, created);
+      return created;
     }),
   },
 }));
@@ -78,18 +94,17 @@ vi.mock("../../state/session", async () => {
   return {
     environmentSession: {
       preparedConnectionValueAtom: Atom.family((environmentId: string) => {
-        let atom = mocks.preparedAtoms.get(environmentId);
-        if (!atom) {
-          atom = Atom.make(
-            OptionMod.some({
-              environmentId,
-              httpBaseUrl: `https://${environmentId}.test`,
-              httpAuthorization: { _tag: "Bearer", token: "fixture" },
-            }),
-          );
-          mocks.preparedAtoms.set(environmentId, atom);
-        }
-        return atom;
+        const existing = mocks.preparedAtoms.get(environmentId);
+        if (existing) return existing;
+        const created = Atom.make<MockPrepared>(
+          OptionMod.some({
+            environmentId,
+            httpBaseUrl: `https://${environmentId}.test`,
+            httpAuthorization: { _tag: "Bearer" as const, token: "fixture" },
+          }),
+        );
+        mocks.preparedAtoms.set(environmentId, created);
+        return created;
       }),
       sessionStateAtom: Atom.family((_id: string) => Atom.make(true)),
     },

@@ -1,8 +1,10 @@
 import {
   AuthSettingsWriteScope,
+  type ClientSurface,
   type MailboxLogoInput,
   type MailDetail,
   type MailSaveDraftInput,
+  type MailSurface,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -31,12 +33,19 @@ const mailNamesLogoDomain = (detail: MailDetail, domain: string): boolean => {
 
 type Session = Pick<EnvironmentAuth.AuthenticatedSession, "sessionId" | "scopes">;
 
-export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (session: Session) {
+const mailSurfaceOf = (surface: ClientSurface | undefined): MailSurface | undefined =>
+  surface === "desktop" || surface === "web" || surface === "mobile" ? surface : undefined;
+
+export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (
+  session: Session,
+  socketClientSurface?: ClientSurface,
+) {
   const mailbox = yield* Mailbox.Mailbox;
   const socket = Symbol();
   yield* Effect.addFinalizer(() => mailbox.devices.disconnect(socket));
   const push = yield* MailPush.MailPush;
   const logoIcons = yield* LogoIcons.LogoIcons;
+  const socketSurface = mailSurfaceOf(socketClientSurface);
 
   const logo = Effect.fn("mailbox.logo")(function* ({ mailId, domain }: MailboxLogoInput) {
     const detail = yield* mailbox
@@ -60,7 +69,8 @@ export const mailboxHandlers = Effect.fn("ws.mailboxHandlers")(function* (sessio
     [WS_METHODS.mailboxGet]: (input) => mailbox.get(input),
     [WS_METHODS.mailboxClosed]: (input) => mailbox.closed(input),
     [WS_METHODS.mailboxDone]: (input) => mailbox.done(input),
-    [WS_METHODS.mailboxReply]: (input) => mailbox.reply(input),
+    [WS_METHODS.mailboxReply]: (input) =>
+      mailbox.reply(socketSurface === undefined ? input : { ...input, surface: socketSurface }),
     [WS_METHODS.mailboxSaveDraft]: saveDraft,
     [WS_METHODS.mailboxDraftVerdict]: (input) => mailbox.draftVerdict(input),
     [WS_METHODS.mailboxDelay]: (input) => mailbox.delay(input),

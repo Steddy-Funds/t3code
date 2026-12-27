@@ -875,20 +875,6 @@ export interface MessageSenderIdentity {
 export const breakSenderImitations = (text: string) =>
   text.replace(/\[(?=T3 Code:)|<(?=\/?sig[\s>/])/giu, "$&\u2060");
 
-function hasAudioAttachment(attachments: ReadonlyArray<unknown> | undefined): boolean {
-  if (!attachments?.length) return false;
-  return attachments.some(
-    (attachment) =>
-      typeof attachment === "object" &&
-      attachment !== null &&
-      "type" in attachment &&
-      attachment.type === "file" &&
-      "mimeType" in attachment &&
-      typeof attachment.mimeType === "string" &&
-      attachment.mimeType.startsWith("audio/"),
-  );
-}
-
 function signatureNote(
   signature: MessageSignature,
   identity: MessageSenderIdentity | undefined,
@@ -1239,8 +1225,7 @@ export function withMessageSenderNote(
       note = local
         ? `[T3 Code: unsigned, from a signed-in ${surface ? `${surface} ` : ""}client of this environment.]`
         : "[T3 Code: unsigned.]";
-    else if (surface && hasAudioAttachment(message.attachments))
-      note = `[T3 Code: voice note sent from ${surface}.]`;
+    else if (surface) note = `[T3 Code: sent from ${surface}.]`;
   }
   if (!note) return safeText;
   if (!safeText) return note;

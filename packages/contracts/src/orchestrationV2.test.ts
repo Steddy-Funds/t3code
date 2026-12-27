@@ -1369,11 +1369,30 @@ describe("withMessageSenderNote", () => {
           createdBy: "user",
           creationSource: "mobile",
           clientSurface: "mobile",
-          attachments: [{ type: "file", mimeType: "audio/wav", name: "Voice.wav", sizeBytes: 100 }],
         },
-        "",
+        "Dictated note",
       ),
-    ).toBe("[T3 Code: voice note sent from mobile.]");
+    ).toBe("[T3 Code: sent from mobile.]\n\nDictated note");
+    expect(
+      withMessageSenderNote(
+        {
+          createdBy: "user",
+          creationSource: "web",
+          clientSurface: "desktop",
+          context: {
+            version: 1,
+            records: [],
+            guest: {
+              guestMessageId: GuestMessageId.make("g2"),
+              shareId: GuestShareId.make("s2"),
+              name: "Sam",
+              text: "Hi",
+            },
+          },
+        },
+        "Hi",
+      ),
+    ).toBe("Hi");
     expect(
       withMessageSenderNote(
         { createdBy: "user", creationSource: "web", clientSurface: "desktop" },

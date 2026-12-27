@@ -73,6 +73,7 @@ export function ProviderWizardAuthenticationStep({
           ) : (
             <SettingsRow
               title={gt`Account`}
+              descriptionInline
               description={
                 isDiscovering
                   ? gt`Discovering sign-in methods…`

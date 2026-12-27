@@ -3,13 +3,16 @@ import { prepareBackSigning } from "@t3tools/client-runtime/back-signing";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  findOverrideForMessage,
   formatFingerprint,
+  resolveQuoteProofDisplay,
   resolveMessageStandingDisplay,
   signatureProblemMessage,
   unsignedSourceMessage,
   validateConfirmPayload,
   type MessageStandingDisplay,
 } from "@t3tools/client-runtime/signed-message-ui";
+import type { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import type {
   ClientSurface,
   EnvironmentId,
@@ -32,6 +35,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import {
   confirmMobileMessage,
   isTrustedPersonKey,
@@ -44,6 +48,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { identityEnvironment } from "../../state/server";
 import {
   environmentRosterAtom,
+  useEnvironmentOverrides,
   useEnvironmentRoster,
   useMobileSigningKeysLoadState,
   useOffersSignedMessages,
@@ -656,9 +661,6 @@ export function MessageStandingMark({
   readonly replaces?: OverrideRecord | null | undefined;
   readonly answersPreview?: string | undefined;
 }) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-
   const display = resolveMessageStandingDisplay({
     message: { createdBy, signature, editedByAgent },
     roster,
@@ -666,6 +668,80 @@ export function MessageStandingMark({
     replaces,
   });
 
+  return (
+    <ProofMark
+      backSignTarget={backSignTarget}
+      environmentId={environmentId}
+      display={display}
+      createdAt={createdAt}
+      signature={signature}
+      clientSurface={clientSurface}
+      creationSource={creationSource}
+      override={overrideRecordSummary(display.override)}
+      replaces={display.replaces}
+      answersPreview={answersPreview}
+    />
+  );
+}
+
+type FiredMessage = NonNullable<ReturnType<typeof resolveUserMessagePresentation>["fired"]>;
+
+export function FiredMessageDetails({
+  environmentId,
+  fired,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly fired: FiredMessage;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const { quote } = fired;
+  const roster = useEnvironmentRoster(environmentId);
+  const overrides = useEnvironmentOverrides(quote.source.environmentId);
+  const liveOverride = overrides ? findOverrideForMessage(overrides.overrides, quote.source) : null;
+  const { display, removedKey } = resolveQuoteProofDisplay(quote, roster, { liveOverride });
+  const showDetails = () => {
+    const time = formatIsoTime(fired.firedAt, locale) ?? fired.firedAt;
+    const title = fired.from.title || gt`Untitled thread`;
+    const details = [
+      gt`Fired ${{ time }}`,
+      gt`Passed on by ${{ title }}`,
+      display.visible ? standingAccessibilityLabel(display, gt) : null,
+      fired.note ? `${gt`Agent’s note`}\n${fired.note}` : null,
+    ];
+    Dialog.alert(gt`Fire and forget`, details.filter(Boolean).join("\n\n"));
+  };
+
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`Fire and forget`}
+        hitSlop={6}
+        className="min-h-7 shrink flex-row items-center gap-1 rounded-md px-1 active:opacity-60"
+        onPress={showDetails}
+      >
+        <Text className="shrink font-t3-medium text-xs text-foreground-secondary">
+          <T>Fire and forget</T>
+        </Text>
+        <SymbolView name="info.circle" size={12} tintColorClassName="accent-foreground-muted" />
+      </Pressable>
+      <ProofMark
+        environmentId={environmentId}
+        display={display}
+        createdAt={quote.sentAt}
+        signature={quote.signature}
+        override={quote.overridden ?? overrideRecordSummary(liveOverride)}
+        removedKey={removedKey}
+      />
+    </>
+  );
+}
+
+function ProofMark(proof: Omit<ComponentProps<typeof ProofDetailsSheet>, "onClose">) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const { display } = proof;
   if (!display.visible) return null;
 
   const accessibilityLabel = standingAccessibilityLabel(display, gt);
@@ -686,21 +762,7 @@ export function MessageStandingMark({
           </Text>
         ) : null}
       </Pressable>
-      {open ? (
-        <FeedProofDetailsSheet
-          backSignTarget={backSignTarget}
-          environmentId={environmentId}
-          display={display}
-          createdAt={createdAt}
-          signature={signature}
-          clientSurface={clientSurface}
-          creationSource={creationSource}
-          override={overrideRecordSummary(display.override)}
-          replaces={display.replaces}
-          answersPreview={answersPreview}
-          onClose={() => setOpen(false)}
-        />
-      ) : null}
+      {open ? <FeedProofDetailsSheet {...proof} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }

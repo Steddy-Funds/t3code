@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { transcribeFireAudio } from "../fire-and-forget/fireTranscriber";
 import { chooseVoiceDestination, voiceGrantAtom, voiceRouteAtom } from "./voiceDestination";
 import { readVoiceGrant } from "./voiceGrantStorage";
 
@@ -39,6 +40,11 @@ vi.mock("../../lib/uuid", () => {
 vi.mock("../../lib/protectedData", () => ({ whenProtectedDataAvailable: async () => {} }));
 vi.mock("../../connection/runtime", async () => ({
   connectionAtomRuntime: Atom.runtime((await import("effect/http")).FetchHttpClient.layer),
+}));
+vi.mock("../../state/workspace", () => ({
+  workspaceConnections: {
+    environmentsAtom: Atom.make([{ environmentId: "fallback", connectionState: "connected" }]),
+  },
 }));
 vi.mock("../../state/presentation", () => ({
   environmentPresentations: {
@@ -227,6 +233,111 @@ it("keeps local as the default and never reuses consent for an offline or resele
     await expect(current!.prepare(options)).rejects.toThrow("Your transcription choice changed.");
   } finally {
     unmount();
+    appAtomRegistry.reset();
+  }
+});
+
+it.each([
+  ["saved", "chosen.test"],
+  ["unreadable", "fallback.test"],
+])(
+  "waits for the Voice choice on launch before transcribing a queued note (%s)",
+  async (choice, host) => {
+    const started = Promise.withResolvers<void>();
+    const stored = Promise.withResolvers<string | null>();
+    mocks.read.mockImplementationOnce(() => {
+      started.resolve();
+      return stored.promise;
+    });
+    mocks.markerRead.mockReturnValueOnce("choice");
+    mocks.fetch
+      .mockReset()
+      .mockResolvedValueOnce(Response.json({ openai: true, xai: true }))
+      .mockResolvedValueOnce(Response.json({ text: "Note" }));
+    const transcription = transcribeFireAudio("file:///note.m4a", EnvironmentId.make("fallback"));
+    try {
+      await started.promise;
+      expect(mocks.fetch).not.toHaveBeenCalled();
+      if (choice === "saved") {
+        stored.resolve(
+          JSON.stringify({
+            id: "choice",
+            destination: { kind: "cloud", environmentId: "chosen", provider: "openai" },
+          }),
+        );
+      } else {
+        stored.reject(new Error("Storage unavailable"));
+      }
+      await expect(transcription).resolves.toEqual({ text: "Note", modelLabel: "cloud:openai" });
+      expect(mocks.fetch.mock.calls.map(([url]) => new URL(String(url)).hostname)).toEqual([
+        host,
+        host,
+      ]);
+    } finally {
+      stored.resolve(null);
+      await transcription.catch(() => {});
+      mocks.read.mockReset();
+      mocks.markerRead.mockReset();
+      mocks.fetch.mockReset();
+      mocks.probe.mockClear();
+      appAtomRegistry.reset();
+    }
+  },
+);
+
+it.each(["missing key", "rejected upload"])(
+  "tries another machine for a queued note without uploading twice to one provider (%s)",
+  async (failure) => {
+    chooseVoiceDestination(EnvironmentId.make("chosen"), "openai");
+    const uploaded = failure === "rejected upload";
+    mocks.fetch.mockReset().mockResolvedValueOnce(Response.json({ openai: uploaded, xai: false }));
+    if (uploaded) {
+      mocks.fetch.mockResolvedValueOnce(
+        Response.json(
+          { _tag: "CloudSpeechError", provider: "openai", reason: "rejected-key" },
+          { status: 422 },
+        ),
+      );
+    }
+    mocks.fetch
+      .mockResolvedValueOnce(Response.json({ openai: true, xai: true }))
+      .mockResolvedValueOnce(Response.json({ text: "Note" }));
+    try {
+      const provider = uploaded ? "xai" : "openai";
+      await expect(
+        transcribeFireAudio("file:///note.m4a", EnvironmentId.make("fallback")),
+      ).resolves.toEqual({ text: "Note", modelLabel: `cloud:${provider}` });
+      expect(
+        mocks.fetch.mock.calls.flatMap(([url, options]) =>
+          options?.method === "POST" ? [String(url)] : [],
+        ),
+      ).toEqual([
+        ...(uploaded ? ["https://chosen.test/api/voice/cloud/openai/transcribe"] : []),
+        `https://fallback.test/api/voice/cloud/${provider}/transcribe`,
+      ]);
+    } finally {
+      mocks.fetch.mockReset();
+      mocks.probe.mockClear();
+      appAtomRegistry.reset();
+    }
+  },
+);
+
+it("cancels a queued transcription when the Voice choice changes instead of uploading elsewhere", async () => {
+  chooseVoiceDestination(EnvironmentId.make("chosen"), "openai");
+  mocks.fetch.mockReset().mockImplementationOnce(async () => {
+    chooseVoiceDestination(null);
+    return Response.json({ openai: true, xai: true });
+  });
+  try {
+    await expect(
+      transcribeFireAudio("file:///note.m4a", EnvironmentId.make("fallback")),
+    ).rejects.toMatchObject({ code: "cancelled" });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch.mock.calls[0]?.[1]?.method).toBe("GET");
+  } finally {
+    mocks.fetch.mockReset();
+    mocks.probe.mockClear();
     appAtomRegistry.reset();
   }
 });

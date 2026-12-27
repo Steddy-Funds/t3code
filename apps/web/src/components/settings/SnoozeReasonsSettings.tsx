@@ -56,6 +56,8 @@ export function SnoozeReasonsRow() {
   const save = (snoozeReasons: ReadonlyArray<SnoozeReasonSetting>) =>
     updateSettings({ snoozeReasons });
   const shownCount = reasons.filter((reason) => reason.shown).length;
+  const atMinimum = shownCount <= MIN_SHOWN_SNOOZE_REASONS;
+  const atMaximum = shownCount >= MAX_SHOWN_SNOOZE_REASONS;
   const replace = (id: string, next: SnoozeReasonSetting) =>
     save(reasons.map((reason) => (reason.id === id ? next : reason)));
 
@@ -63,6 +65,7 @@ export function SnoozeReasonsRow() {
   return (
     <SettingsRow
       {...searchableSetting("snooze-reasons")}
+      descriptionInline={atMinimum || (atMaximum && shownCount < reasons.length)}
       description={gt`The prompt offers ${{ min: MIN_SHOWN_SNOOZE_REASONS }} to ${{ max: MAX_SHOWN_SNOOZE_REASONS }} of these. "Other" also asks for a note.`}
       resetAction={
         Equal.equals(reasons, DEFAULT_SNOOZE_REASONS) ? null : (
@@ -95,11 +98,7 @@ export function SnoozeReasonsRow() {
             />
             <Switch
               checked={reason.shown}
-              disabled={
-                reason.shown
-                  ? shownCount <= MIN_SHOWN_SNOOZE_REASONS
-                  : shownCount >= MAX_SHOWN_SNOOZE_REASONS
-              }
+              disabled={reason.shown ? atMinimum : atMaximum}
               onCheckedChange={(checked) => replace(reason.id, { ...reason, shown: checked })}
               aria-label={gt`Offer ${{ label: reason.label }} in the prompt`}
             />
@@ -107,7 +106,7 @@ export function SnoozeReasonsRow() {
               variant="ghost-muted"
               size="icon-sm"
               aria-label={gt`Remove ${{ label: reason.label }}`}
-              disabled={reason.shown && shownCount <= MIN_SHOWN_SNOOZE_REASONS}
+              disabled={reason.shown && atMinimum}
               onClick={() => save(reasons.filter((candidate) => candidate.id !== reason.id))}
             >
               <XIcon />
@@ -126,7 +125,7 @@ export function SnoozeReasonsRow() {
                   // Snoozes keep the id they were given, so a new reason never reuses an old one.
                   id: `reason-${randomUUID()}`,
                   label: gt`New reason`,
-                  shown: shownCount < MAX_SHOWN_SNOOZE_REASONS,
+                  shown: !atMaximum,
                 },
               ])
             }

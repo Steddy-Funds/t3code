@@ -237,6 +237,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
                       ) : null}
                     </span>
                   }
+                  descriptionInline
                   description={
                     signIn ? (
                       <span className="flex flex-wrap gap-x-2">
@@ -375,6 +376,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
               <SettingsRow
                 key={codexMcpToolApprovalKey(approval)}
                 title={approval.tool}
+                descriptionInline
                 description={detail}
                 control={
                   <Button
@@ -539,6 +541,7 @@ function McpServerRows({
         ) : (
           <SettingsRow
             title={<T>Couldn't check your MCP servers</T>}
+            descriptionInline
             description={<span role="alert">{query.error}</span>}
             control={
               <Button variant="outline" size="sm" onClick={() => query.refresh()}>
@@ -554,16 +557,7 @@ function McpServerRows({
     return section(
       <>
         {notice}
-        <SettingsRow
-          title={<T>No MCP servers</T>}
-          description={
-            canManage ? (
-              <T>Add one here, or from the servers your agents use below.</T>
-            ) : (
-              <T>No MCP servers configured on this environment.</T>
-            )
-          }
-        />
+        <SettingsRow title={<T>No MCP servers</T>} />
       </>,
     );
   }
@@ -1294,6 +1288,7 @@ function AgentMcpServerRows({
       ) : (
         <SettingsRow
           title={<T>Couldn't read your agents' configs</T>}
+          descriptionInline
           description={<span role="alert">{query.error}</span>}
           control={
             <Button variant="outline" size="sm" onClick={() => query.refresh()}>
@@ -1325,14 +1320,7 @@ function AgentMcpServerRows({
   const unlisted =
     shown === "all" ? serversOff.filter((name) => isOff(name) && !found.has(name)) : [];
   if (servers.length === 0 && unlisted.length === 0) {
-    return section(
-      <SettingsRow
-        title={<T>No MCP servers found</T>}
-        description={
-          <T>None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config.</T>
-        }
-      />,
-    );
+    return section(<SettingsRow title={<T>No MCP servers found</T>} />);
   }
   const filter =
     agents.length < 2 ? undefined : (

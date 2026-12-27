@@ -273,7 +273,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                     : gt`Searching workspace files...`
                 : (props.emptyStateText ??
                   (props.triggerKind === "skill"
-                    ? gt`No skills found. Try / to browse provider commands.`
+                    ? gt`No skills found.`
                     : props.triggerKind === "path"
                       ? gt`No matching files or folders.`
                       : gt`No matching command.`))}

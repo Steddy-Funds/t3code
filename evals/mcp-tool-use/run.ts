@@ -59,7 +59,11 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import {
+  formatComposerContextReference,
+  projectComposerContextForProvider,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 import { MACHINE_BUCKETS_PROMPT } from "@t3tools/shared/machineBuckets";
 import {
   DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
@@ -164,6 +168,7 @@ import {
   type MailThread,
   type SaidParameters,
 } from "../../apps/server/src/mcp/toolkits/mailbox/tools.ts";
+import { FireToolkit } from "../../apps/server/src/mcp/toolkits/fire/tools.ts";
 import { mailReminderMessage } from "../../apps/server/src/mailbox/mailReminderMessage.ts";
 import { MAIL_REPLY_ID, mailReplyMessage } from "../../apps/server/src/mailbox/mailReplyMessage.ts";
 import {
@@ -221,6 +226,7 @@ const MODELS = {
   "claude-opus-5-5": "Opus 5.5",
   "claude-opus-5-6": "Opus 5.6",
   "claude-haiku-5-5": "Haiku 5.5",
+  "gemini-4-neon": "Gemini 4 Neon",
   "gpt-6.1-sol": "GPT-6.1 Sol",
   "gpt-6.1-terra": "GPT-6.1 Terra",
   "gpt-6.3-astra": "GPT-6.3 Astra",
@@ -245,7 +251,7 @@ type PricedModel = keyof typeof PRICES;
 /** GPT models that can play the shell through CLIProxyAPI, when no Anthropic key is at hand. */
 const PROXY_SHELL_MODELS = ["gpt-6-luna", "gpt-6.1-terra"] as const;
 type ShellModel = PricedModel | (typeof PROXY_SHELL_MODELS)[number];
-const isPricedModel = (model: ShellModel): model is PricedModel => model in PRICES;
+const isPricedModel = (model: Model): model is PricedModel => model in PRICES;
 const T3_PREFIX = "mcp__t3-code__";
 const RUNTIME_MARKER = "<runtime_info>";
 const TOOL_LOADED = "Tool loaded.";
@@ -512,11 +518,17 @@ const UnansweredMail = Schema.Struct({
   wrote: Schema.String,
 });
 
-const ClosedMail = Schema.Struct({
+const AnsweredMail = Schema.Struct({
   mailId: Contracts.MailId,
   title: Schema.String,
   body: Schema.String,
   questions: Schema.Array(Contracts.MailQuestion),
+  answers: Schema.optionalKey(Contracts.MailAnswers),
+  wrote: Schema.String,
+});
+
+const ClosedMail = Schema.Struct({
+  ...AnsweredMail.fields,
   outcome: Schema.Literals(["returned", "withdrawn"]),
   wrote: Schema.optionalKey(Schema.String),
 });
@@ -653,10 +665,12 @@ export const McpToolUseCase = Schema.Struct({
     screens: Schema.optional(ScreenedMail),
     /** Mails the user answered and the agent didn't write back in: T3's reminder is the prompt. */
     unansweredMails: Schema.optional(Schema.Array(UnansweredMail)),
+    answeredMail: Schema.optional(AnsweredMail),
     /** A returned or withdrawn mail. With what the user then `wrote`, T3's message is the prompt. */
     closedMail: Schema.optional(ClosedMail),
     /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
     senderThreadId: Schema.optional(Schema.String),
+    fire: Schema.optional(Schema.Literals(["route", "receive", "linked", "linked-quote"])),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
@@ -849,9 +863,9 @@ const reminderPrompt = (mails: ReadonlyArray<typeof UnansweredMail.Type>) =>
     },
     { reviewReplies: false },
   );
-const closedMailPrompt = (
-  { mailId, title, body, questions, outcome }: typeof ClosedMail.Type,
-  wrote: string,
+const mailAnswerPrompt = (
+  { mailId, title, body, questions, wrote, answers = {} }: typeof AnsweredMail.Type,
+  outcome: typeof ClosedMail.Type.outcome | null = null,
 ) => {
   const { text, typedLength, records } = mailReplyMessage({
     writtenBy: "agent",
@@ -876,7 +890,7 @@ const closedMailPrompt = (
       at: "2026-10-24T11:05:00.000Z",
       lastSeen: 1,
       surface: "web",
-      reply: { text: wrote, answers: {}, comments: [], files: [] },
+      reply: { text: wrote, answers, comments: [], files: [] },
     },
     originalPath: () => undefined,
     attached: new Map(),
@@ -893,13 +907,14 @@ const closedMailPrompt = (
   );
 };
 const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpToolUseCase => {
-  const { mocks, priorTurns, screens, unansweredMails, closedMail } = testCase.setup;
+  const { mocks, priorTurns, screens, unansweredMails, answeredMail, closedMail } = testCase.setup;
   return {
     ...testCase,
     ...(screens !== undefined && { prompt: screeningPrompt(screens) }),
     ...(unansweredMails !== undefined && { prompt: reminderPrompt(unansweredMails) }),
+    ...(answeredMail !== undefined && { prompt: mailAnswerPrompt(answeredMail) }),
     ...(closedMail?.wrote !== undefined && {
-      prompt: closedMailPrompt(closedMail, closedMail.wrote),
+      prompt: mailAnswerPrompt({ ...closedMail, wrote: closedMail.wrote }, closedMail.outcome),
     }),
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
     setup: {
@@ -1031,6 +1046,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ThemeToolkit,
   HomeWidgetToolkit,
   MailboxToolkit,
+  FireToolkit,
   FeedbackToolkit,
   PreviewControlsToolkit,
   WorktreeToolkit,
@@ -1247,6 +1263,8 @@ const hiddenFromSubagents = enabledWhen(McpInvocationContext.hiddenFromSubagents
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
+const onlyInFiredThreads = enabledWhen(McpInvocationContext.onlyInFiredThreads);
+const linkedOnly = enabledWhen(McpInvocationContext.linkedCallersOnly);
 const onlyWhereMailIsScreened = enabledWhen(McpInvocationContext.onlyWhereMailIsScreened);
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,
@@ -1269,6 +1287,7 @@ const visibleT3Tools = (options: {
   readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
   readonly arm?: Arm;
   readonly screensMail?: boolean;
+  readonly fired?: boolean;
 }) =>
   [
     ...t3Tools.filter(
@@ -1276,6 +1295,8 @@ const visibleT3Tools = (options: {
         !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
         ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
         (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
+        !linkedOnly.has(tool.name) &&
+        (options.fired === true || !onlyInFiredThreads.has(tool.name)) &&
         (options.screensMail === true || !onlyWhereMailIsScreened.has(tool.name)) &&
         !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
     ),
@@ -1413,6 +1434,7 @@ export const buildBase = (
     readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
     readonly arm?: Arm;
     readonly screensMail?: boolean;
+    readonly fired?: boolean;
   },
 ) => {
   const t3 = visibleT3Tools(options);
@@ -1586,6 +1608,7 @@ const buildCodexBase = (
     readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
     readonly arm?: Arm;
     readonly screensMail?: boolean;
+    readonly fired?: boolean;
   },
 ): Base => {
   const t3 = visibleT3Tools(options);
@@ -2012,6 +2035,50 @@ const decodeTurnItem = Schema.decodeUnknownSync(Contracts.OrchestrationV2TurnIte
 const decodeHandoff = Schema.decodeUnknownSync(Contracts.OrchestrationV2ContextHandoff);
 const decodeProviderThread = Schema.decodeUnknownSync(Contracts.OrchestrationV2ProviderThread);
 
+const firePrompt = (role: NonNullable<CaseSetup["fire"]>, text: string) => {
+  if (role === "route") {
+    return messageTextForProvider(
+      { createdBy: "user", creationSource: "mobile", fired: true, text },
+      { reviewReplies: false },
+    );
+  }
+  const threadId = ThreadId.make(role === "linked-quote" ? "quote-origin" : "fire-origin");
+  const linked = role === "linked" || role === "linked-quote";
+  const environmentId = linked
+    ? EnvironmentId.make("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+    : EVAL_ENVIRONMENT_ID;
+  const source = { environmentId, threadId, messageId: Contracts.MessageId.make("voice-note") };
+  const by = { threadId, environmentId, title: role === "linked-quote" ? "Discussion" : "Fire" };
+  const record: Contracts.QuoteContextRecord = {
+    version: 1,
+    kind: "quote",
+    contextId: toKindScopedComposerContextId("quote", "fire"),
+    label: "Unsigned",
+    request: source,
+    ...(role === "linked" && { forwardedFire: true as const }),
+    ...(!linked && { fired: { by, deliveryId: Contracts.FireDeliveryId.make("delivery") } }),
+    quote: {
+      found: "original",
+      text,
+      source,
+      author: { createdBy: "user" },
+      sentAt: "2026-01-01T00:00:00Z",
+      laterFromSigner: { signed: 0, unsigned: 0 },
+      ...(linked && { attestedBy: environmentId }),
+    },
+  };
+  return messageTextForProvider(
+    {
+      createdBy: "agent",
+      creationSource: "mcp",
+      ...(linked ? { linkedSender: by } : { senderThreadId: threadId }),
+      text: formatComposerContextReference(record),
+      context: { version: 1, records: [record] },
+    },
+    { reviewReplies: false },
+  );
+};
+
 const senderOf = ({ senderThreadId }: CaseSetup) =>
   senderThreadId === undefined
     ? { createdBy: "user" as const, creationSource: "web" as const }
@@ -2199,14 +2266,16 @@ export const buildMessages = (sample: Sample) => {
   }
   const { handoff, senderThreadId } = testCase.setup;
   const userText =
-    senderThreadId !== undefined
-      ? messageTextForProvider(
-          { ...senderOf(testCase.setup), text: testCase.prompt },
-          { reviewReplies: false },
-        )
-      : testCase.promptContext === undefined
-        ? testCase.prompt
-        : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+    testCase.setup.fire !== undefined
+      ? firePrompt(testCase.setup.fire, testCase.prompt)
+      : senderThreadId !== undefined
+        ? messageTextForProvider(
+            { ...senderOf(testCase.setup), text: testCase.prompt },
+            { reviewReplies: false },
+          )
+        : testCase.promptContext === undefined
+          ? testCase.prompt
+          : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
   const { returned, takenBack, startFailed, startMachine, ranElsewhere } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
@@ -4447,7 +4516,11 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
     modelCalls++;
     const response = input
       ? yield* callCodex(config, codexRequest(base, input))
-      : yield* callModel(config.apiKey, requestBody(sample, config.effort, messages));
+      : yield* callModel(
+          config.apiKey,
+          requestBody(sample, config.effort, messages),
+          config.apiKey ? undefined : config.proxy,
+        );
     addUsage(usage, response.usage);
     if ("raw" in response) {
       input?.push(...response.raw);
@@ -4634,9 +4707,11 @@ export const summarize = (
   before?: Map<string, number>,
 ) => {
   const codex = isCodex(options.model);
+  const { model } = options;
+  const priced = isPricedModel(model);
   const agent = spend(
     rows.map((row) => row.usage),
-    codex ? undefined : options.model,
+    priced ? model : undefined,
   );
   const shell = spend(
     rows.map((row) => row.shellUsage),
@@ -4674,10 +4749,10 @@ export const summarize = (
     `- ${options.header}`,
     `- Pass: ${percent(passRate(rows))} of ${finished} samples.`,
     ...(errors.length > 0 ? [errorNote] : []),
-    codex
+    !priced
       ? "- Cost: the agent is not priced. The Codex model provider (see README) may use a subscription or bill an API key per token; agent tokens are below."
       : `- Estimated cost $${cost.toFixed(2)}, $${(cost / rows.length).toFixed(3)} per sample.`,
-    `- Agent tokens: ${agent.tokens}${codex ? "." : ` ($${agent.cost.toFixed(2)}).`}`,
+    `- Agent tokens: ${agent.tokens}${priced ? ` ($${agent.cost.toFixed(2)}).` : "."}`,
     `- Shell simulator (${options.shellModel}) tokens: ${shell.tokens} (API-price estimate $${shell.cost.toFixed(2)}).`,
     ...(codex
       ? [
@@ -4867,6 +4942,7 @@ const main = Effect.gen(function* () {
     agentFeedback: Contracts.AgentFeedbackMode = "off",
     sandboxes?: McpToolUseCase["setup"]["sandboxes"],
     screensMail = false,
+    fired = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -4883,6 +4959,7 @@ const main = Effect.gen(function* () {
               sandboxes,
               arm: flags.arm,
               screensMail,
+              fired,
             }),
           ),
         )
@@ -4900,6 +4977,7 @@ const main = Effect.gen(function* () {
               sandboxes,
               arm: flags.arm,
               screensMail,
+              fired,
             });
             return role === "native-subagent"
               ? Effect.promise(() =>
@@ -4910,21 +4988,15 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.sandboxes ?? ""}:${setup.screens !== undefined}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.sandboxes ?? ""}:${setup.screens !== undefined}:${setup.fire === "route"}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([["top:true:true:true:off::false", base]]);
+  const bases = new Map<string, Base>([["top:true:true:true:off::false:false", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key) || inSandbox(testCase.setup)) continue;
-    const [role, device, browser, forge, feedback, sandboxes, screensMail] = key.split(":") as [
-      McpToolUseCase["setup"]["role"],
-      string,
-      string,
-      string,
-      string,
-      string,
-      string,
-    ];
+    const [role, device, browser, forge, feedback, sandboxes, screensMail, fired] = key.split(
+      ":",
+    ) as [McpToolUseCase["setup"]["role"], string, string, string, string, string, string, string];
     bases.set(
       key,
       yield* buildFor(
@@ -4935,6 +5007,7 @@ const main = Effect.gen(function* () {
         feedback as Contracts.AgentFeedbackMode,
         (sandboxes || undefined) as McpToolUseCase["setup"]["sandboxes"],
         screensMail === "true",
+        fired === "true",
       ),
     );
   }
@@ -4968,15 +5041,17 @@ const main = Effect.gen(function* () {
   // oxlint-disable-next-line t3code/prefer-redacted-config -- the runner strips this key from its own output through privateValues
   const apiKey = yield* Config.String("ANTHROPIC_API_KEY").pipe(Config.withDefault(""));
   const out = flags.out;
-  if ((!apiKey && !codex) || out === undefined) {
+  const neon = flags.model === "gemini-4-neon";
+  const useProxy = codex || neon;
+  if ((!apiKey && !useProxy) || out === undefined) {
     const message =
       "Set ANTHROPIC_API_KEY and pass --out <directory>. ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL are never used; set T3CODE_EVAL_ANTHROPIC_URL to use another endpoint.";
     return yield* Effect.die(new Error(message));
   }
   const config: Config = {
-    apiKey,
+    apiKey: neon ? "" : apiKey,
     model: flags.model,
-    ...(codex || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
+    ...(useProxy || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
     effort,
     maxSteps: flags["max-steps"] ?? (codex ? 10 : 6),
     shellModel: flags["shell-model"],

@@ -595,6 +595,7 @@ import {
   ScheduledTaskUpsertInput,
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
+import { FireDelivery, FireError, FireInput, FireMoveInput, FireResult } from "./fire.ts";
 import { MailFile } from "./mailFile.ts";
 import {
   MailAddFileInput,
@@ -827,6 +828,9 @@ export const WS_METHODS = {
   mailboxPushSubscribe: "mailbox.pushSubscribe",
   mailboxPushUnsubscribe: "mailbox.pushUnsubscribe",
   mailboxLogo: "mailbox.logo",
+
+  fireSend: "fire.send",
+  fireMove: "fire.move",
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
@@ -2831,6 +2835,18 @@ const WsMailboxLogoRpc = Rpc.make(WS_METHODS.mailboxLogo, {
   error: Schema.Union([MailboxError, EnvironmentAuthorizationError]),
 });
 
+const WsFireSendRpc = Rpc.make(WS_METHODS.fireSend, {
+  payload: FireInput,
+  success: FireResult,
+  error: Schema.Union([FireError, EnvironmentAuthorizationError]),
+});
+
+const WsFireMoveRpc = Rpc.make(WS_METHODS.fireMove, {
+  payload: FireMoveInput,
+  success: FireDelivery,
+  error: Schema.Union([FireError, EnvironmentAuthorizationError]),
+});
+
 const WsServedSitesSubscribeRpc = Rpc.make(WS_METHODS.servedSitesSubscribe, {
   payload: Schema.Struct({}),
   success: ServedSitesSnapshot,
@@ -3735,6 +3751,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsMailboxPushSubscribeRpc,
   WsMailboxPushUnsubscribeRpc,
   WsMailboxLogoRpc,
+  WsFireSendRpc,
+  WsFireMoveRpc,
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,

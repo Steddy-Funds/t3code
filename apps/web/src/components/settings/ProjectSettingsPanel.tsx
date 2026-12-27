@@ -496,6 +496,7 @@ function ProjectDetail({
             <SettingsRow
               key={member.physicalProjectKey}
               title={member.environmentLabel ?? gt`Environment`}
+              descriptionInline
               description={member.workspaceRoot}
               control={checkoutControls(member)}
             />
@@ -514,6 +515,7 @@ function ProjectDetail({
           <SettingsRow
             key={environmentId}
             title={labels.primary}
+            descriptionInline
             description={
               <>
                 {labels.secondary ? (
@@ -620,6 +622,7 @@ function ProjectDetail({
           />
           <SettingsRow
             title={gt`Project icon`}
+            descriptionInline
             description={
               projectIcon?.kind === "lucide"
                 ? `${projectIcon.name} · ${projectIcon.color}`
@@ -729,6 +732,7 @@ function ProjectDetail({
                   ? gt`Remove this project everywhere`
                   : gt`Remove project`
             }
+            descriptionInline
             description={
               hasOtherMembers
                 ? gt`Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.`

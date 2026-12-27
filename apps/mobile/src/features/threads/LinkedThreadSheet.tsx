@@ -11,6 +11,7 @@ import {
   type LinkedThreadFailure,
   type LinkedThreadTarget,
 } from "@t3tools/client-runtime/linked-thread";
+import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { makeShownThreadSelector } from "@t3tools/client-runtime/state/stopped-agents";
 import {
   toolCallLines,
@@ -29,6 +30,7 @@ import type * as React from "react";
 import { AppState, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FiredMessageDetails } from "./MessageStandingMark";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -187,7 +189,23 @@ function LinkedThreadEntry(props: {
   if (entry.type === "sent-message") {
     return <SelectableMarkdownText markdown={entry.text} textStyle={styles.nativeTextStyle} />;
   }
-  if (entry.type !== "message" || entry.message.text.trim() === "") return null;
+  if (entry.type !== "message") return null;
+  const { fired } = resolveUserMessagePresentation(entry.message);
+  if (fired) {
+    return (
+      <View className="max-w-[88%] self-end gap-1">
+        <View className="rounded-2xl bg-user-bubble px-3.5 py-2.5">
+          <Text selectable className="text-sm text-user-bubble-foreground">
+            {fired.text}
+          </Text>
+        </View>
+        <View className="flex-row flex-wrap items-center justify-end gap-1">
+          <FiredMessageDetails environmentId={props.target.environmentId} fired={fired} />
+        </View>
+      </View>
+    );
+  }
+  if (entry.message.text.trim() === "") return null;
   return entry.message.role === "user" ? (
     <View className="max-w-[88%] self-end rounded-2xl bg-user-bubble px-3.5 py-2.5">
       <Text selectable className="text-sm text-user-bubble-foreground">

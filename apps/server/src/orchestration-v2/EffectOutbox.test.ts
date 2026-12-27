@@ -12,6 +12,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  ThreadBudgetId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -26,6 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
+import { firstBudget } from "../budget/budgetChange.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -80,6 +82,83 @@ const delegatedCompletion = {
   generation: 1,
   taskIds: [NodeId.make("node:task")],
 };
+
+it.effect.each([false, true])(
+  "claims held starts by priority then deadline after a budget opens (restart %s)",
+  (restart) =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const cases = [
+        ["a-low", ["priority:low"], 1],
+        ["b-undated", [], null],
+        ["c-background", ["backgrounded"], 10],
+        ["d-high", ["priority:high"], null],
+        ["e-later", ["priority:normal"], 20],
+      ] as const;
+      for (const [name, tags, minutes] of cases) {
+        const threadId = ThreadId.make(`thread:order:${name}`);
+        const runId = RunId.make(`run:order:${name}`);
+        const run = makeRun(threadId, runId, now, {
+          status: "starting",
+          ...(restart && { limitedByBudget: true as const }),
+        });
+        const message = makeMessage(threadId, MessageId.make(run.userMessageId), now, {
+          role: "user",
+          runId,
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        const budget =
+          minutes === null
+            ? null
+            : firstBudget(
+                ThreadBudgetId.make(name),
+                {
+                  usd: null,
+                  hard: false,
+                  dueAt: DateTime.add(now, { minutes }),
+                  wentOnTo: {},
+                },
+                now,
+                { usedUsd: 0, machines: [] },
+              );
+        yield* sink.write({
+          events: [
+            threadCreatedEvent(
+              `event:thread:order:${name}`,
+              makeThread(threadId, now, { tags, budget }),
+            ),
+            runEvent(`event:run:order:${name}`, "run.created", run),
+            messageUpdatedEvent(`event:message:order:${name}`, message),
+          ],
+        });
+        yield* outbox.enqueue([
+          {
+            id: `effect:order:${name}`,
+            commandId: CommandId.make(name),
+            threadId,
+            request: { type: "provider-turn.start", runId },
+          },
+        ]);
+      }
+      const claim = { workerId: "order", lane: "turns" } as const;
+      const block = [TEST_PROVIDER_INSTANCE_ID, TEST_MODEL_SELECTION.model, null] as const;
+      if (!restart)
+        assert.isTrue(
+          Option.isNone(
+            yield* outbox.claimNext({ ...claim, delegateFilter: [block], budgetBlocks: [block] }),
+          ),
+        );
+      for (const name of ["d-high", "c-background", "e-later", "b-undated", "a-low"]) {
+        const claimed = Option.getOrThrow(yield* outbox.claimNext(claim));
+        assert.equal(claimed.id, `effect:order:${name}`);
+        assert.isTrue(claimed.resumesBudget);
+        yield* outbox.succeed({ effectId: claimed.id, workerId: claim.workerId });
+      }
+    }).pipe(Effect.provide(layerTest)),
+);
 
 it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
   it.effect.each([

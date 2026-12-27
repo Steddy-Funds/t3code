@@ -30,15 +30,46 @@ export function isBackgroundedThread(thread: {
 export const ORCHESTRATOR_THREAD_TAG = "orchestrator";
 export const LOW_PRIORITY_THREAD_TAG = "priority:low";
 export const NORMAL_PRIORITY_THREAD_TAG = "priority:normal";
+export const HIGH_PRIORITY_THREAD_TAG = "priority:high";
 
-export type ThreadPriority = "low" | "normal";
+export const ThreadPriority = Schema.Literals(["low", "normal", "high"]);
+export type ThreadPriority = typeof ThreadPriority.Type;
+export const THREAD_PRIORITY_TAGS = {
+  high: HIGH_PRIORITY_THREAD_TAG,
+  normal: NORMAL_PRIORITY_THREAD_TAG,
+  low: LOW_PRIORITY_THREAD_TAG,
+} as const satisfies Record<ThreadPriority, string>;
+export type ThreadPriorityChoice = ThreadPriority | "default";
 
-/** Load management may pause only low-priority threads. */
-export function effectiveThreadPriority(thread: {
-  readonly tags?: ReadonlyArray<string> | undefined;
-}): ThreadPriority {
+export function threadPriorityChanges(choice: ThreadPriorityChoice) {
+  const change = (priority: ThreadPriority) => ({
+    tag: THREAD_PRIORITY_TAGS[priority],
+    suffix: priority,
+    tagged: priority === choice,
+  });
+  if (choice === "low") return [change("low"), change("normal"), change("high")] as const;
+  if (choice === "normal") return [change("normal"), change("low"), change("high")] as const;
+  return [change("high"), change("normal"), change("low")] as const;
+}
+
+type TaggedThread = { readonly tags?: ReadonlyArray<string> | undefined };
+
+export function threadPriorityChoice(thread: TaggedThread): ThreadPriorityChoice {
+  if (thread.tags?.includes(HIGH_PRIORITY_THREAD_TAG)) return "high";
   if (thread.tags?.includes(NORMAL_PRIORITY_THREAD_TAG)) return "normal";
   if (thread.tags?.includes(LOW_PRIORITY_THREAD_TAG)) return "low";
+  return "default";
+}
+
+export function explicitThreadPriority(thread: TaggedThread): ThreadPriority {
+  const choice = threadPriorityChoice(thread);
+  return choice === "default" ? "normal" : choice;
+}
+
+/** Load management may pause only low-priority threads. */
+export function effectiveThreadPriority(thread: TaggedThread): ThreadPriority {
+  const choice = threadPriorityChoice(thread);
+  if (choice !== "default") return choice;
   return isBackgroundedThread(thread) ? "low" : "normal";
 }
 

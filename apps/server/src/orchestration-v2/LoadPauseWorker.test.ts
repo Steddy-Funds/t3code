@@ -830,10 +830,16 @@ describe("LoadPauseWorker", () => {
     ["its parent is on another environment", "remote-parent", false],
     ["its local parent is not waiting on it", "idle-parent", true],
     ["it is normal priority", "normal", false],
+    ["it is high priority", "high", false],
+    ["it is backgrounded", "backgrounded", true],
   ] as const)("when %s, paused: %s", ([_name, setup, pausedExpected]) =>
     Effect.gen(function* () {
       const threadId = yield* liveThread(`exempt:${setup}`, [
-        setup === "normal" ? "priority:normal" : "priority:low",
+        setup === "backgrounded"
+          ? "backgrounded"
+          : setup === "high" || setup === "normal"
+            ? `priority:${setup}`
+            : "priority:low",
       ]);
       const world = makeWorld();
       if (setup === "focus") world.focus.push(threadId);

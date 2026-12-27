@@ -309,6 +309,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadUsageTree: Schema.optionalKey(Schema.Boolean),
   threadUsageStartedBy: Schema.optionalKey(Schema.Boolean),
   threadBudgets: Schema.optionalKey(Schema.Boolean),
+  threadPriorityHigh: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `threadMode`; older servers ignore it. */
   scheduledTaskThreadModes: Schema.optionalKey(Schema.Boolean),
   /** Server stores a scheduled task's `sendMode`; older servers drop it and always queue. */
@@ -340,6 +341,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Max count-windowed stream chunks a single WebSocket Ack releases when `?ackWindow=<n>` is set. */
   wsAckWindow: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   signedMessages: Schema.optionalKey(Schema.Boolean),
+  fire: Schema.optionalKey(Schema.Boolean),
 });
 export type ExecutionEnvironmentCapabilities = typeof ExecutionEnvironmentCapabilities.Type;
 

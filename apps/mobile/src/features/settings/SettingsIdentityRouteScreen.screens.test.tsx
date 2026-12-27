@@ -139,15 +139,14 @@ async function open(
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const state = options.state ?? ready;
-  const keyResult =
+  const keyResult: Atom.Type<typeof mobileSigningKeys.stateAtom> =
     state === "loading"
       ? AsyncResult.initial()
       : state === "error"
         ? AsyncResult.failure(Cause.fail(new MobileSigningKeyError({ code: "storage" })))
         : AsyncResult.success(state);
-  const registry = AtomRegistry.make({
-    initialValues: [[mobileSigningKeys.stateAtom, keyResult, { skipInitialRun: true }]],
-  });
+  using _keyRead = vi.spyOn(mobileSigningKeys.stateAtom, "read").mockReturnValue(keyResult);
+  const registry = AtomRegistry.make();
   registry.mount(mobileSigningKeys.stateAtom);
   const holds = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
     registry.ensureNode(atom).setInitialValue(value);

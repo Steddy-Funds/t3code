@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
+import { ThreadPriority } from "./threadTags.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
@@ -70,6 +71,7 @@ import {
   Quote,
   QuoteRequest,
   SignedMessageSubmission,
+  SignedOnlyRejection,
   Signer,
 } from "./signedMessage.ts";
 
@@ -252,7 +254,7 @@ const OrchestratorMcpChildBudget = {
   due: Schema.optional(
     Schema.String.annotate({
       description:
-        "Due date: a time on the user's clock as they said it, such as '18:00' (add no offset), or a span such as '90 minutes'. Only for work the user gave one, and never later than yours. Late, it goes on and you are woken.",
+        "Use a user deadline or an internal deadline from the execution plan, never later than yours if set. Use the user's clock ('18:00', no offset) or a span ('90 minutes'). Late, it goes on and you are woken.",
     }),
   ),
 };
@@ -598,11 +600,12 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Present only on backgrounded threads. */
   backgrounded: Schema.optional(Schema.Literal(true)),
+  fired: Schema.optional(Schema.Literal(true)),
   /** Present only while load management has the thread paused. */
   loadPaused: Schema.optional(Schema.Literal(true)),
   budgetStop: OrchestratorMcpBudgetStop,
   /** Load management may pause only low-priority threads. Absent from older servers. */
-  effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
+  effectivePriority: Schema.optional(ThreadPriority),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
   promotedAt: Schema.optional(IsoDateTime),
@@ -708,6 +711,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Present only on backgrounded threads. */
   backgrounded: Schema.optional(Schema.Literal(true)),
+  fired: Schema.optional(Schema.Literal(true)),
   /** Present only while load management has the thread paused. */
   loadPaused: Schema.optional(Schema.Literal(true)),
   budgetStop: OrchestratorMcpBudgetStop,
@@ -717,7 +721,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
       "Present only while a budget has it stopped, its own or one above: why, and what it waits for.",
   }),
   /** Load management may pause only low-priority threads. Absent from older servers. */
-  effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
+  effectivePriority: Schema.optional(ThreadPriority),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
   promotedAt: Schema.optional(IsoDateTime),
@@ -1471,5 +1475,6 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
     ]),
     message: Schema.String,
     dueAbove: Schema.optional(ThreadBudgetDueAbove),
+    signedOnly: Schema.optional(SignedOnlyRejection),
   },
 ) {}

@@ -182,7 +182,7 @@ function startRinging(input: PinSoundsInput): () => void {
     const underParent = registry.get(input.delegatedUnderParentAtom);
     const changed: Array<[PinnedThreadState | undefined, PinnedThreadState]> = [];
     for (const raw of threads) {
-      if (raw.pinnedAt === null) continue;
+      if (raw.fired || raw.pinnedAt === null) continue;
       if (isShownUnderParent({ environmentId, threadId: raw.id }, raw, underParent)) continue;
       const prior = previous.get(raw.id);
       const subagentRequest = requests.get(raw.id) ?? null;

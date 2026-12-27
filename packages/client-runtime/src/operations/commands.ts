@@ -7,8 +7,8 @@ import {
   CommandId,
   AUTONOMY_OFF_THREAD_TAG,
   AUTONOMY_ON_THREAD_TAG,
-  LOW_PRIORITY_THREAD_TAG,
-  NORMAL_PRIORITY_THREAD_TAG,
+  threadPriorityChanges,
+  type ThreadPriorityChoice,
   CheckpointId,
   CheckpointScopeId,
   type ComputeAdapterId,
@@ -867,7 +867,7 @@ interface ExclusiveThreadTag {
 }
 const setExclusiveThreadTags = Effect.fn("EnvironmentCommands.setExclusiveThreadTags")(function* (
   input: ThreadCommandInput,
-  tags: readonly [ExclusiveThreadTag, ExclusiveThreadTag],
+  tags: readonly [ExclusiveThreadTag, ExclusiveThreadTag, ...ExclusiveThreadTag[]],
 ) {
   const commandId = yield* allocateCommandId(input);
   const setTag = ({ tag, suffix, tagged }: ExclusiveThreadTag) =>
@@ -878,21 +878,18 @@ const setExclusiveThreadTags = Effect.fn("EnvironmentCommands.setExclusiveThread
       tag,
       tagged,
     });
-  yield* setTag(tags[0]);
-  return yield* setTag(tags[1]);
+  let result = yield* setTag(tags[0]);
+  for (const tag of tags.slice(1)) result = yield* setTag(tag);
+  return result;
 });
 
 export interface SetThreadPriorityInput extends ThreadCommandInput {
-  /** `default` removes both tags, so a backgrounded thread reads as low again. */
-  readonly priority: "low" | "normal" | "default";
+  readonly priority: ThreadPriorityChoice;
 }
 export const setThreadPriority = Effect.fn("EnvironmentCommands.setThreadPriority")(function* (
   input: SetThreadPriorityInput,
 ) {
-  return yield* setExclusiveThreadTags(input, [
-    { tag: LOW_PRIORITY_THREAD_TAG, suffix: "low", tagged: input.priority === "low" },
-    { tag: NORMAL_PRIORITY_THREAD_TAG, suffix: "normal", tagged: input.priority === "normal" },
-  ]);
+  return yield* setExclusiveThreadTags(input, threadPriorityChanges(input.priority));
 });
 
 export interface SetThreadAutonomyInput extends ThreadCommandInput {

@@ -435,7 +435,7 @@ export function UsagePriceOverrides({
                           <p className="py-6 text-muted-foreground">
                             {selected.some((environment) => environment.prices === null)
                               ? gt`Some environment prices are unavailable.`
-                              : gt`No custom prices or mappings. Add a row to set one.`}
+                              : gt`No custom prices or mappings.`}
                           </p>
                         </TableCell>
                       </TableRow>

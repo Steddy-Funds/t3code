@@ -377,6 +377,8 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 import { codeIntelHandlers } from "./wsHandlers/codeIntel.ts";
 import { computeActorOf, computeHandlers } from "./wsHandlers/compute.ts";
+import { Fire } from "./fire/Fire.ts";
+import { fireHandlers } from "./wsHandlers/fire.ts";
 import { machineHandlers } from "./wsHandlers/machine.ts";
 import { mailboxHandlers } from "./wsHandlers/mailbox.ts";
 import { threadBudgetHandlers } from "./wsHandlers/threadBudgets.ts";
@@ -3262,7 +3264,7 @@ function sanitizeClientCommand(
   const surfaceFields = clientSurface === undefined ? {} : { clientSurface };
   switch (command.type) {
     case "thread.create": {
-      const { initialMessage: _initialMessage, ...rest } = command;
+      const { initialMessage: _initialMessage, fired: _fired, ...rest } = command;
       return rest;
     }
     case "message.dispatch": {
@@ -3934,6 +3936,7 @@ const layerWsRpc = (
           ...(yield* servedSitesHandlers),
           ...(yield* Identity.identityHandlers),
           ...(yield* mailboxHandlers(currentSession)),
+          ...(yield* fireHandlers(currentSession)),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -5616,6 +5619,7 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const quoteResolver = yield* Identity.QuoteResolver.QuoteResolver;
+    const fire = yield* Fire;
     const reportedClock = yield* ReportedClock.ReportedClock;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
@@ -5666,7 +5670,8 @@ export const layer = Layer.unwrap(
                 ),
               ),
               Layer.provide(
-                Layer.merge(
+                Layer.mergeAll(
+                  Layer.succeed(Fire, fire),
                   Layer.succeed(PeerLinks.PeerLinks, peerLinks),
                   Layer.succeed(Identity.QuoteResolver.QuoteResolver, quoteResolver),
                 ),

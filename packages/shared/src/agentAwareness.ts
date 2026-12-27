@@ -120,6 +120,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "activityRunStatus"
     | "budget"
     | "budgetStop"
+    | "fired"
     | "delegatedFrom"
     | "promotedAt"
     | "id"
@@ -145,7 +146,7 @@ export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
-  if (!isListedAppThread(thread, false)) return null;
+  if (thread.fired || !isListedAppThread(thread, false)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
   const waitOrWorkPhase = resolveThreadAwarenessPhaseV2(thread, subagentRequest);
   const budgetAlert = budgetAlertOver(waitOrWorkPhase, thread);

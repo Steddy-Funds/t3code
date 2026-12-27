@@ -1137,6 +1137,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         return (
           <SettingsRow
             {...searchableSetting("wsl-backend")}
+            descriptionInline
             description={gt`Couldn't load the WSL backend state.`}
             status={<span className="block text-destructive">{desktopWslError}</span>}
             control={
@@ -1161,6 +1162,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       return (
         <SettingsRow
           {...searchableSetting("wsl-backend")}
+          descriptionInline
           description={gt`WSL is unavailable, so Windows is running instead. Turn WSL off to clear this preference.`}
           status={
             desktopWslError ? (
@@ -1266,6 +1268,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const renderTailscaleRow = () => (
     <SettingsRow
       title={searchableSetting("tailscale-https").title}
+      descriptionInline
       description={
         tailscaleHttpsEndpoint?.status === "available"
           ? tailscaleHttpsEndpoint.httpBaseUrl
@@ -1330,6 +1333,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const renderNetworkAccessRow = () => (
     <SettingsRow
       title={searchableSetting("network-access").title}
+      descriptionInline
       description={
         isLocalBackendNetworkAccessible ? (
           <NetworkAccessDescription
@@ -1363,6 +1367,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const renderDisabledNetworkAccessRow = () => (
     <SettingsRow
       title={searchableSetting("network-access").title}
+      descriptionInline
       description={
         desktopBridge
           ? gt`This connection cannot view or change network exposure.`
@@ -1508,6 +1513,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             {canManageLocalBackend ? (
               <SettingsRow
                 title={gt`Version`}
+                descriptionInline
                 description={
                   primaryServerUpdateState.status !== "idle" ? (
                     <ServerUpdateProgress state={primaryServerUpdateState} />
@@ -1588,6 +1594,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
               <SettingsRow
                 title={searchableSetting("preview-tunnel").title}
+                descriptionInline
                 description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine, and pages of a sandbox don't open.`}
                 managed={previewTunnelDenial}
                 control={
@@ -1968,6 +1975,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         <SettingsSection {...searchableSetting("connections-environment")}>
           <SettingsRow
             title={gt`No environment selected`}
+            descriptionInline
             description={gt`Connect an environment to view its settings and access.`}
           />
         </SettingsSection>

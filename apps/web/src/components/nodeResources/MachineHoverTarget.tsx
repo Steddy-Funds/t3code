@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   type ComponentProps,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactElement,
   useRef,
   useState,
@@ -24,11 +25,13 @@ export function MachineHoverTarget({
   environmentId,
   side,
   label,
+  labelClipped = false,
   navigateOnClick = true,
   children,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label?: string;
+  readonly labelClipped?: boolean;
   readonly navigateOnClick?: boolean;
   readonly side?: ComponentProps<typeof PreviewCardPopup>["side"];
   readonly children: ReactElement;
@@ -41,7 +44,7 @@ export function MachineHoverTarget({
   // started before the click can't open the card over the task manager.
   const suppressedRef = useRef(false);
   const navigate = useNavigate();
-  if (!show) return children;
+  if (!show && !labelClipped) return children;
   const openTaskManager = () => {
     suppressedRef.current = true;
     setOpen(false);
@@ -50,7 +53,14 @@ export function MachineHoverTarget({
   const openOnKey = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    openTaskManager();
+    if (show) openTaskManager();
+    else setOpen(true);
+  };
+  const openOnClick = (event: MouseEvent) => {
+    const touch =
+      event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === "touch";
+    if (!show || (labelClipped && touch)) setOpen(true);
+    else openTaskManager();
   };
   return (
     <PreviewCard
@@ -66,7 +76,7 @@ export function MachineHoverTarget({
         closeDelay={120}
         {...(navigateOnClick
           ? {
-              onClick: openTaskManager,
+              onClick: openOnClick,
               onKeyDown: openOnKey,
               onPointerLeave: () => {
                 suppressedRef.current = false;
@@ -78,14 +88,25 @@ export function MachineHoverTarget({
           : {})}
         {...(label === undefined
           ? {}
-          : { role: "button", tabIndex: 0, "aria-label": gt`${{ label }} machine resources` })}
+          : {
+              role: "button",
+              tabIndex: 0,
+              "aria-label": show ? gt`${{ label }} machine resources` : label,
+            })}
       />
       <PreviewCardPopup
         align="start"
         side={side ?? "top"}
         className="max-w-[calc(100vw-2rem)] overflow-hidden"
       >
-        <MachineHoverCard environmentId={environmentId} onOpenTaskManager={() => setOpen(false)} />
+        {show ? (
+          <MachineHoverCard
+            environmentId={environmentId}
+            onOpenTaskManager={() => setOpen(false)}
+          />
+        ) : (
+          <div className="max-w-80 px-3 py-2 text-xs wrap-anywhere">{label}</div>
+        )}
       </PreviewCardPopup>
     </PreviewCard>
   );

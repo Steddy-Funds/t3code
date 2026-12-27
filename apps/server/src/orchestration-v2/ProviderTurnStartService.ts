@@ -62,6 +62,7 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLease, withTurnStartReservation } from "../workspace/workspaceLease.ts";
+import { budgetResumeOrder } from "../budget/budgetPolicy.ts";
 import { BudgetBeforeTurn, BudgetTurnLine } from "../budget/BudgetTurnLine.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
@@ -1446,6 +1447,7 @@ export const layer: Layer.Layer<
       }
       if (
         !computeBinding &&
+        !providerMessage.fired &&
         providerMessage.attachments.length === 0 &&
         providerMessage.text.trimStart().startsWith("/")
       ) {
@@ -2011,8 +2013,7 @@ export const layer: Layer.Layer<
       // session holds none of the conversation: compacting it would summarize nothing.
       if (
         session.injectHistory === undefined &&
-        providerMessage.attachments.length === 0 &&
-        providerMessage.text.trim().toLowerCase() === "/compact" &&
+        isCompactionCommandMessage(providerMessage) &&
         handoffs.some(
           (handoff) =>
             handoff.strategy === "full_thread_summary" &&
@@ -4468,6 +4469,14 @@ export const layer: Layer.Layer<
                   ...input.launchSlot,
                   setLimitedUntil,
                   waitsForBudgetOnly: !isDelegated,
+                  resumesBudget:
+                    input.launchSlot.resumesBudget === true ||
+                    run.resumesBudget === true ||
+                    run.limitedByBudget === true,
+                  readBudgetOrder: projectionStore.getThread(input.threadId).pipe(
+                    Effect.map(budgetResumeOrder),
+                    Effect.orElseSucceed(() => budgetResumeOrder(thread)),
+                  ),
                   readGatewayKey,
                 },
                 run.modelSelection.model,

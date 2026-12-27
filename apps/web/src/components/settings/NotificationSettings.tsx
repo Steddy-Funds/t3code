@@ -26,6 +26,7 @@ export function NotificationSettings() {
   return (
     <SettingsRow
       {...searchableSetting("thread-notifications")}
+      descriptionInline={permissionMessage !== null}
       description={
         permissionMessage ??
         gt`System alerts when a thread finishes, fails, or needs input or approval, or when a mail arrives. Applies to this device while T3 Code is open.`
@@ -100,6 +101,7 @@ export function MachineStressedNotificationSetting() {
   return (
     <SettingsRow
       {...searchableSetting("machine-stressed-notifications")}
+      descriptionInline={!reachable}
       description={
         reachable
           ? gt`Notify when a connected machine goes from ok to stressed.`

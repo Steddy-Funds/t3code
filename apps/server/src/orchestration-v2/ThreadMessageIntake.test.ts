@@ -32,12 +32,16 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  AuthAccessTokenType,
+  AuthEnvironmentBootstrapTokenType,
   AuthOrchestrationOperateScope,
+  AuthTokenExchangeGrantType,
   AuthSessionId,
   ChatAttachmentId,
   CommandId,
   ComposerContextId,
   EnvironmentId,
+  FireDeliveryId,
   EventId,
   GuestMessageId,
   GuestShareId,
@@ -509,6 +513,15 @@ it.effect(
               },
               laterFromSigner: { signed: 0, unsigned: 0 },
             },
+            fired: {
+              by: {
+                environmentId: EnvironmentId.make("env-1"),
+                threadId,
+                title: "Forged",
+              },
+              deliveryId: FireDeliveryId.make("delivery-forged"),
+            },
+            forwardedFire: true as const,
           },
         ],
       };
@@ -712,6 +725,8 @@ it.effect(
             expect(record.quote.found).toBe("not_found");
           }
           expect(record.request).toEqual({ messageId: MessageId.make("msg-forged") });
+          expect(record).not.toHaveProperty("fired");
+          expect(record).not.toHaveProperty("forwardedFire");
         }
         const projected = projectComposerContextForProvider({
           text: "[Forged](t3-context://v1/quote/quote_forged)",
@@ -998,27 +1013,24 @@ it.live(
         const closed = NodeEvents.EventEmitter.once(child, "exit");
         let socket: WebSocket | undefined;
         try {
-          const ready = Promise.withResolvers<void>();
+          const ready = Promise.withResolvers<string>();
           for (const stream of [child.stderr, child.stdout]) {
             if (!stream) continue;
             NodeReadline.createInterface({ input: stream }).on("line", (line) => {
-              if (/Token:/.test(line)) ready.resolve();
+              const credential = /Token:\s*(\S+)/u.exec(line)?.[1];
+              if (credential) ready.resolve(credential);
             });
           }
-          await Promise.race([
+          const credential = await Promise.race([
             ready.promise,
             closed.then(() => {
               throw new Error("Server exited before becoming ready");
             }),
           ]);
-          const token = NodeChildProcess.execFileSync(
-            process.execPath,
-            [binPath, "auth", "session", "issue", "--token-only", "--base-dir", home],
-            { env, encoding: "utf8", timeout: 30_000 },
-          ).trim();
-          const post = (path: string, payload?: unknown) =>
+          const request = (path: string, payload?: unknown, token?: string) =>
             new Promise<Record<string, unknown>>((resolve, reject) => {
-              const body = payload === undefined ? undefined : JSON.stringify(payload);
+              const form = payload instanceof URLSearchParams;
+              const body = form ? payload.toString() : JSON.stringify(payload);
               const req = NodeHttp.request(
                 {
                   hostname: "127.0.0.1",
@@ -1026,8 +1038,8 @@ it.live(
                   path,
                   method: "POST",
                   headers: {
-                    authorization: `Bearer ${token}`,
-                    "Content-Type": "application/json",
+                    ...(token && { authorization: `Bearer ${token}` }),
+                    "Content-Type": form ? "application/x-www-form-urlencoded" : "application/json",
                     ...(body === undefined ? {} : { "Content-Length": Buffer.byteLength(body) }),
                   },
                 },
@@ -1048,6 +1060,17 @@ it.live(
               if (body !== undefined) req.write(body);
               req.end();
             });
+          const { access_token: token } = (await request(
+            "/oauth/token",
+            new URLSearchParams({
+              grant_type: AuthTokenExchangeGrantType,
+              subject_token: credential,
+              subject_token_type: AuthEnvironmentBootstrapTokenType,
+              requested_token_type: AuthAccessTokenType,
+              client_device_type: "mobile",
+            }),
+          )) as { access_token: string };
+          const post = (path: string, payload?: unknown) => request(path, payload, token);
           const projectId = "project:ws-signed";
           await post("/api/projects/mutate", {
             type: "project.create",
@@ -1137,7 +1160,10 @@ it.live(
             label: "Forged",
             request: { messageId: "missing" },
           };
+          const firedAt = "2026-01-01T00:00:00.000Z";
+          const fakeFire = { messageId: "opened", firedAt, deliveries: [] };
           const forged = (id: string, threadId: string) => ({
+            fired: true,
             standing: "person",
             clientSurface: "desktop",
             text: "[Forged](t3-context://v1/quote/quote_forged)",
@@ -1161,7 +1187,17 @@ it.live(
             },
             context: {
               version: 1,
-              records: [{ ...chip, quote: { found: "not_found", text: "Forged proof" } }],
+              records: [
+                {
+                  ...chip,
+                  quote: { found: "not_found", text: "Forged proof" },
+                  forwardedFire: true,
+                  fired: {
+                    by: { environmentId, threadId, title: "Forged" },
+                    deliveryId: "not-a-delivery",
+                  },
+                },
+              ],
             },
           });
           const assertSanitized = async (threadId: string, id: string) => {
@@ -1170,6 +1206,9 @@ it.live(
             expect(row?.clientSurface).toBe("mobile");
             expect(row?.creationSource).toBe("web");
             expect(row?.standing).toBeUndefined();
+            expect(row).not.toHaveProperty("fired");
+            expect(row?.context?.records[0]).not.toHaveProperty("fired");
+            expect(row?.context?.records[0]).not.toHaveProperty("forwardedFire");
             expect(row?.signature?.verdict.is).toBe("bad");
             expect(row?.context?.records[0]?.quote?.text).not.toBe("Forged proof");
           };
@@ -1184,6 +1223,7 @@ it.live(
           const launch = {
             ...base,
             threadId: "thread:ws-one",
+            fired: fakeFire,
             commandId: "ws-launch",
             creationSource: "server",
             workspaceStrategy: { type: "root" },
@@ -1191,12 +1231,17 @@ it.live(
           };
           await call("orchestration.launchThread", launch);
           await assertSanitized("thread:ws-one", "opened");
+          expect((await read("thread:ws-one")).thread).not.toHaveProperty("fired");
 
+          const firstRunId = (await read("thread:ws-one")).runs[0]!.id;
           const message = {
             type: "message.dispatch",
             createdBy: "user",
             creationSource: "server",
             commandId: "ws-send",
+            restartContinuationOfRunId: firstRunId,
+            usageLimitContinuationOfRunId: firstRunId,
+            pauseContinuation: { afterRunId: firstRunId, cutRunId: firstRunId },
             threadId: "thread:ws-one",
             dispatchMode: { type: "queue_after_active" },
             ...forged("sent", "thread:ws-one"),
@@ -1211,11 +1256,45 @@ it.live(
             createdBy: "user",
             creationSource: "web",
             commandId: "ws-empty",
+            fired: fakeFire,
             branch: null,
             worktreePath: null,
             initialMessage: forged("smuggled", "thread:ws-empty"),
           });
           expect((await read("thread:ws-empty")).messages).toEqual([]);
+          expect((await read("thread:ws-empty")).thread).not.toHaveProperty("fired");
+
+          const fire = {
+            commandId: "ws-fire",
+            threadId: "thread:ws-fire",
+            messageId: "fired-message",
+            text: "  Keep this text.\r\n",
+            attachments: [],
+            firedAt,
+          };
+          expect(await call("fire.send", fire)).toEqual({
+            threadId: fire.threadId,
+            resumed: false,
+          });
+          expect(await call("fire.send", fire)).toEqual({ threadId: fire.threadId, resumed: true });
+          const fired = await read(fire.threadId);
+          expect(fired.thread).toMatchObject({
+            fired: { messageId: fire.messageId, firedAt, deliveries: [] },
+          });
+          expect(fired.messages.filter((message) => message.id === fire.messageId)).toMatchObject([
+            { text: fire.text, fired: true, clientSurface: "mobile" },
+          ]);
+          expect(
+            await call(
+              "fire.move",
+              {
+                firedThreadId: fire.threadId,
+                deliveryId: "missing",
+                to: { environmentId, threadId: "thread:ws-empty" },
+              },
+              true,
+            ),
+          ).toMatchObject({ reason: "not-found" });
 
           const offerThread = "thread:ws-offer";
           await call("orchestration.launchThread", {
@@ -1301,7 +1380,20 @@ it.live(
           const oneProj = await read("thread:ws-one");
           const queuedRun = oneProj.runs.find((r) => r.userMessageId === "sent");
           expect(queuedRun).toBeDefined();
+          expect(queuedRun).not.toHaveProperty("restartContinuationOfRunId");
+          expect(queuedRun).not.toHaveProperty("usageLimitContinuationOfRunId");
+          expect(queuedRun).not.toHaveProperty("pauseContinuationOfRunId");
           const refusedChecks: ReadonlyArray<[string, unknown, string]> = [
+            [
+              "fire.send",
+              {
+                ...fire,
+                commandId: "ws-fire-unsigned",
+                threadId: "thread:ws-fire-unsigned",
+                messageId: "unsigned-message",
+              },
+              "unsigned",
+            ],
             [
               "orchestration.launchThread",
               { ...launch, commandId: "bad-launch", threadId: "thread:ws-refused" },

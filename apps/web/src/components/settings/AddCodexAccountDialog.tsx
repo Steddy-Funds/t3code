@@ -102,7 +102,11 @@ export function AddCodexAccountDialog({
             provider?.setup ? (
               renderSetup(instanceId, provider)
             ) : (
-              <SettingsRow title={gt`Codex runtime`} description={gt`Preparing managed setup.`} />
+              <SettingsRow
+                title={gt`Codex runtime`}
+                descriptionInline
+                description={gt`Preparing managed setup.`}
+              />
             )
           ) : (
             <form

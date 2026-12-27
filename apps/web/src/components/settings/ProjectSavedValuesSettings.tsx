@@ -133,6 +133,7 @@ function CheckoutSavedValues({
     <>
       <SettingsRow
         title={member.environmentLabel ?? gt`Environment`}
+        descriptionInline
         description={member.workspaceRoot}
         control={
           <Button size="xs" variant="outline" disabled={!canSave} onClick={() => setEditing("")}>

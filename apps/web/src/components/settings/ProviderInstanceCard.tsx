@@ -1436,6 +1436,7 @@ export function ProviderInstanceCard({
   ) : (
     <SettingsRow
       title={gt`Driver`}
+      descriptionInline
       description={
         (instance.driver === "grok" ? liveProvider?.unavailableReason : undefined) ?? (
           <span>
@@ -1503,6 +1504,7 @@ export function ProviderInstanceCard({
         {readsUsage ? (
           <SettingsRow
             title={gt`Usage access`}
+            descriptionInline
             description={<UsageAccessReads driver={instance.driver} />}
             control={
               <Switch

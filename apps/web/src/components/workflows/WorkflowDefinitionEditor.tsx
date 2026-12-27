@@ -556,10 +556,7 @@ export default function WorkflowDefinitionEditor({
           </div>
           {files.length === 0 ? (
             <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-              <T>
-                No workflows yet. Make the first file here, or ask an agent to write one in that
-                folder.
-              </T>
+              <T>No workflows yet.</T>
             </p>
           ) : (
             <ul className="divide-y rounded-lg border">

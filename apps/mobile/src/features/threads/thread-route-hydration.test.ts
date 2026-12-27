@@ -77,6 +77,14 @@ describe("reopenedThreadOutcome", () => {
     thread: open,
   };
 
+  it("leaves a fired thread in its shelf even when reopening from a cached detail", () => {
+    expect(reopenedThreadOutcome({ ...synced, fired: true })).toBe("close");
+    expect(reopenedThreadOutcome({ ...synced, fired: true, connectionState: "connecting" })).toBe(
+      "close",
+    );
+    expect(reopenedThreadOutcome({ ...synced, fired: true, alone: false })).toBe("keep");
+  });
+
   it("closes a reopened chat only when its detail says it was archived or deleted", () => {
     expect(reopenedThreadOutcome({ ...synced, thread: archived })).toBe("close");
     expect(reopenedThreadOutcome({ ...synced, thread: { ...open, deletedAt: "2026-01-01" } })).toBe(

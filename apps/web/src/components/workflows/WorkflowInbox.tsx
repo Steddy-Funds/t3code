@@ -1061,26 +1061,23 @@ export function WorkflowInbox({
         <WorkflowsEmpty
           title={gt`No workflow runs yet`}
           description={
-            <T>
-              A workflow ties agents, code, schedules and questions to you into one run that
-              survives restarts. Write one under{" "}
+            <span className="inline-flex flex-wrap justify-center gap-3">
               <button
                 type="button"
                 className="underline underline-offset-2 hover:text-foreground"
                 onClick={onOpenDefinitions}
               >
-                Definitions
+                <T>Definitions</T>
               </button>
-              , or ask an agent to.{" "}
               <a
                 href={WORKFLOWS_GUIDE_URL}
                 target="_blank"
                 rel="noreferrer"
                 className="underline underline-offset-2 hover:text-foreground"
               >
-                Read the guide
+                <T>Read the guide</T>
               </a>
-            </T>
+            </span>
           }
         />
       </div>

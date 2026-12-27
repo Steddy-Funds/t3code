@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 
 import {
   ComposerContextId,
+  FireDeliveryId,
   EnvironmentId,
   MessageId,
   type ComposerContextRecord,
@@ -160,7 +161,7 @@ describe("sha256Hex & computeContextSha256 (A4)", () => {
     expect(canonicalAnswerSha256({ b: 2, a: 1 })).toBe(canonicalAnswerSha256({ a: 1, b: 2 }));
   });
 
-  it("computes Context digest replacing attachment ids with file hashes and ignoring server-filled quote", () => {
+  it("computes Context digest replacing attachment ids with file hashes and ignoring server-filled quote and fired mark", () => {
     expect(computeContextSha256([])).toBeUndefined();
 
     const fileBefore: ComposerContextRecord = {
@@ -191,6 +192,10 @@ describe("sha256Hex & computeContextSha256 (A4)", () => {
         found: "not_found",
         text: "original missing",
         claimed: { environmentId: ENV_ID, threadId: THREAD_ID, messageId: MSG_ID },
+      },
+      fired: {
+        by: { environmentId: ENV_ID, threadId: THREAD_ID, title: "Fired" },
+        deliveryId: FireDeliveryId.make("delivery-1"),
       },
     };
 

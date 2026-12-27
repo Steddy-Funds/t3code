@@ -10,7 +10,6 @@ import { scheduledTaskDestinationRows } from "@t3tools/client-runtime/scheduled-
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { AsyncResult } from "effect/reactivity";
 import {
-  AlarmClockIcon,
   ArrowRightIcon,
   CalendarClockIcon,
   ChevronDownIcon,
@@ -23,7 +22,6 @@ import {
   PackageIcon,
   PencilIcon,
   PlayIcon,
-  GitBranchIcon,
   PlusIcon,
   Trash2Icon,
   TriangleAlertIcon,
@@ -181,7 +179,7 @@ import {
 import { Label } from "../ui/label";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../ui/menu";
 import { ToggleGroup, Toggle } from "../ui/toggle-group";
-import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from "../ui/empty";
+import { Empty, EmptyHeader, EmptyTitle, EmptyMedia } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
@@ -575,9 +573,6 @@ export function ScheduledTasksSettings(target: {
               <EmptyTitle>
                 <T>No environments available</T>
               </EmptyTitle>
-              <EmptyDescription>
-                <T>Connect an environment to manage scheduled tasks.</T>
-              </EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : environments.length > 1 ? (
@@ -731,6 +726,7 @@ function ScheduledTaskEnvironmentList({
         {taskId && linkedState?.tasks && linkedState.error === null && !linkedTask ? (
           <SettingsRow
             title={gt`Task unavailable`}
+            descriptionInline
             description={gt`This task was deleted or belongs to a different project. Check your project filter.`}
             role="status"
           />
@@ -739,6 +735,7 @@ function ScheduledTaskEnvironmentList({
         {empty ? (
           <SettingsRow
             title={gt`No scheduled tasks`}
+            descriptionInline
             description={gt`No tasks match this environment and project selection.`}
           />
         ) : null}
@@ -766,7 +763,6 @@ function ScheduledTaskEnvironmentList({
       {empty && !hiddenBySelection && onUseTemplate ? (
         <ScheduledTaskTemplates onUseTemplate={onUseTemplate} />
       ) : null}
-      {empty && !hiddenBySelection ? <ScheduledTaskRunTiles /> : null}
     </>
   );
 }
@@ -834,10 +830,15 @@ function ScheduledTaskEnvironmentSection({
         {!connected ? (
           <SettingsRow
             title={gt`Environment disconnected`}
+            descriptionInline
             description={gt`Reconnect ${{ label: environment.label }} to view its scheduled tasks.`}
           />
         ) : tasksQuery.error ? (
-          <SettingsRow title={gt`Could not load scheduled tasks`} description={tasksQuery.error} />
+          <SettingsRow
+            title={gt`Could not load scheduled tasks`}
+            descriptionInline
+            description={tasksQuery.error}
+          />
         ) : !tasks ? (
           <ScheduledTaskRowsSkeleton />
         ) : (
@@ -845,6 +846,7 @@ function ScheduledTaskEnvironmentSection({
             {taskId && !linkedTask ? (
               <SettingsRow
                 title={gt`Task unavailable`}
+                descriptionInline
                 description={gt`This task was deleted or belongs to a different project. Check your project filter.`}
                 role="status"
               />
@@ -852,6 +854,7 @@ function ScheduledTaskEnvironmentSection({
             {tasks.length === 0 && hasAnyTask ? (
               <SettingsRow
                 title={gt`No scheduled tasks`}
+                descriptionInline
                 description={gt`No tasks match this environment and project selection.`}
               />
             ) : tasks.length === 0 ? (
@@ -859,7 +862,6 @@ function ScheduledTaskEnvironmentSection({
                 className="py-8"
                 icon={<CalendarClockIcon />}
                 title={gt`No scheduled tasks yet`}
-                description={gt`A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a thread when it runs.`}
               />
             ) : (
               tasks.map((task) => (
@@ -877,9 +879,6 @@ function ScheduledTaskEnvironmentSection({
       </SettingsSection>
       {connected && !tasksQuery.error && tasks?.length === 0 && !hasAnyTask && onUseTemplate ? (
         <ScheduledTaskTemplates onUseTemplate={onUseTemplate} />
-      ) : null}
-      {connected && !tasksQuery.error && tasks?.length === 0 && !hasAnyTask ? (
-        <ScheduledTaskRunTiles />
       ) : null}
     </>
   );
@@ -918,29 +917,6 @@ function ScheduledTaskTemplates({
           </Button>
         </PageEmptyTile>
       ))}
-    </PageEmptyTiles>
-  );
-}
-
-function ScheduledTaskRunTiles() {
-  const gt = useGT();
-  return (
-    <PageEmptyTiles title={gt`How a run works`} wide>
-      <PageEmptyTile
-        icon={<AlarmClockIcon />}
-        title={gt`On schedule`}
-        description={gt`The task starts at its time as long as the environment is running.`}
-      />
-      <PageEmptyTile
-        icon={<GitBranchIcon />}
-        title={gt`In its workspace`}
-        description={gt`A project checkout or a fresh worktree, with the model you chose.`}
-      />
-      <PageEmptyTile
-        icon={<MessageSquareIcon />}
-        title={gt`As a thread`}
-        description={gt`It lands in the sidebar as a thread, like any other run.`}
-      />
     </PageEmptyTiles>
   );
 }
@@ -1181,6 +1157,7 @@ function ScheduledTaskRow({
           )}
         </span>
       }
+      descriptionInline
       description={<span className="line-clamp-2">{task.prompt}</span>}
       status={
         <div className="flex flex-wrap items-center gap-2">

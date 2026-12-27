@@ -210,7 +210,10 @@ function buildActiveShellSnapshot(input: {
 type ShellTrimRow = Pick<
   OrchestrationV2ThreadShell,
   "id" | "projectId" | "lineage" | "delegatedFrom" | "promotedAt" | "settledOverride" | "settledAt"
-> & { readonly hasRemoteTasks?: boolean };
+> & {
+  readonly hasRemoteTasks?: boolean;
+  readonly fired?: true | OrchestrationV2ThreadShell["fired"];
+};
 
 /**
  * What a subscriber's trims read across every active row. Computed from full shells or from the
@@ -237,6 +240,7 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   const subagentThreadIds = new Set<string>();
   const remoteTaskParentIds = new Set<string>();
   const settledTimes: Array<number> = [];
+  const firedTimes: Array<number> = [];
   for (const row of rows) {
     if (row.hasRemoteTasks === true) remoteTaskParentIds.add(row.id);
     if (row.lineage.relationshipToParent === "subagent") {
@@ -244,16 +248,19 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
       if (row.lineage.parentThreadId) subagentParentIds.add(row.lineage.parentThreadId);
     }
     if (isListedAppThread(row) && row.settledOverride === "settled" && row.settledAt !== null) {
-      settledTimes.push(DateTime.toEpochMillis(row.settledAt));
+      const times = row.fired ? firedTimes : settledTimes;
+      times.push(DateTime.toEpochMillis(row.settledAt));
     }
   }
-  settledTimes.sort((left, right) => right - left);
+  const times = settledTimes.length ? settledTimes : firedTimes;
+  times.sort((left, right) => right - left);
   // With fewer than 25, the oldest one is the cut, so nothing is older.
-  const olderSettledBeforeMs = settledTimes[NEWEST_SETTLED_KEPT - 1] ?? settledTimes.at(-1);
+  const olderSettledBeforeMs = times[NEWEST_SETTLED_KEPT - 1] ?? times.at(-1);
   const counts = new Map<ProjectId, number>();
   const nestedSubagentAncestorIds = new Set<string>();
   for (const row of rows) {
     if (
+      !row.fired &&
       olderSettledBeforeMs !== undefined &&
       isOlderSettledThreadShell(row, olderSettledBeforeMs)
     ) {

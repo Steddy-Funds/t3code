@@ -1762,6 +1762,13 @@ it.effect("a task named only by environment inherits the parent's setup, within 
         tag: "autonomy:on",
         tagged: true,
       });
+      yield* a.orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make("command:priority:laptop-parent"),
+        threadId: parentThreadId,
+        tag: "priority:high",
+        tagged: true,
+      });
 
       const result = yield* a.call("delegate_task", {
         task: "Run the suite on the box.",
@@ -1774,7 +1781,10 @@ it.effect("a task named only by environment inherits the parent's setup, within 
         runtimeMode: "auto-accept-edits",
         interactionMode: "default",
       });
-      expect(yield* Ref.get(thread.delegatedFrom)).toMatchObject({ autonomy: "on" });
+      expect(yield* Ref.get(thread.delegatedFrom)).toMatchObject({
+        autonomy: "on",
+        priority: "high",
+      });
       // Where it runs is what the box says, and what was asked for reaches it.
       expect(result.structuredContent).toMatchObject({ place: "sandbox" });
       for (const place of ["machine", "sandbox"]) {

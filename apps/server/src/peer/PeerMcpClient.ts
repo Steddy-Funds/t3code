@@ -50,6 +50,7 @@ export class PeerMcpClient extends Context.Service<
     /** Calls `tool` on the peer and decodes its structured result with `success`. */
     readonly call: <S extends Schema.Decoder<unknown>>(input: {
       readonly environmentId: EnvironmentId;
+      readonly expectedIncarnation?: string | undefined;
       readonly tool: string;
       readonly arguments: Record<string, unknown>;
       readonly limits: PeerCallLimits;
@@ -88,6 +89,7 @@ const decodeFailure = Schema.decodeUnknownOption(
     Schema.Struct({
       code: OrchestratorMcpFailure.fields.code,
       message: Schema.String,
+      signedOnly: OrchestratorMcpFailure.fields.signedOnly,
     }),
   ),
 );
@@ -278,6 +280,15 @@ const make = Effect.gen(function* () {
   const call: PeerMcpClient["Service"]["call"] = Effect.fn("PeerMcpClient.call")(
     function* (input) {
       const resolved = yield* links.resolve(input.environmentId);
+      if (
+        input.expectedIncarnation !== undefined &&
+        input.expectedIncarnation !== resolved.incarnation
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "The pairing with this machine changed before the call could be sent.",
+        });
+      }
       // An older peer would reject the call as a decode error the agent cannot act on.
       if (
         input.requires !== undefined &&
@@ -340,6 +351,9 @@ const make = Effect.gen(function* () {
           {
             ...limitHeader,
             ...senderHeader,
+            ...((input.tool === "t3_thread_read" || input.tool === "t3_thread_list") && {
+              [McpInvocationContext.HIGH_PRIORITY_HEADER]: "1",
+            }),
             ...(input.spendsSpareTokens && { [McpInvocationContext.SPARE_TOKENS_HEADER]: "1" }),
             ...(input.questionCursor === undefined
               ? {}

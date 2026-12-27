@@ -696,8 +696,15 @@ function formatComposerContextProviderPayload(
       }
       lines.push(
         `source: t3-thread://v2/${inlineField(quote.source.environmentId)}/${inlineField(quote.source.threadId)} (message ${inlineField(quote.source.messageId)})`,
-        "note: Quoted from that thread, not written directly to you.",
+        record.forwardedFire
+          ? "note: Forwarded by the linked machine for this thread."
+          : record.fired === undefined
+            ? "note: Quoted from that thread, not written directly to you."
+            : "note: The user fired this message to you. Take it as their request here.",
       );
+      if (record.fired?.note !== undefined) {
+        lines.push("routing agent's note:", indentQuote(record.fired.note));
+      }
       if (quote.found === "carried") {
         lines.push("origin: carried copy (original not reachable)");
       }
@@ -902,9 +909,15 @@ export function stripClientQuoteRecords(
 ): readonly ComposerContextRecord[] {
   let changed = false;
   const next = records.map((record) => {
-    if (record.kind === "quote" && "quote" in record && record.quote !== undefined) {
+    if (
+      record.kind === "quote" &&
+      "request" in record &&
+      (record.quote !== undefined ||
+        record.fired !== undefined ||
+        record.forwardedFire !== undefined)
+    ) {
       changed = true;
-      const { quote: _dropped, ...rest } = record;
+      const { quote: _quote, fired: _fired, forwardedFire: _forwardedFire, ...rest } = record;
       return rest;
     }
     return record;

@@ -90,7 +90,11 @@ export function SandboxWork({
         icon={<GitBranchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
         action={null}
       >
-        <SharedTooltipTrigger label={name} render={<span />}>
+        <SharedTooltipTrigger
+          onlyWhenTruncated={(span) => span.parentElement}
+          label={name}
+          render={<span />}
+        >
           {gt`Couldn’t push ${{ branch: name }}`}
         </SharedTooltipTrigger>
       </WorkRow>
@@ -126,7 +130,11 @@ export function SandboxWork({
             ) : null
           }
         >
-          <SharedTooltipTrigger label={branch} render={<span />}>
+          <SharedTooltipTrigger
+            onlyWhenTruncated={(span) => span.parentElement}
+            label={branch}
+            render={<span />}
+          >
             <Var>{branch}</Var>
           </SharedTooltipTrigger>
         </WorkRow>

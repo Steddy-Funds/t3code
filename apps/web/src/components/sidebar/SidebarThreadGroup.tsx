@@ -21,7 +21,6 @@ import * as Schema from "effect/Schema";
 import { useLayoutEffect, useState } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
-import { observeResize } from "~/lib/observeResize";
 import { useUiStateStore } from "../../uiStateStore";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
@@ -340,7 +339,6 @@ export function SidebarThreadGroup(props: {
     disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,
   });
-  const [cutOffName, setCutOffName] = useState<string | null>(null);
   const dragging = isDragging && !props.contextDrag;
   const offset = dragging ? (transform?.y ?? 0) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the lifted heading's offset to its member rows, so they move in the same frame
@@ -415,21 +413,11 @@ export function SidebarThreadGroup(props: {
         />
         {group.icon ? <ThreadGroupIcon icon={group.icon} className="size-4 shrink-0" /> : null}
         <SharedTooltipTrigger
-          render={
-            <span
-              ref={(name) => {
-                if (name === null) return;
-                return observeResize(name, () =>
-                  setCutOffName(name.scrollWidth > name.clientWidth ? group.name : null),
-                );
-              }}
-              className="min-w-0 flex-1 truncate"
-              dir={textDirection(group.name)}
-            />
-          }
+          render={<span className="min-w-0 flex-1 truncate" dir={textDirection(group.name)} />}
           label={group.name}
           align="start"
-          disabled={cutOffName !== group.name || isDragging || menuOpen}
+          onlyWhenTruncated
+          disabled={isDragging || menuOpen}
         >
           {group.name}
         </SharedTooltipTrigger>

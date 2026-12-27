@@ -2109,6 +2109,7 @@ function ImportCandidateRow({
       <Checkbox checked={checked} onCheckedChange={(value) => onCheckedChange(value === true)} />
       <SharedTooltipTrigger
         render={<span className="flex min-w-0 flex-1 items-baseline gap-2 truncate" />}
+        onlyWhenTruncated={path === candidate.path}
         label={candidate.path}
         variant="path"
       >

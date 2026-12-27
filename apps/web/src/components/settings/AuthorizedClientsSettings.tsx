@@ -470,6 +470,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
             ) : null}
             <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5">
               <SharedTooltipTrigger
+                onlyWhenTruncated
                 render={
                   <code
                     data-broadcast-private
@@ -1018,6 +1019,7 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
           </h3>
           {shouldShowEndpointUrl ? (
             <SharedTooltipTrigger
+              onlyWhenTruncated
               render={
                 <p className="min-w-0 truncate text-xs leading-5 text-muted-foreground">
                   {endpoint.httpBaseUrl}

@@ -752,6 +752,7 @@ function ScheduledTaskEnvironmentList({
           );
           return (
             <SharedTooltipTrigger
+              onlyWhenTruncated
               key={label}
               render={
                 <p

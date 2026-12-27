@@ -12,6 +12,7 @@ import { type ThreadReviewNotes, useReviewNoteRevealStore } from "~/reviewNotes"
 import { ReviewNoteExcerpt } from "../chat/ReviewNoteCard";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import type { AnnotatableCodeViewHandle, DiffReviewNotes } from "./AnnotatableCodeView";
 import {
@@ -233,12 +234,13 @@ function ReviewNoteListRow({ placed, action }: { placed: PlacedReviewNote; actio
     <li className="flex min-w-0 items-start gap-2">
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex min-w-0 items-center gap-2 text-xs">
-          <Tooltip>
-            <TooltipTrigger render={<span className="truncate font-mono text-foreground" />}>
-              {note.path}
-            </TooltipTrigger>
-            <TooltipPopup side="top">{note.path}</TooltipPopup>
-          </Tooltip>
+          <SharedTooltipTrigger
+            onlyWhenTruncated
+            label={note.path}
+            render={<span className="truncate font-mono text-foreground" />}
+          >
+            {note.path}
+          </SharedTooltipTrigger>
           <span className="shrink-0 text-muted-foreground">{reviewNoteRangeLabel(note)}</span>
         </div>
         <ReviewNoteExcerpt note={note} className="my-1" />

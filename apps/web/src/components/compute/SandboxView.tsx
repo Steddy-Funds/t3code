@@ -20,7 +20,11 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 /** A sandbox in a list: its short name, and the full one on hover. */
 export function SandboxName({ name }: { readonly name: string }) {
   return (
-    <SharedTooltipTrigger label={name} render={<span className="min-w-0 truncate" />}>
+    <SharedTooltipTrigger
+      onlyWhenTruncated={computeShortName(name) === name}
+      label={name}
+      render={<span className="min-w-0 truncate" />}
+    >
       <Var>{computeShortName(name)}</Var>
     </SharedTooltipTrigger>
   );

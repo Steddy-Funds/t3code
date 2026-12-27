@@ -119,6 +119,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
 
     return (
       <SharedTooltipTrigger
+        onlyWhenTruncated={!forceNewWorktree && !activeWorktreePath}
         render={lockedRow}
         label={
           forceNewWorktree
@@ -144,6 +145,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
       items={envModeItems}
     >
       <SharedTooltipTrigger
+        onlyWhenTruncated={!forceNewWorktree && !shortcutLabel}
         render={
           <ComposerSelectControl
             size="xs"

@@ -190,7 +190,11 @@ function CommentLocation({
   const label = `${path}${thread?.line ? `:${thread.line}` : ""}`;
   return (
     <div className="mt-2 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-      <SharedTooltipTrigger render={<span className="truncate font-mono" />} label={label}>
+      <SharedTooltipTrigger
+        onlyWhenTruncated
+        render={<span className="truncate font-mono" />}
+        label={label}
+      >
         {label}
       </SharedTooltipTrigger>
       {thread?.isOutdated ? (

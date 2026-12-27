@@ -4469,6 +4469,10 @@ export const layer: Layer.Layer<
                   ...input.launchSlot,
                   setLimitedUntil,
                   waitsForBudgetOnly: !isDelegated,
+                  resumesBudget:
+                    input.launchSlot.resumesBudget === true ||
+                    run.resumesBudget === true ||
+                    run.limitedByBudget === true,
                   readBudgetOrder: projectionStore.getThread(input.threadId).pipe(
                     Effect.map(budgetResumeOrder),
                     Effect.orElseSucceed(() => budgetResumeOrder(thread)),

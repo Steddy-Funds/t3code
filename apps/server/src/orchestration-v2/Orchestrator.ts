@@ -4424,6 +4424,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           type: "run.updated",
           payload: {
             ...unlimited,
+            ...(held.limitedByBudget && { resumesBudget: true as const }),
             status: "queued",
             queuePosition: 1,
             yieldedToWake: true,
@@ -9393,13 +9394,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
     }
+    let resumesBudget = command.pauseContinuation?.resumesBudget === true;
     if (command.usageLimitContinuationOfRunId !== undefined) {
       const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
       const failure = latestRootProviderFailure(run, projection.turnItems);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
+      const isKeyBudget = failure?.outage === "key_budget";
+      resumesBudget = isKeyBudget;
       const isBudgetPauseOver =
-        failure?.outage === "key_budget" &&
+        isKeyBudget &&
         (budgetStopOf(projection.thread, run, failure)?.state !== "paused" ||
           isBudgetPauseOverdue(
             {
@@ -9494,7 +9498,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const now = yield* DateTime.now;
         // The run moved on without its continuation; the queue it held still follows, unless Stop holds it.
         if (pause == null && !stopped && !worktreeSetupPending(projection)) {
-          yield* releaseHeldQueuedRuns(command, events, projection.runs, owed.staysHeldRunIds, now);
+          yield* releaseHeldQueuedRuns(
+            command,
+            events,
+            projection.runs,
+            owed.staysHeldRunIds,
+            now,
+            resumesBudget,
+          );
         }
         yield* emit(
           events,
@@ -10477,7 +10488,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...held,
           ...(continuationQueuesFirst && !heldRunsToRelease.includes(held)
             ? {}
-            : { queueHeld: false }),
+            : { queueHeld: false, ...(resumesBudget && { resumesBudget: true as const }) }),
           ...(continuationQueuesFirst
             ? { queuePosition: (held.queuePosition ?? held.ordinal) + 1 }
             : {}),
@@ -10670,6 +10681,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.manualContinuationOfRunId === undefined
           ? {}
           : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+        ...(resumesBudget && { resumesBudget: true as const }),
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
@@ -10769,7 +10781,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: now,
             payload: {
               ...queued,
-              ...(heldRunsToRelease.includes(queued) ? { queueHeld: false } : {}),
+              ...(heldRunsToRelease.includes(queued)
+                ? { queueHeld: false, ...(resumesBudget && { resumesBudget: true as const }) }
+                : {}),
               queuePosition: (queued.queuePosition ?? queued.ordinal) + 1,
             },
           });
@@ -11118,6 +11132,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.manualContinuationOfRunId === undefined
           ? {}
           : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+        ...(resumesBudget && { resumesBudget: true as const }),
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
@@ -12009,6 +12024,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.manualContinuationOfRunId === undefined
         ? {}
         : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+      ...(resumesBudget && { resumesBudget: true as const }),
       ...(command.usageLimitContinuationOfRunId === undefined
         ? {}
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
@@ -18001,6 +18017,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const latest = latestExecutedRun(runs);
     if (cut === undefined || latest === null) return undefined;
     const owed: OrchestrationV2PauseContinuation = {
+      ...(pause.causes.some((cause) => cause.type === "budget") && { resumesBudget: true }),
       afterRunId: latest.id,
       cutRunId: cut.id,
       ...Struct.pick(pause, ["cutOnlyBackgroundWork", "staysHeldRunIds"]),
@@ -18087,6 +18104,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.runs,
         thread.pause.staysHeldRunIds,
         now,
+        cause.type === "budget",
       );
     }
     yield* pushPauseCleanup(command, effects, {
@@ -18108,6 +18126,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     runs: ReadonlyArray<OrchestrationV2Run>,
     staysHeldRunIds: ReadonlyArray<RunId> | undefined,
     now: DateTime.Utc,
+    resumesBudget: boolean,
   ) =>
     Effect.forEach(
       runs.filter((run) => ThreadPause.isReleasable(run, staysHeldRunIds)),
@@ -18121,7 +18140,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           runId: run.id,
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
-          payload: { ...run, queueHeld: false },
+          payload: { ...run, queueHeld: false, ...(resumesBudget && { resumesBudget: true }) },
         }),
       { discard: true },
     );

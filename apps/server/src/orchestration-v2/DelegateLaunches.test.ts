@@ -359,6 +359,8 @@ const makeLogin = Effect.fnUntraced(function* (
     isRoots = false,
     wantedKey: GatewayKeyName = "own",
     readBudgetOrder: Effect.Effect<BudgetResumeOrder> = Effect.succeed(budgetResumeOrder({})),
+    parent = threadId,
+    resumesBudget = false,
   ) =>
     Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
@@ -369,9 +371,9 @@ const makeLogin = Effect.fnUntraced(function* (
       const readGatewayKey = Effect.map(choiceOf(limited, wantedKey), ({ name }) => name);
       const { valid } = yield* launches.acquire(
         limited,
-        threadId,
+        parent,
         attempt,
-        { ...slot, waitsForBudgetOnly: isRoots, readGatewayKey, readBudgetOrder },
+        { ...slot, waitsForBudgetOnly: isRoots, readGatewayKey, readBudgetOrder, resumesBudget },
         model,
       );
       assert.isTrue(yield* valid(yield* readGatewayKey));
@@ -1094,6 +1096,43 @@ it.effect("starts of top-level threads and of sub-agents go one by one once a bu
       assert.deepEqual(started, ["raised", "background", "equal", "later", "undated", "low"]);
     }).pipe(Effect.provide(layer));
   }),
+);
+
+it.effect.each([true, false])(
+  "keeps recovered siblings together and rotates ordinary parents (resumes budget %s)",
+  (resumesBudget) =>
+    Effect.gen(function* () {
+      const { layer, started, words, serves, fail, start } = yield* makeLogin(endpoint);
+      yield* Effect.gen(function* () {
+        const launches = yield* DelegateLaunches.DelegateLaunches;
+        words.set("one", keyBudget);
+        yield* fail("one", keyBudget);
+        yield* settle;
+        assert.isTrue(yield* launches.isBudgetClosed(limited, "one"));
+        serves.add("one");
+        yield* launches.lookNow(limited, "one");
+        yield* settle;
+        assert.isFalse(yield* launches.isBudgetClosed(limited, "one"));
+        yield* start("one", "already starting", false);
+        yield* settle;
+        const high = Effect.succeed(budgetResumeOrder({ tags: ["priority:high"] }));
+        const low = Effect.succeed(budgetResumeOrder({ tags: ["priority:low"] }));
+        const other = ThreadId.make("other-parent");
+        yield* start("one", "high-a", true, false, "own", high, threadId, resumesBudget);
+        yield* start("one", "high-b", true, false, "own", high, threadId, resumesBudget);
+        yield* start("one", "low", true, false, "own", low, other, resumesBudget);
+        yield* settle;
+        assert.deepEqual(started, ["already starting"]);
+        yield* launches.accepted(RunAttemptId.make("already starting"));
+        yield* TestClock.adjust("3 minutes");
+        assert.deepEqual(
+          started,
+          resumesBudget
+            ? ["already starting", "high-a", "high-b", "low"]
+            : ["already starting", "high-a", "low", "high-b"],
+        );
+      }).pipe(Effect.provide(layer));
+    }),
 );
 
 it.effect("a limit that has ended is out no more, though the look then hears nothing", () =>

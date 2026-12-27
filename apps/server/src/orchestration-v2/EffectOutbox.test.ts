@@ -83,8 +83,9 @@ const delegatedCompletion = {
   taskIds: [NodeId.make("node:task")],
 };
 
-it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
-  it.effect("claims held starts by explicit priority then deadline when a key budget reopens", () =>
+it.effect.each([false, true])(
+  "claims held starts by priority then deadline after a budget opens (restart %s)",
+  (restart) =>
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const sink = yield* EventSink.EventSinkV2;
@@ -99,7 +100,10 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
       for (const [name, tags, minutes] of cases) {
         const threadId = ThreadId.make(`thread:order:${name}`);
         const runId = RunId.make(`run:order:${name}`);
-        const run = makeRun(threadId, runId, now, { status: "starting" });
+        const run = makeRun(threadId, runId, now, {
+          status: "starting",
+          ...(restart && { limitedByBudget: true as const }),
+        });
         const message = makeMessage(threadId, MessageId.make(run.userMessageId), now, {
           role: "user",
           runId,
@@ -141,19 +145,22 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
       }
       const claim = { workerId: "order", lane: "turns" } as const;
       const block = [TEST_PROVIDER_INSTANCE_ID, TEST_MODEL_SELECTION.model, null] as const;
-      assert.isTrue(
-        Option.isNone(
-          yield* outbox.claimNext({ ...claim, delegateFilter: [block], budgetBlocks: [block] }),
-        ),
-      );
+      if (!restart)
+        assert.isTrue(
+          Option.isNone(
+            yield* outbox.claimNext({ ...claim, delegateFilter: [block], budgetBlocks: [block] }),
+          ),
+        );
       for (const name of ["d-high", "c-background", "e-later", "b-undated", "a-low"]) {
         const claimed = Option.getOrThrow(yield* outbox.claimNext(claim));
         assert.equal(claimed.id, `effect:order:${name}`);
+        assert.isTrue(claimed.resumesBudget);
         yield* outbox.succeed({ effectId: claimed.id, workerId: claim.workerId });
       }
-    }),
-  );
+    }).pipe(Effect.provide(layerTest)),
+);
 
+it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
   it.effect.each([
     ["person", { createdBy: "user", creationSource: "web" }],
     ["agent", { createdBy: "agent", creationSource: "mcp" }],

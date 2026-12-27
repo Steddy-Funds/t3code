@@ -1264,6 +1264,7 @@ export const OrchestrationV2Run = Schema.Struct({
   manualContinuationOfRunId: Schema.optional(RunId),
   usageLimitContinuationOfRunId: Schema.optional(RunId),
   pauseContinuationOfRunId: Schema.optional(RunId),
+  resumesBudget: Schema.optional(Schema.Literal(true)),
   /** This queued run never started: its message was delivered in that run's turn. */
   mergedIntoRunId: Schema.optional(RunId),
   delegatedTaskId: Schema.optional(NodeId),

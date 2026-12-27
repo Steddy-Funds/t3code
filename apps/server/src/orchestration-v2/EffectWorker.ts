@@ -1061,7 +1061,9 @@ export const layerWithOptions = (
           const execution = executor
             .execute(effect, {
               willRetry: effect.attemptCount < maxAttempts,
-              ...(slot && { launchSlot: slot }),
+              ...(slot && {
+                launchSlot: effect.resumesBudget ? { ...slot, resumesBudget: true } : slot,
+              }),
             })
             .pipe(boundExecution(effect), Effect.as("executed" as const));
           const exit = yield* Effect.exit(Effect.raceFirst(execution, cancellation)).pipe(

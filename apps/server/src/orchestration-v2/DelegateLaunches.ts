@@ -216,6 +216,7 @@ export interface LaunchSlot {
   /** Hears until when a provider's limit holds the start, and null once it no longer does. */
   readonly setLimitedUntil?: (until: number | null) => Effect.Effect<void>;
   readonly waitsForBudgetOnly?: boolean;
+  readonly resumesBudget?: boolean;
   readonly readBudgetOrder?: Effect.Effect<BudgetResumeOrder>;
   readonly readGatewayKey?: Effect.Effect<GatewayKeyName>;
 }
@@ -2254,6 +2255,7 @@ const make = Effect.gen(function* () {
               parent,
               arrival: ++sequence,
               parentTurn: sequence,
+              ...(slot.resumesBudget && { budgetOrder: null }),
               instanceId,
               gatewayKey,
               model,

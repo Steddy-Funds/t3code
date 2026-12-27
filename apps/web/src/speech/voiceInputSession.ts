@@ -497,6 +497,19 @@ export class VoiceInputSession {
     this.publish({ ...this.snapshot, target });
   }
 
+  hasPendingSubmission(group?: string | null, ownerKey?: string | null): boolean {
+    if (
+      this.pendingSubmission === null ||
+      !voiceInputBlocksSubmission(this.controller.currentState)
+    ) {
+      return false;
+    }
+    return (
+      (ownerKey != null && this.pendingSubmission.ownerKey === ownerKey) ||
+      (group != null && this.target?.group === group)
+    );
+  }
+
   queueSubmission(
     ownerKey: string,
     submit: (text: string, spoken?: SpokenSubmission) => void,
@@ -506,6 +519,9 @@ export class VoiceInputSession {
       this.target?.ownerKey !== ownerKey ||
       !voiceInputBlocksSubmission(this.controller.currentState)
     ) {
+      return false;
+    }
+    if (this.pendingSubmission !== null && this.target.group != null) {
       return false;
     }
     this.settleNext(false);

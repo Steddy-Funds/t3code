@@ -446,7 +446,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const submitAfterDictation = useStableCallback(
     (submit: (text: string, spoken?: SpokenSubmission) => void) => {
       if (latestRef.current.input.disabled || groupState.phase === "preparing") return;
-      if (session?.revealRecordingToRetry(latestRef.current.input.group)) return;
+      const group = latestRef.current.input.group ?? null;
+      if (group !== null && session?.hasPendingSubmission(group)) return;
+      if (session?.revealRecordingToRetry(group)) return;
       if (!session || !voiceInputBlocksSubmission(groupState)) {
         submit(latestRef.current.input.readDraft().text);
         return;

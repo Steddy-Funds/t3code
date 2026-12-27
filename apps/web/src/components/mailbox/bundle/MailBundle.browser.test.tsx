@@ -5863,4 +5863,117 @@ describe("mailbox bundles", () => {
       }),
     ]);
   });
+
+  it("ignores a second Send or chip click while Send waits for dictation and shows Send as busy", async () => {
+    const { m1, m2, m3, bundle } = makeCaseIds(63);
+    {
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Release double click",
+          agent: "Release bot",
+          body: "Ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          questions: [typedQuestion("when", "When do we ship?")],
+          actions: [{ id: "approve", label: "Approve" }],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      await using opened = await openBundleScreen(`/mailbox/${m1}`);
+      const { screen } = opened;
+      const finish = speak(env);
+      await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+        .toBeVisible();
+
+      const sendButton = screen.getByRole("button", { name: "Send", exact: true }).element();
+      const approveChip = screen.getByRole("button", { name: "Approve", exact: true }).element();
+      sendButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      approveChip.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+      await expect
+        .element(screen.getByRole("button", { name: "Sending", exact: true }))
+        .toBeDisabled();
+      expect(screen.getByRole("button", { name: "Send", exact: true }).query()).toBeNull();
+      expect(env.replyCalls()).toHaveLength(0);
+
+      finish("On Monday");
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails[0]!.reply).toMatchObject({
+        text: "",
+        answers: { when: { typed: "On Monday" } },
+      });
+      expect(env.replyCalls()[0]!.mails[0]!.reply.action).toBeUndefined();
+    }
+
+    {
+      const deployBundle = bundle("Bundle double click");
+      using env = controller.start([
+        makeStoredMail({
+          id: m2,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "API ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: deployBundle,
+          questions: [yesNoQuestion("proceed", "Deploy API?")],
+        }),
+        makeStoredMail({
+          id: m3,
+          title: "Run CI",
+          agent: "CI watcher",
+          body: "CI ready.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+          bundle: deployBundle,
+          questions: [yesNoQuestion("proceed", "Run CI?")],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      await using opened = await openBundleScreen(`/mailbox/${m2}`);
+      const { screen } = opened;
+      const shared = screen.getByRole("textbox", { name: "Reply to all 2" });
+      await expect.element(shared).toBeEnabled();
+      await rowOf(screen, m2).getByRole("button", { name: "No", exact: true }).click();
+
+      const finish = speak(env);
+      await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+      await expect
+        .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+        .toBeVisible();
+
+      const sendButton = screen.getByRole("button", { name: "Send", exact: true }).element();
+      const yesRemaining = screen
+        .getByRole("button", { name: "Yes to remaining 1", exact: true })
+        .element();
+      sendButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      yesRemaining.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+      await expect
+        .element(screen.getByRole("button", { name: "Sending", exact: true }))
+        .toBeDisabled();
+      expect(screen.getByRole("button", { name: "Send", exact: true }).query()).toBeNull();
+
+      finish("Wait until tomorrow");
+      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
+      expect(env.replyCalls()[0]!.mails).toEqual([
+        expect.objectContaining({
+          mailId: m2,
+          reply: expect.objectContaining({
+            text: "Wait until tomorrow",
+            answers: { proceed: { picked: ["no"] } },
+          }),
+        }),
+        expect.objectContaining({
+          mailId: m3,
+          reply: expect.objectContaining({
+            text: "Wait until tomorrow",
+            answers: {},
+          }),
+        }),
+      ]);
+    }
+  });
 });

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { resolveSigningSendState } from "@t3tools/client-runtime/signed-message-ui";
 import type {
   EnvironmentId,
   IdentityOverridesSnapshot,
@@ -6,7 +7,11 @@ import type {
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { mobileSigningKeys, type MobileSigningKeysState } from "../identity/signingKeys";
+import {
+  mobileSigningKeys,
+  type MobileSigningKeysState,
+  resolveMobileSigningKey,
+} from "../identity/signingKeys";
 import { appAtomRegistry } from "./atom-registry";
 import { identityEnvironment, serverEnvironment } from "./server";
 
@@ -73,6 +78,34 @@ export function useEnvironmentOverrides(
   environmentId: EnvironmentId | null | undefined,
 ): IdentityOverridesSnapshot | null {
   return useAtomValue(environmentId ? environmentOverridesAtom(environmentId) : nullOverridesAtom);
+}
+
+const recipientRostersAtom = Atom.family((key: string) => {
+  const ids = JSON.parse(key) as EnvironmentId[];
+  return Atom.make((get) => ids.map((id) => ({ id, roster: get(environmentRosterAtom(id)) }))).pipe(
+    Atom.withLabel(`mobile:signed-messages:recipient-rosters:${key}`),
+  );
+});
+
+export function useSignedOnlyRecipient(
+  recipients: ReadonlyArray<EnvironmentId>,
+): EnvironmentId | undefined {
+  const keys = useMobileSigningKeysLoadState();
+  const rosters = useAtomValue(
+    recipientRostersAtom(JSON.stringify(recipients.length > 1 ? recipients : [])),
+  );
+  if (keys.status !== "ready") return recipients[0];
+  return (
+    rosters.find(
+      ({ id, roster }) =>
+        resolveSigningSendState({
+          offersSignedMessages: true,
+          signedMessagesOnly: true,
+          roster,
+          key: resolveMobileSigningKey(keys.state, { environmentId: id }),
+        }).status === "blocked",
+    )?.id ?? recipients[0]
+  );
 }
 
 export { activeMobileSigningKey, resolveMobileSigningKey } from "../identity/signingKeys";

@@ -226,7 +226,18 @@ export function createMobileAttachmentHasher(sources: AttachmentSources) {
     };
   }
 
-  return { hashMobileAttachmentBytes, mobileAttachmentHashes, localSetupAttachments };
+  async function hashLocalAttachmentFile(uri: string, size: number): Promise<Sha256Hex> {
+    const file = (await sources.files()).local(uri);
+    if (file === null) throw new Error("The attachment is missing or has changed.");
+    return hashFile(file, size);
+  }
+
+  return {
+    hashLocalAttachmentFile,
+    hashMobileAttachmentBytes,
+    mobileAttachmentHashes,
+    localSetupAttachments,
+  };
 }
 
 const hasher = createMobileAttachmentHasher({
@@ -269,4 +280,9 @@ const hasher = createMobileAttachmentHasher({
   },
 });
 
-export const { hashMobileAttachmentBytes, mobileAttachmentHashes, localSetupAttachments } = hasher;
+export const {
+  hashLocalAttachmentFile,
+  hashMobileAttachmentBytes,
+  mobileAttachmentHashes,
+  localSetupAttachments,
+} = hasher;

@@ -38,9 +38,10 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import type { ComputeRoute, ComputeWorkspaceAccess } from "./ComputePorts.ts";
-import { digest, failure, operationId, ref } from "./Core.ts";
+import { digest, failure, operationId, OWN_DISK, ref } from "./Core.ts";
 import { make } from "./Drivers.ts";
 import { type NoStarts, sandboxName } from "./SandboxProvider.ts";
+import { NO_DISK } from "./worker/Bootstrap.ts";
 import { chunkBytes, workspaceFolder } from "./workspace/Blobs.ts";
 import { send as sendBlob } from "./workspace/Transfer.ts";
 import { CopyMoved } from "./WorkspaceAccess.ts";
@@ -744,6 +745,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.equal(all.filter((call) => call.includes(" exec ")).length, 3);
       assert.equal(count(all, "installed"), 1);
       assert.isFalse(all.some((call) => call.includes(" stop ")));
+      assert.notProperty(target, "ownDisk");
+      assert.notInclude(all.join("\n"), OWN_DISK);
       const said = "Hello … at … or …";
       assert.deepEqual(logged[0], [
         "A new sandbox's worker did not start, trying again",
@@ -1071,7 +1074,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const route = yield* routeTo(drivers, "boat");
       const input = yield* provision("boat");
       const target = yield* drivers.create(route, input);
-      assert.deepInclude(target, { status: "starting", channelReady: false });
+      assert.deepInclude(target, { status: "starting", channelReady: false, ownDisk: true });
       assert.deepInclude(target.cost, { kind: "metered", rateRevision: 3, hourlyMicros: 36_000 });
       const all = yield* calls;
       const create = all.filter((call) => call.includes(" new "));
@@ -1089,6 +1092,29 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const [stopped] = yield* drivers.inventory(route);
       assert.deepInclude(stopped, { status: "stopping" });
       assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
+    }),
+  );
+
+  it.effect("goes on with a Boat sandbox that got no disk for its threads, and logs why", () =>
+    Effect.gen(function* () {
+      const { start, write, calls } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("boot", `${bootOf("7")}mount: no loop device\n${NO_DISK}\n`);
+      const logged: unknown[] = [];
+      const logger = Logger.make(({ message }) => logged.push(message));
+      yield* Effect.gen(function* () {
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "boat");
+        const target = yield* drivers.create(route, yield* provision("boat"));
+        yield* drivers.channel(route, target);
+        const [row] = yield* drivers.inventory(route);
+        assert.deepInclude(row, { connection: "ready", ownDisk: true });
+      }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+      assert.include((yield* calls).join("\n"), `${OWN_DISK}.img`);
+      assert.deepInclude(logged, [
+        "A sandbox got no disk of its own for its threads",
+        { name: "brisk-otter", reason: "mount: no loop device" },
+      ]);
     }),
   );
 

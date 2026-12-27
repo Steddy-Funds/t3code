@@ -405,6 +405,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
   const provider: SandboxProvider = {
     label: "Boat",
     local: false,
+    ownDisk: true,
     ownMemoryBytes: BOATS_OWN_MEMORY,
     available: isInstalled(command).pipe(Effect.provideContext(services)),
     sizes: SIZES,

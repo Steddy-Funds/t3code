@@ -412,7 +412,7 @@ const make = Effect.gen(function* () {
       if (scope.roots) return { ...scope, roots: scope.roots };
       const { binding } = (yield* readBinding(store, input.threadId).pipe(publicResult)).status;
       const here = binding && sameTarget(binding.target, scope.target);
-      return { ...scope, roots: here ? binding.roots : [threadRoot(input.threadId)] };
+      return { ...scope, roots: here ? binding.roots : [threadRoot(input.threadId, target)] };
     }
     const { deploy, roots, operations } = scope;
     if (!(yield* mayHoldRaw(thread, deploy !== undefined)))

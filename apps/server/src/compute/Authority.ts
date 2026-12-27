@@ -193,24 +193,21 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
 ) {
   const above = yield* lineage(store, threadId, "fork");
   // With Docker a job becomes root there, and could read or change another thread's work.
-  const unshared = (yield* store.targets.all()).flatMap(({ value }) =>
-    value.unshared || value.docker ? [value] : [],
-  );
+  const targets = (yield* store.targets.all()).map(({ value }) => value);
   return (yield* store.grants.bySetting(now)).flatMap(({ value }): ComputeGrant[] => {
     const { scope, revokedAtMs } = value;
     if (scope.kind !== "sandbox" || revokedAtMs !== null || value.threadId === threadId) return [];
     const operations = scope.operations.filter((op) => !KEPT.has(op));
     const grantId = sharedGrantId(value.grantId);
     const here = bound && sameTarget(bound.target, scope.target);
-    if (!here && (!SHARING.on || !mayJoin || !scope.roots.includes(threadRoot(value.threadId))))
-      return [];
+    const target = targets.find((row) => sameTarget(row, scope.target));
     if (
       !here &&
-      !above.has(value.threadId) &&
-      unshared.some((row) => sameTarget(row, scope.target))
+      (!SHARING.on || !mayJoin || !scope.roots.includes(threadRoot(value.threadId, target)))
     )
       return [];
-    const roots = here ? bound.roots : [threadRoot(threadId)];
+    if (!here && !above.has(value.threadId) && (target?.unshared || target?.docker)) return [];
+    const roots = here ? bound.roots : [threadRoot(threadId, target)];
     return [{ ...value, threadId, grantId, scope: { ...scope, operations, roots } }];
   });
 });

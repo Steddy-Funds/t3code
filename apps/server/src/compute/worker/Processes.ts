@@ -89,6 +89,9 @@ type Command = [string, ...string[]];
 
 const CONTROL_GROUPS = "/sys/fs/cgroup";
 export const JOB_GROUPS = `${CONTROL_GROUPS}/t3-compute`;
+/** What the worker keeps, and the threads' temporary files. Either can be a link to their disk. */
+export const STATE = "/var/lib/t3-compute";
+export const TEMPORARY = "/var/lib/t3-tmp";
 
 /** A kernel control group. Only root can move a process out of it, whatever the process does. */
 export interface JobGroup {
@@ -301,7 +304,12 @@ export async function takeSample(path: string, now: number): Promise<ComputeSamp
     available: {
       cpuMillicores: Math.max(0, Math.floor(cpu - (NodeOS.loadavg()[0] ?? 0) * 1000)),
       memoryBytes: Math.min(memory, NodeOS.freemem()),
-      diskBytes: Math.min(diskBytes, disk.bavail * disk.bsize),
+      // An install can use up the number of files before the space. Some disks have no such number.
+      diskBytes: Math.min(
+        diskBytes,
+        disk.bavail * disk.bsize,
+        disk.files > 0 ? Math.floor((diskBytes * disk.ffree) / disk.files) : Infinity,
+      ),
     },
   };
 }

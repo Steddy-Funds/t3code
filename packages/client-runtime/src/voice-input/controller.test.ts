@@ -638,4 +638,45 @@ describe("VoiceInputController", () => {
     expect(harness.controller.currentState.error).toBe("Audio route changed");
     expect(harness.deleted).toEqual(["file:///voice.m4a", "file:///reset-empty.m4a"]);
   });
+
+  it("retains the recording for retry without committing when app backgrounds during recording", async () => {
+    const live = deferred<string | null>();
+    const start = vi.fn((_uri: string, { signal }: { signal: AbortSignal }) => {
+      signal.addEventListener("abort", () => live.resolve(null), { once: true });
+      return live.promise;
+    });
+    const transcribe = vi.fn(async () => "saved before background");
+    const prepare = vi.fn(async () => ({
+      locale: "en-US",
+      start,
+      transcribe,
+    }));
+    const harness = createHarness({
+      retryFailedRecording: true,
+      getTranscriber: () => ({ prepare }),
+    });
+
+    await harness.controller.start();
+    await harness.controller.appMovedToBackground();
+
+    expect(harness.controller.currentState).toMatchObject({
+      phase: "error",
+      error: "Voice recording was interrupted.",
+      errorAction: "retry",
+      errorCode: "interrupted",
+    });
+    expect(harness.controller.hasRecordingToRetry).toBe(true);
+    expect(harness.commits).toEqual([]);
+    expect(harness.deleted).toEqual([]);
+    expect(harness.recorder.stop).toHaveBeenCalledOnce();
+
+    await harness.controller.start();
+    expect(harness.recorder.record).toHaveBeenCalledOnce();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(transcribe).toHaveBeenCalledWith("file:///voice.m4a", {
+      signal: expect.any(AbortSignal),
+    });
+    expect(harness.commits[0]?.text).toBe("hello saved before background");
+    expect(harness.deleted).toEqual(["file:///voice.m4a"]);
+  });
 });

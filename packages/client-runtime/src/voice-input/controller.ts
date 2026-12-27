@@ -613,6 +613,20 @@ export class VoiceInputController {
     if (this.state.phase !== "recording") return;
     this.rememberRecordingUri(completedUri);
     this.recordingUri = completedUri ?? this.recordingUri;
+    if (
+      this.dependencies.retryFailedRecording &&
+      this.recordingHandler === null &&
+      this.transcription !== null &&
+      !this.transcription.streaming &&
+      this.recordingUri &&
+      this.capturedDraft
+    ) {
+      this.retryRecording = {
+        uri: this.recordingUri,
+        ownerKey: this.capturedDraft.ownerKey,
+        transcription: null,
+      };
+    }
     return this.discardRecording(failure);
   }
 
@@ -635,7 +649,10 @@ export class VoiceInputController {
     }
     if (status.isFinished) {
       if (!status.url) {
-        return this.interruptRecording();
+        return this.discardRecording({
+          ...translatableMessage(msg("Voice recording was interrupted.")),
+          code: "interrupted",
+        });
       }
       return this.finishRecording(true, status.url);
     }

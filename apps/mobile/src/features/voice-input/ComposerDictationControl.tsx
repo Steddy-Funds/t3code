@@ -296,6 +296,7 @@ export function ComposerDictationButton(props: {
 }) {
   const gt = useGT();
   const navigation = useNavigation();
+  const { session } = useAtomValue(voiceInputAtom);
   const phase = props.state.phase;
   if (!props.isAvailable) {
     if (phase !== "error" || props.state.errorCode === "no-speech") return null;
@@ -313,7 +314,9 @@ export function ComposerDictationButton(props: {
 
   const openSettings = phase === "error" && props.state.errorAction === "settings";
   const retries =
-    !props.rawAudio && phase === "error" && props.state.errorCode === "transcription-failed";
+    !props.rawAudio &&
+    phase === "error" &&
+    (props.state.errorCode === "transcription-failed" || session.getSnapshot().hasRecordingToRetry);
   const busy = phase === "preparing" || phase === "transcribing" || phase === "post-processing";
   const recording = phase === "recording";
   const baseLabel = busy

@@ -1824,4 +1824,43 @@ describe("mobile mailbox dictation", () => {
       audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
     }
   });
+
+  it("keeps the recording for retry without sending when the app backgrounds during dictation", async () => {
+    const harness = createHarness();
+    const m1 = harness.add(
+      makeMail({
+        title: "Background check",
+        agent: "Release Bot",
+        body: "Keep audio on background.",
+        questions: [yesNoQuestion("q1", "Ship tonight?")],
+      }),
+    );
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(m1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Ship tonight?"]'));
+    await act(async () => {
+      await appAtomRegistry.get(voiceInputAtom).session.controller.appMovedToBackground();
+    });
+    await flush();
+
+    expect(dom.textContent).toContain("Voice recording was interrupted.");
+    expect(dom.querySelector('[aria-label="Retry transcription: Ship tonight?"]')).not.toBeNull();
+    expect(harness.replyCalls).toHaveLength(0);
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).answers).toEqual({});
+
+    await click(dom.querySelector('[aria-label="Retry transcription: Ship tonight?"]'));
+    await act(async () => {
+      voice.pending[0]!.resolve("Hold until morning");
+    });
+    await flush();
+
+    expect(harness.replyCalls).toHaveLength(0);
+    expect(readMailDraft({ environmentId: ENV, mailId: m1.detail.id }).answers).toEqual({
+      q1: { typed: "Hold until morning" },
+    });
+  });
 });

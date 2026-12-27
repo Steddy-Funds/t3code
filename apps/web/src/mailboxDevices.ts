@@ -1,4 +1,5 @@
 import { createEnvironmentRpcCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import {
   type DesktopMailPresence,
   type EnvironmentId,
@@ -13,7 +14,7 @@ import { randomUUID } from "./lib/utils";
 import { mailboxStateAtom } from "./state/mailbox";
 import { environmentSession } from "./state/session";
 
-export const registerDevice = createEnvironmentRpcCommand(connectionAtomRuntime, {
+const registerDevice = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "mailbox:register-device",
   tag: WS_METHODS.mailboxRegisterDevice,
 });
@@ -69,6 +70,18 @@ export function shouldPresentMail(notifications: MailNotifications | undefined):
     (device) => device.kind === "desktop" && device.id === id && device.enabled && device.active,
   );
 }
+
+export type DesktopMailAccess = "allowed" | "denied" | "pending";
+
+export const desktopMailAccessAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): DesktopMailAccess => {
+    if (get(registerDevice.permissionAtom(environmentId))) return "allowed";
+    const session = get(environmentSession.sessionStateAtom(environmentId));
+    return registerDevice.requiredScopes().some((scope) => sessionDeniesScope(session, scope))
+      ? "denied"
+      : "pending";
+  }),
+);
 
 export const desktopMailShownAtom = Atom.make<{
   readonly environmentId: EnvironmentId;

@@ -1,8 +1,16 @@
 import type { MailboxView } from "@t3tools/client-runtime/state/mailbox";
-import { EnvironmentId, MailId, type MailSummary } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSessionId,
+  type AuthSessionState,
+  EnvironmentId,
+  MailId,
+  type MailSummary,
+} from "@t3tools/contracts";
 import { type ClientSettingsPatch, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { AnyRouter } from "@tanstack/react-router";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -11,8 +19,9 @@ import {
   __setClientSettingsForTests,
   persistClientSettingsPatch,
 } from "~/hooks/useSettings";
-import { desktopMailShownAtom, getDesktopId, registerDevice } from "~/mailboxDevices";
+import { type DesktopMailAccess, desktopMailShownAtom, getDesktopId } from "~/mailboxDevices";
 import type { MailboxState } from "~/state/mailbox";
+import { environmentSession } from "~/state/session";
 
 import { stubGlobal } from "../../../test/render";
 import { toastManager } from "../ui/toast";
@@ -83,13 +92,32 @@ class TestNotification extends EventTarget {
   }
 }
 
+function sessionFor(access: DesktopMailAccess): AsyncResult.AsyncResult<AuthSessionState, unknown> {
+  if (access === "pending") return AsyncResult.initial(true);
+  const scopes =
+    access === "allowed" ? [AuthOrchestrationOperateScope] : [AuthOrchestrationReadScope];
+  return AsyncResult.success({
+    authenticated: true,
+    auth: {
+      policy: "desktop-managed-local",
+      bootstrapMethods: [],
+      sessionMethods: ["bearer-access-token"],
+      sessionCookieName: "t3_session",
+    },
+    scopes,
+    permissions: scopes,
+    sessionId: AuthSessionId.make("session-1"),
+  });
+}
+
 function setup(
   initialSettings: ClientSettingsPatch = { notificationMode: "notifications" },
-  canRegister = true,
+  initialAccess: DesktopMailAccess = "allowed",
 ) {
   const stack = new DisposableStack();
   const registry = AtomRegistry.make();
-  stack.use(vi.spyOn(registerDevice, "permissionAtom").mockReturnValue(Atom.make(canRegister)));
+  const sessionAtom = Atom.make(sessionFor(initialAccess)).pipe(Atom.keepAlive);
+  stack.use(vi.spyOn(environmentSession, "sessionStateAtom").mockReturnValue(sessionAtom));
   const mailboxAtom = Atom.make<MailboxState>({ state: "loading" }).pipe(Atom.keepAlive);
   const shown: number[] = [];
   const opened: number[] = [];
@@ -141,6 +169,9 @@ function setup(
     toastClose,
     setFocused: (next: boolean) => {
       focused = next;
+    },
+    setAccess: (next: DesktopMailAccess) => {
+      registry.set(sessionAtom, sessionFor(next));
     },
     start: () => {
       stack.defer(startMailNotifications(registry, router, mSource, { mailboxAtom, playSound }));
@@ -218,13 +249,30 @@ describe("startMailNotifications", () => {
     expect(TestNotification.sent).toHaveLength(1);
   });
 
+  it("waits for the session before falling back on desktop so arriving mail is shown once", async () => {
+    using _bridge = stubGlobal("desktopBridge", bridge);
+    using app = setup(undefined, "pending");
+    const notifications = { devices: [], hasApnsKey: false, desktopNotices: [] };
+    app.push(ready([], ONE, notifications));
+    app.start();
+    app.push(ready([mail(MAIL_A, "A follow-up", { state: "open" })], ONE, notifications));
+    expect(TestNotification.sent).toHaveLength(0);
+    app.setAccess("allowed");
+    expect(TestNotification.sent).toHaveLength(0);
+    app.push(assigned(1));
+    await vi.waitFor(() => expect(app.shown).toEqual([1]));
+    expect(TestNotification.sent.map((item) => item.title)).toEqual(["A follow-up"]);
+  });
+
   it("still alerts on new mail over a read-only desktop connection", () => {
     using _bridge = stubGlobal("desktopBridge", bridge);
-    using app = setup(undefined, false);
+    using app = setup(undefined, "pending");
     const notifications = { devices: [], hasApnsKey: false, desktopNotices: [] };
     app.push(ready([], ONE, notifications));
     app.start();
     app.push(ready([mail(MAIL_A, "Read only", { state: "open" })], ONE, notifications));
+    expect(TestNotification.sent).toHaveLength(0);
+    app.setAccess("denied");
     expect(TestNotification.sent.map((item) => item.title)).toEqual(["Read only"]);
     expect(app.shown).toEqual([]);
   });

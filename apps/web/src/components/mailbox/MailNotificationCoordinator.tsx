@@ -10,7 +10,7 @@ import {
   type MailSummary,
 } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import type { Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-react";
 import { InboxIcon } from "lucide-react";
 
@@ -18,9 +18,10 @@ import { getClientSettings, subscribeClientSettings } from "~/hooks/useSettings"
 import type { MessageResolver } from "~/i18n/messages";
 import { isWindowsPlatform } from "~/lib/utils";
 import {
+  type DesktopMailAccess,
+  desktopMailAccessAtom,
   desktopMailShownAtom,
   getDesktopId,
-  registerDevice,
   shouldPresentMail,
 } from "~/mailboxDevices";
 import { mailboxStateAtom, type MailboxState } from "~/state/mailbox";
@@ -281,7 +282,24 @@ export function startMailNotifications(
     }
   };
 
-  const onMailboxChange = (mailbox: MailboxState) => {
+  const stateAtom = Atom.make((get) => {
+    const mailbox = get(sourceAtom);
+    const access =
+      mailbox.state === "ready" &&
+      window.desktopBridge?.onMailPresence &&
+      mailbox.view.notifications
+        ? get(desktopMailAccessAtom(mailbox.environmentId))
+        : null;
+    return { mailbox, access };
+  });
+
+  const onMailboxChange = ({
+    mailbox,
+    access,
+  }: {
+    readonly mailbox: MailboxState;
+    readonly access: DesktopMailAccess | null;
+  }) => {
     if (mailbox.state !== "ready" || mailbox.away) attempted.clear();
     if (mailbox.state === "too_old") {
       snapshot = null;
@@ -297,17 +315,16 @@ export function startMailNotifications(
     if (snapshot?.environmentId !== next.environmentId) {
       attempted.clear();
       presented.clear();
+      snapshot = next;
     }
-    snapshot = next;
     pruneNotices(mailbox.environmentId, mailbox.view.mails);
-    const desktop = !!window.desktopBridge?.onMailPresence;
-    const canRegister =
-      desktop && registry.get(registerDevice.permissionAtom(mailbox.environmentId));
-    if (canRegister && mailbox.view.notifications?.desktopNotices) {
+    if (access === "pending") return;
+    snapshot = next;
+    if (access === "allowed" && mailbox.view.notifications?.desktopNotices) {
       void presentAssigned(mailbox);
       return;
     }
-    if ((!desktop || canRegister) && !shouldPresentMail(mailbox.view.notifications)) return;
+    if (access !== "denied" && !shouldPresentMail(mailbox.view.notifications)) return;
     for (const mail of arrived) void present(mailbox.environmentId, mail);
   };
 
@@ -319,7 +336,7 @@ export function startMailNotifications(
 
   window.addEventListener("focus", closePendingDesktop);
   const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear(closePendingDesktop);
-  const unsubscribeMailbox = registry.subscribe(sourceAtom, onMailboxChange, { immediate: true });
+  const unsubscribeMailbox = registry.subscribe(stateAtom, onMailboxChange, { immediate: true });
   const unsubscribeSettings = subscribeClientSettings(onSettings);
   const unsubscribeRoute = router.subscribe("onResolved", closeOpenMailNotices);
 

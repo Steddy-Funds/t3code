@@ -801,6 +801,7 @@ export type MailWaitingReply = typeof MailWaitingReply.Type;
 
 const mailSummaryFields = {
   waitingReply: Schema.optionalKey(MailWaitingReply),
+  broughtBack: Schema.optionalKey(Schema.Literal(true)),
   id: MailId,
   revision: NonNegativeInt,
   kind: MailKind,

@@ -976,8 +976,15 @@ describe("a reply that waits at the mailbox", () => {
       const detail = yield* mailbox.get({ mailId });
       assert.strictEqual(detail.messages.length, 2);
       assert.deepInclude(detail.messages[1], { id: messageIdOf("new"), at: at("10:00:20") });
-      assert.strictEqual(detail.queuedAt, at("10:00:00"));
+      assert.strictEqual(detail.queuedAt, at("10:00:20"));
+      assert.isTrue(detail.broughtBack);
       assert.strictEqual(yield* queued, 1);
+      yield* arrivals.writeBack(later("later", "13:00:00"));
+      yield* setTime("13:00:00");
+      const due = yield* mailbox.get({ mailId });
+      assert.strictEqual(due.queuedAt, at("13:00:00"));
+      assert.isUndefined(due.broughtBack);
+      assert.strictEqual(yield* queued, 2);
     }).pipe(Effect.provide(layerMachine)),
   );
 

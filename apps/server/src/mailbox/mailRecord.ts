@@ -274,6 +274,7 @@ export const mailSummaryOf = ({
     opened,
     ...summary,
     status,
+    ...(standing.state === "open" && standing.broughtBack ? { broughtBack: true } : {}),
     ...(queuedAt === null ? {} : { queuedAt }),
   };
 };

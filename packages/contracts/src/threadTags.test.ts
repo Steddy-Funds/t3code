@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { effectiveThreadPriority, threadAutonomy } from "./threadTags.ts";
+import { explicitThreadPriority, effectiveThreadPriority, threadAutonomy } from "./threadTags.ts";
 
 describe("effectiveThreadPriority", () => {
   it.each([
@@ -12,8 +12,13 @@ describe("effectiveThreadPriority", () => {
     [["backgrounded", "priority:normal"], "normal"],
     [["priority:low", "priority:normal"], "normal"],
     [["orchestrator"], "normal"],
+    [["backgrounded", "priority:high"], "high"],
+    [["priority:low", "priority:normal", "priority:high"], "high"],
   ] as const)("tags %j give %s", (tags, priority) => {
     expect(effectiveThreadPriority({ tags })).toBe(priority);
+    expect(explicitThreadPriority({ tags })).toBe(
+      tags?.length === 1 && tags[0] === "backgrounded" ? "normal" : priority,
+    );
   });
 });
 

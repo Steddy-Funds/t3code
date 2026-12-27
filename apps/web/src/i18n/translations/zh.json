@@ -10780,6 +10780,7 @@
   "47e24e1cc965deb3": "无法修改自动继续",
   "a1e2aa31871695e4": "取消自动继续",
   "35caf7a3c7b51ac3": "立即继续",
+  "400304cc0ff5f303": "优先级：高",
   "a6fa2e924e9b2ab2": "重置后自动继续",
   "f10b3c4292c41962": "立即唤醒",
   "ed41217140d59b44": "重置后再处理",
@@ -23899,6 +23900,7 @@
   "92ccf85f0e849ef5": "Priority: Normal",
   "a0fcdfff9ba602f8": "Low",
   "f7fea8f18f12ca94": "Normal",
+  "08fa77b1f71e7cfe": "高",
   "4fa33af55a77467f": "Default (low when backgrounded)",
   "8d959f277c62e47a": "更新会话失败",
   "641d7ad5d4335ce7": "Failed to resume thread",
@@ -24015,6 +24017,7 @@
       }
     ]
   ],
+  "b8a476b047eed214": "高",
   "b5450feee47eeae7": "Could not set priority",
   "a4627c1533e29c7d": "Priority",
   "4ef018d5dbedce23": [["effective"], " (default)"],

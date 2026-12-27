@@ -81,6 +81,7 @@ describe("buildThreadActionMenuItems", () => {
   });
 
   it.each([
+    ["high", "high", "Priority: High"],
     ["low", "low", "Priority: Low"],
     ["normal", "normal", "Priority: Normal"],
     ["default", "low", "Priority: Low"],
@@ -121,6 +122,7 @@ describe("buildThreadActionMenuItems", () => {
       "priority",
       "priority:low",
       "priority:normal",
+      "priority:high",
       "priority:default",
       "resume-load-pause",
     ] as const) {

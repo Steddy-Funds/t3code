@@ -122,6 +122,7 @@ import {
   managedRuntimeModeCeilingMessage,
   AUTONOMY_OFF_THREAD_TAG,
   AUTONOMY_ON_THREAD_TAG,
+  THREAD_PRIORITY_TAGS,
   isPinTag,
   PIN_TAG_PREFIX,
   withPinTags,
@@ -5411,6 +5412,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : undefined;
     // Only stamped work names a remote parent, so a client cannot claim one.
     const delegatedFrom = command.linkOrigin === undefined ? undefined : command.delegatedFrom;
+    const inheritedTags: string[] = [];
+    if (delegatedFrom?.autonomy)
+      inheritedTags.push(
+        delegatedFrom.autonomy === "on" ? AUTONOMY_ON_THREAD_TAG : AUTONOMY_OFF_THREAD_TAG,
+      );
+    if (delegatedFrom?.priority) inheritedTags.push(THREAD_PRIORITY_TAGS[delegatedFrom.priority]);
     const thread: OrchestrationV2AppThread = {
       createdBy: command.createdBy,
       creationSource: command.creationSource,
@@ -5451,13 +5458,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             },
           }),
       // The tag, not delegatedFrom, carries autonomy from here so the user can change it.
-      ...(delegatedFrom?.autonomy === undefined
-        ? {}
-        : {
-            tags: [
-              delegatedFrom.autonomy === "on" ? AUTONOMY_ON_THREAD_TAG : AUTONOMY_OFF_THREAD_TAG,
-            ],
-          }),
+      ...(inheritedTags.length && { tags: inheritedTags }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
       ...(command.budget === undefined ? {} : { budget: command.budget }),
       ...(command.gatewayKey && { gatewayKey: command.gatewayKey }),

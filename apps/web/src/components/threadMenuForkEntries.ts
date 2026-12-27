@@ -82,9 +82,11 @@ const FORK_MENU_ENTRIES: ReadonlyArray<ForkMenuEntry> = [
         : {
             id: "priority",
             label:
-              priority.effective === "low"
-                ? resolve(msg("Priority: Low"))
-                : resolve(msg("Priority: Normal")),
+              priority.effective === "high"
+                ? resolve(msg("Priority: High"))
+                : priority.effective === "low"
+                  ? resolve(msg("Priority: Low"))
+                  : resolve(msg("Priority: Normal")),
             icon: "gauge",
             children: [
               {
@@ -96,6 +98,11 @@ const FORK_MENU_ENTRIES: ReadonlyArray<ForkMenuEntry> = [
                 id: "priority:normal",
                 label: resolve(msg({ context: "thread priority" })`Normal`),
                 checked: priority.choice === "normal",
+              },
+              {
+                id: "priority:high",
+                label: resolve(msg({ context: "thread priority" })`High`),
+                checked: priority.choice === "high",
               },
               {
                 id: "priority:default",

@@ -27,6 +27,7 @@ import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  threadPriorityBadge,
   threadPriorityChoice,
   type ThreadPriorityChoice,
 } from "@t3tools/client-runtime/state/loadPause";
@@ -2076,6 +2077,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             state: choice === "default" ? "on" : "off",
           },
           {
+            id: "priority:high",
+            title: gt({ context: "thread priority" })`High`,
+            state: choice === "high" ? "on" : "off",
+          },
+          {
             id: "priority:normal",
             title: gt({ context: "thread priority" })`Normal`,
             state: choice === "normal" ? "on" : "off",
@@ -2382,6 +2388,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       if (nativeEvent.event === "background") handleSetBackgrounded(true);
       if (nativeEvent.event === "foreground") handleSetBackgrounded(false);
       if (nativeEvent.event === "priority:default") handleSetPriority("default");
+      if (nativeEvent.event === "priority:high") handleSetPriority("high");
       if (nativeEvent.event === "priority:normal") handleSetPriority("normal");
       if (nativeEvent.event === "priority:low") handleSetPriority("low");
       if (nativeEvent.event === "autonomy:default") handleSetAutonomy("default");
@@ -2654,7 +2661,18 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     : muteTitle
       ? rowAppearance.mutedForegroundClassName
       : rowAppearance.foregroundClassName;
+  const priority = threadPriorityBadge(thread.source);
+  const priorityBadge =
+    priority === null ? null : (
+      <Text className={cn("font-t3-medium text-xs", titleColor)}>
+        {priority === "high"
+          ? gt({ context: "thread priority" })`High`
+          : gt({ context: "thread priority" })`Low`}
+        {"  "}
+      </Text>
+    );
   const rowItemContent: ThreadRowItemContent = {
+    priorityBadge,
     environmentId: thread.environmentId,
     title: thread.title,
     titleClassName: cn(
@@ -3068,6 +3086,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               )}
               numberOfLines={1}
             >
+              {priorityBadge}
               {thread.title}
             </Text>
             {!inFolder && providerNameLabel ? (
@@ -3254,6 +3273,7 @@ export function useThreadRowMetrics() {
 export interface ThreadRowItemContent {
   readonly environmentId: EnvironmentId;
   readonly title: string;
+  readonly priorityBadge?: ReactNode;
   readonly titleClassName: string;
   readonly project:
     | (Pick<
@@ -3338,6 +3358,7 @@ export function threadRowItemNode(
           numberOfLines={token.form === "truncate" ? 1 : 2}
           onTextLayout={metrics.onTitleTextLayout}
         >
+          {content.priorityBadge}
           {content.title}
         </Text>
       );

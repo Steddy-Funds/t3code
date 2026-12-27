@@ -75,7 +75,7 @@ import { GatewayKeyName } from "./gatewayKey.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { ReaderClock, ThreadQuickActions } from "./composerAction.ts";
 import { ComposerPanel } from "./composerPanel.ts";
-import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
+import { StoredThreadTags, ThreadPriority, ThreadTag } from "./threadTags.ts";
 import {
   ThreadBudget,
   ThreadBudgetAbove,
@@ -196,6 +196,7 @@ export const OrchestrationV2DelegatedFrom = Schema.Struct({
   title: Schema.String,
   /** The parent's autonomy at launch; thread.create turns it into the child's tag. */
   autonomy: Schema.optional(Schema.Literals(["on", "off"])),
+  priority: Schema.optional(ThreadPriority),
 });
 export type OrchestrationV2DelegatedFrom = typeof OrchestrationV2DelegatedFrom.Type;
 

@@ -32,7 +32,12 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { isVoiceSendPending, type SpokenSubmission } from "~/speech/voiceInputSession";
+import {
+  isVoiceSendPending,
+  type SpokenSubmission,
+  useIsVoiceSendPending,
+  withdrawVoiceSubmissions,
+} from "~/speech/voiceInputSession";
 import { mailboxEnvironment } from "~/state/mailbox";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -40,9 +45,21 @@ import { toastManager } from "../../ui/toast";
 import {
   parseMailAnswerVoiceOwnerKey,
   toastUnsavedWords,
+  useDivertOutsidePickedQuestion,
+  useToastDraftChangedElsewhere,
   useToastLeftBeforeSending,
 } from "../mailDictation";
-import { changeMailDraft, readMailDraft, resumeMailDraft, useLocalMailDrafts } from "../mailDraft";
+import {
+  captureMailDraftOutsideBaseline,
+  changeMailDraft,
+  hasOutsideDraftChange,
+  type MailDraftOutsideBaseline,
+  readLoadedMail,
+  readMailDraft,
+  resumeMailDraft,
+  useExternalMailDraftVersions,
+  useLocalMailDrafts,
+} from "../mailDraft";
 import {
   finishMailBatch,
   isAnyMailSending,
@@ -284,6 +301,7 @@ export function writeLoadedBundleSharedText({
 export interface CapturedBundleSendSnapshot {
   readonly drift: BundleSendSnapshot;
   readonly sharedText: string;
+  readonly outsideBaselines: ReadonlyMap<MailId, MailDraftOutsideBaseline>;
   readonly rowsById: ReadonlyMap<
     MailId,
     {
@@ -306,6 +324,8 @@ export function useMailBundle(
   const attachFiles = useAttachMailFiles();
   const toastUnclear = useToastUnclearMailSend(true);
   const toastLeftBeforeSending = useToastLeftBeforeSending();
+  const toastDraftChangedElsewhere = useToastDraftChangedElsewhere();
+  const divertOutsidePickedQuestion = useDivertOutsidePickedQuestion();
   const registry = useContext(RegistryContext);
   const mailIds = bundle.mails.map(({ id }) => id);
   const mailIdsKey = JSON.stringify([environmentId, mailIds]);
@@ -313,6 +333,12 @@ export function useMailBundle(
     mailIds.length === 0 ? EMPTY_MAILS_ATOM : bundleMailsAtom(mailIdsKey),
   );
   const localDrafts = useLocalMailDrafts();
+  const externalDraftVersions = useExternalMailDraftVersions();
+  const voiceGroup = bundleVoiceOwnerKey(environmentId, bundle.id);
+  const voiceSendPending = useIsVoiceSendPending(voiceGroup);
+  const waitingSendBaselinesRef = useRef<ReadonlyMap<MailId, MailDraftOutsideBaseline> | null>(
+    null,
+  );
   const storedRowActions = useBundleRowActions(environmentId, bundle.id);
   const uploadsByMail = useMailUploadsByMail();
   const sending = useIsAnyMailSending(environmentId, mailIds);
@@ -784,8 +810,8 @@ export function useMailBundle(
     registry.refresh(mailboxEnvironment.mail({ environmentId, input: { mailId } }));
   };
 
-  const setComposerText = (text: string) => {
-    if (!hasLoadedOnce || !canReply || isAnyMailSending(environmentId, mailIds)) return;
+  const setComposerText = (text: string): "ok" | "too_long" | "blocked" => {
+    if (!hasLoadedOnce || !canReply || isAnyMailSending(environmentId, mailIds)) return "blocked";
     const written = writeLoadedBundleSharedText({
       environmentId,
       previousShared: composerTextRef.current,
@@ -798,8 +824,9 @@ export function useMailBundle(
         setComposerLimitError(
           gt`Too long for one message. Shorten the shared reply or row ${{ row: written.rowIndex + 1 }}'s note.`,
         );
+        return "too_long";
       }
-      return;
+      return "blocked";
     }
     syncedMailIdsRef.current = new Set(written.writtenIds);
     composerTextRef.current = text;
@@ -810,6 +837,7 @@ export function useMailBundle(
     if (rawBlocker?.kind === "empty_row" || rawBlocker?.kind === "missing_shared") {
       setRawBlocker(null);
     }
+    return "ok";
   };
 
   const clearBlockerForMail = (mailId: MailId) => {
@@ -1106,8 +1134,58 @@ export function useMailBundle(
     }
   };
 
+  const hasBundleOutsideDraftChange = (
+    baselines: ReadonlyMap<MailId, MailDraftOutsideBaseline>,
+    liveResults?: typeof detailResults,
+    liveExternalVersions?: Readonly<Record<string, number>>,
+  ): boolean => {
+    const detailsById =
+      liveResults === undefined
+        ? null
+        : new Map(
+            liveResults.flatMap((result) => {
+              const detail = AsyncResult.getOrElse(result, () => null);
+              return detail === null ? [] : ([[detail.id, detail]] as const);
+            }),
+          );
+    for (const [mailId, baseline] of baselines) {
+      const ref = { environmentId, mailId };
+      const detail = detailsById?.get(mailId) ?? readLoadedMail(ref);
+      const externalVersion =
+        liveExternalVersions === undefined ? undefined : (liveExternalVersions[mailKey(ref)] ?? 0);
+      if (hasOutsideDraftChange(ref, baseline, detail, externalVersion)) return true;
+    }
+    return false;
+  };
+
+  const checkOutsideDraftChange = useStableCallback(
+    (
+      liveResults?: typeof detailResults,
+      liveExternalVersions?: Readonly<Record<string, number>>,
+    ): boolean => {
+      const baselines = waitingSendBaselinesRef.current;
+      if (baselines === null || !isVoiceSendPending(voiceGroup)) return false;
+      if (!hasBundleOutsideDraftChange(baselines, liveResults, liveExternalVersions)) return false;
+      waitingSendBaselinesRef.current = null;
+      divertOutsidePickedQuestion(voiceGroup);
+      withdrawVoiceSubmissions(new Set([voiceGroup]));
+      toastDraftChangedElsewhere();
+      return true;
+    },
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- withdraws a waiting dictated bundle Send when another device changes any row's draft
+  useEffect(() => {
+    if (!voiceSendPending) {
+      waitingSendBaselinesRef.current = null;
+      return;
+    }
+    checkOutsideDraftChange(detailResults, externalDraftVersions);
+  }, [voiceSendPending, detailResults, externalDraftVersions, checkOutsideDraftChange]);
+
   const captureSendSnapshot = (): CapturedBundleSendSnapshot => {
     const latestActions = readBundleRowActions(environmentId, bundle.id);
+    const outsideBaselines = new Map<MailId, MailDraftOutsideBaseline>();
     const rowsById = new Map<
       MailId,
       {
@@ -1119,6 +1197,10 @@ export function useMailBundle(
     for (const row of rows) {
       const mail = row.detail;
       if (mail === null) continue;
+      outsideBaselines.set(
+        mail.id,
+        captureMailDraftOutsideBaseline({ environmentId, mailId: mail.id }, mail),
+      );
       const stored = latestActions[mail.id];
       const draft = openMailReply(
         readMailDraft({ environmentId, mailId: mail.id }, mail),
@@ -1135,9 +1217,11 @@ export function useMailBundle(
         note: stripSharedSuffix(draft.text, composerTextRef.current),
       });
     }
+    waitingSendBaselinesRef.current = outsideBaselines;
     return {
       drift: captureBundleSendSnapshot(rows),
       sharedText: composerTextRef.current,
+      outsideBaselines,
       rowsById,
     };
   };
@@ -1188,6 +1272,14 @@ export function useMailBundle(
         return;
       }
       if (!canReply || awayReason !== null || uploads.length > 0) return;
+      if (snapshot !== undefined && hasBundleOutsideDraftChange(snapshot.outsideBaselines)) {
+        if (waitingSendBaselinesRef.current === snapshot.outsideBaselines) {
+          waitingSendBaselinesRef.current = null;
+          toastDraftChangedElsewhere();
+        }
+        return;
+      }
+      waitingSendBaselinesRef.current = null;
       if (snapshot !== undefined) {
         const drift = bundleSnapshotDrift(snapshot.drift, rows);
         if (drift !== null) {
@@ -1322,6 +1414,14 @@ export function useMailBundle(
 
   const finish = useStableCallback(async (snapshot?: CapturedBundleSendSnapshot) => {
     if (!mountedRef.current || !canReply || awayReason !== null) return;
+    if (snapshot !== undefined && hasBundleOutsideDraftChange(snapshot.outsideBaselines)) {
+      if (waitingSendBaselinesRef.current === snapshot.outsideBaselines) {
+        waitingSendBaselinesRef.current = null;
+        toastDraftChangedElsewhere();
+      }
+      return;
+    }
+    waitingSendBaselinesRef.current = null;
     if (snapshot !== undefined) {
       const drift = bundleSnapshotDrift(snapshot.drift, rows);
       if (drift !== null) {
@@ -1395,6 +1495,7 @@ export function useMailBundle(
     showRowWaiting,
     refreshMail,
     captureSendSnapshot,
+    checkOutsideDraftChange,
     send,
     finish,
   };

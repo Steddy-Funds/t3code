@@ -60,7 +60,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const textComments = useMailTextCommentsSettlement();
   const locked = sending || !canReply;
   const questionCount = <MailQuestionCount control={control} />;
-  const { ownerKey, persistentDraft } = useSpokenReply({
+  const { ownerKey, persistentDraft, fitsReply } = useSpokenReply({
     mailRef,
     mail: control.mail,
     isTheirs: control.usersTurn,
@@ -73,7 +73,10 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     persistentDraft,
     text,
     textareaRef,
-    onTextChange: control.setText,
+    onTextChange: (words) => {
+      if (!fitsReply(words)) return false;
+      control.setText(words);
+    },
     disabled: locked,
   });
   const editLocked = locked || speech.sendPending;
@@ -129,7 +132,9 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
       if (speech.preparing || !textComments.settleBeforeSend()) return;
       if (chip.kind === "combined") setAsideWordsFor(chip.answers);
       const snapshot: MailSendSnapshot = control.captureSendSnapshot();
-      speech.submitAfterDictation((said, spoken) => void send(said, seen, chip, snapshot, spoken));
+      speech.submitAfterDictation((said, spoken) => void send(said, seen, chip, snapshot, spoken), {
+        shouldWithdraw: control.checkOutsideDraftChange,
+      });
     }
   };
   const submit = () => {
@@ -137,6 +142,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
     const snapshot: MailSendSnapshot = control.captureSendSnapshot();
     speech.submitAfterDictation(
       (said, spoken) => void send(said, seen, undefined, snapshot, spoken),
+      { shouldWithdraw: control.checkOutsideDraftChange },
     );
   };
   const actionsDisabledReason = canReply

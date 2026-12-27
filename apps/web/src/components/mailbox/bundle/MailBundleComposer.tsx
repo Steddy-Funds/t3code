@@ -132,7 +132,19 @@ export function MailBundleComposer({
     label: bundle.title,
     text: composerText,
     textareaRef,
-    onTextChange: control.setComposerText,
+    onTextChange: (words) => {
+      const outcome = control.setComposerText(words);
+      if (outcome === "ok") return;
+      toastUnsavedWords({
+        title:
+          outcome === "too_long"
+            ? gt`Couldn't save dictated reply: too long for one message`
+            : gt`Couldn't save dictated reply`,
+        text: words,
+        copyLabel: gt({ context: "verb, copies text to the clipboard" })`Copy`,
+      });
+      return false;
+    },
     disabled: editorLocked,
     persistentDraft: {
       readStoredText: () => dictationSnapshotRef.current.sharedText,
@@ -202,7 +214,9 @@ export function MailBundleComposer({
     if (editLocked) return;
     if (action === doneAction) {
       const snapshot = control.captureSendSnapshot();
-      speech.submitAfterDictation(() => void control.finish(snapshot));
+      speech.submitAfterDictation(() => void control.finish(snapshot), {
+        shouldWithdraw: control.checkOutsideDraftChange,
+      });
       return;
     }
     if (action === yesAllAction) {
@@ -211,6 +225,7 @@ export function MailBundleComposer({
       speech.submitAfterDictation(
         (said, spoken) =>
           void control.send(said, "yes_all", snapshot, lastOffscreenSaveOkRef.current, spoken),
+        { shouldWithdraw: control.checkOutsideDraftChange },
       );
     }
   };
@@ -221,6 +236,7 @@ export function MailBundleComposer({
     speech.submitAfterDictation(
       (said, spoken) =>
         void control.send(said, "normal", snapshot, lastOffscreenSaveOkRef.current, spoken),
+      { shouldWithdraw: control.checkOutsideDraftChange },
     );
   };
 

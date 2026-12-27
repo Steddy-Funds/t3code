@@ -29099,5 +29099,6 @@
     ["items"],
     ". Wähle andere Optionen oder bearbeite deine Antwort vor dem Senden."
   ],
-  "e64d0e82ac82a7db": ["Fertig (", ["count"], ")"]
+  "e64d0e82ac82a7db": ["Fertig (", ["count"], ")"],
+  "7d64caa450476aa3": "Deine Antwort wurde auf einem anderen Gerät geändert und deshalb nicht gesendet."
 }

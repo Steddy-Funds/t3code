@@ -28988,5 +28988,6 @@
     ]
   ],
   "e9b217ab43753d0e": [["items"], ". Elige otras opciones o edita tu respuesta antes de enviar."],
-  "e64d0e82ac82a7db": ["Listo (", ["count"], ")"]
+  "e64d0e82ac82a7db": ["Listo (", ["count"], ")"],
+  "7d64caa450476aa3": "Tu respuesta cambió en otro dispositivo, así que no se envió."
 }

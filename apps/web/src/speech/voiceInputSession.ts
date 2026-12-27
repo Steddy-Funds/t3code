@@ -90,6 +90,7 @@ export type VoiceInputTarget = {
   readonly waitForDraft?: VoiceInputControllerDependencies["waitForDraft"];
   readonly waitForSubmission?: VoiceInputControllerDependencies["waitForDraft"];
   readonly readDraft: () => DraftInput | null;
+  readonly readStoredText?: (() => string | null) | undefined;
   readonly commitDraft: (text: string, selection: DraftInput["selection"]) => boolean | void;
   readonly readContext: () => VoiceRecordingContext;
 };
@@ -163,7 +164,7 @@ export class VoiceInputSession {
   private pendingSubmission: {
     readonly ownerKey: string;
     readonly submit: (text: string, spoken?: SpokenSubmission) => void;
-    readonly clickDraft?: DraftInput | null;
+    readonly shouldWithdraw?: (() => boolean) | undefined;
     text?: string;
   } | null = null;
   private postProcessingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -335,22 +336,39 @@ export class VoiceInputSession {
       },
       commitDraft: (text, selection, applyToDraft) => {
         const ownerKey = this.target?.ownerKey ?? null;
-        const pending =
+        let pending =
           ownerKey !== null && this.pendingSubmission?.ownerKey === ownerKey
             ? this.pendingSubmission
             : null;
-        if (pending !== null && this.target?.group != null && pending.clickDraft != null) {
-          const clickDraft = pending.clickDraft;
-          const liveText = this.target.readDraft()?.text ?? null;
-          const applied = applyToDraft?.({ ownerKey: ownerKey!, ...clickDraft });
-          const clickedText = applied?.kind === "commit" ? applied.text : clickDraft.text;
-          if (liveText === clickDraft.text) {
-            const kept = this.target.commitDraft(text, selection) !== false;
-            if (kept) pending.text = clickedText;
+        if (pending?.shouldWithdraw?.() === true) {
+          this.clearPostProcessingTimer();
+          this.pendingSubmission = null;
+          pending = null;
+          this.publish({ ...this.snapshot, sendPending: false });
+          if (this.areWordsSetAside) {
+            const rebased = applyToDraft?.({
+              ownerKey: ownerKey!,
+              text: "",
+              selection: { start: 0, end: 0 },
+            });
+            if (rebased?.kind === "commit") {
+              this.target?.commitDraft(rebased.text, rebased.selection);
+              return;
+            }
           } else {
-            pending.text = clickedText;
+            const stored = this.target?.readStoredText?.();
+            if (stored != null) {
+              const rebased = applyToDraft?.({
+                ownerKey: ownerKey!,
+                text: stored,
+                selection: { start: stored.length, end: stored.length },
+              });
+              if (rebased?.kind === "commit") {
+                this.target?.commitDraft(rebased.text, rebased.selection);
+                return;
+              }
+            }
           }
-          return;
         }
         const kept = this.target?.commitDraft(text, selection) !== false;
         if (kept && pending !== null) {
@@ -622,6 +640,7 @@ export class VoiceInputSession {
   queueSubmission(
     ownerKey: string,
     submit: (text: string, spoken?: SpokenSubmission) => void,
+    options?: { readonly shouldWithdraw?: (() => boolean) | undefined },
   ): boolean {
     if (
       this.disposed ||
@@ -637,7 +656,7 @@ export class VoiceInputSession {
     this.pendingSubmission = {
       ownerKey,
       submit,
-      clickDraft: this.target.group != null ? this.target.readDraft() : null,
+      shouldWithdraw: options?.shouldWithdraw,
     };
     this.publish({ ...this.snapshot, sendPending: true });
     if (this.controller.currentState.phase === "recording") {
@@ -700,6 +719,7 @@ export class VoiceInputSession {
     this.target = {
       ...this.target,
       readDraft: () => ({ text: "", selection: { start: 0, end: 0 } }),
+      readStoredText: undefined,
       commitDraft: keepWords,
     };
     if (phase === "error") {
@@ -896,6 +916,14 @@ export function withdrawVoiceSubmissions(groups: ReadonlySet<string>): void {
     const group = session.getSnapshot().target?.group;
     if (group != null && groups.has(group)) session.withdrawSubmission(group);
   }
+}
+
+export function activeVoiceOwnerInGroup(group: string): string | null {
+  for (const session of sessions.keys()) {
+    const { target, state } = session.getSnapshot();
+    if (target?.group === group && voiceInputBlocksSubmission(state)) return target.ownerKey;
+  }
+  return null;
 }
 
 export function useHasActiveVoiceInput(ownerKey: string | null): boolean {

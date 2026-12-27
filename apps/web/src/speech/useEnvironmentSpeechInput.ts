@@ -446,7 +446,10 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   }, [input.ownerKey, input.disabled, input.group, session]);
 
   const submitAfterDictation = useStableCallback(
-    (submit: (text: string, spoken?: SpokenSubmission) => void) => {
+    (
+      submit: (text: string, spoken?: SpokenSubmission) => void,
+      options?: { readonly shouldWithdraw?: (() => boolean) | undefined },
+    ) => {
       if (latestRef.current.input.disabled || groupState.phase === "preparing") return;
       const group = latestRef.current.input.group ?? null;
       if (group !== null && session?.hasPendingSubmission(group)) return;
@@ -456,12 +459,14 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         return;
       }
       if (isSiblingBusy && session.ownerKey !== null) {
-        session.queueSubmission(session.ownerKey, (_text, spoken) =>
-          submit(latestRef.current.input.readDraft().text, spoken),
+        session.queueSubmission(
+          session.ownerKey,
+          (_text, spoken) => submit(latestRef.current.input.readDraft().text, spoken),
+          options,
         );
         return;
       }
-      session.queueSubmission(latestRef.current.input.ownerKey, submit);
+      session.queueSubmission(latestRef.current.input.ownerKey, submit, options);
     },
   );
 
@@ -524,6 +529,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         const text = persistent?.readStoredText();
         return text == null ? null : { text, selection: { start: text.length, end: text.length } };
       },
+      readStoredText: persistent ? () => persistent.readStoredText() : undefined,
       commitDraft: (text, selection) => {
         if (!live()) return persistent?.commitStoredText(text);
         if (latestRef.current.input.disabled) return;

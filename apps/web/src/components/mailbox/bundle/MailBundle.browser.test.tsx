@@ -6372,7 +6372,7 @@ describe("mailbox bundles", () => {
     });
   });
 
-  it("applies spoken words to the click-time field and caret when the same field changes on another device while Send waits", async () => {
+  it("withdraws a waiting dictated Send when another device edits the same field or another field, keeps both across reopen, and offers Copy when words no longer fit", async () => {
     {
       const { m1 } = makeCaseIds(68);
       using env = controller.start([
@@ -6383,47 +6383,226 @@ describe("mailbox bundles", () => {
           body: "Review this plan.",
           queuedAt: "2026-12-26T10:01:00.000Z",
           questions: [typedQuestion("when", "When do we ship?")],
+          draft: {
+            savedAt: "2026-12-26T10:02:00.000Z",
+            reply: { text: "", answers: { when: { typed: "Ship" } }, comments: [], files: [] },
+          },
         }),
       ]);
       chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
       using _microphone = stubMicrophone();
-      await using opened = await openBundleScreen(`/mailbox/${m1}`);
-      const { screen } = opened;
-      const whenInput = screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' });
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        const whenInput = screen.getByRole("textbox", {
+          name: 'Your answer to "When do we ship?"',
+        });
+        await expect.element(whenInput).toHaveValue("Ship");
 
-      await whenInput.fill("Ship tomorrow");
-      const el = whenInput.element() as HTMLTextAreaElement;
-      el.focus();
-      el.setSelectionRange(4, 4);
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Sending", exact: true }))
+          .toBeDisabled();
 
-      const finish = speak(env);
-      await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
-      await expect
-        .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
-        .toBeVisible();
-      await screen.getByRole("button", { name: "Send", exact: true }).click();
-      await expect
-        .element(screen.getByRole("button", { name: "Sending", exact: true }))
-        .toBeDisabled();
+        env.draftElsewhere(
+          m1,
+          { text: "", answers: { when: { typed: "Remote rewrite" } }, comments: [], files: [] },
+          { bumpRevision: true },
+        );
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+        await expect
+          .element(screen.getByRole("button", { name: "Send", exact: true }))
+          .toBeEnabled();
 
-      changeMailDraft({ environmentId: ENV_ID, mailId: m1 }, (before) => ({
-        ...before,
-        answers: { when: { typed: "Remote rewrite" } },
-      }));
-      await expect.element(whenInput).toHaveValue("Remote rewrite");
-
-      const releaseReply = env.holdNextReply();
-      finish("API");
-      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
-      expect(env.replyCalls()[0]!.mails[0]!.reply.answers).toEqual({
-        when: { typed: "Ship API tomorrow" },
-      });
-      await expect.element(whenInput).toHaveValue("Remote rewrite");
-      releaseReply();
+        finish("tomorrow");
+        await expect.element(whenInput).toHaveValue("Remote rewrite tomorrow");
+        expect(env.replyCalls()).toHaveLength(0);
+        await vi.waitFor(() =>
+          expect(env.mail(m1).detail.draft?.reply.answers.when).toEqual({
+            typed: "Remote rewrite tomorrow",
+          }),
+        );
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(
+            reopened.screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' }),
+          )
+          .toHaveValue("Remote rewrite tomorrow");
+      }
     }
 
     {
-      const { m1, m2, bundle } = makeCaseIds(69);
+      const { m1 } = makeCaseIds(69);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Release checklist",
+          agent: "Release bot",
+          body: "Two questions.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          questions: [
+            typedQuestion("when", "When do we ship?"),
+            typedQuestion("who", "Who tells support?"),
+          ],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        const whenInput = screen.getByRole("textbox", {
+          name: 'Your answer to "When do we ship?"',
+        });
+        const whoInput = screen.getByRole("textbox", {
+          name: 'Your answer to "Who tells support?"',
+        });
+        const replyInput = screen.getByRole("textbox", { name: "Reply to Release bot" });
+
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Sending", exact: true }))
+          .toBeDisabled();
+
+        env.draftElsewhere(
+          m1,
+          {
+            text: "Phone note",
+            answers: { who: { typed: "Support team" } },
+            comments: [],
+            files: [],
+          },
+          { bumpRevision: true },
+        );
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+        await expect
+          .element(screen.getByRole("button", { name: "Send", exact: true }))
+          .toBeEnabled();
+
+        finish("On Friday");
+        await expect.element(whenInput).toHaveValue("On Friday");
+        await expect.element(whoInput).toHaveValue("Support team");
+        await expect.element(replyInput).toHaveValue("Phone note");
+        expect(env.replyCalls()).toHaveLength(0);
+        await vi.waitFor(() =>
+          expect(env.mail(m1).detail.draft?.reply).toEqual({
+            text: "Phone note",
+            answers: {
+              when: { typed: "On Friday" },
+              who: { typed: "Support team" },
+            },
+            comments: [],
+            files: [],
+          }),
+        );
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(
+            reopened.screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' }),
+          )
+          .toHaveValue("On Friday");
+        await expect
+          .element(
+            reopened.screen.getByRole("textbox", { name: 'Your answer to "Who tells support?"' }),
+          )
+          .toHaveValue("Support team");
+        await expect
+          .element(reopened.screen.getByRole("textbox", { name: "Reply to Release bot" }))
+          .toHaveValue("Phone note");
+      }
+    }
+
+    {
+      const { m1 } = makeCaseIds(74);
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Ship decision",
+          agent: "Release bot",
+          body: "Confirm ship.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          questions: [typedQuestion("when", "When do we ship?")],
+        }),
+      ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      const copied: Array<string> = [];
+      using _clipboard = vi
+        .spyOn(navigator.clipboard, "writeText")
+        .mockImplementation(async (text) => {
+          copied.push(text);
+        });
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        const whenInput = screen.getByRole("textbox", {
+          name: 'Your answer to "When do we ship?"',
+        });
+        const yesOption = screen
+          .getByRole("group", { name: "When do we ship?" })
+          .getByRole("button", { name: "Yes", exact: true });
+
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Sending", exact: true }))
+          .toBeDisabled();
+
+        env.draftElsewhere(
+          m1,
+          { text: "", answers: { when: { picked: ["yes"] } }, comments: [], files: [] },
+          { bumpRevision: true },
+        );
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+
+        finish("Wait until Monday");
+        await expect.element(yesOption).toHaveAttribute("aria-pressed", "true");
+        await expect.element(whenInput).toHaveValue("");
+        await expect.element(page.getByText("Wait until Monday")).toBeVisible();
+        expect(env.replyCalls()).toHaveLength(0);
+        await page.getByRole("button", { name: "Copy", exact: true }).click();
+        await vi.waitFor(() => expect(copied).toEqual(["Wait until Monday"]));
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(
+            reopened.screen
+              .getByRole("group", { name: "When do we ship?" })
+              .getByRole("button", { name: "Yes", exact: true }),
+          )
+          .toHaveAttribute("aria-pressed", "true");
+      }
+    }
+  });
+
+  it("withdraws a waiting bundle Send when another device edits the same field or another row, and keeps both across reopen", async () => {
+    {
+      const { m1, m2, bundle } = makeCaseIds(75);
       const deployBundle = bundle("Same field bundle");
       using env = controller.start([
         makeStoredMail({
@@ -6445,39 +6624,136 @@ describe("mailbox bundles", () => {
       ]);
       chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
       using _microphone = stubMicrophone();
-      await using opened = await openBundleScreen(`/mailbox/${m1}`);
-      const { screen } = opened;
-      const shared = screen.getByRole("textbox", { name: "Reply to all 2" });
-      await expect.element(shared).toBeEnabled();
-      await shared.fill("Ship together");
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        const shared = screen.getByRole("textbox", { name: "Reply to all 2" });
+        await expect.element(shared).toBeEnabled();
 
-      const finish = speak(env);
-      await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
-      await expect
-        .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
-        .toBeVisible();
-      await screen.getByRole("button", { name: "Send", exact: true }).click();
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input", exact: true }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Sending", exact: true }))
+          .toBeDisabled();
 
-      for (const id of [m1, m2]) {
-        changeMailDraft({ environmentId: ENV_ID, mailId: id }, (before) => ({
-          ...before,
-          text: "Remote shared rewrite",
-        }));
+        env.draftElsewhere(
+          m1,
+          { text: "Phone row 1", answers: {}, comments: [], files: [] },
+          { bumpRevision: true },
+        );
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+        await expect
+          .element(screen.getByRole("button", { name: "Send", exact: true }))
+          .toBeEnabled();
+
+        finish("Ship together");
+        await expect.element(shared).toHaveValue("Ship together");
+        expect(env.replyCalls()).toHaveLength(0);
+        await vi.waitFor(() => {
+          expect(env.mail(m1).detail.draft?.reply.text).toBe("Phone row 1\n\nShip together");
+          expect(env.mail(m2).detail.draft?.reply.text).toBe("Ship together");
+        });
       }
-      await expect.element(shared).toHaveValue("Remote shared rewrite");
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(reopened.screen.getByRole("textbox", { name: "Reply to all 2" }))
+          .toHaveValue("Ship together");
+        await expect.element(rowOf(reopened.screen, m1).getByText("Phone row 1")).toBeVisible();
+      }
+    }
 
-      finish("soon");
-      await vi.waitFor(() => expect(env.replyCalls()).toHaveLength(1));
-      expect(env.replyCalls()[0]!.mails).toEqual([
-        expect.objectContaining({
-          mailId: m1,
-          reply: expect.objectContaining({ text: "Ship together soon" }),
+    {
+      const { m1, m2, bundle } = makeCaseIds(76);
+      const deployBundle = bundle("Other row bundle");
+      using env = controller.start([
+        makeStoredMail({
+          id: m1,
+          title: "Deploy API",
+          agent: "Deploy bot",
+          body: "API ready.",
+          queuedAt: "2026-12-26T10:01:00.000Z",
+          bundle: deployBundle,
+          questions: [typedQuestion("when", "When do we ship?")],
         }),
-        expect.objectContaining({
-          mailId: m2,
-          reply: expect.objectContaining({ text: "Ship together soon" }),
+        makeStoredMail({
+          id: m2,
+          title: "Run CI",
+          agent: "CI watcher",
+          body: "CI ready.",
+          queuedAt: "2026-12-26T10:02:00.000Z",
+          bundle: deployBundle,
+          questions: [yesNoQuestion("proceed", "Run CI?")],
         }),
       ]);
+      chooseAudioDestination({ kind: "environment", environmentId: ENV_ID });
+      using _microphone = stubMicrophone();
+      {
+        await using opened = await openBundleScreen(`/mailbox/${m1}`);
+        const { screen } = opened;
+        const whenInput = screen.getByRole("textbox", {
+          name: 'Your answer to "When do we ship?"',
+        });
+
+        const finish = speak(env);
+        await screen.getByRole("button", { name: "Start voice input: When do we ship?" }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Stop voice input: When do we ship?" }))
+          .toBeVisible();
+        await screen.getByRole("button", { name: "Send", exact: true }).click();
+        await expect
+          .element(screen.getByRole("button", { name: "Sending", exact: true }))
+          .toBeDisabled();
+
+        env.draftElsewhere(
+          m2,
+          { text: "Hold CI", answers: { proceed: { picked: ["no"] } }, comments: [], files: [] },
+          { bumpRevision: true },
+        );
+        await expect
+          .element(page.getByText("Your answer changed on another device, so it wasn't sent."))
+          .toBeVisible();
+        await expect
+          .element(screen.getByRole("button", { name: "Send", exact: true }))
+          .toBeEnabled();
+
+        finish("Next Tuesday");
+        await expect.element(whenInput).toHaveValue("Next Tuesday");
+        await expect
+          .element(rowOf(screen, m2).getByRole("button", { name: "No", exact: true }))
+          .toHaveAttribute("aria-pressed", "true");
+        await expect.element(rowOf(screen, m2).getByText("Hold CI")).toBeVisible();
+        expect(env.replyCalls()).toHaveLength(0);
+        await vi.waitFor(() => {
+          expect(env.mail(m1).detail.draft?.reply.answers.when).toEqual({
+            typed: "Next Tuesday",
+          });
+          expect(env.mail(m2).detail.draft?.reply).toEqual({
+            text: "Hold CI",
+            answers: { proceed: { picked: ["no"] } },
+            comments: [],
+            files: [],
+          });
+        });
+      }
+      {
+        await using reopened = await openBundleScreen(`/mailbox/${m1}`);
+        await expect
+          .element(
+            reopened.screen.getByRole("textbox", { name: 'Your answer to "When do we ship?"' }),
+          )
+          .toHaveValue("Next Tuesday");
+        await expect
+          .element(rowOf(reopened.screen, m2).getByRole("button", { name: "No", exact: true }))
+          .toHaveAttribute("aria-pressed", "true");
+        await expect.element(rowOf(reopened.screen, m2).getByText("Hold CI")).toBeVisible();
+      }
     }
   });
 

@@ -16,6 +16,7 @@ import * as Layer from "effect/Layer";
 import type { QuickActionClick } from "../orchestration-v2/QuickActions.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import { keepDelivering } from "./deliveryLoop.ts";
 import { clickedAction, MAIL_REPLY_ID, mailReplyMessage } from "./mailReplyMessage.ts";
 import { mailReturnedMessage } from "./mailReturnedMessage.ts";
@@ -67,6 +68,7 @@ const messageFrom = (
   originalPaths: OutboxStore.OriginalPaths,
   message: MailUserMessage,
   attached: Parameters<typeof mailReplyMessage>[0]["attached"],
+  timeZone?: string,
 ) => {
   const earlier = saidBefore(said, message);
   return mailReplyMessage({
@@ -75,6 +77,7 @@ const messageFrom = (
     title: mail.envelope.draft.title,
     takesNoAnswer: closedForGood(mail),
     firstMessageSummarized: mail.summarized,
+    timeZone,
     waitingReply: OutboxStore.waitingReplyOf(said),
     earlier,
     message,
@@ -105,6 +108,7 @@ const make = Effect.gen(function* () {
   const attachments = yield* ReplyAttachments.ReplyAttachments;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const reception = yield* makeThreadReception;
+  const clock = yield* UserClock.UserClock;
 
   const clickIn = Effect.fn("MailToThread.clickIn")(function* (
     mail: OutboxStore.OutgoingMail,
@@ -182,7 +186,14 @@ const make = Effect.gen(function* () {
         commandId: commandIdOf(next),
         messageId: `${MAIL_REPLY_ID}${message.id}`,
         surface: message.surface,
-        message: messageFrom(mail, said, paths, message, attached),
+        message: messageFrom(
+          mail,
+          said,
+          paths,
+          message,
+          attached,
+          (yield* clock.current)?.timeZone,
+        ),
         attachments: [...attached.values()],
         quickActionClick: yield* clickIn(mail, said, next),
         noteWait,

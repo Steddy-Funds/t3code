@@ -196,6 +196,9 @@ describe("mail over a link", () => {
         assert.deepStrictEqual(sent.status, { state: "queued", stuck: "mailbox_too_old" });
         assert.strictEqual(sent.waitingReply?.atMailbox, false);
         assert.strictEqual((yield* desk.mailbox.get(ref)).messages.length, 1);
+        const other = yield* first.outbox.send({ caller: agent, draft: picksAColour });
+        yield* untilMailIs(desk.mailbox, "open", other.id);
+        assert.strictEqual((yield* first.outbox.read(ref)).waitingReply?.atMailbox, false);
         yield* first.stop;
         laptop.wire.state = "up";
         const next = yield* laptop.start;

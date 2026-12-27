@@ -232,12 +232,21 @@ function FireVoiceRecorderModal() {
     setPhase("typing");
   }
 
+  const awaitingRecorder = useEffectEvent(() => phase === "starting" && !finalizedRef.current);
   const saveOnBackground = useEffectEvent(() => {
     void handleSaveRecording();
   });
 
-  const micDeniedMessage = gt`Microphone access is off. Allow it in Settings or type a note.`;
-  const startFailedMessage = gt`Could not start recording.`;
+  const showRecorderError = useEffectEvent(
+    (failure: Extract<StartedRecorderSession, { ok: false }>) => {
+      setErrorText(
+        failure.permissionDenied
+          ? gt`Microphone access is off. Allow it in Settings or type a note.`
+          : (failure.error ?? gt`Could not start recording.`),
+      );
+      setPhase("error");
+    },
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- manages native AudioRecorder lifecycle while the voice-note modal is mounted
   useEffect(() => {
@@ -250,17 +259,14 @@ function FireVoiceRecorderModal() {
     });
 
     void startRecorderSession().then((started) => {
-      if (cancelled) {
+      if (cancelled || !awaitingRecorder()) {
         if (started.ok) {
           void stopAndReleaseRecorder(started.recorder, started.token, Date.now(), true);
         }
         return;
       }
       if (!started.ok) {
-        setErrorText(
-          started.permissionDenied ? micDeniedMessage : (started.error ?? startFailedMessage),
-        );
-        setPhase("error");
+        showRecorderError(started);
         return;
       }
       recorderRef.current = started.recorder;
@@ -288,7 +294,6 @@ function FireVoiceRecorderModal() {
       appStateSub.remove();
       if (pollTimer !== null) clearInterval(pollTimer);
       if (!finalizedRef.current) {
-        finalizedRef.current = true;
         const recorder = recorderRef.current;
         recorderRef.current = null;
         const token = audioTokenRef.current;
@@ -296,7 +301,7 @@ function FireVoiceRecorderModal() {
         void stopAndReleaseRecorder(recorder, token, startedAtRef.current, true);
       }
     };
-  }, [micDeniedMessage, startFailedMessage]);
+  }, []);
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={() => void handleCancel()}>

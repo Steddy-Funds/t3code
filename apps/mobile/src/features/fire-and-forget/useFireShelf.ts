@@ -31,11 +31,13 @@ import {
   nextFireCursor,
 } from "../../state/fire-shelf";
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
+import { fireHistoryRevisionAtom } from "./fireEnvironment";
 
 const liveFiresAtom = threadListShells(environmentThreadShells.navigationThreadShellsAtom, "fired");
 
 type HistorySource = Pick<FireHistory, "before" | "removedAt"> & {
   readonly generation: number;
+  readonly revision: number;
   readonly capable: boolean;
   readonly live: boolean;
 };
@@ -48,6 +50,7 @@ const historySourceAtom = Atom.family((environmentId: EnvironmentId) =>
     return {
       before: Option.getOrNull(state.snapshot)?.olderSettled?.before,
       generation: state.generation,
+      revision: get(fireHistoryRevisionAtom(environmentId)),
       capable,
       live: state.status === "live" && state.generation > 0,
       removedAt: state.removedAt,
@@ -57,6 +60,7 @@ const historySourceAtom = Atom.family((environmentId: EnvironmentId) =>
       (a, b) =>
         a.before === b.before &&
         a.generation === b.generation &&
+        a.revision === b.revision &&
         a.capable === b.capable &&
         a.live === b.live &&
         a.removedAt === b.removedAt,

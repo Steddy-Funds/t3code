@@ -200,13 +200,16 @@ export function FireResultToast(props: { readonly onOpen: (deepLink: string) => 
   const single = rows.length === 1 ? rows[0] : undefined;
   const openDestination = useOpenFireDestination(origin, single?.open, onOpenThread, dismiss);
   if (!origin || !result || !active) return null;
+  const delivered =
+    result.deliveries.some(({ state }) => state === "sent") &&
+    result.deliveries.every(({ state }) => state === "sent" || state === "moved");
   return (
     <Toast
       message={
         single?.label ??
         (rows.length === 0 ? fireRoutingStatus(result.thread, m) : gt`Fire and forget`)
       }
-      tone={single?.open || rows.length > 1 ? "default" : "warning"}
+      tone={delivered ? "success" : "warning"}
       dismissMode="swipe"
       onDismiss={dismiss}
       action={rows.length <= 1 ? { label: gt`Open`, onPress: openDestination } : undefined}

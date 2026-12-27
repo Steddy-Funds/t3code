@@ -445,7 +445,7 @@ export function OpenMailBundle(props: {
               className="w-full gap-1.5 self-center px-3 pb-1"
               style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
             >
-              <MailboxAwayNotice />
+              <MailboxAwayNotice environmentId={environmentId} />
               <MailBundleNotice
                 scopeKey={bundleNoticeScopeKey(environmentId, bundle.id)}
                 includeGlobal={!layout.usesSplitView}

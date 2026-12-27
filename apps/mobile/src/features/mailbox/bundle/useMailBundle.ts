@@ -331,7 +331,7 @@ export function useMailBundle(
   const uploadsByMail = useMailUploadsByMail();
   const sending = useIsAnyMailSending(environmentId, mailIds);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(environmentId));
-  const awayReason = useMailboxAway()?.says ?? null;
+  const awayReason = useMailboxAway(environmentId)?.says ?? null;
 
   const [shownSeqByMail, setShownSeqByMail] = useState<Readonly<Record<string, number>>>({});
   const [rawBlockerState, setRawBlockerState] = useState<{

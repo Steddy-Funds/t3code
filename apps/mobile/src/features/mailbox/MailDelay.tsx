@@ -158,7 +158,7 @@ export function BringBackMail({ mailRef, title }: BringBackProps) {
   const m = useMessages();
   const canDelay = useAtomValue(mailboxEnvironment.delay.permissionAtom(mailRef.environmentId));
   const config = useAtomValue(serverEnvironment.configValueAtom(mailRef.environmentId));
-  const away = useMailboxAway();
+  const away = useMailboxAway(mailRef.environmentId);
   const sending = useIsMailSending(mailRef);
   if (!canDelay || config?.environment.capabilities.mailboxDelay !== true) return null;
   const bringBack = async () => {

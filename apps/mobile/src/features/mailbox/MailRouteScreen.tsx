@@ -1,4 +1,10 @@
-import { mailMachine, mailQueue, mailToOpenNextFrom } from "@t3tools/client-runtime/state/mailbox";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  type MailboxView,
+  mailMachine,
+  mailQueue,
+  mailToOpenNextFrom,
+} from "@t3tools/client-runtime/state/mailbox";
 import {
   leadMailIdForOpenMail,
   type RememberedMailBundle,
@@ -14,6 +20,8 @@ import {
   type MailSummary,
 } from "@t3tools/contracts";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react-native";
 import { use, useCallback, useRef, useState, type ReactNode } from "react";
 import {
@@ -76,6 +84,7 @@ import { type MailReplyControl, useMailReply } from "./useMailReply";
 const MAIL_CONTENT_MAX_WIDTH = 720;
 const MAIL_VIEWPORT_BUFFER_PX = 400;
 const MAIL_SCROLL_BAND_PX = 200;
+const EMPTY_MAILBOX_RESULT = Atom.make(AsyncResult.initial<MailboxView, unknown>(true));
 
 const isGone = (failure: unknown): boolean =>
   typeof failure === "object" &&
@@ -144,21 +153,33 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
     (props.route.params.environmentId as EnvironmentId | undefined) ?? activeMailboxEnv;
   const mailId = props.route.params.mailId as MailId;
   const [rememberedState, setRememberedState] = useState<RememberedRouteBundleState | null>(null);
-  const mails = mailbox.state === "ready" ? mailbox.view.mails : [];
+  const needsOtherMailbox =
+    environmentId !== null &&
+    (mailbox.state !== "ready" || mailbox.environmentId !== environmentId);
+  const otherMailbox = useAtomValue(
+    needsOtherMailbox ? mailboxEnvironment.mailbox(environmentId) : EMPTY_MAILBOX_RESULT,
+  );
+  const routeView =
+    environmentId === null
+      ? null
+      : mailbox.state === "ready" && mailbox.environmentId === environmentId
+        ? mailbox.view
+        : Option.getOrNull(AsyncResult.value(otherMailbox));
+  const mails = routeView?.mails ?? [];
   const queue = mailQueue(mails);
   const activeRemembered =
     environmentId !== null &&
-    mailbox.state === "ready" &&
+    routeView !== null &&
     rememberedState !== null &&
     rememberedState.environmentId === environmentId
       ? rememberedState.remembered
       : null;
   const resolved =
-    environmentId !== null && mailbox.state === "ready"
+    environmentId !== null && routeView !== null
       ? resolveMailRouteTarget(queue, mailId, activeRemembered)
       : null;
 
-  if (environmentId !== null && mailbox.state === "ready") {
+  if (environmentId !== null && routeView !== null) {
     const nextRemembered = resolved === null ? null : resolved.nextRemembered;
     const nextRememberedState =
       nextRemembered === null ? null : { environmentId, remembered: nextRemembered };
@@ -184,14 +205,14 @@ export function MailRouteScreen(props: StaticScreenProps<MailRouteParams>) {
       : mailboxEnvironment.mail({ environmentId, input: { mailId: targetMailId } }),
   );
 
-  if (environmentId !== null && mailbox.state === "ready" && bundle !== null) {
+  if (environmentId !== null && routeView !== null && bundle !== null) {
     return (
       <OpenMailBundle
         key={`${environmentId}:${bundle.id}`}
         environmentId={environmentId}
         bundle={bundle}
         routeMailId={mailId}
-        icons={mailbox.view.icons}
+        icons={routeView.icons}
         queue={queue}
         returnToList={returnToList}
       />
@@ -546,7 +567,7 @@ function MailPage(props: {
                       className="w-full gap-1.5 self-center px-3 pb-1"
                       style={contentMaxWidth ? { maxWidth: contentMaxWidth } : undefined}
                     >
-                      <MailboxAwayNotice />
+                      <MailboxAwayNotice environmentId={environmentId} />
                       {layout.usesSplitView ? null : <MailBundleNotice />}
                       {layout.usesSplitView ? null : (
                         <MailUndoNotice openMailKey={`${environmentId}:${mail.id}`} />

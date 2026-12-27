@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
@@ -7,10 +8,10 @@ import { environmentCatalog } from "../../connection/catalog";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMailboxAway } from "./useMailboxAway";
 
-export function MailboxAwayNotice() {
+export function MailboxAwayNotice(props: { readonly environmentId?: EnvironmentId }) {
   const gt = useGT();
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
-  const away = useMailboxAway();
+  const away = useMailboxAway(props.environmentId);
   if (away === null) return null;
   return (
     <View

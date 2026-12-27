@@ -108,7 +108,7 @@ export function useMailReply(
   const uploads = useMailUploads(ref);
   const sending = useIsMailSending(ref);
   const canReply = useAtomValue(mailboxEnvironment.reply.permissionAtom(ref.environmentId));
-  const awayReason = useMailboxAway()?.says ?? null;
+  const awayReason = useMailboxAway(ref.environmentId)?.says ?? null;
   const [notice, setNotice] = useState<MailReplyNotice | null>(null);
   const [shownBefore, setShownSeq] = useState(() => newestAgentSeq(mail.messages));
   const turn = readMailTurn(

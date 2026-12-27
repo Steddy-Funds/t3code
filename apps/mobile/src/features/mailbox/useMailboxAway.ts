@@ -19,13 +19,17 @@ function useHeldEnvironmentId(environmentId: EnvironmentId | null, delayMs: numb
   return environmentId !== null && held.environmentId === environmentId && elapsed;
 }
 
-export function useMailboxAway() {
+export function useMailboxAway(environmentId?: EnvironmentId) {
   const gt = useGT();
   const away = mailboxAwayTarget(useMailboxState());
-  const isAwayForLong = useHeldEnvironmentId(away?.environmentId ?? null, MAILBOX_AWAY_GRACE_MS);
-  if (away === null || !isAwayForLong) return null;
+  const target =
+    away !== null && (environmentId === undefined || away.environmentId === environmentId)
+      ? away
+      : null;
+  const isAwayForLong = useHeldEnvironmentId(target?.environmentId ?? null, MAILBOX_AWAY_GRACE_MS);
+  if (target === null || !isAwayForLong) return null;
   return {
-    environmentId: away.environmentId,
-    says: away.away === "offline" ? gt`The mailbox is offline` : gt`The mailbox is reconnecting`,
+    environmentId: target.environmentId,
+    says: target.away === "offline" ? gt`The mailbox is offline` : gt`The mailbox is reconnecting`,
   };
 }

@@ -118,6 +118,7 @@ const policyQuestion = (id: string, question: string): OpenMailQuestion => ({
 interface StoredMail {
   detail: MailDetail;
   revision: number;
+  readonly environmentId?: EnvironmentId;
 }
 
 function makeMail({
@@ -248,6 +249,7 @@ interface BundleHarness {
   readonly addedFiles: Array<{ readonly mailId: MailId; readonly name: string }>;
   readonly failGetIds: Set<MailId>;
   readonly holdGetResolvers: Map<MailId, () => void>;
+  readonly suppressSubscribeEnvs: Set<EnvironmentId>;
   undoWindowMs: number;
   nextReplyMode: ReplyMode;
   nextDoneMode: "ok" | "cut_before";
@@ -259,7 +261,10 @@ interface BundleHarness {
   updateMail: (mailId: MailId, mutate: (detail: MailDetail) => MailDetail) => void;
 }
 
-const subscribers = new Set<Queue.Queue<MailboxSnapshot>>();
+const subscribers = new Set<{
+  readonly environmentId: EnvironmentId;
+  readonly queue: Queue.Queue<MailboxSnapshot>;
+}>();
 let activeHarness: BundleHarness | null = null;
 let rpcInstalled = false;
 
@@ -272,10 +277,14 @@ function createHarness(): BundleHarness {
   const addedFiles: Array<{ readonly mailId: MailId; readonly name: string }> = [];
   const failGetIds = new Set<MailId>();
   const holdGetResolvers = new Map<MailId, () => void>();
+  const suppressSubscribeEnvs = new Set<EnvironmentId>();
   let closedRevision = 0;
 
-  const snapshot = (): MailboxSnapshot => {
-    const active = [...mails.values()].filter(({ detail }) => detail.status.state !== "closed");
+  const snapshot = (envId: EnvironmentId): MailboxSnapshot => {
+    const active = [...mails.values()].filter(
+      ({ detail, environmentId }) =>
+        (environmentId ?? ENV) === envId && detail.status.state !== "closed",
+    );
     return {
       now: AT,
       mails: active.map(toSummary),
@@ -290,9 +299,9 @@ function createHarness(): BundleHarness {
   };
 
   const publish = () => {
-    const next = snapshot();
-    for (const queue of subscribers) {
-      Queue.offerUnsafe(queue, next);
+    for (const sub of subscribers) {
+      if (suppressSubscribeEnvs.has(sub.environmentId)) continue;
+      Queue.offerUnsafe(sub.queue, snapshot(sub.environmentId));
     }
   };
 
@@ -305,6 +314,7 @@ function createHarness(): BundleHarness {
     addedFiles,
     failGetIds,
     holdGetResolvers,
+    suppressSubscribeEnvs,
     undoWindowMs: 0,
     nextReplyMode: "ok",
     nextDoneMode: "ok",
@@ -373,8 +383,12 @@ function commitBatchReply(
   if (publish) {
     harness.publish();
     for (const entry of input.mails) {
+      const stored = harness.mails.get(entry.mailId);
       appAtomRegistry.refresh(
-        mailboxEnvironment.mail({ environmentId: ENV, input: { mailId: entry.mailId } }),
+        mailboxEnvironment.mail({
+          environmentId: stored?.environmentId ?? ENV,
+          input: { mailId: entry.mailId },
+        }),
       );
     }
   }
@@ -402,43 +416,41 @@ function installBundleRpc(harness: BundleHarness) {
           attempt: 1,
           generation: 1,
         });
-        const session = yield* SubscriptionRef.make(
-          Option.some({
-            client: {
-              [WS_METHODS.mailboxSubscribe]: () =>
-                Stream.unwrap(
-                  Effect.gen(function* () {
-                    const queue = yield* Queue.unbounded<MailboxSnapshot>();
-                    subscribers.add(queue);
-                    if (activeHarness !== null) {
-                      const active = [...activeHarness.mails.values()].filter(
-                        ({ detail }) => detail.status.state !== "closed",
-                      );
-                      yield* Queue.offer(queue, {
-                        now: AT,
-                        mails: active.map(toSummary),
-                        newIcons: {},
-                        counts: {
-                          open: active.filter(({ detail }) => detail.status.state === "open")
-                            .length,
-                          incoming: active.filter(
-                            ({ detail }) => detail.status.state === "incoming",
-                          ).length,
-                        },
-                        closedRevision: 0,
-                        stuck: [],
-                      });
-                    }
-                    return Stream.fromQueue(queue).pipe(
-                      Stream.ensuring(
-                        Effect.sync(() => {
-                          subscribers.delete(queue);
-                        }),
-                      ),
-                    );
-                  }),
-                ),
-              [WS_METHODS.mailboxGet]: (input: { readonly mailId: MailId }) =>
+        const makeClientFor = (envId: EnvironmentId) => ({
+          [WS_METHODS.mailboxSubscribe]: () =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const queue = yield* Queue.unbounded<MailboxSnapshot>();
+                const sub = { environmentId: envId, queue };
+                subscribers.add(sub);
+                if (activeHarness !== null && !activeHarness.suppressSubscribeEnvs.has(envId)) {
+                  const active = [...activeHarness.mails.values()].filter(
+                    ({ detail, environmentId }) =>
+                      (environmentId ?? ENV) === envId && detail.status.state !== "closed",
+                  );
+                  yield* Queue.offer(queue, {
+                    now: AT,
+                    mails: active.map(toSummary),
+                    newIcons: {},
+                    counts: {
+                      open: active.filter(({ detail }) => detail.status.state === "open").length,
+                      incoming: active.filter(({ detail }) => detail.status.state === "incoming")
+                        .length,
+                    },
+                    closedRevision: 0,
+                    stuck: [],
+                  });
+                }
+                return Stream.fromQueue(queue).pipe(
+                  Stream.ensuring(
+                    Effect.sync(() => {
+                      subscribers.delete(sub);
+                    }),
+                  ),
+                );
+              }),
+            ),
+          [WS_METHODS.mailboxGet]: (input: { readonly mailId: MailId }) =>
                 Effect.suspend(() => {
                   const current = activeHarness!;
                   if (current.failGetIds.has(input.mailId)) {
@@ -635,34 +647,52 @@ function installBundleRpc(harness: BundleHarness) {
                     bytes: 256,
                   } as unknown as MailFile;
                 }),
-              [WS_METHODS.mailboxOpened]: () => Effect.void,
-              [WS_METHODS.mailboxLeft]: () => Effect.void,
-            },
-            ready: Effect.void,
-          } as unknown as RpcSession),
-        );
+          [WS_METHODS.mailboxOpened]: () => Effect.void,
+          [WS_METHODS.mailboxLeft]: () => Effect.void,
+        });
         const prepared = yield* SubscriptionRef.make(
           Option.some({ httpBaseUrl: "https://desk.local" } as unknown as PreparedConnection),
         );
-        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
-          target,
-          state,
-          session,
-          prepared,
-          connect: Effect.void,
-          disconnect: Effect.void,
-          retryNow: Effect.void,
-        });
+        const makeSupervisor = (envId: EnvironmentId) =>
+          Effect.gen(function* () {
+            const envSession = yield* SubscriptionRef.make(
+              Option.some({
+                client: makeClientFor(envId),
+                ready: Effect.void,
+              } as unknown as RpcSession),
+            );
+            return EnvironmentSupervisor.EnvironmentSupervisor.of({
+              target,
+              state,
+              session: envSession,
+              prepared,
+              connect: Effect.void,
+              disconnect: Effect.void,
+              retryNow: Effect.void,
+            });
+          });
+        const envSupervisor = yield* makeSupervisor(ENV);
+        const officeSupervisor = yield* makeSupervisor(OFFICE_ENV);
+        const supervisorFor = (envId: EnvironmentId) =>
+          envId === OFFICE_ENV ? officeSupervisor : envSupervisor;
         const entries = yield* SubscriptionRef.make<
           ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>
         >(new Map());
         const envRegistry = {
           entries,
-          run: (_id, effect) =>
-            Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-          followStream: (_id, stream) =>
-            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-          stateChanges: () => SubscriptionRef.changes(supervisor.state),
+          run: (id, effect) =>
+            Effect.provideService(
+              effect,
+              EnvironmentSupervisor.EnvironmentSupervisor,
+              supervisorFor(id),
+            ),
+          followStream: (id, stream) =>
+            Stream.provideService(
+              stream,
+              EnvironmentSupervisor.EnvironmentSupervisor,
+              supervisorFor(id),
+            ),
+          stateChanges: () => SubscriptionRef.changes(state),
         } satisfies Pick<
           EnvironmentRegistry.EnvironmentRegistry["Service"],
           "entries" | "run" | "followStream" | "stateChanges"
@@ -2876,5 +2906,135 @@ describe("mobile mailbox bundles", () => {
     await flush();
 
     expect(scrollView.dataset.scrollY).toBe("496");
+  });
+
+  it("uses the route environment's own queue instead of the active mailbox when answering a mail from another mailbox", async () => {
+    const harness = createHarness();
+    const b1 = harness.add(makeMail({ title: "Mailbox B Mail", agent: "Beta", body: "In B" }));
+    const a1 = harness.add({
+      ...makeMail({ title: "Mailbox A First", agent: "Alpha", body: "In A1" }),
+      environmentId: OFFICE_ENV,
+    });
+    const a2 = harness.add({
+      ...makeMail({ title: "Mailbox A Second", agent: "Alpha", body: "In A2" }),
+      environmentId: OFFICE_ENV,
+    });
+    harness.suppressSubscribeEnvs.add(OFFICE_ENV);
+    installBundleRpc(harness);
+
+    const splitLayout = deriveLayout({ width: 1180, height: 820 });
+    const selectDetail = vi.fn();
+    const goBack = vi.fn();
+    const workspaceValue = {
+      layout: splitLayout,
+      selectDetail,
+      startNewTask: () => undefined,
+      registerWorkspaceInspector: () => () => undefined,
+      setPrimarySidebarSearchQuery: () => undefined,
+      showInspector: () => undefined,
+      toggleAuxiliaryPane: () => undefined,
+      togglePrimarySidebar: () => undefined,
+      revealPrimarySidebar: () => undefined,
+      setPrimarySidebarVisible: () => undefined,
+      openWorkspaceTab: () => undefined,
+      setAuxiliaryPaneWidth: () => undefined,
+      nativeInspectorWidth: 0,
+      setNativeInspectorWidth: () => undefined,
+    };
+
+    const nav = makeTestNavigation({
+      goBack,
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          {
+            name: "Mail",
+            params: { environmentId: String(OFFICE_ENV), mailId: String(a1.detail.id) },
+          },
+        ],
+      },
+    });
+
+    const dom = await renderNode(
+      <AdaptiveWorkspaceContext value={workspaceValue}>
+        <NavigationContext value={nav}>
+          <MailRouteScreen
+            route={
+              {
+                key: "mail-other-env-empty",
+                name: "Mail",
+                params: { environmentId: String(OFFICE_ENV), mailId: String(a1.detail.id) },
+              } as never
+            }
+          />
+        </NavigationContext>
+      </AdaptiveWorkspaceContext>,
+    );
+    await flush();
+
+    expect(b1.detail.id).not.toBe(a1.detail.id);
+    await setInputValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label="Reply to Alpha"]')!,
+      "Answer A1",
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+
+    expect(selectDetail).not.toHaveBeenCalled();
+    expect(goBack).toHaveBeenCalledTimes(1);
+
+    const a3 = harness.add({
+      ...makeMail({ title: "Mailbox A Third", agent: "Alpha", body: "In A3" }),
+      environmentId: OFFICE_ENV,
+    });
+    harness.suppressSubscribeEnvs.delete(OFFICE_ENV);
+    harness.publish();
+    await flush();
+
+    const nav2 = makeTestNavigation({
+      state: {
+        index: 1,
+        routes: [
+          { name: "Home" },
+          {
+            name: "Mail",
+            params: { environmentId: String(OFFICE_ENV), mailId: String(a3.detail.id) },
+          },
+        ],
+      },
+    });
+    await renderNode(
+      <AdaptiveWorkspaceContext value={workspaceValue}>
+        <NavigationContext value={nav2}>
+          <MailRouteScreen
+            route={
+              {
+                key: "mail-other-env-queue",
+                name: "Mail",
+                params: { environmentId: String(OFFICE_ENV), mailId: String(a3.detail.id) },
+              } as never
+            }
+          />
+        </NavigationContext>
+      </AdaptiveWorkspaceContext>,
+    );
+    await flush();
+
+    await setInputValue(
+      dom.querySelector<HTMLInputElement>('input[aria-label="Reply to Alpha"]')!,
+      "Answer A3",
+    );
+    await act(async () => {
+      dom.querySelector<HTMLElement>('[aria-label="Send"]')!.click();
+    });
+    await flush();
+
+    expect(selectDetail).toHaveBeenCalledWith({
+      name: "Mail",
+      params: { environmentId: String(OFFICE_ENV), mailId: String(a2.detail.id) },
+    });
   });
 });

@@ -102,7 +102,7 @@ export function findRosterKey(
   );
 }
 
-export function isActivePersonSigningKey(
+function isActivePersonSigningKey(
   roster: Pick<IdentityRosterSnapshot, "keys"> | null | undefined,
   key: Extract<ActiveSigningKey, { is: "available" }>,
 ): boolean {

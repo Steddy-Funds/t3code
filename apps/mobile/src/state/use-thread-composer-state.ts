@@ -127,7 +127,7 @@ import { Atom } from "effect/reactivity";
 import { AsyncResult } from "effect/reactivity";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
-import { mobileAttachmentHashes } from "../lib/attachmentHashes";
+import { mobileAttachmentHashes, retainedSigningAttachments } from "../lib/attachmentHashes";
 import { DEFAULT_FOLLOW_UP_BEHAVIOR } from "../lib/followUpBehavior";
 import { mobilePreferencesAtom } from "./preferences";
 import { environmentThreadDetails } from "./threads";
@@ -242,7 +242,11 @@ export function useThreadDraftForThread(input: {
   };
 }
 
-async function readComposerSigning(thread: {
+export function sideChatStartErrorMessage(error: unknown, m: M) {
+  return errorDisplayMessage(error, m) ?? m(msg("Could not start a side chat."));
+}
+
+export async function readComposerSigning(thread: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
 }) {
@@ -616,11 +620,7 @@ export function useThreadComposerState(input: {
     );
     const previousDate = (edit as { previousSignedDate?: string }).previousSignedDate;
     const original = messages?.find((message) => message.id === edit.messageId);
-    const retainedAttachments = keptAttachments.map((attachment) => {
-      const index = original?.attachments.findIndex((item) => item.id === attachment.id);
-      const file = index === undefined ? undefined : original?.signature?.statement.files[index];
-      return file ? { ...attachment, sha256: file.sha256 } : attachment;
-    });
+    const retainedAttachments = retainedSigningAttachments(keptAttachments, original);
     const finishSave = startQueuedRunEditSave(threadKey);
     if (finishSave === null) return;
     savingQueuedEditRef.current = true;
@@ -893,10 +893,7 @@ export function useThreadComposerState(input: {
           if (AsyncResult.isFailure(started)) {
             const error = squashAtomCommandFailure(started);
             const m = await getMessages();
-            Dialog.alert(
-              m(msg("Side chat not started")),
-              errorDisplayMessage(error, m) ?? m(msg("Could not start a side chat.")),
-            );
+            Dialog.alert(m(msg("Side chat not started")), sideChatStartErrorMessage(error, m));
           }
         }
         startingSideChatRef.current = false;

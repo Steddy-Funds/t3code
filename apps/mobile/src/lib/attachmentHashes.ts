@@ -3,6 +3,8 @@ import type {
   ChatAttachment,
   EnvironmentId,
   Sha256Hex,
+  SignatureVerdict,
+  SignedStatement,
   UploadChatAttachment,
 } from "@t3tools/contracts";
 import * as Base64 from "effect/encoding/Base64";
@@ -44,6 +46,27 @@ function checkSize(actual: number | null, expected: number) {
   if (actual === null || Number(actual) <= 0 || Number(actual) !== expected) {
     throw new Error("The attachment is missing or has changed.");
   }
+}
+
+export function retainedSigningAttachments(
+  keptAttachments: ReadonlyArray<ChatAttachment>,
+  original:
+    | {
+        readonly attachments: ReadonlyArray<Pick<ChatAttachment, "id">>;
+        readonly signature?:
+          | {
+              readonly verdict: SignatureVerdict;
+              readonly statement: Pick<SignedStatement, "files">;
+            }
+          | undefined;
+      }
+    | undefined,
+) {
+  return keptAttachments.map((attachment) => {
+    const index = original?.attachments.findIndex((item) => item.id === attachment.id);
+    const file = index === undefined ? undefined : original?.signature?.statement.files[index];
+    return file ? { ...attachment, sha256: file.sha256 } : attachment;
+  });
 }
 
 export function createMobileAttachmentHasher(sources: AttachmentSources) {

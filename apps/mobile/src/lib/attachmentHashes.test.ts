@@ -5,7 +5,7 @@ import { EnvironmentId, type ChatAttachment } from "@t3tools/contracts";
 import { encodeSpeechWav } from "@t3tools/shared/speech";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createMobileAttachmentHasher } from "./attachmentHashes";
+import { createMobileAttachmentHasher, retainedSigningAttachments } from "./attachmentHashes";
 
 const native = {
   files: new Map<string, Uint8Array>(),
@@ -14,6 +14,7 @@ const native = {
   ),
   read: vi.fn(),
   close: vi.fn(),
+  cleanup: vi.fn(),
   download: vi.fn<() => Promise<Uint8Array>>(),
   fetch: vi.fn<() => Promise<Response>>(),
   refreshAssetUrl: vi.fn<() => Promise<string | null>>(),
@@ -60,6 +61,7 @@ const { hashMobileAttachmentBytes, mobileAttachmentHashes } = createMobileAttach
           },
           remove() {
             native.files.delete("cache");
+            native.cleanup();
           },
         };
       },
@@ -196,6 +198,49 @@ describe("mobile attachment signing", () => {
     });
   });
 
+  it("validates the decoded size and base64 of idless inline images without creating a hash key", async () => {
+    const image = {
+      type: "image",
+      name: "inline.png",
+      mimeType: "image/png",
+      sizeBytes: 3,
+    } as const;
+    const inlineHashes = (dataUrl: string) =>
+      mobileAttachmentHashes({
+        environmentId,
+        draftAttachments: [{ ...image, id: "draft", dataUrl, previewUri: dataUrl }],
+        attachments: [{ ...image, dataUrl }],
+      })();
+    await expect(inlineHashes("data:image/png;base64,YQ==")).rejects.toThrow("changed");
+    await expect(inlineHashes("data:image/png;base64,????")).rejects.toThrow("decoded");
+    expect(await inlineHashes("data:image/png;base64,YWJj")).toEqual({});
+    expect(native.digest).toHaveBeenCalledOnce();
+  });
+
+  it("pins retained hashes only for verified files aligned with the original attachment list", () => {
+    const other = file(8);
+    const attachments = [retained, other];
+    const first = { name: retained.name, sha256: digest("old") };
+    const second = { name: other.name, sha256: digest("original") };
+    const original = {
+      attachments,
+      signature: { verdict: { is: "valid" as const }, statement: { files: [first, second] } },
+    };
+    expect(retainedSigningAttachments([other, retained], original)).toEqual([
+      { ...other, sha256: second.sha256 },
+      { ...retained, sha256: first.sha256 },
+    ]);
+    for (const signature of [
+      { ...original.signature, verdict: { is: "unknown_key" as const } },
+      { ...original.signature, statement: { files: [second, first] } },
+      { ...original.signature, statement: { files: [first] } },
+    ]) {
+      expect(retainedSigningAttachments(attachments, { attachments, signature })).toEqual(
+        attachments,
+      );
+    }
+  });
+
   it("reauthorizes remote-only draft bytes and rejects stale upload bindings", async () => {
     const attachment = {
       type: "image" as const,
@@ -254,6 +299,23 @@ describe("mobile attachment signing", () => {
     expect(await hashes()).toEqual({ uploaded: digest(bytes) });
     expect(native.files.size).toBe(0);
     expect(native.fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the digest or the original download error when temporary cache cleanup races", async () => {
+    const bytes = new Uint8Array(1024 * 1024).fill(201);
+    native.download
+      .mockResolvedValueOnce(bytes)
+      .mockRejectedValueOnce(new Error("Download failed"));
+    native.cleanup.mockImplementation(() => {
+      throw new Error("Already deleted");
+    });
+    const hashes = mobileAttachmentHashes({
+      ...retainedOnly,
+      retainedAttachments: [file(bytes.length)],
+    });
+    expect(await hashes()).toEqual({ uploaded: digest(bytes) });
+    await expect(hashes()).rejects.toThrow("Download failed");
+    expect(native.cleanup).toHaveBeenCalledTimes(2);
   });
 
   it.each(["file:///outside.txt", fileUri])(

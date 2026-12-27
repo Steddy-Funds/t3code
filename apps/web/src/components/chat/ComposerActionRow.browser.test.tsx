@@ -33,17 +33,33 @@ const setup = async (props: { width: number; disabledReason?: string }) => {
 
 const boxOf = (element: Element) => element.getBoundingClientRect();
 
-it("keeps every chip on one line and brings each one into view as Tab reaches it", async () => {
+it("scrolls freely on one line at full size and reveals each chip on Tab", async () => {
   const { screen, onAction, row } = await setup({ width: 360 });
   await using _screen = screen;
   const chips = row.getByRole("button").elements();
   expect(chips).toHaveLength(ACTIONS.length);
-  expect(new Set(chips.map((chip) => chip.parentElement?.parentElement?.offsetTop)).size).toBe(1);
+  const scroller = row.element().firstElementChild!;
+  expect(getComputedStyle(scroller).scrollSnapType).toBe("none");
+  expect(new Set(chips.map((chip) => boxOf(chip).top)).size).toBe(1);
   expect(boxOf(chips.at(-1)!).left).toBeGreaterThan(boxOf(row.element()).right);
 
-  for (const [index, chip] of chips.entries()) {
+  for (const left of [0, 37]) {
+    scroller.scrollTo({ left, behavior: "instant" });
+    expect(scroller.scrollLeft).toBe(left);
+    expect(getComputedStyle(scroller).maskImage).toBe("none");
+    for (const chip of chips) {
+      const style = getComputedStyle(chip.parentElement!);
+      expect(style.opacity).toBe("1");
+      expect(["none", "1"]).toContain(style.scale);
+    }
+  }
+
+  await userEvent.tab();
+  for (let arrow = 0; arrow < 2 && document.activeElement === scroller; arrow++) {
     await userEvent.tab();
-    if (index === 0 && document.activeElement !== chip) await userEvent.tab();
+  }
+  for (const [index, chip] of chips.entries()) {
+    if (index > 0) await userEvent.tab();
     await expect.element(page.elementLocator(chip)).toHaveFocus();
     await vi.waitFor(() => {
       expect(boxOf(chip).left).toBeGreaterThanOrEqual(boxOf(row.element()).left - 1);

@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   AuthSessionId,
+  ChatAttachmentId,
   CommandId,
   EnvironmentId,
   EventId,
@@ -55,6 +56,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { makeProviderSession, makeProviderThread } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
+  createAttachmentId,
   createPendingAttachmentId,
   resolveAttachmentPath,
   resolveAttachmentPathById,
@@ -3084,6 +3086,10 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
     "steered",
     "approval",
     "user_input",
+    "link",
+    "machine",
+    "actions",
+    "panel",
     "terminal",
   ] as const)("restores the previous settlement only after an uneventful reminder (%s)", (after) =>
     inAWorld(
@@ -3110,11 +3116,72 @@ describe("the reminder of a reply that the agent didn't answer in its mail", () 
         assert.strictEqual((yield* world.reminded).length, 1);
         assert.isNull((yield* shell)!.settledAt);
         if (after === "terminal") world.busyTerminals.add(threadId);
+        if (after === "actions" || after === "panel" || after === "link" || after === "machine") {
+          const { runs } = yield* world.orchestrator.getThreadProjection(threadId);
+          const run = runs.at(-1)!;
+          const offer = {
+            commandId: CommandId.make("command:test:offer"),
+            threadId,
+            runId: run.id,
+          };
+          const card = {
+            ...offer,
+            nodeId: run.rootNodeId!,
+            turnItemId: TurnItemId.make("item:offer"),
+          };
+          switch (after) {
+            case "actions":
+              yield* world.orchestrator.dispatch({
+                ...offer,
+                type: "thread.quick-actions.set",
+                actions: [letItGoOn],
+              });
+              break;
+            case "panel":
+              yield* world.orchestrator.dispatch({
+                ...offer,
+                type: "thread.composer-panel.set",
+                panel: {
+                  title: "Pick a shade",
+                  height: 200,
+                  page: {
+                    attachmentId: ChatAttachmentId.make(createAttachmentId(threadId, "html")!),
+                  },
+                },
+              });
+              break;
+            case "link":
+              yield* world.orchestrator.dispatch({
+                ...card,
+                type: "link_request.record",
+                reason: "Find the palette",
+                linkStatus: "pending",
+              });
+              break;
+            case "machine":
+              yield* world.orchestrator.dispatch({
+                ...card,
+                type: "machine_request.record",
+                machineStatus: "pending",
+                request: {
+                  environmentId: elsewhere.environmentId,
+                  machineName: "Attic",
+                  reason: "Find the palette",
+                  access: "read",
+                  folders: ["/work"],
+                  durationMs: 60_000,
+                },
+              });
+          }
+        }
         if (after === "approval" || after === "user_input") {
           const resolve = yield* world.openRequest(after === "approval" ? "command" : after, false);
           assert.isNull((yield* shell)!.settledAt);
           assert.isNotNull((yield* shell)!.pendingRuntimeRequest);
           yield* resolve;
+        }
+        if (after === "link" || after === "machine") {
+          assert.strictEqual((yield* shell)!.pendingRuntimeRequest?.userOnly, true);
         }
         if (after === "steered") yield* world.userSays("And the window?");
         yield* second.outbox.reply({

@@ -1897,4 +1897,51 @@ describe("mobile mailbox dictation", () => {
       audioModule.requestRecordingPermissionsAsync = originalRequestPerm;
     }
   });
+
+  it("keeps recording active when expanding a collapsed bundle row", async () => {
+    const harness = createHarness();
+    const bundle: MailBundle = { id: "bundle-expand-mic", title: "Release checks" };
+    const b1 = harness.add(
+      makeMail({
+        title: "Row one",
+        agent: "API Bot",
+        body: "Expanded context for row one.",
+        bundle,
+        questions: [
+          {
+            id: "q-open",
+            header: "Reason",
+            question: "Why deploy now?",
+            allowCustomAnswer: true,
+            options: [{ label: "Now" }, { label: "Later" }, { label: "Skip" }],
+          },
+        ],
+      }),
+    );
+    harness.add(makeMail({ title: "Row two", agent: "Web Bot", body: "Row two body.", bundle }));
+    installRpc(harness);
+    const voice = await armTranscriber();
+
+    const dom = await renderNode(mailScreen(b1.detail.id));
+    await flush();
+
+    await click(dom.querySelector('[aria-label="Start dictation: Why deploy now?"]'));
+    expect(dom.querySelector('[aria-label="Stop voice input: Why deploy now?"]')).not.toBeNull();
+    expect(dom.textContent).not.toContain("Expanded context for row one.");
+
+    await click(dom.querySelector('[aria-label="Row one, API Bot"]'));
+    expect(dom.textContent).toContain("Expanded context for row one.");
+    expect(dom.querySelector('[aria-label="Stop voice input: Why deploy now?"]')).not.toBeNull();
+    expect(voice.pending).toHaveLength(0);
+
+    await click(dom.querySelector('[aria-label="Stop voice input: Why deploy now?"]'));
+    await act(async () => {
+      voice.pending[0]!.resolve("Critical security patch");
+    });
+    await flush();
+
+    expect(readMailDraft({ environmentId: ENV, mailId: b1.detail.id }).answers).toEqual({
+      "q-open": { typed: "Critical security patch" },
+    });
+  });
 });

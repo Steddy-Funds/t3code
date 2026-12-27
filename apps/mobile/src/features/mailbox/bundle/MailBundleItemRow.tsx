@@ -172,10 +172,6 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
   const sendPending = useMailVoice()?.sendPending === true;
   const editingLocked = sending || sendPending;
   const canComment = canReply && !editingLocked;
-  const hasQuestionCard = row.openQuestions.some((question) => question.card !== undefined);
-  const needsCommentProviders =
-    row.detail !== null &&
-    (isExpanded || hasQuestionCard || row.draft.comments.length > 0 || pendingComment !== null);
 
   const updateRowDraft = (update: (reply: MailReply) => MailReply): boolean => {
     if (editingLocked) return false;
@@ -212,7 +208,7 @@ export const MailBundleItemRow = memo(function MailBundleItemRow(props: MailBund
       collapsable={false}
       className={cn(isBlockerRow && "bg-danger/45")}
     >
-      {needsCommentProviders && row.detail !== null ? (
+      {row.detail !== null ? (
         <MailCommentEditorsProvider mailId={mailId} sending={editingLocked}>
           <MailPinsProvider
             mailRef={mailRef}
